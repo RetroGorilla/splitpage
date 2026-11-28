@@ -3,6 +3,7 @@ import { closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, mk
 import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import type { SQLOutputValue } from "node:sqlite";
+import { zstdDecompressSync } from "node:zlib";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { dataDirectory, RelayError, retentionCount } from "./config.ts";
 import { BACKUP_LOCK_NAME, DB_NAME, verifyDatabase } from "./storage.ts";
@@ -117,7 +118,9 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
   } else if (version >= 2) {
     verifyRows(source, copy, "creations", "SELECT id, script FROM creations ORDER BY id");
   }
-  verifyRows(source, copy, "documents", version >= 5
+  verifyRows(source, copy, "documents", version >= 9
+    ? "SELECT name, state, version_generation, history_seq, restore_epoch FROM documents ORDER BY name"
+    : version >= 5
     ? "SELECT name, state, version_generation FROM documents ORDER BY name"
     : "SELECT name, state FROM documents ORDER BY name");
   verifyRows(source, copy, "scripts", version >= 4
@@ -132,7 +135,8 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
     ? "SELECT id, script, label, token_hash, revoked, role, creation_id FROM invitations ORDER BY id"
     : "SELECT id, script, label, token_hash, revoked FROM invitations ORDER BY id");
   if (version >= 6) verifyRows(source, copy, "link passwords", "SELECT script, salt, key FROM link_passwords ORDER BY script");
-  if (version >= 8) {
+  if (version >= 9) verifyHistory(source, copy);
+  if (version === 8) {
     verifyRows(source, copy, "pending version editors", "SELECT script, name, generation FROM version_editors ORDER BY script, name");
     if (copy.prepare("PRAGMA foreign_key_check(version_editors)").get()) {
       throw new RelayError("Relay backup contains an orphaned version editor.");
@@ -151,6 +155,63 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
       throw new RelayError("Relay backup contains an orphaned version or chunk.");
     }
   }
+}
+
+const LIVE_SCRIPT = "JOIN scripts s ON s.name = t.script AND s.status <> 'deleted'";
+
+function verifyStoredPayloads(copy: DatabaseSync, keys: readonly string[], rows: string, chunks: string): void {
+  const parts = copy.prepare(chunks);
+  for (const row of copy.prepare(rows).iterate()) {
+    const key = keys.map(column => row[column] as string | number);
+    const compressed = Buffer.concat(parts.all(...key).map(part => part.payload as Uint8Array));
+    let raw: Buffer;
+    try {
+      raw = zstdDecompressSync(compressed, { maxOutputLength: Number(row.raw_bytes) });
+    } catch {
+      throw new RelayError("Relay backup contains an unreadable history payload.");
+    }
+    if (compressed.length !== row.compressed_bytes || raw.length !== row.raw_bytes ||
+        !createHash("sha256").update(raw).digest().equals(row.sha256 as Uint8Array)) {
+      throw new RelayError("Relay backup contains a history payload that fails its hash.");
+    }
+  }
+}
+
+function verifyHistory(source: DatabaseSync, copy: DatabaseSync): void {
+  verifyRows(source, copy, "storage metadata", "SELECT id, schema, upgraded_from FROM relay_meta ORDER BY id");
+  verifyRows(source, copy, "history blocks", `SELECT script, first_seq, last_seq, generation, stored_at, first_at, last_at, compat_uuid,
+    format, raw_bytes, compressed_bytes, sha256 FROM history_blocks ORDER BY script, first_seq`);
+  verifyRows(source, copy, "history block chunks", "SELECT script, first_seq, part, payload FROM history_block_chunks ORDER BY script, first_seq, part");
+  verifyRows(source, copy, "history checkpoints", `SELECT script, through_seq, purpose, created_at, format, raw_bytes, compressed_bytes, sha256
+    FROM history_checkpoints ORDER BY script, through_seq, purpose`);
+  verifyRows(source, copy, "history checkpoint chunks", `SELECT script, through_seq, purpose, part, payload FROM history_checkpoint_chunks
+    ORDER BY script, through_seq, purpose, part`);
+  verifyRows(source, copy, "history activity", `SELECT script, first_seq, last_seq, block_seq, first_at, last_at, actor_key, label, kind
+    FROM history_activity ORDER BY script, first_seq`);
+  verifyRows(source, copy, "history markers", `SELECT script, id, kind, target_seq, legacy_version, checkpoint_seq, checkpoint_purpose, label,
+    actor_label, editors, created_at, protected_until, source_id, source_label, source_at, operation_id, request_hash, epoch
+    FROM history_markers ORDER BY script, id`);
+  for (const table of ["history_blocks", "history_block_chunks", "history_checkpoints", "history_checkpoint_chunks", "history_activity", "history_markers"]) {
+    if (copy.prepare(`PRAGMA foreign_key_check(${table})`).get()) throw new RelayError("Relay backup contains orphaned history rows.");
+  }
+  const gaps = (table: string) => `SELECT 1 FROM (SELECT t.first_seq, lag(t.last_seq) OVER (PARTITION BY t.script ORDER BY t.first_seq) AS previous
+    FROM ${table} t ${LIVE_SCRIPT}) WHERE first_seq <> coalesce(previous, 0) + 1 LIMIT 1`;
+  const heads = (table: string) => `SELECT 1 FROM documents d JOIN scripts s ON s.name = d.name AND s.status <> 'deleted'
+    WHERE d.history_seq <> coalesce((SELECT max(last_seq) FROM ${table} WHERE script = d.name), 0) LIMIT 1`;
+  if (copy.prepare(gaps("history_blocks")).get() || copy.prepare(gaps("history_activity")).get() ||
+      copy.prepare(heads("history_blocks")).get() || copy.prepare(heads("history_activity")).get() ||
+      copy.prepare(`SELECT 1 FROM history_activity a JOIN history_blocks b ON b.script = a.script AND b.first_seq = a.block_seq
+        WHERE a.last_seq > b.last_seq LIMIT 1`).get() ||
+      copy.prepare(`SELECT 1 FROM documents d JOIN scripts s ON s.name = d.name AND s.status <> 'deleted' WHERE d.history_seq > 0
+        AND NOT EXISTS (SELECT 1 FROM history_checkpoints WHERE script = d.name AND purpose = 'origin') LIMIT 1`).get()) {
+    throw new RelayError("Relay backup history does not cover every stored change.");
+  }
+  verifyStoredPayloads(copy, ["script", "first_seq"], `SELECT t.script, t.first_seq, t.raw_bytes, t.compressed_bytes, t.sha256
+    FROM history_blocks t ${LIVE_SCRIPT} ORDER BY t.script, t.first_seq`,
+  "SELECT payload FROM history_block_chunks WHERE script = ? AND first_seq = ? ORDER BY part");
+  verifyStoredPayloads(copy, ["script", "through_seq", "purpose"], `SELECT t.script, t.through_seq, t.purpose, t.raw_bytes, t.compressed_bytes,
+    t.sha256 FROM history_checkpoints t ${LIVE_SCRIPT} ORDER BY t.script, t.through_seq, t.purpose`,
+  "SELECT payload FROM history_checkpoint_chunks WHERE script = ? AND through_seq = ? AND purpose = ? ORDER BY part");
 }
 
 function valuesMatch(left: SQLOutputValue, right: SQLOutputValue | undefined): boolean {

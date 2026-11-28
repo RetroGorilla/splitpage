@@ -141,9 +141,9 @@ The Stage 4 and 5 plan of 2026-11-23 is on `main` through `452ce26d8`. Part 16 t
 - **Part 11b (`bb1d7082b`):** the History panel lists relay versions and opens one read-only, with **Save a copy…**
   and **Put this beat back**. A version names the people who edited since the previous version (option C), not the
   people present when it was stored. The relay records the presence name of each connection that sends a change.
-  Storage v8 keeps those pending names in `version_editors`, so a relay restart does not lose them. A failed name
-  write never holds up the live save; `/api/status` reports it as `version-editors-store-failed`. Names are what
-  people typed and are not verified.
+  Storage v8 kept those pending names in `version_editors`; storage v9 records the name with each archived update
+  (see [the shared history archive](#shared-history-archive-storage-v9)). Names are what people typed and are not
+  verified.
 - **Parts 12a (`6da0ce294`) and 12b (`c312eaf69`):** the pending-edit journal stored with the local copy, the
   offline clash banner and the **What changed while offline** screen with **Put it back**.
 - **Part 13 (`b26c644cb`):** the link password. Storage v6 holds a salted `scrypt` key per guest link, a password
@@ -1166,49 +1166,67 @@ Word, both Markdown layouts, SplitShare and the Splitpage copy.
 
 ### Relay version history (Stage 4 Part 11a)
 
-Approved 2026-11-24. Storage v5 upgrades v1–v4 in one startup transaction. The live document commits first. Its
-generation lets the relay resume a pending capture after restart. The first committed change is eligible immediately,
-including a new script's initial state. Later captures are at least five minutes apart. A timer catches a final edit
-without more traffic, and a SHA-256 comparison skips unchanged Yjs bytes.
+Approved 2026-11-24. Storage v5 introduced periodic full snapshots in `versions` and `version_chunks`. Storage v9
+replaces that capture with the shared history archive below. Published v5–v8 snapshots stay readable under their
+UUIDs and are never thinned; v9 writes no new rows to those tables.
 
-The relay compresses each independent snapshot asynchronously with Zstandard and stages it in SQLite in transactions
-of at most 512 KiB of payload each. Publication, retention and budget eviction change visibility in one transaction.
-The relay reclaims retired or interrupted chunks in separate yielding transactions. An hourly sweep keeps every
-capture for six hours, then the newest per UTC hour through seven days, per UTC day through 30 days, and per
-Monday-start UTC week through 90 days. The newest version always survives age-based thinning. Each script has a
-64 MiB budget for published compressed payloads. Oldest retained snapshots leave first. An oversized incoming
-snapshot leaves the existing history intact. Abandoning a creation or deleting a script retires its history in the
-same transaction and schedules prompt chunk reclamation.
+#### Shared history archive (storage v9)
 
-Capture and reclamation pause during backup or shutdown. Write failures retry at the capture interval. The running
-relay remembers the hash of an oversized snapshot and skips compression until the state changes. The private
-`GET /api/status` reports `versionBytes` and a process-local `lastVersionFailure` with a timestamp and fixed reason.
-`SPLITPAGE_VERSION_INTERVAL_MS`, `SPLITPAGE_VERSION_THIN_INTERVAL_MS` and `SPLITPAGE_VERSION_BUDGET_BYTES` set the
-operational limits. Backup verifies the two version tables, and restore preserves their history and revokes all invitations.
+Storage v9 upgrades v1–v8 in the same single startup transaction as every earlier step, verifies the exact schema
+text of every table and index, and records the upgrade in `relay_meta`. A relay built for v8 refuses a v9 file.
+The v9 step adds `documents.history_seq` and `documents.restore_epoch` and creates six STRICT tables:
+`history_blocks` and `history_block_chunks`, `history_checkpoints` and `history_checkpoint_chunks`,
+`history_activity` and `history_markers`. Pending `version_editors` names become the editors of each script's
+cut-zero `origin` marker, and the table is dropped.
 
-Owner and guest invitations authorize `GET /api/scripts/:id/versions` and
-`GET /api/scripts/:id/versions/:versionId` for active scripts and clear the script's untouched flag. The list returns
-newest-first `id`, `createdAt` in Unix milliseconds, compressed `bytes`, and `names` (empty in Part 11a).
-The version endpoint returns exact Yjs bytes with `Cache-Control: no-store`. It limits decompression to 15,000,000
-bytes and allows four simultaneous snapshot reads. Both routes honor the relay origin allowlist. A saturated read
-or a request during shutdown receives `503` with `Retry-After`.
+Capture follows the Yjs update stream. When a room loads, the relay listens to `doc.on('update')` and queues each
+received update with its arrival time, the sending invitation, that connection's presence name, and whether it was
+an edit, a reconnect replay or a relay-side change. No SQLite, encoding or compression work runs per update. On each
+store, Hocuspocus has just encoded the state in the same turn, so the queue's current length is exactly what that
+state contains. One SQLite transaction then writes the live state, one block holding that queue prefix, its activity
+runs and the new `history_seq`, with no await between taking the prefix and the commit. The prefix leaves the queue
+only after the commit. A failed commit fails the store and keeps the queue, so the next store retries both together.
+The first archived store seals the durable state before it as the cut-zero checkpoint. A block is framed binary
+(format 1: counts, an actor table, then each update with its time delta, actor, kind and length), compressed with
+Zstandard and split into 512 KiB chunks, with its raw length and SHA-256 stored beside it. Deleted scripts keep their
+live state but archive nothing.
 
-Full-budget thinning measurement on Windows with Node 24.22.1 and SQLite 3.53.4. A 4,194,955-byte live Yjs script
-received edits over loopback with store debounce disabled. The sweep reduced published history from 67,108,864 to
-4,209,664 bytes. The measurement observed 119 retired chunks when it entered the reclamation loop and 3,506.066 ms
-through their removal and final live-state verification. Store timings cover Yjs encoding and the SQLite commit. Edit-to-commit
-timings also include WebSocket delivery and return of the commit signal over IPC.
+After every 256 blocks (`SPLITPAGE_HISTORY_CHECKPOINT_STORES`) the relay compresses the committed state outside the
+store and publishes a periodic checkpoint. Reading a cut starts from the newest intact checkpoint at or below it,
+replays the blocks after it and checks every length and hash; a damaged checkpoint falls back to an older one. Reads
+run in a worker thread with a 512 MB heap limit, and closing the response terminates the worker.
+
+`history_markers` holds the cut-zero `origin` marker, named versions and the protected "Before restore" pin, whose
+checkpoint is kept for seven days. Nothing creates named versions or pins yet. Deleting a script or abandoning a
+creation schedules reclamation, which removes that script's history in yielding batches of 32 rows, and an hourly
+sweep catches the rest. Checkpoint publishing and reclamation pause during backup and shutdown.
+
+Owner and guest invitations authorize the same routes as before, for active scripts, and clear the script's
+untouched flag. `GET /api/scripts/:id/versions` keeps the 0.5.x shape: newest-first `id` (UUID), `createdAt` in Unix
+milliseconds, compressed `bytes` and `names`. It lists the legacy snapshots, the cut-zero entry and the recent
+archive grouped into bursts separated by five idle minutes, each named by the people who edited in it.
+`GET /api/scripts/:id/versions/:versionId` returns exact Yjs bytes for any listed id. `GET /api/scripts/:id/history`
+pages activity runs newest first (`before`, at most 200), and `GET /api/scripts/:id/history/:seq` returns the exact
+state after that store. Byte responses send `Cache-Control: no-store`, share a limit of four simultaneous reads, and
+honor the origin allowlist. Legacy snapshot decompression stays limited to 15,000,000 bytes. A saturated read or a request during shutdown receives `503`
+with `Retry-After`. The private `GET /api/status` adds a `history` object with archived updates, archive, checkpoint
+and "Before restore" bytes, and bytes added in the last day and week; `versionBytes` counts the legacy snapshots.
+The owner command's `scripts` adds `liveBytes`, `historyBytes` and `beforeRestoreBytes` per script, and its new
+`status` command prints the status report.
+
+Backup compares every history row and chunk with the snapshot, checks foreign keys, checks that each live script's
+blocks and activity are contiguous and end at its `history_seq`, and decompresses and hash-checks every stored block
+and checkpoint of a live script. Restore keeps the history and revokes all invitations.
+
+Measurement on Windows with Node 24.22.1: a 14,400,651-byte live Yjs script, store debounce disabled, a checkpoint
+every 8 stores, and three loopback readers fetching the exact cut one store behind the head in a tight loop. They
+completed 63 reads across 50 stores, and three periodic checkpoints were published. Store timings cover Yjs encoding,
+the archive append and the SQLite commit. Edit-to-commit timings also include WebSocket delivery and the IPC signal.
 
 | Phase | Samples | Store p50 / p95 / max (ms) | Edit to commit p50 / p95 / max (ms) |
 | --- | ---: | --- | --- |
-| Before sweep | 15 | 19.302 / 26.816 / 26.816 | 20.517 / 29.739 / 29.739 |
-| Edit spanning the publication change | 1 | 22.373 | 29.041 |
-| During chunk reclamation | 132 | 23.148 / 25.171 / 30.086 | 26.297 / 29.376 / 33.752 |
-| During near-limit capture and parallel reads | 12 | 69.649 / 82.137 / 82.137 | 72.802 / 89.082 / 89.082 |
-
-The near-limit run used a 14,400,651-byte Yjs script, a 180 ms capture interval, and three loopback snapshot
-readers. They completed 21 reads during the run. The 12 sampled stores began while a snapshot was being staged
-and at least two version responses were in flight. They spanned four captures among 36 live commits.
+| No readers | 12 | 70.050 / 172.509 / 172.509 | 71.370 / 177.373 / 177.373 |
+| Two or more cut reads in flight | 24 | 129.434 / 151.258 / 152.144 | 130.986 / 153.418 / 223.995 |
 
 Reproduce with `node --test tests/adapters/collab/native/server-version-measurement.ts`.
 

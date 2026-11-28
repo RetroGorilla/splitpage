@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const usage = "Usage: node owner-command.ts <https-origin> scripts | issue <script-id> <owner|guest> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
+const usage = "Usage: node owner-command.ts <https-origin> scripts | status | issue <script-id> <owner|guest> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -28,9 +28,9 @@ export async function runOwnerCommand(
   let issuedRole: "owner" | "guest" | undefined;
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` };
 
-  if (command === "scripts") {
+  if (command === "scripts" || command === "status") {
     if (rest.length !== 0) throw new Error(usage);
-    path = "/api/scripts";
+    path = command === "scripts" ? "/api/scripts" : "/api/status";
     method = "GET";
   } else if (command === "issue") {
     const [id, role, label, ...extra] = rest;
@@ -93,6 +93,10 @@ export async function runOwnerCommand(
     if (!Array.isArray(result)) {
       throw new Error(command === "scripts" ? "Relay did not return a script list." : "Relay did not return an invitation list.");
     }
+    print(JSON.stringify(result, null, 2));
+  } else if (command === "status") {
+    const result: unknown = await reply.json().catch(() => null);
+    if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Relay did not return a status report.");
     print(JSON.stringify(result, null, 2));
   }
 }

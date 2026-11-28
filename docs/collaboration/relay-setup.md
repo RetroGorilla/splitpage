@@ -61,9 +61,7 @@ relay address must use HTTPS.
 | `SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION` | `24` | Concurrent connections sharing a guest invitation. |
 | `SPLITPAGE_MAX_MESSAGES_PER_SECOND` | `60` | WebSocket message rate limit per connection. |
 | `SPLITPAGE_MAX_UPLOADS_IN_FLIGHT` | `4` | Concurrent picture uploads. Range 1–4. |
-| `SPLITPAGE_VERSION_INTERVAL_MS` | `300000` | Minimum interval between retained versions. |
-| `SPLITPAGE_VERSION_THIN_INTERVAL_MS` | `3600000` | Spacing used when thinning older versions. |
-| `SPLITPAGE_VERSION_BUDGET_BYTES` | `67108864` | Version storage budget in bytes. |
+| `SPLITPAGE_HISTORY_CHECKPOINT_STORES` | `256` | Stores between full history checkpoints. Lower values make old versions faster to open and use more disk. |
 | `SPLITPAGE_BACKUP_KEEP` | `7` | Number of recent verified backups to retain locally. |
 
 ## Manage invitations
@@ -74,13 +72,16 @@ HTTPS origin.
 
 ```sh
 node owner-command.ts https://relay.example.com scripts
+node owner-command.ts https://relay.example.com status
 node owner-command.ts https://relay.example.com list example-script
 node owner-command.ts https://relay.example.com issue example-script guest "Example invitation"
 node owner-command.ts https://relay.example.com reset example-script
 node owner-command.ts https://relay.example.com revoke example-invitation
 ```
 
-`scripts` lists scripts, and `list` lists a script’s invitations. `issue` creates
+`scripts` lists scripts with the bytes each uses for its live copy, its history
+and its "Before restore" pins. `status` prints the relay's totals, including
+history growth over the last day and week. `list` lists a script’s invitations. `issue` creates
 an invitation. Use `owner` as its role to issue an owner credential. `reset`
 revokes existing guest links and issues a new one. `revoke` takes the invitation
 ID from `list`. `delete <script-id>` stops sharing and deletes that script from
@@ -127,3 +128,8 @@ message.
    open. Confirm a pre-restore invitation is refused.
 5. For a real recovery, keep the recovered relay on its original deployment ID.
    Give collaborators fresh invitations before they reconnect.
+
+Take a verified backup before updating the relay image. A relay update can
+upgrade the database in place, and an older image refuses the upgraded
+database. To roll back, run the older image on a restore of that backup;
+edits made after the update are not in it.

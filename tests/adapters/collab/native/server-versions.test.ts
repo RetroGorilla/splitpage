@@ -1,27 +1,31 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer, get } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { zstdCompressSync } from "node:zlib";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { relayConfig } from "../../../../collab-server/config.ts";
+import type { ActivityEntry, VersionListEntry } from "../../../../collab-server/history-storage.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { DB_NAME, openWriter, VERSION_CHUNK_BYTES } from "../../../../collab-server/storage.ts";
+import { DB_NAME, HISTORY_CHUNK_BYTES } from "../../../../collab-server/storage.ts";
 import { versionRequests } from "../../../../collab-server/version-http.ts";
-import { versionStorage } from "../../../../collab-server/version-storage.ts";
-import { appendText, NAME, ORIGIN, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { sharedVersionHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { appendText, NAME, ORIGIN, serverHarness, stateText, storedState, storedText } from "./server-harness.ts";
 import { hashedPersonColor } from "../../../../src/core/document/person-colors.ts";
 
 type RelayRun = ReturnType<ReturnType<typeof serverHarness>["launch"]>;
-type HistoryEntry = ReturnType<ReturnType<typeof versionStorage>["list"]>[number];
 const HISTORY = `scripts/${NAME}/versions`;
+const fixture = JSON.parse(readFileSync(new URL("./fixtures/relay-v8.json", import.meta.url), "utf8")) as {
+  database: string; script: string; deletedScript: string; ownerToken: string;
+};
 
 async function until<T>(read: () => Promise<T | undefined>): Promise<T> {
   const deadline = Date.now() + 10_000;
@@ -33,10 +37,16 @@ async function until<T>(read: () => Promise<T | undefined>): Promise<T> {
   assert.fail("Timed out waiting for relay history");
 }
 
-async function history(run: RelayRun, token: string, path = HISTORY): Promise<HistoryEntry[]> {
+async function history(run: RelayRun, token: string, path = HISTORY): Promise<VersionListEntry[]> {
   const response = await run.owner(path, {}, token);
   assert.equal(response.status, 200);
-  return await response.json() as HistoryEntry[];
+  return await response.json() as VersionListEntry[];
+}
+
+async function activity(run: RelayRun, token: string, script = NAME): Promise<ActivityEntry[]> {
+  const response = await run.owner(`scripts/${script}/history`, {}, token);
+  assert.equal(response.status, 200);
+  return await response.json() as ActivityEntry[];
 }
 
 async function status(run: RelayRun, secret?: string): Promise<RelayStatusSnapshot> {
@@ -64,23 +74,38 @@ function expandedState(state: Uint8Array, bytes: number, key = "payload"): Uint8
   }
 }
 
+function historySeq(directory: string, name = NAME): number {
+  using db = new DatabaseSync(join(directory, DB_NAME), { readOnly: true });
+  return Number(db.prepare("SELECT history_seq FROM documents WHERE name = ?").get(name)?.history_seq);
+}
+
+function stores(run: RelayRun, name = NAME): number {
+  return run.messages.filter(message => message === `stored:${name}`).length;
+}
+
 for (const disposition of ["abandon", "delete"] as const) {
-  test(`${disposition} retires the published creation snapshot and reclaims its chunks`, async t => {
+  test(`${disposition} retires the script's history and reclaims it`, async t => {
     const kit = serverHarness(t);
     const state = kit.seed();
     const run = kit.launch();
     const creationId = randomUUID();
-    const { scriptId } = await run.createScriptWithCredentials(creationId, state);
-    await until(async () => (await status(run)).versionBytes > 0 || undefined);
+    const { scriptId, guest } = await run.createScriptWithCredentials(creationId, state);
+    assert.ok(guest);
     using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-    const chunks = db.prepare("SELECT count(*) AS count FROM version_chunks");
-    assert.ok(Number(chunks.get()?.count) > 0);
+    const rows = () => ["history_blocks", "history_block_chunks", "history_activity", "history_checkpoints", "history_markers"]
+      .reduce((sum, table) => sum + Number(db.prepare(`SELECT count(*) AS count FROM ${table} WHERE script = ?`).get(scriptId)?.count), 0);
+    if (disposition === "delete") {
+      const copy = kit.copy(await run.port(), { kind: "empty" }, scriptId, guest.token);
+      await kit.until(() => copy.text() === "word" || undefined);
+      appendText(copy.session, " gone", 4);
+      await until(async () => (await status(run)).history.archiveBytes > 0 || undefined);
+    }
+    assert.ok(rows() > 0);
     const route = disposition === "abandon" ? `creations/${creationId}` : `scripts/${scriptId}`;
     assert.equal((await run.owner(route, { method: "DELETE" })).status, 204);
-    assert.equal((await status(run)).versionBytes, 0);
-    const metadata = db.prepare("SELECT count(*) AS count FROM versions WHERE script = ?");
-    await until(async () => metadata.get(scriptId)?.count === 0 || undefined);
-    assert.equal(chunks.get()?.count, 0);
+    assert.equal((await run.owner(`scripts/${scriptId}/versions`, {}, guest.token)).status, 403);
+    await until(async () => rows() === 0 || undefined);
+    assert.equal((await status(run)).history.archiveBytes, 0);
   });
 }
 
@@ -97,12 +122,12 @@ test("snapshot reads cap output and hold a slot until delivery or disconnect, an
   const handle = versionRequests({
     list: () => [],
     read: (_script, id) => id === "full" ? full : id === "oversized" ? oversized : small
-  }, {
+  }, { overview: () => [], findCut: () => undefined, activity: () => [] }, {
     authenticate: () => {
       authentications += 1;
       return { id: "fixture", role: "guest" };
     }
-  }, new Set([ORIGIN]), { documentBytes, readLimit: 1, stopping: () => stopping });
+  }, new Set([ORIGIN]), { documentBytes, readLimit: 1, stopping: () => stopping, readCut: () => assert.fail("no cut read expected") });
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/full")) {
       t.mock.method(res, "end", () => {
@@ -147,56 +172,60 @@ test("snapshot reads cap output and hold a slot until delivery or disconnect, an
   assert.equal(authentications, before);
 });
 
-test("the first edit captures immediately and a final edit captures after the interval without more traffic", async t => {
+test("every store archives its received changes, and a 0.5 client lists and opens the store ends", async t => {
   const kit = serverHarness(t);
-  kit.seed();
-  assert.equal(relayConfig({ SPLITPAGE_DATA_DIR: kit.directory, SPLITPAGE_ALLOWED_ORIGINS: ORIGIN }).versions.interval, 300_000);
-  const interval = 1800;
-  const run = kit.launch({ SPLITPAGE_VERSION_INTERVAL_MS: String(interval) });
+  const seed = kit.seed();
+  assert.equal(relayConfig({ SPLITPAGE_DATA_DIR: kit.directory, SPLITPAGE_ALLOWED_ORIGINS: ORIGIN }).history.checkpointStores, 256);
+  const run = kit.launch();
   const token = kit.invitation().token;
-  const copy = kit.copy(await run.port());
+  const port = await run.port();
+  const client = sharedVersionHttp(`http://127.0.0.1:${port}`, NAME, token);
+  const copy = kit.copy(port);
   await kit.until(() => copy.text() === "word" || undefined);
-  assert.deepEqual(await history(run, token), []);
-  const start = Date.now();
+  assert.deepEqual(await client.list(t.signal), []);
   appendText(copy.session, " one", 4);
-  const first = await until(async () => (await history(run, token))[0]);
-  assert.ok(first.createdAt - start < interval);
-  const firstState = storedState(kit.directory);
-  assert.deepEqual(await snapshot(run, `${HISTORY}/${first.id}`, token), firstState);
-  assert.equal((await status(run)).versionBytes, first.bytes);
+  await kit.until(() => stores(run) >= 1 || undefined);
+  const first = await client.list(t.signal);
+  assert.equal(first.length, 2);
+  const [burst, origin] = first;
+  assert.ok(burst && origin && burst.at >= origin.at);
+  assert.deepEqual(await client.read(burst.id, t.signal), storedState(kit.directory));
+  assert.deepEqual(await client.read(origin.id, t.signal), seed);
 
   appendText(copy.session, " two", 8);
-  await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length >= 2 || undefined);
-  assert.equal(storedText(kit.directory), "word one two");
-  assert.deepEqual(await history(run, token), [first]);
-  const entries = await until(async () => {
-    const current = await history(run, token);
-    if (current.length === 2) return current;
-  });
-  const second = entries[0];
-  assert.ok(second);
-  assert.ok(second.createdAt - first.createdAt >= interval);
-  assert.deepEqual(entries[1], first);
-  assert.deepEqual(first.names, []);
-  assert.deepEqual(second.names, []);
-  assert.deepEqual(await snapshot(run, `${HISTORY}/${second.id}`, token), storedState(kit.directory));
-  assert.equal((await status(run)).versionBytes, first.bytes + second.bytes);
-  await delay(interval + 50);
-  assert.deepEqual(await history(run, token), entries);
+  await kit.until(() => storedText(kit.directory) === "word one two" || undefined);
+  const second = await client.list(t.signal);
+  assert.equal(second.length, 2);
+  assert.notEqual(second[0]?.id, burst.id);
+  assert.equal(second[1]?.id, origin.id);
+  assert.deepEqual(await client.read(second[0]?.id ?? "", t.signal), storedState(kit.directory));
+  assert.deepEqual(await client.read(burst.id, t.signal), (await snapshot(run, `${HISTORY}/${burst.id}`, token)));
+
+  const seq = historySeq(kit.directory);
+  assert.ok(seq >= 2);
+  assert.deepEqual(await snapshot(run, `scripts/${NAME}/history/${seq}`, token), storedState(kit.directory));
+  assert.deepEqual(await snapshot(run, `scripts/${NAME}/history/0`, token), seed);
+  assert.equal((await run.owner(`scripts/${NAME}/history/${seq + 1}`, {}, token)).status, 404);
+  assert.equal((await run.owner(`scripts/${NAME}/history/-1`, {}, token)).status, 404);
+  assert.equal((await run.owner(`${HISTORY}/${randomUUID()}`, {}, token)).status, 404);
+  const runs = await activity(run, token);
+  assert.equal(runs[0]?.lastSeq, seq);
+  assert.ok(runs.every(entry => entry.kind === "edit" && entry.label === ""));
+  const reported = await status(run);
+  assert.equal(reported.history.packets, seq);
+  assert.ok(reported.history.archiveBytes > 0 && reported.history.addedLastDay >= reported.history.archiveBytes);
+  assert.equal(reported.versionBytes, 0);
 });
 
-test("version names are sorted and unique, count only editors, and survive a quick disconnect", async t => {
+test("labels come from the sending connection's presence and survive a quick disconnect", async t => {
   const kit = serverHarness(t);
   kit.seed();
-  const run = kit.launch({ SPLITPAGE_VERSION_INTERVAL_MS: "2200" });
+  const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
   const unnamed = kit.copy(port), zed = kit.copy(port), ada = kit.copy(port), lurker = kit.copy(port);
   await kit.until(() => [unnamed, zed, ada, lurker].every(copy => copy.text() === "word") || undefined);
   appendText(unnamed.session, " start", 4);
-  const initial = await until(async () => (await history(run, token))[0]);
-  assert.deepEqual(initial.names, []);
-
   for (const [copy, name] of [[zed, "Zed"], [ada, "Ada"], [lurker, "Lurker"]] as const) {
     copy.relay.publishPresence({ name, color: hashedPersonColor(name), view: "split", beat: null, side: null, caret: null });
   }
@@ -207,77 +236,38 @@ test("version names are sorted and unique, count only editors, and survive a qui
   await kit.until(() => unnamed.peers().every(peer => peer.name !== "Zed") || undefined);
   appendText(ada.session, " two", 14);
   appendText(ada.session, " three", 18);
-  const edited = await until(async () => {
-    const [latest] = await history(run, token);
-    if (latest?.id !== initial.id) return latest;
-  });
-  assert.deepEqual(edited.names, ["Ada", "Zed"]);
-  await kit.until(() => unnamed.text() === "word start one two three" || undefined);
-  appendText(unnamed.session, " again", 24);
-  const next = await until(async () => {
-    const [latest] = await history(run, token);
-    if (latest?.id !== edited.id) return latest;
-  });
-  assert.deepEqual(next.names, []);
+  await kit.until(() => storedText(kit.directory) === "word start one two three" || undefined);
+  const labels = (await activity(run, token)).reverse().map(entry => entry.label);
+  assert.deepEqual(labels.filter((label, index) => label !== labels[index - 1]), ["", "Zed", "Ada"]);
+  assert.deepEqual((await history(run, token))[0]?.names, ["Ada", "Zed"]);
 });
 
-test("a version only consumes editor names through its stored generation, including after a schema upgrade", t => {
-  const kit = serverHarness(t);
-  const bytes = kit.seed();
-  kit.provision(NAME);
-  {
-    using v7 = new DatabaseSync(join(kit.directory, DB_NAME));
-    v7.exec("DROP TABLE version_editors; PRAGMA user_version = 7");
-  }
-  using db = openWriter(kit.directory);
-  const store = versionStorage(db);
-  store.storeDocument(NAME, bytes, new Set(["Ada", "Zed"]));
-  const compressed = zstdCompressSync(bytes), hash = createHash("sha256").update(bytes).digest();
-  const id = randomUUID(), now = Date.now();
-  const current = store.current(NAME);
-  assert.ok(current);
-  store.stage(id, NAME, current.generation, now, compressed.length, hash, store.editorNames(NAME));
-  store.append(id, 0, compressed);
-  store.storeDocument(NAME, expandedState(bytes, 20), new Set(["Ada", "Bea"]));
-  store.publish(id, NAME, now, compressed.length * 2);
-  assert.deepEqual(store.list(NAME)[0]?.names, ["Ada", "Zed"]);
-  assert.deepEqual(store.editorNames(NAME), ["Ada", "Bea"]);
-});
-
-test("a failed editor names write preserves the live save and drops the failed names", async t => {
+test("a failed archive commit keeps the live state and queued changes, and the next store archives both edits", async t => {
   const kit = serverHarness(t);
   kit.seed();
-  const run = kit.launch({ SPLITPAGE_VERSION_INTERVAL_MS: "100" });
+  const run = kit.launch();
   const port = await run.port();
   const { token } = kit.invitation();
-  const ada = kit.copy(port), bea = kit.copy(port);
-  await kit.until(() => ada.text() === "word" && bea.text() === "word" || undefined);
-  for (const [copy, name] of [[ada, "Ada"], [bea, "Bea"]] as const) {
-    copy.relay.publishPresence({ name, color: hashedPersonColor(name), view: "split", beat: null, side: null, caret: null });
-  }
-  await kit.until(() => bea.peers().some(peer => peer.name === "Ada") &&
-    ada.peers().some(peer => peer.name === "Bea") || undefined);
+  const ada = kit.copy(port);
+  await kit.until(() => ada.text() === "word" || undefined);
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { timeout: 5000 });
-  db.exec(`CREATE TRIGGER reject_version_editor BEFORE INSERT ON version_editors
-    BEGIN SELECT RAISE(ROLLBACK, 'test attribution write failure'); END`);
+  db.exec(`CREATE TRIGGER reject_activity BEFORE INSERT ON history_activity
+    BEGIN SELECT RAISE(ABORT, 'test archive write failure'); END`);
   appendText(ada.session, " saved", 4);
-  const first = await until(async () => (await history(run, token))[0]);
-  assert.equal(storedText(kit.directory), "word saved");
-  assert.deepEqual(await snapshot(run, `${HISTORY}/${first.id}`, token), storedState(kit.directory));
-  assert.deepEqual(first.names, []);
-  const reported = await status(run);
-  assert.equal(reported.lastVersionFailure?.reason, "version-editors-store-failed");
-  assert.equal(reported.lastStorageFailure, null);
-
-  db.exec("DROP TRIGGER reject_version_editor");
-  await kit.until(() => bea.text() === "word saved" || undefined);
-  appendText(bea.session, " again", 10);
-  const second = await until(async () => {
-    const [latest] = await history(run, token);
-    if (latest?.id !== first.id) return latest;
-  });
-  assert.equal(storedText(kit.directory), "word saved again");
-  assert.deepEqual(second.names, ["Bea"]);
+  const failure = await until(async () => (await status(run)).lastStorageFailure ?? undefined);
+  assert.equal(failure.reason, "document-store-failed");
+  assert.equal(storedText(kit.directory), "word");
+  assert.equal(historySeq(kit.directory), 0);
+  assert.deepEqual(await history(run, token), []);
+  db.exec("DROP TRIGGER reject_activity");
+  appendText(ada.session, " again", 10);
+  await kit.until(() => storedText(kit.directory) === "word saved again" || undefined);
+  const seq = historySeq(kit.directory);
+  assert.equal(Number(db.prepare("SELECT min(first_seq) AS first FROM history_blocks").get()?.first), 1);
+  assert.equal(Number(db.prepare("SELECT count(*) AS count FROM history_blocks").get()?.count), 1);
+  const cuts = await Promise.all(Array.from({ length: seq }, (_, index) => snapshot(run, `scripts/${NAME}/history/${index + 1}`, token)));
+  assert.equal(stateText(cuts[0] ?? new Uint8Array()), "word saved");
+  assert.deepEqual(cuts.at(-1), storedState(kit.directory));
 });
 
 test("version reads use invitation roles, clear untouched, and scope CORS to version routes", async t => {
@@ -293,11 +283,11 @@ test("version reads use invitation roles, clear untouched, and scope CORS to ver
   const script = await create();
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
   const untouched = db.prepare("SELECT untouched FROM scripts WHERE name = ?");
-  const published = db.prepare("SELECT id FROM versions WHERE script = ? AND status = 'published'");
-  const id = await until(async () => published.get(script.scriptId)?.id as string | undefined);
+  const origin = db.prepare("SELECT id FROM history_markers WHERE script = ? AND kind = 'origin'");
+  const id = origin.get(script.scriptId)?.id as string;
   assert.equal(untouched.get(script.scriptId)?.untouched, 1);
   const second = await create();
-  const secondId = await until(async () => published.get(second.scriptId)?.id as string | undefined);
+  const secondId = origin.get(second.scriptId)?.id as string;
   assert.equal(untouched.get(second.scriptId)?.untouched, 1);
 
   const readPath = `${script.path}/${id}`;
@@ -310,13 +300,10 @@ test("version reads use invitation roles, clear untouched, and scope CORS to ver
   assert.equal(untouched.get(script.scriptId)?.untouched, 0);
   const ownerList = await history(run, script.owner.token, script.path);
   assert.deepEqual(ownerList, await history(run, script.guest.token, script.path));
-  const storedBytes = db.prepare("SELECT sum(length(payload)) AS bytes FROM version_chunks WHERE version_id = ?").get(id)?.bytes;
-  assert.deepEqual(ownerList.map(({ id, bytes, names }) => ({ id, bytes, names })), [
-    { id, bytes: storedBytes, names: [] }
-  ]);
+  assert.deepEqual(ownerList.map(({ id, bytes, names }) => ({ id, bytes, names })), [{ id, bytes: state.length, names: [] }]);
   assert.deepEqual(await snapshot(run, readPath, script.guest.token), state);
 
-  for (const path of [script.path, readPath]) {
+  for (const path of [script.path, readPath, `scripts/${script.scriptId}/history`, `scripts/${script.scriptId}/history/0`]) {
     const allowed = await run.owner(path, { headers: { Origin: ORIGIN } }, script.guest.token);
     assert.equal(allowed.status, 200);
     assert.equal(allowed.headers.get("Vary"), "Origin");
@@ -339,6 +326,7 @@ test("version reads use invitation roles, clear untouched, and scope CORS to ver
     assert.equal((await run.owner(path, {}, second.owner.token)).status, 403);
   }
   assert.equal((await run.owner(`${script.path}/${secondId}`, {}, script.owner.token)).status, 404);
+  assert.equal((await run.owner(`scripts/${script.scriptId}/history?before=0`, {}, script.owner.token)).status, 400);
   assert.equal((await run.owner(`scripts/${script.scriptId}/invitations`, { headers: { Origin: ORIGIN } }))
     .headers.get("Access-Control-Allow-Origin"), null);
   run.send(`revoke:${script.guest.id}`);
@@ -348,34 +336,52 @@ test("version reads use invitation roles, clear untouched, and scope CORS to ver
   for (const path of [script.path, readPath]) assert.equal((await run.owner(path, {}, script.owner.token)).status, 403);
 });
 
-test("rechecking an identical live state after restart creates no duplicate", async t => {
+test("held stores keep both writers' packets through unload, and a cold load continues the sequence", async t => {
   const kit = serverHarness(t);
-  const settings = { SPLITPAGE_VERSION_INTERVAL_MS: "100" };
-  kit.seed();
-  const run = kit.launch(settings);
+  const seed = kit.seed();
+  const run = kit.launch({ SPLITPAGE_HISTORY_CHECKPOINT_STORES: "2" });
   const { token } = kit.invitation();
-  const copy = kit.copy(await run.port());
-  await kit.until(() => copy.text() === "word" || undefined);
-  appendText(copy.session, " one", 4);
-  const first = await until(async () => (await history(run, token))[0]);
-  copy.close();
+  const port = await run.port();
+  const ann = kit.copy(port), bo = kit.copy(port);
+  await kit.until(() => ann.text() === "word" && bo.text() === "word" || undefined);
+  run.send("hold");
+  await kit.until(() => run.messages.includes("armed") || undefined);
+  appendText(ann.session, " P", 4);
+  await kit.until(() => run.messages.includes("store-started") || undefined);
+  await kit.until(() => bo.text() === "word P" || undefined);
+  appendText(bo.session, " Q", 6);
+  await kit.until(() => ann.text() === "word P Q" || undefined);
+  ann.close();
+  bo.close();
+  run.send("release");
+  await kit.until(() => storedText(kit.directory) === "word P Q" || undefined);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+  const blocks = () => db.prepare("SELECT first_seq, last_seq FROM history_blocks ORDER BY first_seq").all().map(row => [row.first_seq, row.last_seq]);
+  assert.deepEqual(blocks(), [[1, 2]]);
+  const before = storedState(kit.directory);
   await run.stop("clean");
-  using db = new DatabaseSync(join(kit.directory, DB_NAME));
-  db.exec("UPDATE documents SET version_generation = version_generation + 1");
-  const restarted = kit.launch(settings);
-  await restarted.port();
-  await delay(300);
-  assert.deepEqual(await history(restarted, token), [first]);
-  assert.equal((await status(restarted)).versionBytes, first.bytes);
+
+  const restarted = kit.launch({ SPLITPAGE_HISTORY_CHECKPOINT_STORES: "2" });
+  const fresh = kit.copy(await restarted.port());
+  await kit.until(() => fresh.relay.status().firstSyncDone && fresh.text() === "word P Q" || undefined);
+  appendText(fresh.session, " R", 8);
+  await kit.until(() => storedText(kit.directory) === "word P Q R" || undefined);
+  assert.deepEqual(blocks()[0], [1, 2]);
+  assert.equal(blocks()[1]?.[0], 3);
+  assert.deepEqual(await snapshot(restarted, `scripts/${NAME}/history/0`, token), seed);
+  assert.deepEqual(await snapshot(restarted, `scripts/${NAME}/history/2`, token), before);
+  const latest = historySeq(kit.directory);
+  await until(async () => db.prepare("SELECT 1 FROM history_checkpoints WHERE purpose = 'periodic'").get() ? true : undefined);
+  assert.equal(db.prepare("SELECT through_seq FROM history_checkpoints WHERE purpose = 'periodic'").get()?.through_seq, latest);
+  assert.deepEqual(await snapshot(restarted, `scripts/${NAME}/history/${latest}`, token), storedState(kit.directory));
+  assert.equal(db.prepare("SELECT count(*) AS count FROM history_checkpoints WHERE purpose = 'origin'").get()?.count, 1);
 });
 
-test("a partial history write stays hidden, leaves live state intact after a crash and retries at the interval", async t => {
+test("a large return archives a chunked block with live state in one commit, and a crash before it leaves neither", async t => {
   const kit = serverHarness(t);
   const seed = kit.seed();
   const privateContent = "private-script-sentinel";
-  const settings = {
-    SPLITPAGE_VERSION_INTERVAL_MS: "850", SPLITPAGE_MANAGEMENT_SECRET: randomBytes(32).toString("base64url")
-  };
+  const settings = { SPLITPAGE_MANAGEMENT_SECRET: randomBytes(32).toString("base64url") };
   const secret = settings.SPLITPAGE_MANAGEMENT_SECRET;
   const run = kit.launch(settings);
   const { token } = kit.invitation();
@@ -383,46 +389,39 @@ test("a partial history write stays hidden, leaves live state intact after a cra
   const copy = kit.copy(port);
   await kit.until(() => copy.text() === "word" || undefined);
   appendText(copy.session, privateContent, 4);
-  const first = await until(async () => (await history(run, token))[0]);
+  await kit.until(() => storedText(kit.directory) === "word" + privateContent || undefined);
+  const first = await history(run, token);
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { timeout: 5000 });
-  db.exec(`CREATE TRIGGER failing_chunk BEFORE INSERT ON version_chunks WHEN NEW.part = 1
+  db.exec(`CREATE TRIGGER failing_chunk BEFORE INSERT ON history_block_chunks WHEN NEW.part = 1
     BEGIN SELECT RAISE(ABORT, '${privateContent}'); END`);
-  const returning = kit.copy(port, { kind: "state", state: expandedState(seed, VERSION_CHUNK_BYTES + 80_000) });
+  const large = expandedState(seed, HISTORY_CHUNK_BYTES + 80_000);
+  const returning = kit.copy(port, { kind: "state", state: large });
   await kit.until(() => returning.text() === "word" + privateContent || undefined);
-  const failure = await until(async () => (await status(run, secret)).lastVersionFailure ?? undefined);
-  assert.equal(failure.reason, "version-store-failed");
-  assert.match(failure.at, /^\d{4}-\d\d-\d\dT/);
-  assert.deepEqual(await history(run, token), [first]);
-  const before = await (await run.owner("status", {}, secret)).text();
-  for (const detail of [privateContent, token, secret, kit.directory, NAME]) {
-    assert.equal(before.includes(detail), false);
-    assert.equal((run.output() + run.errors()).includes(detail), false);
-  }
+  const failure = await until(async () => (await status(run, secret)).lastStorageFailure ?? undefined);
+  assert.equal(failure.reason, "document-store-failed");
+  assert.deepEqual(await history(run, token), first);
   const saved = storedState(kit.directory);
-  assert.ok(saved.length > VERSION_CHUNK_BYTES);
+  const before = await (await run.owner("status", {}, secret)).text();
+  for (const detail of [privateContent, token, secret, kit.directory, NAME]) assert.equal(before.includes(detail), false);
   await run.stop("kill");
   copy.close();
   returning.close();
+  db.exec("DROP TRIGGER failing_chunk");
   const restarted = kit.launch(settings);
   await restarted.port();
   assert.deepEqual(storedState(kit.directory), saved);
-  const afterRestart = await until(async () => (await status(restarted, secret)).lastVersionFailure ?? undefined);
-  db.exec("DROP TRIGGER failing_chunk");
-  assert.deepEqual(await history(restarted, token), [first]);
-  const latest = await until(async () => (await history(restarted, token)).find(entry => entry.id !== first.id));
-  assert.ok(latest.createdAt - Date.parse(afterRestart.at) >= 850);
-  assert.deepEqual(await snapshot(restarted, `${HISTORY}/${latest.id}`, token), saved);
-  assert.equal((await status(restarted, secret)).versionBytes, first.bytes + latest.bytes);
-  assert.equal(db.prepare("SELECT count(*) AS count FROM version_chunks WHERE version_id = ?").get(latest.id)?.count, 2);
-  assert.equal(db.prepare("SELECT max(length(payload)) AS bytes FROM version_chunks").get()?.bytes, VERSION_CHUNK_BYTES);
-  const unpublished = db.prepare("SELECT count(*) AS count FROM versions WHERE status <> 'published'");
-  await until(async () => unpublished.get()?.count === 0 || undefined);
-  assert.equal(db.prepare("SELECT count(*) AS count FROM version_chunks").get()?.count, 3);
-  assert.equal(db.prepare(`SELECT count(*) AS count FROM version_chunks
-    LEFT JOIN versions ON id = version_id WHERE status IS NOT 'published'`).get()?.count, 0);
+  assert.deepEqual(await history(restarted, token), first);
+  const again = kit.copy(await restarted.port(), { kind: "state", state: large });
+  await kit.until(() => again.text() === "word" + privateContent && storedState(kit.directory).length > HISTORY_CHUNK_BYTES || undefined);
+  const latest = await until(async () => (await history(restarted, token)).find(entry => !first.some(old => old.id === entry.id)));
+  assert.deepEqual(await snapshot(restarted, `${HISTORY}/${latest.id}`, token), storedState(kit.directory));
+  const reconnect = (await activity(restarted, token)).find(entry => entry.kind === "reconnect");
+  assert.ok(reconnect);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM history_block_chunks WHERE first_seq = ?").get(reconnect.firstSeq)?.count, 2);
+  assert.equal(Number(db.prepare("SELECT max(length(payload)) AS bytes FROM history_block_chunks").get()?.bytes), HISTORY_CHUNK_BYTES);
 });
 
-test("shutdown commits the final live edit and leaves its capture and editor names for restart", async t => {
+test("shutdown commits the final live edit together with its labelled archive", async t => {
   const kit = serverHarness(t);
   kit.seed();
   const run = kit.launch();
@@ -441,144 +440,51 @@ test("shutdown commits the final live edit and leaves its capture and editor nam
   run.send("release");
   assert.deepEqual(await run.exit, { code: 0, exitSignal: null });
   copy.close();
-  using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-  assert.equal(versionStorage(db).total(), 0);
   assert.equal(storedText(kit.directory), "word final");
+  const seq = historySeq(kit.directory);
+  assert.ok(seq > 0);
   const restarted = kit.launch();
-  const version = await until(async () => (await history(restarted, token))[0]);
-  assert.deepEqual(version.names, ["Final Editor"]);
-  assert.deepEqual(await snapshot(restarted, `${HISTORY}/${version.id}`, token), storedState(kit.directory));
+  const [latest] = await history(restarted, token);
+  assert.deepEqual(latest?.names, ["Final Editor"]);
+  assert.deepEqual(await snapshot(restarted, `${HISTORY}/${latest?.id}`, token), storedState(kit.directory));
 });
 
-test("the scheduled sweep keeps the newest in each UTC bucket and the latest even when expired", async t => {
+test("published versions from before the upgrade are never thinned or evicted", async t => {
   const kit = serverHarness(t);
   const state = kit.seed();
-  const compressed = zstdCompressSync(state);
-  const hash = createHash("sha256").update(state).digest();
-  const cutoff = new Date();
-  cutoff.setUTCMinutes(0, 0, 0);
-  const hour = 3_600_000;
-  const day = 24 * hour;
-  const now = cutoff.getTime();
-  const week = Math.floor((now - 45 * day + 3 * day) / (7 * day)) * 7 * day - 3 * day;
-  assert.equal(new Date(week).getUTCDay(), 1);
-  const dayBucket = Math.floor((now - 14 * day) / day) * day;
-  const oldScript = "only-expired-versions";
   kit.provision(NAME);
-  kit.provision(oldScript);
-  const fixtures: [string, number, boolean, string?][] = [
-    ["fresh-new", now - hour + 2000, true],
-    ["fresh-old", now - hour + 1000, true],
-    ["hour-new", now - 2 * day + 2000, true],
-    ["hour-old", now - 2 * day + 1000, false],
-    ["hour-prior", now - 2 * day - 1000, true],
-    ["day-new", dayBucket + 2 * hour, true],
-    ["day-old", dayBucket + hour, false],
-    ["day-prior", dayBucket - 1000, true],
-    ["week-new", week + 2 * day, true],
-    ["week-old", week + day, false],
-    ["week-prior", week - 1000, true],
-    ["expired", now - 100 * day, false],
-    ["lonely-new", now - 100 * day, true, oldScript],
-    ["lonely-old", now - 101 * day, false, oldScript]
-  ];
-  using db = new DatabaseSync(join(kit.directory, DB_NAME));
-  const storage = versionStorage(db);
-  for (const [id, time, , script = NAME] of fixtures) {
-    storage.stage(id, script, 1, time, compressed.length, hash);
-    storage.append(id, 0, compressed);
-  }
-  db.exec("UPDATE versions SET status = 'published'");
-  assert.equal(storage.total(), fixtures.length * compressed.length);
-  const run = kit.launch({ SPLITPAGE_VERSION_THIN_INTERVAL_MS: "50" });
-  const expected = fixtures.filter(([, , keep]) => keep).length * compressed.length;
-  await until(async () => (await status(run)).versionBytes === expected || undefined);
-  assert.deepEqual((await history(run, kit.invitation().token)).map(({ id }) => id),
-    fixtures.filter(([, , keep, script]) => keep && !script).map(([id]) => id));
-  assert.deepEqual((await history(run, kit.invitation(oldScript).token, `scripts/${oldScript}/versions`)).map(({ id }) => id),
-    ["lonely-new"]);
-  await until(async () => db.prepare("SELECT count(*) AS count FROM version_chunks").get()?.count === expected / compressed.length || undefined);
-  assert.deepEqual(storedState(kit.directory), state);
-});
-
-test("publishing evicts oldest versions to fit a per-script budget and an oversized capture preserves history", async t => {
-  const kit = serverHarness(t);
-  const seed = kit.seed();
-  const initial = expandedState(seed, 4000);
-  const budget = zstdCompressSync(initial).length * 2 + 180;
-  const run = kit.launch({
-    SPLITPAGE_VERSION_INTERVAL_MS: "100", SPLITPAGE_VERSION_BUDGET_BYTES: String(budget)
-  });
-  const created = await run.createScriptWithCredentials(randomUUID(), initial);
-  assert.ok(created.guest);
-  const { token } = created.guest;
-  const path = `scripts/${created.scriptId}/versions`;
-  const first = await until(async () => (await history(run, token, path))[0]);
-  const copy = kit.copy(await run.port(), { kind: "empty" }, created.scriptId, token);
-  await kit.until(() => copy.text() === "word" || undefined);
-  appendText(copy.session, " one", 4);
-  const second = await until(async () => (await history(run, token, path)).find(entry => entry.id !== first.id));
-  assert.deepEqual(await history(run, token, path), [second, first]);
-  appendText(copy.session, " two", 8);
-  const third = await until(async () => (await history(run, token, path)).find(entry => entry.id !== first.id && entry.id !== second.id));
-  assert.deepEqual(await history(run, token, path), [third, second]);
-  assert.equal((await run.owner(`${path}/${first.id}`, {}, token)).status, 404);
-  assert.equal((await status(run)).versionBytes, third.bytes + second.bytes);
-  assert.ok(third.bytes + second.bytes <= budget);
-
-  const oversize = kit.copy(await run.port(), { kind: "state", state: expandedState(seed, budget * 2, "oversized") },
-    created.scriptId, token);
-  await kit.until(() => oversize.text() === "word one two" || undefined);
-  const failure = await until(async () => (await status(run)).lastVersionFailure ?? undefined);
-  assert.equal(failure.reason, "snapshot-over-budget");
-  assert.deepEqual(await history(run, token, path), [third, second]);
-  assert.equal((await status(run)).versionBytes, third.bytes + second.bytes);
-  assert.ok(storedState(kit.directory, created.scriptId).length > budget);
-  await delay(350);
-  assert.deepEqual((await status(run)).lastVersionFailure, failure);
-  appendText(oversize.session, " three", 12);
-  const changedFailure = await until(async () => {
-    const next = (await status(run)).lastVersionFailure;
-    if (next && next.at !== failure.at) return next;
-  });
-  assert.equal(changedFailure.reason, "snapshot-over-budget");
-  assert.deepEqual(await history(run, token, path), [third, second]);
-});
-
-test("retention includes the exact 6-hour, 7-day, 30-day and 90-day boundaries", t => {
-  const kit = serverHarness(t);
-  const state = kit.seed();
-  const hour = 3_600_000;
-  const day = 24 * hour;
-  const now = Date.UTC(2026, 10, 26, 12, 30);
   const compressed = zstdCompressSync(state);
   const hash = createHash("sha256").update(state).digest();
-  const cases = [
-    { script: "six-hours", cutoff: 6 * hour, older: -2, newer: 1, keep: ["latest", "newer", "edge", "outside"] },
-    { script: "seven-days", cutoff: 7 * day, older: -hour, newer: 1, keep: ["latest", "newer", "outside"] },
-    { script: "thirty-days", cutoff: 30 * day, older: -day, newer: 1, keep: ["latest", "newer", "outside"] },
-    { script: "ninety-days", cutoff: 90 * day, older: -2, newer: 7 * day, keep: ["latest", "newer", "edge"] }
-  ];
-  for (const { script } of cases) kit.provision(script);
-  using db = new DatabaseSync(join(kit.directory, DB_NAME));
-  const storage = versionStorage(db);
-  for (const { script, cutoff, older, newer, keep } of cases) {
-    const at = now - cutoff;
-    for (const [name, time] of [["latest", now], ["newer", at + newer], ["edge", at], ["outside", at - 1], ["older", at + older]] as const) {
-      const id = `${script}/${name}`;
-      storage.stage(id, script, 1, time, compressed.length, hash);
-      storage.append(id, 0, compressed);
-      db.prepare("UPDATE versions SET status = 'published' WHERE id = ?").run(id);
+  const ages = [0, 1, 2, 40, 100, 400];
+  const ids = ages.map(() => randomUUID());
+  {
+    using db = new DatabaseSync(join(kit.directory, DB_NAME));
+    const stage = db.prepare(`INSERT INTO versions (id, script, generation, created_at, bytes, content_hash, names, status)
+      VALUES (?, ?, 1, ?, ?, ?, '[]', 'published')`);
+    const chunk = db.prepare("INSERT INTO version_chunks (version_id, part, payload) VALUES (?, 0, ?)");
+    for (const [index, age] of ages.entries()) {
+      const id = ids[index] ?? "";
+      stage.run(id, NAME, Date.now() - age * 86_400_000 - 1000, compressed.length, hash);
+      chunk.run(id, compressed);
     }
-    storage.thin(script, now, 64 * 1024 * 1024);
-    assert.deepEqual(storage.list(script).map(({ id }) => id.slice(script.length + 1)), keep);
   }
+  const run = kit.launch();
+  const { token } = kit.invitation();
+  const copy = kit.copy(await run.port());
+  await kit.until(() => copy.text() === "word" || undefined);
+  appendText(copy.session, " kept", 4);
+  await kit.until(() => storedText(kit.directory) === "word kept" || undefined);
+  await delay(300);
+  const listed = (await history(run, token)).map(entry => entry.id);
+  assert.deepEqual(listed.slice(-ids.length), ids);
+  assert.equal((await status(run)).versionBytes, ids.length * compressed.length);
+  assert.deepEqual(await snapshot(run, `${HISTORY}/${ids.at(-1)}`, token), state);
 });
 
-test("backup pauses capture, verifies both version tables, and restore preserves versions with invitations revoked", async t => {
+test("backup during live edits verifies every history table, and restore keeps history with invitations revoked", async t => {
   const kit = serverHarness(t);
   kit.seed();
-  const run = kit.launch({ SPLITPAGE_VERSION_INTERVAL_MS: "100" });
+  const run = kit.launch();
   const { token } = kit.invitation();
   const port = await run.port();
   const copy = kit.copy(port), observer = kit.copy(port);
@@ -586,31 +492,26 @@ test("backup pauses capture, verifies both version tables, and restore preserves
   copy.relay.publishPresence({ name: "Editor", color: hashedPersonColor("Editor"), view: "split", beat: null, side: null, caret: null });
   await kit.until(() => observer.peers().some(peer => peer.name === "Editor") || undefined);
   appendText(copy.session, " one", 4);
-  const original = await until(async () => (await history(run, token))[0]);
-  assert.deepEqual(original.names, ["Editor"]);
+  await kit.until(() => storedText(kit.directory) === "word one" || undefined);
+  const original = await history(run, token);
+  assert.deepEqual(original[0]?.names, ["Editor"]);
   const saved = storedState(kit.directory);
+  const savedSeq = historySeq(kit.directory);
   const env = { SPLITPAGE_DATA_DIR: kit.directory };
   const archive = await backupRelay(env, async (source, pending) => {
     appendText(copy.session, " two", 8);
-    await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length >= 2 || undefined);
-    await delay(300);
-    assert.deepEqual(await history(run, token), [original]);
-    assert.equal(storedText(kit.directory), "word one two");
+    await kit.until(() => storedText(kit.directory) === "word one two" || undefined);
     return backup(source, pending);
   });
-  await until(async () => (await history(run, token)).length === 2 || undefined);
   const backupPath = join(kit.directory, "backups", archive);
   using source = new DatabaseSync(join(backupPath, DB_NAME), { readOnly: true });
+  assert.equal(source.prepare("SELECT history_seq FROM documents WHERE name = ?").get(NAME)?.history_seq, savedSeq);
   const copyPath = join(kit.directory, "copy.sqlite");
   await backup(source, copyPath);
   using changed = new DatabaseSync(copyPath);
   verifyCopy(source, changed);
-  changed.exec("UPDATE versions SET names = '[\"other\"]'");
-  assert.throws(() => verifyCopy(source, changed), /versions differ/);
-  changed.prepare("UPDATE versions SET names = ?").run(JSON.stringify(original.names));
-  changed.exec("DELETE FROM version_chunks");
-  assert.throws(() => verifyCopy(source, changed), /missing version chunks/);
-  assert.throws(() => verifyCopy(changed, changed), /incomplete published version/);
+  changed.exec("UPDATE history_markers SET editors = '[\"other\"]'");
+  assert.throws(() => verifyCopy(source, changed), /history markers differ/);
 
   const target = join(kit.directory, "restored");
   await restoreRelay(backupPath, target);
@@ -625,7 +526,32 @@ test("backup pauses capture, verifies both version tables, and restore preserves
   });
   assert.equal(issued.status, 201);
   const fresh = (await issued.json() as { token: string }).token;
-  assert.deepEqual(await history(restored, fresh), [original]);
-  assert.deepEqual(await snapshot(restored, `${HISTORY}/${original.id}`, fresh), saved);
-  assert.equal((await status(restored)).versionBytes, original.bytes);
+  assert.deepEqual(await history(restored, fresh), original);
+  assert.deepEqual(await snapshot(restored, `${HISTORY}/${original[0]?.id}`, fresh), saved);
+});
+
+test("a relay starting on v8 storage upgrades it and still serves the old versions to a 0.5 client", async t => {
+  const kit = serverHarness(t);
+  writeFileSync(join(kit.directory, DB_NAME), zstdDecompressSync(Buffer.from(fixture.database, "base64")));
+  kit.redact(fixture.ownerToken);
+  const run = kit.launch();
+  const port = await run.port();
+  const client = sharedVersionHttp(`http://127.0.0.1:${port}`, fixture.script, fixture.ownerToken);
+  const listed = await client.list(t.signal);
+  assert.deepEqual(listed.map(entry => entry.names), [["Bea", "Cy"], ["Ada"], []]);
+  const legacy = await client.read(listed[1]?.id ?? "", t.signal);
+  const head = storedState(kit.directory, fixture.script);
+  assert.deepEqual(await client.read(listed[0]?.id ?? "", t.signal), head);
+  assert.notDeepEqual(legacy, head);
+  const copy = kit.copy(port, { kind: "empty" }, fixture.script, fixture.ownerToken);
+  await kit.until(() => copy.text() === "word legacy pending" || undefined);
+  appendText(copy.session, " after", 19);
+  await kit.until(() => storedText(kit.directory, fixture.script) === "word legacy pending after" || undefined);
+  const after = await client.list(t.signal);
+  assert.equal(after.length, 4);
+  assert.deepEqual(after.slice(1).map(entry => entry.id), listed.map(entry => entry.id));
+  assert.deepEqual(await client.read(after[0]?.id ?? "", t.signal), storedState(kit.directory, fixture.script));
+  assert.deepEqual(await client.read(listed[0]?.id ?? "", t.signal), head);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+  await until(async () => db.prepare("SELECT 1 FROM versions WHERE script = ?").get(fixture.deletedScript) ? undefined : true);
 });

@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { writeSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
 import { Database } from "@hocuspocus/extension-database";
 import { Server } from "@hocuspocus/server";
 import type { Connection, Document, Extension } from "@hocuspocus/server";
@@ -23,15 +24,16 @@ import {
   MAX_WS_FRAGMENTS,
   RETRY_AFTER_SECONDS
 } from "./limits.ts";
+import { historyCapture } from "./history-capture.ts";
+import { historyMaintenance } from "./history-maintenance.ts";
+import { historyStorage } from "./history-storage.ts";
 import { ownerRequests } from "./owner-http.ts";
 import { pictureApi } from "./pictures.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
-import { claimWriter, openWriter } from "./storage.ts";
-import { versionRequests } from "./version-http.ts";
+import { claimWriter, DB_NAME, openWriter } from "./storage.ts";
+import { readCutInWorker, versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
-import { versionHistory } from "./versions.ts";
-import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
 
 const DOCUMENT_BYTES = 15_000_000;
 const VERSION_READ_LIMIT = 4;
@@ -58,7 +60,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const {
     directory, deployment, port, origins, debounce, maxDebounce, managementSecret,
     maxConnections, maxConnectionsPerInvitation, maxConnectionsPerGuestInvitation, maxMessagesPerSecond, maxUploadsInFlight,
-    versions: versionOptions
+    history: historyOptions
   } = relayConfig(env);
   const limits = createRelayLimits({
     maxConnections,
@@ -71,13 +73,15 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let pictures: ReturnType<typeof pictureApi>;
   let access: ReturnType<typeof scriptAccess>;
   let versions: ReturnType<typeof versionStorage>;
-  let history: ReturnType<typeof versionHistory>;
+  let archive: ReturnType<typeof historyStorage>;
+  let history: ReturnType<typeof historyMaintenance>;
   try {
     db = openWriter(directory);
     access = scriptAccess(db, limits.hasConnectedInvitation);
     pictures = pictureApi(db, directory, access, origins, maxUploadsInFlight);
     versions = versionStorage(db);
-    history = versionHistory(versions, directory, versionOptions);
+    archive = historyStorage(db, historyOptions);
+    history = historyMaintenance(archive, versions, directory);
   } catch (error) {
     db?.close();
     lock.close();
@@ -104,7 +108,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const load = db.prepare("SELECT state FROM documents WHERE name = ?");
   const size = db.prepare("SELECT length(state) AS bytes FROM documents WHERE name = ?");
   type Admission = { invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string };
-  const editingNames = new WeakMap<Document, Set<string>>();
+  const capture = historyCapture(archive, history.checkpoint);
   const storage = new Database({
     async fetch({ documentName }) {
       try {
@@ -115,16 +119,13 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       }
     },
     async store({ document, documentName, state }) {
-      let editorsStored: boolean;
       try {
-        editorsStored = versions.storeDocument(documentName, state, editingNames.get(document));
+        capture.store(documentName, document, state);
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
         throw error;
       }
-      editingNames.delete(document);
-      history.changed(documentName, editorsStored);
     }
   });
   function requireAccess(context: Admission): void {
@@ -156,27 +157,20 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
 
   function deleteScript(name: string): boolean {
     if (!access.deleteScript(name)) return false;
-    history.reclaimSoon(name);
+    history.reclaimSoon();
     closeRemovedAccess();
     return true;
   }
 
   function abandonCreation(id: string) {
     const result = access.abandon(id);
-    if (result === "deleted") {
-      const creation = access.findCreation(id);
-      if (creation) history.reclaimSoon(creation.script);
-    }
+    if (result === "deleted") history.reclaimSoon();
     return result;
   }
 
   const manage = ownerRequests(managementSecret, DOCUMENT_BYTES, {
     findCreation: access.findCreation,
-    async create(creationId, bytes, hash, password) {
-      const created = await access.create(creationId, bytes, hash, password);
-      if (created.owner) history.changed(created.scriptId);
-      return created;
-    },
+    create: access.create,
     abandonCreation,
     listScripts: access.listScripts,
     issue: access.issue,
@@ -202,11 +196,12 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     openDocuments: () => relay.hocuspocus.getDocumentsCount(),
     uploadsInFlight: () => pictures.inFlight(),
     lastStorageFailure: () => lastStorageFailure,
-    versionBytes: versions.total,
     lastVersionFailure: history.lastFailure
   });
-  const versionRequest = versionRequests(versions, access, origins, {
-    documentBytes: DOCUMENT_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
+  const databasePath = join(directory, DB_NAME);
+  const versionRequest = versionRequests(versions, archive, access, origins, {
+    documentBytes: DOCUMENT_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping,
+    readCut: (script, seq, signal) => readCutInWorker({ path: databasePath, script, seq }, signal)
   });
 
   const limitsExtension: Extension<Admission> = {
@@ -284,17 +279,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async onDisconnect({ context }) {
       if (context?.reservationId) limits.releaseInvitation(context.reservationId);
     },
-    async onChange({ document, connection }) {
-      if (!connection) return;
-      for (const client of document.getClients(connection)) {
-        if (typeof client !== "number") continue;
-        const profile: unknown = document.awareness.getStates().get(client)?.[PRESENCE_FIELD];
-        const name = profile && typeof profile === "object" && "name" in profile ? presenceName(profile.name) : "";
-        if (!name) continue;
-        let names = editingNames.get(document);
-        if (!names) editingNames.set(document, names = new Set());
-        names.add(name);
-      }
+    async afterLoadDocument({ document }) {
+      capture.attach(document);
     },
     async beforeHandleMessage({ context, socketId }) {
       requireAccess(context);
@@ -318,6 +304,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       let release!: () => void;
       const done = new Promise<void>(resolve => { release = resolve; });
       writes.set(document, { connection, done, release });
+      capture.returning(connection, returning);
       if (!returning || snapshotContainsUpdate(snapshot(document), payload)) return;
       if (connection.readOnly || exceedsMergeLimit(document, payload)) {
         connection.readOnly = true;
@@ -325,6 +312,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       }
     },
     async afterHandleMessage({ document, connection }) {
+      capture.returning(connection, false);
       const active = writes.get(document);
       if (active?.connection !== connection) return;
       writes.delete(document);

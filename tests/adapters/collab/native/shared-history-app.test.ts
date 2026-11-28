@@ -75,7 +75,7 @@ test("shared history reads relay versions, saves a separate file, and restores a
   assert.equal(historical.commands.setField({ kind: "gallery", id: "B" }, { imageRef: picture }).kind, "written");
   const stored = historical.encodeState(), scriptDocId = historical.document().docId;
   historical.close();
-  const run = kit.launch({ SPLITPAGE_VERSION_INTERVAL_MS: "100" });
+  const run = kit.launch();
   const port = await run.port();
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), stored);
   assert.ok(owner && guest);

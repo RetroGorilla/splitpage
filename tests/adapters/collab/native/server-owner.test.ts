@@ -64,8 +64,11 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
   const valid = isPlainObject(parsed) &&
     hasExactKeys(parsed, [
       "connections", "uploadsInFlight", "storedBytes", "pictureBytes", "lastStorageFailure",
-      "versionBytes", "lastVersionFailure", "lastBackupAt"
+      "versionBytes", "history", "lastVersionFailure", "lastBackupAt"
     ]) &&
+    isPlainObject(parsed.history) &&
+    hasExactKeys(parsed.history, ["packets", "archiveBytes", "checkpointBytes", "beforeRestoreBytes", "addedLastDay", "addedLastWeek"]) &&
+    Object.values(parsed.history).every(isNonNegativeInteger) &&
     isPlainObject(parsed.connections) &&
     hasExactKeys(parsed.connections, ["total", "authenticated", "documents"]) &&
     isNonNegativeInteger(parsed.connections.total) &&
@@ -471,6 +474,7 @@ test("rotation failure diagnostics redact secrets while preserving static payloa
     pictureBytes: 42,
     lastStorageFailure: null,
     versionBytes: 0,
+    history: { packets: 0, archiveBytes: 0, checkpointBytes: 0, beforeRestoreBytes: 0, addedLastDay: 0, addedLastWeek: 0 },
     lastVersionFailure: null,
     lastBackupAt: null
   };
@@ -655,7 +659,7 @@ function seedLegacyDatabase(directory: string, version: 1 | 2 | 3 | 4, options: 
   assert.equal(verifyDatabase(db), version);
 }
 
-test("storage v4 upgrades all populated tables to v8 atomically", async t => {
+test("storage v4 upgrades all populated tables to v9 atomically", async t => {
   const kit = serverHarness(t);
   const state = kit.seed();
   const dir = join(kit.directory, "atomic-v4");
@@ -684,13 +688,20 @@ test("storage v4 upgrades all populated tables to v8 atomically", async t => {
   before.exec("DROP TABLE version_chunks");
   const run = kit.launch({ SPLITPAGE_DATA_DIR: dir }, new URL("./server-process.ts", import.meta.url));
   await run.port();
-  assert.equal(verifyDatabase(before), 8);
+  assert.equal(verifyDatabase(before), 9);
   assert.deepEqual(orderedRows(), expected);
   assert.equal(before.prepare("SELECT kind FROM invitations WHERE id = 'guest-link'").get()?.kind, "link");
   assert.deepEqual(storedState(dir, "created"), state);
   assert.deepEqual(storedState(dir, "original"), state);
   assert.equal(before.prepare("SELECT count(*) AS count FROM versions").get()?.count, 0);
-  assert.equal(before.prepare("SELECT count(*) AS count FROM version_editors").get()?.count, 0);
+  assert.equal(before.prepare("SELECT sql FROM sqlite_schema WHERE name = 'version_editors'").get(), undefined);
+  assert.equal(before.prepare("SELECT count(*) AS count FROM history_blocks").get()?.count, 0);
+  assert.deepEqual(before.prepare("SELECT script, kind, editors FROM history_markers ORDER BY script").all()
+    .map(row => ({ ...row })), [
+    { script: "created", kind: "origin", editors: "[]" },
+    { script: "original", kind: "origin", editors: "[]" }
+  ]);
+  assert.equal(before.prepare("SELECT schema, upgraded_from FROM relay_meta").get()?.upgraded_from, 4);
 });
 
 for (const version of [1, 2, 3] as const) {
@@ -755,7 +766,7 @@ for (const version of [1, 2, 3] as const) {
     }
     assert.deepEqual(storedState(legacyDir, restored.scriptId), tempSession);
     const currentBackup = await backupRelay(env);
-    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 8]] as const) {
+    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 9]] as const) {
       using copy = new DatabaseSync(join(legacyDir, "backups", file, DB_NAME), { readOnly: true });
       assert.equal(verifyDatabase(copy), expectedVersion);
       if (expectedVersion >= 2) {
@@ -763,7 +774,7 @@ for (const version of [1, 2, 3] as const) {
       }
     }
     using live = new DatabaseSync(join(legacyDir, DB_NAME), { readOnly: true });
-    assert.equal(verifyDatabase(live), 8);
+    assert.equal(verifyDatabase(live), 9);
     assert.equal(live.prepare("SELECT count(*) AS count FROM script_pictures").get()?.count, version === 3 ? 1 : 0);
   });
 }

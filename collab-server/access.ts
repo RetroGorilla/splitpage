@@ -26,6 +26,9 @@ export interface ScriptSummary {
   readonly id: string;
   readonly status: "pending" | "active" | "deleted";
   readonly untouched: boolean;
+  readonly liveBytes: number;
+  readonly historyBytes: number;
+  readonly beforeRestoreBytes: number;
 }
 
 export interface AuthenticatedInvitation {
@@ -85,9 +88,16 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     FROM creations c JOIN scripts s ON s.name = c.script WHERE c.id = ?`);
   const recordCreation = db.prepare("INSERT INTO creations (id, script, content_hash) VALUES (?, ?, ?)");
   const initialize = db.prepare("INSERT INTO documents (name, state, version_generation) VALUES (?, ?, 1)");
+  const markOrigin = db.prepare("INSERT INTO history_markers (script, id, kind, target_seq, created_at) VALUES (?, ?, 'origin', 0, ?)");
   const activate = db.prepare("UPDATE scripts SET status = 'active' WHERE name = ?");
   const list = db.prepare("SELECT id, label, role, revoked FROM invitations WHERE script = ? ORDER BY id");
-  const listScriptsQuery = db.prepare("SELECT name, status, untouched FROM scripts ORDER BY name");
+  const listScriptsQuery = db.prepare(`SELECT name, status, untouched,
+    coalesce((SELECT length(state) FROM documents WHERE documents.name = scripts.name), 0) AS live_bytes,
+    coalesce((SELECT sum(compressed_bytes) FROM history_blocks WHERE script = name), 0) +
+    coalesce((SELECT sum(compressed_bytes) FROM history_checkpoints WHERE script = name AND purpose <> 'before-restore'), 0) +
+    coalesce((SELECT sum(bytes) FROM versions WHERE script = name AND status = 'published'), 0) AS history_bytes,
+    coalesce((SELECT sum(compressed_bytes) FROM history_checkpoints WHERE script = name AND purpose = 'before-restore'), 0) AS restore_bytes
+    FROM scripts ORDER BY name`);
 
   function mintInvitation(name: string, label: string, role: InvitationRole, creationId: string | null,
     kind: InvitationKind = "invitation", parentLink: string | null = null): IssuedInvitation {
@@ -167,6 +177,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           register.run(name, "pending", 1);
           recordCreation.run(creationId, name, contentHash);
           initialize.run(name, bytes);
+          markOrigin.run(name, randomUUID(), Date.now());
           if (key) writePassword.run(name, salt, key);
           activate.run(name);
           const owner = mintInvitation(name, "Owner", "owner", creationId);
@@ -206,10 +217,13 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       return outcome;
     },
     listScripts(): ScriptSummary[] {
-      return listScriptsQuery.all().map(({ name, status, untouched }) => ({
+      return listScriptsQuery.all().map(({ name, status, untouched, live_bytes, history_bytes, restore_bytes }) => ({
         id: String(name),
         status: status as ScriptSummary["status"],
-        untouched: untouched === 1
+        untouched: untouched === 1,
+        liveBytes: Number(live_bytes),
+        historyBytes: Number(history_bytes),
+        beforeRestoreBytes: Number(restore_bytes)
       }));
     },
     list(name: string) {

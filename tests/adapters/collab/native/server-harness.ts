@@ -270,6 +270,14 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
   return { directory, launch, copy, seed, until, provision, invitation, redact };
 }
 
+export function downgradeToV8(db: DatabaseSync): void {
+  db.exec(`DROP TABLE history_activity; DROP TABLE history_block_chunks; DROP TABLE history_checkpoint_chunks; DROP TABLE history_markers;
+    DROP TABLE history_blocks; DROP TABLE history_checkpoints; DROP TABLE relay_meta;
+    ALTER TABLE documents DROP COLUMN restore_epoch; ALTER TABLE documents DROP COLUMN history_seq;
+    CREATE TABLE version_editors (script TEXT NOT NULL REFERENCES documents(name) ON DELETE CASCADE, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80), generation INTEGER NOT NULL CHECK (generation > 0), PRIMARY KEY (script, name)) STRICT;
+    PRAGMA user_version = 8`);
+}
+
 export function storedState(directory: string, name = NAME) {
   using db = new DatabaseSync(join(directory, DB_NAME), { readOnly: true });
   const state = db.prepare("SELECT state FROM documents WHERE name = ?").get(name)?.state;
@@ -278,7 +286,11 @@ export function storedState(directory: string, name = NAME) {
 }
 
 export function storedText(directory: string, name = NAME) {
-  const session = openNativeSession({ kind: "state", state: storedState(directory, name) }, OPTIONS);
+  return stateText(storedState(directory, name));
+}
+
+export function stateText(state: Uint8Array) {
+  const session = openNativeSession({ kind: "state", state }, OPTIONS);
   try {
     return session.document().rows[0]?.audioText;
   } finally {

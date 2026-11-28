@@ -42,6 +42,15 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
     const scriptsOut = await execCli([REMOTE, "scripts"]);
     const scripts = JSON.parse(scriptsOut) as { id: string; status: string; untouched: boolean }[];
     assert.equal(scripts.some(entry => entry.id === created.scriptId && entry.status === "active" && entry.untouched === true), true);
+    const sizes = JSON.parse(scriptsOut) as { id: string; liveBytes: number; historyBytes: number; beforeRestoreBytes: number }[];
+    const createdSize = sizes.find(entry => entry.id === created.scriptId);
+    assert.ok(createdSize && createdSize.liveBytes === state.byteLength);
+    assert.equal(createdSize.historyBytes, 0);
+    assert.equal(createdSize.beforeRestoreBytes, 0);
+    const status = JSON.parse(await execCli([REMOTE, "status"])) as { storedBytes: number; history: Record<string, number> };
+    assert.equal(status.storedBytes > 0, true);
+    assert.deepEqual(Object.keys(status.history),
+      ["packets", "archiveBytes", "checkpointBytes", "beforeRestoreBytes", "addedLastDay", "addedLastWeek"]);
 
     const guestLink = await execCli([REMOTE, "issue", created.scriptId, "guest", "Clip Editor"]);
     const parsedGuestUrl = new URL(guestLink);
@@ -121,6 +130,7 @@ test("owner CLI enforces https origin, secret presence, valid role and argument 
   for (const badArgs of [
     ["http://relay.example.test", "scripts"],
     [REMOTE, "scripts", "extra"],
+    [REMOTE, "status", "extra"],
     [REMOTE, "issue", "script-1", "LabelWithoutRole"],
     [REMOTE, "issue", "script-1", "admin", "BadRole"],
     [REMOTE, "issue", "script-1", "guest", "   "],
