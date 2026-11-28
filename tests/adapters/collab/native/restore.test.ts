@@ -185,6 +185,42 @@ test("an unused later tag disappears from Production but keeps its record and ke
   } finally { head.close(); }
 });
 
+test("a collaborator's edit to a later shot survives in the hidden record with all its props", () => {
+  const old = seed(), head = open(old);
+  try {
+    written(head.commands.typeText(anchor(head, 0, 0, "A", "visual"), "B-roll: Desk", {}));
+    written(head.commands.closeBroll("A"));
+    const [shot] = head.document().brollShots;
+    assert.ok(shot);
+    written(head.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Lamp" }));
+    written(head.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Card" }));
+    const headState = head.encodeState();
+    const guest = open(headState, 1103), observer = open(headState, 1104);
+    const record = (session: RestoreTestSession) => session.ydoc.getMap<Y.Map<unknown>>("shots").get(shot.id);
+    try {
+      const beforeEdit = Y.encodeStateVector(guest.ydoc);
+      written(guest.commands.changeRegistry({ kind: "set", collection: "shots", ids: [shot.id], fields: { notes: "Keep the alternate take" } }));
+      assert.equal(guest.document().brollShots[0]?.notes, "Keep the alternate take");
+      const editedRecord = record(guest);
+      assert.ok(editedRecord);
+      const expected = { ...editedRecord.toJSON(), removed: true };
+      const edit = Y.encodeStateAsUpdate(guest.ydoc, beforeEdit), update = restore(old, head.ydoc);
+      receive(head, update);
+      receive(head, edit);
+      receive(guest, update);
+      receive(observer, edit);
+      receive(observer, update);
+      const reopened = open(observer.encodeState(), 1105);
+      try {
+        for (const copy of [head, guest, observer, reopened]) {
+          assert.deepEqual(record(copy)?.toJSON(), expected);
+          assert.deepEqual(copy.document().brollShots, []);
+        }
+      } finally { reopened.close(); }
+    } finally { guest.close(); observer.close(); }
+  } finally { head.close(); }
+});
+
 test("restores the historical winner, group and alternatives of concurrently created tags", () => {
   const initial = seed(), left = open(initial, 104), right = open(initial, 105);
   try {
@@ -301,6 +337,28 @@ test("new native writers redraw an initial ID inside the reserved range", () => 
       assert.ok([...ids.keys()].every(id => id >= 1024), "the initial share must also be outside the reserved range");
     } finally { for (const session of sessions) session.close(); }
   } finally { Reflect.deleteProperty(Y.Doc.prototype, "clientID"); }
+});
+
+test("a later peer clash that draws a reserved ID redraws it before the next local write", () => {
+  const old = seed(), editor = open(old, 1102), peer = open(old, 1102);
+  let client = editor.ydoc.clientID, assignments = 0;
+  Object.defineProperty(editor.ydoc, "clientID", {
+    configurable: true,
+    get: () => client,
+    set(next: number) { client = ++assignments === 1 ? 1 : next; }
+  });
+  try {
+    written(peer.commands.typeText(anchor(peer, 0), "peer ", {}));
+    receive(editor, peer.encodeState());
+    const afterClash = assignments;
+    assert.ok(afterClash >= 2);
+    assert.ok(editor.ydoc.clientID >= 1024);
+    const afterPeer = Y.encodeStateVector(editor.ydoc);
+    written(editor.commands.typeText(anchor(editor, 0), "local ", {}));
+    const local = Y.decodeUpdate(Y.encodeStateAsUpdate(editor.ydoc, afterPeer));
+    assert.deepEqual([...new Set(local.structs.map(item => item.id.client))], [editor.ydoc.clientID]);
+    assert.equal(assignments, afterClash);
+  } finally { editor.close(); peer.close(); }
 });
 
 test("rejects a version with missing structs and a live state with pending deletions", () => {

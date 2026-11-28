@@ -161,6 +161,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     // why: successive peer updates can remove and restore a caret before publication's microtask
     caretObservers?.forEach(observe => script.guardSharedCallback(() => observe(transaction)));
     if (!transaction.local) {
+      useNativeWriterClientId(doc);
       peerRevision = revision + 1;
       journal?.peer();
     }

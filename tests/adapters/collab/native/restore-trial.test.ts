@@ -10,12 +10,31 @@ import type { RestoreTestSession } from "./restore-harness.ts";
 const writerId = 1201;
 const guestId = 1202;
 const beat = (id: string) => ({ kind: "beat", id } as const);
-const variants = 4;
 const trialsPerClass = 100;
+const beatIds = ["A", "B", "C", "D", "E", "F", "G"];
+const textBeats = ["A", "B", "G"];
+const tags = ["t_lamp", "t_card", "t_desk"];
 
 interface TrialCommands {
+  readonly key: readonly unknown[];
   readonly writeHead: (session: RestoreTestSession) => void;
   readonly editGuest: (session: RestoreTestSession, sawHead: boolean) => void;
+}
+
+function seededRandom(seed: number): () => number {
+  let state = Math.imul(seed + 1, 0x9e3779b9);
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 2 ** 32;
+  };
+}
+
+function choose<T>(random: () => number, entries: readonly T[]): T {
+  const chosen = entries[Math.floor(random() * entries.length)];
+  assert.ok(chosen !== undefined);
+  return chosen;
 }
 
 function type(session: RestoreTestSession, id: string, offset: number, text: string, cell: "narration" | "visual" = "narration") {
@@ -26,16 +45,16 @@ function move(session: RestoreTestSession, id: string, before: string) {
   written(session.commands.moveBlocks([beat(id)], beat(before)));
 }
 
-function trialVersion(): { old: Uint8Array; shot: string } {
+function trialVersion(): { old: Uint8Array; shots: readonly string[] } {
   const base = open(seed({
     rows: [
       { id: "A", audioText: "abcdefghijklmnop", visualText: "visual" },
-      { id: "B", audioText: "qrstuvwxyz" },
+      { id: "B", audioText: "qrstuvwxyz", visualText: "camera" },
       { id: "C", audioText: "0123456789" },
       { id: "D", audioText: "ABCDEF" },
       { id: "E", audioText: "GHIJKL" },
       { id: "F", audioText: "MNOPQR" },
-      { id: "G", audioText: "STUVWXYZ" }
+      { id: "G", audioText: "STUVWXYZ", visualText: "lights" }
     ],
     productionTags: [
       { id: "t_lamp", name: "Lamp", cat: "prop" },
@@ -45,99 +64,117 @@ function trialVersion(): { old: Uint8Array; shot: string } {
     people: [{ id: "crew", name: "Crew" }]
   }));
   try {
-    type(base, "C", 0, "B-roll: Window", "visual");
-    written(base.commands.closeBroll("C"));
-    const [shot] = base.document().brollShots;
-    assert.ok(shot);
-    written(base.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Lamp" }));
-    written(base.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Card" }));
-    return { old: base.encodeState(), shot: shot.id };
+    for (const [id, name] of [["C", "Window"], ["D", "Stairs"], ["E", "Door"], ["F", "Hall"]] as const) {
+      type(base, id, 0, `B-roll: ${name}`, "visual");
+      written(base.commands.closeBroll(id));
+    }
+    const shots = base.document().brollShots.map(shot => {
+      assert.ok(shot);
+      written(base.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Lamp" }));
+      written(base.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Card" }));
+      return shot.id;
+    });
+    return { old: base.encodeState(), shots };
   } finally { base.close(); }
 }
 
-function ordinaryTyping(index: number): TrialCommands {
-  const cell = index % variants < 2 ? "narration" : "visual";
-  const at = 1 + Math.floor(index / variants) % 3;
-  const token = `{${index}}`;
+function ordinaryTyping(random: () => number): TrialCommands {
+  const cell = choose(random, ["narration", "visual"] as const), id = choose(random, textBeats);
+  const at = choose(random, [1, 2, 3, 4]), replace = choose(random, [false, true]);
   return {
-    writeHead: session => type(session, "A", 0, "!", cell),
+    key: [id, cell, at, replace],
+    writeHead: session => type(session, id, 0, "!", cell),
     editGuest(session, sawHead) {
       const from = at + Number(sawHead);
-      if (index % 2 === 0) type(session, "A", from, token, cell);
-      else written(session.commands.replaceText(anchor(session, from, from + 1, "A", cell), [{ text: token, marks: {} }]));
+      if (replace) written(session.commands.replaceText(anchor(session, from, from + 1, id, cell), [{ text: "{}", marks: {} }]));
+      else type(session, id, from, "{}", cell);
     }
   };
 }
 
-function overlappingTyping(index: number): TrialCommands {
-  const at = 2 + Math.floor(index / variants) % 8;
-  const token = `{${index}}`;
-  switch (index % variants) {
+function overlappingTyping(random: () => number): TrialCommands {
+  const id = choose(random, textBeats), at = choose(random, [2, 3, 4, 5, 6]);
+  const variant = choose(random, [0, 1, 2, 3]), key = [id, at, variant];
+  switch (variant) {
     case 0: return {
-      writeHead: session => type(session, "A", at, "!!"),
-      editGuest: (session, sawHead) => type(session, "A", at + Number(sawHead), token)
+      key,
+      writeHead: session => type(session, id, at, "!!"),
+      editGuest: (session, sawHead) => type(session, id, at + Number(sawHead), "{}")
     };
     case 1: return {
-      writeHead: session => type(session, "A", at, "!"),
+      key,
+      writeHead: session => type(session, id, at, "!"),
       editGuest: (session, sawHead) => written(session.commands.replaceText(
-        anchor(session, at - 1, at + 1 + Number(sawHead)), [{ text: token, marks: {} }]))
+        anchor(session, at - 1, at + 1 + Number(sawHead), id), [{ text: "{}", marks: {} }]))
     };
     case 2: return {
-      writeHead: session => written(session.commands.deleteText(anchor(session, at, at + 2))),
-      editGuest: (session, sawHead) => type(session, "A", at + 2 * Number(!sawHead), token)
+      key,
+      writeHead: session => written(session.commands.deleteText(anchor(session, at, at + 2, id))),
+      editGuest: (session, sawHead) => type(session, id, at + 2 * Number(!sawHead), "{}")
     };
     default: return {
-      writeHead: session => type(session, "A", at, "!!"),
-      editGuest: (session, sawHead) => written(session.commands.deleteText(anchor(session, at - 1, at + 1 + 2 * Number(sawHead))))
+      key,
+      writeHead: session => type(session, id, at, "!!"),
+      editGuest: (session, sawHead) => written(session.commands.deleteText(anchor(session, at - 1, at + 1 + 2 * Number(sawHead), id)))
     };
   }
 }
 
-function beatMoves(index: number): TrialCommands {
-  const moves = [
-    ["B", "E", "B", "G"], ["E", "B", "E", "A"], ["B", "D", "E", "A"], ["F", "B", "C", "E"]
-  ] as const;
-  const scenario = moves[index % variants];
-  assert.ok(scenario);
-  const [headBeat, headBefore, guestBeat, guestBefore] = scenario;
+function beatMoves(random: () => number): TrialCommands {
+  const headBeat = choose(random, beatIds);
+  const headBefore = choose(random, beatIds.filter((id, i) => id !== headBeat && beatIds[i - 1] !== headBeat));
+  const moved = beatIds.filter(id => id !== headBeat);
+  moved.splice(moved.indexOf(headBefore), 0, headBeat);
+  const guestBeat = choose(random, [headBeat, choose(random, beatIds.filter(id => id !== headBeat))]);
+  const guestBefore = choose(random, beatIds.filter((id, i) =>
+    id !== guestBeat && beatIds[i - 1] !== guestBeat && moved[moved.indexOf(id) - 1] !== guestBeat));
   return {
+    key: [headBeat, headBefore, guestBeat, guestBefore],
     writeHead: session => move(session, headBeat, headBefore),
     editGuest: session => move(session, guestBeat, guestBefore)
   };
 }
 
-function formattingAndTags(index: number): TrialCommands {
-  const at = 2 + Math.floor(index / variants) % 7;
-  const from = index % 2 === 0 ? at - 1 : at + 1;
-  const change = index % variants < 2
-    ? { kind: "plain", mark: index % 2 === 0 ? "b" : "u", on: true } as const
-    : { kind: "tag", id: "t:prop:lamp", on: true } as const;
+function formattingAndTags(random: () => number): TrialCommands {
+  const id = choose(random, textBeats), at = choose(random, [2, 3, 4]);
+  const from = at + choose(random, [-1, 0, 1]);
+  const change = choose(random, [
+    { kind: "plain", mark: "b", on: true },
+    { kind: "plain", mark: "u", on: true },
+    { kind: "tag", id: "t:prop:lamp", on: true },
+    { kind: "tag", id: "t:prop:card", on: true }
+  ] as const);
   return {
-    writeHead: session => written(session.commands.formatText(anchor(session, at, at + 3), { kind: "plain", mark: "i", on: true })),
-    editGuest: session => written(session.commands.formatText(anchor(session, from, from + 3), change))
+    key: [id, at, from, change],
+    writeHead: session => written(session.commands.formatText(anchor(session, at, at + 3, id), { kind: "plain", mark: "i", on: true })),
+    editGuest: session => written(session.commands.formatText(anchor(session, from, from + 3, id), change))
   };
 }
 
-function productionAndBroll(index: number, shot: string): TrialCommands {
-  const notes = `Take ${index}`;
-  switch (index % variants) {
-    case 0: return {
-      writeHead: session => written(session.commands.changeRegistry({ kind: "set", collection: "shots", ids: [shot], fields: { notes: "Old take" } })),
-      editGuest: session => written(session.commands.changeRegistry({ kind: "set", collection: "shots", ids: [shot], fields: { notes } }))
-    };
-    case 1: return {
-      writeHead: session => written(session.commands.changeRegistry({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { status: "have" } })),
-      editGuest: session => written(session.commands.changeRegistry({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes } }))
-    };
-    case 2: return {
-      writeHead: session => written(session.commands.changeRegistry({ kind: "removeProp", id: shot, prop: "t_lamp" })),
-      editGuest: session => written(session.commands.changeRegistry({ kind: "addProp", id: shot, prop: "Desk" }))
-    };
-    default: return {
-      writeHead: session => written(session.commands.changeRegistry({ kind: "create", collection: "people", fields: { name: "Later crew" } })),
-      editGuest: session => written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: notes, cat: "prop" } }))
+function productionAndBroll(random: () => number, shots: readonly string[]): TrialCommands {
+  const headShot = choose(random, shots), guestShot = choose(random, shots);
+  if (choose(random, [0, 1, 2]) === 0) {
+    const prop = choose(random, tags.slice(0, 2));
+    return {
+      key: ["props", headShot, guestShot, prop],
+      writeHead: session => written(session.commands.changeRegistry({ kind: "removeProp", id: headShot, prop })),
+      editGuest: session => written(session.commands.changeRegistry({ kind: "addProp", id: guestShot, prop: "Desk" }))
     };
   }
+
+  const headCollection = choose(random, ["tags", "shots"] as const);
+  const guestCollection = choose(random, ["tags", "shots"] as const);
+  const headId = headCollection === "shots" ? headShot : choose(random, tags);
+  const guestRecord = guestCollection === "shots" ? guestShot : choose(random, tags);
+  const headField = choose(random, ["notes", "status"] as const);
+  const guestField = headId === guestRecord ? "notes" : choose(random, ["notes", "status"] as const);
+  return {
+    key: [headCollection, headId, headField, guestCollection, guestRecord, guestField],
+    writeHead: session => written(session.commands.changeRegistry({ kind: "set", collection: headCollection, ids: [headId],
+      fields: { [headField]: headField === "notes" ? "First take" : headCollection === "tags" ? "sourcing" : "shot" } })),
+    editGuest: session => written(session.commands.changeRegistry({ kind: "set", collection: guestCollection, ids: [guestRecord],
+      fields: { [guestField]: guestField === "notes" ? "Second take" : guestCollection === "tags" ? "have" : "shot" } }))
+  };
 }
 
 function assertNoDoubledText(actual: ReturnType<typeof view>, baseline: ReturnType<typeof view>, expected: ReturnType<typeof view>, label: string) {
@@ -157,7 +194,7 @@ function assertNoDoubledText(actual: ReturnType<typeof view>, baseline: ReturnTy
   assert.equal(new Set(actual.document.rows.map(row => row.id)).size, actual.document.rows.length, `${label}, duplicate beat`);
 }
 
-function runTrial(old: Uint8Array, commands: TrialCommands, index: number, label: string, noop = false, removed = false): boolean {
+function runTrial(old: Uint8Array, commands: TrialCommands, sawHead: boolean, label: string, noop = false, removed = false): boolean {
   const live = open(old, writerId), oracle = open(old, guestId), observer = open(old, 1203);
   const before = Y.encodeStateVector(live.ydoc);
   const original = view(oracle);
@@ -166,7 +203,6 @@ function runTrial(old: Uint8Array, commands: TrialCommands, index: number, label
     const headline = view(live);
     assert.equal(isDeepStrictEqual(headline, original), noop, `${label}, setup must distinguish a restore from its control`);
     const head = Y.encodeStateAsUpdate(live.ydoc, before);
-    const sawHead = removed || Math.floor(index / variants) % 2 === 0;
     const guest = open(sawHead ? live.encodeState() : old, guestId);
     try {
       const guestBefore = Y.encodeStateVector(guest.ydoc);
@@ -207,12 +243,16 @@ for (const [name, scenario] of [
   ["Production and B-roll records", productionAndBroll]
 ] as const) {
   test(`restore trial: ${name}`, context => {
-    const { old, shot } = trialVersion();
+    const { old, shots } = trialVersion();
     const misses: number[] = [];
+    const distinct = new Set<string>();
     for (let index = 0; index < trialsPerClass; index++) {
-      if (!runTrial(old, scenario(index, shot), index, `${name} ${index + 1}`)) misses.push(index + 1);
+      const random = seededRandom(index);
+      const commands = scenario(random, shots), sawHead = random() < 0.5;
+      distinct.add(JSON.stringify([commands.key, sawHead]));
+      if (!runTrial(old, commands, sawHead, `${name} ${index + 1}`)) misses.push(index + 1);
     }
-    context.diagnostic(`${name}: ${trialsPerClass - misses.length}/${trialsPerClass}, missed seeds: ${misses.join(", ") || "none"}`);
+    context.diagnostic(`${name}: ${trialsPerClass - misses.length}/${trialsPerClass}, ${distinct.size} distinct cases, missed seeds: ${misses.join(", ") || "none"}`);
     assert.ok(misses.length <= trialsPerClass * 0.1, `${name} fell below 90%`);
   });
 }
@@ -220,22 +260,35 @@ for (const [name, scenario] of [
 test("restore trial controls: both no-op and untouched edits survive on every delivery", context => {
   const { old } = trialVersion();
   let noops = 0, untouched = 0;
+  const noOpCases = new Set<string>(), untouchedCases = new Set<string>();
   for (let index = 0; index < trialsPerClass; index++) {
-    const editGuest = (session: RestoreTestSession) => type(session, "F", index % 6, `{${index}}`);
+    const random = seededRandom(index), guestBeat = choose(random, textBeats);
+    const at = choose(random, [0, 1, 2, 3, 4, 5, 6]);
+    const sawHead = random() < 0.5, cancelled = random() < 0.5;
+    const headBeat = choose(random, beatIds.filter(id => id !== guestBeat));
+    const from = choose(random, [1, 2, 3, 4]);
+    const noOpKey = [cancelled, cancelled ? headBeat : null, guestBeat, at];
+    const untouchedKey = [headBeat, from, guestBeat, at];
+    noOpCases.add(JSON.stringify([noOpKey, cancelled && sawHead]));
+    untouchedCases.add(JSON.stringify([untouchedKey, sawHead]));
+    const editGuest = (session: RestoreTestSession) => type(session, guestBeat, at, "{}");
     if (runTrial(old, {
+      key: noOpKey,
       writeHead(session) {
-        if (index % 2 === 0) return;
-        type(session, "A", 0, "!");
+        if (!cancelled) return;
+        type(session, headBeat, 0, "!");
         written(session.commands.undo());
       },
       editGuest
-    }, index, `no-op control ${index + 1}`, true)) noops++;
+    }, sawHead, `no-op control ${index + 1}`, true)) noops++;
     if (runTrial(old, {
-      writeHead: session => written(session.commands.deleteText(anchor(session, 3, 5))),
+      key: untouchedKey,
+      writeHead: session => written(session.commands.deleteText(anchor(session, from, from + 2, headBeat))),
       editGuest
-    }, index, `untouched control ${index + 1}`)) untouched++;
+    }, sawHead, `untouched control ${index + 1}`)) untouched++;
   }
-  context.diagnostic(`no-op: ${noops}/${trialsPerClass}, untouched: ${untouched}/${trialsPerClass}`);
+  context.diagnostic(`no-op: ${noops}/${trialsPerClass}, ${noOpCases.size} distinct cases`);
+  context.diagnostic(`untouched: ${untouched}/${trialsPerClass}, ${untouchedCases.size} distinct cases`);
   assert.equal(noops, trialsPerClass);
   assert.equal(untouched, trialsPerClass);
 });
@@ -244,18 +297,23 @@ test("restore trial counts edits inside a removed beat separately", context => {
   const { old } = trialVersion();
   const removedCases = 20;
   let hidden = 0;
+  const distinct = new Set<string>();
   for (let index = 0; index < removedCases; index++) {
+    const random = seededRandom(index), after = choose(random, beatIds);
+    const cell = choose(random, ["narration", "visual"] as const), key = [after, cell];
+    distinct.add(JSON.stringify(key));
     let added: string;
     const matchesOld = runTrial(old, {
+      key,
       writeHead(session) {
-        const id = written(session.commands.insertAdjacentBeat("D", "below")).created;
+        const id = written(session.commands.insertAdjacentBeat(after, "below")).created;
         assert.ok(id);
         added = id;
       },
-      editGuest: session => type(session, added, 0, `{${index}}`, index % 2 === 0 ? "narration" : "visual")
-    }, index, `removed beat ${index + 1}`, false, true);
+      editGuest: session => type(session, added, 0, "{}", cell)
+    }, true, `removed beat ${index + 1}`, false, true);
     if (matchesOld) hidden++;
   }
-  context.diagnostic(`edits inside a removed beat hidden: ${hidden}/${removedCases}, excluded from the five classes`);
+  context.diagnostic(`edits inside a removed beat hidden: ${hidden}/${removedCases}, ${distinct.size} distinct cases, excluded from the five classes`);
   assert.equal(hidden, removedCases);
 });
