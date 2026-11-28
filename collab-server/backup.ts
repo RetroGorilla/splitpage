@@ -178,7 +178,7 @@ function verifyStoredPayloads(copy: DatabaseSync, keys: readonly string[], rows:
 }
 
 function verifyHistory(source: DatabaseSync, copy: DatabaseSync): void {
-  verifyRows(source, copy, "storage metadata", "SELECT id, schema, upgraded_from FROM relay_meta ORDER BY id");
+  verifyRows(source, copy, "storage metadata", "SELECT id, schema, upgraded_at, upgraded_from FROM relay_meta ORDER BY id");
   verifyRows(source, copy, "history blocks", `SELECT script, first_seq, last_seq, generation, stored_at, first_at, last_at, compat_uuid,
     format, raw_bytes, compressed_bytes, sha256 FROM history_blocks ORDER BY script, first_seq`);
   verifyRows(source, copy, "history block chunks", "SELECT script, first_seq, part, payload FROM history_block_chunks ORDER BY script, first_seq, part");

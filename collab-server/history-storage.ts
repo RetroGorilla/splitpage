@@ -23,6 +23,11 @@ export interface ActivityEntry {
   readonly kind: HistoryPacketKind;
 }
 
+export interface CutTarget {
+  readonly seq: number;
+  readonly checkpoint?: { readonly through: number; readonly purpose: CheckpointPurpose };
+}
+
 export const CHECKPOINT_FORMAT = 1;
 const EMPTY_STATE = Uint8Array.of(0, 0);
 const IDLE_GAP_MS = 5 * 60_000;
@@ -44,8 +49,9 @@ function chunks(bytes: Uint8Array, write: (part: number, payload: Uint8Array) =>
 }
 
 export function historyStorage(db: DatabaseSync, { checkpointStores }: { checkpointStores: number }) {
-  const head = db.prepare(`SELECT s.status, d.state, d.history_seq FROM scripts s
-    LEFT JOIN documents d ON d.name = s.name WHERE s.name = ?`);
+  const head = db.prepare(`SELECT status, coalesce((SELECT max(last_seq) FROM history_blocks WHERE script = name), 0) AS history_seq
+    FROM scripts WHERE name = ?`);
+  const durableState = db.prepare("SELECT state FROM documents WHERE name = ?");
   const writeDocument = db.prepare(`INSERT INTO documents (name, state, version_generation, history_seq) VALUES (?, ?, 1, ?)
     ON CONFLICT(name) DO UPDATE SET state = excluded.state, version_generation = documents.version_generation + 1,
     history_seq = excluded.history_seq RETURNING version_generation`);
@@ -68,7 +74,8 @@ export function historyStorage(db: DatabaseSync, { checkpointStores }: { checkpo
   const originBytes = db.prepare(`SELECT coalesce((SELECT compressed_bytes FROM history_checkpoints
     WHERE script = ?1 AND purpose = 'origin'), (SELECT length(state) FROM documents WHERE name = ?1), 0) AS bytes`);
   const blockCut = db.prepare("SELECT last_seq FROM history_blocks WHERE script = ? AND compat_uuid = ?");
-  const markerCut = db.prepare("SELECT target_seq FROM history_markers WHERE script = ? AND id = ? AND target_seq IS NOT NULL");
+  const markerCut = db.prepare(`SELECT target_seq, checkpoint_seq, checkpoint_purpose FROM history_markers
+    WHERE script = ? AND id = ? AND target_seq IS NOT NULL`);
   const activityPage = db.prepare(`SELECT first_seq, last_seq, first_at, last_at, label, kind FROM history_activity
     WHERE script = ? AND first_seq < ? ORDER BY first_seq DESC LIMIT ?`);
   const deletedWithHistory = db.prepare(`SELECT name FROM scripts WHERE status = 'deleted' AND (
@@ -92,7 +99,8 @@ export function historyStorage(db: DatabaseSync, { checkpointStores }: { checkpo
         const first = packets[0], last = packets.at(-1);
         const archive = first !== undefined && last !== undefined && row?.status === "active";
         if (archive && seq === 0 && !hasCheckpoint.get(script, 0, "origin")) {
-          const origin = row.state instanceof Uint8Array ? row.state : EMPTY_STATE;
+          const state = durableState.get(script)?.state;
+          const origin = state instanceof Uint8Array ? state : EMPTY_STATE;
           writeCheckpoint(script, 0, "origin", now, origin.length, sha256(origin), zstdCompressSync(origin));
         }
         if (archive && !originMarker.get(script)) addOrigin.run(script, randomUUID(), now);
@@ -159,10 +167,15 @@ export function historyStorage(db: DatabaseSync, { checkpointStores }: { checkpo
       }
       return entries;
     },
-    findCut(script: string, id: string): number | undefined {
-      const row = blockCut.get(script, id) ?? markerCut.get(script, id);
-      const seq = row?.last_seq ?? row?.target_seq;
-      return seq === undefined || seq === null ? undefined : Number(seq);
+    findCut(script: string, id: string): CutTarget | undefined {
+      const block = blockCut.get(script, id);
+      if (block) return { seq: Number(block.last_seq) };
+      const marker = markerCut.get(script, id);
+      if (!marker) return undefined;
+      const seq = Number(marker.target_seq);
+      return marker.checkpoint_seq === null
+        ? { seq }
+        : { seq, checkpoint: { through: Number(marker.checkpoint_seq), purpose: marker.checkpoint_purpose as CheckpointPurpose } };
     },
     activity(script: string, before: number, limit: number): ActivityEntry[] {
       return activityPage.all(script, before, limit).map(row => ({

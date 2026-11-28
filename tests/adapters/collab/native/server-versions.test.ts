@@ -7,6 +7,7 @@ import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
@@ -268,6 +269,68 @@ test("a failed archive commit keeps the live state and queued changes, and the n
   const cuts = await Promise.all(Array.from({ length: seq }, (_, index) => snapshot(run, `scripts/${NAME}/history/${index + 1}`, token)));
   assert.equal(stateText(cuts[0] ?? new Uint8Array()), "word saved");
   assert.deepEqual(cuts.at(-1), storedState(kit.directory));
+});
+
+function rejectArchive(db: DatabaseSync): void {
+  db.exec(`CREATE TRIGGER reject_activity BEFORE INSERT ON history_activity
+    BEGIN SELECT RAISE(ABORT, 'test archive write failure'); END`);
+}
+
+async function failedEdit(t: TestContext, settings: NodeJS.ProcessEnv = {}) {
+  let opened: DatabaseSync | undefined;
+  t.after(() => opened?.close());
+  const kit = serverHarness(t);
+  kit.seed();
+  const run = kit.launch(settings);
+  const port = await run.port();
+  const writer = kit.copy(port);
+  await kit.until(() => writer.text() === "word" || undefined);
+  const db = opened = new DatabaseSync(join(kit.directory, DB_NAME), { timeout: 5000 });
+  rejectArchive(db);
+  appendText(writer.session, " kept", 4);
+  await kit.until(() => writer.pending() === 0 || undefined);
+  await until(async () => (await status(run)).lastStorageFailure ?? undefined);
+  assert.equal(storedText(kit.directory), "word");
+  return { kit, run, port, writer, db };
+}
+
+test("an unsaved room retries its failed store without waiting for another edit", async t => {
+  const { kit, run, db } = await failedEdit(t);
+  db.exec("DROP TRIGGER reject_activity");
+  await until(async () => storedText(kit.directory) === "word kept" || undefined);
+  assert.equal(Number(db.prepare("SELECT count(*) AS count FROM history_blocks").get()?.count), 1);
+  assert.equal((await status(run)).connections.documents, 1);
+});
+
+test("an unsaved room stays loaded after its last writer leaves, then stores and unloads once the fault clears", async t => {
+  const { kit, run, port, writer, db } = await failedEdit(t);
+  writer.close();
+  await until(async () => (await status(run)).connections.total === 0 || undefined);
+  await delay(2500);
+  assert.equal((await status(run)).connections.documents, 1);
+  assert.equal(storedText(kit.directory), "word");
+  db.exec("DROP TRIGGER reject_activity");
+  await until(async () => (await status(run)).connections.documents === 0 || undefined);
+  assert.equal(storedText(kit.directory), "word kept");
+  const fresh = kit.copy(port);
+  await kit.until(() => fresh.text() === "word kept" || undefined);
+  fresh.close();
+  assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
+  assert.equal(Number(db.prepare("SELECT max(last_seq) AS seq FROM history_blocks").get()?.seq), historySeq(kit.directory));
+});
+
+test("shutdown stores an unsaved room before exiting, and exits with an error when it still cannot", async t => {
+  const flushed = await failedEdit(t, { SPLITPAGE_STORE_MAX_DEBOUNCE_MS: "60000" });
+  flushed.db.exec("DROP TRIGGER reject_activity");
+  assert.deepEqual(await flushed.run.stop("clean"), { code: 0, exitSignal: null });
+  assert.equal(storedText(flushed.kit.directory), "word kept");
+  assert.equal(historySeq(flushed.kit.directory) > 0, true);
+
+  const failing = await failedEdit(t);
+  const exit = await failing.run.stop("clean");
+  assert.equal(exit.code, 1);
+  assert.match(failing.run.errors(), /The last edits were not stored/);
+  assert.equal(storedText(failing.kit.directory), "word");
 });
 
 test("version reads use invitation roles, clear untouched, and scope CORS to version routes", async t => {

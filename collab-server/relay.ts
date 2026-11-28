@@ -37,6 +37,7 @@ import { versionStorage } from "./version-storage.ts";
 
 const DOCUMENT_BYTES = 15_000_000;
 const VERSION_READ_LIMIT = 4;
+const STORE_RETRY_MIN_MS = 1000;
 const MAX_PAYLOAD = 16_000_000;
 const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
 
@@ -90,15 +91,21 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let shutdown: NodeJS.Timeout | undefined;
   let stopping = false;
   let lastStorageFailure: StorageFailureRecord | null = null;
+  const unsaved = new Set<Document>();
+  const retryMs = Math.max(maxDebounce, STORE_RETRY_MIN_MS);
+  let retryTimer: NodeJS.Timeout | undefined;
+  let lostOnStop = false;
   function stopHistory(): void {
     stopping = true;
     history.stop();
   }
   function beginShutdown(): void {
     stopHistory();
+    if (!flushUnsaved()) failShutdown("Relay shutdown failed. The last edits were not stored.");
     shutdown ??= setTimeout(() => failShutdown("Relay shutdown timed out. Some edits may not have been stored."), 15_000);
   }
   function closeStorage(): void {
+    clearTimeout(retryTimer);
     clearTimeout(shutdown);
     for (const signal of STOP_SIGNALS) process.removeListener(signal, beginShutdown);
     history.close();
@@ -109,6 +116,33 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const size = db.prepare("SELECT length(state) AS bytes FROM documents WHERE name = ?");
   type Admission = { invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string };
   const capture = historyCapture(archive, history.checkpoint);
+  function storeFailed(): void {
+    lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
+  }
+  function storeUnsaved(document: Document): void {
+    try {
+      capture.store(document.name, document, encodeStateAsUpdate(document));
+    } catch {
+      storeFailed();
+      return;
+    }
+    unsaved.delete(document);
+    void relay.hocuspocus.unloadDocument(document);
+  }
+  function scheduleRetry(): void {
+    if (stopping || retryTimer || unsaved.size === 0) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      for (const document of [...unsaved]) storeUnsaved(document);
+      scheduleRetry();
+    }, retryMs);
+  }
+  function flushUnsaved(): boolean {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    for (const document of [...unsaved]) storeUnsaved(document);
+    return unsaved.size === 0;
+  }
   const storage = new Database({
     async fetch({ documentName }) {
       try {
@@ -122,10 +156,16 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       try {
         capture.store(documentName, document, state);
       } catch (error) {
-        lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
+        storeFailed();
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
+        unsaved.add(document);
+        if (stopping) {
+          lostOnStop = true;
+          setTimeout(() => { void relay.hocuspocus.unloadDocument(document); }, 0);
+        } else scheduleRetry();
         throw error;
       }
+      unsaved.delete(document);
     }
   });
   function requireAccess(context: Admission): void {
@@ -201,7 +241,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const databasePath = join(directory, DB_NAME);
   const versionRequest = versionRequests(versions, archive, access, origins, {
     documentBytes: DOCUMENT_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping,
-    readCut: (script, seq, signal) => readCutInWorker({ path: databasePath, script, seq }, signal)
+    readCut: (script, target, signal) => readCutInWorker({ path: databasePath, script, target, payloadLimit: 2 * DOCUMENT_BYTES }, signal)
   });
 
   const limitsExtension: Extension<Admission> = {
@@ -282,6 +322,9 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async afterLoadDocument({ document }) {
       capture.attach(document);
     },
+    async beforeUnloadDocument({ document }) {
+      if (!stopping && unsaved.has(document)) throw { reason: "unsaved-changes" };
+    },
     async beforeHandleMessage({ context, socketId }) {
       requireAccess(context);
       if (!limits.allowMessage(socketId)) {
@@ -337,9 +380,12 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     ]);
     const destroy = relay.destroy.bind(relay);
     return Object.assign(relay, {
-      destroy() {
+      async destroy() {
         stopHistory();
-        return destroy();
+        if (!flushUnsaved()) lostOnStop = true;
+        for (const document of unsaved) void relay.hocuspocus.unloadDocument(document);
+        await destroy();
+        if (lostOnStop) throw new RelayError("Relay stopped without storing the last edits.");
       },
       registerScript: access.register,
       issueInvitation: access.issue,

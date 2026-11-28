@@ -238,6 +238,7 @@ test("backup verification rejects different names, different bytes, and missing 
   const copyDirectory = join(kit.directory, "copy");
   using original = openWriter(kit.directory);
   using copy = openWriter(copyDirectory);
+  copy.prepare("UPDATE relay_meta SET upgraded_at = ?").run(original.prepare("SELECT upgraded_at FROM relay_meta").get()?.upgraded_at ?? 0);
   original.exec("INSERT INTO documents (name, state) VALUES ('one', X'0102')");
   copy.exec("INSERT INTO documents (name, state) VALUES ('one', X'0102')");
   verifyCopy(original, copy);

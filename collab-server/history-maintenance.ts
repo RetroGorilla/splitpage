@@ -23,7 +23,7 @@ export function historyMaintenance(
   directory: string
 ) {
   const backupLock = new DatabaseSync(join(directory, BACKUP_LOCK_NAME), { timeout: 0 });
-  const checkpoints = new Map<string, { through: number; state: Uint8Array }>();
+  const checkpoints = new Map<string, { through: number; state: Uint8Array; compressed?: Buffer }>();
   let failure: VersionFailureRecord | null = null;
   let timer: NodeJS.Timeout | undefined;
   let scheduledAt = Infinity;
@@ -68,8 +68,8 @@ export function historyMaintenance(
     if (next.done) return;
     const [script, job] = next.value;
     try {
-      const compressed = await compress(job.state);
-      if (stopped || checkpoints.get(script) !== job) return;
+      const compressed = job.compressed ??= await compress(job.state);
+      if (stopped) return;
       const hash = createHash("sha256").update(job.state).digest();
       if (withBackupIdle(() => history.publishCheckpoint(script, job.through, job.state.length, hash, compressed, Date.now()))) {
         checkpoints.delete(script);
@@ -116,7 +116,7 @@ export function historyMaintenance(
 
   return {
     checkpoint(script: string, through: number, state: Uint8Array): void {
-      if (stopped) return;
+      if (stopped || checkpoints.has(script)) return;
       checkpoints.set(script, { through, state });
       schedule();
     },

@@ -1185,7 +1185,9 @@ an edit, a reconnect replay or a relay-side change. No SQLite, encoding or compr
 store, Hocuspocus has just encoded the state in the same turn, so the queue's current length is exactly what that
 state contains. One SQLite transaction then writes the live state, one block holding that queue prefix, its activity
 runs and the new `history_seq`, with no await between taking the prefix and the commit. The prefix leaves the queue
-only after the commit. A failed commit fails the store and keeps the queue, so the next store retries both together.
+only after the commit. A failed commit fails the store and keeps the queue. The room is then marked unsaved: the
+relay retries it at the maximum store delay (at least one second) without waiting for another edit, refuses to unload
+it while it stays unsaved, and stores it before shutdown. If that last store fails, the relay exits with an error.
 The first archived store seals the durable state before it as the cut-zero checkpoint. A block is framed binary
 (format 1: counts, an actor table, then each update with its time delta, actor, kind and length), compressed with
 Zstandard and split into 512 KiB chunks, with its raw length and SHA-256 stored beside it. Deleted scripts keep their
@@ -1194,10 +1196,16 @@ live state but archive nothing.
 After every 256 blocks (`SPLITPAGE_HISTORY_CHECKPOINT_STORES`) the relay compresses the committed state outside the
 store and publishes a periodic checkpoint. Reading a cut starts from the newest intact checkpoint at or below it,
 replays the blocks after it and checks every length and hash; a damaged checkpoint falls back to an older one. Reads
-run in a worker thread with a 512 MB heap limit, and closing the response terminates the worker.
+run in a worker thread with a 512 MB heap limit, and closing the response terminates the worker. Before loading any
+chunk, the worker checks the stored sizes against a 30,000,000-byte limit per payload (twice the live document
+limit) and answers `507` when one is larger. It decompresses each payload as a stream into a buffer of exactly its
+stored size, decodes updates as views into it, and loads the live state only for a cut zero that has not been sealed
+yet. A periodic checkpoint keeps the first state that came due until it is published or fails, so continuous stores
+cannot starve it.
 
 `history_markers` holds the cut-zero `origin` marker, named versions and the protected "Before restore" pin, whose
-checkpoint is kept for seven days. Nothing creates named versions or pins yet. Deleting a script or abandoning a
+checkpoint is kept for seven days. A marker that references a checkpoint opens as exactly that stored image. Nothing
+creates named versions or pins yet. Deleting a script or abandoning a
 creation schedules reclamation, which removes that script's history in yielding batches of 32 rows, and an hourly
 sweep catches the rest. Checkpoint publishing and reclamation pause during backup and shutdown.
 
@@ -1220,15 +1228,24 @@ and checkpoint of a live script. Restore keeps the history and revokes all invit
 
 Measurement on Windows with Node 24.22.1: a 14,400,651-byte live Yjs script, store debounce disabled, a checkpoint
 every 8 stores, and three loopback readers fetching the exact cut one store behind the head in a tight loop. They
-completed 63 reads across 50 stores, and three periodic checkpoints were published. Store timings cover Yjs encoding,
+completed 46 reads across 46 stores, and five periodic checkpoints were published. Store timings cover Yjs encoding,
 the archive append and the SQLite commit. Edit-to-commit timings also include WebSocket delivery and the IPC signal.
 
 | Phase | Samples | Store p50 / p95 / max (ms) | Edit to commit p50 / p95 / max (ms) |
 | --- | ---: | --- | --- |
-| No readers | 12 | 70.050 / 172.509 / 172.509 | 71.370 / 177.373 / 177.373 |
-| Two or more cut reads in flight | 24 | 129.434 / 151.258 / 152.144 | 130.986 / 153.418 / 223.995 |
+| No readers | 12 | 60.776 / 168.491 / 168.491 | 61.801 / 173.879 / 173.879 |
+| Two or more cut reads in flight | 24 | 82.218 / 136.119 / 136.440 | 87.826 / 138.089 / 205.872 |
 
 Reproduce with `node --test tests/adapters/collab/native/server-version-measurement.ts`.
+
+The same workload against the v8 relay it replaces: the same 14.4 MB script and test hooks, default settings, 30 stores
+with no reads and 30 stores begun while two loopback readers fetched the newest listed version in a loop. v8 serves
+that read by decompressing a stored snapshot; v9 replays it in a worker. Two runs each, alternated:
+
+| Relay | Store p50 / p95, no reads (ms) | Edit to commit p50 / p95, no reads (ms) | Store p50 / p95, two reads (ms) | Edit to commit p50 / p95, two reads (ms) |
+| --- | --- | --- | --- | --- |
+| v8 | 77.7–78.3 / 89.6–96.5 | 78.7–79.3 / 90.8–97.6 | 81.7 / 89.9–98.1 | 86.4–86.7 / 98.1–100.8 |
+| v9 | 79.5–80.0 / 97.1–97.8 | 80.5–81.2 / 98.3–98.9 | 75.9–86.5 / 133.3–136.2 | 77.2–87.7 / 134.7–137.3 |
 
 ## 9. Offline notice
 

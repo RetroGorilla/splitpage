@@ -89,8 +89,8 @@ export function decodePackets(raw: Uint8Array, expectedCount: number): ReceivedP
     const who = actors[take(2).readUInt16BE(0)];
     const kind = KINDS[take(1).readUInt8(0)];
     if (!who || !kind) throw new RangeError("History packet has an unknown actor or kind.");
-    const update = new Uint8Array(take(take(4).readUInt32BE(0)));
-    packets.push({ update, at, kind, ...who });
+    const view = take(take(4).readUInt32BE(0));
+    packets.push({ update: new Uint8Array(view.buffer, view.byteOffset, view.byteLength), at, kind, ...who });
   }
   if (offset !== bytes.length) throw new RangeError("History block has trailing bytes.");
   return packets;
