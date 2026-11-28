@@ -3,6 +3,7 @@ import { continuesSharedTypingWord } from "../../../application/editing/undo/sha
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
 import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
+import { useNativeWriterClientId } from "./client-id.ts";
 import {
   createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentBody
 } from "./comment-commands.ts";
@@ -104,9 +105,11 @@ function openSessionScript(
 ) {
   const doc = new Y.Doc(), script = openNativeScript(doc);
   try {
+    useNativeWriterClientId(doc);
     if (source.kind === "stored-script") applyStoredState(doc, source.state);
     else if (source.kind === "state") Y.applyUpdate(doc, source.state);
     else if (source.kind === "document") convertToNativeScript(script, source.document, source.conversion);
+    useNativeWriterClientId(doc);
     const journal = saved ? openNativePendingEdits(script.reader, saved === true ? undefined : saved, onJournalChange) : null;
     const size = createNativeSizeTracker(doc, sizeOptions, publishRecovery);
     const undo = openNativeUndo({ ...script, sizeRefusal });
@@ -423,6 +426,14 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   return Object.freeze({
     commands,
     endTypingGroup,
+    clearUndoHistory(): boolean {
+      if (refusal()) return false;
+      return perform(() => {
+        group = null;
+        undo.clear();
+        return true;
+      });
+    },
     endDeletionGroup: () => { if (group?.kind === "deletion") endTypingGroup(); },
     // why: peers apply updates directly between commands. Applying one from a transaction listener is unsupported
     // because Yjs can fold it into local undo

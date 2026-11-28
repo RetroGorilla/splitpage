@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { useNativeWriterClientId } from "./client-id.ts";
 import { normalizeBrollProps } from "../../../core/document/broll.ts";
 import { unmergedTagEdits } from "../../../core/document/tags.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
@@ -228,6 +229,7 @@ export function convertToNativeScript(script: NativeScript, source: ValidatedDoc
 export function createNativeShareSnapshot(source: ValidatedDocument, ports: NativeConversionPorts): Uint8Array {
   const doc = new Y.Doc();
   try {
+    useNativeWriterClientId(doc);
     convertToNativeScript(openNativeScript(doc), source, ports);
     return Y.encodeStateAsUpdate(doc);
   } finally { doc.destroy(); }

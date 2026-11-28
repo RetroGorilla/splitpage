@@ -126,6 +126,11 @@ export function openNativeUndo(script: NativeScript) {
     captureSelection,
     get typingRecorder() { return capture?.recordTypedCaret; },
     stopCapturing: () => manager.stopCapturing(),
+    clear() {
+      pending = null;
+      manager.stopCapturing();
+      manager.clear();
+    },
     get undoStack() { return Object.freeze(manager.undoStack.map(entryOf)); },
     get redoStack() { return Object.freeze(manager.redoStack.map(entryOf)); },
     destroy() {
