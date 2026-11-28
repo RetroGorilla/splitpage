@@ -1,6 +1,6 @@
 import * as Y from "yjs";
-import { setNativeBrollHidden } from "./inline.ts";
-import type { NativeBrollHidden, NativeDeltaItem } from "./inline.ts";
+import { NATIVE_BROLL_GAP } from "./inline.ts";
+import type { NativeDeltaItem } from "./inline.ts";
 import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
 
@@ -67,6 +67,11 @@ type StoredEmbed = Readonly<Record<string, unknown>>;
 
 type Claims = ReturnType<typeof nativeBrollClaims>;
 
+interface NativeBrollHidden {
+  readonly embeds: ReadonlySet<StoredEmbed>;
+  readonly gaps: ReadonlySet<string>;
+}
+
 export interface NativeBrollCellLayout {
   readonly objects: readonly StoredEmbed[];
   readonly embeds: readonly StoredEmbed[];
@@ -109,8 +114,14 @@ export function readNativeBrollLayout(items: readonly NativeDeltaItem[], previou
   return { objects, embeds };
 }
 
-export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): void {
-  if (layout.embeds.length < 2) return;
+export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
+  if (layout.embeds.length < 2) return items;
   if (layout.claimFold?.claims !== claims) layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
-  if (layout.claimFold.hidden.embeds.size) setNativeBrollHidden(items, layout.claimFold.hidden);
+  const { embeds, gaps } = layout.claimFold.hidden;
+  if (!embeds.size) return items;
+  return items.map(item => {
+    const gap = item.attributes?.[NATIVE_BROLL_GAP];
+    const folded = typeof item.insert === "string" ? typeof gap === "string" && gaps.has(gap) : embeds.has(item.insert);
+    return folded ? { ...item, brollFolded: true } : item;
+  });
 }

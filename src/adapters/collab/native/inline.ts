@@ -9,27 +9,10 @@ export type NativeAttributes = Record<string, true>;
 export interface NativeDeltaItem {
   readonly insert: string | Readonly<Record<string, unknown>>;
   readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly brollFolded?: true;
 }
 
 export const NATIVE_BROLL_GAP = "brollGap";
-
-export interface NativeBrollHidden {
-  readonly embeds: ReadonlySet<Readonly<Record<string, unknown>>>;
-  readonly gaps: ReadonlySet<string>;
-}
-
-const HIDDEN_BROLL = new WeakMap<readonly NativeDeltaItem[], NativeBrollHidden>();
-
-export function setNativeBrollHidden(items: readonly NativeDeltaItem[], hidden: NativeBrollHidden): void {
-  HIDDEN_BROLL.set(items, hidden);
-}
-
-export function joinNativeBrollHidden(into: readonly NativeDeltaItem[], part: readonly NativeDeltaItem[]): void {
-  const added = HIDDEN_BROLL.get(part);
-  if (!added) return;
-  const prior = HIDDEN_BROLL.get(into);
-  setNativeBrollHidden(into, prior ? { embeds: new Set([...prior.embeds, ...added.embeds]), gaps: new Set([...prior.gaps, ...added.gaps]) } : added);
-}
 
 export interface NativePreparedRun {
   readonly insert: string | Readonly<Record<string, string>>;
@@ -314,17 +297,12 @@ function tagStretches(items: readonly NativeDeltaItem[]): ReadonlyMap<string, St
 
 // why: rendering needs only the kept text; the per-unit positions are built for command lookup alone
 function itemViews(items: readonly NativeDeltaItem[], positions: boolean): ItemView[] {
-  const perItem = tagStretches(items), hidden = HIDDEN_BROLL.get(items);
+  const perItem = tagStretches(items);
   let offset = 0;
   return items.map((item, index) => {
     const stretches = perItem[index] ?? NO_STRETCHES, keys = stretches.size ? orderKeys(stretches) : NO_KEYS, start = offset;
     offset += nativeItemLength(item);
-    if (hidden) {
-      const gap = item.attributes?.[NATIVE_BROLL_GAP];
-      if (typeof item.insert === "string" ? typeof gap === "string" && hidden.gaps.has(gap) : hidden.embeds.has(item.insert)) {
-        return { run: null, keys: NO_KEYS, start, shownCount: 0, shown: null, unknown: false, unshown: false, folded: true };
-      }
-    }
+    if (item.brollFolded) return { run: null, keys: NO_KEYS, start, shownCount: 0, shown: null, unknown: false, unshown: false, folded: true };
     if (typeof item.insert === "string") {
       const value = item.insert;
       let kept = value, shown: number[] | null = null;
@@ -381,10 +359,24 @@ export function nativeStoredOffset(view: NativeCellView, shown: number): number 
   return shown > 0 ? view.ends[shown - 1] ?? 0 : 0;
 }
 
-export function nativeLeftAt(view: NativeCellView, stored: number): NativeLeft | null {
+function shownUpTo(view: NativeCellView, stored: number): number {
   let low = 0, high = view.ends.length;
   while (low < high) { const middle = (low + high) >> 1; if ((view.ends[middle] ?? 0) <= stored) low = middle + 1; else high = middle; }
+  return low;
+}
+
+export function nativeLeftAt(view: NativeCellView, stored: number): NativeLeft | null {
+  const low = shownUpTo(view, stored);
   return low > 0 ? view.lefts[low - 1] ?? null : null;
+}
+
+// why: the shown offsets of a stored range, or null when a unit the reader hides lies inside it or beside either end
+export function nativeShownSpan(view: NativeCellView, from: number, until: number): readonly [number, number] | null {
+  const first = shownUpTo(view, from), last = shownUpTo(view, until);
+  if (last - first !== until - from) return null;
+  if (from > 0 && view.ends[first - 1] !== from) return null;
+  if (until < view.length + view.hidden && view.ends[last] !== until + 1) return null;
+  return [first, last];
 }
 
 export function nativeUnitCounts(items: readonly NativeDeltaItem[]): { readonly hidden: number; readonly unknown: number; readonly unshown: number } {

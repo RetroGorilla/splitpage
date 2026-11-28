@@ -949,7 +949,12 @@ is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 
 ## 2. What each command writes
 
-Each command is one transaction.
+Each command is one transaction, with one accepted exception. A command that creates a Production tag entry
+(applying a new label, adding a new shot prop, editing or quick-adding a tag the list lacks) writes the entry in its
+own untracked transaction first, then the rest in the command's tracked transaction. Peers can briefly see the entry
+before the label or edit. Keeping the entry inside the tracked transaction would need `Y.UndoManager`'s
+`deleteFilter`, which protects items by ID; Yjs gives a field a new item when Undo restores it, so undoing a rename or
+move and then the creating command deleted the restored name or rank on every copy.
 
 | Command | Writes |
 | --- | --- |
@@ -1032,6 +1037,9 @@ Script exports with a comments section show these entries there.
 
 Tag creations record their category and normalized name in `tagKeys` outside Undo. Shared tag creation, including
 Gear Quick Add, creates the list entry outside the tracked origin; inline marks and later field edits are tracked.
+Editing a card whose record a peer removed creates a record with default fields outside the tracked origin and sets
+the edited values on it as tracked writes, so Undo reverts the edit and keeps the entry. A field a record never
+stored reads as its default, so submitting that default changes nothing.
 Applications of an existing label reuse its record, and concurrent creations still fold by category and normalized name.
 If older Undo history removed a creating record, its ID still resolves to a live member of that group. That member
 can be renamed while the old reference continues to resolve through the recorded key. Explicit removal keeps the
@@ -1046,7 +1054,8 @@ delivery orders, three writers and reload.
 
 One `Y.UndoManager` per person over command roots including headings and names, with `births`, `edited` and
 `tagKeys` outside its scope. Only the local command origin is tracked. Grouping follows the app's word rule with `stopCapturing()`
-(E3). Default delete filter; no depth cap.
+(E3). No depth cap. The delete filter keeps only the B-roll marker formatting on a closed delimiter. Undo in a shared script never deletes a Production tag entry, because
+the entry is written outside the tracked origin (section 2).
 
 - Undo takes back only the presser's changes. A press can pass over spent steps (E11) or change only a removed
   row's hidden record (E14).

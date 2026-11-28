@@ -5,7 +5,7 @@ import { projectSharedJoinedFields } from "../../../core/collab/projection/joins
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { joinNativeBrollHidden, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
+import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { compareNativeRankedIds } from "./rank.ts";
 import { foldNativeBrollRecords, nativeRegistryRowChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
@@ -762,7 +762,6 @@ export class NativeScriptReader {
       }
       for (const item of items) audio.push(item);
       const delta = this.visualItems(member.id);
-      joinNativeBrollHidden(visual, delta);
       if (visual.length && delta.length) visual.push({ insert: "\n" });
       for (const item of delta) visual.push(item);
     }
@@ -812,10 +811,10 @@ export class NativeScriptReader {
     if (!(text instanceof Y.Text)) return [];
     const cached = this.visualDeltas.get(text);
     if (cached) return cached;
-    const items = text.toDelta() as NativeDeltaItem[];
-    const layout = readNativeBrollLayout(items, this.visualLayouts.get(text));
+    const stored = text.toDelta() as NativeDeltaItem[];
+    const layout = readNativeBrollLayout(stored, this.visualLayouts.get(text));
     this.visualLayouts.set(text, layout);
-    projectNativeBrollCell(items, this.brollClaims(), layout);
+    const items = projectNativeBrollCell(stored, this.brollClaims(), layout);
     this.visualDeltas.set(text, items);
     if (layout.embeds.length) this.visualClaimRows.add(beat);
     else this.visualClaimRows.delete(beat);

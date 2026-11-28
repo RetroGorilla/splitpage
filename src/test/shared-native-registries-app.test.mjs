@@ -151,14 +151,21 @@ test("a tag derived from cell markup reaches the panel and takes registry edits"
     visualText: 'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>' }] });
   production();
   assert.ok(tagCard("prop mug"));
+  const narration = $('#rows .cell-editable[data-field="audioText"]'), initial = hook.read().app.rows[0].audioText;
+  narration.focus();
+  setCellSelection(narration, 5);
+  narration.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "!" }));
   const id = tag(hook.read().app, "Mug").id;
   assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [id] }).kind, "written");
   await Promise.resolve();
   assert.ok(tagCard("prop mug"));
   copies(doc => tag(doc, "Mug").status, "needed");
+  const unedited = hook.read().app;
   setTagNotes("prop mug", "Handle with care");
   await Promise.resolve();
   copies(doc => tag(doc, "Mug").notes, "Handle with care");
+  const typed = hook.read().app.rows[0].audioText;
+  assert.notEqual(typed, initial);
   const show = t.mock.method(notices, "show", () => {});
   const before = hook.read();
   assert.equal(saveTagRename("prop mug", "Cup"), "prop mug");
@@ -169,6 +176,13 @@ test("a tag derived from cell markup reaches the panel and takes registry edits"
   renderProduction();
   assert.equal(tagCard("prop mug").getAttribute("aria-selected"), "true");
   assert.deepEqual(show.mock.calls.map(call => call.arguments), Array(2).fill(["This is not available in a shared session yet.", "warn"]));
+  key(narration, "z", true);
+  await Promise.resolve();
+  copies(doc => [doc.rows[0].audioText, tag(doc, "Mug").notes], [typed, tag(unedited, "Mug").notes]);
+  assert.ok(tagCard("prop mug"));
+  key(narration, "z", true);
+  await Promise.resolve();
+  copies(doc => doc.rows[0].audioText, initial);
 });
 
 test("gear quick add undo restores omitted orphaned gear and keeps new gear", async t => {

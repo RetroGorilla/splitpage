@@ -8,6 +8,7 @@ import { readSyncMessage, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { NativeScriptReader } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import type { NativeSessionChange, NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";
 import { scenesInOrder } from "../../../../src/core/document/scenes.ts";
@@ -266,6 +267,157 @@ test("ordinary prose edits reuse close topology and alternatives after an unrela
   assert.equal(first.shotAlternatives(), alternatives);
   assert.equal(delta.mock.callCount(), 1);
   assert.equal(reads, 0);
+});
+
+function labelVisual(session: Session, from: number, words: string, cat = "prop" as const) {
+  return session.commands.labelVisual(anchor(session, from, from + words.length, visual), { cat, name: words, words });
+}
+
+test("a Prop tag applies beside concurrently closed B-roll labels as it does beside one", t => {
+  const single = offlineBroll(t, "B-roll: Desk\nCamera");
+  written(single.first.commands.closeBroll("A"));
+  single.sync();
+  const plain = single.first.document().rows[0]?.visualText ?? "";
+  written(labelVisual(single.first, 7, "Camera"));
+  const tagged = single.first.document().rows[0]?.visualText ?? "", kept = plain.slice(0, -"Camera".length);
+  assert.ok(plain.endsWith("Camera") && tagged.startsWith(kept) && tagged !== plain);
+  const { first, second, sync } = offlineBroll(t, "B-roll: Desk\nCamera");
+  for (const replica of [first, second]) written(replica.commands.closeBroll("A"));
+  sync();
+  const before = first.document().rows[0]?.visualText ?? "";
+  assert.equal(before.match(/class="broll-key"/g)?.length, 1);
+  written(labelVisual(first, 7, "Camera"));
+  sync();
+  assert.equal(first.document().rows[0]?.visualText, before.slice(0, -"Camera".length) + tagged.slice(kept.length));
+  const names = (document: ReturnType<Session["document"]>) => document.productionTags.map(tag => [tag?.cat, tag?.name]);
+  assert.deepEqual(names(first.document()), names(single.first.document()));
+});
+
+test("a Prop tag refuses only where a hidden unit falls inside or at the edge of its range", t => {
+  const hidden = String.fromCharCode(7);
+  for (const [at, expected] of [[3, "refused"], [0, "refused"], [6, "refused"], [11, "written"]] as const) {
+    const session = fromDocument();
+    t.after(session.close);
+    type(session, 0, "Camera here", visual);
+    session.ydoc.getMap<Y.Text>("visuals").get("A")?.insert(at, hidden);
+    const before = session.encodeState();
+    assert.equal(labelVisual(session, 0, "Camera").kind, expected, `hidden unit at ${at}`);
+    if (expected === "refused") assert.deepEqual(session.encodeState(), before);
+    else assert.match(session.document().rows[0]?.visualText ?? "", /data-tag-name="Camera"[^>]*>Camera<\/span> here$/);
+  }
+});
+
+test("a copied visual delta keeps the other writer's B-roll label folded", t => {
+  const { first, second, sync } = offlineBroll(t, "B-roll: Desk");
+  for (const replica of [first, second]) written(replica.commands.closeBroll("A"));
+  sync();
+  const expected = first.document().rows[0]?.visualText;
+  assert.equal(expected?.match(/class="broll-key"/g)?.length, 1);
+  const read = NativeScriptReader.prototype.visualItems;
+  t.mock.method(NativeScriptReader.prototype, "visualItems", function (this: NativeScriptReader, beat: string) {
+    return [...read.call(this, beat)];
+  });
+  const copied = open({ kind: "state", state: first.encodeState() });
+  t.after(copied.close);
+  assert.equal(copied.document().rows[0]?.visualText, expected);
+});
+
+test("a Prop tag refuses when a peer puts a hidden unit directly left of its anchored range", t => {
+  const hidden = String.fromCharCode(7);
+  const session = fromDocument();
+  t.after(session.close);
+  type(session, 0, "Say Camera here", visual);
+  const range = anchor(session, 4, 10, visual), peer = open({ kind: "state", state: session.encodeState() }, "Bob");
+  t.after(peer.close);
+  peer.ydoc.getMap<Y.Text>("visuals").get("A")?.insert(4, hidden);
+  Y.applyUpdate(session.ydoc, peer.encodeState(), "peer");
+  const before = session.encodeState();
+  assert.equal(session.commands.labelVisual(range, { cat: "prop", name: "Camera", words: "Camera" }).kind, "refused");
+  assert.deepEqual(session.encodeState(), before);
+});
+
+function tagNamed(session: Session, name: string) {
+  const tag = session.document().productionTags.find(entry => entry?.name === name);
+  const record = tag?.id ? session.ydoc.getMap<Y.Map<unknown>>("tags").get(tag.id) : undefined;
+  return tag && { ...tag, rank: record?.get("rank") };
+}
+
+test("undoing a rename and then the note edit that created a tag keeps the entry, its name and rank on every copy", t => {
+  const { first, second, sync } = offlineBroll(t, "Camera");
+  written(first.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat: "prop", name: "Lens" } }));
+  const plain = tagNamed(first, "Lens");
+  written(first.commands.changeRegistry({ kind: "updateTags", tags: [{ cat: "prop", name: "Camera" }], fields: { notes: "Pack" } }));
+  const created = tagNamed(first, "Camera");
+  assert.ok(created?.id && created.notes === "Pack");
+  sync();
+  written(first.commands.changeRegistry({ kind: "set", collection: "tags", ids: [created.id], fields: { name: "Tripod" } }));
+  sync();
+  assert.equal(tagNamed(second, "Tripod")?.id, created.id);
+  written(first.commands.undo());
+  sync();
+  for (const copy of [first, second]) assert.deepEqual(tagNamed(copy, "Camera"), created);
+  written(first.commands.undo());
+  sync();
+  for (const copy of [first, second]) assert.deepEqual(tagNamed(copy, "Camera"), { ...created, notes: plain?.notes });
+});
+
+test("undoing a move and then the tag application that created the entry keeps its name and rank on every copy", t => {
+  const { first, second, sync } = offlineBroll(t, "Camera");
+  const before = first.document();
+  written(labelVisual(first, 0, "Camera"));
+  const created = tagNamed(first, "Camera"), labelled = first.document();
+  assert.ok(created?.id);
+  sync();
+  const lead = labelled.productionTags.find(tag => tag?.id !== created.id)?.id;
+  assert.ok(lead);
+  written(first.commands.changeRegistry({ kind: "move", collection: "tags", id: created.id, before: lead }));
+  sync();
+  assert.notEqual(tagNamed(second, "Camera")?.rank, created.rank);
+  written(first.commands.undo());
+  sync();
+  for (const copy of [first, second]) assert.deepEqual(copy.document().productionTags, labelled.productionTags);
+  written(first.commands.undo());
+  sync();
+  for (const copy of [first, second]) {
+    assert.deepEqual(copy.document().rows, before.rows);
+    assert.deepEqual(copy.document().productionTags, labelled.productionTags);
+    assert.deepEqual(tagNamed(copy, "Camera"), created);
+  }
+});
+
+test("resubmitting a created tag's default note after Undo changes nothing and keeps Redo", t => {
+  const session = fromDocument();
+  t.after(session.close);
+  const refs = [{ cat: "prop", name: "Lens" }];
+  written(session.commands.changeRegistry({ kind: "updateTags", tags: refs, fields: { notes: "Pack" } }));
+  const edited = session.document();
+  written(session.commands.undo());
+  const note = tagNamed(session, "Lens")?.notes;
+  unchanged(session, () => session.commands.changeRegistry({ kind: "updateTags", tags: refs, fields: { notes: note } }), UNCHANGED);
+  written(session.commands.redo());
+  assert.deepEqual(session.document(), edited);
+});
+
+test("submitting the defaults a tag shows for fields its record never stored changes nothing and keeps Redo", t => {
+  const session = fromDocument();
+  t.after(session.close);
+  const peer = open({ kind: "state", state: session.encodeState() }, "Bob"), id = tagNamed(session, "lamp")?.id ?? "";
+  t.after(peer.close);
+  const stored = peer.ydoc.getMap<Y.Map<unknown>>("tags").get(id);
+  assert.ok(stored);
+  peer.ydoc.transact(() => { stored.delete(nativeFieldKey("notes")); stored.delete(nativeFieldKey("status")); });
+  Y.applyUpdate(session.ydoc, peer.encodeState(), "peer");
+  const record = session.ydoc.getMap<Y.Map<unknown>>("tags").get(id);
+  assert.ok(record && !record.has(nativeFieldKey("notes")) && !record.has(nativeFieldKey("status")));
+  type(session, 0, "x");
+  const typed = session.document();
+  written(session.commands.undo());
+  const lamp = tagNamed(session, "lamp");
+  assert.ok(typeof lamp?.notes === "string" && typeof lamp.status === "string");
+  unchanged(session, () => session.commands.changeRegistry({ kind: "updateTags", tags: [{ cat: "prop", name: "lamp" }],
+    fields: { notes: lamp.notes, status: lamp.status } }), UNCHANGED);
+  written(session.commands.redo());
+  assert.deepEqual(session.document(), typed);
 });
 
 function closedState(changes: NativeSessionChange[], reason: "requested" | "failed"): Uint8Array {

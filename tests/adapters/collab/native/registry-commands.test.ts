@@ -496,6 +496,15 @@ test("a bulk tag edit updates existing tags, creates missing tags and resolves o
   } finally { script.doc.destroy(); }
 });
 
+function plainTagFields(fields: readonly string[]): Record<string, unknown> {
+  const plain = registrySession();
+  try {
+    assert.equal(plain.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat: "prop", name: "Plain" } }).kind, "written");
+    const tag: Record<string, unknown> = { ...plain.document().productionTags.find(entry => entry?.name === "Plain") };
+    return Object.fromEntries(fields.map(field => [field, tag[field]]));
+  } finally { plain.close(); }
+}
+
 test("registry operations each use one undo step and peer edits never enter the local stack", () => {
   const actions: readonly NativeRegistryChange[] = [
     { kind: "create", collection: "people", fields: { name: "New" } },
@@ -529,8 +538,9 @@ test("registry operations each use one undo step and peer edits never enter the 
       assert.equal(local.commands.changeRegistry(action).kind, "written", JSON.stringify(action));
       const changed = local.document();
       assert.notDeepEqual(changed, initial);
+      const edited = action.kind === "updateTags" ? plainTagFields(Object.keys(action.fields).concat("owner")) : {};
       const kept = changed.productionTags.flatMap(tag => tag?.id && !initialIds.has(tag.id) ? [
-        { ...tag, owner: initial.people.some(person => person.id === tag.owner) ? tag.owner : "" }
+        { ...tag, owner: initial.people.some(person => person.id === tag.owner) ? tag.owner : "", ...edited }
       ] : []);
       assert.equal(local.commands.undo().kind, "written");
       assert.deepEqual(local.document(), { ...initial, productionTags: [...initial.productionTags, ...kept] });

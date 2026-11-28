@@ -212,7 +212,7 @@ function appendTag(script: NativeScript, writes: Write[], id: string, fields: Fi
   writes.push(() => { script.roots.tagKeys.set(id, registryKey(String(fields.cat), fields.name)); });
 }
 
-function tagAppender(script: NativeScript, writes: Write[], last: string | null): (fields: Fields) => Refused | null {
+function tagAppender(script: NativeScript, writes: Write[], last: string | null): (fields: Fields) => string | Refused {
   const root = script.roots.tags;
   let rank = last, offset = 0;
   return fields => {
@@ -220,8 +220,17 @@ function tagAppender(script: NativeScript, writes: Write[], last: string | null)
     if (root.has(id)) return refuseRecord("taken");
     rank = nativeRankBetween(rank, null);
     appendTag(script, writes, id, fields, rank);
-    return null;
+    return id;
   };
+}
+
+function planCreatedTagFields(writes: Write[], root: Root, id: string, fields: Fields): void {
+  const initial = defaults("tags");
+  for (const [field, value] of Object.entries(fields)) {
+    if (sameNativeValue(initial[field], value)) continue;
+    const key = nativeFieldKey(field), encoded = encodeNativeValue(value);
+    writes.push(() => { root.get(id)?.set(key, encoded); });
+  }
 }
 
 function namedTag(document: DocumentShape, cat: unknown, name: unknown): DocumentTag | undefined {
@@ -342,7 +351,7 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
     const key = nativeFieldKey(field), value = requested[field];
     const alternatives = maps.map(map => storedNativeTagAlternatives(map).some(edit => edit.field === field));
     if (maps.some(map => map.has(key) && !decodeNativeValue(map.get(key)))) return refuseRecord("stored");
-    if (!alternatives.some(Boolean) && maps.every(map => sameNativeValue(stored(map, field), value))) continue;
+    if (!alternatives.some(Boolean) && maps.every(map => sameNativeValue(stored(map, field, defaults("tags")[field]), value))) continue;
     const counter = maps.reduce((highest, map) => Math.max(highest, nativeTagCounter(map, field)), 0) + 1;
     if (!Number.isSafeInteger(counter)) return refuseRecord("stored");
     for (const [index, map] of maps.entries()) writes.push(() => {
@@ -421,8 +430,9 @@ function updateTags(script: NativeScript, tags: unknown, fields: unknown, ownerN
       if (!order) return refuseRecord("stored");
       add = tagAppender(script, entries, order.at(-1)?.rank ?? null);
     }
-    const refusal = add({ ...defaults("tags"), cat, name, ...owned, ...(cycle ? { status: nextTagStatus("needed") } : {}) });
-    if (refusal) return refusal;
+    const created = add({ ...defaults("tags"), cat, name });
+    if (typeof created !== "string") return created;
+    planCreatedTagFields(writes, root, created, { ...owned, ...(cycle ? { status: nextTagStatus("needed") } : {}) });
   }
   return planWrites(writes);
 }
@@ -551,8 +561,8 @@ function gear(script: NativeScript, names: readonly string[], entries: Write[]):
   const add = tagAppender(script, entries, order.at(-1)?.rank ?? null);
   for (const name of names) {
     if (namedTag(document, "gear", name)) continue;
-    const refusal = add({ ...defaults("tags"), cat: "gear", name });
-    if (refusal) return refusal;
+    const created = add({ ...defaults("tags"), cat: "gear", name });
+    if (typeof created !== "string") return created;
   }
   return planWrites(writes);
 }
