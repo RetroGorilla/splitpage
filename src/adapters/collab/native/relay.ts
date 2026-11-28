@@ -3,6 +3,7 @@ import { WebSocketStatus } from "@hocuspocus/provider";
 import { nativeStoreOpener } from "./local-store.ts";
 import { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
+import { readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
@@ -306,5 +307,13 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
     sendPresence?.(profile);
   }
 
-  return Object.freeze({ session: () => current, status: () => status, releaseOfflineGate: () => releaseGate(), reconnectWithToken, publishPresence, close });
+  return Object.freeze({
+    session: () => current,
+    status: () => status,
+    releaseOfflineGate: () => releaseGate(),
+    reconnectWithToken,
+    publishPresence,
+    readHistoryBase: (signal?: AbortSignal) => readInvitationSnapshot(relayUrl.href, name, token, signal),
+    close
+  });
 }

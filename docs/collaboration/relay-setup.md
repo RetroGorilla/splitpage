@@ -61,9 +61,6 @@ relay address must use HTTPS.
 | `SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION` | `24` | Concurrent connections sharing a guest invitation. |
 | `SPLITPAGE_MAX_MESSAGES_PER_SECOND` | `60` | WebSocket message rate limit per connection. |
 | `SPLITPAGE_MAX_UPLOADS_IN_FLIGHT` | `4` | Concurrent picture uploads. Range 1–4. |
-| `SPLITPAGE_VERSION_INTERVAL_MS` | `300000` | Minimum interval between retained versions. |
-| `SPLITPAGE_VERSION_THIN_INTERVAL_MS` | `3600000` | Spacing used when thinning older versions. |
-| `SPLITPAGE_VERSION_BUDGET_BYTES` | `67108864` | Version storage budget in bytes. |
 | `SPLITPAGE_BACKUP_KEEP` | `7` | Number of recent verified backups to retain locally. |
 
 ## Manage invitations

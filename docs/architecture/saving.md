@@ -310,6 +310,12 @@ The exporters take it: `buildSplitpageFile` and `buildMarkdownProject` (`src/ada
 
 ## 7. Restore and adoption (4.17, 4.18)
 
+Shared scripts use the relay's [version history](../collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a).
+Each successful relay store commits the full live state and its changed Yjs snapshot in one transaction.
+Local recovery keeps pending edits in the existing replica and syncs them through the normal connection.
+History uses a fresh relay download because a retained local copy may already have discarded deleted content.
+The live editing and sync paths accept retained history without applying an encoded document size ceiling.
+
 Restoring recovered work never saves it (INV-40, INV-41, INV-51), and a restore that finishes late changes nothing.
 
 - **Entry points.** A file draft's applied branch goes through `transitions.restore` after `adoptProjectState` has opened the file, so the baseline stays the file's and is written once, by the open. An unsaved copy of a file, import or untitled draft is a detached `transitions.recover`: it mints the new id and the history copy uses `forkedFrom`. A leftover desktop draft whose origin was a server document is restored the same way, as an untitled unsaved copy with all its content. A history version is `transitions.restore({ raw })`. A restored draft schedules no save: the session's save effect (`application/save/session-effects.ts`) arms no autosave for a `recovery` settle, and the merges decide their own (they queue an autosave or halt it). So a restored draft reaches the file with the user's next edit or Save (T5, T6).

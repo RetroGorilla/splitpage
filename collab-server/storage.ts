@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { RelayError } from "./config.ts";
@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-const STORAGE_VERSION = 8;
+export const STORAGE_VERSION = 9;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -47,7 +47,29 @@ const V7_INVITATIONS_SCHEMA = V6_INVITATIONS_SCHEMA.replace(") STRICT", `, ${PAR
 const DEVICE_INDEX = "CREATE INDEX script_device_credentials ON invitations(script) WHERE kind = 'device'";
 const V7_SCHEMAS = { ...V6_SCHEMAS, invitations: V7_INVITATIONS_SCHEMA };
 const VERSION_EDITORS_SCHEMA = "CREATE TABLE version_editors (script TEXT NOT NULL REFERENCES documents(name) ON DELETE CASCADE, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80), generation INTEGER NOT NULL CHECK (generation > 0), PRIMARY KEY (script, name)) STRICT";
-const CURRENT_SCHEMAS = { ...V7_SCHEMAS, version_editors: VERSION_EDITORS_SCHEMA };
+const V8_SCHEMAS = { ...V7_SCHEMAS, version_editors: VERSION_EDITORS_SCHEMA };
+const HISTORY_SNAPSHOTS_SCHEMA = `CREATE TABLE history_snapshots (
+  script TEXT NOT NULL REFERENCES scripts(name),
+  sequence INTEGER NOT NULL CHECK (sequence > 0),
+  created_at INTEGER NOT NULL,
+  format TEXT NOT NULL,
+  encoded_snapshot BLOB NOT NULL CHECK (length(encoded_snapshot) > 0),
+  editors TEXT NOT NULL CHECK (json_type(editors) = 'array'),
+  kind TEXT NOT NULL CHECK (kind IN ('store', 'reconnect')),
+  PRIMARY KEY (script, sequence)
+) STRICT`;
+const HISTORY_MARKERS_SCHEMA = `CREATE TABLE history_markers (
+  id INTEGER PRIMARY KEY,
+  script TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('named', 'before-restore')),
+  name TEXT NOT NULL CHECK (length(name) > 0),
+  protected_until INTEGER,
+  CHECK ((kind = 'before-restore') = (protected_until IS NOT NULL)),
+  FOREIGN KEY (script, sequence) REFERENCES history_snapshots(script, sequence)
+) STRICT`;
+const CREATE_HISTORY = HISTORY_SNAPSHOTS_SCHEMA + "; " + HISTORY_MARKERS_SCHEMA;
+const CURRENT_SCHEMAS = { ...V8_SCHEMAS, history_snapshots: HISTORY_SNAPSHOTS_SCHEMA, history_markers: HISTORY_MARKERS_SCHEMA };
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -57,6 +79,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 5) return V5_SCHEMAS;
   if (version === 6) return V6_SCHEMAS;
   if (version === 7) return V7_SCHEMAS;
+  if (version === 8) return V8_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -120,7 +143,19 @@ function reserveDatabase(path: string): boolean {
   }
 }
 
-export function openWriter(directory: string): DatabaseSync {
+export function storedDatabaseVersion(directory: string): number | undefined {
+  try {
+    const path = join(directory, DB_NAME);
+    if (!statSync(path, { throwIfNoEntry: false })) return;
+    using existing = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
+    return verifyDatabase(existing);
+  } catch (error) {
+    if (error instanceof RelayError) throw error;
+    throw new RelayError("Relay database could not be opened or initialized. Check its integrity and data volume permissions.");
+  }
+}
+
+export function openWriter(directory: string, backedUpVersion?: number): DatabaseSync {
   let db: DatabaseSync | undefined;
   try {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -130,12 +165,15 @@ export function openWriter(directory: string): DatabaseSync {
     if (!created) {
       using existing = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
       version = verifyDatabase(existing);
+      if (version === 8 && backedUpVersion !== version) {
+        throw new RelayError("Relay storage v8 must be backed up before upgrading.");
+      }
     }
     db = new DatabaseSync(path, { timeout: 5000 });
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V4_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V7_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V4_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V7_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -171,7 +209,8 @@ export function openWriter(directory: string): DatabaseSync {
           UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
             WHERE kind = 'device' AND parent_link IS NULL AND (revoked = 0 OR revocation_reason = 'password-changed')`);
         }
-        db.exec(`${VERSION_EDITORS_SCHEMA}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+        if (version < 8) db.exec(VERSION_EDITORS_SCHEMA);
+        db.exec(`${CREATE_HISTORY}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;

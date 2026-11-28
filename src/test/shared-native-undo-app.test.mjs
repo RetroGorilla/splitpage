@@ -12,7 +12,7 @@ import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
 import { scriptCellOf, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { enterSharedSession, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { Doc, encodeStateAsUpdate } from "yjs";
@@ -2517,9 +2517,11 @@ async function openFixture(t) {
   const ports = { ...fixture.ports, commandRefused: refused };
   let native;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    native = opened.native;
-    return opened.backend;
+    const actor = ports.editor();
+    native = openNativeSession({ kind: "document", document: doc,
+      conversion: { cells: scriptCellOf, creation: doc.docId, at: new Date(ports.now()).toISOString(), by: actor }
+    }, { actor, sanitize: sanitizeHtml, noticeJournal: true, sizeLimit: 4096, sizeMinimumStep: 64 });
+    return bindNativeEditor(ports, native, failed).backend;
   }), { ok: true });
   t.after(cleanSession);
   return { native, refused };

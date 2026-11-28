@@ -101,13 +101,22 @@ function recoveryClock() {
   };
 }
 
-test("default limits are 12 MB warning, 15 MB refusal and 105% ceiling", t => {
+test("ordinary sessions allow edits beyond 15 MB including after reopening", t => {
   const session = open({ kind: "empty" }), custom = open({ kind: "empty" }, { sizeLimit: 5000 });
   t.after(() => { session.close(); custom.close(); });
   assert.equal(session.size, "ok");
-  assert.deepEqual(session.sizeLimits, { limit: 15_000_000, warning: 12_000_000 });
   assert.deepEqual(custom.sizeLimits, { limit: 5000, warning: 5000 });
 
+  const seed = fromRows({ A: "alpha" });
+  t.after(seed.close);
+  seed.ydoc.getMap("fixture").set("payload", new Uint8Array(16_000_000));
+  assert.equal(seed.commands.typeText(anchor(seed, 5), "!", {}).kind, "written");
+  const reopened = fromState(bytes(seed));
+  t.after(reopened.close);
+  assert.equal(reopened.commands.typeText(anchor(reopened, 6), "?", {}).kind, "written");
+});
+
+test("an explicit size limit keeps its 105% ceiling", t => {
   const seed = fromRows({ A: "alpha" });
   const state = bytes(seed), limit = Math.floor(state.byteLength / 1.05);
   const below = fromState(state, { sizeLimit: limit + 1 }), above = fromState(state, { sizeLimit: limit });
@@ -164,7 +173,7 @@ test("invalid size options reject before the Y.Doc constructor runs", () => {
       assert.throws(() => open({ kind: "empty" }, { sizeMinimumStep }), RangeError);
     }
     for (const sizeCeilingRatio of [0.99, 1, NaN, Infinity, Number.MAX_VALUE]) {
-      assert.throws(() => open({ kind: "empty" }, { sizeCeilingRatio }), RangeError);
+      assert.throws(() => open({ kind: "empty" }, { sizeLimit: 1000, sizeCeilingRatio }), RangeError);
     }
     assert.equal(docs, 0);
     open({ kind: "empty" }).close();
@@ -737,20 +746,27 @@ for (const startingSize of ["warning", "full"] as const) {
     const seed = fromRows({ A: "a" }), state = bytes(seed), base = state.byteLength;
     const clock = recoveryClock();
     const writer = fromState(state);
+    const probe = writer.ydoc.getText("size-probe");
+    writer.ydoc.transact(() => {
+      probe.insert(0, "x".repeat(600));
+      probe.delete(0, 200);
+      probe.delete(1, 399);
+    });
+    const fragmented = bytes(writer);
     const reader = fromState(state, {
-      ...clock, sizeWarning: base + 200, sizeLimit: base + (startingSize === "full" ? 500 : 2000),
+      ...clock, sizeWarning: fragmented.byteLength, sizeLimit: startingSize === "full" ? fragmented.byteLength : base + 2000,
       sizeMinimumStep: 64, sizeCeilingRatio: 4
     });
     t.after(() => { reader.close(); writer.close(); seed.close(); });
     writer.ydoc.on("update", update => Y.applyUpdate(reader.ydoc, update));
     const events: string[] = [];
     reader.subscribe(event => { events.push(event.kind === "size" ? event.state : event.kind); });
-    assert.equal(writer.commands.typeText(anchor(writer, 1), "x".repeat(600), {}).kind, "written");
+    Y.applyUpdate(reader.ydoc, fragmented);
     await Promise.resolve();
     assert.deepEqual(events, ["changed", startingSize]);
     clock.advance(1999);
-    assert.equal(writer.commands.deleteText(anchor(writer, 1, 301)).kind, "written");
-    assert.equal(writer.commands.deleteText(anchor(writer, 1, 301)).kind, "written");
+    // why: joining adjacent delete ranges recovers encoding overhead while retaining every deleted character
+    probe.delete(0, 1);
     await Promise.resolve();
     assert(bytes(reader).byteLength < reader.sizeLimits.warning);
     assert.deepEqual(events, ["changed", startingSize, "changed"]);
@@ -792,7 +808,7 @@ test("closing clears the pending recovery timer", async t => {
   assert.deepEqual(events, ["changed", "closed"]);
 });
 
-test("peer removals recover to warning then ok while the removing copy stays full until reopened from its bytes", async t => {
+test("large deletions keep the removing copy, a peer and its reopen at the same measured size", async t => {
   const seed = fromRows({ A: "a", B: "b" }), state = bytes(seed), base = state.byteLength;
   const clock = recoveryClock();
   const options = { ...clock, sizeWarning: base + 300, sizeLimit: base + 900, sizeMinimumStep: 64, sizeCeilingRatio: 3 };
@@ -807,33 +823,40 @@ test("peer removals recover to warning then ok while the removing copy stays ful
   assert.deepEqual(events, ["full"]);
   assert.equal(writer.size, "full");
   assert.equal(reader.size, "full");
+  const before = Y.snapshot(writer.ydoc);
+  const original = writer.document();
 
   clock.advance(1999);
   assert.equal(writer.commands.deleteText(anchor(writer, 1, 601)).kind, "written");
   Y.applyUpdate(reader.ydoc, bytes(writer));
   await Promise.resolve();
-  assert(bytes(reader).byteLength < options.sizeLimit);
+  assert(bytes(reader).byteLength >= options.sizeLimit);
   assertUnwritten(reader, () => reader.commands.setField(beatField("A", "status"), "ready"), full);
   clock.advance(2000, false);
-  assertUnwritten(reader, () => reader.commands.formatText(anchor(reader, 0), { kind: "plain", mark: "b", on: true }),
-    { kind: "unchanged" }, true);
+  assertUnwritten(reader, () => reader.commands.formatText(anchor(reader, 0), { kind: "plain", mark: "b", on: true }), full);
   await Promise.resolve();
-  assert.deepEqual(events, ["full", "warning"]);
-  assert.equal(reader.size, "warning");
+  assert.deepEqual(events, ["full"]);
+  assert.equal(reader.size, "full");
   assert.equal(writer.size, "full");
 
   clock.advance(4000, false);
   assert.equal(writer.commands.deleteText(anchor(writer, 1, 601, "B")).kind, "written");
   Y.applyUpdate(reader.ydoc, bytes(writer));
-  assert(bytes(reader).byteLength < options.sizeWarning);
+  assert(bytes(reader).byteLength >= options.sizeLimit);
   await Promise.resolve();
-  assert.deepEqual(events, ["full", "warning", "ok"]);
-  assert.equal(reader.size, "ok");
+  assert.deepEqual(events, ["full"]);
+  assert.equal(reader.size, "full");
   assert(bytes(writer).byteLength >= options.sizeLimit);
   assert.equal(writer.size, "full");
   const reopened = fromState(bytes(writer), options);
   t.after(reopened.close);
-  assert(bytes(reopened).byteLength < options.sizeWarning);
-  assert.equal(reopened.size, "ok");
+  assert.equal(bytes(reopened).byteLength, bytes(reader).byteLength);
+  assert.equal(reopened.size, "full");
   assert.deepEqual(reopened.document(), writer.document());
+  assert.deepEqual(reopened.document(), reader.document());
+  const cut = Y.createDocFromSnapshot(reopened.ydoc, before, new Y.Doc({ gc: false }));
+  t.after(() => cut.destroy());
+  const historical = fromState(Y.encodeStateAsUpdate(cut));
+  t.after(historical.close);
+  assert.deepEqual(historical.document(), original);
 });

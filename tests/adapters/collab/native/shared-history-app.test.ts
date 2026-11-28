@@ -75,25 +75,19 @@ test("shared history reads relay versions, saves a separate file, and restores a
   assert.equal(historical.commands.setField({ kind: "gallery", id: "B" }, { imageRef: picture }).kind, "written");
   const stored = historical.encodeState(), scriptDocId = historical.document().docId;
   historical.close();
-  const run = kit.launch({ SPLITPAGE_VERSION_INTERVAL_MS: "100" });
+  const run = kit.launch();
   const port = await run.port();
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), stored);
   assert.ok(owner && guest);
+  const { id: oldId } = kit.seedLegacyVersion(scriptId, stored, 1);
   const pictureHttp = sharedPictureHttp("http://127.0.0.1:" + port, scriptId, owner.token);
   assert.equal(await pictureHttp.upload(picture.sha256, png, picture.mime, t.signal), "stored");
-  const historyPath = `scripts/${scriptId}/versions`;
-  async function listing() {
-    const response = await run.owner(historyPath, {}, owner?.token);
-    assert.equal(response.status, 200);
-    return await response.json() as { id: string }[];
-  }
-  let oldId: string | undefined;
-  await wait(async () => { oldId = (await listing())[0]?.id; return !!oldId; });
 
   const peer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
   await kit.until(() => peer.session.document().rows.length === 2 || undefined);
   assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
-  await wait(async () => (await listing()).length === 2);
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+  kit.seedLegacyVersion(scriptId, peer.session.encodeState(), 2);
 
   const realFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", async (input: URL | string | Request, options?: RequestInit) => {

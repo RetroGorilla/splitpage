@@ -103,7 +103,7 @@ function openSessionScript(
   saved?: NativeSessionOptions["noticeJournal"],
   onJournalChange?: () => void
 ) {
-  const doc = new Y.Doc(), script = openNativeScript(doc);
+  const doc = new Y.Doc({ gc: false }), script = openNativeScript(doc);
   try {
     useNativeWriterClientId(doc);
     if (source.kind === "stored-script") applyStoredState(doc, source.state);
