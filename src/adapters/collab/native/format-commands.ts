@@ -7,7 +7,7 @@ import { tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
 import { nativeCellView, nativeMarkName, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeRangeUnits } from "./inline.ts";
-import { keepNativeTagEntries, planNativeProductionTag } from "./registry-commands.ts";
+import { planNativeProductionTag, writeNativeTagEntries } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
@@ -202,8 +202,8 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
     const record = planNativeProductionTag(script, cat, name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
+    if (record) writeNativeTagEntries(script, record);
     script.doc.transact(() => {
-      if (record) keepNativeTagEntries(script, record);
       if (replacement) {
         const end = writeNativeRuns(script.doc, live.text, stored, replacement, null);
         live.text.delete(end, words.length);

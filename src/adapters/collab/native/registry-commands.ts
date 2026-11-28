@@ -18,7 +18,6 @@ import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
-import { keepThroughNativeUndo } from "./undo-kept.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
 import { nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
@@ -100,9 +99,9 @@ function runWrites(writes: readonly Write[]): void {
   for (const write of writes) write();
 }
 
-export function keepNativeTagEntries<T>(script: NativeScript, write: () => T): T {
+export function writeNativeTagEntries<T>(script: NativeScript, write: () => T): T {
   // why: list entries and their fields must survive Undo of the command that introduced them
-  return keepThroughNativeUndo(script.doc, write);
+  return script.doc.transact(write, TAG_ENTRY_ORIGIN);
 }
 
 function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
@@ -352,7 +351,7 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
     const key = nativeFieldKey(field), value = requested[field];
     const alternatives = maps.map(map => storedNativeTagAlternatives(map).some(edit => edit.field === field));
     if (maps.some(map => map.has(key) && !decodeNativeValue(map.get(key)))) return refuseRecord("stored");
-    if (!alternatives.some(Boolean) && maps.every(map => sameNativeValue(stored(map, field), value))) continue;
+    if (!alternatives.some(Boolean) && maps.every(map => sameNativeValue(stored(map, field, defaults("tags")[field]), value))) continue;
     const counter = maps.reduce((highest, map) => Math.max(highest, nativeTagCounter(map, field)), 0) + 1;
     if (!Number.isSafeInteger(counter)) return refuseRecord("stored");
     for (const [index, map] of maps.entries()) writes.push(() => {
@@ -619,13 +618,16 @@ export function changeNativeRegistry(script: NativeScript, change: NativeRegistr
     const entries: Write[] = [], plan = applyChange(script, input, entries);
     if (!("writes" in plan)) return plan;
     script.prepareWrite?.();
-    if (!entries.length && !plan.writes.length) return plan.result;
-    // why: a command that only adds list entries leaves nothing for Undo, so it stays off the undo stack
+    if (entries.length && !writeNativeTagEntries(script, () => {
+      if (script.closed() || script.reader.isClosed()) return false;
+      runWrites(entries);
+      return true;
+    })) return refuseRecord("closed");
+    if (!plan.writes.length) return entries.length && plan.result.kind === "unchanged" ? RECORD_WRITTEN : plan.result;
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-      keepNativeTagEntries(script, () => runWrites(entries));
       runWrites(plan.writes);
-      return entries.length && plan.result.kind === "unchanged" ? RECORD_WRITTEN : plan.result;
-    }, plan.writes.length ? script.origin : TAG_ENTRY_ORIGIN);
+      return plan.result;
+    }, script.origin);
   });
 }

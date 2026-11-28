@@ -888,7 +888,7 @@ Decided by the owner: rows 1 to 13 on 2026-11-18; row 4's new form and rows 14 t
 | 5 | A heading's name has its own text cell; the heading keeps its boundary, record, rank and `removed` mark | A removed heading restores with its name; narration never ends up in a title | E5, E11 |
 | 6 | Reading rules (a) to (g) show stray narration, writing nothing | Letters typed into a removed beat appear in a nearby row, editable | E9, E11, E17 |
 | 7 | No command copies narration | A split inside recovered text breaks at the nearest point needing no copy | E11 |
-| 8 | Undo is `Y.UndoManager`; its standard `deleteFilter` option keeps new list entries and B-roll marker formatting (section 4) | Undo takes back only your own changes; snapshots and autosave go further back | E3, E11, E15 |
+| 8 | Undo is `Y.UndoManager` with core Yjs's default delete filter | Undo takes back only your own changes; snapshots and autosave go further back | E3, E11, E15 |
 | 9 | Moves with flat ranks: one sortable position per block | A beat split while you move it leaves its second half behind | E10, E11 |
 | 10 | Comment and reply bodies are whole values only their author edits; anyone may resolve or remove | Two choices at once: one wins everywhere | Appendix B |
 | 11 | The size limit is 15 MB | A full-size script opened in about 1.6 s | E8 |
@@ -949,7 +949,12 @@ is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 
 ## 2. What each command writes
 
-Each command is one transaction.
+Each command is one transaction, with one accepted exception. A command that creates a Production tag entry
+(applying a new label, adding a new shot prop, editing or quick-adding a tag the list lacks) writes the entry in its
+own untracked transaction first, then the rest in the command's tracked transaction. Peers can briefly see the entry
+before the label or edit. Keeping the entry inside the tracked transaction would need `Y.UndoManager`'s
+`deleteFilter`, which protects items by ID; Yjs gives a field a new item when Undo restores it, so undoing a rename or
+move and then the creating command deleted the restored name or rank on every copy.
 
 | Command | Writes |
 | --- | --- |
@@ -967,7 +972,7 @@ Each command is one transaction.
 | Move | A new rank per moved block, and the shown rank of a rankless neighbour (rule (e)); a tie at the drop re-ranks the right side |
 | Fields, status, resolve, body | `Y.Map.set`, only if the value differs (appendix B) |
 | Create person, production tag or shot | One record map keyed by minted ID, its field keys and its rank. Tag IDs encode the writer and clock in the core's tag ID form |
-| Edit registry fields, cycle tag status, quick-add gear | Changed field keys only. A new owner or tag gets a new record in the same transaction. Quick add marks only omitted orphaned gear removed |
+| Edit registry fields, cycle tag status, quick-add gear | Changed field keys only. A new owner or tag gets a new record. Quick add marks only omitted orphaned gear removed |
 | Move, remove, restore registry entries | Move writes a rank and re-ranks the right side of a tie at the drop. Remove sets `removed` and restore clears it. The reader keeps comment assignee names, clears missing owners and derives tags and shots from surviving labels and keyed lines as on reload |
 | Add, remove or reorder shot props | Targeted commands require a stored prop map. Add writes the prop's entry and may create its tag in the same transaction. A name already shown is a no-op. Remove sets `removed` on a valid entry. Reorder writes its rank. A whole-list set keeps retained props on the keys they were read from and removes omitted entries, including overflow. It can replace a damaged prop map |
 
@@ -1030,11 +1035,11 @@ folded even if every field agrees. The file merge retains displaced primary valu
 For two saved versions of the same ID it retains displaced edits that differ from the common ancestor.
 Script exports with a comments section show these entries there.
 
-Tag creations record their category and normalized name in `tagKeys` outside Undo. A command that creates a list
-entry writes it in the command's own transaction, and Undo's delete filter keeps the entry and the fields it was
-created with (section 4); inline marks and field edits are tracked. Editing a card whose record a peer removed creates
-a record with default fields, and the edit sets the new values on it, so Undo reverts the edit and keeps the entry.
-A command that only creates entries, such as Gear Quick Add, writes outside the tracked origin and adds no Undo step.
+Tag creations record their category and normalized name in `tagKeys` outside Undo. Shared tag creation, including
+Gear Quick Add, creates the list entry outside the tracked origin; inline marks and later field edits are tracked.
+Editing a card whose record a peer removed creates a record with default fields outside the tracked origin and sets
+the edited values on it as tracked writes, so Undo reverts the edit and keeps the entry. A field a record never
+stored reads as its default, so submitting that default changes nothing.
 Applications of an existing label reuse its record, and concurrent creations still fold by category and normalized name.
 If older Undo history removed a creating record, its ID still resolves to a live member of that group. That member
 can be renamed while the old reference continues to resolve through the recorded key. Explicit removal keeps the
@@ -1049,9 +1054,8 @@ delivery orders, three writers and reload.
 
 One `Y.UndoManager` per person over command roots including headings and names, with `births`, `edited` and
 `tagKeys` outside its scope. Only the local command origin is tracked. Grouping follows the app's word rule with `stopCapturing()`
-(E3). No depth cap. The `deleteFilter` option, the library's hook for content Undo must not delete, keeps items a
-command recorded as kept: new list entries with their fields, and the B-roll marker formatting on the closed delimiter.
-Undo in a shared script never deletes a Production entry.
+(E3). No depth cap. The delete filter keeps only the B-roll marker formatting on a closed delimiter. Undo in a shared script never deletes a Production tag entry, because
+the entry is written outside the tracked origin (section 2).
 
 - Undo takes back only the presser's changes. A press can pass over spent steps (E11) or change only a removed
   row's hidden record (E14).

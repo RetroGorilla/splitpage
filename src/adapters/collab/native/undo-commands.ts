@@ -1,9 +1,9 @@
 import * as Y from "yjs";
+import { nativeBrollUndoFilter } from "./broll-claims.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { nativeAvailability, resolveNativeUndoSelection, snapshotNativeUndoAnchor } from "./text-commands.ts";
 import type { NativeRefusal, NativeUndoAnchor, NativeUndoSelection, NativeUndoSelectionInput } from "./text-commands.ts";
-import { nativeUndoDeleteFilter } from "./undo-kept.ts";
 
 type NativeUndoItem = NonNullable<ReturnType<Y.UndoManager["undo"]>>;
 interface RecordedSelection {
@@ -34,7 +34,7 @@ export function openNativeUndo(script: NativeScript) {
   const manager = new Y.UndoManager([meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots], {
     trackedOrigins: new Set([script.origin]),
     captureTimeout: Infinity,
-    deleteFilter: nativeUndoDeleteFilter(script.doc)
+    deleteFilter: nativeBrollUndoFilter(script.doc)
   });
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();

@@ -159,7 +159,7 @@ for (const [keyword, cat] of [["prop", "prop"], ["location", "location"], ["cast
       if (route === "typed") assert.equal(tab(), false, "Tab completes the keyword");
       else toolbar(0, 6, cat);
       stop();
-      assert.equal(updates.length, 1);
+      assert.equal(updates.length, 2);
       for (const update of updates) assert.equal(applyNativePeerUpdate(peer, update), true);
       await tick();
       assert.deepEqual(tags(), [[cat, "Lamp", "Lamp"]]);

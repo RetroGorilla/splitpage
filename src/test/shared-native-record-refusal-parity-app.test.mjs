@@ -388,7 +388,8 @@ for (const literal of keyboardLiterals) for (const order of ["forward", "reverse
     const { start, standalone, session } = await enter(t);
     literal.act();
     const queued = peer.queuedUpdates().map(packet => packet.to);
-    assert.deepEqual(queued, ["app", "app", "peer"]);
+    const createsProp = literal.retainedTag && !literal.tagOnly;
+    assert.deepEqual(queued, createsProp ? ["app", "app", "peer", "peer"] : ["app", "app", "peer"]);
     assert.deepEqual(peer.release(order).map(packet => packet.to), order === "forward" ? queued : queued.toReversed());
     await agree(withPeer(literal.after(start)), standalone);
     assert.deepEqual(warnings(), []);

@@ -1,8 +1,7 @@
 import * as Y from "yjs";
 import { NATIVE_BROLL_GAP } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { keepThroughNativeUndo } from "./undo-kept.ts";
-import { decodeNativeValue, nativeFieldKey } from "./values.ts";
+import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
 
 export const NATIVE_BROLL_SOURCE = "brollSource";
@@ -19,12 +18,25 @@ export function nativeBrollMarkerAt(items: readonly NativeDeltaItem[], index: nu
   return undefined;
 }
 
+const markerFormats = new WeakMap<Y.Doc, Map<number, Set<number>>>();
+
+export function nativeBrollUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
+  const formats = markerFormats.get(doc) ?? new Map<number, Set<number>>();
+  markerFormats.set(doc, formats);
+  return ({ id }) => !formats.get(id.client)?.has(id.clock);
+}
+
 export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: number, marker: string): void {
+  const formats = markerFormats.get(doc), client = doc.clientID;
+  const first = formats ? nativeClock(doc) : 0;
+  // why: the following space keeps the formatting span live while the delimiter is replaced
+  text.format(delimiter, 2, { [NATIVE_BROLL_MARKER]: marker });
+  if (!formats) return;
+  const end = nativeClock(doc);
+  const clocks = formats.get(client) ?? new Set<number>();
+  formats.set(client, clocks);
   // why: keep only the delimiter's identity through Undo, including after another copy opens that state
-  keepThroughNativeUndo(doc, () => {
-    // why: the following space keeps the formatting span live while the delimiter is replaced
-    text.format(delimiter, 2, { [NATIVE_BROLL_MARKER]: marker });
-  });
+  for (let clock = first; clock < end; clock++) clocks.add(clock);
 }
 
 interface Claim {
