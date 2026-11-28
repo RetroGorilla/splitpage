@@ -82,6 +82,20 @@ function leave(expected) {
   assert.deepEqual(snapshot(currentDocument()), expected);
 }
 
+test("a shared beat keeps its editor and minute in a standalone export", async t => {
+  const native = source(t);
+  const anchor = native.commands.anchorText({ beat: "r1", cell: "narration" }, 5);
+  assert.equal(anchor.kind, "anchored");
+  const edit = native.commands.typeText(anchor.range, "!", {}, { by: "Writer", at: "2026-11-20T10:12:42.888Z" });
+  assert.equal(edit.kind, "written");
+  await enter(t, seed, native.encodeState());
+  const copy = JSON.parse(buildSplitpageCopy(captureExportDocument()));
+  const row = copy.rows.find(row => row.id === "r1");
+  assert.equal(row.audioText, "Hello!");
+  assert.equal(row.updatedBy, "Writer");
+  assert.equal(row.updatedAt, "2026-11-20T10:12:00.000Z");
+});
+
 function press(target, key, modifiers = {}) {
   const event = new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, ...modifiers });
   target.dispatchEvent(event);

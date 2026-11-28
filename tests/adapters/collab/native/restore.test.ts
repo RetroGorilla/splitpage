@@ -21,6 +21,24 @@ function restore(old: Y.Doc | Uint8Array, live: Y.Doc): Uint8Array {
   return update;
 }
 
+test("restore recovers the shared beat's historical minute and editor", t => {
+  const live = open(seed());
+  t.after(live.close);
+  written(live.commands.typeText(anchor(live, 0), "Earlier ", {}, { by: "Writer", at: AT }));
+  const old = live.encodeState();
+  written(live.commands.typeText(anchor(live, 0), "Later ", {}, { by: "Peer", at: "2026-11-19T01:03:05.000Z" }));
+  receive(live, restore(old, live.ydoc));
+
+  const reopened = open(live.encodeState());
+  t.after(reopened.close);
+  for (const copy of [live, reopened]) {
+    const row = copy.document().rows.find(row => row.id === "A");
+    assert.equal(row?.audioText, "Earlier alpha");
+    assert.equal(row?.updatedBy, "Writer");
+    assert.equal(row?.updatedAt, "2026-11-19T01:02:00.000Z");
+  }
+});
+
 function assertFidelity(old: Uint8Array, head: RestoreTestSession): void {
   const baseline = open(old), live = head.encodeState(), cold = open(live);
   const oldEncoding = baseline.encodeState();

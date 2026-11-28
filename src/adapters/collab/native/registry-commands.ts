@@ -16,7 +16,7 @@ import { withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
-import { encodeNativeEditStamp, nativeWriteAvailability } from "./text-commands.ts";
+import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
 import { nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
@@ -184,12 +184,12 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
       });
     }
     if (!splices.length && !writes.length) return RECORD_UNCHANGED;
-    if (encoded) writes.push(() => { script.roots.edited.set(beat, encoded); });
     script.prepareWrite?.();
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
       runWrites(splices.reverse());
       runWrites(writes);
+      if (encoded) writeNativeEditStamp(script, beat, encoded);
       return RECORD_WRITTEN;
     }, script.origin);
   });

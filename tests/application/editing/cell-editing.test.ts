@@ -35,9 +35,9 @@ function plain(html: string): Run[] {
   return normalizeCell(html ? [{ text: html, marks: {} }] : []);
 }
 
-function textPorts(failing = false): CellTextPorts {
+function textPorts(failing = false, nowIso = () => STAMP): CellTextPorts {
   return {
-    clock: { nowIso: function () { if (failing) throw new Error("no clock"); return STAMP; } },
+    clock: { nowIso: function () { if (failing) throw new Error("no clock"); return nowIso(); } },
     editor: { name: function () { return "Adam"; } },
     cells: function (h: string) { return deepFreeze(plain(h)); }
   };
@@ -56,7 +56,7 @@ function script(): Record<string, unknown> {
   };
 }
 
-function rig(opts: { failing?: boolean } = {}): Rig {
+function rig(opts: { failing?: boolean; nowIso?: () => string } = {}): Rig {
   const h = harness();
   h.session.adopt(script());
   h.log.length = 0;
@@ -75,7 +75,7 @@ function rig(opts: { failing?: boolean } = {}): Rig {
     if (outcome.kind === "applied" || outcome.kind === "committed") entries++;
     return outcome;
   };
-  const text = textPorts(opts.failing);
+  const text = textPorts(opts.failing, opts.nowIso);
   const editing = createCellEditing<Cell>({
     page: {
       address: function (cell) { return { rowId: cell.rowId, field: cell.field }; },
@@ -143,6 +143,19 @@ test("a sync stores what the cell shows and tells the screen the row it now hold
   assert.equal(r.painted[0]?.row.id, "r1");
   assert.equal(r.painted[0]?.row.audioText, "Every evening.", "the row handed over is the one after the edit");
   assert.equal(r.h.session.generation(), 1);
+});
+
+test("standalone editing records the precise stamp for each edit within a minute", () => {
+  let now = "2026-10-22T12:00:01.234Z";
+  const r = rig({ nowIso: () => now });
+  const c = cell("r1", "audioText", "Every evening.");
+  const stamp = () => r.h.session.read(doc => doc?.rows[0]?.updatedAt);
+  r.editing.sync(c);
+  assert.equal(stamp(), "2026-10-22T12:00:01.234Z");
+  now = "2026-10-22T12:00:02.345Z";
+  c.shown = "Every evening!";
+  r.editing.sync(c);
+  assert.equal(stamp(), "2026-10-22T12:00:02.345Z");
 });
 
 test("a sync does nothing for a detached cell, during an undo replay, on a stale screen, or for a scene that is gone", () => {
