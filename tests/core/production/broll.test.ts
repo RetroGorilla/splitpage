@@ -87,6 +87,20 @@ test("a key carrying a comment still reads as a key, with its id", () => {
     [{ id: "b1", name: "gulls", desc: "desc" }]);
 });
 
+test("an unnamed key reads the same whatever its id, and only the caller's closed-line rule names it from the line below", () => {
+  const closedId = "bs-visual-ab12-cd34-1-2-3";
+  const keyed = (id: string, cell: Run[]) => brollInCell(normalizeCell(cell)).map(found => ({ ...found, id: found.id && id }));
+  for (const id of ["b1", closedId]) {
+    const below = [B(id), T("\nPan left\nslowly")], restored = [T("B-roll: "), B(id), T("Desk")];
+    assert.deepEqual(read(below), keyed(id, [B("b1"), T("\nPan left\nslowly")]));
+    assert.deepEqual(read(restored), keyed(id, [T("B-roll: "), B("b1"), T("Desk")]));
+    assert.deepEqual(brollInCell(normalizeCell(below), () => false), read(below));
+    assert.deepEqual(brollInCell(normalizeCell(below), key => key === id), keyed(id, [B("b1"), T(" Pan left\nslowly")]));
+    assert.deepEqual(brollInCell(normalizeCell(restored), key => key === id), keyed(id, [B("b1"), T(" Desk")]));
+    assert.deepEqual(brollMarkerLines(normalizeCell(restored), key => key === id).map(({ marker }) => marker.id), [id]);
+  }
+});
+
 test("a key carrying a comment and another mark still reads as a typed marker, with no id", () => {
   assert.deepEqual(read([B("b1", "B-roll:", { b: true, cmt: ["c1"] }), T(" gulls")]), [{ id: "", name: "gulls", desc: "" }]);
 });

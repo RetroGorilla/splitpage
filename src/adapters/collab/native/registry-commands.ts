@@ -18,6 +18,7 @@ import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
+import { keepThroughNativeUndo } from "./undo-kept.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
 import { nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
@@ -99,9 +100,9 @@ function runWrites(writes: readonly Write[]): void {
   for (const write of writes) write();
 }
 
-export function writeNativeTagEntries<T>(script: NativeScript, write: () => T): T {
+export function keepNativeTagEntries<T>(script: NativeScript, write: () => T): T {
   // why: list entries and their fields must survive Undo of the command that introduced them
-  return script.doc.transact(write, TAG_ENTRY_ORIGIN);
+  return keepThroughNativeUndo(script.doc, write);
 }
 
 function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
@@ -140,9 +141,10 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     if (encoded === null || !nativeRecordId(beat)) return refuseRecord("value");
     const text = script.roots.visuals.get(beat);
     if (!(text instanceof Y.Text) || !script.reader.beatBoundary(beat)) return RECORD_UNCHANGED;
-    const items = script.reader.visualItems(beat), view = nativeCellView(items), lines = brollMarkerLines(view.runs), claims = script.reader.brollClaims();
+    const claims = script.reader.brollClaims(), closed = (id: string) => claims.has(id);
+    const items = script.reader.visualItems(beat), view = nativeCellView(items), lines = brollMarkerLines(view.runs, closed);
     if (!lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
-    const found = brollInCell(view.runs), rows = script.reader.rows();
+    const found = brollInCell(view.runs, closed), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), root = script.roots.shots, order = slots(root, true);
     if (!order) return refuseRecord("stored");
@@ -212,7 +214,7 @@ function appendTag(script: NativeScript, writes: Write[], id: string, fields: Fi
   writes.push(() => { script.roots.tagKeys.set(id, registryKey(String(fields.cat), fields.name)); });
 }
 
-function tagAppender(script: NativeScript, writes: Write[], last: string | null): (fields: Fields) => Refused | null {
+function tagAppender(script: NativeScript, writes: Write[], last: string | null): (fields: Fields) => string | Refused {
   const root = script.roots.tags;
   let rank = last, offset = 0;
   return fields => {
@@ -220,8 +222,17 @@ function tagAppender(script: NativeScript, writes: Write[], last: string | null)
     if (root.has(id)) return refuseRecord("taken");
     rank = nativeRankBetween(rank, null);
     appendTag(script, writes, id, fields, rank);
-    return null;
+    return id;
   };
+}
+
+function planCreatedTagFields(writes: Write[], root: Root, id: string, fields: Fields): void {
+  const initial = defaults("tags");
+  for (const [field, value] of Object.entries(fields)) {
+    if (sameNativeValue(initial[field], value)) continue;
+    const key = nativeFieldKey(field), encoded = encodeNativeValue(value);
+    writes.push(() => { root.get(id)?.set(key, encoded); });
+  }
 }
 
 function namedTag(document: DocumentShape, cat: unknown, name: unknown): DocumentTag | undefined {
@@ -287,7 +298,7 @@ function ownerFields(script: NativeScript, writes: Write[], fields: Fields, name
 }
 
 function shotFieldsSurvive(script: NativeScript, document: DocumentShape, ids: ReadonlySet<string>): boolean {
-  const plan = nativeShotLinePlan(document, script.reader.rows());
+  const plan = nativeShotLinePlan(document, script.reader.rows(), script.reader.brollClaims());
   return !plan.rename.some(change => ids.has(document.brollShots[change.at]?.id ?? ""));
 }
 
@@ -421,8 +432,9 @@ function updateTags(script: NativeScript, tags: unknown, fields: unknown, ownerN
       if (!order) return refuseRecord("stored");
       add = tagAppender(script, entries, order.at(-1)?.rank ?? null);
     }
-    const refusal = add({ ...defaults("tags"), cat, name, ...owned, ...(cycle ? { status: nextTagStatus("needed") } : {}) });
-    if (refusal) return refusal;
+    const created = add({ ...defaults("tags"), cat, name });
+    if (typeof created !== "string") return created;
+    planCreatedTagFields(writes, root, created, { ...owned, ...(cycle ? { status: nextTagStatus("needed") } : {}) });
   }
   return planWrites(writes);
 }
@@ -551,8 +563,8 @@ function gear(script: NativeScript, names: readonly string[], entries: Write[]):
   const add = tagAppender(script, entries, order.at(-1)?.rank ?? null);
   for (const name of names) {
     if (namedTag(document, "gear", name)) continue;
-    const refusal = add({ ...defaults("tags"), cat: "gear", name });
-    if (refusal) return refusal;
+    const created = add({ ...defaults("tags"), cat: "gear", name });
+    if (typeof created !== "string") return created;
   }
   return planWrites(writes);
 }
@@ -608,16 +620,13 @@ export function changeNativeRegistry(script: NativeScript, change: NativeRegistr
     const entries: Write[] = [], plan = applyChange(script, input, entries);
     if (!("writes" in plan)) return plan;
     script.prepareWrite?.();
-    if (entries.length && !writeNativeTagEntries(script, () => {
-      if (script.closed() || script.reader.isClosed()) return false;
-      runWrites(entries);
-      return true;
-    })) return refuseRecord("closed");
-    if (!plan.writes.length) return entries.length && plan.result.kind === "unchanged" ? RECORD_WRITTEN : plan.result;
+    if (!entries.length && !plan.writes.length) return plan.result;
+    // why: a command that only adds list entries leaves nothing for Undo, so it stays off the undo stack
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
+      keepNativeTagEntries(script, () => runWrites(entries));
       runWrites(plan.writes);
-      return plan.result;
-    }, script.origin);
+      return entries.length && plan.result.kind === "unchanged" ? RECORD_WRITTEN : plan.result;
+    }, plan.writes.length ? script.origin : TAG_ENTRY_ORIGIN);
   });
 }

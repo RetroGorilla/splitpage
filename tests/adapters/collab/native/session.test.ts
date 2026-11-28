@@ -268,6 +268,93 @@ test("ordinary prose edits reuse close topology and alternatives after an unrela
   assert.equal(reads, 0);
 });
 
+function labelVisual(session: Session, from: number, words: string, cat = "prop" as const) {
+  return session.commands.labelVisual(anchor(session, from, from + words.length, visual), { cat, name: words, words });
+}
+
+test("a Prop tag applies beside concurrently closed B-roll labels as it does beside one", t => {
+  const single = offlineBroll(t, "B-roll: Desk\nCamera");
+  written(single.first.commands.closeBroll("A"));
+  single.sync();
+  const plain = single.first.document().rows[0]?.visualText ?? "";
+  written(labelVisual(single.first, 7, "Camera"));
+  const tagged = single.first.document().rows[0]?.visualText ?? "", kept = plain.slice(0, -"Camera".length);
+  assert.ok(plain.endsWith("Camera") && tagged.startsWith(kept) && tagged !== plain);
+  const { first, second, sync } = offlineBroll(t, "B-roll: Desk\nCamera");
+  for (const replica of [first, second]) written(replica.commands.closeBroll("A"));
+  sync();
+  const before = first.document().rows[0]?.visualText ?? "";
+  assert.equal(before.match(/class="broll-key"/g)?.length, 1);
+  written(labelVisual(first, 7, "Camera"));
+  sync();
+  assert.equal(first.document().rows[0]?.visualText, before.slice(0, -"Camera".length) + tagged.slice(kept.length));
+  const names = (document: ReturnType<Session["document"]>) => document.productionTags.map(tag => [tag?.cat, tag?.name]);
+  assert.deepEqual(names(first.document()), names(single.first.document()));
+});
+
+test("a Prop tag refuses only where a hidden unit falls inside or at the edge of its range", t => {
+  const hidden = String.fromCharCode(7);
+  for (const [at, expected] of [[3, "refused"], [0, "refused"], [6, "refused"], [11, "written"]] as const) {
+    const session = fromDocument();
+    t.after(session.close);
+    type(session, 0, "Camera here", visual);
+    session.ydoc.getMap<Y.Text>("visuals").get("A")?.insert(at, hidden);
+    const before = session.encodeState();
+    assert.equal(labelVisual(session, 0, "Camera").kind, expected, `hidden unit at ${at}`);
+    if (expected === "refused") assert.deepEqual(session.encodeState(), before);
+    else assert.match(session.document().rows[0]?.visualText ?? "", /data-tag-name="Camera"[^>]*>Camera<\/span> here$/);
+  }
+});
+
+test("a copied visual delta keeps the other writer's B-roll label folded", t => {
+  const { first, second, sync } = offlineBroll(t, "B-roll: Desk");
+  for (const replica of [first, second]) written(replica.commands.closeBroll("A"));
+  sync();
+  const expected = first.document().rows[0]?.visualText;
+  assert.equal(expected?.match(/class="broll-key"/g)?.length, 1);
+  const read = NativeScriptReader.prototype.visualItems;
+  t.mock.method(NativeScriptReader.prototype, "visualItems", function (this: NativeScriptReader, beat: string) {
+    return [...read.call(this, beat)];
+  });
+  const copied = open({ kind: "state", state: first.encodeState() });
+  t.after(copied.close);
+  assert.equal(copied.document().rows[0]?.visualText, expected);
+});
+
+test("applying a fresh Production tag publishes one update and Undo keeps the entry", t => {
+  const { first, second } = offlineBroll(t, "Camera");
+  const before = first.document(), updates: Uint8Array[] = [];
+  first.ydoc.on("update", update => updates.push(update));
+  written(labelVisual(first, 0, "Camera"));
+  assert.equal(updates.length, 1);
+  const labelled = first.document();
+  Y.applyUpdate(second.ydoc, updates[0] as Uint8Array, "peer");
+  assert.deepEqual(second.document(), labelled);
+  assert.deepEqual(labelled.productionTags.map(tag => [tag?.cat, tag?.name]), [...before.productionTags.map(tag => [tag?.cat, tag?.name]), ["prop", "Camera"]]);
+  written(first.commands.undo());
+  assert.deepEqual(first.document().rows, before.rows);
+  assert.deepEqual(first.document().productionTags, labelled.productionTags);
+  written(first.commands.redo());
+  assert.deepEqual(first.document(), labelled);
+});
+
+test("a registry change that also creates a tag publishes one update and Undo keeps the tag", t => {
+  const session = fromDocument();
+  t.after(session.close);
+  written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat: "prop", name: "Lens" } }));
+  const before = session.document(), updates: Uint8Array[] = [];
+  session.ydoc.on("update", update => updates.push(update));
+  const refs = [{ cat: "prop", name: "Lens" }, { cat: "prop", name: "Tripod" }];
+  written(session.commands.changeRegistry({ kind: "updateTags", tags: refs, fields: { notes: "Pack both" } }));
+  const added = session.document(), named = (document: typeof added, name: string) => document.productionTags.find(tag => tag?.name === name);
+  assert.equal(updates.length, 1);
+  assert.deepEqual([named(added, "Lens")?.notes, named(added, "Tripod")?.notes], ["Pack both", "Pack both"]);
+  assert.equal(added.productionTags.length, before.productionTags.length + 1);
+  written(session.commands.undo());
+  assert.deepEqual(named(session.document(), "Lens"), named(before, "Lens"));
+  assert.deepEqual(named(session.document(), "Tripod"), { ...named(added, "Tripod"), notes: named(before, "Lens")?.notes });
+});
+
 function closedState(changes: NativeSessionChange[], reason: "requested" | "failed"): Uint8Array {
   const final = changes.at(-1);
   assert(final?.kind === "closed");

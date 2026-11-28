@@ -1,7 +1,8 @@
 import * as Y from "yjs";
-import { setNativeBrollHidden } from "./inline.ts";
-import type { NativeBrollHidden, NativeDeltaItem } from "./inline.ts";
-import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
+import { NATIVE_BROLL_GAP } from "./inline.ts";
+import type { NativeDeltaItem } from "./inline.ts";
+import { keepThroughNativeUndo } from "./undo-kept.ts";
+import { decodeNativeValue, nativeFieldKey } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
 
 export const NATIVE_BROLL_SOURCE = "brollSource";
@@ -18,25 +19,12 @@ export function nativeBrollMarkerAt(items: readonly NativeDeltaItem[], index: nu
   return undefined;
 }
 
-const markerFormats = new WeakMap<Y.Doc, Map<number, Set<number>>>();
-
-export function nativeBrollUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
-  const formats = markerFormats.get(doc) ?? new Map<number, Set<number>>();
-  markerFormats.set(doc, formats);
-  return ({ id }) => !formats.get(id.client)?.has(id.clock);
-}
-
 export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: number, marker: string): void {
-  const formats = markerFormats.get(doc), client = doc.clientID;
-  const first = formats ? nativeClock(doc) : 0;
-  // why: the following space keeps the formatting span live while the delimiter is replaced
-  text.format(delimiter, 2, { [NATIVE_BROLL_MARKER]: marker });
-  if (!formats) return;
-  const end = nativeClock(doc);
-  const clocks = formats.get(client) ?? new Set<number>();
-  formats.set(client, clocks);
   // why: keep only the delimiter's identity through Undo, including after another copy opens that state
-  for (let clock = first; clock < end; clock++) clocks.add(clock);
+  keepThroughNativeUndo(doc, () => {
+    // why: the following space keeps the formatting span live while the delimiter is replaced
+    text.format(delimiter, 2, { [NATIVE_BROLL_MARKER]: marker });
+  });
 }
 
 interface Claim {
@@ -66,6 +54,11 @@ export function nativeBrollClaimField(key: string): boolean {
 type StoredEmbed = Readonly<Record<string, unknown>>;
 
 type Claims = ReturnType<typeof nativeBrollClaims>;
+
+interface NativeBrollHidden {
+  readonly embeds: ReadonlySet<StoredEmbed>;
+  readonly gaps: ReadonlySet<string>;
+}
 
 export interface NativeBrollCellLayout {
   readonly objects: readonly StoredEmbed[];
@@ -109,8 +102,14 @@ export function readNativeBrollLayout(items: readonly NativeDeltaItem[], previou
   return { objects, embeds };
 }
 
-export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): void {
-  if (layout.embeds.length < 2) return;
+export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
+  if (layout.embeds.length < 2) return items;
   if (layout.claimFold?.claims !== claims) layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
-  if (layout.claimFold.hidden.embeds.size) setNativeBrollHidden(items, layout.claimFold.hidden);
+  const { embeds, gaps } = layout.claimFold.hidden;
+  if (!embeds.size) return items;
+  return items.map(item => {
+    const gap = item.attributes?.[NATIVE_BROLL_GAP];
+    const folded = typeof item.insert === "string" ? typeof gap === "string" && gaps.has(gap) : embeds.has(item.insert);
+    return folded ? { ...item, brollFolded: true } : item;
+  });
 }
