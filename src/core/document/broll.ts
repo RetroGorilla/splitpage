@@ -27,6 +27,10 @@ export function brollStatusId(id: unknown): BrollStatusId | null {
 export const BROLL_MARKER_RE = /^[ \t]*(b[ \t]?-?[ \t]?roll)[ \t]*([:—–-])[ \t]*/i;
 export const BROLL_CLOSERS = ":—–-";
 
+export function brollCloseSource(id: string): string | undefined {
+  return /^bs-visual-([a-z0-9]+-[a-z0-9]+)-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/.exec(id)?.[1];
+}
+
 export const BROLL_EDIT_FIELDS = Object.freeze({ name: "Name", desc: "Description", status: "Status", reshoot: "Reshoot",
   notes: "Note", owner: "Assigned", audioRef: "Cuts against", location: "Location", props: "Props" });
 

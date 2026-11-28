@@ -141,10 +141,9 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     if (encoded === null || !nativeRecordId(beat)) return refuseRecord("value");
     const text = script.roots.visuals.get(beat);
     if (!(text instanceof Y.Text) || !script.reader.beatBoundary(beat)) return RECORD_UNCHANGED;
-    const claims = script.reader.brollClaims(), closed = (id: string) => claims.has(id);
-    const items = script.reader.visualItems(beat), view = nativeCellView(items), lines = brollMarkerLines(view.runs, closed);
+    const items = script.reader.visualItems(beat), view = nativeCellView(items), lines = brollMarkerLines(view.runs), claims = script.reader.brollClaims();
     if (!lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
-    const found = brollInCell(view.runs, closed), rows = script.reader.rows();
+    const found = brollInCell(view.runs), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), root = script.roots.shots, order = slots(root, true);
     if (!order) return refuseRecord("stored");
@@ -298,7 +297,7 @@ function ownerFields(script: NativeScript, writes: Write[], fields: Fields, name
 }
 
 function shotFieldsSurvive(script: NativeScript, document: DocumentShape, ids: ReadonlySet<string>): boolean {
-  const plan = nativeShotLinePlan(document, script.reader.rows(), script.reader.brollClaims());
+  const plan = nativeShotLinePlan(document, script.reader.rows());
   return !plan.rename.some(change => ids.has(document.brollShots[change.at]?.id ?? ""));
 }
 

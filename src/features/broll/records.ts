@@ -70,9 +70,9 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
   }
 
   function brollEntries(): BrollEntry[] {
-    const doc = ports.document.current(), native = ports.shared.native?.();
+    const doc = ports.document.current();
     return doc ? readBrollEntries(doc, ports.text.productionReaders, ports.ids, ports.text.htmlToPlainText, ports.document.numbering(),
-      native?.showBrollLine, native?.closedBrollLine) : [];
+      ports.shared.native?.()?.showBrollLine) : [];
   }
 
   function brollUnshotCount(): number {

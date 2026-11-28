@@ -169,7 +169,7 @@ function tagsInCellChanged(previousHtml: string, html: string, previous: readonl
 export function nativeRegistryRowChanged(inputs: NativeRegistryRowInputs, previous: RegistryCellRow, row: RegistryCellRow,
   claims: ReturnType<typeof nativeBrollClaims>): boolean {
   if (inputs.shots) {
-    if (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell, id => claims.has(id)).some(line => !claims.has(line.id)))) return true;
+    if (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell).some(line => !claims.has(line.id)))) return true;
     if (previous.audioText !== row.audioText && row.visual.some(run => run.atom === "broll" && inputs.seededShots.has(run.id))) return true;
   }
   return inputs.tags && (tagsInCellChanged(previous.audioText, row.audioText, previous.narration, row.narration)
@@ -181,11 +181,10 @@ export function nativeTagNamesInRows(rows: readonly RegistryCellRow[]): Readonly
   return new Set(missingRegistryTags(rows, [], readers).map(tag => registryKey(tag.cat, tag.name)));
 }
 
-export function nativeShotLinePlan(document: DocumentShape, rows: readonly RegistryCellRow[], claims: ReturnType<typeof nativeBrollClaims>,
-  skipClaimed = false) {
+export function nativeShotLinePlan(document: DocumentShape, rows: readonly RegistryCellRow[], claims?: ReturnType<typeof nativeBrollClaims>) {
   const { readers, plainTextOf } = nativeRegistryProduction(rows);
   return planBrollRecordsInState(document, readers, { id: () => "", docId: () => document.docId }, plainTextOf, () => false,
-    undefined, undefined, skipClaimed ? id => !claims.has(id) : undefined, id => claims.has(id));
+    undefined, undefined, claims && (id => !claims.has(id)));
 }
 
 function hasRemoved(root: Y.Map<Y.Map<unknown>>): boolean {
@@ -280,7 +279,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: NativeRo
     }
     // why: a surviving keyed line seeds its default shot on core reload; unkeyed lines have their own command path
     if (shotsRemoved) {
-      const plan = nativeShotLinePlan(document, visible, claims, true);
+      const plan = nativeShotLinePlan(document, visible, claims);
       for (const shot of plan.create) seededShots.add(shot.id);
       applyBrollRecords(document.brollShots, plan);
     }
