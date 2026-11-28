@@ -13,11 +13,15 @@ import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { relayConfig } from "../../../../collab-server/config.ts";
+import { scriptAccess } from "../../../../collab-server/access.ts";
+import { historyStorage } from "../../../../collab-server/history-storage.ts";
 import type { ActivityEntry, VersionListEntry } from "../../../../collab-server/history-storage.ts";
+import { inflateLegacy } from "../../../../collab-server/history-worker.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { DB_NAME, HISTORY_CHUNK_BYTES } from "../../../../collab-server/storage.ts";
-import { versionRequests } from "../../../../collab-server/version-http.ts";
+import { DB_NAME, HISTORY_CHUNK_BYTES, openWriter } from "../../../../collab-server/storage.ts";
+import { READ_BUDGET_BYTES, readInWorker, versionRequests } from "../../../../collab-server/version-http.ts";
+import { versionStorage } from "../../../../collab-server/version-storage.ts";
 import { sharedVersionHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { appendText, NAME, ORIGIN, serverHarness, stateText, storedState, storedText } from "./server-harness.ts";
 import { hashedPersonColor } from "../../../../src/core/document/person-colors.ts";
@@ -120,15 +124,27 @@ test("snapshot reads cap output and hold a slot until delivery or disconnect, an
   const oversized = version(Buffer.alloc(documentBytes + 1));
   let stopping = false;
   let authentications = 0;
+  const stored = (id: string) => id === "full" ? full : id === "oversized" ? oversized : small;
   const handle = versionRequests({
     list: () => [],
-    read: (_script, id) => id === "full" ? full : id === "oversized" ? oversized : small
-  }, { overview: () => [], findCut: () => undefined, activity: () => [] }, {
+    plan: (_script, id, limit) => ({ source: { kind: "legacy", version: id, limit }, cost: 1 })
+  }, { overview: () => [], findCut: () => undefined, activity: () => [], planRead: () => assert.fail("no cut read expected") }, {
     authenticate: () => {
       authentications += 1;
       return { id: "fixture", role: "guest" };
     }
-  }, new Set([ORIGIN]), { documentBytes, readLimit: 1, stopping: () => stopping, readCut: () => assert.fail("no cut read expected") });
+  }, new Set([ORIGIN]), {
+    documentBytes, readLimit: 1, stopping: () => stopping,
+    async read(_script, source) {
+      assert.equal(source.kind, "legacy");
+      const { compressed, hash } = stored(source.version);
+      try {
+        return { kind: "bytes", bytes: await inflateLegacy([{ payload: compressed }], compressed.length, hash, source.limit) };
+      } catch {
+        return { kind: "damaged" };
+      }
+    }
+  });
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/full")) {
       t.mock.method(res, "end", () => {
@@ -171,6 +187,76 @@ test("snapshot reads cap output and hold a slot until delivery or disconnect, an
     assert.equal(refused.headers.get("Access-Control-Allow-Origin"), ORIGIN);
   }
   assert.equal(authentications, before);
+});
+
+test("concurrent large reads share the relay read budget, and a read larger than the budget still opens alone", async t => {
+  const opened: { db?: ReturnType<typeof openWriter> } = {};
+  t.after(() => opened.db?.close());
+  const kit = serverHarness(t);
+  const db = opened.db = openWriter(kit.directory);
+  scriptAccess(db).register(NAME, "active");
+  const writer = new Doc();
+  writer.clientID = 5;
+  writer.getText("narration").insert(0, "word");
+  db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(NAME, encodeStateAsUpdate(writer));
+  const updates: Uint8Array[] = [];
+  writer.on("update", (update: Uint8Array) => { updates.push(update); });
+  for (let index = 0; index < 3; index++) writer.getMap("fixture").set("payload", new Uint8Array(randomBytes(8_000_000)));
+  const expected = encodeStateAsUpdate(writer);
+  writer.destroy();
+  const history = historyStorage(db, { checkpointStores: 1000 });
+  history.append(NAME, expected, updates.map((update, index) => ({ update, at: index + 1, actor: "w", label: "W", kind: "edit" })), 9);
+  updates.length = 0;
+  const plan = history.planRead(NAME, { seq: 3 });
+  assert.ok(typeof plan === "object");
+  assert.ok(2 * plan.cost <= READ_BUDGET_BYTES && 3 * plan.cost > READ_BUDGET_BYTES);
+  const path = join(kit.directory, DB_NAME);
+  let active = 0, peak = 0;
+  const serve = (readBudget: number) => versionRequests(versionStorage(db), history, { authenticate: () => ({ id: "fixture", role: "guest" }) },
+    new Set([ORIGIN]), {
+      documentBytes: 15_000_000, readLimit: 4, readBudget, stopping: () => false,
+      async read(script, source, allowance, signal) {
+        peak = Math.max(peak, ++active);
+        try {
+          return await readInWorker({ path, script, source, allowance }, signal);
+        } finally {
+          active -= 1;
+        }
+      }
+    });
+  let handle = serve(READ_BUDGET_BYTES);
+  const server = createServer((req, res) => { void handle(req, res); });
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/scripts/${NAME}/history/3`;
+  const fetchCut = async () => {
+    const response = await fetch(url);
+    return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+  };
+  const baseline = process.memoryUsage().rss;
+  let highest = baseline;
+  const sampler = setInterval(() => { highest = Math.max(highest, process.memoryUsage().rss); }, 5);
+  const burst = await Promise.all([fetchCut(), fetchCut(), fetchCut(), fetchCut()]);
+  clearInterval(sampler);
+  const rise = highest - baseline;
+  process.stdout.write(JSON.stringify({ readCost: plan.cost, readBudget: READ_BUDGET_BYTES, peakReads: peak, rssRise: rise }) + "\n");
+  assert.ok(peak <= 2, `${peak} reads ran at once`);
+  assert.ok(burst.some(entry => entry.status === 503));
+  for (const entry of burst.filter(item => item.status === 200)) assert.deepEqual(entry.bytes, expected);
+  assert.ok(rise <= READ_BUDGET_BYTES, `RSS rose by ${rise} bytes`);
+  for (let index = 0; index < 4; index++) assert.deepEqual(await fetchCut(), { status: 200, bytes: expected });
+  handle = serve(1);
+  peak = 0;
+  assert.deepEqual(await fetchCut(), { status: 200, bytes: expected });
+  const pair = await Promise.all([fetchCut(), fetchCut()]);
+  assert.deepEqual(pair.map(entry => entry.status).sort(), [200, 503]);
+  assert.equal(peak, 1);
 });
 
 test("every store archives its received changes, and a 0.5 client lists and opens the store ends", async t => {
@@ -465,7 +551,10 @@ test("a large return archives a chunked block with live state in one commit, and
   assert.deepEqual(await history(run, token), first);
   const saved = storedState(kit.directory);
   const before = await (await run.owner("status", {}, secret)).text();
-  for (const detail of [privateContent, token, secret, kit.directory, NAME]) assert.equal(before.includes(detail), false);
+  for (const detail of [privateContent, token, secret, kit.directory, NAME]) {
+    assert.equal(before.includes(detail), false);
+    assert.equal((run.output() + run.errors()).includes(detail), false);
+  }
   await run.stop("kill");
   copy.close();
   returning.close();

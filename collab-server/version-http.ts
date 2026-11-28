@@ -1,29 +1,27 @@
-import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { finished } from "node:stream/promises";
-import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
-import { zstdDecompress } from "node:zlib";
 import type { scriptAccess } from "./access.ts";
-import type { CutTarget, historyStorage } from "./history-storage.ts";
-import type { CutReadRequest, CutReadResult } from "./history-worker.ts";
+import { NO_CHECKPOINT_LIMIT } from "./history-storage.ts";
+import type { historyStorage, HistoryReadPlan, HistoryReadSource } from "./history-storage.ts";
+import type { HistoryReadRequest, HistoryReadResult } from "./history-worker.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import type { versionStorage } from "./version-storage.ts";
 
-const decompress = promisify(zstdDecompress);
 const ROUTE = /^\/api\/scripts\/([^/]+)\/(versions|history)(?:\/([^/]+))?$/;
 const ACTIVITY_PAGE = 200;
 const READER_HEAP_MB = 512;
+export const READ_BUDGET_BYTES = 384 * 1024 * 1024;
 
-export function readCutInWorker(request: CutReadRequest, signal: AbortSignal): Promise<CutReadResult> {
+export function readInWorker(request: HistoryReadRequest, signal: AbortSignal): Promise<HistoryReadResult> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./history-worker.ts", import.meta.url), {
       workerData: request, resourceLimits: { maxOldGenerationSizeMb: READER_HEAP_MB }
     });
-    let result: CutReadResult | undefined;
+    let result: HistoryReadResult | undefined;
     const abort = () => { void worker.terminate(); };
     signal.addEventListener("abort", abort, { once: true });
-    worker.once("message", (message: CutReadResult) => { result = message; });
+    worker.once("message", (message: HistoryReadResult) => { result = message; });
     worker.once("error", error => { result = undefined; reject(error); });
     worker.once("exit", () => {
       signal.removeEventListener("abort", abort);
@@ -33,17 +31,20 @@ export function readCutInWorker(request: CutReadRequest, signal: AbortSignal): P
   });
 }
 
+type PlanResult = HistoryReadPlan | "missing" | "damaged";
+
 export function versionRequests(
-  versions: Pick<ReturnType<typeof versionStorage>, "list" | "read">,
-  history: Pick<ReturnType<typeof historyStorage>, "overview" | "findCut" | "activity">,
+  versions: Pick<ReturnType<typeof versionStorage>, "list" | "plan">,
+  history: Pick<ReturnType<typeof historyStorage>, "overview" | "findCut" | "activity" | "planRead">,
   access: Pick<ReturnType<typeof scriptAccess>, "authenticate">,
   origins: ReadonlySet<string>,
-  { documentBytes, readLimit, stopping, readCut }: {
-    documentBytes: number; readLimit: number; stopping: () => boolean;
-    readCut: (script: string, target: CutTarget, signal: AbortSignal) => Promise<CutReadResult>;
+  { documentBytes, readLimit, readBudget = READ_BUDGET_BYTES, stopping, read }: {
+    documentBytes: number; readLimit: number; readBudget?: number; stopping: () => boolean;
+    read: (script: string, source: HistoryReadSource, allowance: number, signal: AbortSignal) => Promise<HistoryReadResult>;
   }
 ) {
   let reads = 0;
+  let reserved = 0;
   function unavailable(response: ServerResponse): void {
     response.writeHead(503, { "Retry-After": RETRY_AFTER_SECONDS }).end();
   }
@@ -53,15 +54,37 @@ export function versionRequests(
     await finished(response, { cleanup: true });
   }
 
-  async function sendCut(script: string, target: CutTarget, response: ServerResponse): Promise<void> {
+  async function sendRead(script: string, plan: (below: number) => PlanResult, response: ServerResponse): Promise<void> {
     const cancelled = new AbortController();
     const cancel = () => { if (!response.writableFinished) cancelled.abort(); };
     response.once("close", cancel);
+    let below = NO_CHECKPOINT_LIMIT;
     try {
-      const result = await readCut(script, target, cancelled.signal);
-      if (cancelled.signal.aborted) return;
-      if (result.kind === "cut") await send(response, result.bytes);
-      else response.writeHead(result.kind === "missing" ? 404 : result.kind === "too-large" ? 507 : 500).end();
+      for (;;) {
+        const planned = plan(below);
+        if (typeof planned === "string") {
+          response.writeHead(planned === "missing" ? 404 : 500).end();
+          return;
+        }
+        if (reserved > 0 && reserved + planned.cost > readBudget) {
+          unavailable(response);
+          return;
+        }
+        reserved += planned.cost;
+        try {
+          const result = await read(script, planned.source, planned.cost, cancelled.signal);
+          if (cancelled.signal.aborted) return;
+          if (result.kind === "damaged-checkpoint" && planned.source.kind === "replay") {
+            below = planned.source.through;
+            continue;
+          }
+          if (result.kind === "bytes") await send(response, result.bytes);
+          else response.writeHead(result.kind === "missing" ? 404 : 500).end();
+          return;
+        } finally {
+          reserved -= planned.cost;
+        }
+      }
     } finally {
       response.off("close", cancel);
     }
@@ -122,26 +145,17 @@ export function versionRequests(
         } else if (!/^(?:0|[1-9]\d{0,15})$/.test(id)) {
           response.writeHead(404).end();
         } else {
-          await sendCut(script, { seq: Number(id) }, response);
+          await sendRead(script, below => history.planRead(script, { seq: Number(id) }, below), response);
         }
       } else if (id === undefined) {
         const entries = [...history.overview(script), ...versions.list(script)].sort((a, b) => b.createdAt - a.createdAt);
         response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(entries));
       } else {
-        const version = versions.read(script, id);
-        const target = version ? undefined : history.findCut(script, id);
-        if (version) {
-          const bytes = await decompress(version.compressed, { maxOutputLength: documentBytes });
-          if (!createHash("sha256").update(bytes).digest().equals(version.hash)) {
-            response.writeHead(500).end();
-            return true;
-          }
-          await send(response, bytes);
-        } else if (target === undefined) {
-          response.writeHead(404).end();
-        } else {
-          await sendCut(script, target, response);
-        }
+        const legacy = versions.plan(script, id, documentBytes);
+        const target = legacy ? undefined : history.findCut(script, id);
+        if (legacy) await sendRead(script, () => legacy, response);
+        else if (target === undefined) response.writeHead(404).end();
+        else await sendRead(script, below => history.planRead(script, target, below), response);
       }
     } catch {
       if (!response.destroyed) {

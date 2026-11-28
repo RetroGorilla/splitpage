@@ -32,7 +32,7 @@ import { pictureApi } from "./pictures.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
 import { claimWriter, DB_NAME, openWriter } from "./storage.ts";
-import { readCutInWorker, versionRequests } from "./version-http.ts";
+import { readInWorker, versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 
 const DOCUMENT_BYTES = 15_000_000;
@@ -241,7 +241,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const databasePath = join(directory, DB_NAME);
   const versionRequest = versionRequests(versions, archive, access, origins, {
     documentBytes: DOCUMENT_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping,
-    readCut: (script, target, signal) => readCutInWorker({ path: databasePath, script, target, payloadLimit: 2 * DOCUMENT_BYTES }, signal)
+    read: (script, source, allowance, signal) => readInWorker({ path: databasePath, script, source, allowance }, signal)
   });
 
   const limitsExtension: Extension<Admission> = {

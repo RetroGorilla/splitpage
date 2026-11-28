@@ -1183,8 +1183,11 @@ Capture follows the Yjs update stream. When a room loads, the relay listens to `
 received update with its arrival time, the sending invitation, that connection's presence name, and whether it was
 an edit, a reconnect replay or a relay-side change. No SQLite, encoding or compression work runs per update. On each
 store, Hocuspocus has just encoded the state in the same turn, so the queue's current length is exactly what that
-state contains. One SQLite transaction then writes the live state, one block holding that queue prefix, its activity
-runs and the new `history_seq`, with no await between taking the prefix and the commit. The prefix leaves the queue
+state contains. One SQLite transaction then writes the live state, the blocks holding that queue prefix, their
+activity runs and the new `history_seq`, with no await between taking the prefix and the commit. The prefix is split
+at update boundaries into blocks of at most 8 MiB raw; only a single update larger than that gets a block of its own.
+An incoming update is limited by the 16,000,000-byte WebSocket message; Yjs emits a larger one only when it
+integrates updates it held back for missing dependencies, and that block still opens. The prefix leaves the queue
 only after the commit. A failed commit fails the store and keeps the queue. The room is then marked unsaved: the
 relay retries it at the maximum store delay (at least one second) without waiting for another edit, refuses to unload
 it while it stays unsaved, and stores it before shutdown. If that last store fails, the relay exits with an error.
@@ -1193,15 +1196,22 @@ The first archived store seals the durable state before it as the cut-zero check
 Zstandard and split into 512 KiB chunks, with its raw length and SHA-256 stored beside it. Deleted scripts keep their
 live state but archive nothing.
 
-After every 256 blocks (`SPLITPAGE_HISTORY_CHECKPOINT_STORES`) the relay compresses the committed state outside the
-store and publishes a periodic checkpoint. Reading a cut starts from the newest intact checkpoint at or below it,
-replays the blocks after it and checks every length and hash; a damaged checkpoint falls back to an older one. Reads
-run in a worker thread with a 512 MB heap limit, and closing the response terminates the worker. Before loading any
-chunk, the worker checks the stored sizes against a 30,000,000-byte limit per payload (twice the live document
-limit) and answers `507` when one is larger. It decompresses each payload as a stream into a buffer of exactly its
-stored size, decodes updates as views into it, and loads the live state only for a cut zero that has not been sealed
-yet. A periodic checkpoint keeps the first state that came due until it is published or fails, so continuous stores
-cannot starve it.
+After 256 blocks (`SPLITPAGE_HISTORY_CHECKPOINT_STORES`) or 32 MiB of raw blocks since the last checkpoint,
+whichever comes first, the relay compresses the committed state outside the store and publishes a periodic
+checkpoint. A periodic checkpoint keeps the first state that came due until it is published or fails, so continuous
+stores cannot starve it. Reading a cut starts from the newest intact checkpoint at or below it, replays the blocks
+after it and checks every length and hash; a damaged checkpoint falls back to an older one.
+
+Every byte read (a cut, a marker's checkpoint, cut zero and a legacy snapshot) runs the same way. Before anything
+loads, the relay works out the read's memory cost from stored sizes: 32 MiB per worker, plus six times the raw bytes
+a replay loads, twice an image's size, or three times the legacy limit. Those weights cover the largest resident
+memory measured for binary, growing and text replays. Reads are admitted while their costs fit 384 MiB together;
+otherwise the request receives `503` with `Retry-After`. A read whose cost alone is larger than that runs only when no
+other read is in flight, so no stored history is refused for its size. The read runs in a worker thread with a
+512 MB heap limit, and closing the response terminates the worker. The worker spends the admitted cost as it loads
+and stops before any payload that would pass it. It decompresses each payload as a stream into a buffer of exactly
+its stored size, hashing as it goes, and decodes updates as views into it. It loads the live state only for a cut
+zero that has not been sealed yet.
 
 `history_markers` holds the cut-zero `origin` marker, named versions and the protected "Before restore" pin, whose
 checkpoint is kept for seven days. A marker that references a checkpoint opens as exactly that stored image. Nothing
@@ -1215,9 +1225,9 @@ milliseconds, compressed `bytes` and `names`. It lists the legacy snapshots, the
 archive grouped into bursts separated by five idle minutes, each named by the people who edited in it.
 `GET /api/scripts/:id/versions/:versionId` returns exact Yjs bytes for any listed id. `GET /api/scripts/:id/history`
 pages activity runs newest first (`before`, at most 200), and `GET /api/scripts/:id/history/:seq` returns the exact
-state after that store. Byte responses send `Cache-Control: no-store`, share a limit of four simultaneous reads, and
-honor the origin allowlist. Legacy snapshot decompression stays limited to 15,000,000 bytes. A saturated read or a request during shutdown receives `503`
-with `Retry-After`. The private `GET /api/status` adds a `history` object with archived updates, archive, checkpoint
+state after that store. Byte responses send `Cache-Control: no-store`, share a limit of four simultaneous reads
+within the memory budget, and honor the origin allowlist. Legacy snapshot decompression stays limited to
+15,000,000 bytes. A saturated read or a request during shutdown receives `503` with `Retry-After`. The private `GET /api/status` adds a `history` object with archived updates, archive, checkpoint
 and "Before restore" bytes, and bytes added in the last day and week; `versionBytes` counts the legacy snapshots.
 The owner command's `scripts` adds `liveBytes`, `historyBytes` and `beforeRestoreBytes` per script, and its new
 `status` command prints the status report.
@@ -1228,13 +1238,13 @@ and checkpoint of a live script. Restore keeps the history and revokes all invit
 
 Measurement on Windows with Node 24.22.1: a 14,400,651-byte live Yjs script, store debounce disabled, a checkpoint
 every 8 stores, and three loopback readers fetching the exact cut one store behind the head in a tight loop. They
-completed 46 reads across 46 stores, and five periodic checkpoints were published. Store timings cover Yjs encoding,
+completed 55 reads across 49 stores, and six periodic checkpoints were published. Store timings cover Yjs encoding,
 the archive append and the SQLite commit. Edit-to-commit timings also include WebSocket delivery and the IPC signal.
 
 | Phase | Samples | Store p50 / p95 / max (ms) | Edit to commit p50 / p95 / max (ms) |
 | --- | ---: | --- | --- |
-| No readers | 12 | 60.776 / 168.491 / 168.491 | 61.801 / 173.879 / 173.879 |
-| Two or more cut reads in flight | 24 | 82.218 / 136.119 / 136.440 | 87.826 / 138.089 / 205.872 |
+| No readers | 12 | 60.447 / 164.600 / 164.600 | 61.758 / 169.327 / 169.327 |
+| Two or more cut reads in flight | 24 | 78.424 / 144.239 / 167.695 | 79.534 / 218.444 / 265.221 |
 
 Reproduce with `node --test tests/adapters/collab/native/server-version-measurement.ts`.
 
@@ -1244,8 +1254,13 @@ that read by decompressing a stored snapshot; v9 replays it in a worker. Two run
 
 | Relay | Store p50 / p95, no reads (ms) | Edit to commit p50 / p95, no reads (ms) | Store p50 / p95, two reads (ms) | Edit to commit p50 / p95, two reads (ms) |
 | --- | --- | --- | --- | --- |
-| v8 | 77.7–78.3 / 89.6–96.5 | 78.7–79.3 / 90.8–97.6 | 81.7 / 89.9–98.1 | 86.4–86.7 / 98.1–100.8 |
-| v9 | 79.5–80.0 / 97.1–97.8 | 80.5–81.2 / 98.3–98.9 | 75.9–86.5 / 133.3–136.2 | 77.2–87.7 / 134.7–137.3 |
+| v8 | 78.4–78.5 / 87.0–90.7 | 79.5–79.8 / 88.3–91.8 | 80.9–81.5 / 87.5–91.7 | 84.6–85.0 / 102.0–109.3 |
+| v9 | 79.6–80.6 / 96.2–98.8 | 80.7–81.5 / 97.3–99.7 | 91.8–93.9 / 131.4–133.3 | 92.8–95.1 / 132.7–134.3 |
+
+Resident memory of the relay process while reads run (Windows, Node 24.22.1). Four parallel reads of a cut that
+replays four 8 MB updates raised it by 478 MB without the budget. With it, only one such read (cost 225 MB) runs at a
+time, at about 120 MB. In the test with two admitted reads of three 8 MB updates (cost 178 MB each), resident memory
+rose 170 MB against the 403 MB budget.
 
 ## 9. Offline notice
 

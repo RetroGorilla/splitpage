@@ -13,13 +13,16 @@ import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { historyCapture } from "../../../../collab-server/history-capture.ts";
-import { decodePackets, encodePackets, packetRuns } from "../../../../collab-server/history-format.ts";
+import { decodePackets, encodePackets, packetGroups, packetRuns } from "../../../../collab-server/history-format.ts";
 import type { ReceivedPacket } from "../../../../collab-server/history-format.ts";
 import { historyMaintenance } from "../../../../collab-server/history-maintenance.ts";
-import { historyStorage } from "../../../../collab-server/history-storage.ts";
-import { readCut } from "../../../../collab-server/history-worker.ts";
+import {
+  CHECKPOINT_SPAN_BYTES, HISTORY_BLOCK_BYTES, historyStorage, NO_CHECKPOINT_LIMIT
+} from "../../../../collab-server/history-storage.ts";
+import type { CutTarget } from "../../../../collab-server/history-storage.ts";
+import { readHistory } from "../../../../collab-server/history-worker.ts";
 import { DB_NAME, HISTORY_CHUNK_BYTES, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
-import { readCutInWorker } from "../../../../collab-server/version-http.ts";
+import { readInWorker } from "../../../../collab-server/version-http.ts";
 import { versionStorage } from "../../../../collab-server/version-storage.ts";
 
 const SCRIPT = "history-script";
@@ -76,14 +79,28 @@ function texts(state: Uint8Array): { narration: string; visual: string } {
   }
 }
 
+async function read(db: DatabaseSync, script: string, target: CutTarget | number) {
+  const history = historyStorage(db, { checkpointStores: 1000 });
+  let below = NO_CHECKPOINT_LIMIT;
+  for (;;) {
+    const plan = history.planRead(script, typeof target === "number" ? { seq: target } : target, below);
+    if (typeof plan === "string") return { kind: plan };
+    const result = await readHistory(db, script, plan.source, plan.cost);
+    if (result.kind !== "damaged-checkpoint" || plan.source.kind !== "replay") return result;
+    below = plan.source.through;
+  }
+}
+
 async function cut(db: DatabaseSync, seq: number, script = SCRIPT): Promise<Uint8Array> {
-  const result = await readCut(db, script, { seq });
-  assert.equal(result.kind, "cut");
+  const result = await read(db, script, seq);
+  assert.equal(result.kind, "bytes");
   return result.bytes;
 }
 
-function read(db: DatabaseSync, script: string, seq: number) {
-  return readCut(db, script, { seq });
+async function legacyBytes(db: DatabaseSync, script: string, id: string, limit = 15_000_000) {
+  const plan = versionStorage(db).plan(script, id, limit);
+  assert.ok(plan);
+  return readHistory(db, script, plan.source, plan.cost);
 }
 
 function baseDoc(): Doc {
@@ -157,13 +174,15 @@ test("each store appends one hashed block, and every sequence cut replays from c
   for (const [seq, state] of states.entries()) assert.deepEqual(texts(await cut(db, seq)), texts(state));
   assert.deepEqual(await read(db, SCRIPT, 7), { kind: "missing" });
   assert.deepEqual(await read(db, "unknown", 0), { kind: "missing" });
-  assert.deepEqual(await readCut(db, SCRIPT, { seq: 6 }, 16), { kind: "too-large" });
+  const plan = historyStorage(db, { checkpointStores: 1000 }).planRead(SCRIPT, { seq: 6 });
+  assert.ok(typeof plan === "object");
+  assert.deepEqual(await readHistory(db, SCRIPT, plan.source, plan.cost - 1), { kind: "damaged" });
 
   const raw = zstdDecompressSync(Buffer.concat(db.prepare("SELECT payload FROM history_block_chunks WHERE first_seq = 4 ORDER BY part").all()
     .map(row => row.payload as Uint8Array)));
   assert.deepEqual(decodePackets(raw, 3).map(entry => entry.update), writer.updates.slice(3));
   db.prepare("UPDATE history_block_chunks SET payload = ? WHERE first_seq = 3").run(Buffer.from("not zstd"));
-  assert.equal((await read(db, SCRIPT, 2)).kind, "cut");
+  assert.equal((await read(db, SCRIPT, 2)).kind, "bytes");
   assert.deepEqual(await read(db, SCRIPT, 3), { kind: "damaged" });
 });
 
@@ -305,10 +324,12 @@ test("migration from a real v8 relay keeps published versions and turns pending 
   assert.ok(listed.every(entry => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(entry.id)));
   const newest = listed[0];
   assert.ok(newest);
-  const read = legacy.read(fixture.script, newest.id);
-  assert.ok(read);
-  const published = zstdDecompressSync(read.compressed);
-  assert.ok(createHash("sha256").update(published).digest().equals(read.hash));
+  const opened = await legacyBytes(db, fixture.script, newest.id);
+  assert.equal(opened.kind, "bytes");
+  const published = opened.bytes;
+  const stored = db.prepare("SELECT content_hash FROM versions WHERE id = ?").get(newest.id)?.content_hash as Uint8Array;
+  assert.ok(createHash("sha256").update(published).digest().equals(stored));
+  assert.deepEqual(await legacyBytes(db, fixture.script, newest.id, published.length - 1), { kind: "damaged" });
   const history = historyStorage(db, { checkpointStores: 256 });
   const overview = history.overview(fixture.script);
   assert.equal(overview.length, 1);
@@ -411,11 +432,11 @@ test("v8 backup, v9 upgrade, v9 backup and isolated restore keep legacy, interio
   const history = historyStorage(db, { checkpointStores: 256 });
   assert.deepEqual(history.findCut(fixture.script, namedId), { seq: 3 });
   for (const [seq, state] of states.entries()) assert.deepEqual(await cut(db, seq, fixture.script), state);
-  assert.ok(versionStorage(db).read(fixture.script, legacyId));
+  assert.equal((await legacyBytes(db, fixture.script, legacyId)).kind, "bytes");
   const target = history.findCut(fixture.script, markerId);
   assert.deepEqual(target, { seq: 6, checkpoint: { through: 6, purpose: "before-restore" } });
-  const pinned = await readCut(db, fixture.script, target);
-  assert.equal(pinned.kind, "cut");
+  const pinned = await read(db, fixture.script, target);
+  assert.equal(pinned.kind, "bytes");
   assert.ok(Buffer.from(pinned.bytes).equals(preimage));
   assert.ok(readFileSync(join(restored, "pictures", pictureSha)).equals(picture));
   const pin = db.prepare(`SELECT protected_until - created_at AS window FROM history_markers WHERE kind = 'before-restore'`).get();
@@ -503,15 +524,88 @@ test("a real reader worker returns the in-process cut and stops when its request
   for (const bytes of [8, HISTORY_CHUNK_BYTES * 3, 8]) store(bytes);
   const path = join(dir, DB_NAME);
   const expected = await cut(db, 3);
-  assert.deepEqual(await readCutInWorker({ path, script: SCRIPT, target: { seq: 3 } }, new AbortController().signal), { kind: "cut", bytes: expected });
-  assert.deepEqual(await readCutInWorker({ path, script: SCRIPT, target: { seq: 3 }, payloadLimit: HISTORY_CHUNK_BYTES },
-    new AbortController().signal), { kind: "too-large" });
+  const plan = history.planRead(SCRIPT, { seq: 3 });
+  assert.ok(typeof plan === "object");
+  const request = { path, script: SCRIPT, source: plan.source, allowance: plan.cost };
+  assert.deepEqual(await readInWorker(request, new AbortController().signal), { kind: "bytes", bytes: expected });
+  assert.deepEqual(await readInWorker({ ...request, allowance: plan.cost - 1 }, new AbortController().signal), { kind: "damaged" });
   const cancelled = new AbortController();
-  const pending = readCutInWorker({ path, script: SCRIPT, target: { seq: 3 } }, cancelled.signal);
+  const pending = readInWorker(request, cancelled.signal);
   cancelled.abort();
   await assert.rejects(pending, /History read stopped/);
   store(8);
   assert.equal(Number(db.prepare("SELECT history_seq FROM documents").get()?.history_seq), 4);
+});
+
+test("legacy v8 versions open in the reader worker with a streamed, capped and cancellable read", async t => {
+  const dir = v8Directory(t);
+  openWriter(dir).close();
+  using db = new DatabaseSync(join(dir, DB_NAME), { readOnly: true });
+  const [newest] = versionStorage(db).list(fixture.script);
+  assert.ok(newest);
+  const expected = await legacyBytes(db, fixture.script, newest.id);
+  assert.equal(expected.kind, "bytes");
+  const plan = versionStorage(db).plan(fixture.script, newest.id, 15_000_000);
+  assert.ok(plan);
+  const request = { path: join(dir, DB_NAME), script: fixture.script, source: plan.source, allowance: plan.cost };
+  assert.deepEqual(await readInWorker(request, new AbortController().signal), { kind: "bytes", bytes: new Uint8Array(expected.bytes) });
+  const capped = versionStorage(db).plan(fixture.script, newest.id, expected.bytes.length - 1);
+  assert.ok(capped);
+  assert.deepEqual(await readInWorker({ ...request, source: capped.source, allowance: capped.cost }, new AbortController().signal),
+    { kind: "damaged" });
+  assert.equal(versionStorage(db).plan(fixture.script, randomUUID(), 15_000_000), undefined);
+  const cancelled = new AbortController();
+  const pending = readInWorker(request, cancelled.signal);
+  cancelled.abort();
+  await assert.rejects(pending, /History read stopped/);
+});
+
+test("a store splits at packet boundaries so no block passes the block size unless one update alone does", () => {
+  const sized = (bytes: number, at: number) => packet(new Uint8Array(bytes), at, "w", "W");
+  const packets = [sized(10, 1), sized(40, 2), sized(30, 3), sized(200, 4), sized(5, 5)];
+  const groups = packetGroups(packets, 120);
+  assert.deepEqual(groups.map(group => group.map(entry => entry.at)), [[1, 2], [3], [4], [5]]);
+  for (const group of groups) {
+    const raw = encodePackets(group);
+    assert.ok(raw.length <= 120 || group.length === 1, `block of ${raw.length} bytes`);
+  }
+  assert.deepEqual(groups.flat(), packets);
+});
+
+test("four 8 MB replacements in one store stay readable as separate blocks and bring a checkpoint due by bytes", async t => {
+  const { dir, db, history } = writable(t);
+  const base = baseDoc();
+  seedDocument(db, encodeStateAsUpdate(base));
+  const writer = replica(base, 91);
+  const states: Uint8Array[] = [];
+  for (let index = 0; index < 4; index++) {
+    writer.doc.getMap("fixture").set("payload", new Uint8Array(randomBytes(8_000_000)));
+    states.push(encodeStateAsUpdate(writer.doc));
+  }
+  const first = history.append(SCRIPT, encodeStateAsUpdate(writer.doc), writer.updates.map((update, index) => packet(update, index + 1, "w", "W")), 9);
+  assert.deepEqual(first, { seq: 4, checkpoint: false });
+  const blocks = db.prepare("SELECT first_seq, last_seq, raw_bytes FROM history_blocks ORDER BY first_seq").all();
+  assert.deepEqual(blocks.map(row => [row.first_seq, row.last_seq]), [[1, 1], [2, 2], [3, 3], [4, 4]]);
+  assert.ok(blocks.every(row => Number(row.raw_bytes) <= HISTORY_BLOCK_BYTES));
+  assert.deepEqual(db.prepare("SELECT first_seq, block_seq FROM history_activity ORDER BY first_seq").all().map(row => [row.first_seq, row.block_seq]),
+    [[1, 1], [2, 2], [3, 3], [4, 4]]);
+  for (const [index, state] of states.entries()) assert.deepEqual(await cut(db, index + 1), state);
+  const path = join(dir, DB_NAME);
+  const [listed] = history.overview(SCRIPT);
+  const target = history.findCut(SCRIPT, listed?.id ?? "");
+  assert.deepEqual(target, { seq: 4 });
+  for (const wanted of [{ seq: 1 }, target]) {
+    const plan = history.planRead(SCRIPT, wanted);
+    assert.ok(typeof plan === "object");
+    const result = await readInWorker({ path, script: SCRIPT, source: plan.source, allowance: plan.cost }, new AbortController().signal);
+    assert.deepEqual(result, { kind: "bytes", bytes: states[wanted.seq - 1] });
+  }
+  writer.doc.getMap("fixture").set("payload", new Uint8Array(randomBytes(8_000_000)));
+  const update = writer.updates.at(-1);
+  assert.ok(update);
+  const second = history.append(SCRIPT, encodeStateAsUpdate(writer.doc), [packet(update, 10, "w", "W")], 10);
+  assert.ok(5 * 8_000_000 >= CHECKPOINT_SPAN_BYTES);
+  assert.deepEqual(second, { seq: 5, checkpoint: true });
 });
 
 test("deleted scripts lose their history in small batches while active scripts keep theirs", async t => {
@@ -539,5 +633,5 @@ test("deleted scripts lose their history in small batches while active scripts k
   }
   assert.equal(Number(db.prepare("SELECT count(*) AS count FROM history_blocks WHERE script = 'other-script'").get()?.count), 40);
   assert.deepEqual(await read(db, SCRIPT, 1), { kind: "missing" });
-  assert.equal((await read(db, "other-script", 40)).kind, "cut");
+  assert.equal((await read(db, "other-script", 40)).kind, "bytes");
 });

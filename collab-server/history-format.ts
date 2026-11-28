@@ -22,6 +22,26 @@ export const BLOCK_FORMAT = 1;
 const KINDS: readonly HistoryPacketKind[] = ["edit", "reconnect", "relay"];
 const TIME_BYTES = 6;
 const MAX_ACTORS = 0xffff;
+const HEADER_BYTES = 1 + 4 + TIME_BYTES + 2;
+const FRAME_BYTES = TIME_BYTES + 2 + 1 + 4;
+
+export function packetGroups(packets: readonly ReceivedPacket[], limit: number): ReceivedPacket[][] {
+  const groups: ReceivedPacket[][] = [];
+  let group: ReceivedPacket[] = [];
+  let bytes = HEADER_BYTES;
+  for (const packet of packets) {
+    const size = FRAME_BYTES + packet.update.length + 4 + Buffer.byteLength(packet.actor) + Buffer.byteLength(packet.label);
+    if (group.length > 0 && bytes + size > limit) {
+      groups.push(group);
+      group = [];
+      bytes = HEADER_BYTES;
+    }
+    group.push(packet);
+    bytes += size;
+  }
+  if (group.length > 0) groups.push(group);
+  return groups;
+}
 
 function actorId(packet: ReceivedPacket): string {
   return JSON.stringify([packet.actor, packet.label]);
@@ -45,7 +65,7 @@ export function encodePackets(packets: readonly ReceivedPacket[]): Buffer {
     label.copy(entry, 4 + key.length);
     table.push(entry);
   }
-  const header = Buffer.alloc(1 + 4 + TIME_BYTES + 2);
+  const header = Buffer.alloc(HEADER_BYTES);
   header.writeUInt8(BLOCK_FORMAT, 0);
   header.writeUInt32BE(packets.length, 1);
   header.writeUIntBE(first.at, 5, TIME_BYTES);
@@ -53,7 +73,7 @@ export function encodePackets(packets: readonly ReceivedPacket[]): Buffer {
   const parts: Uint8Array[] = [header, ...table];
   for (const packet of packets) {
     if (packet.at < first.at) throw new RangeError("History packets must be in receipt order.");
-    const frame = Buffer.alloc(TIME_BYTES + 2 + 1 + 4);
+    const frame = Buffer.alloc(FRAME_BYTES);
     frame.writeUIntBE(packet.at - first.at, 0, TIME_BYTES);
     frame.writeUInt16BE(actors.get(actorId(packet)) ?? 0, TIME_BYTES);
     frame.writeUInt8(KINDS.indexOf(packet.kind), TIME_BYTES + 2);
