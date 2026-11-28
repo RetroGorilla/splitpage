@@ -8,8 +8,10 @@ import type { StoredImageRef } from "../../../../src/core/document/text-policy.t
 import type { Marks, Run } from "../../../../src/core/text/runs.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { createNativeHeading, renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
+import { createFirstNativeBeat, insertNativeBeatAdjacent } from "../../../../src/adapters/collab/native/insert-commands.ts";
 import { nativeMarkName } from "../../../../src/adapters/collab/native/inline.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
+import { closeNativeBroll } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import { removeNativeRows, splitNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextRange, NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
@@ -283,18 +285,97 @@ test("an empty edit is unchanged and writes nothing", () => {
   assert.deepEqual(Y.encodeStateVector(copy.doc), before);
 });
 
-test("an edit stamp is written with the typing, once per change of stamp, also on deletion", () => {
+function beatStamp(copy: NativeScript, beat = "R1"): unknown[] {
+  const fields = copy.reader.row(beat)?.fields;
+  return [fields?.updatedBy, fields?.updatedAt];
+}
+
+test("shared typing stamps once in a minute until another editor touches the beat", () => {
+  const { net, all: [a, b] } = copies(script({ R1: "abcd", R2: "next" }), 2);
+  assert.ok(a && b);
+  let edits = 0;
+  a.roots.edited.observe(() => { edits++; });
+  const minute = "2026-11-19T10:00:00.000Z";
+  assert.equal(typeNativeText(a, range(a, NARRATION("R1"), 0), "x", {}, { by: "Writer", at: "2026-11-19T10:00:01.500Z" }).kind, "written");
+  assert.equal(typeNativeText(a, range(a, NARRATION("R1"), 1), "y", {}, { by: "Writer", at: "2026-11-19T10:00:30.500Z" }).kind, "written");
+  assert.equal(edits, 1);
+  assert.deepEqual(beatStamp(a), ["Writer", minute]);
+  assert.equal(typeNativeText(a, range(a, NARRATION("R2"), 0), "z", {}, { by: "Writer", at: "2026-11-19T10:00:30.500Z" }).kind, "written");
+  assert.deepEqual(beatStamp(a, "R2"), ["Writer", minute]);
+  net.deliver(a, b);
+
+  assert.equal(typeNativeText(b, range(b, NARRATION("R1"), 2), "!", {}, { by: "Peer", at: "2026-11-19T10:00:40.000Z" }).kind, "written");
+  assert.deepEqual(beatStamp(b), ["Peer", minute]);
+  net.deliver(b, a);
+  assert.deepEqual(beatStamp(a), ["Peer", minute]);
+  assert.equal(typeNativeText(a, range(a, NARRATION("R1"), 3), "?", {}, { by: "Writer", at: "2026-11-19T10:00:50.000Z" }).kind, "written");
+  assert.deepEqual(beatStamp(a), ["Writer", minute]);
+  net.settle();
+  assert.deepEqual(beatStamp(b), ["Writer", minute]);
+});
+
+test("a shared deletion across a minute boundary writes the next stamp", () => {
   const copy = one({ R1: "abcd" });
   let edits = 0;
   copy.roots.edited.observe(() => { edits++; });
-  const stamp = { by: "writer", at: "2026-11-19T10:00:00Z" };
+  const stamp = { by: "Writer", at: "2026-11-19T10:00:59.999Z" };
   assert.equal(typeNativeText(copy, range(copy, NARRATION("R1"), 0), "x", {}, stamp).kind, "written");
-  assert.equal(typeNativeText(copy, range(copy, NARRATION("R1"), 1), "y", {}, stamp).kind, "written");
-  assert.equal(edits, 1);
-  assert.deepEqual([copy.reader.row("R1")?.fields.updatedBy, copy.reader.row("R1")?.fields.updatedAt], [stamp.by, stamp.at]);
   assert.equal(typeNativeText(copy, range(copy, NARRATION("R1"), 2), "z", {}).kind, "written");
-  assert.equal(deleteNativeText(copy, range(copy, NARRATION("R1"), 0, 1), { ...stamp, at: "2026-11-19T10:01:00Z" }).kind, "written");
+  assert.equal(deleteNativeText(copy, range(copy, NARRATION("R1"), 0, 1), { ...stamp, at: "2026-11-19T10:01:00.100Z" }).kind, "written");
+  assert.deepEqual(beatStamp(copy), ["Writer", "2026-11-19T10:01:00.000Z"]);
   assert.equal(edits, 2);
+});
+
+test("concurrent offline stamps agree after catch-up and on a reopened copy", () => {
+  const { net, all: [a, b, c] } = copies(script({ R1: "abcd" }));
+  assert.ok(a && b && c);
+  for (const [offline, by, text] of [[a, "Writer", "x"], [b, "Peer", "y"]] as const) {
+    assert.equal(typeNativeText(offline, range(offline, NARRATION("R1"), 0), text, {}, { by, at: "2026-11-19T10:00:01.000Z" }).kind, "written");
+    assert.equal(typeNativeText(offline, range(offline, NARRATION("R1"), 1), text, {}, { by, at: "2026-11-19T10:00:45.000Z" }).kind, "written");
+  }
+  net.deliver(b, c, "state");
+  net.deliver(a, c, "state");
+  net.settle("state");
+  assert.deepEqual(net.agree(), ["R1: xxyyabcd / "]);
+  const reopened = joinedScript(c, 9);
+  for (const copy of [a, b, c, reopened]) {
+    assert.deepEqual(beatStamp(copy), ["Peer", "2026-11-19T10:00:00.000Z"]);
+  }
+});
+
+test("same-minute typing preserves a precise stamp already present in a shared beat", () => {
+  const existing = { updatedBy: "Writer", updatedAt: "2026-11-19T10:00:01.500Z" };
+  const source = script({ R1: "abcd" });
+  const { all: [copy] } = copies(migrateRows({ ...source, rows: [{ ...source.rows[0], ...existing }] }), 1);
+  assert.ok(copy);
+  let edits = 0;
+  copy.roots.edited.observe(() => { edits++; });
+  assert.equal(typeNativeText(copy, range(copy, NARRATION("R1"), 0), "x", {}, { by: "Writer", at: "2026-11-19T10:00:30.000Z" }).kind, "written");
+  assert.deepEqual(beatStamp(copy), [existing.updatedBy, existing.updatedAt]);
+  assert.equal(edits, 0);
+});
+
+test("new shared beats start with a minute stamp", () => {
+  const copy = one({});
+  const stamp = { by: "Writer", at: "2026-11-19T10:00:08.000Z" };
+  const first = createFirstNativeBeat(copy, "First", stamp);
+  assert.equal(first.kind, "written");
+  const next = insertNativeBeatAdjacent(copy, first.created, "below", stamp);
+  assert.equal(next.kind, "written");
+  for (const beat of [first.created, next.created]) {
+    assert.deepEqual(beatStamp(copy, beat), ["Writer", "2026-11-19T10:00:00.000Z"]);
+  }
+});
+
+test("closing B-roll reuses the same editor's stamp from typing that minute", () => {
+  const copy = one({ R1: "abcd" });
+  const visual = range(copy, VISUAL("R1"), 0);
+  assert.equal(typeNativeText(copy, visual, "B-roll: Desk", {}, { by: "Writer", at: "2026-11-19T10:00:01.000Z" }).kind, "written");
+  let edits = 0;
+  copy.roots.edited.observe(() => { edits++; });
+  assert.equal(closeNativeBroll(copy, "R1", { by: "Writer", at: "2026-11-19T10:00:02.000Z" }).kind, "written");
+  assert.equal(edits, 0);
+  assert.deepEqual(beatStamp(copy), ["Writer", "2026-11-19T10:00:00.000Z"]);
 });
 
 test("the shown outline reads every row once, with nothing unplaced", () => {
@@ -323,7 +404,7 @@ test("round 3, fix 2: a tag, comment or link id the string codec would change is
 test("round 3, fix 3: the stamp is read once, before anything is written", () => {
   const copy = one({ R1: "ab" });
   let reads = 0;
-  const stamp = { get by(): string { if (reads++) throw new Error("read twice"); return "writer"; }, at: "2026-11-19T10:00:00Z" };
+  const stamp = { get by(): string { if (reads++) throw new Error("read twice"); return "writer"; }, at: "2026-11-19T10:00:00.000Z" };
   assert.equal(typeNativeText(copy, range(copy, NARRATION("R1"), 2), "c", {}, stamp).kind, "written");
   assert.equal(narration(copy, "R1"), "abc");
   assert.deepEqual(copy.roots.edited.get("R1"), { by: JSON.stringify("writer"), at: JSON.stringify(stamp.at) });

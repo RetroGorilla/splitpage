@@ -9,7 +9,7 @@ import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } f
 import { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { encodeNativeValue, nativeWellFormed, plainRecordArgument } from "./values.ts";
+import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag } from "./values.ts";
 
 export interface NativeTextTarget {
   readonly beat: string;
@@ -240,18 +240,29 @@ function refuse(reason: NativeRefusal, runs: readonly Run[]): NativeCommitOutcom
 
 interface EncodedStamp { readonly by: string; readonly at: string }
 
+function minuteTimestamp(at: string): string {
+  const time = Date.parse(at);
+  return Number.isFinite(time) ? new Date(Math.floor(time / 60_000) * 60_000).toISOString() : at;
+}
+
 export function encodeNativeEditStamp(stamp: NativeEditStamp | undefined): EncodedStamp | null | undefined {
   if (stamp === undefined) return undefined;
   try {
     const by: unknown = stamp.by, at: unknown = stamp.at;
-    return typeof by === "string" && typeof at === "string" ? { by: encodeNativeValue(by), at: encodeNativeValue(at) } : null;
+    return typeof by === "string" && typeof at === "string"
+      ? { by: encodeNativeValue(by), at: encodeNativeValue(minuteTimestamp(at)) } : null;
   } catch { return null; }
 }
 
 function sameStamp(stored: unknown, stamp: EncodedStamp): boolean {
-  if (!stored || typeof stored !== "object") return false;
-  const value = stored as Record<string, unknown>;
-  return value.by === stamp.by && value.at === stamp.at;
+  if (!recordBag(stored) || stored.by !== stamp.by) return false;
+  if (stored.at === stamp.at) return true;
+  const previous = decodeNativeValue(stored.at)?.value;
+  return typeof previous === "string" && encodeNativeValue(minuteTimestamp(previous)) === stamp.at;
+}
+
+export function writeNativeEditStamp(script: NativeScript, beat: string, stamp: EncodedStamp): void {
+  if (!sameStamp(script.roots.edited.get(beat), stamp)) script.roots.edited.set(beat, stamp);
 }
 
 const wholeNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
@@ -593,7 +604,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     const live = stray ?? addressed;
     if (typeof live === "string") return refuse(live, runs);
     if (!prepared.length && !live.pieces.some(piece => piece.until > piece.from)) return UNCHANGED;
-    const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat) && !sameStamp(script.roots.edited.get(checked.target.beat), encoded);
+    const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat);
     beforeWrite?.(checked.target, live);
     const view = nativeCellView(live.items);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"
@@ -604,7 +615,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     const added = end - live.from;
     deleteNativePieces(live, added, checked.target.cell === "visual" ? view.foldedBroll : undefined);
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
-    if (encoded && updateStamp) script.roots.edited.set(checked.target.beat, encoded);
+    if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);
     if (afterWrite) {
       const anchor = undoEndpoint(checked.target, live.text, end, stray ? -1 : 0);
       afterWrite({ anchor, head: anchor });
