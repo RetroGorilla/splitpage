@@ -78,7 +78,14 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
     verifyStoredRecovery(script: string, appliedThrough: number): void {
       if (!journal.quarantined(script)) return;
       const head = loadHead(script);
-      if (head) journal.verifyReturningRecovery(script, head, undefined, appliedThrough);
+      if (!head) return;
+      const stored = new Doc({ gc: false });
+      try {
+        applyUpdate(stored, head);
+        journal.verifyReturningRecovery(script, snapshot(stored), appliedThrough);
+      } finally {
+        stored.destroy();
+      }
     },
     restoreTarget(script: string, sequence: number): { name: string | null } | undefined {
       const row = target.get(script, sequence, FORMAT);
@@ -98,7 +105,6 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
       const now = Date.now();
       let sequence = Number(last?.sequence ?? 0);
       const needsVerification = appliedThrough > 0 && journal.quarantined(script);
-      const saved = needsVerification ? loadHead(script) : null;
       db.exec("BEGIN IMMEDIATE");
       try {
         if (!writeHead.run(state, script).changes) throw new Error("Restore head could not be stored.");
@@ -108,7 +114,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         }
         markRestore.run(script, sequence, JSON.stringify(marker), now + RESTORE_PROMINENCE_MS);
         insert.run(script, sequence + 1, now, FORMAT, afterBytes, JSON.stringify([marker.restoredBy]), "store");
-        if (needsVerification) journal.verifyReturningRecovery(script, saved, after, appliedThrough);
+        if (needsVerification) journal.verifyReturningRecovery(script, after, appliedThrough);
         journal.settle(script, after, appliedThrough);
         db.exec("COMMIT");
         return sequence;
@@ -141,7 +147,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
       }
       const encoded = previous && equalSnapshots(current, previous) ? null : pack(current);
       const needsVerification = appliedThrough > 0 && journal.quarantined(script);
-      const saved = !encoded || needsVerification ? loadHead(script) : null;
+      const saved = !encoded ? loadHead(script) : null;
       const unchanged = !encoded && saved !== null && Buffer.compare(saved, state) === 0;
       if (unchanged && appliedThrough === 0) return;
       db.exec("BEGIN IMMEDIATE");
@@ -157,7 +163,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
             JSON.stringify([...(editors ?? [])].sort()), reconnect ? "reconnect" : "store");
         }
         if (stored) {
-          if (needsVerification) journal.verifyReturningRecovery(script, saved, current, appliedThrough);
+          if (needsVerification) journal.verifyReturningRecovery(script, current, appliedThrough);
           journal.settle(script, current, appliedThrough, quarantine);
         }
         db.exec("COMMIT");

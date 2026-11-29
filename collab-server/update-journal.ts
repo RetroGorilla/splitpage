@@ -75,18 +75,15 @@ export function updateJournal(db: DatabaseSync) {
     covers(script: string, cut: Y.Snapshot, after: number, through: number): boolean {
       return containsBatch(cut, rows(script, after, through));
     },
-    verifyReturningRecovery(
-      script: string, head: Uint8Array | null, stored: Y.Snapshot | undefined, through: number
-    ): void {
+    verifyReturningRecovery(script: string, stored: Y.Snapshot, through: number): void {
       const candidates = unverified.all(script) as Pick<JournalRow, "seq" | "payload">[];
       if (!candidates.length) return;
       const returning = returningRows.all(script, through) as Pick<JournalRow, "payload">[];
       if (!returning.length) return;
+      // why: seeding the proof with the stored head lets unrelated returning updates verify quarantined bytes.
       const recovered = new Y.Doc({ gc: false });
       try {
         try {
-          if (head) Y.applyUpdate(recovered, head);
-          stored ??= Y.snapshot(recovered);
           for (const row of returning) Y.applyUpdate(recovered, row.payload);
         } catch {
           return;

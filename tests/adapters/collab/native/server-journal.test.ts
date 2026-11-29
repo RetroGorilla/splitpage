@@ -404,6 +404,55 @@ test("a duplicate returning sync verifies quarantined content already in the sto
   assert.ok(fresh.stateless.includes(DURABLE_ACKS));
 });
 
+test("an unrelated returning update cannot verify quarantine bytes already in the stored head", { timeout: 15_000 }, async t => {
+  const kit = serverHarness(t);
+  const seed = kit.seed();
+  const { token } = kit.provision(NAME);
+  const source = new Y.Doc();
+  const unrelated = new Y.Doc();
+  t.after(() => { source.destroy(); unrelated.destroy(); });
+  const text = source.getText("recovered");
+  text.insert(0, "A");
+  const vector = Y.encodeStateVector(source);
+  text.insert(1, "B");
+  const pending = Y.encodeStateAsUpdate(source, vector);
+  const recovered = Y.encodeStateAsUpdate(source);
+  unrelated.getText("unrelated").insert(0, "X");
+  const update = Y.encodeStateAsUpdate(unrelated);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME));
+  db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(Y.mergeUpdates([seed, recovered]), NAME);
+  db.prepare("INSERT INTO update_quarantine VALUES (?, 1, ?, 1, NULL, 0, 'uncovered', 2, NULL)").run(NAME, pending);
+  const verification = () => db.prepare("SELECT verified_at FROM update_quarantine").get()?.verified_at;
+
+  const run = kit.launch(DEFER_STORE);
+  const port = await run.port();
+  const returning = await journalProbe(t, port, token);
+  assert.equal(returning.doc.getText("recovered").toString(), "AB");
+  assert.equal(returning.stateless.includes(DURABLE_ACKS), false);
+  returning.update(update, messageYjsSyncStep2);
+  await returning.until(() => returning.statuses[0] === true || undefined);
+  returning.barrier("unrelated", update);
+  await returning.load();
+  assert.equal(verification(), null);
+  assert.equal(returning.confirmed("unrelated"), false);
+
+  run.send("force-store");
+  await kit.until(() => run.messages.includes("forced-store:false") || undefined);
+  assert.equal(verification(), null);
+  const fresh = await journalProbe(t, port, token);
+  assert.equal(fresh.doc.getText("unrelated").toString(), "X");
+  assert.equal(fresh.stateless.includes(DURABLE_ACKS), false);
+  fresh.barrier("still-quarantined", pending);
+  await fresh.load();
+  assert.equal(fresh.confirmed("still-quarantined"), false);
+
+  fresh.update(recovered, messageYjsSyncStep2);
+  await fresh.until(() => fresh.statuses[0] === true || undefined);
+  fresh.barrier("verified", pending);
+  await fresh.until(() => fresh.confirmed("verified") || undefined);
+  assert.equal(typeof verification(), "number");
+});
+
 for (const save of ["store", "restore", "replay"] as const) {
   test(`a ${save} after v11 migration preserves pending bytes owned by the old head`, { timeout: 15_000 }, async t => {
     const kit = serverHarness(t);
