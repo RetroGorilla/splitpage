@@ -186,7 +186,7 @@ export function createRetainedPictureBinding(options: {
         if (!permanentlyStopped) {
           attach(bind({ session: event.session }));
         }
-      } else if (event.kind === "synced") {
+      } else if (event.kind === "synced" || event.kind === "restored") {
         return;
       } else {
         permanentlyStopped = true;

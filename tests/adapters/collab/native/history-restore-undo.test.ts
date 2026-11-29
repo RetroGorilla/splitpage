@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import * as Y from "yjs";
+import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { anchor, seed, written } from "./restore-harness.ts";
+import { RelayBridge, RelaySignals } from "./relay-harness.ts";
+import { ORIGIN, serverHarness } from "./server-harness.ts";
+
+const statusField = (id: string) => ({ kind: "beat", id, field: "status" } as const);
+const restoreEvents = (events: NativeRelayEvent[]) => events.filter(event => event.kind === "restored");
+
+async function setup(t: TestContext) {
+  const kit = serverHarness(t);
+  const run = kit.launch();
+  const port = await run.port();
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), seed());
+  assert.ok(owner && guest);
+  const http = sharedHistoryHttp(`http://127.0.0.1:${port}`, scriptId, owner.token);
+  const writer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
+  await kit.until(() => writer.relay.status().firstSyncDone || undefined);
+  const prepare = async (sequence: number) => {
+    const marker = await http.read(sequence, t.signal);
+    return prepareNativeHistoryRestore(await writer.relay.readHistoryBase(t.signal), marker);
+  };
+  const latest = async () => {
+    const { cuts: [cut] } = await http.list(t.signal);
+    assert.ok(cut && cut.kind !== "legacy");
+    return cut.sequence;
+  };
+  const waitForStore = () => {
+    const start = run.messages.length;
+    return kit.until(() => run.messages.slice(start).includes(`stored:${scriptId}`) || undefined);
+  };
+  return { kit, run, port, scriptId, guest, writer, http, prepare, latest, waitForStore };
+}
+
+async function connectedHistory(t: TestContext) {
+  const f = await setup(t);
+  const peer = f.kit.copy(f.port, { kind: "empty" }, f.scriptId, f.guest.token);
+  await f.kit.until(() => peer.relay.status().firstSyncDone || undefined);
+  const saved = f.waitForStore();
+  written(peer.session.commands.setField(statusField("B"), "ready"));
+  written(peer.session.commands.setField(statusField("C"), "shot"));
+  written(peer.session.commands.undo());
+  await saved;
+  const target = await f.latest();
+  const before = await f.prepare(target);
+  const stored = f.waitForStore();
+  written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "new ", {}));
+  await stored;
+  await f.kit.until(() => peer.text() === "new alpha" || undefined);
+  const proposal = await f.prepare(target);
+  assert.ok(proposal.update);
+  assert.equal(Y.decodeUpdate(proposal.update).structs.length, 0);
+  return { ...f, peer, target, before, proposal };
+}
+
+test("a connected delete-only restore clears prior history before a new edit can be recorded", async t => {
+  const f = await connectedHistory(t);
+  const originalSequence = await f.latest();
+  let newEdit: string | undefined;
+  const stop = f.peer.session.subscribe(change => {
+    if (change.kind !== "changed" || newEdit || f.peer.text() !== "alpha") return;
+    newEdit = f.peer.session.commands.setField(statusField("C"), "shot").kind;
+  });
+  t.after(stop);
+
+  assert.equal(await f.http.restore(f.target, f.proposal, "Owner", t.signal), "restored");
+  await f.kit.until(() => restoreEvents(f.peer.events).length && restoreEvents(f.writer.events).length || undefined);
+  stop();
+  assert.equal(newEdit, "written");
+  assert.equal(restoreEvents(f.peer.events)[0]?.beforeSequence, originalSequence);
+  assert.equal(restoreEvents(f.writer.events)[0]?.beforeSequence, originalSequence);
+  written(f.peer.session.commands.undo());
+  assert.equal(f.peer.session.document().rows[2]?.status, "todo");
+  assert.equal(f.peer.session.commands.undo().kind, "unchanged");
+  assert.equal(f.peer.session.document().rows[1]?.status, "ready");
+});
+
+test("a restore applied during nested holds clears Undo and Redo before commands resume", async t => {
+  const f = await connectedHistory(t);
+  const release = f.peer.session.holdIngress();
+  const releaseInner = f.peer.session.holdIngress();
+  assert.equal(await f.http.restore(f.target, f.proposal, "Owner", t.signal), "restored");
+  await f.kit.until(() => f.peer.text() === "alpha" && restoreEvents(f.writer.events).length || undefined);
+  assert.deepEqual(restoreEvents(f.peer.events), []);
+  release();
+  assert.deepEqual(f.peer.session.commands.redo(), { kind: "refused", reason: "busy" });
+  releaseInner();
+  assert.equal(f.peer.session.commands.undo().kind, "unchanged");
+  assert.equal(f.peer.session.commands.redo().kind, "unchanged");
+  await f.kit.until(() => restoreEvents(f.peer.events).length || undefined);
+  assert.equal(restoreEvents(f.peer.events).length, 1);
+  written(f.peer.session.commands.setField(statusField("C"), "shot"));
+  written(f.peer.session.commands.undo());
+});
+
+test("ordinary edits, a stale proposal and a verified no-op preserve personal Undo and Redo", async t => {
+  const f = await connectedHistory(t);
+  assert.equal(await f.http.restore(f.target, f.before, "Owner", t.signal), "stale");
+  const latest = await f.latest();
+  assert.equal(await f.http.restore(latest, await f.prepare(latest), "Owner", t.signal), "noop");
+  assert.deepEqual(restoreEvents(f.peer.events), []);
+  written(f.peer.session.commands.redo());
+  assert.equal(f.peer.session.document().rows[2]?.status, "shot");
+  written(f.peer.session.commands.undo());
+  written(f.peer.session.commands.undo());
+  assert.equal(f.peer.session.document().rows[1]?.status, "todo");
+});
+
+test("an offline session catches up after a relay restart and ignores the same marker on its next reconnect", async t => {
+  const f = await setup(t);
+  const signals = new RelaySignals(AbortSignal.any([t.signal, AbortSignal.timeout(20_000)]));
+  const bridge = new RelayBridge(`ws://127.0.0.1:${f.port}`, signals, ORIGIN);
+  t.after(() => bridge.close());
+  const url = await bridge.listen();
+  const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "", noticeJournal: true as const };
+  const session = openNativeSession({ kind: "empty" }, sessionOptions);
+  const events: NativeRelayEvent[] = [];
+  const relay = openNativeRelay(session, {
+    url, name: f.scriptId, token: f.guest.token, sessionOptions,
+    onEvent(event) { events.push(event); signals.notify(); }
+  });
+  t.after(relay.close);
+  const settled = () => relay.status().connected && relay.status().firstSyncDone && relay.status().pendingChangeCount === 0;
+  await signals.until(() => settled() || undefined);
+  const stored = f.waitForStore();
+  written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "new ", {}));
+  await stored;
+  session.subscribe(() => signals.notify());
+  await signals.until(() => session.document().rows[0]?.audioText === "new alpha" || undefined);
+
+  let queued: (() => void)[] | null = [];
+  bridge.configure = link => { link.upload = (_, forward) => { if (queued) queued.push(forward); else forward(); }; };
+  bridge.links[0]?.cut();
+  await signals.until(() => !relay.status().connected || undefined);
+  written(session.commands.setField(statusField("B"), "ready"));
+  written(session.commands.setField(statusField("C"), "shot"));
+  written(session.commands.undo());
+  const beforeSequence = await f.latest();
+  assert.equal(await f.http.restore(1, await f.prepare(1), "Owner", t.signal), "restored");
+  f.writer.close();
+  assert.equal((await f.run.stop("clean")).code, 0);
+  const restarted = f.kit.launch({ SPLITPAGE_PORT: String(f.port) });
+  assert.equal(await restarted.port(), f.port);
+  let typedAfterCatchUp: string | undefined;
+  const stop = session.subscribe(change => {
+    if (change.kind !== "changed" || typedAfterCatchUp || session.document().rows[0]?.audioText !== "alpha") return;
+    typedAfterCatchUp = session.commands.setField(statusField("C"), "ready").kind;
+  });
+  t.after(stop);
+  const waiting = queued;
+  queued = null;
+  waiting?.forEach(send => send());
+
+  await signals.until(() => restoreEvents(events).length && settled() || undefined);
+  stop();
+  assert.deepEqual(restoreEvents(events), [{ kind: "restored", beforeSequence }]);
+  assert.equal(typedAfterCatchUp, "written");
+  assert.equal(session.document().rows[0]?.audioText, "alpha");
+  assert.equal(session.document().rows[1]?.status, "ready");
+  assert.equal(session.commands.redo().kind, "unchanged");
+  written(session.commands.undo());
+  assert.equal(session.document().rows[2]?.status, "todo");
+  assert.equal(session.commands.undo().kind, "unchanged");
+  written(session.commands.redo());
+  await signals.until(() => settled() || undefined);
+  const returning = bridge.links.length;
+  bridge.links.at(-1)?.cut();
+  await signals.until(() => bridge.links.length > returning && settled() || undefined);
+  const fresh = f.kit.copy(f.port, { kind: "empty" }, f.scriptId, f.guest.token);
+  await f.kit.until(() => fresh.relay.status().firstSyncDone || undefined);
+  written(fresh.session.commands.setField(statusField("A"), "ready"));
+  await f.kit.until(() => fresh.pending() === 0 || undefined);
+  assert.deepEqual(restoreEvents(fresh.events), []);
+  assert.equal(restoreEvents(events).length, 1);
+  written(session.commands.undo());
+});

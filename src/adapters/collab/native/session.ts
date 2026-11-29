@@ -135,6 +135,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   let active = false, runningCommand = false, scheduled = false, publishing = false, changed = false, holds = 0;
   let closing: CloseReason | null = null, revision = 0, peerRevision = 0;
   let group: CaptureGroup | null = null;
+  let restoreUndoReset: (() => void) | undefined;
   function notifySet(subscribers: ReadonlySet<() => void>): void {
     for (const listener of [...subscribers]) {
       try { listener(); } catch { continue; }
@@ -185,6 +186,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   function publish(): void {
     scheduled = false;
     publishing = true;
+    if (!closing && !holds && restoreUndoReset) finishRestoreUndoReset();
     if (changed) {
       changed = false;
       emit(listeners, { kind: "changed" });
@@ -200,6 +202,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
 
   function finishClose(reason: CloseReason): void {
     const state = Y.encodeStateAsUpdate(doc);
+    restoreUndoReset = undefined;
     doc.off("update", publishUpdate);
     caretObservers?.clear();
     caretObservers = undefined;
@@ -352,6 +355,26 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     });
   }
 
+  function clearUndoHistory(): boolean {
+    if (refusal()) return false;
+    return perform(() => {
+      group = null;
+      undo.clear();
+      return true;
+    });
+  }
+
+  function finishRestoreUndoReset(): void {
+    if (!restoreUndoReset || closing || holds) return;
+    if (!clearUndoHistory()) {
+      schedule();
+      return;
+    }
+    const complete = restoreUndoReset;
+    restoreUndoReset = undefined;
+    complete();
+  }
+
   function beforeTyping(target: NativeTextTarget, text: string): void {
     const previous = group?.kind === "typing" && group.target.beat === target.beat && group.target.cell === target.cell ? group : null;
     if (!previous || !continuesSharedTypingWord(previous.endsInSpace, text)) undo.stopCapturing();
@@ -426,13 +449,11 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   return Object.freeze({
     commands,
     endTypingGroup,
-    clearUndoHistory(): boolean {
-      if (refusal()) return false;
-      return perform(() => {
-        group = null;
-        undo.clear();
-        return true;
-      });
+    clearUndoHistory,
+    clearUndoAfterRestore(complete: () => void): void {
+      if (closing) return;
+      restoreUndoReset = complete;
+      finishRestoreUndoReset();
     },
     endDeletionGroup: () => { if (group?.kind === "deletion") endTypingGroup(); },
     // why: peers apply updates directly between commands. Applying one from a transaction listener is unsupported
@@ -587,7 +608,11 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     holdIngress: () => {
       holds++;
       let held = true;
-      return () => { if (held) { held = false; holds--; } };
+      return () => {
+        if (!held) return;
+        held = false;
+        if (--holds === 0 && restoreUndoReset) finishRestoreUndoReset();
+      };
     },
     acceptsPeerUpdate: () => refusal() === null,
     inCommand: () => runningCommand,
