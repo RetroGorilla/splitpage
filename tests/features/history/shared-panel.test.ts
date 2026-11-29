@@ -12,6 +12,10 @@ const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false });
 const preview: SharedHistoryPreview = {
   title: "Old version", outline: [], loadPictures: async () => {}, saveCopy: async () => true
 };
+const emptyDiff = {
+  diff: { hasChanges: false, title: { changed: false, text: "Old version" }, entries: [] },
+  loadPictures: async () => {}
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,14 +28,16 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   document.body.innerHTML = '<section id="history-panel"><div id="history-list"></div></section>';
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
+  const noticeFake = fakeNotices();
   const source: SharedHistorySource = {
-    online: () => true, list: async () => listed(version), read: async () => preview, putBack: () => false,
+    online: () => true, list: async () => listed(version), read: async () => preview,
+    compare: async () => emptyDiff, putBack: () => false,
     name: async () => {}, closePreview: () => {}, ...fields
   };
   let current = source;
   const panel = createSharedHistoryPanel({
     active: () => true, current: () => current, onChange: () => () => {}
-  }, time => time.toISOString(), fakeNotices().notices.show, async () => {});
+  }, time => time.toISOString(), noticeFake.notices.show, async () => {});
   list.addEventListener("click", event => { panel.click(event); });
   const click = (selector: string) => {
     const button = list.querySelector<HTMLButtonElement>(selector);
@@ -39,7 +45,10 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
     button.click();
     return button;
   };
-  return { panel, list, click, replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; } };
+  return {
+    panel, list, click, notices: noticeFake.shown,
+    replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; }
+  };
 }
 
 test("a failed relay list explains how to retry and can be reopened", async t => {
@@ -173,4 +182,140 @@ test("a named cut stays visible within a single calendar group", async t => {
   const named = list.querySelector('[data-shared-version="named"]');
   assert.ok(named);
   assert.equal(named.closest("details:not([open])"), null);
+});
+
+test("Show changes compares a selected version with the previous one and toggles back", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada", "Bea"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: ["Ada"], kind: "store", name: null }
+  ];
+  const calls: string[] = [];
+  const { panel, list, click } = setup({
+    list: async () => listed(...cuts),
+    read: async () => ({
+      ...preview,
+      title: "Draft",
+      outline: [
+        {
+          beat: {
+            id: "B", row: "B", narration: [{ text: "brXavo", marks: {} }], visual: [{ text: "b", marks: {} }],
+            fields: {}, joined: null, placement: { scene: null, left: null, right: null, sceneOrder: ["B"] }
+          }
+        }
+      ]
+    }),
+    compare: async (selected, previous) => {
+      calls.push(selected.id + "<-" + previous.id);
+      return {
+        diff: {
+          hasChanges: true,
+          title: { changed: false, text: "Draft" },
+          entries: [
+            {
+              kind: "beat", id: "B", status: "changed", moved: true, imageRef: null,
+              visual: { runs: [{ text: "b", marks: {} }], formattingChanged: false, changed: false },
+              narration: {
+                runs: [{ text: "brXavo", marks: {} }],
+                parts: [{ kind: "same", text: "br" }, { kind: "added", text: "X" }, { kind: "removed", text: "z" }, { kind: "same", text: "avo" }],
+                formattingChanged: false, changed: true
+              },
+              pictureChanged: false, formattingChanged: false
+            },
+            {
+              kind: "beat", id: "F", status: "changed", moved: false, imageRef: null,
+              visual: { runs: [], formattingChanged: false, changed: false },
+              narration: {
+                runs: [{ text: "b", marks: {} }, { text: "ra", marks: { b: true } }, { text: "vo", marks: {} }],
+                formattingChanged: true, changed: true
+              },
+              pictureChanged: false, formattingChanged: true
+            },
+            {
+              kind: "beat", id: "R", status: "removed", moved: false, imageRef: null,
+              visual: { runs: [{ text: "old v", marks: {} }], formattingChanged: false, changed: false },
+              narration: { runs: [{ text: "gone", marks: {} }], formattingChanged: false, changed: false },
+              pictureChanged: false, formattingChanged: false
+            }
+          ]
+        },
+        loadPictures: async () => {}
+      };
+    }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+  const toggle = list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]');
+  assert.ok(toggle);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.deepEqual(calls, ["2<-1"]);
+  assert.equal(list.querySelector('[data-shared-history="changes"]')?.getAttribute("aria-pressed"), "true");
+  assert.equal(list.querySelector("ins.diff-add")?.textContent, "X");
+  assert.equal(list.querySelector("del.diff-del")?.textContent, "z");
+  assert.match(list.querySelector(".shared-history-compare-meta")?.textContent ?? "", /Ada · Bea/);
+  assert.match(list.querySelector('article[data-change="changed"][data-moved="true"]')?.textContent ?? "", /Moved/);
+  assert.match(list.querySelector('article[data-format-changed="true"]')?.textContent ?? "", /Formatting changed/);
+  assert.equal(list.querySelector('article[data-format-changed="true"] strong')?.textContent, "ra");
+  assert.match(list.querySelector('article[data-change="removed"]')?.textContent ?? "", /Removed/);
+  assert.equal(list.querySelector('article[data-change="removed"] [data-shared-history="put-back"]'), null);
+  click('[data-shared-history="changes"]');
+  assert.equal(list.querySelector('[data-shared-history="changes"]')?.getAttribute("aria-pressed"), "false");
+  assert.equal(list.querySelector("ins.diff-add"), null);
+  click('[data-shared-history="changes"]');
+  assert.deepEqual(calls, ["2<-1"]);
+  assert.equal(list.querySelector("ins.diff-add")?.textContent, "X");
+
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-version="1"]');
+  await settle();
+  assert.equal(list.querySelector('[data-shared-history="changes"]'), null);
+});
+
+test("Show changes reports no changes and recovers when comparison fails or is superseded", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: [], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: [], kind: "store", name: null }
+  ];
+  let mode: "empty" | "fail" | "hold" = "empty";
+  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const { panel, list, click, notices } = setup({
+    list: async () => listed(...cuts),
+    compare: async () => {
+      if (mode === "fail") throw new Error("compare failed");
+      if (mode === "hold") return held.promise;
+      return emptyDiff;
+    }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.match(list.querySelector(".shared-history-compare-meta")?.textContent ?? "", /No changes since/);
+
+  mode = "fail";
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-version="2"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.ok(list.querySelector(".shared-history-preview"));
+  assert.equal(list.querySelector('[data-shared-history="changes"]')?.getAttribute("aria-pressed"), "false");
+  assert.match(notices.at(-1)?.message ?? "", /Could not compare these versions/);
+
+  mode = "hold";
+  click('[data-shared-history="changes"]');
+  assert.equal(list.querySelector(".shared-history-compare-meta")?.textContent, "Comparing versions…");
+  click('[data-shared-history="back"]');
+  await settle();
+  held.resolve(emptyDiff);
+  await settle();
+  assert.equal(list.querySelector(".shared-history-preview"), null);
+  assert.ok(list.querySelector('[data-shared-version="2"]'));
 });

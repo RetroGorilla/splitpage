@@ -1,4 +1,7 @@
-import type { SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion } from "./ports.ts";
+import type {
+  SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion
+} from "./ports.ts";
+import type { SharedHistoryCellDiff, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
@@ -8,10 +11,32 @@ import { renderSharedHistoryGroups } from "./shared-groups.ts";
 
 const OFFLINE = "You are offline. Connect to see shared versions.";
 
+function renderTextParts(parts: readonly SharedHistoryTextPart[]): string {
+  const html = (text: string) => escapeHtml(text).replaceAll("\n", "<br>");
+  return parts.map(part => part.kind === "added" ? '<ins class="diff-add">' + html(part.text) + "</ins>"
+    : part.kind === "removed" ? '<del class="diff-del">' + html(part.text) + "</del>"
+    : html(part.text)).join("");
+}
+
+function renderCellDiff(cell: SharedHistoryCellDiff): string {
+  return cell.parts ? renderTextParts(cell.parts) : toHtml(cell.runs);
+}
+
+function renderBadges(badges: readonly { readonly kind: string; readonly label: string }[]): string {
+  if (!badges.length) return "";
+  return '<p class="shared-history-change-badges">' +
+    badges.map(badge => '<span class="shared-history-badge" data-change="' + badge.kind + '">' + badge.label + "</span>").join("") +
+    "</p>";
+}
+
 export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTime: (time: Date) => string,
   notice: NoticePort["show"], renderHistory: () => Promise<void>) {
   let request: AbortController | undefined;
   let preview: SharedHistoryPreview | undefined;
+  let comparison: SharedHistoryComparison | undefined;
+  let openedVersion: SharedHistoryVersion | undefined;
+  let previousVersion: SharedHistoryVersion | undefined;
+  let showingChanges = false;
   let versions: readonly SharedHistoryVersion[] = [];
   let source: SharedHistorySource | null = null;
   let online = false, active = false;
@@ -59,11 +84,19 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     reset();
   }
 
+  function clearPreview() {
+    preview = undefined;
+    comparison = undefined;
+    openedVersion = undefined;
+    previousVersion = undefined;
+    showingChanges = false;
+  }
+
   function reset() {
     request?.abort();
     request = undefined;
     source?.closePreview();
-    preview = undefined;
+    clearPreview();
     versions = [];
     canName = false;
     active = ports.active();
@@ -149,7 +182,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   async function loadList(returnTo?: string) {
     const from = source;
     if (!from) return;
-    preview = undefined;
+    clearPreview();
     message("Loading versions…");
     const signal = begin();
     try {
@@ -164,33 +197,99 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     }
   }
 
+  function renderPreview(focusHeading: boolean, comparing = false) {
+    const list = listElement();
+    if (!list || !preview || !openedVersion) return;
+    const opened = preview;
+    const version = openedVersion;
+    const previous = previousVersion;
+    const activeDiff = showingChanges ? comparison?.diff : undefined;
+    const titleHtml = activeDiff?.title.changed && activeDiff.title.parts
+      ? renderTextParts(activeDiff.title.parts) : escapeHtml(opened.title);
+    const changesButton = previous
+      ? '<button type="button" class="btn-outline shared-history-changes-toggle" data-shared-history="changes" aria-pressed="' +
+        (showingChanges && !comparing) + '"' + (comparing ? ' aria-disabled="true"' : "") + '>Show changes</button>'
+      : "";
+    let compareMeta = "";
+    if (comparing) {
+      compareMeta = '<p class="history-older-meta shared-history-compare-meta" role="status">Comparing versions…</p>';
+    } else if (activeDiff && previous) {
+      const previousLabel = previous.name
+        ? previous.name + " (" + formatTime(new Date(previous.at)) + ")" : formatTime(new Date(previous.at));
+      const editors = version.names.length ? "Edited by " + version.names.join(" · ") : "Editors unnamed";
+      const summary = activeDiff.hasChanges
+        ? "Changes since " + previousLabel + " · " + editors : "No changes since " + previousLabel + ".";
+      compareMeta = '<p class="history-older-meta shared-history-compare-meta" role="status">' + escapeHtml(summary) + "</p>";
+    }
+    const beatsHtml = activeDiff
+      ? activeDiff.entries.map(entry => {
+        if (entry.kind === "heading") {
+          const badges = [
+            ...(entry.status === "added" ? [{ kind: "added", label: "Added" }] : []),
+            ...(entry.status === "removed" ? [{ kind: "removed", label: "Removed" }] : []),
+            ...(entry.moved ? [{ kind: "moved", label: "Moved" }] : [])
+          ];
+          return '<h4 data-change="' + entry.status + '"' + (entry.moved ? ' data-moved="true"' : "") + ">" +
+            (entry.parts ? renderTextParts(entry.parts) : escapeHtml(entry.name)) + renderBadges(badges) + "</h4>";
+        }
+        const badges = [
+          ...(entry.status === "added" ? [{ kind: "added", label: "Added" }] : []),
+          ...(entry.status === "removed" ? [{ kind: "removed", label: "Removed" }] : []),
+          ...(entry.moved ? [{ kind: "moved", label: "Moved" }] : []),
+          ...(entry.formattingChanged ? [{ kind: "format", label: "Formatting changed" }] : []),
+          ...(entry.pictureChanged ? [{ kind: "picture", label: "Picture changed" }] : [])
+        ];
+        const outlineIndex = entry.status === "removed"
+          ? -1 : opened.outline.findIndex(item => "beat" in item && item.beat.id === entry.id);
+        return '<article data-change="' + entry.status + '"' +
+          (entry.moved ? ' data-moved="true"' : "") +
+          (entry.formattingChanged ? ' data-format-changed="true"' : "") + ">" +
+          renderBadges(badges) +
+          "<div>" + (entry.imageRef ? storedImageMarkup(entry.imageRef) : "") + renderCellDiff(entry.visual) + "</div>" +
+          "<div>" + renderCellDiff(entry.narration) + "</div>" +
+          (outlineIndex >= 0
+            ? '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + outlineIndex +
+              '">Put this beat back</button>'
+            : "") +
+          "</article>";
+      }).join("")
+      : opened.outline.map((entry, index) => {
+        if ("heading" in entry) return "<h4>" + escapeHtml(entry.heading) + "</h4>";
+        const beat = entry.beat;
+        const picture = normalizeImageRef(beat.fields.imageRef);
+        return "<article><div>" + (picture ? storedImageMarkup(picture) : "") +
+          toHtml(beat.visual) + "</div><div>" + toHtml(beat.narration) + "</div>" +
+          '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + index +
+          '">Put this beat back</button></article>';
+      }).join("");
+    const restoreChangesFocus = !focusHeading && (list.contains(document.activeElement) || document.activeElement === document.body);
+    list.innerHTML = '<section class="shared-history-preview" contenteditable="false" aria-label="Read-only version">' +
+      '<h3 tabindex="-1">' + titleHtml + '</h3><p class="history-older-meta">Read-only · ' +
+      escapeHtml(formatTime(new Date(version.at))) + "</p>" +
+      '<div class="shared-history-actions"><button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>' +
+      changesButton +
+      '<button type="button" class="btn-outline" data-shared-history="save">Save a copy…</button></div>' +
+      compareMeta + '<div class="shared-history-beats">' + beatsHtml + "</div></section>";
+    if (focusHeading) list.querySelector<HTMLElement>("h3")?.focus();
+    else if (restoreChangesFocus) list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]')?.focus();
+  }
+
   async function open(version: SharedHistoryVersion) {
     const from = source;
     if (!from) return;
     versionId = version.id;
+    clearPreview();
+    const index = versions.findIndex(entry => entry.id === version.id);
+    const previous = index >= 0 ? versions[index + 1] : undefined;
     const signal = begin();
     message("Opening version…");
     try {
       const opened = await from.read(version, signal);
       if (!current(signal)) return;
       preview = opened;
-      const list = listElement();
-      if (!list) return;
-      list.innerHTML = '<section class="shared-history-preview" contenteditable="false" aria-label="Read-only version">' +
-        '<h3 tabindex="-1">' + escapeHtml(opened.title) + '</h3><p class="history-older-meta">Read-only · ' +
-        escapeHtml(formatTime(new Date(version.at))) + '</p>' +
-        '<div class="shared-history-actions"><button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>' +
-        '<button type="button" class="btn-outline" data-shared-history="save">Save a copy…</button></div><div class="shared-history-beats">' +
-        opened.outline.map((entry, index) => {
-          if ("heading" in entry) return '<h4>' + escapeHtml(entry.heading) + '</h4>';
-          const beat = entry.beat;
-          const picture = normalizeImageRef(beat.fields.imageRef);
-          return '<article><div>' + (picture ? storedImageMarkup(picture) : "") +
-            toHtml(beat.visual) + '</div><div>' + toHtml(beat.narration) + '</div>' +
-            '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + index +
-            '">Put this beat back</button></article>';
-        }).join("") + '</div></section>';
-      list.querySelector<HTMLElement>("h3")?.focus();
+      openedVersion = version;
+      previousVersion = previous;
+      renderPreview(true);
       void opened.loadPictures(signal).catch(() => {});
     } catch {
       if (isCurrentRequest(signal)) {
@@ -200,6 +299,38 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           list.insertAdjacentHTML("beforeend", '<button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>');
           list.querySelector("button")?.focus();
         }
+      }
+    }
+  }
+
+  async function toggleChanges() {
+    const from = source;
+    if (!from || !preview || !openedVersion || !previousVersion) return;
+    if (listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="changes"]')?.getAttribute("aria-disabled") === "true") return;
+    if (showingChanges) {
+      showingChanges = false;
+      renderPreview(false);
+      return;
+    }
+    if (comparison) {
+      showingChanges = true;
+      renderPreview(false);
+      return;
+    }
+    const signal = begin();
+    renderPreview(false, true);
+    try {
+      const compared = await from.compare(openedVersion, previousVersion, signal);
+      if (!current(signal)) return;
+      comparison = compared;
+      showingChanges = true;
+      renderPreview(false);
+      void compared.loadPictures(signal).catch(() => {});
+    } catch {
+      if (isCurrentRequest(signal)) {
+        showingChanges = false;
+        renderPreview(false);
+        notice(from.online() ? "Could not compare these versions. Check your connection and try again." : OFFLINE, "warn");
       }
     }
   }
@@ -274,6 +405,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     if (sharedHistory === "cancel-name") showList(button.closest(".history-card")?.querySelector<HTMLButtonElement>("[data-shared-version]")?.dataset.sharedVersion);
     const signal = request?.signal;
     if (!preview || !signal || !current(signal)) return true;
+    if (sharedHistory === "changes") void toggleChanges();
     if (sharedHistory === "save") void save(button, preview, signal);
     if (sharedHistory === "put-back") {
       const entry = preview.outline[Number(beatIndex)];

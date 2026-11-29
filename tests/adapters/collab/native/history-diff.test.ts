@@ -1,0 +1,362 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Y from "yjs";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
+import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/history-diff.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { toHtml } from "../../../../src/core/text/html.ts";
+import { imageRecordOf } from "../../../../src/core/document/media.ts";
+import type { SharedHistoryBeatDiff } from "../../../../src/application/collaboration/history-changes.ts";
+import { convertedScript } from "./helpers.ts";
+import { BODY_PORTS } from "./record-harness.ts";
+
+const seedDoc = migrateRows({
+  schema: 2, title: "Synthetic", docId: "d0000000000000000000000000000001",
+  rows: [
+    { id: "A", audioText: "alpha", visualText: "a" },
+    { id: "B", audioText: "bravo", visualText: "b" },
+    { id: "C", audioText: "charlie", visualText: "c" }
+  ]
+});
+const seeded = convertedScript(seedDoc, 3000);
+const baseline = Y.encodeStateAsUpdate(seeded.doc);
+seeded.doc.destroy();
+
+function anchor(session: ReturnType<typeof openNativeSession>, beat: string, from: number, to = from) {
+  const out = session.commands.anchorText({ beat, cell: "narration" }, from, to);
+  assert.equal(out.kind, "anchored");
+  return out.range;
+}
+
+function written<T extends { kind: string }>(out: T): T {
+  assert.equal(out.kind, "written");
+  return out;
+}
+
+function cut(source: Y.Doc, marker: Y.Snapshot) {
+  const doc = new Y.Doc({ gc: false });
+  declareNativeRoots(doc);
+  Y.createDocFromSnapshot(source, Y.decodeSnapshot(Y.encodeSnapshot(marker)), doc);
+  assert.ok(Y.equalSnapshots(Y.snapshot(doc), marker));
+  return doc;
+}
+
+function runCase(
+  prepare: ((session: ReturnType<typeof openNativeSession>) => void) | null,
+  action: (session: ReturnType<typeof openNativeSession>) => void
+) {
+  const session = openNativeSession({ kind: "state", state: baseline }, {
+    actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
+  });
+  session.ydoc.clientID = 4000;
+  const source = new Y.Doc({ gc: false });
+  declareNativeRoots(source);
+  Y.applyUpdate(source, baseline);
+  session.subscribeLocalUpdates(packet => Y.applyUpdate(source, packet));
+  prepare?.(session);
+  const beforeMarker = Y.snapshot(source);
+  action(session);
+  const afterMarker = Y.snapshot(source);
+  const beforeDoc = cut(source, beforeMarker);
+  const afterDoc = cut(source, afterMarker);
+  try {
+    const result = diffNativeSnapshots(beforeDoc, afterDoc, { source, before: beforeMarker, after: afterMarker });
+    const reopened = cut(source, beforeMarker);
+    reopened.destroy();
+    const serialized = JSON.stringify(result.diff);
+    assert.equal(serialized.includes("4000"), false, "diff must never expose Yjs client IDs");
+    assert.equal(serialized.includes("3000"), false, "diff must never expose seed client IDs");
+    return result.diff;
+  } finally {
+    beforeDoc.destroy();
+    afterDoc.destroy();
+    source.destroy();
+    session.close();
+  }
+}
+
+function beatsOf(diff: ReturnType<typeof runCase>): SharedHistoryBeatDiff[] {
+  return diff.entries.filter((entry): entry is SharedHistoryBeatDiff => entry.kind === "beat");
+}
+
+function plain(beat: SharedHistoryBeatDiff, field: "narration" | "visual"): string {
+  return beat[field].runs.map(run => run.text).join("");
+}
+
+test("spike case 1: insert marks added narration characters inline", () => {
+  const diff = runCase(null, session => {
+    written(session.commands.typeText(anchor(session, "B", 2), "X", {}));
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "unchanged", false],
+    ["B", "changed", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[1]?.narration.parts, [
+    { kind: "same", text: "br" },
+    { kind: "added", text: "X" },
+    { kind: "same", text: "avo" }
+  ]);
+  assert.equal(beats[1]?.narration.formattingChanged, false);
+  assert.equal(beats[1]?.visual.changed, false);
+});
+
+test("spike case 2: delete marks removed narration characters inline", () => {
+  const diff = runCase(null, session => {
+    written(session.commands.deleteText(anchor(session, "B", 1, 3)));
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "unchanged", false],
+    ["B", "changed", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[1]?.narration.parts, [
+    { kind: "same", text: "b" },
+    { kind: "removed", text: "ra" },
+    { kind: "same", text: "vo" }
+  ]);
+});
+
+test("spike case 3: move plus edit marks the moved beat and its inline text change", () => {
+  const diff = runCase(null, session => {
+    written(session.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "A" }));
+    written(session.commands.typeText(anchor(session, "C", 2), "X", {}));
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["C", "changed", true],
+    ["A", "unchanged", false],
+    ["B", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[0]?.narration.parts, [
+    { kind: "same", text: "ch" },
+    { kind: "added", text: "X" },
+    { kind: "same", text: "arlie" }
+  ]);
+});
+
+test("spike case 4: split plus edit marks the removed tail on the original beat and adds the new beat", () => {
+  const diff = runCase(null, session => {
+    written(session.commands.splitRow(anchor(session, "B", 2)));
+    written(session.commands.typeText(anchor(session, "B", 1), "X", {}));
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.equal(beats.length, 4);
+  assert.equal(beats[0]?.id, "A");
+  assert.equal(beats[0]?.status, "unchanged");
+  assert.equal(beats[1]?.id, "B");
+  assert.equal(beats[1]?.status, "changed");
+  assert.equal(beats[1]?.moved, false);
+  assert.deepEqual(beats[1]?.narration.parts, [
+    { kind: "same", text: "b" },
+    { kind: "added", text: "X" },
+    { kind: "same", text: "r" },
+    { kind: "removed", text: "avo" }
+  ]);
+  assert.equal(beats[2]?.status, "added");
+  assert.equal(beats[2]?.moved, false);
+  assert.equal(plain(beats[2] as SharedHistoryBeatDiff, "narration"), "avo");
+  assert.equal(beats[3]?.id, "C");
+  assert.equal(beats[3]?.status, "unchanged");
+});
+
+test("spike case 5: join shows appended narration and visual on the surviving row and marks the joined beat removed", () => {
+  const diff = runCase(null, session => {
+    written(session.commands.joinRow("B", "A", " "));
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "changed", false],
+    ["B", "removed", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[0]?.narration.parts, [
+    { kind: "same", text: "alpha" },
+    { kind: "added", text: " bravo" }
+  ]);
+  assert.deepEqual(beats[0]?.visual.parts, [
+    { kind: "same", text: "a" },
+    { kind: "added", text: "\nb" }
+  ]);
+  assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "narration"), "bravo");
+  assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "visual"), "b");
+});
+
+test("spike case 6: unjoin shows removed tail on the head row and marks the unjoined beat added", () => {
+  const diff = runCase(
+    session => { written(session.commands.joinRow("B", "A", " ")); },
+    session => { written(session.commands.unjoinRow("B")); }
+  );
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "changed", false],
+    ["B", "added", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[0]?.narration.parts, [
+    { kind: "same", text: "alpha" },
+    { kind: "removed", text: " bravo" }
+  ]);
+  assert.deepEqual(beats[0]?.visual.parts, [
+    { kind: "same", text: "a" },
+    { kind: "removed", text: "\nb" }
+  ]);
+  assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "narration"), "bravo");
+  assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "visual"), "b");
+});
+
+test("spike case 7: missing beat record shows recovered narration on the receiving beat and marks the lost beat removed", () => {
+  const diff = runCase(null, session => {
+    session.ydoc.getMap("beats").delete("B");
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "changed", false],
+    ["B", "removed", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[0]?.narration.parts, [
+    { kind: "same", text: "alpha" },
+    { kind: "added", text: "bravo" }
+  ]);
+  assert.equal(beats[0]?.visual.changed, false);
+  assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "narration"), "bravo");
+});
+
+test("spike case 8: format-only change marks changed formatting and keeps formatted runs", () => {
+  const diff = runCase(null, session => {
+    written(session.commands.formatText(anchor(session, "B", 1, 3), { kind: "plain", mark: "b", on: true }));
+  });
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "unchanged", false],
+    ["B", "changed", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.equal(beats[1]?.formattingChanged, true);
+  assert.equal(beats[1]?.narration.formattingChanged, true);
+  assert.equal(beats[1]?.narration.parts, undefined);
+  assert.equal(toHtml(beats[1]?.narration.runs ?? []), "b<strong>ra</strong>vo");
+  assert.equal(beats[1]?.visual.changed, false);
+});
+
+test("control: comparing a cut with itself shows no changes", () => {
+  const diff = runCase(null, () => {});
+  assert.equal(diff.hasChanges, false);
+  assert.equal(diff.title.changed, false);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved, beat.formattingChanged, beat.narration.changed, beat.visual.changed]), [
+    ["A", "unchanged", false, false, false, false],
+    ["B", "unchanged", false, false, false, false],
+    ["C", "unchanged", false, false, false, false]
+  ]);
+});
+
+test("aligned narration uses Yjs paired delta identity for repeated characters", () => {
+  const firstDeleted = runCase(
+    session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },
+    session => { written(session.commands.deleteText(anchor(session, "B", 5, 6))); }
+  );
+  const secondDeleted = runCase(
+    session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },
+    session => { written(session.commands.deleteText(anchor(session, "B", 6, 7))); }
+  );
+  assert.deepEqual(beatsOf(firstDeleted)[1]?.narration.parts, [
+    { kind: "same", text: "bravo" },
+    { kind: "removed", text: "o" },
+    { kind: "same", text: "o" }
+  ]);
+  assert.deepEqual(beatsOf(secondDeleted)[1]?.narration.parts, [
+    { kind: "same", text: "bravoo".slice(0, 6) },
+    { kind: "removed", text: "o" }
+  ]);
+});
+
+test("title, picture and unpaired legacy comparisons report their changes accurately", () => {
+  const png = Uint8Array.from(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
+  ));
+  const picture = imageRecordOf(png);
+  assert.ok(picture);
+  const diff = runCase(null, session => {
+    const titleRange = session.commands.anchorText({ beat: "", cell: "title" }, 9);
+    assert.equal(titleRange.kind, "anchored");
+    written(session.commands.replaceTitle(titleRange.range, " revised"));
+    written(session.commands.setField({ kind: "gallery", id: "A" }, { imageRef: picture }));
+  });
+  assert.equal(diff.hasChanges, true);
+  assert.equal(diff.title.changed, true);
+  assert.deepEqual(diff.title.parts, [
+    { kind: "same", text: "Synthetic" },
+    { kind: "added", text: " revised" }
+  ]);
+  const beats = beatsOf(diff);
+  assert.equal(beats[0]?.status, "changed");
+  assert.equal(beats[0]?.pictureChanged, true);
+  assert.deepEqual(beats[0]?.imageRef, picture);
+
+  const before = new Y.Doc({ gc: false });
+  const after = new Y.Doc({ gc: false });
+  declareNativeRoots(before);
+  declareNativeRoots(after);
+  Y.applyUpdate(before, baseline);
+  const edit = openNativeSession({ kind: "state", state: baseline }, {
+    actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
+  });
+  written(edit.commands.typeText(anchor(edit, "B", 2), "Z", {}));
+  Y.applyUpdate(after, edit.encodeState());
+  edit.close();
+  try {
+    const legacy = diffNativeSnapshots(before, after).diff;
+    assert.equal(legacy.hasChanges, true);
+    assert.deepEqual(beatsOf(legacy)[1]?.narration.parts, [
+      { kind: "same", text: "br" },
+      { kind: "added", text: "Z" },
+      { kind: "same", text: "avo" }
+    ]);
+  } finally {
+    before.destroy();
+    after.destroy();
+  }
+});
+
+test("headings track additions, renames and removals alongside beats", () => {
+  const added = runCase(null, session => {
+    written(session.commands.createHeading(anchor(session, "B", 0), "H1", "Scene One"));
+  });
+  assert.equal(added.hasChanges, true);
+  assert.deepEqual(added.entries.map(entry => [entry.kind, entry.id, entry.status]), [
+    ["beat", "A", "unchanged"],
+    ["heading", "H1", "added"],
+    ["beat", "B", "unchanged"],
+    ["beat", "C", "unchanged"]
+  ]);
+
+  const renamed = runCase(
+    session => { written(session.commands.createHeading(anchor(session, "B", 0), "H1", "Scene One")); },
+    session => {
+      const range = session.commands.anchorText({ beat: "H1", cell: "name" }, 6, 9);
+      assert.equal(range.kind, "anchored");
+      written(session.commands.renameHeading(range.range, "Two"));
+    }
+  );
+  const heading = renamed.entries.find(entry => entry.kind === "heading");
+  assert.equal(heading?.kind, "heading");
+  assert.equal(heading?.status, "changed");
+  assert.deepEqual(heading?.parts, [
+    { kind: "same", text: "Scene " },
+    { kind: "removed", text: "One" },
+    { kind: "added", text: "Two" }
+  ]);
+});

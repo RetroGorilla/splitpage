@@ -7,6 +7,7 @@ import type { NoticePort } from "../../application/effects/ports.ts";
 import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { PersonColorLookup } from "../../core/document/person-colors.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
+import type { SharedHistoryDiff } from "../../application/collaboration/history-changes.ts";
 import type { OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
 
 export interface SharedHistoryVersion {
@@ -25,10 +26,16 @@ export interface SharedHistoryPreview {
   readonly saveCopy: (signal: AbortSignal) => Promise<boolean>;
 }
 
+export interface SharedHistoryComparison {
+  readonly diff: SharedHistoryDiff;
+  readonly loadPictures: (signal: AbortSignal) => Promise<void>;
+}
+
 export interface SharedHistorySource {
   readonly online: () => boolean;
   readonly list: (signal: AbortSignal) => Promise<{ readonly cuts: readonly SharedHistoryVersion[]; readonly canName: boolean }>;
   readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
+  readonly compare: (version: SharedHistoryVersion, previous: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryComparison>;
   readonly name: (sequence: number, value: string | null, signal: AbortSignal) => Promise<void>;
   readonly closePreview: () => void;
   readonly putBack: (beat: OfflineSavedBeat) => boolean;
