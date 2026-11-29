@@ -1,9 +1,41 @@
 import * as Y from "yjs";
 import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
 import { readNativeOnce } from "./reader.ts";
-import { declareNativeRoots } from "./roots.ts";
+import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 import { sameNativeValue } from "./values.ts";
+
+export interface NativeHistoryRestoreProposal {
+  readonly expectedSnapshot: Uint8Array;
+  readonly update: Uint8Array | null;
+}
+
+export function prepareNativeHistoryRestore(base: Uint8Array, marker: Uint8Array): NativeHistoryRestoreProposal {
+  const live = new Y.Doc({ gc: false });
+  const old = new Y.Doc({ gc: false });
+  try {
+    const liveRoots = declareNativeRoots(live);
+    const oldRoots = declareNativeRoots(old);
+    Y.applyUpdate(live, base);
+    const expected = Y.snapshot(live);
+    const target = Y.decodeSnapshotV2(marker);
+    if (!Y.snapshotContainsUpdate(expected, base) ||
+        [...target.sv].some(([client, clock]) => (expected.sv.get(client) ?? 0) < clock)) {
+      throw new Error("Restore requires a complete current state of the shared script.");
+    }
+    Y.createDocFromSnapshot(live, target, old);
+    const id = liveRoots.meta.get("docId");
+    if (!Y.equalSnapshots(Y.snapshot(old), target) || typeof id !== "string" || !id || oldRoots.meta.get("docId") !== id ||
+        liveRoots.meta.get("format") !== NATIVE_FORMAT_VERSION || oldRoots.meta.get("format") !== NATIVE_FORMAT_VERSION ||
+        ![...oldRoots.births.keys()].some(birth => liveRoots.births.has(birth))) {
+      throw new Error("Invalid shared version.");
+    }
+    return { expectedSnapshot: Y.encodeSnapshotV2(expected), update: buildNativeRestoreUpdate(live, old) };
+  } finally {
+    old.destroy();
+    live.destroy();
+  }
+}
 
 function projection(roots: NativeRoots) {
   return readNativeOnce(roots, reader => {

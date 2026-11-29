@@ -1,18 +1,36 @@
+import { presenceName } from "../../../../shared/collaboration-presence.ts";
+import type { NativeHistoryRestoreProposal } from "./restore.ts";
+
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+export class SharedRestoreHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super("Could not restore the shared version.");
+    this.status = status;
+  }
+}
 
 export function sharedHistoryHttp(origin: string, script: string, token: string) {
   const path = "/api/scripts/" + encodeURIComponent(script);
   const history = "/history/v1";
 
-  async function request(suffix: string, signal: AbortSignal, name?: string | null): Promise<Response> {
-    const response = await fetch(new URL(path + suffix, origin), {
-      headers: { Authorization: "Bearer " + token, ...(name !== undefined && { "Content-Type": "application/json" }) },
-      ...(name !== undefined && { method: "PUT", body: JSON.stringify(name) }),
+  function send(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">) {
+    const headers = new Headers(options?.headers);
+    headers.set("Authorization", "Bearer " + token);
+    return fetch(new URL(path + suffix, origin), {
+      ...options,
+      headers,
       cache: "no-store",
       credentials: "omit",
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)])
     });
+  }
+
+  async function request(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">) {
+    const response = await send(suffix, signal, options);
     if (response.ok) return response;
     await response.body?.cancel();
     throw new Error("Could not access shared versions.");
@@ -47,7 +65,34 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       return new Uint8Array(await (await request(history + "/" + sequence, signal)).arrayBuffer());
     },
     async name(sequence: number, name: string | null, signal: AbortSignal) {
-      await request(history + "/" + sequence + "/name", signal, name);
+      await request(history + "/" + sequence + "/name", signal, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(name)
+      });
+    },
+    async restore(sequence: number, proposal: NativeHistoryRestoreProposal, restoredBy: string, signal: AbortSignal) {
+      signal.throwIfAborted();
+      if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error("Invalid version.");
+      const { expectedSnapshot, update } = proposal;
+      const body = new Uint8Array(4 + expectedSnapshot.length + (update?.length ?? 0));
+      new DataView(body.buffer).setUint32(0, expectedSnapshot.length);
+      body.set(expectedSnapshot, 4);
+      if (update) body.set(update, 4 + expectedSnapshot.length);
+      const response = await send(history + "/" + sequence + "/restore", signal, {
+        method: "POST", body,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Splitpage-Restored-By": encodeURIComponent(presenceName(restoredBy))
+        }
+      });
+      if (response.status !== 200 && response.status !== 409) {
+        await response.body?.cancel();
+        throw new SharedRestoreHttpError(response.status);
+      }
+      const result: { kind?: unknown } | null = await response.json();
+      signal.throwIfAborted();
+      const kind = result?.kind;
+      if (response.status === 409 ? kind === "stale" : kind === "noop" || kind === "restored") return kind;
+      throw new Error("Invalid shared restore response.");
     }
   };
 }
