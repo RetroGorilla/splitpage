@@ -3425,7 +3425,8 @@ async function caseShareScript(target, fixturesDir) {
 }
 
 function desktopHandoffLink(target, deployment, script) {
-  const scheme = target.kind === "dev" ? "splitpage-dev" : "splitpage";
+  const devBuild = target.kind === "dev" || path.basename(target.exe) === "Splitpage 4.1 Dev Build.exe";
+  const scheme = devBuild ? "splitpage-dev" : "splitpage";
   return `${scheme}://open?deployment=${deployment}&script=${script}`;
 }
 
@@ -3455,6 +3456,10 @@ async function caseDesktopHandoffJoin(target) {
     await sendDesktopHandoff(app, `${uri}#token`);
     record(tag + ": a fragment is refused without loading the URI or opening Join",
       await evalPage(app.cdp, "!document.getElementById('join-script-modal') && location.host === 'app'"));
+    const otherScheme = uri.startsWith("splitpage-dev:") ? "splitpage" : "splitpage-dev";
+    await sendDesktopHandoff(app, uri.replace(/^[^:]+/, otherScheme));
+    record(tag + ": the other build's scheme never opens Join",
+      await evalPage(app.cdp, "!document.getElementById('join-script-modal') && location.host === 'app'"));
     await sendDesktopHandoff(app, uri);
     await poll(app.cdp, emptyJoin);
     record(tag + ": a second launch opens Join without making an invitation request",
@@ -3463,6 +3468,67 @@ async function caseDesktopHandoffJoin(target) {
   } finally {
     await teardown(app, tag);
     rmrf(app.userDataDir);
+  }
+}
+
+async function caseQueuedDesktopHandoffs(target) {
+  if (!collaborationBuild(target).testRelay) return;
+  const tag = target.name + " desktop handoff: startup queue";
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-handoff-"));
+  const gate = path.join(userDataDir, "resume-startup");
+  const deployment = "handoff-queue";
+  const scripts = ["script-a", "script-b"].map(script => ({
+    deployment, script, relayUrl: "ws://127.0.0.1:1/", title: script.toUpperCase(), at: Date.now()
+  }));
+  let app;
+  try {
+    app = await launchApp(target, { label: "handoff-seed", userDataDir });
+    await waitForRows(app.cdp);
+    const { openNativeSession } = await import("../../src/adapters/collab/native/session.ts");
+    for (const { script, title, at } of scripts) {
+      const document = { schema: 2, title, docId: "d" + newHexId(), rev: 0, rows: [{ id: "R", audioText: title, visualText: "" }],
+        comments: [], people: [], productionTags: [], brollShots: [] };
+      const cells = text => text ? [{ text, marks: {} }] : [];
+      const session = openNativeSession({ kind: "document", document, conversion: { cells, creation: "seed", at: new Date(at).toISOString(), by: "writer" } },
+        { actor: "writer", sanitize: text => typeof text === "string" ? text : "" });
+      const bytes = Array.from(session.encodeState());
+      session.close();
+      const stored = await evalPage(app.cdp, `(async () => {
+        const invoke = window.splitpageDesktop.nativeReplica;
+        const name = ${JSON.stringify(`${deployment}/${script}`)};
+        const opened = await invoke(['open', name]);
+        if (opened.kind !== 'opened') return false;
+        const { lease } = opened;
+        try {
+          return (await invoke(['join', name, lease, ${JSON.stringify(crypto.randomBytes(32).toString("base64url"))}])).kind === 'stored' &&
+            (await invoke(['write', name, lease, 1, false, new Uint8Array(${JSON.stringify(bytes)})])).kind === 'stored';
+        } finally { await invoke(['close', name, lease]); }
+      })()`);
+      if (!stored) throw new Error("The retained fixture could not be written.");
+    }
+    await teardown(app, tag + " fixture quit", { expectExitCode: 0 });
+    app = undefined;
+    writeDesktopStateFile(userDataDir, { version: 2, windows: [], recents: [], sharedScripts: scripts });
+    const [first, second] = scripts.map(({ script }) => desktopHandoffLink(target, deployment, script));
+    app = await launchApp(target, { label: "handoff-queued", userDataDir, fixtures: [first], skipCdp: true,
+      env: { SPLITPAGE_TEST_STARTUP_GATE: gate } });
+    await pollNode(() => app.getStdout().includes("[splitpage-test] waiting before restore"));
+    await sendDesktopHandoff(app, second);
+    await pollNode(() => app.getStdout().includes("[splitpage-test] queued handoff before restore"));
+    fs.writeFileSync(gate, "");
+    app.browserWsUrl = (await waitForCdpReady(app.port, 30000)).webSocketDebuggerUrl;
+    app.cdp = await connectTarget(await findPageTarget(app.port, 30000));
+    const win = await pollNode(async () => {
+      const state = await shell(app.cdp, "listTargets", {});
+      return state.windows.find(window => scripts.every(script => window.tabs.some(tab => tab.title === script.title)));
+    });
+    const opened = win.tabs.filter(tab => scripts.some(script => script.title === tab.title));
+    record(tag + ": cold and forwarded handoffs reopen both retained scripts in arrival order",
+      opened.map(tab => tab.title).join(",") === scripts.map(script => script.title).join(","));
+    record(tag + ": the last handoff is active", win.activeTabId === opened[1]?.tabId);
+  } finally {
+    if (app) await teardown(app, tag, { expectExitCode: 0 });
+    rmrf(userDataDir);
   }
 }
 
@@ -7302,6 +7368,7 @@ async function runTargetSuite(target, groupFilter) {
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
     ["second instance (relative path)", () => caseSecondInstanceRelativePath(target, fixturesDir)],
     ["desktop handoff: manual join", () => caseDesktopHandoffJoin(target)],
+    ["desktop handoff: startup queue", () => caseQueuedDesktopHandoffs(target), { windowsOnly: "Windows key store smoke" }],
     ["session restore", () => caseSessionRestore(target, fixturesDir)],
     ["update status", () => caseUpdateStatus(target), hookFree],
     ["update download", () => caseUpdateDownload(target), hookFree],

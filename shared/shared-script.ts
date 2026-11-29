@@ -14,6 +14,10 @@ const MAX_HANDOFF_QUERY_LENGTH = "/?deployment=&script=".length + 2 * 64;
 export const DESKTOP_HANDOFF_SCHEME = "splitpage";
 export const DEV_DESKTOP_HANDOFF_SCHEME = "splitpage-dev";
 
+export function desktopHandoffScheme(packaged: boolean, productName: string) {
+  return packaged && productName === "Splitpage" ? DESKTOP_HANDOFF_SCHEME : DEV_DESKTOP_HANDOFF_SCHEME;
+}
+
 export function isSharedScriptId(value: unknown): value is string {
   return typeof value === "string" && SHARED_SCRIPT_ID.test(value);
 }

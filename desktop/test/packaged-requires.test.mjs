@@ -3,10 +3,32 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { desktopHandoffScheme } from "../../shared/shared-script.ts";
 
 const desktop = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const builderConfig = fs.readFileSync(path.join(desktop, "electron-builder.yml"), "utf8");
-const { files } = parse(builderConfig);
+const config = parse(builderConfig);
+const { files } = config;
+
+const releaseScheme = desktopHandoffScheme(true, config.productName);
+const devScheme = desktopHandoffScheme(true, "Splitpage 4.1 Dev Build");
+assert.equal(releaseScheme, "splitpage");
+assert.equal(devScheme, "splitpage-dev");
+assert.deepEqual(config.mac.protocols[0].schemes, [releaseScheme]);
+assert.deepEqual(config.linux.protocols[0].schemes, [releaseScheme]);
+assert.equal(config.protocols, undefined);
+assert.equal(config.win.protocols, undefined);
+const installer = fs.readFileSync(path.join(desktop, config.nsis.include), "utf8").replaceAll("\r\n", "\n");
+assert.ok(installer.includes([
+  `!if "\${PRODUCT_NAME}" == "${config.productName}"`,
+  `  !define SPLITPAGE_HANDOFF_SCHEME "${releaseScheme}"`,
+  "!else",
+  `  !define SPLITPAGE_HANDOFF_SCHEME "${devScheme}"`,
+  "!endif"
+].join("\n")));
+const protocolRegistryKeys = [...installer.matchAll(/\b(?:WriteRegStr|ReadRegStr|DeleteRegKey)\b[^\n]*"(Software\\Classes\\[^"\n]+)"/g)].map((match) => match[1]);
+assert.equal(protocolRegistryKeys.length, 5);
+assert.ok(protocolRegistryKeys.every(key => key.startsWith("Software\\Classes\\${SPLITPAGE_HANDOFF_SCHEME}")));
 assert.ok(Array.isArray(files), "electron-builder.yml must list its packaged files");
 const packaged = new Set(files.filter(file => typeof file === "string"));
 const optional = ["relay-owner.ts", "relay-setup-window.ts"];

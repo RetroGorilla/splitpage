@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { desktopHandoffHref, readDesktopHandoff } from "../../shared/shared-script.ts";
+import { desktopHandoffHref, desktopHandoffScheme, readDesktopHandoff } from "../../shared/shared-script.ts";
 
 const ids = { deployment: "Relay_1", script: "Script-2" };
 const path = "splitpage://open";
 const query = "deployment=Relay_1&script=Script-2";
 const link = `${path}?${query}`;
+
+test("only the packaged release identity uses the production scheme", () => {
+  assert.equal(desktopHandoffScheme(true, "Splitpage"), "splitpage");
+  assert.equal(desktopHandoffScheme(false, "Splitpage"), "splitpage-dev");
+  assert.equal(desktopHandoffScheme(true, "Splitpage 4.1 Dev Build"), "splitpage-dev");
+});
 
 test("handoff links carry only the deployment and script IDs", () => {
   assert.equal(desktopHandoffHref({ ...ids, token: "private", relayUrl: "https://example.com" }), link);

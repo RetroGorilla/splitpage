@@ -141,20 +141,26 @@
   Pop $R0
 !macroend
 
+!if "${PRODUCT_NAME}" == "Splitpage"
+  !define SPLITPAGE_HANDOFF_SCHEME "splitpage"
+!else
+  !define SPLITPAGE_HANDOFF_SCHEME "splitpage-dev"
+!endif
+
 !macro customInstall
   Delete "$SMPROGRAMS\Splitpage\Splitpage (shared session).lnk"
-  WriteRegStr SHCTX "Software\Classes\splitpage" "" "URL:Splitpage Protocol"
-  WriteRegStr SHCTX "Software\Classes\splitpage" "URL Protocol" ""
-  WriteRegStr SHCTX "Software\Classes\splitpage\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+  WriteRegStr SHCTX "Software\Classes\${SPLITPAGE_HANDOFF_SCHEME}" "" "URL:${PRODUCT_NAME} Protocol"
+  WriteRegStr SHCTX "Software\Classes\${SPLITPAGE_HANDOFF_SCHEME}" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\${SPLITPAGE_HANDOFF_SCHEME}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
 !macroend
 
 !macro customUnInstall
   Push $R0
   Push $R1
-  ReadRegStr $R0 SHCTX "Software\Classes\splitpage\shell\open\command" ""
+  ReadRegStr $R0 SHCTX "Software\Classes\${SPLITPAGE_HANDOFF_SCHEME}\shell\open\command" ""
   StrCpy $R1 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   ${If} $R0 == $R1
-    DeleteRegKey SHCTX "Software\Classes\splitpage"
+    DeleteRegKey SHCTX "Software\Classes\${SPLITPAGE_HANDOFF_SCHEME}"
   ${EndIf}
   Pop $R1
   Pop $R0

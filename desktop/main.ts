@@ -139,6 +139,7 @@ if (process.env.SPLITPAGE_USER_DATA) {
 }
 
 const TEST_MODE = process.env.SPLITPAGE_TEST === "1";
+const TEST_STARTUP_GATE = TEST_MODE ? process.env.SPLITPAGE_TEST_STARTUP_GATE : undefined;
 
 let testDialogAnswers: unknown = null;
 let testDialogCursor = 0;
@@ -199,7 +200,7 @@ const TEST_RELAY = COLLAB_UI && COLLABORATION_SETTING?.testRelay === true;
 const SHARED_ROOT = path.join(APP_ROOT, "shared");
 const {
   readSharedScriptCatalogueEntry, readSharedScriptIdentity, sharedScriptKey,
-  DESKTOP_HANDOFF_SCHEME, DEV_DESKTOP_HANDOFF_SCHEME, isDesktopHandoffArgument, readDesktopHandoff
+  desktopHandoffScheme, isDesktopHandoffArgument, readDesktopHandoff
 }: typeof SharedScripts =
   require(path.join(SHARED_ROOT, "shared-script.ts"));
 const { readNativeMembership }: { readNativeMembership: typeof ReadNativeMembership } = require(path.join(SHARED_ROOT, "native-membership.ts"));
@@ -222,7 +223,7 @@ const STATIC_ALLOWLIST: NonNullable<Parameters<typeof createVoiceComposition>[0]
 
 const rawArgv = app.isPackaged ? process.argv.slice(1) : process.argv.slice(2);
 
-const handoffScheme = app.isPackaged ? DESKTOP_HANDOFF_SCHEME : DEV_DESKTOP_HANDOFF_SCHEME;
+const handoffScheme = desktopHandoffScheme(app.isPackaged, app.getName());
 const argvFilesToOpen = launchFilesFrom(rawArgv, process.cwd());
 
 function launchFilesFrom(argv: string[], cwd: string) {
@@ -234,7 +235,9 @@ if (!gotLock) {
   app.quit();
 } else {
 
-let queuedHandoff = COLLAB_UI ? readDesktopHandoff(rawArgv, handoffScheme) : null;
+const queuedHandoffs: SharedScriptIdentity[] = [];
+const startupHandoff = COLLAB_UI && readDesktopHandoff(rawArgv, handoffScheme);
+if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
 
@@ -2099,7 +2102,8 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
 
 function routeDesktopHandoff(identity: SharedScriptIdentity): void {
   if (!launchRestored) {
-    queuedHandoff = identity;
+    queuedHandoffs.push(identity);
+    if (TEST_STARTUP_GATE) console.log("[splitpage-test] queued handoff before restore");
     return;
   }
   const entry = retainedSharedScript(identity);
@@ -2316,6 +2320,14 @@ app.on("open-file", (event, filePath) => {
 
 app.setAppUserModelId("com.retrogorilla.splitpage");
 
+async function waitForTestStartupGate(gate: string): Promise<void> {
+  console.log("[splitpage-test] waiting before restore");
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline && !fs.existsSync(gate)) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
+
 app.whenReady().then(async () => {
   if (COLLAB_UI && !TEST_MODE && process.platform === "win32") {
     if (app.isPackaged) app.setAsDefaultProtocolClient(handoffScheme);
@@ -2328,6 +2340,7 @@ app.whenReady().then(async () => {
   initBlobStore();
   initHistoryStore();
   if (relaySetup) await relaySetup.recoverShares().catch(() => {});
+  if (TEST_STARTUP_GATE) await waitForTestStartupGate(TEST_STARTUP_GATE);
   registerProtocol();
   registerIpc({
     registerFileIpc, registerShellIpc, registerDocumentIpc,
@@ -2370,11 +2383,7 @@ app.whenReady().then(async () => {
 
   restoreSessionAtLaunch(draftInit);
   launchRestored = true;
-  if (queuedHandoff) {
-    const handoff = queuedHandoff;
-    queuedHandoff = null;
-    routeDesktopHandoff(handoff);
-  }
+  for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
 
   registerActivate();
 });
