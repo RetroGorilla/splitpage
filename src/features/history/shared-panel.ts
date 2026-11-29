@@ -526,18 +526,19 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       '</div><p class="modal-hint" role="status"></p><div class="modal-footer"><button type="button" class="btn" data-restore-cancel>Cancel</button>' +
       '<div class="modal-footer-actions"><button type="button" class="btn btn-accent" data-restore-confirm>Restore for everyone</button></div>' +
       '</div></div>';
-    const panel = backdrop.querySelector<HTMLElement>('[role="dialog"]')!;
-    const cancel = backdrop.querySelector<HTMLButtonElement>("[data-restore-cancel]")!;
-    const confirm = backdrop.querySelector<HTMLButtonElement>("[data-restore-confirm]")!;
-    const status = backdrop.querySelector<HTMLElement>('[role="status"]')!;
+    const panel = backdrop.querySelector<HTMLElement>('[role="dialog"]');
+    const cancel = backdrop.querySelector<HTMLButtonElement>("[data-restore-cancel]");
+    const confirm = backdrop.querySelector<HTMLButtonElement>("[data-restore-confirm]");
+    const status = backdrop.querySelector<HTMLElement>('[role="status"]');
     const history = document.getElementById("history-panel");
+    if (!panel || !cancel || !confirm || !status || !history) return;
     const operation = new AbortController();
     function close() {
       if (closeConfirmation !== close) return;
       closeConfirmation = undefined;
       operation.abort();
       backdrop.remove();
-      history?.removeAttribute("inert");
+      history.removeAttribute("inert");
       const replacement = listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
       restoreDialogFocus(document, trigger.isConnected ? trigger : replacement ?? null, "history-close");
     }
@@ -576,7 +577,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       } finally { close(); }
     });
     document.body.append(backdrop);
-    history?.setAttribute("inert", "");
+    history.setAttribute("inert", "");
     cancel.focus();
   }
 
