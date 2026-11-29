@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Duplex } from "node:stream";
 import type { InvitationRole } from "./access.ts";
+import { RELAY_TRANSFER_WINDOW_MS } from "../shared/collaboration-transfer.ts";
 
 export const MAX_WS_FRAGMENTS = 4096;
 export const MAX_WS_BUFFERED_CHUNKS = 32_768;
@@ -9,7 +10,7 @@ export const MAX_UNAUTHENTICATED_QUEUE_MESSAGES = 32;
 export const MAX_PENDING_DOCUMENTS = 4;
 export const HTTP_HEADERS_TIMEOUT_MS = 10_000;
 export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 15_000;
-export const HTTP_REQUEST_TIMEOUT_MS = 60_000;
+export const HTTP_REQUEST_TIMEOUT_MS = RELAY_TRANSFER_WINDOW_MS;
 export const HTTP_MAX_HEADERS_COUNT = 64;
 export const RETRY_AFTER_SECONDS = "5";
 

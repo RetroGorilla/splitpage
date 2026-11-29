@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { scriptUsageKey } from "./diagnostics.ts";
 
-const usage = "Usage: node owner-command.ts <https-origin> scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
+const usage = "Usage: node owner-command.ts <https-origin> status | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -19,6 +20,7 @@ export async function runOwnerCommand(
   const origin = URL.parse(host ?? "");
   if (!origin || origin.protocol !== "https:" || origin.username || origin.password ||
       origin.pathname !== "/" || origin.search || origin.hash) throw new Error(usage);
+  const relay: URL = origin;
 
   const validId = (value: string | undefined): value is string => Boolean(value && /^[a-zA-Z0-9_-]{1,128}$/.test(value));
   let path: string;
@@ -28,9 +30,9 @@ export async function runOwnerCommand(
   let issuedRole: "owner" | "guest" | "viewer" | undefined;
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` };
 
-  if (command === "scripts") {
+  if (command === "scripts" || command === "status") {
     if (rest.length !== 0) throw new Error(usage);
-    path = "/api/scripts";
+    path = command === "status" ? "/api/status" : "/api/scripts";
     method = "GET";
   } else if (command === "issue") {
     const [id, role, label, ...extra] = rest;
@@ -64,11 +66,39 @@ export async function runOwnerCommand(
 
   const send = deps.fetch ?? globalThis.fetch;
   const print = deps.stdout ?? (line => { console.log(line); });
-  const reply = await send(new URL(path, origin), {
-    method, body, headers,
-    redirect: "error", signal: AbortSignal.timeout(30_000)
-  }).catch(() => { throw new Error("Could not contact the relay."); });
-  if (!reply.ok) throw new Error(`Relay refused the command (HTTP ${reply.status}).`);
+  async function request(target: string, init: RequestInit) {
+    const response = await send(new URL(target, relay), {
+      ...init, headers,
+      redirect: "error", signal: AbortSignal.timeout(30_000)
+    }).catch(() => { throw new Error("Could not contact the relay."); });
+    if (!response.ok) throw new Error(`Relay refused the command (HTTP ${response.status}).`);
+    return response;
+  }
+  const reply = await request(path, { method, body });
+
+  if (command === "status") {
+    const result: unknown = await reply.json().catch(() => null);
+    if (!result || typeof result !== "object" || !("capacity" in result)) throw new Error("Relay did not return a status report.");
+    print(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (command === "scripts") {
+    const result: unknown = await reply.json().catch(() => null);
+    if (!Array.isArray(result)) throw new Error("Relay did not return a script list.");
+    const status: unknown = await (await request("/api/status", { method: "GET" })).json().catch(() => null);
+    const capacity = status && typeof status === "object" && "capacity" in status ? status.capacity : null;
+    const listed = capacity && typeof capacity === "object" && "scripts" in capacity ? capacity.scripts : null;
+    const usage = new Map<unknown, unknown>(Array.isArray(listed)
+      ? listed.map((entry: { key?: unknown } | null) => [entry?.key, entry]) : []);
+    print(JSON.stringify(result.map((entry: { id?: unknown }) => {
+      const found = typeof entry?.id === "string" ? usage.get(scriptUsageKey(entry.id)) : undefined;
+      if (!found || typeof found !== "object") return entry;
+      const bytes: Record<string, unknown> = { ...found };
+      delete bytes.key;
+      return { ...entry, usage: bytes };
+    }), null, 2));
+    return;
+  }
 
   if (command === "issue" || command === "reset") {
     const result: unknown = await reply.json().catch(() => null);
@@ -88,11 +118,9 @@ export async function runOwnerCommand(
       link.hash = result.token;
       print(link.href);
     }
-  } else if (command === "list" || command === "scripts") {
+  } else if (command === "list") {
     const result: unknown = await reply.json().catch(() => null);
-    if (!Array.isArray(result)) {
-      throw new Error(command === "scripts" ? "Relay did not return a script list." : "Relay did not return an invitation list.");
-    }
+    if (!Array.isArray(result)) throw new Error("Relay did not return an invitation list.");
     print(JSON.stringify(result, null, 2));
   }
 }

@@ -2,6 +2,7 @@ import type { ShareScriptControls, ShareScriptCreation } from "../../../shared/d
 import type { DocumentView } from "../session/document-session.ts";
 import type { OperationContext, Operations } from "../session/operation.ts";
 import { utf8Bytes } from "../../core/document/ids.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../shared/collaboration-transfer.ts";
 
 type Created = Extract<ShareScriptCreation, { kind: "created" }>;
 export type ShareAttemptResult =
@@ -53,7 +54,7 @@ export function createShareAttempt(ports: ShareAttemptPorts) {
       // why: a fresh Yjs conversion introduces a new client id even when the standalone script is unchanged
       if (!attempt || attempt.source !== source || attempt.address !== address || attempt.passwordCheck !== passwordCheck) {
         const bytes = ports.snapshot(doc);
-        if (bytes.byteLength > 15_000_000) return { kind: "too-large" };
+        if (bytes.byteLength > RELAY_MAX_PAYLOAD_BYTES) return { kind: "too-large" };
         const hash = await ports.hash(bytes);
         if (!owns()) return invalid();
         if (attempt && !await discard(attempt)) return { kind: "failed" };

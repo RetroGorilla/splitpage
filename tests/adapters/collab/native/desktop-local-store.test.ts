@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { createDesktopNativeLocalStore } from "../../../../src/adapters/collab/native/desktop-local-store.ts";
 import type { NativeLocalStoreReceipt } from "../../../../src/adapters/collab/native/local-store.ts";
@@ -6,6 +7,9 @@ import { desktopFixture } from "./desktop-local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { localStoreContract } from "./local-store-contract.ts";
 import { STORE_OPTIONS, stored } from "./local-store-fixture.ts";
+
+const { MAX_REPLICA_UPDATE_BYTES }: { MAX_REPLICA_UPDATE_BYTES: number } =
+  createRequire(import.meta.url)("../../../../desktop/native-replica-files.ts");
 
 localStoreContract("desktop", desktopFixture, 30000);
 
@@ -15,7 +19,7 @@ test("desktop compacts an idle tail at 512 and a busy tail before append 2049", 
   let oversized = false;
   const store = createDesktopNativeLocalStore(request => {
     if (oversized && request[0] === "write" && request[4]) {
-      return first.invoke(["write", request[1], request[2], request[3], true, new Uint8Array(32_000_001)]);
+      return first.invoke(["write", request[1], request[2], request[3], true, new Uint8Array(MAX_REPLICA_UPDATE_BYTES + 1)]);
     }
     return first.invoke(request);
   });

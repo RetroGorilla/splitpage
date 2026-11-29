@@ -10,7 +10,7 @@ const MESSAGES: Record<Exclude<ShareAttemptResult["kind"], "shared" | "not-confi
   failed: "Could not share this script. Try again.",
   "password-mismatch": "Could not confirm the link password settings. Check that the relay is up to date and try again.",
   "already-used": "Someone is already using the earlier upload. Try again to share a new copy.",
-  "too-large": "This script exceeds the 15 MB sharing limit."
+  "too-large": "This script is too large to send to the relay in one transfer."
 };
 
 export function mountShareDialog(ports: ShareDialogPorts) {

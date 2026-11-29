@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  FIRST_LOAD_INTERRUPTED_MESSAGE,
   IDLE_COLLABORATION_SNAPSHOT,
   MERGE_TOO_LARGE_MESSAGE,
   PERMANENT_COLLABORATION_REFUSALS,
@@ -59,6 +60,24 @@ test("password recovery can be retried while the relay's picture sync is paused"
   assert.equal(sharedSaveStatus(owner.snapshot()).banner, "password-recovery");
   owner.setRefusal("password-changed");
   assert.equal(owner.snapshot().passwordRecoveryCheck, null);
+});
+
+test("an interrupted first load pauses relay status and shows a connection banner until access or size refusals win", () => {
+  const owner = createCollaborationState();
+  owner.enter({ relay: { connected: true, firstSyncDone: false, pendingChangeCount: 3 } });
+  owner.setConnectionProblem(FIRST_LOAD_INTERRUPTED_MESSAGE);
+  assert.equal(owner.snapshot().connectionProblem, FIRST_LOAD_INTERRUPTED_MESSAGE);
+  assert.deepEqual(owner.snapshot().relay, { connected: false, firstSyncDone: false, pendingChangeCount: 3 });
+  owner.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+  assert.equal(owner.snapshot().relay.connected, false);
+  const view = sharedSaveStatus(owner.snapshot());
+  assert.deepEqual([view.label, view.state, view.banner, view.bannerMessage],
+    ["Offline · local work kept", "warn", "connection", FIRST_LOAD_INTERRUPTED_MESSAGE]);
+  assert.doesNotMatch(view.bannerMessage, FORBIDDEN_SERVER_CLAIM);
+  owner.setRefusal("access-removed");
+  assert.equal(sharedSaveStatus(owner.snapshot()).banner, "access-removed");
+  owner.leave();
+  assert.equal(owner.snapshot().connectionProblem, null);
 });
 
 test("sharedSaveStatus matches every row of the save status wording table and never claims saved to server", () => {

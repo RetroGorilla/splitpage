@@ -12,6 +12,7 @@ import { backupRelay } from "../../../../collab-server/backup.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { seedRelaySession } from "./relay-harness.ts";
 import { appendText, contentHash, ORIGIN, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 interface ExpectedInvitationEntry {
   readonly id: string;
@@ -64,8 +65,10 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
   const valid = isPlainObject(parsed) &&
     hasExactKeys(parsed, [
       "connections", "uploadsInFlight", "storedBytes", "pictureBytes", "lastStorageFailure",
-      "versionBytes", "lastVersionFailure", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes"
+      "versionBytes", "lastVersionFailure", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes", "capacity"
     ]) &&
+    isPlainObject(parsed.capacity) &&
+    hasExactKeys(parsed.capacity, ["scripts", "storage", "disk", "growth", "process", "transfer", "latency", "warnings"]) &&
     isPlainObject(parsed.connections) &&
     hasExactKeys(parsed.connections, ["total", "authenticated", "documents"]) &&
     isNonNegativeInteger(parsed.connections.total) &&
@@ -187,7 +190,7 @@ test("owner commands initialize, issue, list, revoke and delete a shared script"
         Authorization: `Bearer ${secret}`,
         "Idempotency-Key": id,
         "Splitpage-Content-SHA256": "0".repeat(64),
-        "Content-Length": "15000001"
+        "Content-Length": String(RELAY_MAX_PAYLOAD_BYTES + 1)
       },
       signal: t.signal
     }, response => {
@@ -222,7 +225,7 @@ test("owner commands initialize, issue, list, revoke and delete a shared script"
   const oversized = await new Promise<{ status: number | undefined; connection: string | undefined }>((resolve, reject) => {
     const upload = request({
       hostname: "127.0.0.1", port: ownerPort, path: "/api/scripts", method: "POST",
-      headers: { ...create.headers, Authorization: `Bearer ${secret}`, "Content-Length": "15000001" },
+      headers: { ...create.headers, Authorization: `Bearer ${secret}`, "Content-Length": String(RELAY_MAX_PAYLOAD_BYTES + 1) },
       signal: t.signal
     }, async response => {
       try {
@@ -478,7 +481,8 @@ test("rotation failure diagnostics redact secrets while preserving static payloa
     lastStorageFailure: null,
     versionBytes: 0,
     lastVersionFailure: null,
-    lastBackupAt: null
+    lastBackupAt: null,
+    capacity: { scripts: [], storage: {}, disk: null, growth: {}, process: {}, transfer: {}, latency: {}, warnings: [] }
   };
   const expectedInvite: ExpectedInvitationEntry = { id: "invite-1", label: "Editor", role: "guest", state: "active" };
 

@@ -70,6 +70,7 @@ and `SPLITPAGE_MANAGEMENT_SECRET` in its environment. The command takes the
 HTTPS origin.
 
 ```sh
+node owner-command.ts https://relay.example.com status
 node owner-command.ts https://relay.example.com scripts
 node owner-command.ts https://relay.example.com list example-script
 node owner-command.ts https://relay.example.com issue example-script guest "Example invitation"
@@ -77,7 +78,10 @@ node owner-command.ts https://relay.example.com reset example-script
 node owner-command.ts https://relay.example.com revoke example-invitation
 ```
 
-`scripts` lists scripts, and `list` lists a script’s invitations. `issue` creates
+`status` prints storage, disk, growth, memory and transfer measurements, with
+warnings when the volume is 70% full, under 30 days of space remain, or a
+transfer reaches 75% of the relay’s one-transfer limit. `scripts` lists scripts
+with the stored bytes of each, and `list` lists a script’s invitations. `issue` creates
 an invitation. Use `owner` as its role to issue an owner credential. `reset`
 revokes existing guest links and issues a new one. `revoke` takes the invitation
 ID from `list`. `delete <script-id>` stops sharing and deletes that script from

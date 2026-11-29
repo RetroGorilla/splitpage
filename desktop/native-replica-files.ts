@@ -14,7 +14,7 @@ const { crc32 }: typeof NodeZlib = require("node:zlib");
 type NativeReplicaFileSystem = Pick<typeof fs, "mkdir" | "open" | "readFile" | "rename" | "rm"> & {
   readonly syncDirectory: (dir: string) => Promise<void>;
 };
-const MAX_REPLICA_UPDATE_BYTES = 32_000_000;
+const MAX_REPLICA_UPDATE_BYTES = 256 * 1024 * 1024;
 const MAX_REPLICA_JOURNAL_BYTES = 16_000_000;
 const HEADER_FIELDS_BYTES = 12;
 const HEADER_BYTES = 20;

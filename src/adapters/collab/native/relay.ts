@@ -1,4 +1,6 @@
-import { MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS } from "../../../application/collaboration/state.ts";
+import {
+  FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS, TRANSFER_TOO_LARGE_MESSAGE
+} from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { nativeStoreSession } from "./local-store.ts";
 import { openNativeSession } from "./session.ts";
@@ -9,6 +11,7 @@ import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
+import { RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
 
@@ -41,6 +44,7 @@ export interface NativeRelayOptions {
   readonly onPresence?: (peers: readonly PresencePeer[]) => void;
 }
 
+const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
 const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
@@ -209,10 +213,12 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
           const started = downloadStarted;
           downloadStarted = null;
           const receiveTimeout = attached.configuration.websocketProvider.configuration.messageReconnectTimeout;
-          const exhaustedWait = started !== null && !status.firstSyncDone && now() - started >= receiveTimeout - FIRST_LOAD_MARGIN_MS;
-          if (exhaustedWait && ++restarts > FIRST_LOAD_RESTARTS) {
+          // why: the relay's heartbeat ends a socket still busy with one frame after one sweep, before our own wait runs out
+          const interruptedAfter = Math.min(receiveTimeout, RELAY_HEARTBEAT_MS) - FIRST_LOAD_MARGIN_MS;
+          const interrupted = started !== null && !status.firstSyncDone && now() - started >= interruptedAfter;
+          if (interrupted && ++restarts > FIRST_LOAD_RESTARTS) {
             close();
-            emit({ kind: "first-load-too-large", message: "This script is too large to load over this connection." });
+            emit({ kind: "first-load-too-large", message: FIRST_LOAD_INTERRUPTED_MESSAGE });
           }
         }
       },
@@ -230,6 +236,11 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       },
       onClose({ event }) {
         if (publicationStopped) return;
+        if (event.code === MESSAGE_TOO_BIG) {
+          emit({ kind: "merge-too-large", message: TRANSFER_TOO_LARGE_MESSAGE });
+          stopPermanently();
+          return;
+        }
         if (PERMANENT_REFUSALS.has(event.reason)) {
           emit({ kind: "authentication-failed", reason: event.reason });
           stopPermanently();

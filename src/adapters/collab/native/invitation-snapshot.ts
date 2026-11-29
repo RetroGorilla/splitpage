@@ -1,6 +1,7 @@
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
+import { RELAY_FRAME_WINDOW_MS, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 
 export class InvitationSnapshotError extends Error {
@@ -18,8 +19,10 @@ export interface NativeInvitationSeed {
   readonly readOnly?: true;
 }
 
+const CONNECT_WAIT_MS = transferWindowMs(0);
+
 async function captureInvitation(url: string, script: string, token: string, includeRestore: boolean,
-  signal?: AbortSignal, waitMs = 30_000): Promise<NativeInvitationSeed> {
+  signal?: AbortSignal, waitMs = RELAY_FRAME_WINDOW_MS): Promise<NativeInvitationSeed> {
   const relay = new URL(url);
   relay.searchParams.set("wire", "1");
   relay.searchParams.set("schema", "1");
@@ -45,10 +48,15 @@ async function captureInvitation(url: string, script: string, token: string, inc
         }
         abort = () => reject(signal?.reason);
         signal?.addEventListener("abort", abort, { once: true });
-        timer = setTimeout(() => resolve(authenticated ? "stalled" : "dropped"), waitMs);
+        timer = setTimeout(() => resolve("dropped"), CONNECT_WAIT_MS);
         provider = new StateFirstProvider({
           url: relay.href, name: script, token, document, awareness: null,
-          onAuthenticated() { authenticated = true; },
+          onAuthenticated() {
+            if (authenticated) return;
+            authenticated = true;
+            clearTimeout(timer);
+            timer = setTimeout(() => resolve("stalled"), waitMs);
+          },
           onAuthenticationFailed({ reason }) { reject(new InvitationSnapshotError(reason)); },
           onStateless({ payload }) {
             if (!includeRestore) return;
@@ -92,6 +100,6 @@ export function readInvitationSeed(url: string, script: string, token: string, s
 }
 
 export async function readInvitationSnapshot(url: string, script: string, token: string, signal?: AbortSignal,
-  waitMs = 30_000): Promise<Uint8Array> {
+  waitMs = RELAY_FRAME_WINDOW_MS): Promise<Uint8Array> {
   return (await captureInvitation(url, script, token, false, signal, waitMs)).state;
 }

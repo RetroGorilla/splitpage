@@ -1,6 +1,5 @@
 import * as Y from "yjs";
 
-const DEFAULT_WARNING = 12_000_000;
 const DEFAULT_STEP = 64 * 1024;
 const DEFAULT_CEILING_RATIO = 1.05;
 const RECOVERY_DELAY_MS = 2000;
@@ -23,11 +22,11 @@ function scheduleRecovery(run: () => void, delayMs: number): () => void {
 
 export function resolveNativeSizeOptions(options: NativeSizeOptions) {
   const limit = options.sizeLimit ?? Infinity;
-  const warning = options.sizeWarning ?? Math.min(DEFAULT_WARNING, limit);
+  const warning = options.sizeWarning ?? limit;
   const minimumStep = options.sizeMinimumStep ?? DEFAULT_STEP;
   const ceilingRatio = options.sizeCeilingRatio ?? DEFAULT_CEILING_RATIO;
   const ceiling = limit * ceilingRatio;
-  if (!Number.isFinite(warning) || warning < 0 || warning > limit) {
+  if (options.sizeWarning !== undefined && (!Number.isFinite(warning) || warning < 0 || warning > limit)) {
     throw new RangeError("Size warning threshold must be a finite number between 0 and the size limit");
   }
   if (!Number.isSafeInteger(minimumStep) || minimumStep <= 0) {
