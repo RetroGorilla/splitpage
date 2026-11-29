@@ -64,7 +64,11 @@ function createSharedMedia({ ATTACHABLE_FILE, bundledNameProblem, videoPathProbl
         path: real, id: info.dev + ":" + info.ino, size: Number(info.size),
         stamp: info.mtimeNs + ":" + info.ctimeNs
       } : null;
-    } catch { return null; }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") return null;
+      throw error;
+    }
   }
 
   async function available(binding: MediaBinding | undefined): Promise<string | null> {

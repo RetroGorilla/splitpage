@@ -142,7 +142,7 @@ test("folder matching rejects a symlink to an outside target before resolving or
     return realpath(file, ...args);
   });
   t.mock.method(disk, "stat", async (file, ...args) => {
-    if (file === target) touched.push(["stat", file]);
+    if (file === link || file === target) touched.push(["stat", file]);
     return stat(file, ...args);
   });
   const client = await device(project.folder);
@@ -151,6 +151,28 @@ test("folder matching rejects a symlink to an outside target before resolving or
   assert.deepEqual(await client.run("status", [clip, escaped]), { outcome: "ok", available: [true, false] });
   assert.doesNotMatch(client.confirmations[0].detail, /escape\.mp4/);
   assert.deepEqual(touched, []);
+});
+
+test("status distinguishes missing files from inspection errors and keeps the binding", async t => {
+  const project = fixture(t)("project", "aaaa");
+  const client = await device(project.folder);
+  assert.deepEqual(await client.run("locate", [clip], project.file), { outcome: "ok" });
+  const lstat = disk.lstat;
+  let error;
+  t.mock.method(disk, "lstat", async (file, ...args) => {
+    if (file === project.file && error) throw error;
+    return lstat(file, ...args);
+  });
+  for (const code of ["ENOENT", "ENOTDIR"]) {
+    error = Object.assign(new Error(code), { code });
+    assert.deepEqual(await client.run("status", [clip]), { outcome: "ok", available: [false] });
+  }
+  for (const code of ["EACCES", "EIO"]) {
+    error = Object.assign(new Error(code), { code });
+    await assert.rejects(client.run("status", [clip]), { code });
+  }
+  error = undefined;
+  assert.deepEqual(await client.run("status", [clip]), { outcome: "ok", available: [true] });
 });
 
 test("a name-only link requires manual confirmation and stays distinct from a recorded zero size", async t => {
