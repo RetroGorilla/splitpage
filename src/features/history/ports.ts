@@ -56,7 +56,6 @@ export interface SharedHistorySource {
 export interface SharedHistoryPanelPort {
   readonly active: () => boolean;
   readonly current: () => SharedHistorySource | null;
-  readonly restoreEnabled?: () => boolean;
   readonly restoredSequence?: () => number | null;
   readonly dismissRestore?: () => void;
   readonly onChange: (listener: () => void) => () => void;

@@ -467,7 +467,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           '<div data-history-cell>' + toHtml(beat.visual) + '</div></div><div data-history-cell>' + toHtml(beat.narration) + "</div>" +
           putBackButton(index) + "</article>";
       }).join("");
-    const canOfferRestore = ports.restoreEnabled?.() && restoreSupported && version.sequence !== undefined;
+    const canOfferRestore = restoreSupported && version.sequence !== undefined;
     const ownerHint = canOfferRestore && !canName
       ? '<p class="history-older-meta" id="shared-history-owner-hint">Only the owner can restore for everyone.</p>' : "";
     const restoreButton = canOfferRestore
@@ -530,7 +530,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const version = openedVersion;
     const sequence = version?.sequence;
     const opened = preview;
-    if (!from || !opened || !version || sequence === undefined || !ports.restoreEnabled?.() || !restoreSupported ||
+    if (!from || !opened || !version || sequence === undefined || !restoreSupported ||
         !canName || uncertain.has(from) || closeConfirmation) return;
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop collaboration-dialog";

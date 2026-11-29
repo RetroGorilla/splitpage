@@ -38,7 +38,6 @@ function click(selector: string) {
 
 test("shared history reads and compares relay versions, saves copies and restores for everyone", { timeout: 30_000 }, async t => {
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
-  Reflect.set(globalThis, "SPLITPAGE_HISTORY_RESTORE_UI", true);
   const bundle = historyWorkerJs();
   Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
   let workersStarted = 0, workersClosed = 0;
@@ -96,7 +95,6 @@ test("shared history reads and compares relay versions, saves copies and restore
     releasePicture.resolve(undefined);
     if (sharedSession()) await hook.leave();
     Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
-    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_RESTORE_UI");
     closeApp();
   });
   async function wait(check: () => boolean | Promise<boolean>) {

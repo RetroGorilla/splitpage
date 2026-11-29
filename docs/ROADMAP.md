@@ -64,11 +64,17 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 | Shared scripts: production tags in Visual (toolbar and typed), `SFX:` / `Music:` sound cues in Audio and Writer, and typed `B-roll:` shots in Visual. Undo in a shared script keeps Production entries. | #1810, #1811, #1812; [native layer note](collaboration/native-adapter-design.md) |
 | Shared typing no longer stops after a space in Audio or Visual; peers' carets leave a deleted beat. | #1808, #1809 |
 
+## Merged since 0.5.1
+
+| Work | Evidence |
+| --- | --- |
+| Shared version restore: the owner restores an earlier version for everyone, with a **Before restore** backup in version history. Release builds include it. | #1823, #1825 |
+
 ## Parked and manual checks
 
 [#1177](https://github.com/RetroGorilla/splitpage/issues/1177) (Follow My Voice responsiveness) and the [review-mode-later issues](https://github.com/RetroGorilla/splitpage/issues?q=is%3Aissue%20state%3Aopen%20label%3Areview-mode-later) are parked. Review mode remains removed.
 
-[COLLABORATION-PLAN.md](COLLABORATION-PLAN.md) is the plan of record for collaboration, Yjs on a self-hosted relay, except where the [native layer note](collaboration/native-adapter-design.md) and the Stage 4 and 5 decisions it records supersede it. Accounts, hosting other people's scripts, sharing from the browser app and restoring a whole version for everyone are outside the first version.
+[COLLABORATION-PLAN.md](COLLABORATION-PLAN.md) is the plan of record for collaboration, Yjs on a self-hosted relay, except where the [native layer note](collaboration/native-adapter-design.md) and the Stage 4 and 5 decisions it records supersede it. Accounts, hosting other people's scripts and sharing from the browser app are outside the first version.
 
 The [Windows checklist](WINDOWS-CHECKS.md) and the physical microphone check were waived for 0.5.0.
 
