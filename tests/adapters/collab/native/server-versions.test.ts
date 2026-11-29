@@ -146,7 +146,7 @@ test("store editors are sorted and unique, count only editors, and survive a qui
   const editors = () => db.prepare("SELECT editors FROM history_snapshots ORDER BY sequence").all().map(row => JSON.parse(String(row.editors)));
   appendText(unnamed.session, " start", 4);
   await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length === 1 || undefined);
-  assert.deepEqual(editors(), [[]]);
+  assert.deepEqual(editors(), [[], []]);
 
   for (const [copy, name] of [[zed, "Zed"], [ada, "Ada"], [lurker, "Lurker"]] as const) {
     copy.relay.publishPresence({ name, color: hashedPersonColor(name), view: "split", beat: null, side: null, caret: null });
@@ -159,11 +159,11 @@ test("store editors are sorted and unique, count only editors, and survive a qui
   appendText(ada.session, " two", 14);
   appendText(ada.session, " three", 18);
   await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length === 2 || undefined);
-  assert.deepEqual(editors(), [[], ["Ada", "Zed"]]);
+  assert.deepEqual(editors(), [[], [], ["Ada", "Zed"]]);
   await kit.until(() => unnamed.text() === "word start one two three" || undefined);
   appendText(unnamed.session, " again", 24);
   await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length === 3 || undefined);
-  assert.deepEqual(editors(), [[], ["Ada", "Zed"], []]);
+  assert.deepEqual(editors(), [[], [], ["Ada", "Zed"], []]);
 });
 
 test("version reads use invitation roles, clear untouched, and scope CORS to version routes", async t => {
@@ -253,13 +253,14 @@ test("shutdown commits the final live edit with its history and editors", async 
   assert.deepEqual(await run.exit, { code: 0, exitSignal: null });
   copy.close();
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-  const cut = db.prepare("SELECT editors FROM history_snapshots").get();
-  assert.equal(cut?.editors, '["Final Editor"]');
+  const cuts = db.prepare("SELECT editors FROM history_snapshots ORDER BY sequence");
+  const expected = ['[]', '["Final Editor"]'];
+  assert.deepEqual(cuts.all().map(row => row.editors), expected);
   assert.equal(storedText(kit.directory), "word final");
   const restarted = kit.launch();
   const reopened = kit.copy(await restarted.port());
   await kit.until(() => reopened.text() === "word final" || undefined);
-  assert.deepEqual(db.prepare("SELECT editors FROM history_snapshots").all(), [cut]);
+  assert.deepEqual(cuts.all().map(row => row.editors), expected);
 });
 
 test("legacy rows of all ages stay published and new stores ignore the former history budget", async t => {
@@ -280,7 +281,7 @@ test("legacy rows of all ages stay published and new stores ignore the former hi
   assert.deepEqual(await history(run, token), legacy);
   for (const { id } of legacy) assert.deepEqual(await snapshot(run, `${HISTORY}/${id}`, token), state);
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-  assert.deepEqual(db.prepare("SELECT sequence FROM history_snapshots ORDER BY sequence").all().map(row => row.sequence), [1, 2, 3]);
+  assert.deepEqual(db.prepare("SELECT sequence FROM history_snapshots ORDER BY sequence").all().map(row => row.sequence), [1, 2, 3, 4]);
 });
 
 test("online backup verifies both frozen version tables and restore keeps their rows with invitations revoked", async t => {

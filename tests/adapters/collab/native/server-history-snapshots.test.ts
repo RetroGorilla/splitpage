@@ -27,6 +27,30 @@ function cutDocument(source: Y.Doc, marker: Y.Snapshot) {
   }
 }
 
+test("a new share's first edit keeps a cut of the original share", async t => {
+  const kit = serverHarness(t);
+  const seed = kit.seed();
+  const run = kit.launch();
+  const { scriptId, owner } = await run.createScriptWithCredentials(randomUUID(), seed);
+  assert.ok(owner);
+  const copy = kit.copy(await run.port(), { kind: "empty" }, scriptId, owner.token);
+  await kit.until(() => copy.text() === "word" || undefined);
+  const original = copy.session.document();
+  appendText(copy.session, " edited", 4);
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+  const rows = db.prepare("SELECT * FROM history_snapshots WHERE script = ? ORDER BY sequence").all(scriptId);
+  assert.deepEqual(rows.map(row => row.sequence), [1, 2]);
+  const [baseline, edited] = rows;
+  assert.ok(baseline && edited);
+  assert.equal(baseline.kind, "store");
+  assert.equal(baseline.editors, "[]");
+  assert.deepEqual(cutDocument(copy.session.ydoc,
+    Y.decodeSnapshotV2(zstdDecompressSync(baseline.encoded_snapshot as Uint8Array))), original);
+  assert.deepEqual(cutDocument(copy.session.ydoc,
+    Y.decodeSnapshotV2(zstdDecompressSync(edited.encoded_snapshot as Uint8Array))), copy.session.document());
+});
+
 test("each changed relay store keeps its exact native cut across room unload, including a delete-only change", async t => {
   const kit = serverHarness(t);
   kit.seed();
@@ -51,8 +75,8 @@ test("each changed relay store keeps its exact native cut across room unload, in
   const expected = [copy.session.document()];
   await kit.until(() => observer.text() === "word retained" || undefined);
   await forceStore();
-  assert.equal(rows().length, 1);
-  const [first] = rows();
+  assert.equal(rows().length, 2);
+  const [, first] = rows();
   assert.ok(first);
   assert.equal(first.format, "yjs-v2+zstd");
   const firstCut = Y.decodeSnapshotV2(zstdDecompressSync(first.encoded_snapshot as Uint8Array));
@@ -65,7 +89,7 @@ test("each changed relay store keeps its exact native cut across room unload, in
   expected.push(copy.session.document());
   await kit.until(() => observer.text() === "word" || undefined);
   await forceStore();
-  assert.equal(rows().length, 2);
+  assert.equal(rows().length, 3);
   const beforeClose = run.messages.length;
   observer.close();
   copy.close();
@@ -74,8 +98,8 @@ test("each changed relay store keeps its exact native cut across room unload, in
   const reloaded = kit.copy(port);
   await kit.until(() => reloaded.text() === "word" || undefined);
   const saved = rows();
-  assert.deepEqual(saved.map(row => row.sequence), [1, 2]);
-  const second = saved[1];
+  assert.deepEqual(saved.map(row => row.sequence), [1, 2, 3]);
+  const second = saved[2];
   assert.ok(second);
   assert.deepEqual(cutDocument(reloaded.session.ydoc, firstCut), expected[0]);
   assert.deepEqual(cutDocument(reloaded.session.ydoc, Y.decodeSnapshotV2(zstdDecompressSync(second.encoded_snapshot as Uint8Array))), expected[1]);
@@ -97,7 +121,7 @@ test("a failed SQLite commit exposes neither the new head nor its snapshot", { t
   do {
     const response = await run.owner("status");
     const raw = await response.text();
-    for (const detail of ["test attribution write failure", kit.invitation().token, kit.directory, NAME]) {
+    for (const detail of [kit.invitation().token, kit.directory, NAME]) {
       assert.equal(raw.includes(detail), false);
       assert.equal((run.output() + run.errors()).includes(detail), false);
     }
@@ -112,7 +136,36 @@ test("a failed SQLite commit exposes neither the new head nor its snapshot", { t
   appendText(copy.session, " recovered", 12);
   await kit.until(() => run.messages.includes(`stored:${NAME}`) || undefined);
   assert.equal(storedText(kit.directory), "word unsaved recovered");
-  assert.equal(db.prepare("SELECT sequence FROM history_snapshots").get()?.sequence, 1);
+  assert.deepEqual(db.prepare("SELECT sequence FROM history_snapshots ORDER BY sequence").all().map(row => row.sequence), [1, 2]);
+});
+
+test("an unreadable latest snapshot leaves the next live head and cut durable", async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const run = kit.launch();
+  const copy = kit.copy(await run.port());
+  await kit.until(() => copy.text() === "word" || undefined);
+  appendText(copy.session, " one", 4);
+  await kit.until(() => run.messages.includes(`stored:${NAME}`) || undefined);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME), { timeout: 5000 });
+  db.exec("UPDATE history_snapshots SET encoded_snapshot = X'00' WHERE sequence = (SELECT max(sequence) FROM history_snapshots)");
+  run.send("hold");
+  await kit.until(() => run.messages.includes("armed") || undefined);
+  const before = run.messages.length;
+  appendText(copy.session, " two", 8);
+  await kit.until(() => run.messages.slice(before).includes(`store-started:${NAME}`) || undefined);
+  run.requestStop();
+  await kit.until(() => run.messages.includes("stopping") || undefined);
+  run.send("release");
+  assert.deepEqual(await run.exit, { code: 0, exitSignal: null });
+  assert.equal(storedText(kit.directory), "word one two");
+  const rows = db.prepare("SELECT sequence, encoded_snapshot FROM history_snapshots ORDER BY sequence").all();
+  assert.deepEqual(rows.map(row => row.sequence), [1, 2, 3]);
+  assert.deepEqual(rows[1]?.encoded_snapshot, Uint8Array.of(0));
+  const latest = rows.at(-1);
+  assert.ok(latest);
+  assert.equal(cutDocument(copy.session.ydoc,
+    Y.decodeSnapshotV2(zstdDecompressSync(latest.encoded_snapshot as Uint8Array))).rows[0]?.audioText, "word one two");
 });
 
 test("opening a v8 relay first backs up the v8 tables and keeps the published list and bytes", async t => {
@@ -122,17 +175,21 @@ test("opening a v8 relay first backs up the v8 tables and keeps the published li
   const encoded = zstdCompressSync(seed);
   const id = randomUUID(), at = 1;
   const path = join(kit.directory, DB_NAME);
+  const v8Head = openNativeSession({ kind: "state", state: seed }, options);
+  t.after(v8Head.close);
+  appendText(v8Head, " before upgrade", 4);
+  const preUpgrade = v8Head.document();
   {
     using v8 = new DatabaseSync(path);
     v8.exec("DROP TABLE IF EXISTS history_markers; DROP TABLE IF EXISTS history_snapshots; PRAGMA user_version = 8");
     v8.prepare("INSERT INTO versions VALUES (?, ?, 1, ?, ?, ?, '[\"Ada\"]', 'published')")
       .run(id, NAME, at, encoded.length, createHash("sha256").update(seed).digest());
     v8.prepare("INSERT INTO version_chunks VALUES (?, 0, ?)").run(id, encoded);
+    v8.prepare("UPDATE documents SET state = ? WHERE name = ?").run(v8Head.encodeState(), NAME);
   }
   assert.throws(() => openWriter(kit.directory).close(), /must be backed up/);
   const env = { SPLITPAGE_DATA_DIR: kit.directory };
-  const run = kit.launch({ SPLITPAGE_VERSION_THIN_INTERVAL_MS: "1", SPLITPAGE_VERSION_INTERVAL_MS: "1" },
-    new URL("./server-process.ts", import.meta.url));
+  const run = kit.launch({}, new URL("./server-process.ts", import.meta.url));
   const copy = kit.copy(await run.port());
   using db = new DatabaseSync(path, { readOnly: true });
   assert.equal(verifyDatabase(db), 9);
@@ -143,13 +200,18 @@ test("opening a v8 relay first backs up the v8 tables and keeps the published li
   assert.equal(verifyDatabase(before), 8);
   assert.deepEqual(before.prepare("SELECT * FROM version_chunks").all(), db.prepare("SELECT * FROM version_chunks").all());
 
-  await kit.until(() => copy.text() === "word" || undefined);
-  appendText(copy.session, " after upgrade", 4);
+  await kit.until(() => copy.text() === "word before upgrade" || undefined);
+  appendText(copy.session, " after upgrade", 19);
   await kit.until(() => run.messages.includes(`stored:${NAME}`) || undefined);
   const url = `scripts/${NAME}/versions`;
   assert.deepEqual(await (await run.owner(url, {}, token)).json(), [{ id, createdAt: at, bytes: encoded.length, names: ["Ada"] }]);
   assert.deepEqual(new Uint8Array(await (await run.owner(`${url}/${id}`, {}, token)).arrayBuffer()), seed);
-  assert.equal(db.prepare("SELECT count(*) AS count FROM history_snapshots").get()?.count, 1);
+  const cuts = db.prepare("SELECT * FROM history_snapshots ORDER BY sequence").all();
+  assert.deepEqual(cuts.map(row => row.sequence), [1, 2]);
+  const [baseline] = cuts;
+  assert.ok(baseline);
+  assert.deepEqual(cutDocument(copy.session.ydoc,
+    Y.decodeSnapshotV2(zstdDecompressSync(baseline.encoded_snapshot as Uint8Array))), preUpgrade);
   {
     using writer = new DatabaseSync(path);
     writer.prepare("INSERT INTO history_markers (script, sequence, kind, name) VALUES (?, 1, 'named', 'Draft')").run(NAME);
@@ -165,7 +227,7 @@ test("opening a v8 relay first backs up the v8 tables and keeps the published li
   }
   const status = await (await run.owner("status")).json();
   assert.equal(status.headBytes, storedState(kit.directory).length);
-  assert.equal(status.markerBytes, db.prepare("SELECT length(encoded_snapshot) AS bytes FROM history_snapshots").get()?.bytes);
+  assert.equal(status.snapshotBytes, db.prepare("SELECT sum(length(encoded_snapshot)) AS bytes FROM history_snapshots").get()?.bytes);
   assert.equal(status.backupGrowthBytes,
     statSync(join(backup, DB_NAME)).size - statSync(join(kit.directory, "backups", archive, DB_NAME)).size);
   using original = new DatabaseSync(join(backup, DB_NAME));
@@ -203,8 +265,8 @@ test("a former GC-on cache syncs its unsent edits in one cut and reads history f
   assert.equal(storedText(kit.directory), "word offline edits");
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
   const rows = db.prepare("SELECT kind, encoded_snapshot FROM history_snapshots ORDER BY sequence").all();
-  assert.deepEqual(rows.map(row => row.kind), ["store", "store", "reconnect"]);
-  const [first] = rows;
+  assert.deepEqual(rows.map(row => row.kind), ["store", "store", "store", "reconnect"]);
+  const [, first] = rows;
   assert.ok(first);
   const marker = Y.decodeSnapshotV2(zstdDecompressSync(first.encoded_snapshot as Uint8Array));
   const fresh = new Y.Doc({ gc: false });

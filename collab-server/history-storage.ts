@@ -21,25 +21,35 @@ export function historyStorage(db: DatabaseSync) {
     store(script: string, document: Doc, state: Uint8Array, editors: ReadonlySet<string> | undefined, reconnect: boolean): void {
       const current = snapshot(document);
       const last = latest.get(script);
-      let previous = emptySnapshot;
+      let previous: ReturnType<typeof snapshot> | undefined = emptySnapshot;
+      let baseline: ReturnType<typeof snapshot> | undefined;
       if (last) {
-        if (last.format !== FORMAT) throw new Error("Unrecognized history snapshot format.");
-        previous = decodeSnapshotV2(zstdDecompressSync(last.encoded_snapshot as Uint8Array));
+        try {
+          previous = last.format === FORMAT ? decodeSnapshotV2(zstdDecompressSync(last.encoded_snapshot as Uint8Array)) : undefined;
+        } catch {
+          previous = undefined;
+        }
       } else {
         const saved = load.get(script)?.state as Uint8Array | undefined;
         if (saved) {
           const base = new Doc({ gc: false });
           try {
             applyUpdate(base, saved);
-            previous = snapshot(base);
+            baseline = snapshot(base);
+            previous = baseline;
           } finally { base.destroy(); }
         }
       }
-      const encoded = equalSnapshots(current, previous) ? null : zstdCompressSync(encodeSnapshotV2(current));
+      const encoded = previous && equalSnapshots(current, previous) ? null : zstdCompressSync(encodeSnapshotV2(current));
       db.exec("BEGIN IMMEDIATE");
       try {
         if (writeHead.run(state, script).changes && encoded) {
-          insert.run(script, Number(last?.sequence ?? 0) + 1, Date.now(), FORMAT, encoded,
+          const now = Date.now();
+          let sequence = Number(last?.sequence ?? 0) + 1;
+          if (baseline) {
+            insert.run(script, sequence++, now, FORMAT, zstdCompressSync(encodeSnapshotV2(baseline)), "[]", "store");
+          }
+          insert.run(script, sequence, now, FORMAT, encoded,
             JSON.stringify([...(editors ?? [])].sort()), reconnect ? "reconnect" : "store");
         }
         db.exec("COMMIT");

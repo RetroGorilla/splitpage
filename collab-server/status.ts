@@ -20,7 +20,7 @@ export interface RelayStatusSnapshot {
   readonly uploadsInFlight: number;
   readonly storedBytes: number;
   readonly headBytes: number;
-  readonly markerBytes: number;
+  readonly snapshotBytes: number;
   readonly backupGrowthBytes: number;
   readonly pictureBytes: number;
   readonly versionBytes: number;
@@ -62,7 +62,7 @@ function measurePictureBytes(directory: string): number {
 export function statusRequests(secret: string | undefined, db: DatabaseSync, directory: string, sources: RelayStatusSources) {
   const authorize = managementAuthorizer(secret);
   const storedBytes = db.prepare("SELECT coalesce(sum(length(state)), 0) AS bytes FROM documents");
-  const markerBytes = db.prepare("SELECT coalesce(sum(length(encoded_snapshot)), 0) AS bytes FROM history_snapshots");
+  const snapshotBytes = db.prepare("SELECT coalesce(sum(length(encoded_snapshot)), 0) AS bytes FROM history_snapshots");
 
   return (request: IncomingMessage, response: ServerResponse): boolean => {
     const path = (request.url ?? "").split("?")[0] ?? "";
@@ -87,7 +87,7 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
         uploadsInFlight: sources.uploadsInFlight(),
         storedBytes: headBytes,
         headBytes,
-        markerBytes: Number(markerBytes.get()?.bytes ?? 0),
+        snapshotBytes: Number(snapshotBytes.get()?.bytes ?? 0),
         backupGrowthBytes: backupGrowthBytes(directory),
         pictureBytes: measurePictureBytes(directory),
         versionBytes: sources.versionBytes(),

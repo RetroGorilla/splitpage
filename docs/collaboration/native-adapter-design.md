@@ -1138,6 +1138,8 @@ With storage v9, live editing and sync have no encoded document size ceiling. Th
 without making a script read-only or refusing a merge. Each incoming WebSocket payload still has a
 16,000,000-byte limit and an oversized payload closes the socket with code 1009. Share creation and legacy version
 downloads keep their separate bounds. The admission tests exercise both large heads and the frame limit.
+An exported script whose share upload exceeds 15 MB cannot be shared again under the current upload cap.
+Until the transport work lands, an offline batch over 16 MB retries without a message. Its edits stay in the local copy.
 
 ### Picture availability (Stage 3 Part 3b)
 
@@ -1177,13 +1179,14 @@ Relay storage v9 uses Yjs snapshots. The relay, native sessions, invitation down
 construct documents with garbage collection off. Each changed integrated state yields one snapshot in the same
 SQLite transaction as the live head. A snapshot uses Yjs v2 encoding and its own Zstandard frame. The relay
 compares the state vector and delete set, so a delete-only store adds a step and an unchanged store adds none.
+The first changed store also records the preceding durable head, preserving the start of a new share or the final v8 head.
 An offline catch-up is one step when stored together. Editor names reflect changes during that store.
 History keeps every step without thinning, compaction or a storage budget. The marker table holds owner names
 and the expiry of protected **Before restore** markers.
 
 The relay takes and verifies a v8 backup under the writer lock immediately before upgrading. Backups and isolated
 restores verify both v9 tables, including their references, alongside the earlier tables. Restore revokes every
-invitation. Private status reports `headBytes` for live document states, `markerBytes` for compressed snapshots,
+invitation. Private status reports `headBytes` for live document states, `snapshotBytes` for compressed snapshots,
 and `backupGrowthBytes` for the difference in database file size between the two newest retained backups, or zero
 until there are two. Store failures use `lastStorageFailure`.
 
@@ -1203,7 +1206,7 @@ Run each tag's native session, state-first provider and version HTTP adapter aga
 script and one published v8 fixture. Insert and delete text online. Store another insertion, go offline and delete it,
 then insert and delete temporary text before reconnecting. Edit the second beat with an updated client while the old
 client is away. Repeat offline after reopening the old cache, with one surviving offline edit.
-Unload and reload the room, then open all six cuts from the final durable head. Both tags matched the complete native
+Unload and reload the room, then open all seven cuts from the final durable head. Both tags matched the complete native
 document at every cut and read the same legacy list and fixture bytes. Each reconnect wrote one cut. The old reopened
 cache had already discarded temporary text created and deleted wholly offline, and the surviving edit synced.
 
@@ -1443,8 +1446,8 @@ behavior is listed above. The visual embed and shot record use the existing shar
 
 The throw-in-transaction check is why every command checks before its first write (section 2). The cleared-undo
 check backs the rebuild in appendix C. The rebuilt-history check is why a stored room is never rebuilt from its
-visible text. The paste check is why size is counted in encoded bytes: a command that would pass 15 MB is refused
-before writing.
+visible text. The paste check measured the pre-v9 admission guard in encoded bytes. Storage v9 removes that
+15 MB guard from live editing and sync.
 
 ### C. Costs and rebuild
 
