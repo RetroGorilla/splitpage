@@ -13,8 +13,35 @@ export function historyStorage(db: DatabaseSync) {
     ON CONFLICT(name) DO UPDATE SET state = excluded.state, version_generation = documents.version_generation + 1`);
   const insert = db.prepare(`INSERT INTO history_snapshots
     (script, sequence, created_at, format, encoded_snapshot, editors, kind) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const list = db.prepare(`SELECT sequence, created_at, editors, kind,
+    (SELECT name FROM history_markers AS marker
+      WHERE marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'named'
+      ORDER BY id DESC LIMIT 1) AS name
+    FROM history_snapshots AS cut WHERE script = ? ORDER BY created_at DESC, sequence DESC`);
+  const find = db.prepare("SELECT encoded_snapshot FROM history_snapshots WHERE script = ? AND sequence = ? AND format = ?");
+  const exists = db.prepare("SELECT 1 FROM history_snapshots WHERE script = ? AND sequence = ?");
+  const rename = db.prepare(`INSERT OR REPLACE INTO history_markers (id, script, sequence, kind, name)
+    VALUES ((SELECT id FROM history_markers WHERE script = :script AND sequence = :sequence AND kind = 'named'),
+      :script, :sequence, 'named', :name)`);
+  const unname = db.prepare("DELETE FROM history_markers WHERE script = ? AND sequence = ? AND kind = 'named'");
 
   return {
+    list(script: string) {
+      return list.all(script).map(row => ({
+        sequence: Number(row.sequence), createdAt: Number(row.created_at),
+        editors: JSON.parse(String(row.editors)) as string[], kind: row.kind as "store" | "reconnect",
+        name: row.name as string | null
+      }));
+    },
+    read(script: string, sequence: number): Uint8Array | undefined {
+      return find.get(script, sequence, FORMAT)?.encoded_snapshot as Uint8Array | undefined;
+    },
+    name(script: string, sequence: number, name: string | null): boolean {
+      if (!exists.get(script, sequence)) return false;
+      if (name === null) unname.run(script, sequence);
+      else rename.run({ script, sequence, name });
+      return true;
+    },
     load(script: string): Uint8Array | null {
       return (load.get(script)?.state as Uint8Array | undefined) ?? null;
     },

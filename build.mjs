@@ -31,7 +31,10 @@ export function appJs(testHooks, collabUi = true) {
     legalComments: "none",
     absWorkingDir: ROOT,
     logLevel: "warning",
-    define: { SPLITPAGE_TEST_HOOKS: String(testHooks), SPLITPAGE_COLLAB_UI: String(collabUi) },
+    define: {
+      SPLITPAGE_TEST_HOOKS: String(testHooks), SPLITPAGE_COLLAB_UI: String(collabUi),
+      SPLITPAGE_HISTORY_WORKER: collabUi ? JSON.stringify(historyWorkerJs()) : "undefined"
+    },
     write: false
   });
   if (result.outputFiles.length !== 1) {
@@ -40,6 +43,13 @@ export function appJs(testHooks, collabUi = true) {
   const code = result.outputFiles[0].text;
   if (/<\/script/i.test(code)) throw new Error("the bundle contains a literal </script");
   return code;
+}
+
+export function historyWorkerJs() {
+  return esbuild.buildSync({
+    entryPoints: [join(ROOT, "src", "adapters", "collab", "native", "history-worker-entry.ts")],
+    bundle: true, format: "iife", minify: true, target: "es2022", write: false
+  }).outputFiles[0].text;
 }
 
 const scrubInvitationFragment = `let splitpageInvitation = null;
@@ -257,7 +267,7 @@ const PARTS = [
   ["{{SEED_STATE}}", () => src("seed-state.json")]
 ];
 
-const CSP_DIRECTIVES = (scriptHash, testBuild) => [
+const CSP_DIRECTIVES = (scriptHash, testBuild, collabUi) => [
   "default-src 'self'",
   `script-src 'self' 'sha256-${scriptHash}'`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
@@ -267,7 +277,7 @@ const CSP_DIRECTIVES = (scriptHash, testBuild) => [
   "connect-src 'self' https: http: wss:" + (testBuild ? " ws://127.0.0.1:*" : ""),
   "object-src 'none'",
   "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com",
-  "worker-src 'self'",
+  "worker-src 'self'" + (collabUi ? " blob:" : ""),
   "base-uri 'self'",
   "form-action 'none'"
 ];
@@ -287,9 +297,9 @@ export function inlineScriptBody(html) {
   return html.slice(from, j);
 }
 
-export function buildCsp(html, testBuild = false) {
+export function buildCsp(html, testBuild = false, collabUi = true) {
   const hash = createHash("sha256").update(asParsed(inlineScriptBody(html)), "utf8").digest("base64");
-  return CSP_DIRECTIVES(hash, testBuild).join("; ");
+  return CSP_DIRECTIVES(hash, testBuild, collabUi).join("; ");
 }
 
 const SW_CACHE_LINE = /^var CACHE = "(splitpage-[^"]*)";$/m;
@@ -318,7 +328,7 @@ export function build(testHooks = TEST_BUILD, collabUi = true) {
     html = html.split(marker).join(chomp(load()));
   }
   if (!html.includes("{{CSP}}")) throw new Error("marker {{CSP}} missing from src/page.html");
-  return html.split("{{CSP}}").join(buildCsp(html, testHooks));
+  return html.split("{{CSP}}").join(buildCsp(html, testHooks, collabUi));
 }
 
 function main() {

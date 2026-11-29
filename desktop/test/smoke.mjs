@@ -3139,11 +3139,21 @@ async function caseShareScript(target, fixturesDir) {
     record(tag + ": Save a copy writes a script with the shared content", fs.readFileSync(copyPath, "utf8").includes("Original narration"));
     await new Promise(resolve => setTimeout(resolve, 2200));
     record(tag + ": sharing left the source file byte-for-byte unchanged", fs.readFileSync(fixture).equals(original));
-    await edit(app, "Written to the file copy");
+    await Promise.all([
+      relayMessage(message => message === `stored:${link.searchParams.get("join")}`),
+      edit(app, "Written to the file copy")
+    ]);
     await pollNode(() => fs.readFileSync(fixture, "utf8").includes("Written to the file copy"), 35_000);
     const copied = fs.readFileSync(fixture, "utf8");
     record(tag + ": the idle write keeps the file's document ID and excludes the invitation credential",
       JSON.parse(copied).docId === sourceId && !copied.includes(link.hash.slice(1)));
+    await evalPage(cdp, "document.querySelector('#btn-file').click(); document.querySelector('[data-file-action=history]').click()");
+    await poll(cdp, "document.querySelector('[data-shared-version=\"1\"]')");
+    await evalPage(cdp, "document.querySelector('[data-shared-version=\"1\"]').click()");
+    await poll(cdp, "document.querySelector('.shared-history-preview article')?.textContent.includes('Original narration')");
+    record(tag + ": the desktop preview worker opens a snapshot under the app scheme",
+      await evalPage(cdp, "location.protocol === 'splitpage:' && document.querySelector('.shared-history-preview').getAttribute('contenteditable') === 'false'"));
+    await evalPage(cdp, "document.querySelector('#history-close').click()");
     const legacyPath = path.join(fixturesDir, "legacy-source.html");
     const legacyBytes = '<!doctype html><script id="state-data" type="application/json">' + original.toString("utf8") + '</script>';
     fs.writeFileSync(legacyPath, legacyBytes, "utf8");

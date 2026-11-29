@@ -11,6 +11,7 @@ import { appShell, deploymentRequest } from "./app-shell.ts";
 import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
 import { historyStorage } from "./history-storage.ts";
+import { historyRequests } from "./history-http.ts";
 import {
   createRelayLimits,
   HTTP_HEADERS_TIMEOUT_MS,
@@ -185,6 +186,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const versionRequest = versionRequests(versions, access, origins, {
     documentBytes: LEGACY_VERSION_READ_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
   });
+  const historyRequest = historyRequests(history, versions, access, origins, VERSION_READ_LIMIT, () => stopping);
 
   const limitsExtension: Extension<Admission> = {
     priority: 200,
@@ -227,7 +229,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async onRequest({ request, response }) {
       // why: the stock server treats a falsy rejection as an HTTP response handled by the hook
       if (deploymentRequest(request, response, deployment, origins) || status(request, response) || await manage(request, response) ||
-          await pictures.handle(request, response) || await versionRequest(request, response)) throw null;
+          await pictures.handle(request, response) || await historyRequest(request, response) ||
+          await versionRequest(request, response)) throw null;
     },
     async onAuthenticate({ token, instance, documentName, requestParameters }) {
       if (requestParameters.getAll("wire").join(",") !== "1" || requestParameters.getAll("schema").join(",") !== "1") {
