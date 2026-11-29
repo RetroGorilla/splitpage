@@ -12,10 +12,12 @@ import { historyPreferences } from "./ports/preferences.ts";
 import { ids } from "./ports/identity.ts";
 import { screen } from "./ports/screen.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
+import { collaborationState } from "./collaboration-owner.ts";
 import { collaboration } from "./ports/collaboration.ts";
 import { retainedSharedHistory } from "./shared-history.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
+declare const SPLITPAGE_HISTORY_RESTORE_UI: boolean | undefined;
 
 const panel = owned<HistoryPanelControl>();
 export function historyPanelControls(): HistoryPanelControl {
@@ -33,7 +35,12 @@ export function mountHistoryPanelFeature(merge: Pick<SessionMergeOwner, "restore
       panels, effects: notices, personColors, ids,
       preferences: historyPreferences,
       shared: typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI
-        ? { active: () => collaboration.snapshot().active, current: retainedSharedHistory, onChange: collaboration.onChange }
+        ? {
+          active: () => collaboration.snapshot().active, current: retainedSharedHistory, onChange: collaboration.onChange,
+          restoreEnabled: () => typeof SPLITPAGE_HISTORY_RESTORE_UI !== "undefined" && SPLITPAGE_HISTORY_RESTORE_UI,
+          restoredSequence: () => collaboration.snapshot().restoredSequence,
+          dismissRestore: () => collaborationState().dismissRestore()
+        }
         : null
     };
     return startHistoryPanel(ports);

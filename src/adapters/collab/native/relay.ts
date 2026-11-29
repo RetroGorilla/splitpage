@@ -1,12 +1,13 @@
 import { MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
-import { nativeStoreOpener } from "./local-store.ts";
+import { nativeStoreSession } from "./local-store.ts";
 import { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
 import { readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
 
@@ -24,6 +25,7 @@ export type NativeRelayEvent =
   | { readonly kind: "temporary-refusal"; readonly reason: string }
   | { readonly kind: "merge-too-large"; readonly message: string }
   | { readonly kind: "first-load-too-large"; readonly message: string }
+  | { readonly kind: "restored"; readonly beforeSequence: number }
   | { readonly kind: "synced" };
 
 export interface NativeRelayOptions {
@@ -47,8 +49,8 @@ const TEMPORARY_REFUSALS = new Set([
 
 export function openNativeRelay(session: Session, { url, name, token, sessionOptions, onEvent, reopen, onPresence, now = () => performance.now() }: NativeRelayOptions) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
-  const storeOpener = nativeStoreOpener(session);
-  if (storeOpener && reopen !== storeOpener) throw new Error("A store-backed relay requires its store's reopen function.");
+  const replica = nativeStoreSession(session);
+  if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
   const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
   let current = session, status = initialStatus;
   let closing = false;
@@ -56,6 +58,11 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
   const relayUrl = new URL(url);
   relayUrl.searchParams.set("wire", "1");
   relayUrl.searchParams.set("schema", "1");
+  const providerUrl = new URL(relayUrl);
+  providerUrl.searchParams.set(HISTORY_RESTORE_QUERY, "1");
+  const restoreBaseline = replica?.restoreBaseline();
+  let hasDownloaded = restoreBaseline !== undefined;
+  let seenRestore = restoreBaseline ?? 0;
   let stopSettled: (() => void) | undefined;
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;
@@ -84,6 +91,7 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
     let restarts = 0;
     let downloadStarted: number | null = null;
     let reportedTemporaryClose = false;
+    let returning = hasDownloaded;
     type PendingSend =
       | { readonly kind: "reconnect" }
       | { readonly kind: "noop" }
@@ -120,7 +128,10 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
     stopSession?.();
     stopSession = target.subscribe(sessionChanged);
     // why: stock synced also fires on an upload acknowledgement before the download can have arrived
-    const firstReply = () => updateStatus({ firstSyncDone: true });
+    const firstReply = () => {
+      hasDownloaded = true;
+      updateStatus({ firstSyncDone: true });
+    };
     // why: the browser sees only complete frames, and the stock server sends this vector before its state reply
     const stateRequest = () => { downloadStarted = now(); };
     function stopPermanently(): void {
@@ -130,6 +141,14 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
       attached.configuration.websocketProvider.disconnect();
       attached.destroy();
       status = Object.freeze({ ...status, connected: false, firstSyncDone: false });
+    }
+    function restoreApplied(beforeSequence: number): void {
+      if (beforeSequence <= seenRestore) return;
+      target.clearUndoAfterRestore(() => {
+        seenRestore = beforeSequence;
+        replica?.rememberRestore(beforeSequence);
+        emit({ kind: "restored", beforeSequence });
+      });
     }
     const confirmations = journal ? {
       onReset() {
@@ -171,8 +190,9 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
       }
     } : undefined;
     const attached = new StateFirstProvider({
-      url: relayUrl.href, name, token, document: target.ydoc,
+      url: providerUrl.href, name, token, document: target.ydoc,
       onOpen() {
+        returning = hasDownloaded;
         reportedTemporaryClose = false;
       },
       onStatus({ status: socketStatus }) {
@@ -220,7 +240,25 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
         }
       },
       onStateless({ payload }) {
-        if (payload !== "merge-too-large" || publicationStopped) return;
+        if (publicationStopped) return;
+        if (payload === HISTORY_RESTORE_DOWNLOAD) {
+          attached.awaitRestoreDownload();
+          return;
+        }
+        const restore = readHistoryRestoreSignal(payload);
+        if (restore?.kind === "apply") {
+          attached.afterNextPeerUpdate(() => restoreApplied(restore.beforeSequence));
+          return;
+        }
+        if (restore?.kind === "sync") {
+          if (returning) restoreApplied(restore.beforeSequence);
+          else if (restore.beforeSequence > seenRestore) {
+            seenRestore = restore.beforeSequence;
+            replica?.rememberRestore(seenRestore);
+          }
+          return;
+        }
+        if (payload !== "merge-too-large") return;
         emit({
           kind: "merge-too-large",
           message: MERGE_TOO_LARGE_MESSAGE

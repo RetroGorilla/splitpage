@@ -21,7 +21,7 @@ export function startHistoryPanel(ports: HistoryPanelPorts) {
   const getEditorName = ports.preferences.editorName;
   const showToast = ports.effects.show;
   const shared = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && ports.shared
-    ? createSharedHistoryPanel(ports.shared, when => historySavedText(when), showToast, renderHistory)
+    ? createSharedHistoryPanel(ports.shared, when => historySavedText(when), showToast, renderHistory, getEditorName, openHistoryPanel)
     : null;
   const safeId = function (id: unknown, prefix: string) { return safeIdFrom(id, prefix, ports.ids); };
 const RESTORE_ARM_MS = 4000;
@@ -93,11 +93,11 @@ function restoreSnapshotFromCard(btn: Element | null): ReturnType<HistoryPanelCo
   });
 }
 
-function openHistoryPanel() {
+function openHistoryPanel(beforeSequence?: number) {
   const trigger = document.activeElement;
   sidePanels().open("history-panel");
   if (ports.shared?.active()) shared?.focusOnOpen(trigger, closeHistoryPanel);
-  renderHistory();
+  void renderHistory(beforeSequence);
 }
 
 function closeHistoryPanel() {
@@ -309,7 +309,7 @@ function historyUsageHtml(backend: string | null, usage: unknown) {
   return html;
 }
 
-async function renderHistory(): Promise<void> {
+async function renderHistory(beforeSequence?: number): Promise<void> {
   const listEl = document.getElementById("history-list");
   const panel = document.getElementById("history-panel");
   if (!listEl || !panel || panel.hidden || !currentDocument()) return;
@@ -317,7 +317,7 @@ async function renderHistory(): Promise<void> {
   if (shared && ports.shared?.active()) {
     historyShownDocId = null;
     historyOpenKey = null;
-    return shared.render();
+    return shared.render(beforeSequence);
   }
   shared?.reset();
   if (!historyToggleBound) {

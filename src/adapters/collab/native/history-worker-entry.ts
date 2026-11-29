@@ -3,6 +3,8 @@ import type { SharedHistoryDiff } from "../../../application/collaboration/histo
 import { diffNativeSnapshots } from "./history-diff.ts";
 import { nativeHistoryOutline } from "./pending-edits.ts";
 import { readNativeOnce } from "./reader.ts";
+import { prepareNativeHistoryRestore, RestoreClientIdsExhausted } from "./restore.ts";
+import type { NativeHistoryRestoreProposal } from "./restore.ts";
 import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
 
 export type HistoryWorkerCut =
@@ -12,7 +14,8 @@ export type HistoryWorkerCut =
 export type HistoryWorkerRequest =
   | { readonly kind: "legacy"; readonly state: Uint8Array }
   | { readonly kind: "snapshot"; readonly marker: Uint8Array; readonly base?: Uint8Array }
-  | { readonly kind: "compare"; readonly before: HistoryWorkerCut; readonly after: HistoryWorkerCut; readonly base?: Uint8Array };
+  | { readonly kind: "compare"; readonly before: HistoryWorkerCut; readonly after: HistoryWorkerCut; readonly base?: Uint8Array }
+  | { readonly kind: "prepare-restore"; readonly marker: Uint8Array; readonly base: Uint8Array };
 
 function project(doc: Y.Doc) {
   const roots = declareNativeRoots(doc);
@@ -25,11 +28,12 @@ function project(doc: Y.Doc) {
 export type HistoryWorkerReply =
   | { readonly kind: "opened"; readonly projection: ReturnType<typeof project> }
   | { readonly kind: "compared"; readonly diff: SharedHistoryDiff; readonly hashes: readonly string[] }
-  | { readonly kind: "need-base" | "failed" };
+  | { readonly kind: "prepared-restore"; readonly proposal: NativeHistoryRestoreProposal }
+  | { readonly kind: "need-base" | "failed" | "restore-limit" };
 
 const port = globalThis as unknown as {
   onmessage: (event: MessageEvent<HistoryWorkerRequest>) => void;
-  postMessage: (reply: HistoryWorkerReply) => void;
+  postMessage: (reply: HistoryWorkerReply, transfer?: Transferable[]) => void;
 };
 
 let source: Y.Doc | undefined;
@@ -64,7 +68,7 @@ function materialize(cut: HistoryWorkerCut, decoded?: Y.Snapshot): Y.Doc {
   }
 }
 
-function handle(request: HistoryWorkerRequest): HistoryWorkerReply {
+function handle(request: Exclude<HistoryWorkerRequest, { kind: "prepare-restore" }>): HistoryWorkerReply {
   if (request.kind === "legacy") {
     const cut = materialize(request);
     try { return { kind: "opened", projection: project(cut) }; }
@@ -102,6 +106,12 @@ function handle(request: HistoryWorkerRequest): HistoryWorkerReply {
 }
 
 port.onmessage = event => {
-  try { port.postMessage(handle(event.data)); }
-  catch { port.postMessage({ kind: "failed" }); }
+  try {
+    const request = event.data;
+    if (request.kind === "prepare-restore") {
+      const proposal = prepareNativeHistoryRestore(request.base, request.marker);
+      const transfer = [proposal.expectedSnapshot.buffer, proposal.update?.buffer].filter(buffer => buffer instanceof ArrayBuffer);
+      port.postMessage({ kind: "prepared-restore", proposal }, transfer);
+    } else port.postMessage(handle(request));
+  } catch (error) { port.postMessage({ kind: error instanceof RestoreClientIdsExhausted ? "restore-limit" : "failed" }); }
 };

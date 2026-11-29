@@ -43,6 +43,8 @@ export function historyStorage(db: DatabaseSync) {
     FROM history_snapshots AS cut WHERE cut.script = ? AND cut.sequence = ? AND cut.format = ?`);
   const markRestore = db.prepare(`INSERT INTO history_markers (script, sequence, kind, name, protected_until)
     VALUES (?, ?, 'before-restore', ?, ?)`);
+  const latestRestore = db.prepare(`SELECT sequence FROM history_markers
+    WHERE script = ? AND kind = 'before-restore' ORDER BY id DESC LIMIT 1`);
   const pack = (cut: Snapshot) => zstdCompressSync(encodeSnapshotV2(cut));
 
   return {
@@ -76,10 +78,13 @@ export function historyStorage(db: DatabaseSync) {
       const row = target.get(script, sequence, FORMAT);
       return row && { name: row.name as string | null };
     },
+    latestRestore(script: string): number {
+      return Number(latestRestore.get(script)?.sequence ?? 0);
+    },
     commitRestore(
       script: string, before: Snapshot, after: Snapshot, state: Uint8Array, marker: RestoreMarker,
       editors: ReadonlySet<string> | undefined, reconnect: boolean
-    ): void {
+    ): number {
       const last = latest.get(script);
       const lastCut = decodedCut(last);
       const beforeBytes = lastCut && equalSnapshots(lastCut, before) ? null : pack(before);
@@ -96,6 +101,7 @@ export function historyStorage(db: DatabaseSync) {
         markRestore.run(script, sequence, JSON.stringify(marker), now + RESTORE_PROMINENCE_MS);
         insert.run(script, sequence + 1, now, FORMAT, afterBytes, JSON.stringify([marker.restoredBy]), "store");
         db.exec("COMMIT");
+        return sequence;
       } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
         throw error;

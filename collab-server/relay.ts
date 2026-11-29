@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { Database } from "@hocuspocus/extension-database";
 import { IncomingMessage as RelayMessage, Server } from "@hocuspocus/server";
 import type { Connection, Document, Extension, LocalTransactionOrigin } from "@hocuspocus/server";
-import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
+import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { scriptAccess } from "./access.ts";
 import type { InvitationRole } from "./access.ts";
@@ -35,11 +35,11 @@ import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from 
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal, RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-restore.ts";
 
 const CREATION_UPLOAD_BYTES = 15_000_000;
 const LEGACY_VERSION_READ_BYTES = 15_000_000;
 const VERSION_READ_LIMIT = 4;
-const MAX_PAYLOAD = 16_000_000;
 const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
 
 function failShutdown(message: string): never {
@@ -91,7 +91,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     db?.close();
     lock.close();
   }
-  type Admission = { invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string };
+  type Admission = {
+    invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string;
+    restoreSync?: "awaiting" | "reply" | "ready";
+  };
   const editingNames = new WeakMap<Document, Set<string>>();
   const reconnecting = new WeakSet<Document>();
   const storage = new Database({
@@ -189,7 +192,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     documentBytes: LEGACY_VERSION_READ_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
   });
   const historyRequest = historyRequests(history, versions, access, origins, VERSION_READ_LIMIT, () => stopping, {
-    maxPayload: MAX_PAYLOAD,
+    maxPayload: RELAY_MAX_PAYLOAD_BYTES,
     commit: commitRestore
   });
 
@@ -236,8 +239,9 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
           if (!Y.snapshotContainsUpdate(after, update)) throw new RequestError(400);
         } catch { throw new RequestError(400); }
         if (Y.equalSnapshots(before, after)) return "noop";
+        let beforeSequence: number;
         try {
-          history.commitRestore(script, before, after, Y.encodeStateAsUpdate(candidate), {
+          beforeSequence = history.commitRestore(script, before, after, Y.encodeStateAsUpdate(candidate), {
             targetSequence: target, targetName: cut.name, restoredBy
           }, editingNames.get(document), reconnecting.has(document));
         } catch (error) {
@@ -247,7 +251,12 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         editingNames.delete(document);
         reconnecting.delete(document);
         try {
+          // why: isolate the committed restore as the next broadcast update after its signal, even with batching.
+          document.flush();
+          document.broadcastStateless(historyRestoreSignal("apply", beforeSequence),
+            connection => (connection.context as Admission).restoreSync === "ready");
           Y.applyUpdate(document, update, { source: "local", skipStoreHooks: true } satisfies LocalTransactionOrigin);
+          document.flush();
         } catch {
           failShutdown("Relay stopped after a restore commit. The committed state will load on restart.");
         }
@@ -268,7 +277,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     maxUnauthenticatedQueueMessages: MAX_UNAUTHENTICATED_QUEUE_MESSAGES,
     maxPendingDocuments: MAX_PENDING_DOCUMENTS,
     websocketOptions: {
-      maxPayload: MAX_PAYLOAD,
+      maxPayload: RELAY_MAX_PAYLOAD_BYTES,
       maxFragments: MAX_WS_FRAGMENTS,
       maxBufferedChunks: MAX_WS_BUFFERED_CHUNKS,
       perMessageDeflate: false,
@@ -308,7 +317,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         await loading;
         access.authenticate(documentName, token);
       }
-      return { invitationId, quotaId, role };
+      const restoreSync = requestParameters.get(HISTORY_RESTORE_QUERY) === "1" ? "awaiting" : undefined;
+      return { invitationId, quotaId, role, restoreSync };
     },
     async connected({ context, connection }) {
       const reason = access.refusal(context.invitationId);
@@ -352,6 +362,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       if (context) requireAccess(context);
     },
     async beforeSync({ connection, context, document, type, payload }) {
+      if (type === messageYjsSyncStep1 && context.restoreSync === "awaiting") {
+        context.restoreSync = "reply";
+        connection.sendStateless(HISTORY_RESTORE_DOWNLOAD);
+      }
       const returning = type === messageYjsSyncStep2 && !(payload.length === 2 && payload[0] === 0 && payload[1] === 0);
       if (!returning && (type !== messageYjsUpdate || connection.readOnly)) return;
       // why: the stock receiver awaits this hook before applying, so attribution must stay with its update
@@ -365,11 +379,16 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       const done = new Promise<void>(resolve => { release = resolve; });
       writes.set(document, { connection, done, release, returning });
     },
-    async afterHandleMessage({ document, connection }) {
+    async afterHandleMessage({ document, connection, context }) {
       const active = writes.get(document);
-      if (active?.connection !== connection) return;
-      writes.delete(document);
-      active.release();
+      if (active?.connection === connection) {
+        writes.delete(document);
+        active.release();
+      }
+      if (context.restoreSync === "reply") {
+        context.restoreSync = "ready";
+        connection.sendStateless(historyRestoreSignal("sync", history.latestRestore(document.name)));
+      }
     },
     async onDestroy() {
       stopping = true;

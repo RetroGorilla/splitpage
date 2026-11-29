@@ -6,10 +6,22 @@ import { sharedPictureHttp } from "../../adapters/collab/native/picture-http.ts"
 import { blobStore, repaintSharedPictures } from "../../adapters/storage/02c-blobs.ts";
 import { buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
+import { presenceName } from "../../../shared/collaboration-presence.ts";
 import { slugify } from "../../../shared/text.ts";
 import type { SharedHistorySource, SharedHistoryVersion } from "../../features/history/ports.ts";
+import { waitDuringLifetime } from "../startup/page-lifetime.ts";
 import { exportDocumentOf } from "./export-capture.ts";
 import { fileDelivery } from "./ports/files.ts";
+
+const RESTORE_RETRY_MS = 3_000;
+const RESTORE_RETRY_DELAY_MS = 150;
+
+async function waitBeforeRestoreRetry(signal: AbortSignal): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await waitDuringLifetime(new Promise<void>(resolve => { timer = setTimeout(resolve, RESTORE_RETRY_DELAY_MS); }), signal);
+  } finally { clearTimeout(timer); }
+}
 
 let currentHistory: SharedHistorySource | null = null;
 export const retainedSharedHistory = () => currentHistory;
@@ -22,11 +34,16 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   token: () => string, online: SharedHistorySource["online"], putBack: SharedHistorySource["putBack"],
   readHistoryBase: (signal: AbortSignal) => Promise<Uint8Array>): SharedHistorySource {
   let worker: ReturnType<typeof startHistoryWorker> | undefined;
+  let restoring: AbortController | undefined;
   let workerBusy = false;
-  function closePreview() {
+  function closePreviewWorker() {
     worker?.close();
     worker = undefined;
     workerBusy = false;
+  }
+  function closePreview() {
+    closePreviewWorker();
+    restoring?.abort();
   }
   lifetime.addEventListener("abort", closePreview, { once: true });
 
@@ -48,6 +65,34 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
     return active;
   }
 
+  async function retryRestore(http: ReturnType<typeof sharedHistoryHttp>, sequence: number, marker: Uint8Array,
+    restoredBy: string, active: AbortSignal): Promise<"restored" | "noop" | "unknown" | "contended" | "too-large" | "restore-limit"> {
+    const preparation = startHistoryWorker(() => {});
+    let retryWindow: AbortSignal | undefined;
+    try {
+      for (;;) {
+        const attempt = retryWindow ? AbortSignal.any([active, retryWindow]) : active;
+        let prepared;
+        try {
+          if (retryWindow) await waitBeforeRestoreRetry(attempt);
+          const base = await readHistoryBase(connection(attempt));
+          const preparedSignal = connection(attempt);
+          prepared = await waitDuringLifetime(preparation.request({ kind: "prepare-restore", marker, base }), preparedSignal);
+          if (prepared.kind === "restore-limit") return prepared.kind;
+          if (prepared.kind !== "prepared-restore") throw new Error("Could not prepare the shared version restore.");
+        } catch (error) {
+          active.throwIfAborted();
+          if (retryWindow?.aborted) return "contended";
+          throw error;
+        }
+        // why: once a POST is sent, only a definite stale reply permits another attempt.
+        const result = await http.restore(sequence, prepared.proposal, restoredBy, connection(attempt));
+        if (result !== "stale") return result;
+        retryWindow ??= AbortSignal.timeout(RESTORE_RETRY_MS);
+      }
+    } finally { preparation.close(); }
+  }
+
   async function fetchCut(http: ReturnType<typeof sharedHistoryHttp>, version: SharedHistoryVersion, active: AbortSignal): Promise<HistoryWorkerCut> {
     if (version.sequence === undefined) {
       return { kind: "legacy", state: await http.readLegacy(version.id, active) };
@@ -56,14 +101,14 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   }
 
   async function runInWorker<Kind extends "opened" | "compared">(
-    request: HistoryWorkerRequest, expected: Kind, active: AbortSignal
+    request: Exclude<HistoryWorkerRequest, { kind: "prepare-restore" }>, expected: Kind, active: AbortSignal
   ): Promise<Extract<HistoryWorkerReply, { kind: Kind }>> {
     connection(active);
-    if (worker && workerBusy) closePreview();
+    if (worker && workerBusy) closePreviewWorker();
     const opening = previewWorker();
     workerBusy = true;
     const cancel = () => {
-      if (worker === opening) closePreview();
+      if (worker === opening) closePreviewWorker();
       else opening.close();
     };
     active.addEventListener("abort", cancel, { once: true });
@@ -78,7 +123,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       if (result.kind !== expected) throw new Error("Invalid shared version.");
       return result as Extract<HistoryWorkerReply, { kind: Kind }>;
     } catch (error) {
-      if (worker === opening) closePreview();
+      if (worker === opening) closePreviewWorker();
       throw error;
     } finally {
       active.removeEventListener("abort", cancel);
@@ -109,6 +154,27 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
     list: signal => sharedHistoryHttp(origin, script, token()).list(connection(signal)),
     name: (sequence, value, signal) => sharedHistoryHttp(origin, script, token()).name(sequence, value, connection(signal)),
     closePreview,
+    async restore(sequence, restoredBy, signal) {
+      if (restoring) throw new Error("A shared version restore is already in progress.");
+      if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error("Invalid version.");
+      const pending = new AbortController();
+      restoring = pending;
+      try {
+        const active = connection(AbortSignal.any([signal, pending.signal]));
+        const http = sharedHistoryHttp(origin, script, token());
+        const { canName, restoreSupported, cuts } = await http.list(active);
+        active.throwIfAborted();
+        if (!restoreSupported) throw new Error("This relay does not support shared version restore.");
+        if (!canName) throw new Error("Only the owner can restore for everyone.");
+        const marker = await http.read(sequence, connection(active));
+        const author = presenceName(restoredBy) || "Owner";
+        const result = await retryRestore(http, sequence, marker, author, connection(active));
+        if (result !== "unknown") return result;
+        const latestBeforeSequence = cuts.reduce((latest, cut) =>
+          cut.kind !== "legacy" && cut.beforeRestore ? Math.max(latest, cut.sequence) : latest, 0);
+        return { kind: "unknown", targetSequence: sequence, latestBeforeSequence, restoredBy: author };
+      } finally { restoring = undefined; }
+    },
     async read(version, signal) {
       const active = connection(signal);
       const http = sharedHistoryHttp(origin, script, token());
@@ -119,6 +185,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       const loadPictures = loadPicturesFor(hashes);
       return {
         title: state.title, outline, loadPictures,
+        missingPictures: () => hashes.filter(hash => !blobStore.bytesFor(hash)).length,
         async saveCopy(signal) {
           const doc = exportDocumentOf(state, { docId: mintDocId() });
           if (fileImagesMissing(doc).length) await loadPictures(signal);

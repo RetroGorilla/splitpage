@@ -2,7 +2,8 @@ import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
 import type { HocuspocusProviderConfiguration } from "@hocuspocus/provider";
 import { createDecoder, readVarInt, readVarString, readVarUint } from "lib0/decoding";
 import { createEncoder, Encoder, length, toUint8Array, writeVarString } from "lib0/encoding";
-import { messageYjsSyncStep1, messageYjsSyncStep2 } from "y-protocols/sync";
+import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
+import { readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 
 export interface StateFirstConfirmationHooks {
   readonly onReset: () => void;
@@ -14,7 +15,8 @@ export interface StateFirstConfirmationHooks {
 
 type FrameHeader =
   | { readonly type: MessageType.Sync; readonly sync: number }
-  | { readonly type: MessageType.SyncStatus; readonly applied: boolean };
+  | { readonly type: MessageType.SyncStatus; readonly applied: boolean }
+  | { readonly type: MessageType.Stateless; readonly restore: ReturnType<typeof readHistoryRestoreSignal> };
 
 function relayFrameHeader(data: ArrayBuffer): FrameHeader | undefined {
   const decoder = createDecoder(new Uint8Array(data));
@@ -22,6 +24,7 @@ function relayFrameHeader(data: ArrayBuffer): FrameHeader | undefined {
   const type = readVarUint(decoder);
   if (type === MessageType.Sync) return { type, sync: readVarUint(decoder) };
   if (type === MessageType.SyncStatus) return { type, applied: readVarInt(decoder) === 1 };
+  if (type === MessageType.Stateless) return { type, restore: readHistoryRestoreSignal(readVarString(decoder)) };
 }
 
 function encoderHead(encoder: Encoder): Uint8Array {
@@ -42,6 +45,8 @@ export class StateFirstProvider extends HocuspocusProvider {
   private awaitingFirstReply = true;
   private duringReply: Uint8Array[] | null = null;
   private heldSync: MessageEvent[] | null = null;
+  private restoreDownload: { frames: MessageEvent[]; hasReply: boolean } | undefined;
+  private afterPeerUpdate: (() => void) | undefined;
   private readonly onFirstReply: () => void;
   private readonly onStateRequest: () => void;
   private readonly checkPeerDelivery: () => boolean;
@@ -65,6 +70,8 @@ export class StateFirstProvider extends HocuspocusProvider {
     this.confirmations?.onReset();
     this.sentState = false;
     this.heldSync = [];
+    this.restoreDownload = undefined;
+    this.afterPeerUpdate = undefined;
     await super.onOpen(event);
   }
 
@@ -100,7 +107,8 @@ export class StateFirstProvider extends HocuspocusProvider {
       const decoder = createDecoder(new Uint8Array(event.data as ArrayBuffer));
       readVarString(decoder);
       const type = readVarUint(decoder);
-      if (type === MessageType.Sync && (this.sentState || readVarUint(decoder) !== messageYjsSyncStep1)) {
+      if ((type === MessageType.Sync && (this.sentState || readVarUint(decoder) !== messageYjsSyncStep1)) ||
+          (type === MessageType.Stateless && readHistoryRestoreSignal(readVarString(decoder)))) {
         this.heldSync.push(event);
         return;
       }
@@ -119,9 +127,22 @@ export class StateFirstProvider extends HocuspocusProvider {
         return;
       }
     }
-    const inspect = !this.sentState || this.awaitingFirstReply || this.confirmations !== undefined;
+    const download = this.restoreDownload;
+    const inspect = !this.sentState || this.awaitingFirstReply || this.confirmations !== undefined ||
+      this.afterPeerUpdate !== undefined || download !== undefined;
     const frame = inspect ? relayFrameHeader(event.data as ArrayBuffer) : undefined;
     const sync = frame?.type === MessageType.Sync ? frame.sync : undefined;
+    if (download && sync !== undefined && sync !== messageYjsSyncStep1) {
+      download.frames.push(event);
+      if (sync === messageYjsSyncStep2) download.hasReply = true;
+      return;
+    }
+    if (download && frame?.type === MessageType.Stateless && frame.restore?.kind === "sync") {
+      // why: catch-up and the Undo reset must publish together, even if their WebSocket frames arrive separately.
+      this.restoreDownload = undefined;
+      if (!download.hasReply) return;
+      for (const update of download.frames) this.onMessage(update);
+    }
     if (!this.sentState && sync === messageYjsSyncStep1) {
       const earlyFrames = this.heldSync ?? [];
       this.heldSync = null;
@@ -137,6 +158,11 @@ export class StateFirstProvider extends HocuspocusProvider {
       if (frame?.type === MessageType.SyncStatus) this.confirmations?.onSyncStatus(frame.applied);
     }
     const delivered = this.checkPeerDelivery();
+    if (sync === messageYjsUpdate && delivered && this.afterPeerUpdate) {
+      const complete = this.afterPeerUpdate;
+      this.afterPeerUpdate = undefined;
+      complete();
+    }
     if (sync === messageYjsSyncStep2 && delivered) {
       if (this.awaitingFirstReply) {
         this.awaitingFirstReply = false;
@@ -146,15 +172,27 @@ export class StateFirstProvider extends HocuspocusProvider {
     }
   }
 
+  afterNextPeerUpdate(callback: () => void): void {
+    this.afterPeerUpdate = callback;
+  }
+
+  awaitRestoreDownload(): void {
+    this.restoreDownload = { frames: [], hasReply: false };
+  }
+
   override onClose() {
     this.confirmations?.onReset();
     this.heldSync = null;
+    this.restoreDownload = undefined;
+    this.afterPeerUpdate = undefined;
     super.onClose();
   }
 
   override destroy() {
     this.confirmations?.onReset();
     this.heldSync = null;
+    this.restoreDownload = undefined;
+    this.afterPeerUpdate = undefined;
     super.destroy();
   }
 }

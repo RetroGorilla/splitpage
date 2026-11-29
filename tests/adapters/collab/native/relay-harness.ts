@@ -155,9 +155,13 @@ export class RelayBridge {
   private readonly server = new WebSocketServer({ host: LOOPBACK, port: 0 });
   private readonly sockets = new Set<WebSocket>();
 
-  constructor(url: string, signals: RelaySignals) {
-    this.server.on("connection", client => {
-      const upstream = new WebSocket(url);
+  constructor(url: string, signals: RelaySignals, origin?: string) {
+    this.server.on("connection", (client, request) => {
+      const upstreamUrl = new URL(url);
+      if (request.url) {
+        for (const [key, value] of new URL(request.url, upstreamUrl).searchParams) upstreamUrl.searchParams.set(key, value);
+      }
+      const upstream = new WebSocket(upstreamUrl, { origin });
       for (const socket of [client, upstream]) {
         this.sockets.add(socket);
         socket.once("close", () => this.sockets.delete(socket));

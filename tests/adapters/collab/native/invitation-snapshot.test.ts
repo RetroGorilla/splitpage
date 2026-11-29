@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageYjsSyncStep2 } from "y-protocols/sync";
-import { readInvitationSnapshot } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
+import { readInvitationSeed, readInvitationSnapshot } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
 import { openRelayFixture, relayFrameType, seedRelaySession } from "./relay-harness.ts";
 
 for (const variant of ["restart", "stall", "cancel"] as const) {
@@ -32,3 +32,12 @@ for (const variant of ["restart", "stall", "cancel"] as const) {
     assert.equal(bridge.links.length, variant === "cancel" ? 1 : 2);
   });
 }
+
+test("an older relay still supplies a usable invitation seed", async t => {
+  const source = seedRelaySession();
+  const state = source.encodeState();
+  source.close();
+  const fixture = await openRelayFixture(t, { async onLoadDocument() { return state; } });
+  const result = await readInvitationSeed(fixture.url, "relay-script", "test-token", t.signal);
+  assert.deepEqual(result, { state });
+});

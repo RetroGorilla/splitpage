@@ -17,6 +17,8 @@ import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/share
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { createMemoryBackend, has, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
+import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import type { HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { seedSession } from "./local-store-fixture.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
@@ -34,8 +36,9 @@ function click(selector: string) {
   button.click();
 }
 
-test("shared history reads relay versions, saves a separate file, and restores an old pictured beat on both copies", { timeout: 30_000 }, async t => {
+test("shared history reads and compares relay versions, saves copies and restores for everyone", { timeout: 30_000 }, async t => {
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
+  Reflect.set(globalThis, "SPLITPAGE_HISTORY_RESTORE_UI", true);
   const bundle = historyWorkerJs();
   Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
   let workersStarted = 0, workersClosed = 0;
@@ -93,6 +96,7 @@ test("shared history reads relay versions, saves a separate file, and restores a
     releasePicture.resolve(undefined);
     if (sharedSession()) await hook.leave();
     Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_RESTORE_UI");
     closeApp();
   });
   async function wait(check: () => boolean | Promise<boolean>) {
@@ -191,6 +195,7 @@ test("shared history reads relay versions, saves a separate file, and restores a
     click(`[data-shared-version="${sequence}"]`);
     await wait(() => !!list.querySelector(".shared-history-preview"));
     assert.deepEqual(openedState, expected);
+    assert.equal(list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]')?.disabled, true);
     assert.deepEqual(Array.from(list.querySelectorAll("article > div:nth-child(2)"), row => row.textContent),
       expected.rows.map(row => row.audioText));
     assert.deepEqual(currentDocument(), liveBeforePreview);
@@ -298,6 +303,52 @@ test("shared history reads relay versions, saves a separate file, and restores a
   assert.equal(list.querySelectorAll("[data-shared-version]").length, 0);
   click("#history-close");
   assert.deepEqual(await hook.leave(), { ok: true });
+  const guestEntry = await hook.enterRetained({
+    deployment: "history-guest-return", script: scriptId, relayUrl: "ws://127.0.0.1:" + port, invitation: { token: guest.token }
+  });
+  assert.deepEqual(guestEntry, { ok: true });
+  await wait(() => collaborationState().snapshot().relay.firstSyncDone);
+  const http = sharedHistoryHttp("http://127.0.0.1:" + port, scriptId, owner.token);
+  const proposal = prepareNativeHistoryRestore(await peer.relay.readHistoryBase(t.signal), await http.read(2, t.signal));
+  assert.equal(await http.restore(2, proposal, "Ada", t.signal), "restored");
+  await wait(() => currentDocument()?.rows[0]?.audioText === "Live beat");
+  const guestBackup = collaborationState().snapshot().restoredSequence;
+  assert.ok(guestBackup);
+  const banner = document.getElementById("shared-restore-banner");
+  assert.equal(banner?.hidden, false);
+  click("#shared-restore-before");
+  await wait(() => list.querySelector(".shared-history-preview")?.textContent?.includes("Live beat updated") ?? false);
+  assert.match(list.textContent ?? "", /Before restore/);
+  click("#shared-restore-dismiss");
+  assert.equal(banner?.hidden, true);
+  click("#history-close");
+  assert.deepEqual(await hook.leave(), { ok: true });
+
+  const ownerEntry = await hook.enterRetained({
+    deployment: "history-owner-return", script: scriptId, relayUrl: "ws://127.0.0.1:" + port, invitation: { token: owner.token }
+  });
+  assert.deepEqual(ownerEntry, { ok: true });
+  await wait(() => collaborationState().snapshot().relay.firstSyncDone);
+  toggleFileMenu(true);
+  click('#file-menu [data-file-action="history"]');
+  await wait(() => !!list.querySelector('[data-shared-version="1"]'));
+  click('[data-shared-version="1"]');
+  await wait(() => !!list.querySelector('[data-shared-history="restore"]'));
+  click('[data-shared-history="restore"]');
+  click("[data-restore-confirm]");
+  await wait(() => currentDocument()?.rows[1]?.audioText === "Old pictured beat"
+    && peer.session.document().rows[1]?.audioText === "Old pictured beat");
+  const ownerBackup = collaborationState().snapshot().restoredSequence;
+  assert.ok(ownerBackup && ownerBackup > guestBackup);
+  assert.equal(banner?.hidden, false);
+  await wait(() => !!list.querySelector('[aria-label="Recent restore backups"] [data-shared-version="' + ownerBackup + '"]'));
+  click("#shared-restore-before");
+  await wait(() => !!list.querySelector(".shared-history-preview"));
+  assert.match(list.textContent ?? "", /Before restore/);
+  assert.doesNotMatch(list.textContent ?? "", /Old pictured beat/);
+  click("#history-close");
+  assert.deepEqual(await hook.leave(), { ok: true });
+  assert.equal(banner?.hidden, true);
   await openDocument({ kind: "file", file: originalFile, handle: null, options: { skipSnapshot: true } });
   assert.equal(currentDocument()?.docId, source.docId);
   toggleFileMenu(true);
