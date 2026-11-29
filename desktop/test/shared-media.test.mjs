@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import * as paths from "../../shared/video-path.ts";
 import { readNativeMembership } from "../../shared/native-membership.ts";
 
 const require = createRequire(import.meta.url);
+const disk = require("node:fs/promises");
 const { createSharedMedia } = require("../shared-media.ts");
 const { createNativeReplicaIpc } = require("../native-replica-ipc.ts");
 const media = createSharedMedia(paths);
@@ -124,6 +125,61 @@ test("folder relinking confirms matching siblings, excludes wrong sizes and rech
   renameSync(a.file, join(a.folder, "old.mp4"));
   assert.deepEqual(await client.run("open", [clip]), { outcome: "missing" });
   assert.deepEqual(await client.run("status", [clip, notes]), { outcome: "ok", available: [false, true] });
+});
+
+test("folder matching rejects a symlink to an outside target before resolving or inspecting it", async t => {
+  const make = fixture(t);
+  const project = make("project", "aaaa"), outside = make("outside", "bbbb");
+  const name = "escape.mp4";
+  const link = join(project.folder, name);
+  const windows = process.platform === "win32";
+  const target = windows ? outside.folder : outside.file;
+  symlinkSync(target, link, windows ? "junction" : "file");
+  const stat = disk.stat, realpath = disk.realpath;
+  const touched = [];
+  t.mock.method(disk, "realpath", async (file, ...args) => {
+    if (file === link || file === target) touched.push(["realpath", file]);
+    return realpath(file, ...args);
+  });
+  t.mock.method(disk, "stat", async (file, ...args) => {
+    if (file === target) touched.push(["stat", file]);
+    return stat(file, ...args);
+  });
+  const client = await device(project.folder);
+  const escaped = { name, size: 4 };
+  assert.deepEqual(await client.run("folder", [clip, escaped], project.folder), { outcome: "ok", matched: 1 });
+  assert.deepEqual(await client.run("status", [clip, escaped]), { outcome: "ok", available: [true, false] });
+  assert.doesNotMatch(client.confirmations[0].detail, /escape\.mp4/);
+  assert.deepEqual(touched, []);
+});
+
+test("a name-only link requires manual confirmation and stays distinct from a recorded zero size", async t => {
+  const project = fixture(t)("project", "");
+  const client = await device(project.folder);
+  const nameOnly = { name: clip.name };
+  const empty = { ...nameOnly, size: 0 };
+  assert.deepEqual(await client.run("folder", [nameOnly], project.folder), { outcome: "no-matches", matched: 0 });
+  assert.deepEqual(client.confirmations, []);
+  assert.deepEqual(await client.run("locate", [nameOnly], project.file, false), { outcome: "cancelled" });
+  assert.match(client.confirmations[0].detail, /take\.mp4 \(size unknown\)/);
+  assert.deepEqual(await client.run("status", [nameOnly]), { outcome: "ok", available: [false] });
+  assert.deepEqual(await client.run("locate", [nameOnly], project.file), { outcome: "ok" });
+  assert.deepEqual(await client.run("status", [nameOnly, empty]), { outcome: "ok", available: [true, false] });
+  assert.deepEqual(await client.run("open", [nameOnly]), { outcome: "ok" });
+});
+
+test("all folder matches are displayed and cancelling any group keeps every binding unmodified", async t => {
+  const project = fixture(t)("project", "aaaa");
+  const client = await device(project.folder);
+  const files = Array.from({ length: 10 }, (_, i) => ({ name: "clip-" + i + ".mp4", size: 4 }));
+  for (const file of files) writeFileSync(join(project.folder, file.name), "clip");
+  let group = 0;
+  assert.deepEqual(await client.run("folder", files, project.folder, () => ++group === 1), { outcome: "cancelled" });
+  assert.deepEqual(await client.run("status", files), { outcome: "ok", available: files.map(() => false) });
+  assert.deepEqual(client.confirmations.map(item => item.message), ["Confirm matching files 1–8 of 10", "Confirm matching files 9–10 of 10"]);
+  assert.deepEqual(client.confirmations.flatMap(item => item.detail.match(/clip-\d+\.mp4/g)), files.map(file => file.name));
+  assert.deepEqual(await client.run("folder", files, project.folder), { outcome: "ok", matched: 10 });
+  assert.deepEqual(await client.run("status", files), { outcome: "ok", available: files.map(() => true) });
 });
 
 test("Leave erases the remembered folder and bindings and a pending picker cannot bring them back", async t => {

@@ -268,19 +268,20 @@ function checkSharedFiles(links: readonly VideoLink[]): void {
   const files = links.filter(sharedFile).map(sharedMediaLink).filter(file => file !== null);
   if (!files.length) return;
   const statuses = modal().querySelectorAll<HTMLElement>("[data-media-status]");
-  function show(available: readonly boolean[] = []): void {
+  function show(available?: readonly boolean[]): void {
     statuses.forEach((status, index) => {
       const file = files[index];
       if (!status.isConnected || !file) return;
-      const found = available[index];
-      status.innerHTML = (found ? "" : "Not on this device ") +
+      const found = available?.[index];
+      const label = found === undefined ? "Could not check this device " : found ? "" : "Not on this device ";
+      status.innerHTML = label +
         '<button type="button" class="btn-outline" data-gact="media-' + (found ? "open" : "locate") + '" data-key="' +
         escapeHtml(videoLinkKey(file)) + '">' + (found ? "Open file" : "Locate…") + '</button>' +
         (found ? ' <button type="button" class="btn-outline" data-gact="media-locate" data-key="' +
           escapeHtml(videoLinkKey(file)) + '">Relink…</button>' : '');
     });
   }
-  void request("status", files).then(result => show(result.available), () => show());
+  void request("status", files).then(result => show(result.outcome === "ok" ? result.available : undefined), () => show());
 }
 
 async function useSharedMedia(operation: Exclude<SharedMediaOperation, "status">, key: string | null): Promise<void> {
@@ -292,9 +293,13 @@ async function useSharedMedia(operation: Exclude<SharedMediaOperation, "status">
   const rows = operation === "folder" ? doc?.rows ?? [] : [rowOf(overlay.rowId)?.row];
   const files = rows.flatMap(row => rowSlots(row).flatMap((slot, index) =>
     operation === "folder" || index === overlay.sel ? slot.links.map(sharedMediaLink).filter(file => file !== null) : []));
-  const selected = operation === "folder" ? [...new Map(files.map(file => [videoLinkKey(file), file])).values()]
+  const selected = operation === "folder" ? [...new Map(files.filter(file => file.size !== undefined)
+    .map(file => [videoLinkKey(file), file])).values()]
     : files.filter(file => videoLinkKey(file) === key);
-  if (!selected.length) return;
+  if (!selected.length) {
+    if (operation === "folder") current.notices.show("No file links have a recorded size.");
+    return;
+  }
   const ownership = current.ownership.capture();
   overlay.mediaBusy = true;
   try {

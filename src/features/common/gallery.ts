@@ -13,7 +13,8 @@ export function localFileLabel(link: VideoLink): string {
 export function sharedMediaLink(link: VideoLink): SharedMediaLink | null {
   const { name, size } = link;
   return !link.href && typeof name === "string" && bundledNameProblem(name) === null &&
-    size !== undefined && Number.isSafeInteger(size) && size >= 0 ? { name, size } : null;
+    (size === undefined || Number.isSafeInteger(size) && size >= 0)
+    ? { name, ...(size !== undefined && { size }) } : null;
 }
 
 export const LOCAL_FILE_BROWSER_GUIDANCE = " — local file. Open in Splitpage Desktop or add a web link.";

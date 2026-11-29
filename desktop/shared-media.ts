@@ -27,14 +27,16 @@ interface LocalMedia {
 }
 
 function linkKey(link: SharedMediaLink): string {
-  return "f:" + link.name + ":" + link.size;
+  return "f:" + link.name + ":" + (link.size ?? "");
 }
 
 function createSharedMedia({ ATTACHABLE_FILE, bundledNameProblem, videoPathProblem }: typeof VideoPaths) {
   function validLink(raw: unknown): raw is SharedMediaLink {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).length !== 2) return false;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
+      Object.keys(raw).some(key => key !== "name" && key !== "size")) return false;
     const { name, size } = raw as Partial<SharedMediaLink>;
-    return bundledNameProblem(name) === null && typeof size === "number" && Number.isSafeInteger(size) && size >= 0;
+    return bundledNameProblem(name) === null &&
+      (size === undefined || typeof size === "number" && Number.isSafeInteger(size) && size >= 0);
   }
 
   function validate(op: unknown, raw: unknown): raw is SharedMediaLink[] {
@@ -48,12 +50,16 @@ function createSharedMedia({ ATTACHABLE_FILE, bundledNameProblem, videoPathProbl
     return videoPathProblem(checked, style, ATTACHABLE_FILE) === null;
   }
 
-  async function inspect(file: string) {
+  async function inspect(file: string, direct = false) {
     if (!allowed(file)) return null;
     try {
+      const parent = path.dirname(file);
+      if (direct && await fs.realpath(parent) !== parent) return null;
+      const entry = direct ? await fs.lstat(file, { bigint: true }) : null;
+      if (entry && !entry.isFile()) return null;
       const real = await fs.realpath(file);
-      if (!allowed(real)) return null;
-      const info = await fs.stat(real, { bigint: true });
+      if (!allowed(real) || direct && real !== file) return null;
+      const info = entry ?? await fs.stat(real, { bigint: true });
       return info.isFile() ? {
         path: real, id: info.dev + ":" + info.ino, size: Number(info.size),
         stamp: info.mtimeNs + ":" + info.ctimeNs
@@ -63,8 +69,8 @@ function createSharedMedia({ ATTACHABLE_FILE, bundledNameProblem, videoPathProbl
 
   async function available(binding: MediaBinding | undefined): Promise<string | null> {
     if (!binding) return null;
-    const file = await inspect(binding.path);
-    return file && file.path === binding.path && file.id === binding.id ? file.path : null;
+    const file = await inspect(binding.path, true);
+    return file?.id === binding.id ? file.path : null;
   }
 
   async function run(access: LocalMediaAccess, dialogs: MediaDialogs, op: SharedMediaOperation,
@@ -86,9 +92,10 @@ function createSharedMedia({ ATTACHABLE_FILE, bundledNameProblem, videoPathProbl
     if (op === "locate") {
       const file = await inspect(picked);
       if (!file || !access.active()) return { outcome: "failed" };
-      const different = path.basename(picked) !== first.name || file.size !== first.size;
+      const different = path.basename(picked) !== first.name || first.size !== undefined && file.size !== first.size;
       const action = state.files[linkKey(first)] ? "Replace this file on this device?" : "Link this file on this device?";
-      const detail = "Recorded file: " + first.name + " (" + first.size + " bytes)\nChosen file: " + picked +
+      const recordedSize = first.size === undefined ? "size unknown" : first.size + " bytes";
+      const detail = "Recorded file: " + first.name + " (" + recordedSize + ")\nChosen file: " + picked +
         " (" + file.size + " bytes)\n\n" + (different ? "The file name or size differs from the recorded link. " : "") +
         "Verify that this is the file you want to open from this script.";
       if (!await dialogs.confirm(action, detail) || !access.active()) return { outcome: "cancelled" };
@@ -102,24 +109,29 @@ function createSharedMedia({ ATTACHABLE_FILE, bundledNameProblem, videoPathProbl
     const folder = await fs.realpath(picked);
     if (!(await fs.stat(folder)).isDirectory()) return { outcome: "failed" };
     async function match(link: SharedMediaLink) {
-      const candidate = await inspect(path.join(folder, link.name));
-      return candidate && path.dirname(candidate.path) === folder &&
-        path.basename(candidate.path) === link.name && candidate.size === link.size ? candidate : null;
+      const candidate = await inspect(path.join(folder, link.name), true);
+      return candidate && candidate.size === link.size ? candidate : null;
     }
     const matches = new Map<string, { link: SharedMediaLink; file: NonNullable<Awaited<ReturnType<typeof match>>> }>();
     for (const link of links) {
       if (!access.active()) return { outcome: "cancelled" };
+      if (link.size === undefined) continue;
       const key = linkKey(link);
       if (matches.has(key) || await find(link)) continue;
       const file = await match(link);
       if (file) matches.set(key, { link, file });
     }
     if (!access.active()) return { outcome: "cancelled" };
-    if (matches.size) {
-      const names = [...matches.values()].slice(0, 8).map(({ link }) => link.name + " (" + link.size + " bytes)").join("\n");
-      const more = matches.size > 8 ? "\nAnd " + (matches.size - 8) + " more" : "";
-      if (!await dialogs.confirm("Link " + matches.size + " matching " + (matches.size === 1 ? "file?" : "files?"),
-        folder + "\n\n" + names + more + "\n\nCheck that this folder contains the files for this script.") ||
+    const names = [...matches.values()].map(({ link }) => link.name + " (" + link.size + " bytes)");
+    const perDialog = 8;
+    for (let from = 0; from < names.length; from += perDialog) {
+      const through = Math.min(from + perDialog, names.length);
+      const message = names.length <= perDialog
+        ? "Link " + names.length + " matching " + (names.length === 1 ? "file?" : "files?")
+        : "Confirm matching files " + (from + 1) + "–" + through + " of " + names.length;
+      const note = "Check that this folder contains the files for this script." +
+        (names.length > perDialog ? " Splitpage links the files after you confirm every group." : "");
+      if (!await dialogs.confirm(message, folder + "\n\n" + names.slice(from, through).join("\n") + "\n\n" + note) ||
         !access.active()) return { outcome: "cancelled" };
     }
     let matched = 0;

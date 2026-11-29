@@ -146,6 +146,47 @@ test("a shared desktop file goes from Locate to Open and returns to Locate when 
   owner.dispose();
 });
 
+test("a shared file with only a name offers Locate and opens the confirmed file", async () => {
+  const calls: unknown[] = [];
+  let found = false;
+  const { owner } = setup(true, {
+    active: () => true,
+    request: () => async (operation, files) => {
+      calls.push([operation, files]);
+      if (operation === "locate") found = true;
+      return { outcome: "ok", available: [found] };
+    }
+  }, [{ name: "take.mp4", poster: true }]);
+  openGalleryOverlay("r1");
+  await settle();
+  assert.equal(document.querySelector('[data-gact="media-locate"]')?.textContent, "Locate…");
+  press("media-locate");
+  await settle();
+  assert.ok(document.querySelector('[data-gact="media-open"]'));
+  assert.deepEqual(calls, ["status", "locate", "status"].map(operation => [operation, [{ name: "take.mp4" }]]));
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("a failed status reply or rejected request says the device could not be checked", async () => {
+  for (const reject of [false, true]) {
+    const { owner } = setup(true, {
+      active: () => true,
+      request: () => async () => {
+        if (reject) throw new Error("Could not read media bindings");
+        return { outcome: "failed" };
+      }
+    }, [{ name: "take.mp4", size: 12, poster: true }]);
+    openGalleryOverlay("r1");
+    await settle();
+    const status = document.querySelector("[data-media-status]")?.textContent ?? "";
+    assert.match(status, /^Could not check this device/);
+    assert.doesNotMatch(status, /Not on this device/);
+    closeGalleryOverlay();
+    owner.dispose();
+  }
+});
+
 test("gallery overlay: Retry thumbnail says nothing wrong when an automatic fetch added the thumbnail while it ran", async () => {
   let release: ((rec: ImageRef | null) => void) | null = null;
   const { owner, doc, shown } = retrySetup(() => new Promise((resolve) => { release = resolve; }));

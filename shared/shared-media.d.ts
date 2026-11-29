@@ -1,6 +1,6 @@
 export interface SharedMediaLink {
   readonly name: string;
-  readonly size: number;
+  readonly size?: number;
 }
 
 export type SharedMediaOperation = "status" | "open" | "locate" | "folder";
