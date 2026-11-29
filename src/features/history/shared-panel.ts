@@ -1,17 +1,86 @@
-import type { SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion } from "./ports.ts";
+import type {
+  SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion
+} from "./ports.ts";
+import type { SharedHistoryCellDiff, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
+import type { TagName } from "../../core/document/tags.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { toHtml } from "../../core/text/html.ts";
+import { defaultTagOf, OBJ } from "../../core/text/runs.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 import { renderSharedHistoryGroups } from "./shared-groups.ts";
 
 const OFFLINE = "You are offline. Connect to see shared versions.";
 
+function renderTextParts(parts: readonly SharedHistoryTextPart[]): string {
+  const html = (text: string) => escapeHtml(text).replaceAll("\n", "<br>");
+  return parts.map(part => part.kind === "added" ? '<ins class="diff-add">' + html(part.text) + "</ins>"
+    : part.kind === "removed" ? '<del class="diff-del">' + html(part.text) + "</del>"
+    : html(part.text)).join("");
+}
+
+function renderRichParts(parts: readonly SharedHistoryRichPart[], tagOf: (id: string) => TagName | null): string {
+  return parts.map(part => {
+    const html = toHtml(part.runs, { tagOf });
+    if (part.kind === "added") return '<ins class="diff-add">' + html + "</ins>";
+    if (part.kind === "removed") return '<del class="diff-del">' + html + "</del>";
+    return html;
+  }).join("");
+}
+
+function renderCellDiff(cell: SharedHistoryCellDiff, tagOf: (id: string) => TagName | null): string {
+  if (cell.beforeRuns) {
+    return '<div data-history-before><strong>Before</strong><div>' + toHtml(cell.beforeRuns, { tagOf }) + '</div></div>' +
+      '<div><strong data-history-label>After</strong><div>' + toHtml(cell.runs, { tagOf }) + '</div></div>';
+  }
+  if (cell.richParts) return renderRichParts(cell.richParts, tagOf);
+  return cell.parts ? renderTextParts(cell.parts) : toHtml(cell.runs, { tagOf });
+}
+
+function renderBadges(badges: readonly { readonly kind: string; readonly label: string }[]): string {
+  if (!badges.length) return "";
+  return '<p class="shared-history-change-badges">' +
+    badges.map(badge => '<span class="shared-history-badge" data-change="' + badge.kind + '">' + badge.label + "</span>").join("") +
+    "</p>";
+}
+
+type PreviewFocusTarget =
+  | { readonly kind: "button"; readonly action: string; readonly beatIndex: string | undefined }
+  | { readonly kind: "link"; readonly row: string; readonly cellIndex: number; readonly offset: number; readonly href: string }
+  | { readonly kind: "fallback" };
+
+// why: Counting selected content makes a link fragment address the same offset as the intact anchor.
+function selectedCellContent(cell: Element) {
+  const links: { link: HTMLAnchorElement; from: number; to: number }[] = [];
+  let text = "";
+  const visit = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      text += node.textContent ?? "";
+      return;
+    }
+    if (!(node instanceof Element) || node.matches("del, [data-history-before], [data-history-label]")) return;
+    const from = text.length;
+    if (node.matches("img, .video-embed-card, .who-anchor, .broll-key")) text += OBJ;
+    else if (node.nodeName === "BR") text += "\n";
+    else node.childNodes.forEach(visit);
+    if (node.matches("a[href]")) links.push({ link: node as HTMLAnchorElement, from, to: text.length });
+  };
+  visit(cell);
+  return { text, links };
+}
+
 export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTime: (time: Date) => string,
   notice: NoticePort["show"], renderHistory: () => Promise<void>) {
   let request: AbortController | undefined;
+  let compareRequest: AbortController | undefined;
   let preview: SharedHistoryPreview | undefined;
+  let outlineByBeat = new Map<string, number>();
+  let outlineByRow = new Map<string, number[]>();
+  let comparison: SharedHistoryComparison | undefined;
+  let openedVersion: SharedHistoryVersion | undefined;
+  let previousVersion: SharedHistoryVersion | undefined;
+  let showingChanges = false, comparing = false, saving = false, saveToken = 0;
   let versions: readonly SharedHistoryVersion[] = [];
   let source: SharedHistorySource | null = null;
   let online = false, active = false;
@@ -59,11 +128,26 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     reset();
   }
 
+  function clearPreview() {
+    compareRequest?.abort();
+    compareRequest = undefined;
+    preview = undefined;
+    outlineByBeat = new Map();
+    outlineByRow = new Map();
+    comparison = undefined;
+    openedVersion = undefined;
+    previousVersion = undefined;
+    showingChanges = false;
+    comparing = false;
+    saving = false;
+    saveToken++;
+  }
+
   function reset() {
     request?.abort();
     request = undefined;
     source?.closePreview();
-    preview = undefined;
+    clearPreview();
     versions = [];
     canName = false;
     active = ports.active();
@@ -149,7 +233,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   async function loadList(returnTo?: string) {
     const from = source;
     if (!from) return;
-    preview = undefined;
+    clearPreview();
     message("Loading versions…");
     const signal = begin();
     try {
@@ -164,33 +248,191 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     }
   }
 
+  function focusCells(list: HTMLElement, row: string, cellIndex: number) {
+    const members = new Map<string, { offset: number; text: string }>();
+    let rowText = "";
+    for (const index of outlineByRow.get(row) ?? []) {
+      const entry = preview?.outline[index];
+      if (!entry || !("beat" in entry)) continue;
+      const runs = cellIndex === 0 ? entry.beat.visual : entry.beat.narration;
+      const text = runs.map(run => run.atom ? OBJ : run.text).join("");
+      if (text && rowText) rowText += cellIndex === 0 ? "\n" : entry.beat.joined?.glue ?? "";
+      members.set(entry.beat.id, { offset: rowText.length, text });
+      rowText += text;
+    }
+    return Array.from(list.querySelectorAll<HTMLElement>('article[data-beat-row]:not([data-change="removed"])')).flatMap(article => {
+      if (article.dataset.beatRow !== row) return [];
+      const cell = article.querySelectorAll("[data-history-cell]")[cellIndex];
+      const member = members.get(article.dataset.beatId ?? "");
+      if (!cell || !member) return [];
+      const content = selectedCellContent(cell);
+      const compared = article.hasAttribute("data-change");
+      // why: Recovered or transformed content can differ from the member projection, so its offsets cannot be reused.
+      if (content.text !== (compared ? rowText : member.text)) return [];
+      return [{ offset: compared ? 0 : member.offset, links: content.links }];
+    });
+  }
+
+  function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
+    const active = document.activeElement;
+    if (!active || !list.contains(active)) return null;
+    const button = active.closest<HTMLButtonElement>("button[data-shared-history]");
+    if (button?.dataset.sharedHistory) {
+      return { kind: "button", action: button.dataset.sharedHistory, beatIndex: button.dataset.beatIndex };
+    }
+    const link = active.closest<HTMLAnchorElement>("a[href]");
+    if (!link) return null;
+    const article = link.closest<HTMLElement>("article");
+    const row = article?.dataset.beatRow;
+    const cellIndex = Array.from(article?.querySelectorAll("[data-history-cell]") ?? []).findIndex(cell => cell.contains(link));
+    if (row && cellIndex >= 0) {
+      for (const { offset, links } of focusCells(list, row, cellIndex)) {
+        const match = links.find(range => range.link === link);
+        if (match) return { kind: "link", row, cellIndex, offset: offset + match.from, href: link.getAttribute("href") ?? "" };
+      }
+    }
+    return { kind: "fallback" };
+  }
+
+  function restorePreviewFocus(list: HTMLElement, saved: PreviewFocusTarget | null): void {
+    if (!saved) return;
+    let target: HTMLElement | undefined | null;
+    if (saved.kind === "button") {
+      target = saved.action === "put-back" && saved.beatIndex !== undefined
+        ? list.querySelector<HTMLButtonElement>('[data-shared-history="put-back"][data-beat-index="' + saved.beatIndex + '"]')
+        : list.querySelector<HTMLButtonElement>('[data-shared-history="' + saved.action + '"]');
+    } else if (saved.kind === "link") {
+      for (const { offset, links } of focusCells(list, saved.row, saved.cellIndex)) {
+        const point = saved.offset - offset;
+        target = links.find(({ link, from, to }) => from <= point && point < to && link.getAttribute("href") === saved.href)?.link;
+        if (target) break;
+      }
+    }
+    (target ?? list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]') ?? list.querySelector<HTMLElement>("h3"))?.focus();
+  }
+
+  function renderPreview(focusHeading: boolean) {
+    const list = listElement();
+    if (!list || !preview || !openedVersion) return;
+    const opened = preview;
+    const version = openedVersion;
+    const previous = previousVersion;
+    const activeDiff = showingChanges ? comparison?.diff : undefined;
+    const diffTags = activeDiff?.tags;
+    const tagOf = (id: string): TagName | null => diffTags?.[id] ?? defaultTagOf(id);
+    const titleHtml = activeDiff?.title.changed && activeDiff.title.parts
+      ? renderTextParts(activeDiff.title.parts) : escapeHtml(opened.title);
+    const changesButton = previous
+      ? '<button type="button" class="btn-outline shared-history-changes-toggle" data-shared-history="changes" aria-pressed="' +
+        (showingChanges && !comparing) + '"' + (comparing ? ' aria-disabled="true"' : "") + '>Show changes</button>'
+      : "";
+    let compareMeta = "";
+    if (comparing) {
+      compareMeta = '<p class="history-older-meta shared-history-compare-meta" role="status">Comparing versions…</p>';
+    } else if (activeDiff && previous) {
+      const previousLabel = previous.name
+        ? previous.name + " (" + formatTime(new Date(previous.at)) + ")" : formatTime(new Date(previous.at));
+      const editors = version.names.length ? "Edited by " + version.names.join(" · ") : "Editors unnamed";
+      const summary = activeDiff.hasChanges
+        ? "Changes since " + previousLabel + " · " + editors : "No changes since " + previousLabel + ".";
+      compareMeta = '<p class="history-older-meta shared-history-compare-meta" role="status">' + escapeHtml(summary) + "</p>";
+    }
+    const diffBeatIds = activeDiff
+      ? new Set(activeDiff.entries.filter(entry => entry.kind === "beat").map(entry => entry.id))
+      : undefined;
+    const putBackButton = (index: number, label = "Put this beat back") =>
+      '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + index +
+      '">' + label + "</button>";
+    const beatsHtml = activeDiff
+      ? activeDiff.entries.map(entry => {
+        if (entry.kind === "heading") {
+          const badges = [
+            ...(entry.status === "added" ? [{ kind: "added", label: "Added" }] : []),
+            ...(entry.status === "removed" ? [{ kind: "removed", label: "Removed" }] : []),
+            ...(entry.moved ? [{ kind: "moved", label: "Moved" }] : [])
+          ];
+          return '<h4 data-change="' + entry.status + '"' + (entry.moved ? ' data-moved="true"' : "") + ">" +
+            (entry.parts ? renderTextParts(entry.parts) : escapeHtml(entry.name)) + renderBadges(badges) + "</h4>";
+        }
+        const badges = [
+          ...(entry.status === "added" ? [{ kind: "added", label: "Added" }] : []),
+          ...(entry.status === "removed" ? [{ kind: "removed", label: "Removed" }] : []),
+          ...(entry.moved ? [{ kind: "moved", label: "Moved" }] : []),
+          ...(entry.formattingChanged ? [{ kind: "format", label: "Formatting changed" }] : []),
+          ...(entry.pictureChanged ? [{ kind: "picture", label: "Picture changed" }] : [])
+        ];
+        const ownIndex = outlineByBeat.get(entry.id);
+        const ownItem = ownIndex !== undefined ? opened.outline[ownIndex] : undefined;
+        const rowId = ownItem && "beat" in ownItem ? ownItem.beat.row : entry.id;
+        const extraMembers = entry.status === "removed"
+          ? []
+          : (outlineByRow.get(entry.id) ?? []).filter(index => {
+            const item = opened.outline[index];
+            return !!item && "beat" in item && item.beat.id !== entry.id && !diffBeatIds?.has(item.beat.id);
+          });
+        const putBackIndices = [
+          ...(ownIndex !== undefined ? [ownIndex] : []),
+          ...extraMembers
+        ];
+        return '<article data-beat-id="' + escapeHtml(entry.id) + '" data-beat-row="' + escapeHtml(rowId) +
+          '" data-change="' + entry.status + '"' +
+          (entry.moved ? ' data-moved="true"' : "") +
+          (entry.formattingChanged ? ' data-format-changed="true"' : "") + ">" +
+          renderBadges(badges) +
+          "<div>" + (entry.imageRef ? storedImageMarkup(entry.imageRef) : "") +
+          '<div data-history-cell>' + renderCellDiff(entry.visual, tagOf) + "</div></div>" +
+          '<div data-history-cell>' + renderCellDiff(entry.narration, tagOf) + "</div>" +
+          putBackIndices.map((index, order) => putBackButton(index, putBackIndices.length > 1
+            ? "Put beat " + (order + 1) + " of " + putBackIndices.length + " back" : undefined)).join("") +
+          "</article>";
+      }).join("")
+      : opened.outline.map((entry, index) => {
+        if ("heading" in entry) return "<h4>" + escapeHtml(entry.heading) + "</h4>";
+        const beat = entry.beat;
+        const picture = normalizeImageRef(beat.fields.imageRef);
+        return '<article data-beat-id="' + escapeHtml(beat.id) + '" data-beat-row="' + escapeHtml(beat.row) + '"><div>' +
+          (picture ? storedImageMarkup(picture) : "") +
+          '<div data-history-cell>' + toHtml(beat.visual) + '</div></div><div data-history-cell>' + toHtml(beat.narration) + "</div>" +
+          putBackButton(index) + "</article>";
+      }).join("");
+    const savedFocus = focusHeading ? null : capturePreviewFocus(list);
+    list.innerHTML = '<section class="shared-history-preview" contenteditable="false" aria-label="Read-only version">' +
+      '<h3 tabindex="-1">' + titleHtml + '</h3><p class="history-older-meta">Read-only · ' +
+      escapeHtml(formatTime(new Date(version.at))) + "</p>" +
+      '<div class="shared-history-actions"><button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>' +
+      changesButton +
+      '<button type="button" class="btn-outline" data-shared-history="save"' +
+      (saving ? ' aria-disabled="true"' : "") + '>Save a copy…</button></div>' +
+      compareMeta + '<div class="shared-history-beats">' + beatsHtml + "</div></section>";
+    if (focusHeading) list.querySelector<HTMLElement>("h3")?.focus();
+    else restorePreviewFocus(list, savedFocus);
+  }
+
   async function open(version: SharedHistoryVersion) {
     const from = source;
     if (!from) return;
     versionId = version.id;
+    clearPreview();
+    const index = versions.findIndex(entry => entry.id === version.id);
+    const previous = index >= 0 ? versions[index + 1] : undefined;
     const signal = begin();
     message("Opening version…");
     try {
       const opened = await from.read(version, signal);
       if (!current(signal)) return;
       preview = opened;
-      const list = listElement();
-      if (!list) return;
-      list.innerHTML = '<section class="shared-history-preview" contenteditable="false" aria-label="Read-only version">' +
-        '<h3 tabindex="-1">' + escapeHtml(opened.title) + '</h3><p class="history-older-meta">Read-only · ' +
-        escapeHtml(formatTime(new Date(version.at))) + '</p>' +
-        '<div class="shared-history-actions"><button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>' +
-        '<button type="button" class="btn-outline" data-shared-history="save">Save a copy…</button></div><div class="shared-history-beats">' +
-        opened.outline.map((entry, index) => {
-          if ("heading" in entry) return '<h4>' + escapeHtml(entry.heading) + '</h4>';
-          const beat = entry.beat;
-          const picture = normalizeImageRef(beat.fields.imageRef);
-          return '<article><div>' + (picture ? storedImageMarkup(picture) : "") +
-            toHtml(beat.visual) + '</div><div>' + toHtml(beat.narration) + '</div>' +
-            '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + index +
-            '">Put this beat back</button></article>';
-        }).join("") + '</div></section>';
-      list.querySelector<HTMLElement>("h3")?.focus();
+      outlineByBeat = new Map();
+      outlineByRow = new Map();
+      opened.outline.forEach((item, at) => {
+        if (!("beat" in item)) return;
+        outlineByBeat.set(item.beat.id, at);
+        const members = outlineByRow.get(item.beat.row) ?? [];
+        members.push(at);
+        outlineByRow.set(item.beat.row, members);
+      });
+      openedVersion = version;
+      previousVersion = previous;
+      renderPreview(true);
       void opened.loadPictures(signal).catch(() => {});
     } catch {
       if (isCurrentRequest(signal)) {
@@ -200,6 +442,43 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           list.insertAdjacentHTML("beforeend", '<button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>');
           list.querySelector("button")?.focus();
         }
+      }
+    }
+  }
+
+  async function toggleChanges() {
+    const from = source;
+    if (!from || !preview || !openedVersion || !previousVersion || comparing) return;
+    if (showingChanges) {
+      showingChanges = false;
+      renderPreview(false);
+      return;
+    }
+    if (comparison) {
+      showingChanges = true;
+      renderPreview(false);
+      return;
+    }
+    compareRequest?.abort();
+    const controller = new AbortController();
+    compareRequest = controller;
+    const signal = controller.signal;
+    comparing = true;
+    renderPreview(false);
+    try {
+      const compared = await from.compare(openedVersion, previousVersion, signal);
+      if (compareRequest !== controller || !current(signal)) return;
+      comparing = false;
+      comparison = compared;
+      showingChanges = true;
+      renderPreview(false);
+      void compared.loadPictures(signal).catch(() => {});
+    } catch {
+      if (compareRequest === controller && isCurrentRequest(signal)) {
+        comparing = false;
+        showingChanges = false;
+        renderPreview(false);
+        notice(from.online() ? "Could not compare these versions. Check your connection and try again." : OFFLINE, "warn");
       }
     }
   }
@@ -245,15 +524,20 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     });
   }
 
-  async function save(button: HTMLButtonElement, opened: SharedHistoryPreview, signal: AbortSignal) {
-    if (button.getAttribute("aria-disabled") === "true") return;
-    button.setAttribute("aria-disabled", "true");
+  async function save(opened: SharedHistoryPreview, signal: AbortSignal) {
+    if (saving) return;
+    saving = true;
+    const token = ++saveToken;
+    listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="save"]')?.setAttribute("aria-disabled", "true");
     try {
       await opened.saveCopy(signal);
     } catch {
-      if (current(signal)) notice("Could not save this version. Check that its pictures are available and try again.", "warn");
+      if (saveToken === token && current(signal)) notice("Could not save this version. Check that its pictures are available and try again.", "warn");
     } finally {
-      button.removeAttribute("aria-disabled");
+      if (saveToken === token) {
+        saving = false;
+        listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="save"]')?.removeAttribute("aria-disabled");
+      }
     }
   }
 
@@ -274,7 +558,8 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     if (sharedHistory === "cancel-name") showList(button.closest(".history-card")?.querySelector<HTMLButtonElement>("[data-shared-version]")?.dataset.sharedVersion);
     const signal = request?.signal;
     if (!preview || !signal || !current(signal)) return true;
-    if (sharedHistory === "save") void save(button, preview, signal);
+    if (sharedHistory === "changes") void toggleChanges();
+    if (sharedHistory === "save") void save(preview, signal);
     if (sharedHistory === "put-back") {
       const entry = preview.outline[Number(beatIndex)];
       if (entry && "beat" in entry) {

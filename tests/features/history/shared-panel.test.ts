@@ -12,6 +12,10 @@ const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false, res
 const preview: SharedHistoryPreview = {
   title: "Old version", outline: [], loadPictures: async () => {}, saveCopy: async () => true
 };
+const emptyDiff = {
+  diff: { hasChanges: false, title: { changed: false, text: "Old version" }, entries: [] },
+  loadPictures: async () => {}
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,14 +28,16 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   document.body.innerHTML = '<section id="history-panel"><div id="history-list"></div></section>';
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
+  const noticeFake = fakeNotices();
   const source: SharedHistorySource = {
-    online: () => true, list: async () => listed(version), read: async () => preview, putBack: () => false,
+    online: () => true, list: async () => listed(version), read: async () => preview,
+    compare: async () => emptyDiff, putBack: () => false,
     name: async () => {}, restore: async () => "noop", closePreview: () => {}, ...fields
   };
   let current = source;
   const panel = createSharedHistoryPanel({
     active: () => true, current: () => current, onChange: () => () => {}
-  }, time => time.toISOString(), fakeNotices().notices.show, async () => {});
+  }, time => time.toISOString(), noticeFake.notices.show, async () => {});
   list.addEventListener("click", event => { panel.click(event); });
   const click = (selector: string) => {
     const button = list.querySelector<HTMLButtonElement>(selector);
@@ -39,7 +45,10 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
     button.click();
     return button;
   };
-  return { panel, list, click, replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; } };
+  return {
+    panel, list, click, notices: noticeFake.shown,
+    replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; }
+  };
 }
 
 test("a failed relay list explains how to retry and can be reopened", async t => {
@@ -173,4 +182,624 @@ test("a named cut stays visible within a single calendar group", async t => {
   const named = list.querySelector('[data-shared-version="named"]');
   assert.ok(named);
   assert.equal(named.closest("details:not([open])"), null);
+});
+
+test("Show changes compares a selected version with the previous one and toggles back", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada", "Bea"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: ["Ada"], kind: "store", name: null }
+  ];
+  const calls: string[] = [];
+  const { panel, list, click } = setup({
+    list: async () => listed(...cuts),
+    read: async () => ({
+      ...preview,
+      title: "Draft",
+      outline: [
+        {
+          beat: {
+            id: "B", row: "B", narration: [{ text: "brXavo", marks: {} }], visual: [{ text: "b", marks: {} }],
+            fields: {}, joined: null, placement: { scene: null, left: null, right: null, sceneOrder: ["B"] }
+          }
+        }
+      ]
+    }),
+    compare: async (selected, previous) => {
+      calls.push(selected.id + "<-" + previous.id);
+      return {
+        diff: {
+          hasChanges: true,
+          title: { changed: false, text: "Draft" },
+          entries: [
+            {
+              kind: "beat", id: "B", status: "changed", moved: true, imageRef: null,
+              visual: { runs: [{ text: "b", marks: {} }], formattingChanged: false, changed: false },
+              narration: {
+                runs: [{ text: "brXavo", marks: {} }],
+                parts: [{ kind: "same", text: "br" }, { kind: "added", text: "X" }, { kind: "removed", text: "z" }, { kind: "same", text: "avo" }],
+                formattingChanged: false, changed: true
+              },
+              pictureChanged: false, formattingChanged: false
+            },
+            {
+              kind: "beat", id: "F", status: "changed", moved: false, imageRef: null,
+              visual: { runs: [], formattingChanged: false, changed: false },
+              narration: {
+                runs: [{ text: "b", marks: {} }, { text: "ra", marks: { b: true } }, { text: "vo", marks: {} }],
+                formattingChanged: true, changed: true
+              },
+              pictureChanged: false, formattingChanged: true
+            },
+            {
+              kind: "beat", id: "R", status: "removed", moved: false, imageRef: null,
+              visual: { runs: [{ text: "old v", marks: {} }], formattingChanged: false, changed: false },
+              narration: { runs: [{ text: "gone", marks: {} }], formattingChanged: false, changed: false },
+              pictureChanged: false, formattingChanged: false
+            }
+          ]
+        },
+        loadPictures: async () => {}
+      };
+    }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+  const toggle = list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]');
+  assert.ok(toggle);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.deepEqual(calls, ["2<-1"]);
+  assert.equal(list.querySelector('[data-shared-history="changes"]')?.getAttribute("aria-pressed"), "true");
+  assert.equal(list.querySelector("ins.diff-add")?.textContent, "X");
+  assert.equal(list.querySelector("del.diff-del")?.textContent, "z");
+  assert.match(list.querySelector(".shared-history-compare-meta")?.textContent ?? "", /Ada · Bea/);
+  assert.match(list.querySelector('article[data-change="changed"][data-moved="true"]')?.textContent ?? "", /Moved/);
+  assert.match(list.querySelector('article[data-format-changed="true"]')?.textContent ?? "", /Formatting changed/);
+  assert.equal(list.querySelector('article[data-format-changed="true"] strong')?.textContent, "ra");
+  assert.match(list.querySelector('article[data-change="removed"]')?.textContent ?? "", /Removed/);
+  assert.equal(list.querySelector('article[data-change="removed"] [data-shared-history="put-back"]'), null);
+  click('[data-shared-history="changes"]');
+  assert.equal(list.querySelector('[data-shared-history="changes"]')?.getAttribute("aria-pressed"), "false");
+  assert.equal(list.querySelector("ins.diff-add"), null);
+  click('[data-shared-history="changes"]');
+  assert.deepEqual(calls, ["2<-1"]);
+  assert.equal(list.querySelector("ins.diff-add")?.textContent, "X");
+
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-version="1"]');
+  await settle();
+  assert.equal(list.querySelector('[data-shared-history="changes"]'), null);
+});
+
+test("Show changes reports no changes and recovers when comparison fails or is superseded", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: [], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: [], kind: "store", name: null }
+  ];
+  let mode: "empty" | "fail" | "hold" = "empty";
+  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const { panel, list, click, notices } = setup({
+    list: async () => listed(...cuts),
+    compare: async () => {
+      if (mode === "fail") throw new Error("compare failed");
+      if (mode === "hold") return held.promise;
+      return emptyDiff;
+    }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.match(list.querySelector(".shared-history-compare-meta")?.textContent ?? "", /No changes since/);
+
+  mode = "fail";
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-version="2"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.ok(list.querySelector(".shared-history-preview"));
+  assert.equal(list.querySelector('[data-shared-history="changes"]')?.getAttribute("aria-pressed"), "false");
+  assert.match(notices.at(-1)?.message ?? "", /Could not compare these versions/);
+
+  mode = "hold";
+  click('[data-shared-history="changes"]');
+  assert.equal(list.querySelector(".shared-history-compare-meta")?.textContent, "Comparing versions…");
+  click('[data-shared-history="back"]');
+  await settle();
+  held.resolve(emptyDiff);
+  await settle();
+  assert.equal(list.querySelector(".shared-history-preview"), null);
+  assert.ok(list.querySelector('[data-shared-version="2"]'));
+});
+
+test("Save a copy survives comparison toggles, blocks double delivery across comparison re-renders, and cancels on leave", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: ["Ada"], kind: "store", name: null }
+  ];
+  let saveCalls = 0;
+  let lastSaveSignal: AbortSignal | undefined;
+  let lastCompareSignal: AbortSignal | undefined;
+  let holdSave = deferred<boolean>();
+  let holdCompare = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const { panel, list, click } = setup({
+    list: async () => listed(...cuts),
+    read: async version => ({
+      title: "Cut " + version.id,
+      outline: [{ beat: { id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: [] }, joined: null, visual: [], narration: [{ text: "hello", marks: {} }], fields: {} } }],
+      loadPictures: async () => {},
+      saveCopy: async signal => {
+        saveCalls++;
+        lastSaveSignal = signal;
+        return holdSave.promise;
+      }
+    }),
+    compare: async (_version, _previous, signal) => {
+      lastCompareSignal = signal;
+      return holdCompare.promise;
+    }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+
+  click('[data-shared-history="save"]');
+  assert.equal(saveCalls, 1);
+  assert.equal(lastSaveSignal?.aborted, false);
+  click('[data-shared-history="changes"]');
+  assert.equal(lastSaveSignal?.aborted, false);
+  holdCompare.resolve(emptyDiff);
+  await settle();
+  assert.equal(lastSaveSignal?.aborted, false);
+  assert.equal(list.querySelector('[data-shared-history="save"]')?.getAttribute("aria-disabled"), "true");
+  click('[data-shared-history="save"]');
+  assert.equal(saveCalls, 1);
+  holdSave.resolve(true);
+  await settle();
+  assert.equal(list.querySelector('[data-shared-history="save"]')?.getAttribute("aria-disabled"), null);
+
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-version="2"]');
+  await settle();
+  holdSave = deferred<boolean>();
+  holdCompare = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  click('[data-shared-history="changes"]');
+  const saveButton = list.querySelector<HTMLButtonElement>('[data-shared-history="save"]');
+  assert.ok(saveButton);
+  saveButton.focus();
+  click('[data-shared-history="save"]');
+  assert.equal(saveCalls, 2);
+  holdCompare.resolve(emptyDiff);
+  await settle();
+  assert.equal(document.activeElement, list.querySelector('[data-shared-history="save"]'));
+  assert.equal(list.querySelector('[data-shared-history="save"]')?.getAttribute("aria-disabled"), "true");
+  click('[data-shared-history="save"]');
+  assert.equal(saveCalls, 2);
+  holdSave.resolve(true);
+  await settle();
+
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-version="2"]');
+  await settle();
+  holdSave = deferred<boolean>();
+  holdCompare = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  click('[data-shared-history="save"]');
+  click('[data-shared-history="changes"]');
+  assert.equal(lastSaveSignal?.aborted, false);
+  assert.equal(lastCompareSignal?.aborted, false);
+  click('[data-shared-history="back"]');
+  assert.equal(lastSaveSignal?.aborted, true);
+  assert.equal(lastCompareSignal?.aborted, true);
+});
+
+test("Show changes renders mixed rich content, removed headings, mover-only badges, and unfiltered predecessors", async t => {
+  const sha = "a".repeat(64);
+  const now = new Date(2026, 4, 15, 16, 0).getTime();
+  const cuts: SharedHistoryVersion[] = [
+    { id: "4", sequence: 4, at: now, names: ["Ada"], kind: "store", name: "Draft 2" },
+    { id: "3", sequence: 3, at: now - 5 * 60_000, names: ["Bea"], kind: "store", name: null },
+    { id: "2", sequence: 2, at: now - 50 * 60_000, names: ["Ada"], kind: "store", name: "Draft 1" },
+    { id: "1", sequence: 1, at: now - 90 * 60_000, names: ["Bea"], kind: "store", name: null }
+  ];
+  const calls: string[] = [];
+  const { panel, list, click } = setup({
+    list: async () => listed(...cuts),
+    compare: async (version, previous) => {
+      calls.push(version.id + "<-" + previous.id);
+      return {
+        diff: {
+          hasChanges: true,
+          title: { changed: false, text: "Cut " + version.id },
+          tags: { t_mug: { cat: "prop", name: "Red mug" } },
+          entries: [
+            { kind: "heading", id: "H1", name: "Old Scene", status: "removed", moved: false },
+            {
+              kind: "beat", id: "B", status: "unchanged", moved: false, imageRef: null,
+              visual: { runs: [{ text: "b", marks: {} }], formattingChanged: false, changed: false },
+              narration: { runs: [{ text: "bravo", marks: {} }], formattingChanged: false, changed: false },
+              pictureChanged: false, formattingChanged: false
+            },
+            {
+              kind: "beat", id: "A", status: "changed", moved: true, imageRef: null,
+              visual: {
+                runs: [],
+                richParts: [
+                  {
+                    kind: "same",
+                    runs: [
+                      { atom: "image", ref: { sha256: sha, mime: "image/png" }, text: "", marks: {} },
+                      { atom: "video", href: "https://example.com/clip", host: "example.com", text: "", marks: {} },
+                      { text: "Bold", marks: { b: true } },
+                      { text: "Link", marks: { href: "https://example.com/doc" } },
+                      { text: "Mug", marks: { tag: "t_mug" } }
+                    ]
+                  },
+                  { kind: "added", runs: [{ text: " X", marks: {} }] }
+                ],
+                formattingChanged: false, changed: true
+              },
+              narration: {
+                runs: [{ text: "alpha moved", marks: {} }],
+                parts: [{ kind: "same", text: "alpha" }, { kind: "added", text: " moved" }],
+                formattingChanged: false, changed: true
+              },
+              pictureChanged: false, formattingChanged: false
+            }
+          ]
+        },
+        loadPictures: async () => {}
+      };
+    }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-history="named"]');
+  click('[data-shared-version="4"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.deepEqual(calls, ["4<-3"]);
+  const removedHeading = list.querySelector('h4[data-change="removed"]');
+  assert.ok(removedHeading);
+  assert.match(removedHeading.textContent ?? "", /Old Scene.*Removed/);
+  const articles = list.querySelectorAll("article");
+  assert.equal(articles[0]?.getAttribute("data-moved"), null);
+  assert.equal(articles[0]?.querySelector('[data-change="moved"]'), null);
+  assert.equal(articles[1]?.getAttribute("data-moved"), "true");
+  assert.equal(articles[1]?.querySelector('[data-change="moved"]')?.textContent, "Moved");
+  assert.equal(articles[1]?.querySelector("img.comment-img")?.getAttribute("data-blob"), sha);
+  assert.equal(articles[1]?.querySelector("a.video-embed-card")?.getAttribute("href"), "https://example.com/clip");
+  assert.equal(articles[1]?.querySelector("strong")?.textContent, "Bold");
+  assert.equal(articles[1]?.querySelector('a[href="https://example.com/doc"]')?.textContent, "Link");
+  assert.equal(articles[1]?.querySelector('span.tag-anchor[data-tag-name="Red mug"]')?.textContent, "Mug");
+  assert.equal(articles[1]?.querySelector("ins.diff-add")?.textContent, " X");
+
+  click('[data-shared-history="back"]');
+  await settle();
+  click('[data-shared-history="named"]');
+  click('[data-shared-version="2"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+  assert.deepEqual(calls, ["4<-3", "2<-1"]);
+});
+
+test("keyboard focus stays on the equivalent surviving inline link across comparison load and handles multiple and removed links", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: ["Ada"], kind: "store", name: null }
+  ];
+  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const { panel, list, click } = setup({
+    list: async () => listed(...cuts),
+    read: async () => ({
+      ...preview,
+      title: "Links",
+      outline: [{
+        beat: {
+          id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: ["A"] }, joined: null,
+          visual: [
+            { text: "One", marks: { href: "https://example.com/same" } },
+            { text: " ", marks: {} },
+            { text: "Two", marks: { href: "https://example.com/same" } },
+            { text: "!", marks: {} }
+          ],
+          narration: [{ text: "Keep", marks: { href: "https://example.com/keep" } }],
+          fields: {}
+        }
+      }]
+    }),
+    compare: async () => held.promise
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+
+  click('[data-shared-history="changes"]');
+  const secondLink = list.querySelectorAll<HTMLAnchorElement>('a[href="https://example.com/same"]')[1];
+  assert.ok(secondLink);
+  secondLink.focus();
+  assert.equal(document.activeElement, secondLink);
+
+  held.resolve({
+    diff: {
+      hasChanges: true,
+      title: { changed: false, text: "Links" },
+      entries: [{
+        kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+        visual: {
+          runs: [],
+          richParts: [
+            { kind: "removed", runs: [{ text: "Old", marks: { href: "https://example.com/gone" } }] },
+            {
+              kind: "same",
+              runs: [
+                { text: "One", marks: { href: "https://example.com/same" } },
+                { text: " ", marks: {} },
+                { text: "Two", marks: { href: "https://example.com/same" } }
+              ]
+            },
+            { kind: "added", runs: [{ text: "!", marks: {} }] }
+          ],
+          formattingChanged: false, changed: true
+        },
+        narration: {
+          runs: [{ text: "Keep", marks: { href: "https://example.com/keep" } }],
+          formattingChanged: false, changed: false
+        },
+        pictureChanged: false, formattingChanged: false
+      }]
+    },
+    loadPictures: async () => {}
+  });
+  await settle();
+
+  const resolvedLinks = list.querySelectorAll<HTMLAnchorElement>('a[href="https://example.com/same"]');
+  assert.equal(resolvedLinks.length, 2);
+  assert.equal(document.activeElement, resolvedLinks[1]);
+
+  const removedLink = list.querySelector<HTMLAnchorElement>('del a[href="https://example.com/gone"]');
+  assert.ok(removedLink);
+  removedLink.focus();
+  click('[data-shared-history="changes"]');
+  assert.equal(list.querySelector('a[href="https://example.com/gone"]'), null);
+  assert.ok(list.contains(document.activeElement));
+  assert.notEqual(document.activeElement, document.body);
+});
+
+test("rich before and after views label both cuts and restore focus only to selected content", async t => {
+  const href = "https://example.com/same";
+  const selected = [{ text: "After link", marks: { href } }];
+  const { panel, list, click } = setup({
+    list: async () => listed(otherVersion, version),
+    read: async () => ({ ...preview, outline: [{ beat: {
+      id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: ["A"] }, joined: null,
+      visual: selected, narration: [], fields: {}
+    } }] }),
+    compare: async () => ({
+      diff: { ...emptyDiff.diff, hasChanges: true, entries: [{
+        kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+        visual: { beforeRuns: [{ text: "Before link", marks: { href } }], runs: selected, changed: true, formattingChanged: false },
+        narration: { runs: [], changed: false, formattingChanged: false },
+        pictureChanged: false, formattingChanged: false
+      }] },
+      loadPictures: async () => {}
+    })
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="new"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  list.querySelector<HTMLAnchorElement>("article a")?.focus();
+  await settle();
+  assert.deepEqual(Array.from(list.querySelectorAll("article strong"), label => label.textContent), ["Before", "After"]);
+  const [before, after] = list.querySelectorAll<HTMLAnchorElement>("article a");
+  assert.ok(before && after);
+  assert.equal(before.textContent, "Before link");
+  assert.equal(after.textContent, "After link");
+  assert.equal(document.activeElement, after);
+  before.focus();
+  click('[data-shared-history="changes"]');
+  assert.equal(document.activeElement, list.querySelector('[data-shared-history="changes"]'));
+});
+
+test("focus follows the second same-URL link when comparison splits both links into fragments", async t => {
+  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const href = "https://example.com/same";
+  const linked = (text: string) => ({ text, marks: { href } });
+  const space = { text: " ", marks: {} };
+  const visual = [linked("AlphaX"), space, linked("BetaY")];
+  const { panel, list, click } = setup({
+    list: async () => listed(otherVersion, version),
+    read: async () => ({
+      ...preview,
+      outline: [{ beat: {
+        id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: ["A"] }, joined: null,
+        visual, narration: [], fields: {}
+      } }]
+    }),
+    compare: () => held.promise
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="new"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  const links = () => Array.from(list.querySelectorAll<HTMLAnchorElement>('a[href="' + href + '"]'));
+  const secondLink = links()[1];
+  assert.equal(secondLink?.textContent, "BetaY");
+  secondLink?.focus();
+  assert.equal(document.activeElement, secondLink);
+
+  held.resolve({
+    diff: {
+      ...emptyDiff.diff, hasChanges: true,
+      entries: [{
+        kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+        visual: {
+          runs: visual, formattingChanged: false, changed: true,
+          richParts: [
+            { kind: "same", runs: [linked("Alpha")] },
+            { kind: "removed", runs: [{ text: "old text", marks: {} }] },
+            { kind: "added", runs: [linked("X")] },
+            { kind: "same", runs: [space, linked("Beta")] },
+            { kind: "added", runs: [linked("Y")] }
+          ]
+        },
+        narration: { runs: [], formattingChanged: false, changed: false },
+        pictureChanged: false, formattingChanged: false
+      }]
+    },
+    loadPictures: async () => {}
+  });
+  await settle();
+  const fragments = links();
+  assert.deepEqual(fragments.map(link => link.textContent), ["Alpha", "X", "Beta", "Y"]);
+  assert.equal(document.activeElement?.textContent, "Beta");
+
+  fragments[3]?.focus();
+  click('[data-shared-history="changes"]');
+  assert.equal(document.activeElement?.textContent, "BetaY");
+});
+
+test("comparison preserves Put this beat back for a joined member while omitting truly absent beats", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: ["Ada"], kind: "store", name: null }
+  ];
+  const putBackIds: string[] = [];
+  const { panel, list, click } = setup({
+    list: async () => listed(...cuts),
+    putBack: beat => { putBackIds.push(beat.id); return true; },
+    read: async () => ({
+      ...preview,
+      title: "Joined",
+      outline: [
+        {
+          beat: {
+            id: "A", row: "A", placement: { scene: null, left: null, right: "B", sceneOrder: ["A", "B"] }, joined: null,
+            visual: [{ text: "a", marks: {} }], narration: [{ text: "alpha", marks: {} }], fields: {}
+          }
+        },
+        {
+          beat: {
+            id: "B", row: "A", placement: { scene: null, left: "A", right: null, sceneOrder: ["A", "B"] },
+            joined: { into: "A", glue: " " },
+            visual: [{ text: "b", marks: {} }], narration: [{ text: "bravo", marks: {} }], fields: {}
+          }
+        }
+      ]
+    }),
+    compare: async () => ({
+      diff: {
+        hasChanges: true,
+        title: { changed: false, text: "Joined" },
+        entries: [
+          {
+            kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+            visual: { runs: [{ text: "a\nb", marks: {} }], formattingChanged: false, changed: true },
+            narration: {
+              runs: [{ text: "alpha bravo", marks: {} }],
+              parts: [{ kind: "same", text: "alpha" }, { kind: "added", text: " bravo" }],
+              formattingChanged: false, changed: true
+            },
+            pictureChanged: false, formattingChanged: false
+          },
+          {
+            kind: "beat", id: "B", status: "removed", moved: false, imageRef: null,
+            visual: { runs: [{ text: "b", marks: {} }], formattingChanged: false, changed: false },
+            narration: { runs: [{ text: "bravo", marks: {} }], formattingChanged: false, changed: false },
+            pictureChanged: false, formattingChanged: false
+          },
+          {
+            kind: "beat", id: "R", status: "removed", moved: false, imageRef: null,
+            visual: { runs: [{ text: "r", marks: {} }], formattingChanged: false, changed: false },
+            narration: { runs: [{ text: "removed", marks: {} }], formattingChanged: false, changed: false },
+            pictureChanged: false, formattingChanged: false
+          }
+        ]
+      },
+      loadPictures: async () => {}
+    })
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+
+  const articles = Array.from(list.querySelectorAll("article"));
+  assert.equal(articles.length, 3);
+  const putBackA = articles[0]?.querySelector<HTMLButtonElement>('[data-shared-history="put-back"]');
+  const putBackB = articles[1]?.querySelector<HTMLButtonElement>('[data-shared-history="put-back"]');
+  const putBackR = articles[2]?.querySelector<HTMLButtonElement>('[data-shared-history="put-back"]');
+  assert.ok(putBackA);
+  assert.ok(putBackB);
+  assert.equal(putBackR, null);
+  assert.equal(putBackA.textContent, "Put this beat back");
+  assert.equal(putBackB.textContent, "Put this beat back");
+  putBackB.click();
+  putBackA.click();
+  assert.deepEqual(putBackIds, ["B", "A"]);
+});
+
+test("comparison identifies each restore target when both cuts show one joined row", async t => {
+  const putBackIds: string[] = [];
+  const { panel, list, click } = setup({
+    list: async () => listed(otherVersion, version),
+    putBack: beat => { putBackIds.push(beat.id); return true; },
+    read: async () => ({
+      ...preview,
+      outline: [
+        { beat: {
+          id: "A", row: "A", placement: { scene: null, left: null, right: "B", sceneOrder: ["A", "B"] }, joined: null,
+          visual: [], narration: [{ text: "alpha", marks: {} }], fields: {}
+        } },
+        { beat: {
+          id: "B", row: "A", placement: { scene: null, left: "A", right: null, sceneOrder: ["A", "B"] },
+          joined: { into: "A", glue: " " }, visual: [], narration: [{ text: "bravo", marks: {} }], fields: {}
+        } }
+      ]
+    }),
+    compare: async () => ({
+      diff: {
+        ...emptyDiff.diff, hasChanges: true,
+        entries: [{
+          kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+          visual: { runs: [], formattingChanged: false, changed: false },
+          narration: { runs: [{ text: "alpha bravo", marks: {} }], formattingChanged: false, changed: true },
+          pictureChanged: false, formattingChanged: false
+        }]
+      },
+      loadPictures: async () => {}
+    })
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="new"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+
+  assert.equal(list.querySelectorAll("article").length, 1);
+  const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>('article [data-shared-history="put-back"]'));
+  const labels = ["Put beat 1 of 2 back", "Put beat 2 of 2 back"];
+  assert.deepEqual(buttons.map(button => button.textContent), labels);
+  assert.deepEqual(buttons.map(button => button.getAttribute("aria-label") ?? button.textContent), labels);
+  buttons.forEach(button => button.click());
+  assert.deepEqual(putBackIds, ["A", "B"]);
 });

@@ -16,12 +16,14 @@ export function startHistoryWorker(onFailure: () => void) {
   let pending: { resolve: (reply: HistoryWorkerReply) => void; reject: (error: Error) => void } | undefined;
   let closed = false;
   worker.onmessage = (event: MessageEvent<HistoryWorkerReply>) => {
+    if (closed) return;
     releaseUrl();
     const reply = pending;
     pending = undefined;
     reply?.resolve(event.data);
   };
   function fail() {
+    if (closed) return;
     close();
     onFailure();
   }
@@ -43,8 +45,13 @@ export function startHistoryWorker(onFailure: () => void) {
       if (pending) throw new Error("Another version is opening.");
       return new Promise((resolve, reject) => {
         const bytes = input.kind === "legacy" ? input.state : input.base;
-        worker.postMessage(input, bytes?.buffer instanceof ArrayBuffer ? [bytes.buffer] : []);
         pending = { resolve, reject };
+        try {
+          worker.postMessage(input, bytes?.buffer instanceof ArrayBuffer ? [bytes.buffer] : []);
+        } catch (error) {
+          pending = undefined;
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
       });
     },
     close
