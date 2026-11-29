@@ -34,7 +34,7 @@ test("guests see the stored cuts and frozen versions for their script only", asy
   const url = `scripts/${scriptId}/history/v1`;
   const list = await run.owner(url, {}, guest.token);
   assert.equal(list.status, 200);
-  assert.deepEqual(await list.json(), { canName: false, cuts: [
+  assert.deepEqual(await list.json(), { canName: false, restoreProtocol: 1, cuts: [
     { sequence: 2, createdAt: 3, editors: ["Bea", "Cam"], kind: "reconnect", name: "Draft" },
     { sequence: 1, createdAt: 2, editors: [], kind: "store", name: null },
     { id, createdAt: 1, editors: ["Ada"], kind: "legacy", name: null }

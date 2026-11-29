@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import * as Y from "yjs";
@@ -41,6 +43,8 @@ async function setup(t: TestContext) {
 
 test("the restore client uses owner credentials and attributes the committed restore to the editor", async t => {
   const f = await setup(t);
+  assert.equal((await f.ownerHttp.list(t.signal)).restoreSupported, true);
+  assert.equal((await f.guestHttp.list(t.signal)).restoreSupported, true);
   const proposal = await f.prepare(1);
   assert.ok(proposal.update);
   const before = f.stored();
@@ -61,6 +65,32 @@ test("the restore client uses owner credentials and attributes the committed res
   assert.deepEqual(cuts.map(cut => cut.sequence), [3, 2, 1]);
   assert.deepEqual(cuts.find(cut => cut.sequence === 2)?.beforeRestore,
     { targetSequence: 1, targetName: null, restoredBy: name, prominent: true });
+});
+
+test("a relay that only accepts the earlier restore route cannot commit through the restore client", async t => {
+  const requests: (string | undefined)[] = [];
+  const history = "/api/scripts/script/history/v1";
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    if (request.method === "GET" && request.url === history) {
+      response.end(JSON.stringify({ canName: true, cuts: [] }));
+    } else if (request.method === "POST" && request.url === `${history}/1/restore`) {
+      response.end(JSON.stringify({ kind: "restored" }));
+    } else {
+      response.writeHead(200, { "Content-Type": "text/plain" }).end("Welcome to Hocuspocus!");
+    }
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening", { signal: t.signal });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = sharedHistoryHttp(`http://127.0.0.1:${address.port}`, "script", "owner");
+  assert.deepEqual(await client.list(t.signal), { canName: true, restoreSupported: false, cuts: [] });
+  await assert.rejects(client.restore(1, { expectedSnapshot: Uint8Array.of(1), update: null }, "Owner", t.signal),
+    { message: "Invalid shared restore response." });
+  assert.equal(requests.length, 2);
+  assert.equal(requests.includes(`${history}/1/restore`), false);
 });
 
 test("a stale no-op is fenced after a delete-only edit and can be prepared again against a fresh head", async t => {

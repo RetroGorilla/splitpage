@@ -8,12 +8,14 @@ import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/re
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { fixture, STORE_OPTIONS } from "./local-store-fixture.ts";
 import { anchor, seed, written } from "./restore-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 import { ORIGIN, serverHarness } from "./server-harness.ts";
 
 const statusField = (id: string) => ({ kind: "beat", id, field: "status" } as const);
 const restoreEvents = (events: NativeRelayEvent[]) => events.filter(event => event.kind === "restored");
+const journalOptions = { ...STORE_OPTIONS, noticeJournal: true as const };
 
 async function setup(t: TestContext) {
   const kit = serverHarness(t);
@@ -182,3 +184,99 @@ test("an offline session catches up after a relay restart and ignores the same m
   assert.equal(restoreEvents(events).length, 1);
   written(session.commands.undo());
 });
+
+for (const [label, previousRestore, interveningRestore] of [
+  ["clears offline history after a missed restore", true, true],
+  ["keeps offline history after a previously acknowledged restore", true, false],
+  ["catches up an older retained copy without an acknowledgement", false, true]
+] as const) {
+  test(`an IndexedDB reopen ${label}`, async t => {
+    const f = await setup(t);
+    let beforeEdit = 1;
+    if (previousRestore) {
+      const committed = f.waitForStore();
+      written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "old ", {}));
+      await committed;
+      assert.equal(await f.http.restore(1, await f.prepare(1), "Owner", t.signal), "restored");
+      beforeEdit = await f.latest();
+    }
+    const extra = f.waitForStore();
+    written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "new ", {}));
+    await extra;
+
+    const { store } = fixture();
+    const signals = new RelaySignals(AbortSignal.any([t.signal, AbortSignal.timeout(10_000)]));
+    const bridge = new RelayBridge(`ws://127.0.0.1:${f.port}`, signals, ORIGIN);
+    t.after(() => bridge.close());
+    const url = await bridge.listen();
+    async function openCopy() {
+      const replica = await store.open(f.scriptId, journalOptions);
+      assert.equal(replica.kind, "opened");
+      const events: NativeRelayEvent[] = [];
+      const relay = openNativeRelay(replica.session, {
+        url, name: f.scriptId, token: f.guest.token, sessionOptions: journalOptions, reopen: replica.reopen,
+        onEvent(event) {
+          events.push(event);
+          if (event.kind === "synced") relay.releaseOfflineGate();
+          signals.notify();
+        }
+      });
+      t.after(async () => { relay.close(); await replica.closed; });
+      return { replica, relay, session: replica.session, events };
+    }
+    const original = await openCopy();
+    await signals.until(() => original.events.some(event => event.kind === "synced") || undefined);
+    assert.equal(original.replica.restored, false);
+    assert.deepEqual(restoreEvents(original.events), []);
+    original.relay.close();
+    assert.equal((await original.replica.closed).kind, "stored");
+
+    const uploads: (() => void)[] = [];
+    let held = true;
+    bridge.configure = link => { link.upload = (_, forward) => { if (held) uploads.push(forward); else forward(); }; };
+    const reopened = await openCopy();
+    assert.equal(reopened.replica.restored, true);
+    assert.equal(reopened.session.document().rows[0]?.audioText, "new alpha");
+    written(reopened.session.commands.setField(statusField("B"), "ready"));
+    written(reopened.session.commands.setField(statusField("C"), "shot"));
+    written(reopened.session.commands.undo());
+    let beforeSequence = await f.latest();
+    if (interveningRestore) {
+      const proposal = await f.prepare(beforeEdit);
+      assert.ok(proposal.update);
+      assert.equal(Y.decodeUpdate(proposal.update).structs.length, 0);
+      assert.equal(await f.http.restore(beforeEdit, proposal, "Owner", t.signal), "restored");
+      if (!previousRestore) {
+        const later = f.waitForStore();
+        written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "later ", {}));
+        await later;
+        beforeSequence = await f.latest();
+        assert.equal(await f.http.restore(beforeEdit, await f.prepare(beforeEdit), "Owner", t.signal), "restored");
+      }
+    }
+    held = false;
+    uploads.forEach(forward => forward());
+    await signals.until(() => reopened.events.some(event => event.kind === "synced") || undefined);
+    assert.equal(reopened.session.document().rows[0]?.audioText, interveningRestore ? "alpha" : "new alpha");
+    await f.kit.until(() => f.writer.session.document().rows[1]?.status === "ready" || undefined);
+    assert.deepEqual(reopened.session.document(), f.writer.session.document());
+    if (interveningRestore) {
+      assert.deepEqual(restoreEvents(reopened.events), [{ kind: "restored", beforeSequence }]);
+      assert.equal(reopened.session.commands.undo().kind, "unchanged");
+      assert.equal(reopened.session.commands.redo().kind, "unchanged");
+    } else {
+      assert.deepEqual(restoreEvents(reopened.events), []);
+      written(reopened.session.commands.redo());
+      written(reopened.session.commands.undo());
+      written(reopened.session.commands.undo());
+    }
+    written(reopened.session.commands.setField(statusField("C"), "ready"));
+    written(reopened.session.commands.undo());
+    assert.equal(reopened.session.document().rows[2]?.status, "todo");
+    reopened.relay.close();
+    assert.equal((await reopened.replica.closed).kind, "stored");
+    const reopenedAgain = await openCopy();
+    await signals.until(() => reopenedAgain.events.some(event => event.kind === "synced") || undefined);
+    assert.deepEqual(restoreEvents(reopenedAgain.events), []);
+  });
+}

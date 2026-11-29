@@ -1,4 +1,5 @@
 import { presenceName } from "../../../../shared/collaboration-presence.ts";
+import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../../../../shared/collaboration-restore.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
 
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -38,7 +39,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
 
   return {
     async list(signal: AbortSignal) {
-      const result: { cuts?: unknown; canName?: unknown } | null = await (await request(history, signal)).json();
+      const result: { cuts?: unknown; canName?: unknown; restoreProtocol?: unknown } | null = await (await request(history, signal)).json();
       if (!Array.isArray(result?.cuts) || typeof result.canName !== "boolean") throw new Error("Invalid versions list.");
       const cuts = result.cuts.map((entry: {
         id?: unknown; sequence?: unknown; createdAt?: unknown; editors?: unknown; kind?: unknown; name?: unknown;
@@ -55,7 +56,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
             Number.isSafeInteger(sequence) && sequence > 0) return { ...common, id: String(sequence), sequence, kind } as const;
         throw new Error("Invalid version entry.");
       });
-      return { canName: result.canName, cuts };
+      return { canName: result.canName, restoreSupported: result.restoreProtocol === HISTORY_RESTORE_PROTOCOL, cuts };
     },
     async readLegacy(id: string, signal: AbortSignal) {
       if (!VERSION_ID.test(id)) throw new Error("Invalid version.");
@@ -77,7 +78,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       new DataView(body.buffer).setUint32(0, expectedSnapshot.length);
       body.set(expectedSnapshot, 4);
       if (update) body.set(update, 4 + expectedSnapshot.length);
-      const response = await send(history + "/" + sequence + "/restore", signal, {
+      const response = await send(history + "/" + sequence + "/" + HISTORY_RESTORE_PATH, signal, {
         method: "POST", body,
         headers: {
           "Content-Type": "application/octet-stream",
@@ -87,6 +88,11 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       if (response.status !== 200 && response.status !== 409) {
         await response.body?.cancel();
         throw new SharedRestoreHttpError(response.status);
+      }
+      const contentType = response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "application/json") {
+        await response.body?.cancel();
+        throw new Error("Invalid shared restore response.");
       }
       const result: { kind?: unknown } | null = await response.json();
       signal.throwIfAborted();

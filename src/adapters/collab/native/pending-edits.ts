@@ -93,11 +93,15 @@ function isEncodedPlacement(value: unknown, orderCount: number): boolean {
     && value.order < orderCount;
 }
 
-export function encodeNativePendingEdits(data: NativePendingEditsData): Uint8Array {
-  return textEncoder.encode(JSON.stringify({ version: NATIVE_PENDING_EDITS_SCHEMA_VERSION, data }));
+export function encodeNativePendingEdits(data: NativePendingEditsData, lastRestore = 0): Uint8Array {
+  return textEncoder.encode(JSON.stringify({ version: NATIVE_PENDING_EDITS_SCHEMA_VERSION, data, ...(lastRestore > 0 && { lastRestore }) }));
 }
 
 export function decodeNativePendingEdits(bytes: Uint8Array): NativePendingEditsData {
+  return readNativeReplicaJournal(bytes).decodeEdits();
+}
+
+export function readNativeReplicaJournal(bytes: Uint8Array) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) throw new TypeError("Invalid pending edits journal");
   let parsed: unknown;
   try { parsed = JSON.parse(textDecoder.decode(bytes)); }
@@ -108,7 +112,14 @@ export function decodeNativePendingEdits(bytes: Uint8Array): NativePendingEditsD
   if (parsed.version !== NATIVE_PENDING_EDITS_SCHEMA_VERSION) {
     throw new DOMException(`Unsupported pending edits journal version: ${parsed.version}`, "VersionError");
   }
-  const { data } = parsed;
+  const { data, lastRestore } = parsed;
+  return {
+    lastRestore: isNonNegativeInt(lastRestore) ? lastRestore : 0,
+    decodeEdits: () => decodeNativePendingEditsData(data)
+  };
+}
+
+function decodeNativePendingEditsData(data: unknown): NativePendingEditsData {
   if (!isRecord(data) || !isNonNegativeInt(data.through) || !Array.isArray(data.entries)) {
     throw new TypeError("Invalid pending edits journal");
   }

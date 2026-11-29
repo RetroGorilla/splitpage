@@ -10,8 +10,9 @@ import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import { body, RequestError } from "./request-body.ts";
 import type { versionStorage } from "./version-storage.ts";
 import { presenceName } from "../shared/collaboration-presence.ts";
+import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../shared/collaboration-restore.ts";
 
-const ROUTE = /^\/api\/scripts\/([^/]+)\/history\/v1(?:\/([1-9]\d*)(?:\/(name|restore))?)?$/;
+const ROUTE = new RegExp(`^/api/scripts/([^/]+)/history/v1(?:/([1-9]\\d*)(?:/(name|restore|${HISTORY_RESTORE_PATH}))?)?$`);
 const decompress = promisify(zstdDecompress);
 const canName = (role: InvitationRole) => role === "owner";
 
@@ -34,7 +35,8 @@ export function historyRequests(
     const match = ROUTE.exec((request.url ?? "").split("?")[0] ?? "");
     if (!match) return false;
     const [, encodedScript = "", rawSequence, action] = match;
-    const method = action === "restore" ? "POST" : action === "name" ? "PUT" : "GET";
+    const restoring = action === "restore" || action === HISTORY_RESTORE_PATH;
+    const method = restoring ? "POST" : action === "name" ? "PUT" : "GET";
     const origin = request.headers.origin;
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Vary", "Origin");
@@ -45,7 +47,7 @@ export function historyRequests(
         if (!origin || request.headers["access-control-request-method"] !== method) throw new RequestError(403);
         response.writeHead(204, {
           "Access-Control-Allow-Methods": method,
-          "Access-Control-Allow-Headers": "Authorization, Content-Type" + (action === "restore" ? ", Splitpage-Restored-By" : "")
+          "Access-Control-Allow-Headers": "Authorization, Content-Type" + (restoring ? ", Splitpage-Restored-By" : "")
         }).end();
         return;
       }
@@ -58,7 +60,7 @@ export function historyRequests(
       function authorize() {
         try {
           const script = decodeURIComponent(encodedScript);
-          return { script, role: access.authenticate(script, token, action !== "restore").role };
+          return { script, role: access.authenticate(script, token, !restoring).role };
         } catch { throw new RequestError(403); }
       }
       const accessToScript = authorize();
@@ -68,12 +70,14 @@ export function historyRequests(
           ...history.list(script),
           ...legacy.list(script).map(({ id, createdAt, names }) => ({ id, createdAt, editors: names, kind: "legacy", name: null }))
         ].sort((a, b) => b.createdAt - a.createdAt);
-        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ canName: canName(accessToScript.role), cuts }));
+        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+          canName: canName(accessToScript.role), restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts
+        }));
         return;
       }
       const sequence = Number(rawSequence);
       if (!Number.isSafeInteger(sequence)) throw new RequestError(404);
-      if (action === "restore") {
+      if (restoring) {
         if (accessToScript.role !== "owner") throw new RequestError(403);
         const raw = await body(request, restore.maxPayload);
         let length: number;

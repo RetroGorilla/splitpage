@@ -1,6 +1,6 @@
 import { MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
-import { nativeStoreOpener } from "./local-store.ts";
+import { nativeStoreSession } from "./local-store.ts";
 import { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
 import { readInvitationSnapshot } from "./invitation-snapshot.ts";
@@ -49,8 +49,8 @@ const TEMPORARY_REFUSALS = new Set([
 
 export function openNativeRelay(session: Session, { url, name, token, sessionOptions, onEvent, reopen, onPresence, now = () => performance.now() }: NativeRelayOptions) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
-  const storeOpener = nativeStoreOpener(session);
-  if (storeOpener && reopen !== storeOpener) throw new Error("A store-backed relay requires its store's reopen function.");
+  const replica = nativeStoreSession(session);
+  if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
   const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
   let current = session, status = initialStatus;
   let closing = false;
@@ -60,8 +60,9 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
   relayUrl.searchParams.set("schema", "1");
   const providerUrl = new URL(relayUrl);
   providerUrl.searchParams.set(HISTORY_RESTORE_QUERY, "1");
-  let hasDownloaded = false;
-  let seenRestore = 0;
+  const retainedRestore = replica?.retainedRestore();
+  let hasDownloaded = retainedRestore !== undefined;
+  let seenRestore = retainedRestore ?? 0;
   let stopSettled: (() => void) | undefined;
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;
@@ -145,6 +146,7 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
       if (beforeSequence <= seenRestore) return;
       target.clearUndoAfterRestore(() => {
         seenRestore = beforeSequence;
+        replica?.rememberRestore(beforeSequence);
         emit({ kind: "restored", beforeSequence });
       });
     }
@@ -250,7 +252,10 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
         }
         if (restore?.kind === "sync") {
           if (returning) restoreApplied(restore.beforeSequence);
-          else seenRestore = Math.max(seenRestore, restore.beforeSequence);
+          else if (restore.beforeSequence > seenRestore) {
+            seenRestore = restore.beforeSequence;
+            replica?.rememberRestore(seenRestore);
+          }
           return;
         }
         if (payload !== "merge-too-large") return;
