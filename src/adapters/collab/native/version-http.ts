@@ -1,6 +1,6 @@
 import { presenceName } from "../../../../shared/collaboration-presence.ts";
 import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../../../../shared/collaboration-restore.ts";
-import { RELAY_MAX_PAYLOAD_BYTES, RELAY_TRANSFER_WINDOW_MS, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
+import { RELAY_MAX_PAYLOAD_BYTES, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
 
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -14,12 +14,19 @@ export class SharedRestoreHttpError extends Error {
   }
 }
 
-export function sharedHistoryHttp(origin: string, script: string, token: string) {
+export interface SharedHistoryTiming {
+  readonly headerMs: number;
+  readonly stallMs: number;
+}
+
+const HISTORY_TIMING: SharedHistoryTiming = Object.freeze({ headerMs: transferWindowMs(0), stallMs: transferWindowMs(0) });
+
+export function sharedHistoryHttp(origin: string, script: string, token: string, timing: SharedHistoryTiming = HISTORY_TIMING) {
   const path = "/api/scripts/" + encodeURIComponent(script);
   const history = "/history/v1";
 
   function send(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">,
-    timeoutMs = transferWindowMs(0)) {
+    timeoutMs: number | null = transferWindowMs(0)) {
     const headers = new Headers(options?.headers);
     headers.set("Authorization", "Bearer " + token);
     return fetch(new URL(path + suffix, origin), {
@@ -28,16 +35,46 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       cache: "no-store",
       credentials: "omit",
       redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+      signal: timeoutMs === null ? signal : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
     });
   }
 
   async function request(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">,
-    timeoutMs?: number) {
+    timeoutMs?: number | null) {
     const response = await send(suffix, signal, options, timeoutMs);
     if (response.ok) return response;
     await response.body?.cancel();
     throw new Error("Could not access shared versions.");
+  }
+
+  async function download(suffix: string, signal: AbortSignal): Promise<Uint8Array> {
+    const stalled = new AbortController();
+    let timer = setTimeout(() => stalled.abort(new Error("The relay did not answer.")), timing.headerMs);
+    const progress = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stalled.abort(new Error("The relay stopped sending the version.")), timing.stallMs);
+    };
+    try {
+      const response = await request(suffix, AbortSignal.any([signal, stalled.signal]), undefined, null);
+      progress();
+      const reader = response.body?.getReader();
+      const parts: Uint8Array[] = [];
+      let length = 0;
+      for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+        progress();
+        parts.push(part.value);
+        length += part.value.byteLength;
+      }
+      const bytes = new Uint8Array(length);
+      let offset = 0;
+      for (const part of parts) {
+        bytes.set(part, offset);
+        offset += part.byteLength;
+      }
+      return bytes;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return {
@@ -71,10 +108,10 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
     },
     async readLegacy(id: string, signal: AbortSignal) {
       if (!VERSION_ID.test(id)) throw new Error("Invalid version.");
-      return new Uint8Array(await (await request("/versions/" + id, signal, undefined, RELAY_TRANSFER_WINDOW_MS)).arrayBuffer());
+      return download("/versions/" + id, signal);
     },
     async read(sequence: number, signal: AbortSignal) {
-      return new Uint8Array(await (await request(history + "/" + sequence, signal, undefined, RELAY_TRANSFER_WINDOW_MS)).arrayBuffer());
+      return download(history + "/" + sequence, signal);
     },
     async name(sequence: number, name: string | null, signal: AbortSignal) {
       await request(history + "/" + sequence + "/name", signal, {

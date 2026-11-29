@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { zstdCompressSync } from "node:zlib";
+import { Readable } from "node:stream";
+import { createZstdDecompress, zstdCompressSync } from "node:zlib";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
@@ -133,6 +134,50 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
     assert.equal(refused.headers.get("Access-Control-Allow-Origin"), ORIGIN);
   }
   assert.equal(authentications, before);
+});
+
+test("a reader that disconnects during legacy verification stops the expansion and frees its read slot", { timeout: 60_000 }, async t => {
+  const frame = zstdCompressSync(Buffer.alloc(64 * 1024 * 1024));
+  const huge = { compressed: Buffer.concat(Array<Buffer>(32).fill(frame)), hash: createHash("sha256").update("unverified").digest() };
+  const small = { compressed: zstdCompressSync(Buffer.of(1, 2)), hash: createHash("sha256").update(Buffer.of(1, 2)).digest() };
+  const uncancelled = performance.now();
+  let expanded = 0;
+  for await (const chunk of Readable.from([huge.compressed], { objectMode: false }).pipe(createZstdDecompress())) {
+    expanded += (chunk as Buffer).length;
+  }
+  const fullExpansionMs = performance.now() - uncancelled;
+  assert.equal(expanded, 32 * 64 * 1024 * 1024);
+  const handle = versionRequests({ list: () => [], read: (_script, id) => id === "huge" ? huge : small },
+    { authenticate: () => ({ id: "fixture", role: "guest" }) }, new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
+  let hugeSettled: number | undefined;
+  const server = createServer((req, res) => {
+    const reading = handle(req, res);
+    if (req.url?.endsWith("/huge")) void reading.then(() => { hugeSettled = performance.now(); });
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}`;
+  const reader = get(url + "/huge");
+  reader.once("error", () => {});
+  await delay(150);
+  assert.equal((await fetch(url + "/small")).status, 503);
+  const abandoned = performance.now();
+  reader.destroy();
+  const recovered = await until(async () => {
+    const response = await fetch(url + "/small");
+    if (response.status === 200) return response;
+  });
+  assert.deepEqual(new Uint8Array(await recovered.arrayBuffer()), Uint8Array.of(1, 2));
+  const freedMs = performance.now() - abandoned;
+  assert.ok(hugeSettled !== undefined && hugeSettled - abandoned < fullExpansionMs / 2,
+    `the abandoned read settled ${Math.round((hugeSettled ?? Infinity) - abandoned)} ms after the disconnect`);
+  assert.ok(freedMs < fullExpansionMs / 2, `the slot freed ${Math.round(freedMs)} ms after the disconnect, full expansion ${Math.round(fullExpansionMs)} ms`);
 });
 
 test("store editors are sorted and unique, count only editors, and survive a quick disconnect", async t => {

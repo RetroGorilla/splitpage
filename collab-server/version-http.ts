@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 import type { scriptAccess } from "./access.ts";
@@ -9,14 +9,14 @@ import type { versionStorage } from "./version-storage.ts";
 
 const ROUTE = /^\/api\/scripts\/([^/]+)\/versions(?:\/([^/]+))?$/;
 
-function expand(compressed: Buffer) {
-  return Readable.from([compressed], { objectMode: false }).pipe(createZstdDecompress());
+function expand(compressed: Buffer, signal: AbortSignal) {
+  return addAbortSignal(signal, Readable.from([compressed], { objectMode: false }).pipe(createZstdDecompress()));
 }
 
-async function verifiedLength(compressed: Buffer, hash: Uint8Array): Promise<number | undefined> {
+async function verifiedLength(compressed: Buffer, hash: Uint8Array, signal: AbortSignal): Promise<number | undefined> {
   const digest = createHash("sha256");
   let length = 0;
-  for await (const chunk of expand(compressed) as AsyncIterable<Buffer>) {
+  for await (const chunk of expand(compressed, signal) as AsyncIterable<Buffer>) {
     digest.update(chunk);
     length += chunk.length;
   }
@@ -76,6 +76,9 @@ export function versionRequests(
       return true;
     }
     if (id !== undefined) reads += 1;
+    const reading = new AbortController();
+    const abandon = () => { if (!response.writableFinished) reading.abort(); };
+    response.once("close", abandon);
     try {
       if (id === undefined) {
         const body = JSON.stringify(versions.list(script));
@@ -86,13 +89,13 @@ export function versionRequests(
           response.writeHead(404).end();
           return true;
         }
-        const length = await verifiedLength(version.compressed, version.hash);
+        const length = await verifiedLength(version.compressed, version.hash, reading.signal);
         if (length === undefined) {
           response.writeHead(500).end();
           return true;
         }
         response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": length });
-        await pipeline(expand(version.compressed), response);
+        await pipeline(expand(version.compressed, reading.signal), response);
       }
     } catch {
       if (!response.destroyed) {
@@ -100,6 +103,7 @@ export function versionRequests(
         else response.destroy();
       }
     } finally {
+      response.off("close", abandon);
       if (id !== undefined) reads -= 1;
     }
     return true;

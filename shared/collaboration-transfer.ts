@@ -8,5 +8,6 @@ export function transferWindowMs(bytes: number): number {
 
 export const RELAY_TRANSFER_WINDOW_MS = transferWindowMs(RELAY_MAX_PAYLOAD_BYTES);
 
-// why: the stock relay socket layer drops a socket whose 30 s heartbeat ping waits behind a frame past the next sweep
-export const RELAY_FRAME_WINDOW_MS = 60_000;
+export const RELAY_HEARTBEAT_MS = 30_000;
+// why: the stock relay socket layer drops a socket whose heartbeat ping waits behind a frame past the next sweep
+export const RELAY_FRAME_WINDOW_MS = 2 * RELAY_HEARTBEAT_MS;

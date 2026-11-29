@@ -23,6 +23,7 @@ export interface RelayScriptUsage {
   readonly historyGaps: number;
   readonly beforeRestoreBytes: number;
   readonly legacyBytes: number;
+  readonly growthBytesSinceStart: number;
 }
 
 export type RelayCapacityWarning = "volume" | "runway" | "transfer";
@@ -139,13 +140,18 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
     const backupBytes = treeBytes(join(directory, "backups"));
     return { databaseBytes, walBytes, backupBytes, pictureBytes, totalBytes: databaseBytes + walBytes + backupBytes + pictureBytes };
   }
-  const baseline = { at: now(), bytes: storage(measurePictureBytes(directory)).totalBytes };
-
-  function capacity(pictureBytes: number): RelayCapacity {
-    const scripts = scriptUsage.all().map(row => ({
+  function usageRows() {
+    return scriptUsage.all().map(row => ({
       key: scriptUsageKey(String(row.id)), liveBytes: Number(row.live), historyBytes: Number(row.history), historyCuts: Number(row.cuts),
       historyGaps: Number(row.last) - Number(row.cuts), beforeRestoreBytes: Number(row.before_restore), legacyBytes: Number(row.legacy)
     }));
+  }
+  const storedTotal = (row: ReturnType<typeof usageRows>[number]) => row.liveBytes + row.historyBytes + row.legacyBytes;
+  const baseline = { at: now(), bytes: storage(measurePictureBytes(directory)).totalBytes };
+  const startBytes = new Map(usageRows().map(row => [row.key, storedTotal(row)]));
+
+  function capacity(pictureBytes: number): RelayCapacity {
+    const scripts = usageRows().map(row => ({ ...row, growthBytesSinceStart: storedTotal(row) - (startBytes.get(row.key) ?? 0) }));
     const totals = storage(pictureBytes);
     const at = now();
     const elapsed = at - baseline.at;

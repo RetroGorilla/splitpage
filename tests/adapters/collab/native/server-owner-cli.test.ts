@@ -46,8 +46,9 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
     assert.equal(scripts.some(entry => entry.id === created.scriptId && entry.status === "active" && entry.untouched === true), true);
     const usage = scripts.find(entry => entry.id === created.scriptId)?.usage;
     assert.deepEqual(Object.keys(usage ?? {}).sort(),
-      ["beforeRestoreBytes", "historyBytes", "historyCuts", "historyGaps", "legacyBytes", "liveBytes"]);
+      ["beforeRestoreBytes", "growthBytesSinceStart", "historyBytes", "historyCuts", "historyGaps", "legacyBytes", "liveBytes"]);
     assert.equal(usage?.liveBytes, state.byteLength);
+    assert.equal(usage?.growthBytesSinceStart, (usage?.liveBytes ?? 0) + (usage?.historyBytes ?? 0) + (usage?.legacyBytes ?? 0));
     assert.equal(scriptsOut.includes(secret), false);
 
     const statusOut = await execCli([REMOTE, "status"]);
@@ -123,6 +124,29 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
     }
   }
 );
+
+test("per-script growth counts only bytes stored since the relay started", { timeout: 30_000 }, async t => {
+  const kit = serverHarness(t);
+  const state = kit.seed();
+  const secret = randomBytes(32).toString("base64url");
+  kit.redact(secret);
+  const first = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: secret });
+  await first.port();
+  const created = await first.createScriptWithCredentials(randomUUID(), state, secret);
+  assert.deepEqual(await first.stop("clean"), { code: 0, exitSignal: null });
+
+  const restarted = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: secret });
+  const port = await restarted.port();
+  const lines: string[] = [];
+  await runOwnerCommand([REMOTE, "scripts"], { SPLITPAGE_MANAGEMENT_SECRET: secret }, {
+    fetch: bridgeFetch(port), stdout: line => { lines.push(line); }
+  });
+  const listed = JSON.parse(lines.join("\n")) as { id: string; usage?: Record<string, number> }[];
+  const usage = listed.find(entry => entry.id === created.scriptId)?.usage;
+  assert.equal(usage?.liveBytes, state.byteLength);
+  assert.equal(usage?.growthBytesSinceStart, 0);
+  assert.deepEqual(await restarted.stop("clean"), { code: 0, exitSignal: null });
+});
 
 test("owner CLI enforces https origin, secret presence, valid role and argument counts without leaking secrets", async () => {
   const secret = randomBytes(32).toString("base64url");

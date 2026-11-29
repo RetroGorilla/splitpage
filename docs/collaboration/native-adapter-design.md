@@ -869,8 +869,9 @@ server.listen(port, "127.0.0.1");
   `pictureBytes`, sanitized `lastStorageFailure` and `lastBackupAt` (recorded atomically in `/data/last-backup.json`
   only after a verified backup is fsynced and published; POSIX hosts fsync both `backups/` and `/data`, whereas
   Windows cannot open directory descriptors for fsync), and omits script names, script content, tokens and paths.
-  `capacity` adds per-script `liveBytes`, `historyBytes`, `historyCuts`, `historyGaps`, `beforeRestoreBytes` and
-  `legacyBytes`, keyed by the first 16 hex digits of the SHA-256 of the script id rather than the id itself. It also
+  `capacity` adds per-script `liveBytes`, `historyBytes`, `historyCuts`, `historyGaps`, `beforeRestoreBytes`,
+  `legacyBytes` and `growthBytesSinceStart` (live, history and legacy bytes added since the relay started), keyed by
+  the first 16 hex digits of the SHA-256 of the script id rather than the id itself. It also
   reports SQLite, WAL, backup and picture totals, disk use, growth per day and runway once the relay has run an hour,
   RSS and heap, the largest framed payload received and sent, oversized-frame refusals, store and load latency, and
   `warnings`: `volume` at 70% of the volume, `runway` under 30 days, `transfer` at 75% of the payload limit. Guest
@@ -1155,11 +1156,16 @@ limit is refused before upload. HTTP waits scale with size: 30 s plus the bytes 
 
 Stock `@hocuspocus/server` runs its WebSocket through crossws, which pings every 30 s and drops a socket that has
 not answered by the next sweep. On a slow link the ping, or on an upload the pong, waits behind the large message.
-A message that takes under 30 s always arrives, one under 60 s sometimes, and none past 60 s. Copies therefore wait
-60 s for a frame (`RELAY_FRAME_WINDOW_MS`) rather than the provider's stock 30 s. Hocuspocus exposes no setting for
-the sweep. Removing it means serving connections from our own listener through `handleConnection`, which needs a
-maintainer decision. Until then, the link speed decides the largest transfer that works: 32 MiB needs about 9 Mbit/s,
-and 4 Mbit/s carries about 15 MB.
+Going by the sweep timing alone, and not by any guarantee, a message that takes under 30 s should arrive, one under
+60 s may, and none past 60 s will. Copies therefore wait 60 s for a frame (`RELAY_FRAME_WINDOW_MS`) rather than the
+provider's stock 30 s. A first download cut off this way is retried once, then stops with a connection message and
+keeps local work. Hocuspocus exposes no setting for the sweep. Removing it means serving connections from our own
+listener through `handleConnection`, which needs a maintainer decision. Until then, the link speed decides the largest
+transfer that works: 32 MiB needs about 9 Mbit/s, and 4 Mbit/s carries about 15 MB. History downloads over HTTP wait
+30 s for headers and then 30 s between body chunks, so a slow download that keeps arriving is not cut off.
+
+These numbers come from a local throttling proxy. Under the approved transfer decision, scripts above the old
+envelope are not rolled out until the real reverse proxy, devices and slow links have been rehearsed.
 
 `tests/adapters/collab/native/measure-transfer.ts` measures one relay with a throttling proxy. At 32 MiB, local
 creation, fresh download, offline return and a dense restore of about 33 MB each took 0.1 to 0.5 s, with relay RSS
