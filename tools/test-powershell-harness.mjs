@@ -110,9 +110,13 @@ $body = $null
 if (-not $thrown -and ${scenario === "fake-probe" ? "$false" : "$true"}) {
   try { $body = (Invoke-WebRequest "http://localhost:$Port/index.html" -UseBasicParsing -TimeoutSec 5).Content } catch { $body = 'ERROR ' + $_.Exception.Message }
 }
+$loopbackBody = $null
+if (-not $thrown -and ${scenario === "clean" ? "$true" : "$false"}) {
+  try { $loopbackBody = (Invoke-WebRequest "http://127.0.0.1:$Port/index.html" -UseBasicParsing -TimeoutSec 5).Content } catch { $loopbackBody = 'ERROR ' + $_.Exception.Message }
+}
 $running = $false
 if ($script:ServerPs) { $running = ($script:ServerPs.InvocationStateInfo.State -eq 'Running') }
-Emit @{ first = $first; port = $Port; body = $body; message = $(if ($thrown) { $thrown.Message } else { $null }); notStarted = $(if ($thrown) { [bool]$thrown.Data['notStarted'] } else { $false }); logs = @($script:Logs); running = $running }
+Emit @{ first = $first; port = $Port; body = $body; loopbackBody = $loopbackBody; message = $(if ($thrown) { $thrown.Message } else { $null }); notStarted = $(if ($thrown) { [bool]$thrown.Data['notStarted'] } else { $false }); logs = @($script:Logs); running = $running }
 [Environment]::Exit(0)
 `);
   writeFileSync(file, lines.join("\n"));
@@ -132,6 +136,7 @@ async function serverChecks() {
   const alone = powershell(serverHarness(siteRoot(true), free, "clean"))?.records[0];
   eq("a free port comes up on that port on the first attempt", [alone?.port, alone?.logs?.length, alone?.body], [free, 1, "ours"]);
   check("it logs the server being up", /server up on http:\/\/localhost:\d+\//.test(alone?.logs?.[0] ?? ""), JSON.stringify(alone));
+  eq("the same server answers on the numeric loopback address", alone?.loopbackBody, "ours");
 
   const held = await freePort();
   const foreign = await foreignListener(held);
