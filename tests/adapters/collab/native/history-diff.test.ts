@@ -557,3 +557,32 @@ test("moving an inline video from between letters to start shows before/after pl
     ]
   );
 });
+
+for (const toStart of [true, false]) {
+  test(`moving an inline video ${toStart ? "before" : "after"} one character preserves stationary text`, () => {
+    const video = { atom: "video" as const, href: "https://example.com/clip", host: "example.com", text: "" as const, marks: {} };
+    const middle = [{ text: "a", marks: {} }, video, { text: " b", marks: {} }];
+    const start = [video, { text: "a b", marks: {} }];
+    const diff = runCase(
+      session => {
+        const range = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 1);
+        assert.equal(range.kind, "anchored");
+        written(session.commands.replaceText(range.range, toStart ? middle : start));
+      },
+      session => {
+        const range = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 4);
+        assert.equal(range.kind, "anchored");
+        written(session.commands.replaceText(range.range, toStart ? start : middle));
+      }
+    );
+    const visual = beatsOf(diff)[0]?.visual;
+    assert.ok(visual?.richParts);
+    assert.equal(visual.formattingChanged, false);
+    assert.deepEqual(visual.richParts.map(part => [part.kind, part.runs.map(run => run.atom ?? run.text)]), [
+      [toStart ? "added" : "removed", ["video"]],
+      ["same", ["a"]],
+      [toStart ? "removed" : "added", ["video"]],
+      ["same", [" b"]]
+    ]);
+  });
+}

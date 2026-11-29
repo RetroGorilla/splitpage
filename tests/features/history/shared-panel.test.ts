@@ -578,6 +578,65 @@ test("keyboard focus stays on the equivalent surviving inline link across compar
   assert.notEqual(document.activeElement, document.body);
 });
 
+test("focus follows the second same-URL link when comparison splits both links into fragments", async t => {
+  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const href = "https://example.com/same";
+  const linked = (text: string) => ({ text, marks: { href } });
+  const space = { text: " ", marks: {} };
+  const visual = [linked("AlphaX"), space, linked("BetaY")];
+  const { panel, list, click } = setup({
+    list: async () => listed(otherVersion, version),
+    read: async () => ({
+      ...preview,
+      outline: [{ beat: {
+        id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: ["A"] }, joined: null,
+        visual, narration: [], fields: {}
+      } }]
+    }),
+    compare: () => held.promise
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="new"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  const links = () => Array.from(list.querySelectorAll<HTMLAnchorElement>('a[href="' + href + '"]'));
+  const secondLink = links()[1];
+  assert.equal(secondLink?.textContent, "BetaY");
+  secondLink?.focus();
+  assert.equal(document.activeElement, secondLink);
+
+  held.resolve({
+    diff: {
+      ...emptyDiff.diff, hasChanges: true,
+      entries: [{
+        kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+        visual: {
+          runs: visual, formattingChanged: false, changed: true,
+          richParts: [
+            { kind: "same", runs: [linked("Alpha")] },
+            { kind: "removed", runs: [{ text: "old text", marks: {} }] },
+            { kind: "added", runs: [linked("X")] },
+            { kind: "same", runs: [space, linked("Beta")] },
+            { kind: "added", runs: [linked("Y")] }
+          ]
+        },
+        narration: { runs: [], formattingChanged: false, changed: false },
+        pictureChanged: false, formattingChanged: false
+      }]
+    },
+    loadPictures: async () => {}
+  });
+  await settle();
+  const fragments = links();
+  assert.deepEqual(fragments.map(link => link.textContent), ["Alpha", "X", "Beta", "Y"]);
+  assert.equal(document.activeElement?.textContent, "Beta");
+
+  fragments[3]?.focus();
+  click('[data-shared-history="changes"]');
+  assert.equal(document.activeElement?.textContent, "BetaY");
+});
+
 test("comparison preserves Put this beat back for a joined member while omitting truly absent beats", async t => {
   const cuts: SharedHistoryVersion[] = [
     { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
@@ -653,7 +712,56 @@ test("comparison preserves Put this beat back for a joined member while omitting
   assert.ok(putBackA);
   assert.ok(putBackB);
   assert.equal(putBackR, null);
+  assert.equal(putBackA.textContent, "Put this beat back");
+  assert.equal(putBackB.textContent, "Put this beat back");
   putBackB.click();
   putBackA.click();
   assert.deepEqual(putBackIds, ["B", "A"]);
+});
+
+test("comparison identifies each restore target when both cuts show one joined row", async t => {
+  const putBackIds: string[] = [];
+  const { panel, list, click } = setup({
+    list: async () => listed(otherVersion, version),
+    putBack: beat => { putBackIds.push(beat.id); return true; },
+    read: async () => ({
+      ...preview,
+      outline: [
+        { beat: {
+          id: "A", row: "A", placement: { scene: null, left: null, right: "B", sceneOrder: ["A", "B"] }, joined: null,
+          visual: [], narration: [{ text: "alpha", marks: {} }], fields: {}
+        } },
+        { beat: {
+          id: "B", row: "A", placement: { scene: null, left: "A", right: null, sceneOrder: ["A", "B"] },
+          joined: { into: "A", glue: " " }, visual: [], narration: [{ text: "bravo", marks: {} }], fields: {}
+        } }
+      ]
+    }),
+    compare: async () => ({
+      diff: {
+        ...emptyDiff.diff, hasChanges: true,
+        entries: [{
+          kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+          visual: { runs: [], formattingChanged: false, changed: false },
+          narration: { runs: [{ text: "alpha bravo", marks: {} }], formattingChanged: false, changed: true },
+          pictureChanged: false, formattingChanged: false
+        }]
+      },
+      loadPictures: async () => {}
+    })
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="new"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  await settle();
+
+  assert.equal(list.querySelectorAll("article").length, 1);
+  const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>('article [data-shared-history="put-back"]'));
+  const labels = ["Put beat 1 of 2 back", "Put beat 2 of 2 back"];
+  assert.deepEqual(buttons.map(button => button.textContent), labels);
+  assert.deepEqual(buttons.map(button => button.getAttribute("aria-label") ?? button.textContent), labels);
+  buttons.forEach(button => button.click());
+  assert.deepEqual(putBackIds, ["A", "B"]);
 });

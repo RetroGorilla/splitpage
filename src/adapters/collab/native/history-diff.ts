@@ -407,10 +407,26 @@ function diffRichRuns(
   };
   for (let i = 0; i < start; i++) emitSame(left[i] as RichUnit, right[i] as RichUnit);
   const midLeft = left.slice(start, leftEnd), midRight = right.slice(start, rightEnd);
+  const leftText = midLeft.filter(unit => !unit.run.atom);
+  const rightText = midRight.filter(unit => !unit.run.atom);
   if (!midLeft.length) {
     pushRichRuns(parts, "added", midRight.map(unit => unit.run));
   } else if (!midRight.length) {
     pushRichRuns(parts, "removed", midLeft.map(unit => unit.run));
+  } else if (leftText.length && sameUnitSequence(leftText, rightText)) {
+    // why: Matching unchanged text first keeps a moved atom from displacing the characters it crossed.
+    let i = 0, j = 0;
+    while (i < midLeft.length || j < midRight.length) {
+      const fromLeft = i, fromRight = j;
+      while (midLeft[i]?.run.atom) i++;
+      while (midRight[j]?.run.atom) j++;
+      if (i !== fromLeft || j !== fromRight) {
+        const gap = diffRichRuns(midLeft.slice(fromLeft, i), midRight.slice(fromRight, j), beforeTagOf, afterTagOf);
+        for (const part of gap.richParts) pushRichRuns(parts, part.kind, part.runs);
+        formattingChanged ||= gap.formattingChanged;
+      }
+      if (i < midLeft.length) emitSame(midLeft[i++] as RichUnit, midRight[j++] as RichUnit);
+    }
   } else if (midLeft.length * midRight.length <= CHAR_DIFF_CELL_CAP) {
     for (const op of lcsOps(midLeft.map(u => u.key), midRight.map(u => u.key))) {
       if (op.kind === "same") emitSame(midLeft[op.left] as RichUnit, midRight[op.right] as RichUnit);

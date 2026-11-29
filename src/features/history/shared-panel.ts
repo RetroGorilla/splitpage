@@ -50,6 +50,7 @@ type PreviewFocusTarget =
     readonly isVideo: boolean;
     readonly beatId: string | null;
     readonly beatRow: string | null;
+    readonly cellLink: { readonly cellIndex: number; readonly offset: number } | undefined;
     readonly exactInScope: number;
     readonly hrefInScope: number;
     readonly exactInList: number;
@@ -62,6 +63,25 @@ function linkMatchesHref(link: HTMLAnchorElement, href: string, isVideo: boolean
 
 function linkMatchesExact(link: HTMLAnchorElement, href: string, isVideo: boolean, text: string): boolean {
   return linkMatchesHref(link, href, isVideo) && (link.textContent ?? "") === text;
+}
+
+// why: Diff wrappers split anchors, but the selected cut's content gives each fragment its original position.
+function selectedLinkRanges(cell: Element) {
+  const ranges: { link: HTMLAnchorElement; from: number; to: number }[] = [];
+  let offset = 0;
+  const visit = (node: Node) => {
+    if (node.nodeName === "DEL") return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      offset += node.textContent?.length ?? 0;
+      return;
+    }
+    if (node.nodeName === "BR" || node.nodeName === "IMG") offset++;
+    const from = offset;
+    node.childNodes.forEach(visit);
+    if (node instanceof Element && node.matches("a[href]")) ranges.push({ link: node as HTMLAnchorElement, from, to: offset });
+  };
+  visit(cell);
+  return ranges;
 }
 
 function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
@@ -77,6 +97,10 @@ function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
   const text = link.textContent ?? "";
   const isVideo = link.classList.contains("video-embed-card");
   const article = link.closest<HTMLElement>("article");
+  const cells = Array.from(article?.querySelectorAll(":scope > div") ?? []);
+  const cellIndex = cells.findIndex(cell => cell.contains(link));
+  const cell = cells[cellIndex];
+  const range = cell && selectedLinkRanges(cell).find(span => span.link === link);
   const scope = article ?? list;
   const scopeLinks = Array.from(scope.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
   const listLinks = Array.from(list.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
@@ -87,6 +111,7 @@ function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
     isVideo,
     beatId: article?.dataset.beatId ?? null,
     beatRow: article?.dataset.beatRow ?? null,
+    cellLink: range ? { cellIndex, offset: range.from } : undefined,
     exactInScope: Math.max(0, scopeLinks.filter(item => linkMatchesExact(item, href, isVideo, text)).indexOf(link)),
     hrefInScope: Math.max(0, scopeLinks.filter(item => linkMatchesHref(item, href, isVideo)).indexOf(link)),
     exactInList: Math.max(0, listLinks.filter(item => linkMatchesExact(item, href, isVideo, text)).indexOf(link)),
@@ -117,6 +142,13 @@ function restorePreviewFocus(list: HTMLElement, saved: PreviewFocusTarget | null
     ? articles.find(article => article.dataset.beatRow === saved.beatRow || article.dataset.beatId === saved.beatRow) : undefined;
   const scope = sameBeat ?? sameRow;
   if (scope) {
+    if (sameBeat && saved.cellLink) {
+      const { cellIndex, offset } = saved.cellLink;
+      const cell = sameBeat.querySelectorAll(":scope > div")[cellIndex];
+      const match = cell && selectedLinkRanges(cell).find(({ link, from, to }) =>
+        from <= offset && offset < to && linkMatchesHref(link, saved.href, saved.isVideo));
+      if (match) { match.link.focus(); return; }
+    }
     const scopeLinks = Array.from(scope.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
     const match = pickLink(scopeLinks, saved, true);
     if (match) { match.focus(); return; }
@@ -337,9 +369,9 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const diffBeatIds = activeDiff
       ? new Set(activeDiff.entries.filter(entry => entry.kind === "beat").map(entry => entry.id))
       : undefined;
-    const putBackButton = (index: number) =>
+    const putBackButton = (index: number, label = "Put this beat back") =>
       '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + index +
-      '">Put this beat back</button>';
+      '">' + label + "</button>";
     const beatsHtml = activeDiff
       ? activeDiff.entries.map(entry => {
         if (entry.kind === "heading") {
@@ -378,7 +410,8 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           renderBadges(badges) +
           "<div>" + (entry.imageRef ? storedImageMarkup(entry.imageRef) : "") + renderCellDiff(entry.visual, tagOf) + "</div>" +
           "<div>" + renderCellDiff(entry.narration, tagOf) + "</div>" +
-          putBackIndices.map(putBackButton).join("") +
+          putBackIndices.map((index, order) => putBackButton(index, putBackIndices.length > 1
+            ? "Put beat " + (order + 1) + " of " + putBackIndices.length + " back" : undefined)).join("") +
           "</article>";
       }).join("")
       : opened.outline.map((entry, index) => {
