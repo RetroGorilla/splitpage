@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { applyUpdate, decodeSnapshotV2, Doc, emptySnapshot, encodeSnapshotV2, equalSnapshots, snapshot } from "yjs";
 import type { Snapshot } from "yjs";
-import { integratedState } from "./update-journal.ts";
+import { encodeJournalHead } from "./update-journal.ts";
 import type { updateJournal } from "./update-journal.ts";
 
 const FORMAT = "yjs-v2+zstd";
@@ -19,6 +19,7 @@ function decodedCut(row: Record<string, unknown> | undefined): Snapshot | undefi
 
 export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof updateJournal>) {
   const load = db.prepare("SELECT state FROM documents WHERE name = ?");
+  const loadHead = (script: string) => (load.get(script)?.state as Uint8Array | undefined) ?? null;
   const latest = db.prepare(`SELECT sequence, encoded_snapshot, format FROM history_snapshots
     WHERE script = ? ORDER BY sequence DESC LIMIT 1`);
   const writeHead = db.prepare(`INSERT INTO documents (name, state, version_generation)
@@ -73,8 +74,11 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
       else rename.run({ script, sequence, name });
       return true;
     },
-    load(script: string): Uint8Array | null {
-      return (load.get(script)?.state as Uint8Array | undefined) ?? null;
+    load: loadHead,
+    verifyStoredRecovery(script: string, appliedThrough: number): void {
+      if (!journal.quarantined(script)) return;
+      const head = loadHead(script);
+      if (head) journal.verifyReturningRecovery(script, head, undefined, appliedThrough);
     },
     restoreTarget(script: string, sequence: number): { name: string | null } | undefined {
       const row = target.get(script, sequence, FORMAT);
@@ -93,6 +97,8 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
       const afterBytes = pack(after);
       const now = Date.now();
       let sequence = Number(last?.sequence ?? 0);
+      const needsVerification = appliedThrough > 0 && journal.quarantined(script);
+      const saved = needsVerification ? loadHead(script) : null;
       db.exec("BEGIN IMMEDIATE");
       try {
         if (!writeHead.run(state, script).changes) throw new Error("Restore head could not be stored.");
@@ -102,6 +108,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         }
         markRestore.run(script, sequence, JSON.stringify(marker), now + RESTORE_PROMINENCE_MS);
         insert.run(script, sequence + 1, now, FORMAT, afterBytes, JSON.stringify([marker.restoredBy]), "store");
+        if (needsVerification) journal.verifyReturningRecovery(script, saved, after, appliedThrough);
         journal.settle(script, after, appliedThrough);
         db.exec("COMMIT");
         return sequence;
@@ -112,17 +119,17 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
     },
     store(
       script: string, document: Doc, state: Uint8Array, editors: ReadonlySet<string> | undefined, reconnect: boolean,
-      appliedThrough: number, quarantine?: Parameters<typeof journal.settle>[3]
+      appliedThrough: number, quarantine?: Parameters<typeof journal.settle>[3], pendingHead?: Uint8Array
     ): void {
       const current = snapshot(document);
-      state = integratedState(document, current, state);
+      if (!quarantine) state = encodeJournalHead(document, current, pendingHead, state);
       const last = latest.get(script);
       let previous: ReturnType<typeof snapshot> | undefined = emptySnapshot;
       let baseline: ReturnType<typeof snapshot> | undefined;
       if (last) {
         previous = decodedCut(last);
       } else {
-        const saved = load.get(script)?.state as Uint8Array | undefined;
+        const saved = loadHead(script);
         if (saved) {
           const base = new Doc({ gc: false });
           try {
@@ -133,8 +140,9 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         }
       }
       const encoded = previous && equalSnapshots(current, previous) ? null : pack(current);
-      const saved = !encoded || reconnect ? load.get(script)?.state : undefined;
-      const unchanged = !encoded && saved instanceof Uint8Array && Buffer.compare(saved, state) === 0;
+      const needsVerification = appliedThrough > 0 && journal.quarantined(script);
+      const saved = !encoded || needsVerification ? loadHead(script) : null;
+      const unchanged = !encoded && saved !== null && Buffer.compare(saved, state) === 0;
       if (unchanged && appliedThrough === 0) return;
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -149,7 +157,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
             JSON.stringify([...(editors ?? [])].sort()), reconnect ? "reconnect" : "store");
         }
         if (stored) {
-          if (reconnect) journal.verifyReturningRecovery(script, saved instanceof Uint8Array ? saved : null, current, appliedThrough);
+          if (needsVerification) journal.verifyReturningRecovery(script, saved, current, appliedThrough);
           journal.settle(script, current, appliedThrough, quarantine);
         }
         db.exec("COMMIT");

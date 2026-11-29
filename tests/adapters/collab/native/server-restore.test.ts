@@ -4,17 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
-import type { onMessageParameters } from "@hocuspocus/provider";
-import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
-import { writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
-import { eventResult } from "./indexeddb-fixture.ts";
 import { open, seed, written } from "./restore-harness.ts";
 import { serverHarness } from "./server-harness.ts";
+import { journalProbe } from "./server-journal-probe.ts";
 
 const statusField = { kind: "beat", id: "A", field: "status" } as const;
 
@@ -172,39 +168,22 @@ test("a stale restore does not store the room even when the latest cut is unread
 test("a no-op restore does not persist an out-of-order update waiting for its dependency", { timeout: 15_000 }, async t => {
   const f = await setup(t);
   const before = f.stored(), history = f.historyRows();
-  const writer = new Y.Doc();
-  t.after(() => writer.destroy());
-  const ready = eventResult<undefined>();
-  const port = await f.run.port();
-  const provider = new HocuspocusProvider({
-    url: `ws://127.0.0.1:${port}?wire=1&schema=1`, name: f.scriptId, token: f.guest.token,
-    document: writer, awareness: null, onSynced() { ready.resolve(undefined); }
-  });
-  t.after(() => provider.destroy());
-  await ready.promise;
+  const writer = await journalProbe(t, await f.run.port(), f.guest.token, f.scriptId);
   const detached = new Y.Doc();
   t.after(() => detached.destroy());
   const text = detached.getText("fixture");
   text.insert(0, "first");
   const vector = Y.encodeStateVector(detached);
   text.insert(5, "second");
-  const frame = createEncoder();
-  writeVarString(frame, f.scriptId);
-  writeVarUint(frame, MessageType.Sync);
-  writeUpdate(frame, Y.encodeStateAsUpdate(detached, vector));
-  const acknowledged = eventResult<undefined>();
-  provider.on("message", ({ message }: onMessageParameters) => {
-    message.readVarString();
-    if (message.readVarUint() === MessageType.SyncStatus) acknowledged.resolve(undefined);
-  });
-  provider.configuration.websocketProvider.send(toUint8Array(frame));
-  await acknowledged.promise;
+  const pending = Y.encodeStateAsUpdate(detached, vector);
+  writer.update(pending);
+  await writer.until(() => writer.statuses[0] === true || undefined);
   const journal = f.journalRows();
-  assert.equal(journal.length, 1);
+  assert.deepEqual(journal.map(row => row.payload), [pending]);
   const response = await f.commit({ target: 2, bytes: new Uint8Array() });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { kind: "noop" });
-  provider.destroy();
+  writer.close();
   assert.equal((await f.run.stop("clean")).code, 0);
   assert.deepEqual(f.stored(), before);
   assert.deepEqual(f.historyRows(), history);

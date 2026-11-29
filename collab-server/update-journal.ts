@@ -12,7 +12,7 @@ export function containsUpdate(cut: Y.Snapshot, update: Uint8Array): boolean {
   }
 }
 
-function containsBatch(cut: Y.Snapshot, rows: readonly JournalRow[]): boolean {
+function containsBatch(cut: Y.Snapshot, rows: readonly Pick<JournalRow, "payload">[]): boolean {
   try {
     return rows.length === 0 || Y.snapshotContainsUpdate(cut, Y.mergeUpdates(rows.map(row => row.payload)));
   } catch {
@@ -24,16 +24,24 @@ export function hasPendingUpdates(doc: Y.Doc): boolean {
   return doc.store.pendingStructs !== null || doc.store.pendingDs !== null;
 }
 
-export function integratedState(doc: Y.Doc, cut: Y.Snapshot, state?: Uint8Array): Uint8Array {
-  if (!hasPendingUpdates(doc)) return state ?? Y.encodeStateAsUpdate(doc);
-  // why: encodeStateAsUpdate includes pending bytes, which must stay in the journal until integrated.
-  const integrated = new Y.Doc({ gc: false });
-  try {
-    Y.createDocFromSnapshot(doc, cut, integrated);
-    return Y.encodeStateAsUpdate(integrated);
-  } finally {
-    integrated.destroy();
+export function pendingHeadUpdate(doc: Y.Doc): Uint8Array | undefined {
+  if (hasPendingUpdates(doc)) return Y.encodeStateAsUpdate(doc, Y.encodeStateVector(doc));
+}
+
+export function encodeJournalHead(doc: Y.Doc, cut: Y.Snapshot, pendingHead?: Uint8Array, state?: Uint8Array): Uint8Array {
+  if (hasPendingUpdates(doc)) {
+    // why: journal-owned pending bytes must stay out of the head so replay can quarantine them.
+    const integrated = new Y.Doc({ gc: false });
+    try {
+      Y.createDocFromSnapshot(doc, cut, integrated);
+      state = Y.encodeStateAsUpdate(integrated);
+    } finally {
+      integrated.destroy();
+    }
   }
+  state ??= Y.encodeStateAsUpdate(doc);
+  // why: pending bytes loaded from older heads may have no corresponding journal row.
+  return pendingHead && !containsUpdate(cut, pendingHead) ? Y.mergeUpdates([state, pendingHead]) : state;
 }
 
 export function updateJournal(db: DatabaseSync) {
@@ -42,6 +50,8 @@ export function updateJournal(db: DatabaseSync) {
   const insert = db.prepare("INSERT INTO update_journal VALUES (?, ?, ?, ?, ?, ?)");
   const select = db.prepare(`SELECT seq, payload, editor, returning_sync FROM update_journal
     WHERE script = ? AND seq > ? AND seq <= ? ORDER BY seq`);
+  const returningRows = db.prepare(`SELECT payload FROM update_journal
+    WHERE script = ? AND seq <= ? AND returning_sync = 1 ORDER BY seq`);
   const remove = db.prepare("DELETE FROM update_journal WHERE script = ? AND seq = ?");
   const removeThrough = db.prepare("DELETE FROM update_journal WHERE script = ? AND seq <= ?");
   const quarantineRow = db.prepare(`INSERT INTO update_quarantine
@@ -66,16 +76,17 @@ export function updateJournal(db: DatabaseSync) {
       return containsBatch(cut, rows(script, after, through));
     },
     verifyReturningRecovery(
-      script: string, head: Uint8Array | null, stored: Y.Snapshot, through: number
+      script: string, head: Uint8Array | null, stored: Y.Snapshot | undefined, through: number
     ): void {
       const candidates = unverified.all(script) as Pick<JournalRow, "seq" | "payload">[];
       if (!candidates.length) return;
-      const returning = rows(script, 0, through).filter(row => row.returning_sync === 1);
+      const returning = returningRows.all(script, through) as Pick<JournalRow, "payload">[];
       if (!returning.length) return;
       const recovered = new Y.Doc({ gc: false });
       try {
         try {
           if (head) Y.applyUpdate(recovered, head);
+          stored ??= Y.snapshot(recovered);
           for (const row of returning) Y.applyUpdate(recovered, row.payload);
         } catch {
           return;
@@ -122,6 +133,7 @@ export function updateJournal(db: DatabaseSync) {
       let folded = new Y.Doc({ gc: false });
       try {
         if (head) Y.applyUpdate(folded, head);
+        const pendingHead = pendingHeadUpdate(folded);
         let failed = -1;
         for (const [index, row] of backlog.entries()) {
           try {
@@ -150,7 +162,7 @@ export function updateJournal(db: DatabaseSync) {
             returning ||= row.returning_sync === 1;
           }
         }
-        const state = integratedState(folded, cut);
+        const state = encodeJournalHead(folded, cut, pendingHead);
         store(folded, state, editors, returning, last.seq, quarantine);
         return state;
       } finally {

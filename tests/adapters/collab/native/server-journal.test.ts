@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { zstdCompressSync } from "node:zlib";
 import { writeVarUint } from "lib0/encoding";
 import { messageYjsSyncStep2 } from "y-protocols/sync";
 import * as Y from "yjs";
@@ -97,6 +98,37 @@ test("write authority is rechecked after waiting for a different connection's jo
   await holder.until(() => holder.confirmed("only-first") || undefined);
   using db = new DatabaseSync(join(kit.directory, DB_NAME));
   assert.deepEqual(updateRows(db).map(row => row.payload), [first]);
+});
+
+test("a barrier waits for the other writer's lane and answers the original request", { timeout: 8_000 }, async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const run = kit.launch(DEFER_STORE);
+  const port = await run.port();
+  const { token } = kit.invitation();
+  const writer = await journalProbe(t, port, token);
+  const holder = await journalProbe(t, port, token);
+  const source = new Y.Doc();
+  t.after(() => source.destroy());
+  const text = source.getText("barrier");
+  text.insert(0, "A");
+  const applied = Y.encodeStateAsUpdate(source);
+  const vector = Y.encodeStateVector(source);
+  writer.update(applied);
+  await writer.until(() => writer.statuses[0] === true || undefined);
+
+  run.send("hold-after-commit");
+  await kit.until(() => run.messages.includes("commit-armed") || undefined);
+  text.insert(1, "B");
+  holder.update(Y.encodeStateAsUpdate(source, vector));
+  await kit.until(() => run.messages.includes("commit-held") || undefined);
+  writer.barrier("original-request", applied);
+  await writer.load();
+  assert.equal(writer.confirmed("original-request"), false);
+
+  run.send("release-commit");
+  await holder.until(() => holder.statuses[0] === true || undefined);
+  await writer.until(() => writer.confirmed("original-request") || undefined);
 });
 
 test("SQLite full leaves the writer connected and withholds its receipts", { timeout: 15_000 }, async t => {
@@ -331,6 +363,107 @@ test("a returning copy restores receipts after its recovered quarantine bytes ar
   const status = await (await run.owner("status")).json() as RelayStatusSnapshot;
   assert.deepEqual(status.updateQuarantine, []);
 });
+
+test("a duplicate returning sync verifies quarantined content already in the stored head", { timeout: 15_000 }, async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const { token } = kit.provision(NAME);
+  const source = new Y.Doc();
+  t.after(() => source.destroy());
+  const text = source.getText("recovered");
+  text.insert(0, "A");
+  const vector = Y.encodeStateVector(source);
+  text.insert(1, "B");
+  const pending = Y.encodeStateAsUpdate(source, vector);
+  const recovered = Y.encodeStateAsUpdate(source);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME));
+  db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(NAME, pending);
+  const run = kit.launch(DEFER_STORE);
+  const port = await run.port();
+  const writer = await journalProbe(t, port, token);
+  writer.update(recovered);
+  await writer.until(() => writer.statuses[0] === true || undefined);
+  run.send("force-store");
+  await kit.until(() => run.messages.includes("forced-store:false") || undefined);
+  const verification = () => db.prepare("SELECT verified_at FROM update_quarantine").get()?.verified_at;
+  assert.equal(verification(), null);
+
+  const returning = await journalProbe(t, port, token);
+  assert.equal(returning.stateless.includes(DURABLE_ACKS), false);
+  assert.equal(returning.doc.getText("recovered").toString(), "AB");
+  returning.update(recovered, messageYjsSyncStep2);
+  await returning.until(() => returning.statuses[0] === true || undefined);
+  returning.barrier("duplicate-recovery", pending);
+  await returning.until(() => returning.confirmed("duplicate-recovery") || undefined);
+  assert.equal(typeof verification(), "number");
+  run.send("force-store");
+  await kit.until(() => run.messages.filter(message => message === "forced-store:false").length === 2 || undefined);
+  assert.deepEqual(updateRows(db), []);
+  assert.equal(typeof verification(), "number");
+  const fresh = await journalProbe(t, port, token);
+  assert.ok(fresh.stateless.includes(DURABLE_ACKS));
+});
+
+for (const save of ["store", "restore", "replay"] as const) {
+  test(`a ${save} after v11 migration preserves pending bytes owned by the old head`, { timeout: 15_000 }, async t => {
+    const kit = serverHarness(t);
+    const seed = kit.seed();
+    const { token } = kit.provision(NAME);
+    const source = new Y.Doc({ gc: false });
+    const legacy = new Y.Doc({ gc: false });
+    const unrelated = new Y.Doc({ gc: false });
+    t.after(() => { source.destroy(); legacy.destroy(); unrelated.destroy(); });
+    const text = source.getText("legacy");
+    text.insert(0, "A");
+    const first = Y.encodeStateAsUpdate(source);
+    const vector = Y.encodeStateVector(source);
+    text.insert(1, "B");
+    Y.applyUpdate(legacy, seed);
+    Y.applyUpdate(legacy, Y.encodeStateAsUpdate(source, vector));
+    assert.ok(legacy.store.pendingStructs);
+    const cut = Y.encodeSnapshotV2(Y.snapshot(legacy));
+    unrelated.getMap("fixture").set("edited", true);
+    const edit = Y.encodeStateAsUpdate(unrelated);
+    using db = new DatabaseSync(join(kit.directory, DB_NAME));
+    db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(Y.encodeStateAsUpdate(legacy), NAME);
+    db.prepare("INSERT INTO history_snapshots VALUES (?, 1, 1, 'yjs-v2+zstd', ?, '[]', 'store')")
+      .run(NAME, zstdCompressSync(cut));
+    db.exec("DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
+    assert.equal(verifyDatabase(db), 11);
+    const run = kit.launch(DEFER_STORE, PROCESS);
+    const port = await run.port();
+    assert.equal(verifyDatabase(db), 12);
+    if (save === "replay") {
+      db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(NAME, edit);
+    }
+    const writer = await journalProbe(t, port, token);
+    assert.equal(writer.doc.getText("legacy").toString(), "");
+    if (save === "store") {
+      writer.update(edit);
+      await writer.until(() => writer.statuses[0] === true || undefined);
+      run.send("force-store");
+      await kit.until(() => run.messages.includes("forced-store:false") || undefined);
+    } else if (save === "restore") {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(cut.length);
+      const response = await run.owner(`scripts/${NAME}/history/v1/1/restore`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream", "Splitpage-Restored-By": "Writer" },
+        body: Buffer.concat([length, cut, edit])
+      }, token);
+      assert.deepEqual(await response.json(), { kind: "restored" });
+    }
+    assert.deepEqual(updateRows(db), []);
+    assert.equal(db.prepare("SELECT count(*) AS rows FROM update_quarantine").get()?.rows, 0);
+    assert.equal((await run.stop("kill")).exitSignal, "SIGKILL");
+    await writer.closed();
+    const fresh = await journalProbe(t, await kit.launch(DEFER_STORE).port(), token);
+    assert.equal(fresh.doc.getMap("fixture").get("edited"), true);
+    fresh.update(first);
+    await fresh.until(() => fresh.statuses[0] === true || undefined);
+    await fresh.load();
+    assert.equal(fresh.doc.getText("legacy").toString(), "AB");
+  });
+}
 
 test("v11 upgrade backs up the source and rolls back both tables if migration is interrupted", { timeout: 15_000 }, async t => {
   const kit = serverHarness(t);

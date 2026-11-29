@@ -34,7 +34,7 @@ import { RequestError } from "./request-body.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
 import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from "./storage.ts";
-import { containsUpdate, hasPendingUpdates, integratedState, updateJournal } from "./update-journal.ts";
+import { containsUpdate, encodeJournalHead, hasPendingUpdates, pendingHeadUpdate, updateJournal } from "./update-journal.ts";
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
@@ -128,6 +128,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const reconnecting = new WeakSet<Document>();
   const appliedThrough = new WeakMap<Document, number>();
   const coveredThrough = new WeakMap<Document, number>();
+  const pendingHeads = new WeakMap<Document, Uint8Array>();
   const temporaryReadOnly = new WeakSet<Connection>();
   const refusedWrite = new WeakSet<Connection>();
   const storage = new Database({
@@ -144,7 +145,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async store({ document, documentName, state }) {
       try {
         diagnostics.timeStore(() => history.store(documentName, document, state,
-          editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0));
+          editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0,
+          undefined, pendingHeads.get(document)));
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
@@ -283,7 +285,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         if (Y.equalSnapshots(before, after)) return "noop";
         let beforeSequence: number;
         try {
-          beforeSequence = history.commitRestore(script, before, after, integratedState(candidate, after), {
+          beforeSequence = history.commitRestore(script, before, after, encodeJournalHead(candidate, after, pendingHeads.get(document)), {
             targetSequence: target, targetName: cut.name, restoredBy
           }, editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0);
         } catch (error) {
@@ -392,6 +394,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async onDisconnect({ context }) {
       if (context?.reservationId) limits.releaseInvitation(context.reservationId);
     },
+    async afterLoadDocument({ document }) {
+      const pending = pendingHeadUpdate(document);
+      if (pending) pendingHeads.set(document, pending);
+    },
     async onChange({ document, connection }) {
       if (!connection) return;
       if (writes.get(document)?.returning) reconnecting.add(document);
@@ -457,6 +463,13 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
           appliedThrough.set(document, active.seq);
           writes.delete(document);
           active.release();
+          if (active.returning) {
+            try {
+              history.verifyStoredRecovery(document.name, active.seq);
+            } catch {
+              lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
+            }
+          }
         }
         if (context.restoreSync === "reply") {
           context.restoreSync = "ready";
@@ -468,10 +481,12 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     },
     async onStateless({ connection, document, payload }) {
       const request = barrierRequest(payload);
-      if (!request || connection.readOnly || refusedWrite.has(connection) || writes.has(document) ||
-          hasPendingUpdates(document)) return;
+      if (!request || connection.readOnly || refusedWrite.has(connection)) return;
       const context = connection.context as Admission;
       try {
+        for (let active = writes.get(document); active; active = writes.get(document)) await active.done;
+        if (!document.hasConnection(connection) || connection.readOnly || refusedWrite.has(connection) ||
+            hasPendingUpdates(document)) return;
         if (journal.quarantined(document.name) || access.refusal(context.invitationId, "write", document.name)) return;
         const cut = Y.snapshot(document);
         const through = appliedThrough.get(document) ?? 0;
