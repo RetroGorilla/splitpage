@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { imageDims, isSha256Hex, sniffImageMime } from "../shared/blob-policy.ts";
 import type { scriptAccess } from "./access.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
+import { RequestError } from "./request-body.ts";
 
 const PICTURE_BYTES = 16 * 1024 * 1024;
 const SCRIPT_BYTES = 200 * 1024 * 1024;
@@ -68,6 +69,7 @@ export function pictureApi(
       {
         await using file = await open(temporary, "wx", 0o600);
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+          if (access.refusal(invitation, "pictures:upload", script)) throw new RequestError(403);
           const data = chunk as Buffer;
           if (bytes + data.length > PICTURE_BYTES) return respond(response, 413);
           hash.update(data);
@@ -188,8 +190,8 @@ export function pictureApi(
           }, response);
         }
       }
-    } catch {
-      if (!response.headersSent) respond(response, 500);
+    } catch (error) {
+      if (!response.headersSent) respond(response, error instanceof RequestError ? error.status : 500);
       else response.destroy();
     }
     return true;

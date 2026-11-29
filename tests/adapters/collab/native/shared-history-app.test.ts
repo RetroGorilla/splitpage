@@ -18,11 +18,13 @@ import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/reta
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { createMemoryBackend, has, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
+import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import type { HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
-import { seedSession } from "./local-store-fixture.ts";
+import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { serverHarness } from "./server-harness.ts";
@@ -355,6 +357,19 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.equal(issued.status, 201);
   const { token: viewerToken } = await issued.json() as { token: string };
   kit.redact(viewerToken);
+  const editorCopy = await createBrowserNativeLocalStore().open("history-viewer/" + scriptId, { ...STORE_OPTIONS, noticeJournal: true });
+  assert.equal(editorCopy.kind, "opened");
+  try {
+    assert.ok(editorCopy.membership);
+    assert.equal(applyNativePeerUpdate(editorCopy.session, peer.session.encodeState()), true);
+    await editorCopy.membership.join(guest.token);
+    typeAt(editorCopy.session, 0, "Local-only draft: ", "B");
+    assert.equal(editorCopy.session.pendingEdits?.hasPending(), true);
+    assert.equal((await editorCopy.flush()).kind, "stored");
+  } finally {
+    editorCopy.session.close();
+    await editorCopy.closed;
+  }
   const viewerEntry = await hook.enterRetained({
     deployment: "history-viewer", script: scriptId, relayUrl: "ws://127.0.0.1:" + port, invitation: { token: viewerToken }
   });
@@ -368,12 +383,18 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.equal(currentDocument()?.rows[0]?.status, row.status);
   assert.equal(sharedUndoRoute()?.actions.undo().ok, false);
   assert.match(document.querySelector("#shared-popover [data-connection]")?.textContent ?? "", /Viewer \(read-only\)/);
+  const localEdits = document.getElementById("shared-local-edits");
+  assert.equal(localEdits?.hidden, false);
+  assert.match(localEdits?.textContent ?? "", /cannot sync.*Save a copy/);
+  assert.equal(document.querySelector('[data-sharing="save"]')?.getAttribute("aria-describedby"), localEdits?.id);
+  assert.equal(peer.session.document().rows.find(row => row.id === "B")?.audioText, "Old pictured beat");
   const latest = peer.session.commands.anchorText({ beat: "A", cell: "narration" }, 9);
   assert.equal(latest.kind, "anchored");
   assert.equal(peer.session.commands.typeText(latest.range, " for viewers", {}).kind, "written");
   await wait(() => currentDocument()?.rows[0]?.audioText === "Live beat for viewers");
   const viewerCopy = await localFileMenuControls().buildFileData("splitpage", "Viewer copy");
   assert.match(String(viewerCopy.data), /Live beat for viewers/);
+  assert.match(String(viewerCopy.data), /Local-only draft: Old pictured beat/);
 
   toggleFileMenu(true);
   click('#file-menu [data-file-action="history"]');

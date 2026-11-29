@@ -149,7 +149,7 @@ test("a reader that disconnects during legacy verification stops the expansion a
   const fullExpansionMs = performance.now() - uncancelled;
   assert.equal(expanded, 32 * 64 * 1024 * 1024);
   const handle = versionRequests({ list: () => [], read: (_script, id) => id === "huge" ? huge : small },
-    { authenticate: () => ({ id: "fixture", role: "guest" }) }, new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
+    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }) }, new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
   let hugeSettled: number | undefined;
   const server = createServer((req, res) => {
     const reading = handle(req, res);

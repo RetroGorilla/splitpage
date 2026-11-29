@@ -51,6 +51,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       <button type="button" class="mi" data-sharing="password">Require a password</button>
       <button type="button" class="mi mi-switch" role="switch" aria-checked="false" data-sharing="naming" hidden><span class="mi-text">Editors can name versions</span><span class="mi-switch-track" aria-hidden="true"><span class="mi-switch-thumb"></span></span></button>
       <button type="button" class="mi" data-sharing="promote" hidden>Manage sharing on this computer</button>
+      <p class="modal-hint" id="shared-local-edits" hidden>Edits kept on this device cannot sync with Viewer access. Use Save a copy… to keep them in a separate script.</p>
       <button type="button" class="mi" data-sharing="save">Save a copy…</button>
       <button type="button" class="mi" data-sharing="leave">Leave</button>
       <button type="button" class="mi" data-sharing="stop" aria-describedby="shared-stop-hint">Stop sharing</button>
@@ -66,6 +67,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   const connection = part("[data-connection]");
   const status = part("[role=status]");
   const copyHint = part("#shared-copy-hint");
+  const localEdits = part("#shared-local-edits");
   const stopHint = part("#shared-stop-hint");
   const here = part("[data-here-now]");
   const hereSection = part('section[aria-labelledby="shared-here-title"]');
@@ -195,6 +197,9 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     dot.style.backgroundColor = online ? "var(--ok)" : "currentColor";
     const membership = ports.membership();
     connection.textContent = membership?.role === "viewer" ? `Viewer (read-only) · ${summary}` : summary;
+    localEdits.hidden = membership?.role !== "viewer" || !membership.localOnlyEdits;
+    if (localEdits.hidden) button("save").removeAttribute("aria-describedby");
+    else button("save").setAttribute("aria-describedby", localEdits.id);
     syncPeople(online && !snapshot.refusal && !snapshot.mergeTooLarge);
     syncPillLabel();
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
