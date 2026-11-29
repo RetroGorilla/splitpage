@@ -2114,7 +2114,7 @@ function routeDesktopHandoff(identity: SharedScriptIdentity): void {
     createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } });
   } else {
     const active = tabs.get(w.activeTabId);
-    const tab = active?.source.kind === "blank" && !active.shared && active.pristine && !active.crashedNotReloaded
+    const tab = active?.source.kind === "blank" && !active.shared && active.pristine && !active.crashedNotReloaded && !pendingJoins.has(active)
       ? active : createTab(w.id);
     if (tab) {
       pendingJoins.set(tab, identity);

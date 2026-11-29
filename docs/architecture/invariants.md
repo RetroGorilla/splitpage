@@ -258,7 +258,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Tests:** partial.
   - `tools/test-server.mjs`: "launcher/info without the launch header is 404"; the staging and register routes answer 404.
   - `desktop/test/ipc-table.test.mjs`: "checkArgs refuses the shapes…", plus one argument test per channel (including `splitpage:native-replica` and absence of test-only replica channels outside test mode).
-  - `desktop/test/desktop-handoff.test.mjs` rejects malformed OS URLs and pins the ID-only link. The IPC table tests pin the app-only receive direction and argument count. Desktop smoke covers warm and cold launches, ordered delivery during startup, retained-tab focus and reopen, and empty Join without a request.
+  - `desktop/test/desktop-handoff.test.mjs` rejects malformed OS URLs and pins the ID-only link. The IPC table tests pin the app-only receive direction and argument count. Desktop smoke covers warm and cold launches, ordered delivery during startup, retained-tab focus and reopen, and separate empty Join tabs for unknown handoffs queued during startup.
   - `tests/adapters/collab/native/desktop-local-store-ipc.test.ts`: main validates every replica request argument and scopes leases per window.
   - `tests/adapters/collab/native/server-owner.test.ts`, `tests/adapters/collab/native/server-limits-status.test.ts`, `tests/relay-pictures.test.ts`: relay management, status and picture endpoints refuse unauthorized or malformed inputs and omit host paths.
   - `desktop/test/prompter-share.test.mjs`.
