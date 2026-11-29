@@ -9,11 +9,6 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 `.splitpage` files. Splitpage runs in a browser or as a
 [desktop app](#desktop-app) for Windows.
 
-## What's new since 0.5.1
-
-- **Compare shared versions.** Open a shared script's **Version history**,
-  choose a version, then select **Show changes** to compare it with the previous one.
-
 ## What's new in 0.5.1
 
 The instructions below describe this release.

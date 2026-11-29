@@ -50,11 +50,7 @@ type PreviewFocusTarget =
     readonly isVideo: boolean;
     readonly beatId: string | null;
     readonly beatRow: string | null;
-    readonly cellLink: { readonly cellIndex: number; readonly offset: number } | undefined;
-    readonly exactInScope: number;
-    readonly hrefInScope: number;
-    readonly exactInList: number;
-    readonly hrefInList: number;
+    readonly cellLink: { readonly cellIndex: number; readonly offset: number; readonly uniqueInRow: boolean } | undefined;
   };
 
 function linkMatchesHref(link: HTMLAnchorElement, href: string, isVideo: boolean): boolean {
@@ -84,6 +80,18 @@ function selectedLinkRanges(cell: Element) {
   return ranges;
 }
 
+function rowArticles(list: HTMLElement, row: string | null): HTMLElement[] {
+  return Array.from(list.querySelectorAll<HTMLElement>('article[data-beat-row]:not([data-change="removed"])'))
+    .filter(article => article.dataset.beatRow === row);
+}
+
+function rowLinks(articles: readonly HTMLElement[], cellIndex: number): HTMLAnchorElement[] {
+  return articles.flatMap(article => {
+    const cell = article.querySelectorAll(":scope > div")[cellIndex];
+    return cell ? Array.from(cell.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(link => !link.closest("del")) : [];
+  });
+}
+
 function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
   if (!list.contains(document.activeElement)) return null;
   const activeElement = document.activeElement as Element | null;
@@ -97,34 +105,24 @@ function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
   const text = link.textContent ?? "";
   const isVideo = link.classList.contains("video-embed-card");
   const article = link.closest<HTMLElement>("article");
+  const beatRow = article?.dataset.beatRow ?? null;
   const cells = Array.from(article?.querySelectorAll(":scope > div") ?? []);
   const cellIndex = cells.findIndex(cell => cell.contains(link));
   const cell = cells[cellIndex];
-  const range = cell && selectedLinkRanges(cell).find(span => span.link === link);
-  const scope = article ?? list;
-  const scopeLinks = Array.from(scope.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
-  const listLinks = Array.from(list.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
+  const range = cell && article?.dataset.change !== "removed" && selectedLinkRanges(cell).find(span => span.link === link);
   return {
     kind: "link",
     href,
     text,
     isVideo,
     beatId: article?.dataset.beatId ?? null,
-    beatRow: article?.dataset.beatRow ?? null,
-    cellLink: range ? { cellIndex, offset: range.from } : undefined,
-    exactInScope: Math.max(0, scopeLinks.filter(item => linkMatchesExact(item, href, isVideo, text)).indexOf(link)),
-    hrefInScope: Math.max(0, scopeLinks.filter(item => linkMatchesHref(item, href, isVideo)).indexOf(link)),
-    exactInList: Math.max(0, listLinks.filter(item => linkMatchesExact(item, href, isVideo, text)).indexOf(link)),
-    hrefInList: Math.max(0, listLinks.filter(item => linkMatchesHref(item, href, isVideo)).indexOf(link))
+    beatRow,
+    cellLink: range ? {
+      cellIndex,
+      offset: range.from,
+      uniqueInRow: rowLinks(rowArticles(list, beatRow), cellIndex).filter(item => linkMatchesExact(item, href, isVideo, text)).length === 1
+    } : undefined
   };
-}
-
-function pickLink(links: readonly HTMLAnchorElement[], target: Extract<PreviewFocusTarget, { kind: "link" }>, inScope: boolean): HTMLAnchorElement | null {
-  const exact = links.filter(item => linkMatchesExact(item, target.href, target.isVideo, target.text));
-  if (exact.length) return exact[Math.min(inScope ? target.exactInScope : target.exactInList, exact.length - 1)] ?? null;
-  const byHref = links.filter(item => linkMatchesHref(item, target.href, target.isVideo));
-  if (byHref.length) return byHref[Math.min(inScope ? target.hrefInScope : target.hrefInList, byHref.length - 1)] ?? null;
-  return null;
 }
 
 function restorePreviewFocus(list: HTMLElement, saved: PreviewFocusTarget | null): void {
@@ -136,27 +134,20 @@ function restorePreviewFocus(list: HTMLElement, saved: PreviewFocusTarget | null
     (button ?? list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]') ?? list.querySelector<HTMLElement>("h3"))?.focus();
     return;
   }
-  const articles = Array.from(list.querySelectorAll<HTMLElement>("article"));
-  const sameBeat = saved.beatId !== null ? articles.find(article => article.dataset.beatId === saved.beatId) : undefined;
-  const sameRow = !sameBeat && saved.beatRow !== null
-    ? articles.find(article => article.dataset.beatRow === saved.beatRow || article.dataset.beatId === saved.beatRow) : undefined;
-  const scope = sameBeat ?? sameRow;
-  if (scope) {
-    if (sameBeat && saved.cellLink) {
-      const { cellIndex, offset } = saved.cellLink;
-      const cell = sameBeat.querySelectorAll(":scope > div")[cellIndex];
-      const match = cell && selectedLinkRanges(cell).find(({ link, from, to }) =>
-        from <= offset && offset < to && linkMatchesHref(link, saved.href, saved.isVideo));
-      if (match) { match.link.focus(); return; }
+  const articles = rowArticles(list, saved.beatRow);
+  const sameBeat = articles.find(article => article.dataset.beatId === saved.beatId);
+  if (saved.cellLink) {
+    const { cellIndex, offset, uniqueInRow } = saved.cellLink;
+    const cell = sameBeat?.querySelectorAll(":scope > div")[cellIndex];
+    const match = cell && selectedLinkRanges(cell).find(({ link, from, to }) =>
+      from <= offset && offset < to && linkMatchesHref(link, saved.href, saved.isVideo));
+    if (match) { match.link.focus(); return; }
+    if (uniqueInRow) {
+      const exact = rowLinks(articles, cellIndex).filter(link => linkMatchesExact(link, saved.href, saved.isVideo, saved.text));
+      if (exact.length === 1) { exact[0]?.focus(); return; }
     }
-    const scopeLinks = Array.from(scope.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
-    const match = pickLink(scopeLinks, saved, true);
-    if (match) { match.focus(); return; }
   }
-  const allLinks = Array.from(list.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(item => !item.closest("del"));
-  const fallbackLink = pickLink(allLinks, saved, false);
-  if (fallbackLink) { fallbackLink.focus(); return; }
-  const fallbackControl = scope?.querySelector<HTMLButtonElement>('[data-shared-history="put-back"]')
+  const fallbackControl = (saved.cellLink && sameBeat?.querySelector<HTMLButtonElement>('[data-shared-history="put-back"]'))
     ?? list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]')
     ?? list.querySelector<HTMLElement>("h3");
   fallbackControl?.focus();

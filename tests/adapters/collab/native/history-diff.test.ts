@@ -586,3 +586,35 @@ for (const toStart of [true, false]) {
     ]);
   });
 }
+
+for (const toStart of [true, false]) {
+  test(`moving an inline video ${toStart ? "before" : "after"} unchanged text alongside a text edit`, () => {
+    const video = { atom: "video" as const, href: "https://example.com/clip", host: "example.com", text: "" as const, marks: {} };
+    const middle = [{ text: "a", marks: {} }, video, { text: "b", marks: {} }];
+    const start = [video, { text: "ac", marks: {} }];
+    const diff = runCase(
+      session => {
+        const range = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 1);
+        assert.equal(range.kind, "anchored");
+        written(session.commands.replaceText(range.range, toStart ? middle : start));
+      },
+      session => {
+        const range = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 3);
+        assert.equal(range.kind, "anchored");
+        written(session.commands.replaceText(range.range, toStart ? start : middle));
+      }
+    );
+    const visual = beatsOf(diff)[0]?.visual;
+    assert.ok(visual?.richParts);
+    assert.equal(visual.formattingChanged, false);
+    const placement = (side: "added" | "removed") => visual.richParts
+      ?.filter(part => part.kind === "same" || part.kind === side)
+      .flatMap(part => part.runs.map(run => [part.kind, run.atom ?? run.text]));
+    assert.deepEqual(placement(toStart ? "added" : "removed"), [
+      [toStart ? "added" : "removed", "video"], ["same", "a"], [toStart ? "added" : "removed", "c"]
+    ]);
+    assert.deepEqual(placement(toStart ? "removed" : "added"), [
+      ["same", "a"], [toStart ? "removed" : "added", "video"], [toStart ? "removed" : "added", "b"]
+    ]);
+  });
+}

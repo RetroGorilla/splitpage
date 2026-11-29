@@ -1,6 +1,6 @@
 import "../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { Worker as Thread } from "node:worker_threads";
 import * as Y from "yjs";
 import { historyWorkerJs } from "../../build.mjs";
@@ -214,7 +214,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.equal(list.querySelector("h3")?.textContent, "Cut 3");
 });
 
-test("snapshot-to-legacy boundary compares cleanly across a need-base worker retry", async t => {
+function installRealHistoryWorker(t: TestContext, deliver?: (reply: HistoryWorkerReply, send: () => void) => void) {
   const bundle = historyWorkerJs();
   Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
   const threads = new Set<Thread>();
@@ -229,7 +229,11 @@ test("snapshot-to-legacy boundary compares cleanly across a need-base worker ret
     `, { eval: true });
     constructor() {
       threads.add(this.thread);
-      this.thread.on("message", (data: HistoryWorkerReply) => this.onmessage?.({ data }));
+      this.thread.on("message", (data: HistoryWorkerReply) => {
+        const send = () => this.onmessage?.({ data });
+        if (deliver) deliver(data, send);
+        else send();
+      });
       this.thread.on("error", (error: Error) => this.onerror?.(error));
     }
     postMessage(value: unknown) { this.thread.postMessage(value); }
@@ -243,7 +247,10 @@ test("snapshot-to-legacy boundary compares cleanly across a need-base worker ret
     Reflect.deleteProperty(globalThis, "Worker");
     Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
   });
+}
 
+test("snapshot-to-legacy boundary compares cleanly across a need-base worker retry", async t => {
+  installRealHistoryWorker(t);
   const session = seedSession({ A: "legacy line" });
   const legacyBytes = session.encodeState();
   const range = session.commands.anchorText({ beat: "A", cell: "narration" }, 11);
@@ -281,4 +288,90 @@ test("snapshot-to-legacy boundary compares cleanly across a need-base worker ret
     { kind: "same", text: "legacy line" },
     { kind: "added", text: " snapshot" }
   ]);
+});
+
+test("comparison follows a surviving link from a joined member into the selected row", async t => {
+  document.body.innerHTML = '<div id="history-panel"><div id="history-list"></div></div>';
+  const comparisonReady = deferred<() => void>();
+  installRealHistoryWorker(t, (reply, send) => {
+    if (reply.kind === "compared") comparisonReady.resolve(send);
+    else send();
+  });
+
+  const session = seedSession({ A: "alpha", B: "seed" });
+  t.after(() => session.close());
+  session.ydoc.gc = false;
+  const href = "https://example.com/same";
+  const initial = session.commands.anchorText({ beat: "B", cell: "narration" }, 0, 4);
+  assert.equal(initial.kind, "anchored");
+  assert.equal(session.commands.replaceText(initial.range, [
+    { text: "Other", marks: { href } }, { text: " ", marks: {} }, { text: "BetaY", marks: { href } }
+  ]).kind, "written");
+  const before = Y.encodeSnapshotV2(Y.snapshot(session.ydoc));
+  const removed = session.commands.anchorText({ beat: "B", cell: "narration" }, 0, 6);
+  assert.equal(removed.kind, "anchored");
+  assert.equal(session.commands.replaceText(removed.range, []).kind, "written");
+  assert.equal(session.commands.joinRow("B", "A", " ").kind, "written");
+  const after = Y.encodeSnapshotV2(Y.snapshot(session.ydoc));
+
+  const cuts = [2, 1].map(sequence => ({ sequence, createdAt: sequence * 1000, editors: ["Ada"], kind: "store", name: null }));
+  t.mock.method(globalThis, "fetch", async (input: URL | string | Request) => {
+    const url = String(input);
+    if (url.endsWith("/history/v1")) return responseJson({ cuts, canName: false });
+    if (url.endsWith("/history/v1/2")) return responseBytes(after);
+    if (url.endsWith("/history/v1/1")) return responseBytes(before);
+    throw new Error("Unexpected fetch: " + url);
+  });
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const source = createSharedHistory(
+    "https://relay.test", "script-joined", lifetime.signal, () => "token-1", () => true, () => true,
+    async () => session.encodeState()
+  );
+  const panel = createSharedHistoryPanel(
+    { active: () => true, current: () => source, onChange: () => () => {} },
+    () => "Today", fakeNotices().notices.show, async () => {}
+  );
+  t.after(panel.dispose);
+  const list = document.getElementById("history-list");
+  assert.ok(list);
+  list.addEventListener("click", event => { panel.click(event); });
+  const click = (selector: string) => {
+    const button = list.querySelector<HTMLButtonElement>(selector);
+    assert.ok(button, selector);
+    button.click();
+  };
+  async function waitFor<T extends Element>(selector: string): Promise<T> {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const element = list?.querySelector<T>(selector);
+      if (element) return element;
+      await flush();
+    }
+    assert.fail("Element did not appear: " + selector);
+  }
+
+  await panel.render();
+  click('[data-shared-version="2"]');
+  await waitFor('[data-shared-history="changes"]');
+  click('[data-shared-history="changes"]');
+  const memberLink = await waitFor<HTMLAnchorElement>('[data-beat-id="B"][data-beat-row="A"] a');
+  assert.equal(memberLink.textContent, "BetaY");
+  memberLink.focus();
+  assert.equal(document.activeElement, memberLink);
+  (await comparisonReady.promise)();
+  const historical = await waitFor('article[data-beat-id="B"][data-change="removed"] a');
+  assert.equal(historical.textContent, "Other");
+  const surviving = await waitFor('article[data-beat-id="A"] a');
+  assert.equal(surviving.textContent, "BetaY");
+  assert.equal(document.activeElement?.textContent, "BetaY");
+  assert.equal(document.activeElement, surviving);
+
+  click('[data-shared-history="changes"]');
+  assert.equal(document.activeElement, list.querySelector('[data-beat-id="B"] a'));
+
+  click('[data-shared-history="changes"]');
+  const removedLink = await waitFor<HTMLAnchorElement>('article[data-change="removed"] a');
+  removedLink.focus();
+  click('[data-shared-history="changes"]');
+  assert.equal(document.activeElement, list.querySelector('[data-shared-history="changes"]'));
 });

@@ -366,11 +366,14 @@ function richTokensOf(units: readonly RichUnit[]): RichToken[] {
 
 function lcsOps(left: readonly string[], right: readonly string[]): { readonly kind: SharedHistoryRichPart["kind"]; readonly left: number; readonly right: number }[] {
   const n = left.length, m = right.length, width = m + 1;
+  // why: Atom matches break ties between text alignments and cannot displace stationary text.
+  const textWeight = Math.min(n, m) + 1;
   const table = new Int32Array((n + 1) * width);
   for (let i = n - 1; i >= 0; i--) {
+    const weight = left[i]?.startsWith("a:") ? 1 : textWeight;
     for (let j = m - 1; j >= 0; j--) {
       table[i * width + j] = left[i] === right[j]
-        ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+        ? (table[(i + 1) * width + j + 1] ?? 0) + weight
         : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
     }
   }
