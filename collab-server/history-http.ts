@@ -2,13 +2,16 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { finished } from "node:stream/promises";
 import { promisify } from "node:util";
 import { zstdDecompress } from "node:zlib";
+import { decodeSnapshotV2, encodeSnapshotV2 } from "yjs";
+import type { Snapshot } from "yjs";
 import type { InvitationRole, scriptAccess } from "./access.ts";
 import type { historyStorage } from "./history-storage.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import { body, RequestError } from "./request-body.ts";
 import type { versionStorage } from "./version-storage.ts";
+import { presenceName } from "../shared/collaboration-presence.ts";
 
-const ROUTE = /^\/api\/scripts\/([^/]+)\/history\/v1(?:\/([1-9]\d*)(\/name)?)?$/;
+const ROUTE = /^\/api\/scripts\/([^/]+)\/history\/v1(?:\/([1-9]\d*)(?:\/(name|restore))?)?$/;
 const decompress = promisify(zstdDecompress);
 const canName = (role: InvitationRole) => role === "owner";
 
@@ -18,14 +21,20 @@ export function historyRequests(
   access: Pick<ReturnType<typeof scriptAccess>, "authenticate">,
   origins: ReadonlySet<string>,
   readLimit: number,
-  stopping: () => boolean
+  stopping: () => boolean,
+  restore: {
+    readonly maxPayload: number;
+    readonly commit: (
+      script: string, target: number, expected: Snapshot, update: Uint8Array, restoredBy: string, authorize: () => void
+    ) => Promise<"stale" | "noop" | "restored">;
+  }
 ) {
   let reads = 0;
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const match = ROUTE.exec((request.url ?? "").split("?")[0] ?? "");
     if (!match) return false;
-    const [, encodedScript = "", rawSequence, naming] = match;
-    const method = naming ? "PUT" : "GET";
+    const [, encodedScript = "", rawSequence, action] = match;
+    const method = action === "restore" ? "POST" : action === "name" ? "PUT" : "GET";
     const origin = request.headers.origin;
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Vary", "Origin");
@@ -35,7 +44,8 @@ export function historyRequests(
       if (request.method === "OPTIONS") {
         if (!origin || request.headers["access-control-request-method"] !== method) throw new RequestError(403);
         response.writeHead(204, {
-          "Access-Control-Allow-Methods": method, "Access-Control-Allow-Headers": "Authorization, Content-Type"
+          "Access-Control-Allow-Methods": method,
+          "Access-Control-Allow-Headers": "Authorization, Content-Type" + (action === "restore" ? ", Splitpage-Restored-By" : "")
         }).end();
         return;
       }
@@ -48,7 +58,7 @@ export function historyRequests(
       function authorize() {
         try {
           const script = decodeURIComponent(encodedScript);
-          return { script, canName: canName(access.authenticate(script, token).role) };
+          return { script, role: access.authenticate(script, token, action !== "restore").role };
         } catch { throw new RequestError(403); }
       }
       const accessToScript = authorize();
@@ -58,13 +68,34 @@ export function historyRequests(
           ...history.list(script),
           ...legacy.list(script).map(({ id, createdAt, names }) => ({ id, createdAt, editors: names, kind: "legacy", name: null }))
         ].sort((a, b) => b.createdAt - a.createdAt);
-        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ canName: accessToScript.canName, cuts }));
+        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ canName: canName(accessToScript.role), cuts }));
         return;
       }
       const sequence = Number(rawSequence);
       if (!Number.isSafeInteger(sequence)) throw new RequestError(404);
-      if (naming) {
-        if (!accessToScript.canName) throw new RequestError(403);
+      if (action === "restore") {
+        if (accessToScript.role !== "owner") throw new RequestError(403);
+        const raw = await body(request, restore.maxPayload);
+        let length: number;
+        let expected: Snapshot;
+        let restoredBy: string;
+        try {
+          length = raw.readUInt32BE();
+          if (!length || length > raw.length - 4) throw new RequestError(400);
+          const snapshot = raw.subarray(4, 4 + length);
+          expected = decodeSnapshotV2(snapshot);
+          if (Buffer.compare(snapshot, encodeSnapshotV2(expected)) !== 0) throw new RequestError(400);
+          restoredBy = presenceName(decodeURIComponent(String(request.headers["splitpage-restored-by"] ?? ""))) || "Owner";
+        } catch { throw new RequestError(400); }
+        const kind = await restore.commit(script, sequence, expected, raw.subarray(4 + length), restoredBy, () => {
+          if (stopping()) throw new RequestError(503);
+          if (authorize().role !== "owner") throw new RequestError(403);
+        });
+        response.writeHead(kind === "stale" ? 409 : 200, { "Content-Type": "application/json" }).end(JSON.stringify({ kind }));
+        return;
+      }
+      if (action === "name") {
+        if (!canName(accessToScript.role)) throw new RequestError(403);
         const raw = await body(request, 2048);
         let name: unknown;
         try { name = JSON.parse(raw.toString("utf8")); } catch { throw new RequestError(400); }
@@ -72,7 +103,7 @@ export function historyRequests(
           throw new RequestError(400);
         }
         if (stopping()) throw new RequestError(503);
-        if (!authorize().canName) throw new RequestError(403);
+        if (!canName(authorize().role)) throw new RequestError(403);
         if (!history.name(script, sequence, typeof name === "string" ? name.trim() : null)) throw new RequestError(404);
         response.writeHead(204).end();
         return;

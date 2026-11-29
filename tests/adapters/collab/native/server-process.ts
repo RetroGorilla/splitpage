@@ -13,6 +13,7 @@ let release: (() => void) | undefined;
 let hold: Promise<void> | undefined;
 let holdDocumentLoad = false;
 let failNextLoad = false;
+let failRestoreApply = false;
 let holdDeleteReply = false;
 let plainLoad = false;
 let streamedPicture: { sha: string; bytes: Buffer } | undefined;
@@ -49,6 +50,10 @@ process.on("message", message => {
   if (message === "fail-next-load") {
     failNextLoad = true;
     process.send?.("fail-load-armed");
+  }
+  if (message === "fail-restore-apply") {
+    failRestoreApply = true;
+    process.send?.("restore-apply-armed");
   }
   if (typeof message === "object" && message !== null && "holdSyncType" in message && typeof message.holdSyncType === "number") {
     heldSyncType = message.holdSyncType;
@@ -126,6 +131,11 @@ try {
       throw new RangeError(`Unexpected end of array (${rule.detail})`);
     },
     async onLoadDocument({ document }) {
+      document.on("beforeTransaction", ({ origin }) => {
+        if (failRestoreApply && origin?.source === "local" && origin.skipStoreHooks) {
+          throw new Error("injected restore apply failure");
+        }
+      });
       if (failNextLoad) {
         failNextLoad = false;
         process.send?.("load-failed");

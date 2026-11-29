@@ -2,9 +2,10 @@ import { once } from "node:events";
 import { writeSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Database } from "@hocuspocus/extension-database";
-import { Server } from "@hocuspocus/server";
-import type { Connection, Document, Extension } from "@hocuspocus/server";
+import { IncomingMessage as RelayMessage, Server } from "@hocuspocus/server";
+import type { Connection, Document, Extension, LocalTransactionOrigin } from "@hocuspocus/server";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
+import * as Y from "yjs";
 import { scriptAccess } from "./access.ts";
 import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
@@ -27,6 +28,7 @@ import {
 } from "./limits.ts";
 import { ownerRequests } from "./owner-http.ts";
 import { pictureApi } from "./pictures.ts";
+import { RequestError } from "./request-body.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
 import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from "./storage.ts";
@@ -186,7 +188,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const versionRequest = versionRequests(versions, access, origins, {
     documentBytes: LEGACY_VERSION_READ_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
   });
-  const historyRequest = historyRequests(history, versions, access, origins, VERSION_READ_LIMIT, () => stopping);
+  const historyRequest = historyRequests(history, versions, access, origins, VERSION_READ_LIMIT, () => stopping, {
+    maxPayload: MAX_PAYLOAD,
+    commit: commitRestore
+  });
 
   const limitsExtension: Extension<Admission> = {
     priority: 200,
@@ -197,6 +202,65 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   };
 
   const writes = new WeakMap<Document, { connection: Connection; done: Promise<void>; release: () => void; returning: boolean }>();
+  async function commitRestore(
+    script: string, target: number, expected: Y.Snapshot, update: Uint8Array, restoredBy: string, authorize: () => void
+  ) {
+    authorize();
+    const instance = relay.hocuspocus;
+    let document = instance.documents.get(script);
+    while (!document) {
+      await instance.createDocument(script, new Request("http://127.0.0.1"), crypto.randomUUID(), {
+        isAuthenticated: true, readOnly: false
+      });
+      document = instance.documents.get(script);
+    }
+    // why: DirectConnection.disconnect schedules a store even when the restore wrote nothing.
+    document.addDirectConnection();
+    try {
+      for (let active = writes.get(document); active; active = writes.get(document)) await active.done;
+      authorize();
+      const before = Y.snapshot(document);
+      if (!Y.equalSnapshots(before, expected)) return "stale";
+      const cut = history.restoreTarget(script, target);
+      if (!cut) throw new RequestError(404);
+      if (!update.length) return "noop";
+      const candidate = new Y.Doc({ gc: false });
+      try {
+        Y.applyUpdate(candidate, Y.encodeStateAsUpdate(document));
+        let after: Y.Snapshot;
+        try {
+          const { decoder } = new RelayMessage(update);
+          Y.readUpdate(decoder, candidate, null);
+          if (decoder.pos !== update.length) throw new RequestError(400);
+          after = Y.snapshot(candidate);
+          if (!Y.snapshotContainsUpdate(after, update)) throw new RequestError(400);
+        } catch { throw new RequestError(400); }
+        if (Y.equalSnapshots(before, after)) return "noop";
+        try {
+          history.commitRestore(script, before, after, Y.encodeStateAsUpdate(candidate), {
+            targetSequence: target, targetName: cut.name, restoredBy
+          }, editingNames.get(document), reconnecting.has(document));
+        } catch (error) {
+          lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
+          throw error;
+        }
+        editingNames.delete(document);
+        reconnecting.delete(document);
+        try {
+          Y.applyUpdate(document, update, { source: "local", skipStoreHooks: true } satisfies LocalTransactionOrigin);
+        } catch {
+          failShutdown("Relay stopped after a restore commit. The committed state will load on restart.");
+        }
+        return "restored";
+      } finally {
+        candidate.destroy();
+      }
+    } finally {
+      document.removeDirectConnection();
+      await instance.unloadDocument(document);
+    }
+  }
+
   const relay = new Server<Admission>({
     address, port, debounce, maxDebounce, quiet: true,
     yDocOptions: { gc: false, gcFilter: () => true },
