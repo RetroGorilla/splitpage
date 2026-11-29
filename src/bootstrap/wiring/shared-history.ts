@@ -1,12 +1,13 @@
 import { sharedHistoryHttp } from "../../adapters/collab/native/version-http.ts";
 import { startHistoryWorker } from "../../adapters/collab/native/history-worker.ts";
+import type { HistoryWorkerCut, HistoryWorkerReply, HistoryWorkerRequest } from "../../adapters/collab/native/history-worker-entry.ts";
 import { startSharedPictures } from "../../adapters/collab/native/shared-pictures.ts";
 import { sharedPictureHttp } from "../../adapters/collab/native/picture-http.ts";
 import { blobStore, repaintSharedPictures } from "../../adapters/storage/02c-blobs.ts";
 import { buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { slugify } from "../../../shared/text.ts";
-import type { SharedHistorySource } from "../../features/history/ports.ts";
+import type { SharedHistorySource, SharedHistoryVersion } from "../../features/history/ports.ts";
 import { exportDocumentOf } from "./export-capture.ts";
 import { fileDelivery } from "./ports/files.ts";
 
@@ -21,16 +22,21 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   token: () => string, online: SharedHistorySource["online"], putBack: SharedHistorySource["putBack"],
   readHistoryBase: (signal: AbortSignal) => Promise<Uint8Array>): SharedHistorySource {
   let worker: ReturnType<typeof startHistoryWorker> | undefined;
+  let workerBusy = false;
   function closePreview() {
     worker?.close();
     worker = undefined;
+    workerBusy = false;
   }
   lifetime.addEventListener("abort", closePreview, { once: true });
 
   function previewWorker() {
     if (worker) return worker;
     const started = startHistoryWorker(() => {
-      if (worker === started) worker = undefined;
+      if (worker === started) {
+        worker = undefined;
+        workerBusy = false;
+      }
     });
     return worker = started;
   }
@@ -42,6 +48,61 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
     return active;
   }
 
+  async function fetchCut(http: ReturnType<typeof sharedHistoryHttp>, version: SharedHistoryVersion, active: AbortSignal): Promise<HistoryWorkerCut> {
+    if (version.sequence === undefined) {
+      return { kind: "legacy", state: await http.readLegacy(version.id, active) };
+    }
+    return { kind: "snapshot", marker: await http.read(version.sequence, active) };
+  }
+
+  async function runInWorker<Kind extends "opened" | "compared">(
+    request: HistoryWorkerRequest, expected: Kind, active: AbortSignal
+  ): Promise<Extract<HistoryWorkerReply, { kind: Kind }>> {
+    connection(active);
+    if (worker && workerBusy) closePreview();
+    const opening = previewWorker();
+    workerBusy = true;
+    const cancel = () => {
+      if (worker === opening) closePreview();
+      else opening.close();
+    };
+    active.addEventListener("abort", cancel, { once: true });
+    try {
+      let result = await opening.request(request);
+      if (result.kind === "need-base" && request.kind !== "legacy") {
+        const base = await readHistoryBase(connection(active));
+        connection(active);
+        result = await opening.request({ ...request, base });
+      }
+      connection(active);
+      if (result.kind !== expected) throw new Error("Invalid shared version.");
+      return result as Extract<HistoryWorkerReply, { kind: Kind }>;
+    } catch (error) {
+      if (worker === opening) closePreview();
+      throw error;
+    } finally {
+      active.removeEventListener("abort", cancel);
+      if (worker === opening) workerBusy = false;
+    }
+  }
+
+  function loadPicturesFor(hashes: readonly string[]) {
+    return async (signal: AbortSignal) => {
+      const active = connection(signal);
+      const pictures = startSharedPictures(sharedPictureHttp(origin, script, token()), blobStore, () => {},
+        undefined, repaintSharedPictures);
+      active.addEventListener("abort", pictures.stop, { once: true });
+      try {
+        await pictures.prepareExport(hashes);
+        active.throwIfAborted();
+        repaintSharedPictures();
+      } finally {
+        active.removeEventListener("abort", pictures.stop);
+        pictures.stop();
+      }
+    };
+  }
+
   return {
     online,
     putBack: beat => online() && putBack(beat),
@@ -51,41 +112,11 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
     async read(version, signal) {
       const active = connection(signal);
       const http = sharedHistoryHttp(origin, script, token());
-      const bytes = version.sequence === undefined
-        ? await http.readLegacy(version.id, active) : await http.read(version.sequence, active);
+      const cut = await fetchCut(http, version, active);
       connection(active);
-      const opening = previewWorker();
-      const request = version.sequence === undefined
-        ? { kind: "legacy" as const, state: bytes } : { kind: "snapshot" as const, marker: bytes };
-      let result;
-      try {
-        result = await opening.request(request);
-        if (result.kind === "need-base" && request.kind === "snapshot") {
-          const base = await readHistoryBase(connection(active));
-          connection(active);
-          result = await opening.request({ ...request, base });
-        }
-        connection(active);
-        if (result.kind !== "opened") throw new Error("Invalid shared version.");
-      } catch (error) {
-        if (worker === opening) closePreview();
-        throw error;
-      }
+      const result = await runInWorker(cut, "opened", active);
       const { state, outline, hashes } = result.projection;
-      async function loadPictures(signal: AbortSignal) {
-        const active = connection(signal);
-        const pictures = startSharedPictures(sharedPictureHttp(origin, script, token()), blobStore, () => {},
-          undefined, repaintSharedPictures);
-        active.addEventListener("abort", pictures.stop, { once: true });
-        try {
-          await pictures.prepareExport(hashes);
-          active.throwIfAborted();
-          repaintSharedPictures();
-        } finally {
-          active.removeEventListener("abort", pictures.stop);
-          pictures.stop();
-        }
-      }
+      const loadPictures = loadPicturesFor(hashes);
       return {
         title: state.title, outline, loadPictures,
         async saveCopy(signal) {
@@ -96,6 +127,16 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
           return fileDelivery.deliver(slugify(state.title) + ".splitpage", buildSplitpageFile(doc), { savedMsg: "Saved a separate copy" });
         }
       };
+    },
+    async compare(version, previous, signal) {
+      const active = connection(signal);
+      const http = sharedHistoryHttp(origin, script, token());
+      const [before, after] = previous.id === version.id
+        ? await fetchCut(http, version, active).then(cut => [cut, cut] as const)
+        : await Promise.all([fetchCut(http, previous, active), fetchCut(http, version, active)]);
+      connection(active);
+      const result = await runInWorker({ kind: "compare", before, after }, "compared", active);
+      return { diff: result.diff, loadPictures: loadPicturesFor(result.hashes) };
     }
   };
 }

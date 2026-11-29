@@ -164,6 +164,33 @@
   .shared-history-name label { display: grid; gap: var(--space-4); width: 100%; }
   .shared-history-name input { width: 100%; }
   .shared-history-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+  .shared-history-changes-toggle[aria-pressed="true"] { border-color: var(--text); }
+  .shared-history-compare-meta { margin: var(--space-8) 0 0; }
+  .shared-history-change-badges { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; }
+  .shared-history-badge {
+    display: inline-block; padding: 0 var(--space-6); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lamp); font-size: 11.5px; line-height: 18px; color: var(--text-dim);
+  }
+  .shared-history-badge[data-change="added"] { border-color: var(--ok); color: var(--ok); }
+  .shared-history-badge[data-change="removed"] { border-color: var(--danger); color: var(--danger); }
+  .shared-history-badge[data-change="moved"] { border-color: var(--visual); color: var(--visual); }
+  .shared-history-badge[data-change="format"],
+  .shared-history-badge[data-change="picture"] { border-color: var(--audio); color: var(--audio); }
+  .shared-history-beats article[data-change="added"],
+  .shared-history-beats article[data-change="removed"],
+  .shared-history-beats article[data-change="moved"],
+  .shared-history-beats article[data-change="changed"] {
+    padding-left: var(--space-10); border-left: 3px solid var(--audio);
+  }
+  .shared-history-beats article[data-change="added"] {
+    border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent);
+  }
+  .shared-history-beats article[data-change="removed"] {
+    border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent);
+  }
+  .shared-history-beats article[data-change="moved"] { border-left-color: var(--visual); }
+  .shared-history-beats ins.diff-add { text-decoration: underline; text-decoration-color: var(--ok); text-underline-offset: 2px; }
+  .shared-history-beats del.diff-del { text-decoration-color: var(--danger); }
   .shared-history-preview h3 { margin-bottom: var(--space-4); }
   .shared-history-beats article {
     display: grid; gap: var(--space-8); padding: var(--space-12) 0;
