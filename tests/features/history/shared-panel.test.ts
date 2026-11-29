@@ -843,9 +843,10 @@ test("shared restore is withheld until enabled on a compatible relay and disable
   }
 });
 
-test("only confirmation dispatches once, acknowledges the selected cut and reports no-op, contention or the restore limit", async () => {
+test("only confirmation dispatches once, acknowledges the selected cut and reports no-op and refusal reasons", async () => {
   for (const [outcome, message] of [
     ["noop", "The shared script already matches this version."],
+    ["too-large", "This restore is too large to send to the relay. You can still put back individual beats."],
     ["contended", "Someone is still typing. Ask them to pause and try again."],
     ["restore-limit", "This shared script has reached its restore limit. You can still save the version as a separate copy."]
   ] as const) {
@@ -887,30 +888,51 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
   }
 });
 
-test("an unknown result directs the owner to fresh history before a second confirmation", async t => {
-  let lists = 0;
-  let restores = 0;
-  const { panel, click, list, notices } = setup({
-    list: async () => ({ cuts: ++lists > 1 ? [beforeCut, restoreCut] : [restoreCut], canName: true, restoreSupported: true }),
-    restore: async () => { restores++; return "unknown"; }
+for (const scenario of ["unchanged", "unrelated", "matching"] as const) {
+  test(`checking an unknown restore identifies only new matching history (${scenario})`, async t => {
+    let lists = 0;
+    let restores = 0;
+    const later = {
+      ...beforeCut, id: "4", sequence: 4, at: 4,
+      beforeRestore: { ...beforeCut.beforeRestore, prominent: true, restoredBy: "Ada",
+        targetName: null, targetSequence: scenario === "matching" ? 1 : 3 }
+    };
+    const { panel, click, list, notices } = setup({
+      list: async () => ({
+        cuts: ++lists > 1 && scenario !== "unchanged" ? [later, beforeCut, restoreCut] : [beforeCut, restoreCut],
+        canName: true, restoreSupported: true
+      }),
+      restore: async () => {
+        restores++;
+        return { kind: "unknown", targetSequence: 1, latestBeforeSequence: 2, restoredBy: "Ada" };
+      }
+    });
+    t.after(panel.dispose);
+    await panel.render();
+    click('[data-shared-version="1"]');
+    await settle();
+    click('[data-shared-history="restore"]');
+    document.querySelector<HTMLButtonElement>("[data-restore-confirm]")?.click();
+    await settle();
+    assert.match(notices.at(-1)?.message ?? "", /Could not confirm.*Check Version history/);
+    assert.ok(list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]')?.disabled);
+    click('[data-shared-history="check-restore"]');
+    await settle();
+    assert.equal(lists, 2);
+    assert.equal(restores, 1);
+    const status = list.querySelector('[role="status"]');
+    assert.match(status?.textContent ?? "", /still unconfirmed/);
+    if (scenario === "matching") {
+      assert.match(status?.textContent ?? "", /Found a new matching Before restore entry/);
+      const marker = list.querySelector('[aria-label="Recent restore backups"] [data-shared-version="4"]');
+      assert.match(marker?.textContent ?? "", /Before restore.*Ada restored/);
+      assert.equal(document.activeElement, marker);
+    } else {
+      assert.match(status?.textContent ?? "", /No new matching Before restore entry/);
+      assert.equal(document.activeElement, status);
+    }
   });
-  t.after(panel.dispose);
-  await panel.render();
-  click('[data-shared-version="1"]');
-  await settle();
-  click('[data-shared-history="restore"]');
-  document.querySelector<HTMLButtonElement>("[data-restore-confirm]")?.click();
-  await settle();
-  assert.equal(restores, 1);
-  assert.match(notices.at(-1)?.message ?? "", /Could not confirm.*Check Version history/);
-  assert.ok(list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]')?.disabled);
-  click('[data-shared-history="check-restore"]');
-  await settle();
-  assert.equal(lists, 2);
-  const marker = list.querySelector('[aria-label="Recent restore backups"] [data-shared-version="2"]');
-  assert.match(marker?.textContent ?? "", /Before restore.*Ada restored.*First draft/);
-  assert.equal(document.activeElement, marker);
-});
+}
 
 test("the sticky reset notice opens the exact backup after the source reports application", async t => {
   const otherMarker = { ...beforeCut, id: "3", sequence: 3, at: 3 };

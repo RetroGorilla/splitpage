@@ -1,6 +1,7 @@
 export const HISTORY_RESTORE_QUERY = "history-restore";
 export const HISTORY_RESTORE_DOWNLOAD = "history-restore:download";
 export const HISTORY_RESTORE_PROTOCOL = 1;
+export const RELAY_MAX_PAYLOAD_BYTES = 16_000_000;
 export const HISTORY_RESTORE_PATH = "restore-with-reset";
 
 export function historyRestoreSignal(kind: "sync" | "apply", beforeSequence: number): string {

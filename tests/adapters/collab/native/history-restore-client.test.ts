@@ -221,7 +221,9 @@ test("expiry while a retry POST is awaiting its reply leaves the outcome unconfi
     }
     return state;
   });
-  assert.equal(await source.restore(1, "Owner", t.signal), "unknown");
+  assert.deepEqual(await source.restore(1, "Owner", t.signal), {
+    kind: "unknown", targetSequence: 1, latestBeforeSequence: 0, restoredBy: "Owner"
+  });
   assert.deepEqual(statuses, [409, 200]);
   const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
   assert.equal(cuts.filter(cut => cut.beforeRestore).length, 1);
@@ -241,13 +243,22 @@ test("confirmed restore stops on a verified no-op", async t => {
 test("confirmed restore does not retry a lost HTTP reply after the relay commits", async t => {
   const f = await setup(t);
   realHistoryWorker(t);
+  const author = "Owner";
+  assert.equal(await f.ownerHttp.restore(1, await f.prepare(1), author, t.signal), "restored");
+  await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
+  const knownBackup = (await f.list()).cuts.find(cut => cut.kind !== "legacy" && cut.beforeRestore);
+  assert.ok(knownBackup && knownBackup.kind !== "legacy");
+  written(f.writer.session.commands.setField(statusField, "shot"));
+  await f.kit.until(() => f.peer.session.document().rows[0]?.status === "shot" || undefined);
   const lostReply = new TypeError("Lost reply after commit");
   const posts = observePosts(t, () => { throw lostReply; });
-  assert.equal(await f.source(t.signal).restore(1, "Owner", t.signal), "unknown");
+  assert.deepEqual(await f.source(t.signal).restore(1, author, t.signal), {
+    kind: "unknown", targetSequence: 1, latestBeforeSequence: knownBackup.sequence, restoredBy: author
+  });
   await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
   assert.deepEqual(posts.map(post => post.status), [200]);
   const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
-  assert.equal(cuts.filter(cut => cut.beforeRestore).length, 1);
+  assert.equal(cuts.filter(cut => cut.beforeRestore).length, 2);
 });
 
 for (const cancellation of ["cancel the request", "close the preview", "leave the script"] as const) {
@@ -331,4 +342,25 @@ test("an already cancelled restore leaves the relay and connected peer untouched
   assert.deepEqual(f.stored(), before);
   assert.deepEqual(await f.list(), history);
   assert.equal(f.peer.session.document().rows[0]?.status, "shot");
+});
+
+test("restore admits an exact-limit framed body, refuses one extra byte locally, and reports HTTP 413", async t => {
+  const sizes: number[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: URL, init?: RequestInit) => {
+    assert.ok(init?.body instanceof Uint8Array);
+    sizes.push(init.body.byteLength);
+    assert.equal(new DataView(init.body.buffer).getUint32(0), 1);
+    if (sizes.length === 1) {
+      return Response.json({ kind: "restored" });
+    }
+    return new Response(null, { status: 413 });
+  });
+  const http = sharedHistoryHttp("https://relay.example", "script", "owner");
+  const send = (updateBytes: number) =>
+    http.restore(1, { expectedSnapshot: Uint8Array.of(1), update: new Uint8Array(updateBytes) }, "Ada", t.signal);
+  assert.equal(await send(15_999_995), "restored");
+  assert.equal(await send(15_999_996), "too-large");
+  assert.deepEqual(sizes, [16_000_000]);
+  assert.equal(await send(1), "too-large");
+  assert.deepEqual(sizes, [16_000_000, 6]);
 });

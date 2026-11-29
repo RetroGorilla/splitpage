@@ -1,5 +1,5 @@
 import { presenceName } from "../../../../shared/collaboration-presence.ts";
-import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../../../../shared/collaboration-restore.ts";
+import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL, RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-restore.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
 
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -82,7 +82,9 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       signal.throwIfAborted();
       if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error("Invalid version.");
       const { expectedSnapshot, update } = proposal;
-      const body = new Uint8Array(4 + expectedSnapshot.length + (update?.length ?? 0));
+      const size = 4 + expectedSnapshot.byteLength + (update?.byteLength ?? 0);
+      if (size > RELAY_MAX_PAYLOAD_BYTES) return "too-large" as const;
+      const body = new Uint8Array(size);
       new DataView(body.buffer).setUint32(0, expectedSnapshot.length);
       body.set(expectedSnapshot, 4);
       if (update) body.set(update, 4 + expectedSnapshot.length);
@@ -94,6 +96,10 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
             "Splitpage-Restored-By": encodeURIComponent(presenceName(restoredBy))
           }
         });
+        if (response.status === 413) {
+          void response.body?.cancel().catch(() => {});
+          return "too-large" as const;
+        }
         if (response.status !== 200 && response.status !== 409) {
           await response.body?.cancel();
           throw new SharedRestoreHttpError(response.status);
@@ -110,7 +116,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
         if (response.status === 200 && (kind === "noop" || kind === "restored")) return kind;
         throw new Error("Invalid shared restore response.");
       } catch (error) {
-        if (error instanceof SharedRestoreHttpError && [400, 403, 404, 405, 413].includes(error.status)) throw error;
+        if (error instanceof SharedRestoreHttpError && [400, 403, 404, 405].includes(error.status)) throw error;
         return "unknown" as const;
       }
     }

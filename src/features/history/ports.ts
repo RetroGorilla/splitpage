@@ -33,6 +33,13 @@ export interface SharedHistoryComparison {
   readonly loadPictures: (signal: AbortSignal) => Promise<void>;
 }
 
+export interface UnconfirmedSharedRestore {
+  readonly kind: "unknown";
+  readonly targetSequence: number;
+  readonly latestBeforeSequence: number;
+  readonly restoredBy: string;
+}
+
 export interface SharedHistorySource {
   readonly online: () => boolean;
   readonly list: (signal: AbortSignal) => Promise<{
@@ -41,7 +48,7 @@ export interface SharedHistorySource {
   readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
   readonly compare: (version: SharedHistoryVersion, previous: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryComparison>;
   readonly name: (sequence: number, value: string | null, signal: AbortSignal) => Promise<void>;
-  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<"restored" | "noop" | "contended" | "unknown" | "restore-limit">;
+  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<"restored" | "noop" | "contended" | "too-large" | "restore-limit" | UnconfirmedSharedRestore>;
   readonly closePreview: () => void;
   readonly putBack: (beat: OfflineSavedBeat) => boolean;
 }

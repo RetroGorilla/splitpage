@@ -6,6 +6,7 @@ import { sharedPictureHttp } from "../../adapters/collab/native/picture-http.ts"
 import { blobStore, repaintSharedPictures } from "../../adapters/storage/02c-blobs.ts";
 import { buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
+import { presenceName } from "../../../shared/collaboration-presence.ts";
 import { slugify } from "../../../shared/text.ts";
 import type { SharedHistorySource, SharedHistoryVersion } from "../../features/history/ports.ts";
 import { waitDuringLifetime } from "../startup/page-lifetime.ts";
@@ -65,7 +66,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   }
 
   async function retryRestore(http: ReturnType<typeof sharedHistoryHttp>, sequence: number, marker: Uint8Array,
-    restoredBy: string, active: AbortSignal): ReturnType<SharedHistorySource["restore"]> {
+    restoredBy: string, active: AbortSignal): Promise<"restored" | "noop" | "unknown" | "contended" | "too-large" | "restore-limit"> {
     const preparation = startHistoryWorker(() => {});
     let retryWindow: AbortSignal | undefined;
     try {
@@ -161,12 +162,17 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       try {
         const active = connection(AbortSignal.any([signal, pending.signal]));
         const http = sharedHistoryHttp(origin, script, token());
-        const { canName, restoreSupported } = await http.list(active);
+        const { canName, restoreSupported, cuts } = await http.list(active);
         active.throwIfAborted();
         if (!restoreSupported) throw new Error("This relay does not support shared version restore.");
         if (!canName) throw new Error("Only the owner can restore for everyone.");
         const marker = await http.read(sequence, connection(active));
-        return await retryRestore(http, sequence, marker, restoredBy, connection(active));
+        const author = presenceName(restoredBy) || "Owner";
+        const result = await retryRestore(http, sequence, marker, author, connection(active));
+        if (result !== "unknown") return result;
+        const latestBeforeSequence = cuts.reduce((latest, cut) =>
+          cut.kind !== "legacy" && cut.beforeRestore ? Math.max(latest, cut.sequence) : latest, 0);
+        return { kind: "unknown", targetSequence: sequence, latestBeforeSequence, restoredBy: author };
       } finally { restoring = undefined; }
     },
     async read(version, signal) {

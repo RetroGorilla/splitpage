@@ -35,12 +35,11 @@ import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from 
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
-import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal } from "../shared/collaboration-restore.ts";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal, RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-restore.ts";
 
 const CREATION_UPLOAD_BYTES = 15_000_000;
 const LEGACY_VERSION_READ_BYTES = 15_000_000;
 const VERSION_READ_LIMIT = 4;
-const MAX_PAYLOAD = 16_000_000;
 const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
 
 function failShutdown(message: string): never {
@@ -193,7 +192,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     documentBytes: LEGACY_VERSION_READ_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
   });
   const historyRequest = historyRequests(history, versions, access, origins, VERSION_READ_LIMIT, () => stopping, {
-    maxPayload: MAX_PAYLOAD,
+    maxPayload: RELAY_MAX_PAYLOAD_BYTES,
     commit: commitRestore
   });
 
@@ -278,7 +277,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     maxUnauthenticatedQueueMessages: MAX_UNAUTHENTICATED_QUEUE_MESSAGES,
     maxPendingDocuments: MAX_PENDING_DOCUMENTS,
     websocketOptions: {
-      maxPayload: MAX_PAYLOAD,
+      maxPayload: RELAY_MAX_PAYLOAD_BYTES,
       maxFragments: MAX_WS_FRAGMENTS,
       maxBufferedChunks: MAX_WS_BUFFERED_CHUNKS,
       perMessageDeflate: false,

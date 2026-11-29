@@ -1,5 +1,5 @@
 import type {
-  SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion
+  SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion, UnconfirmedSharedRestore
 } from "./ports.ts";
 import type { SharedHistoryCellDiff, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
@@ -90,7 +90,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   let versionId: string | undefined;
   let canName = false, restoreSupported = false, namedOnly = false;
   let closeConfirmation: (() => void) | undefined;
-  const uncertain = new WeakSet<SharedHistorySource>();
+  const uncertain = new WeakMap<SharedHistorySource, UnconfirmedSharedRestore>();
   const undoNotice = document.getElementById("shared-restore-banner");
   const viewBefore = document.getElementById("shared-restore-before");
   const dismiss = document.getElementById("shared-restore-dismiss");
@@ -219,7 +219,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       : "";
   }
 
-  function showList(returnTo?: string) {
+  function showList(returnTo?: string, checkStatus?: string) {
     const list = listElement();
     if (!list) return;
     const prominent = versions.filter(version => version.beforeRestore?.prominent);
@@ -243,14 +243,20 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
         (canName && version.sequence !== undefined ? '<button type="button" class="btn-outline is-small" data-shared-history="name" data-cut="' +
           id + '">' + (version.name ? "Rename version" : "Name version") + '</button>' : "") + '</li>';
     }
-    list.innerHTML = restoreCheckHtml() + (prominent.length
+    const resultStatus = checkStatus
+      ? '<p class="history-older-meta" role="status" data-restore-check-status tabindex="-1">' + escapeHtml(checkStatus) + '</p>'
+      : "";
+    list.innerHTML = resultStatus + restoreCheckHtml() + (prominent.length
       ? '<ol class="history-day-list shared-history-versions" aria-label="Recent restore backups">' + prominent.map(card).join("") + '</ol>'
       : "") + '<button type="button" class="btn-outline is-small shared-history-filter" data-shared-history="named" aria-pressed="' +
       namedOnly + '">Only show named versions</button>' + (cuts.length
       ? namedOnly ? '<ol class="history-day-list shared-history-versions">' + cuts.map(card).join("") + '</ol>'
         : renderSharedHistoryGroups(cuts, card, time)
       : namedOnly ? '<p class="history-empty" role="status">No named versions yet.</p>' : "");
-    if (!returnTo) return;
+    if (!returnTo) {
+      if (checkStatus) list.querySelector<HTMLElement>("[data-restore-check-status]")?.focus();
+      return;
+    }
     const chosen = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-shared-version]"))
       .find(button => button.dataset.sharedVersion === returnTo);
     for (let element = chosen?.parentElement; element && element !== list; element = element.parentElement) {
@@ -285,7 +291,20 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       versions = listed.cuts;
       canName = listed.canName;
       restoreSupported = listed.restoreSupported;
-      if (checkRestore) uncertain.delete(from);
+      const unconfirmed = checkRestore ? uncertain.get(from) : undefined;
+      if (unconfirmed) {
+        uncertain.delete(from);
+        const matches = versions.filter(cut => (cut.sequence ?? 0) > unconfirmed.latestBeforeSequence
+          && cut.beforeRestore?.targetSequence === unconfirmed.targetSequence
+          && cut.beforeRestore.restoredBy === unconfirmed.restoredBy);
+        const match = matches.length === 1 ? matches[0] : undefined;
+        const found = match ? "Found a new matching Before restore entry."
+          : matches.length ? "Found multiple new matching Before restore entries."
+          : "No new matching Before restore entry found.";
+        if (match) namedOnly = false;
+        showList(match?.id, found + " The outcome of this restore is still unconfirmed.");
+        return;
+      }
       if (openBefore) {
         const marker = versions.find(cut => cut.id === returnTo && cut.beforeRestore);
         if (marker) {
@@ -295,7 +314,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
         notice("Could not find the Before restore version.", "warn");
       }
       if (!versions.length) { message("No shared versions yet."); return; }
-      showList(checkRestore ? versions.find(cut => cut.beforeRestore)?.id ?? returnTo : returnTo);
+      showList(returnTo);
     } catch {
       if (isCurrentRequest(signal)) message(source?.online() ? "Could not load versions. Check your connection and reopen Version history." : OFFLINE);
     }
@@ -553,8 +572,8 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       const active = AbortSignal.any([signal, operation.signal]);
       try {
         const result = await from.restore(sequence, editorName(), active);
-        if (result === "unknown") {
-          uncertain.add(from);
+        if (typeof result === "object") {
+          uncertain.set(from, result);
           if (ports.current() === from) {
             if (preview) renderPreview(false);
             else if (visible() && versions.length) showList();
@@ -566,6 +585,8 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
             void loadList(version.id);
           } else if (result === "noop") {
             notice("The shared script already matches this version.", "ok");
+          } else if (result === "too-large") {
+            notice("This restore is too large to send to the relay. You can still put back individual beats.", "warn");
           } else if (result === "restore-limit") {
             notice("This shared script has reached its restore limit. You can still save the version as a separate copy.", "warn");
           } else {
