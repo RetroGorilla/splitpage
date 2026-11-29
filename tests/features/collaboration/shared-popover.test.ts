@@ -134,6 +134,63 @@ test("the password controls let a connected owner require or remove the password
   assert.deepEqual(h.management.at(-1), ["remove-password"]);
 });
 
+test("the naming switch is an owner control that follows the relay setting and turns naming on and off", async t => {
+  let role: "guest" | "owner" = "guest";
+  let editorsCanName: boolean | undefined = false;
+  let fail = false;
+  const requests: string[] = [];
+  const h = setup(t, {
+    membership: () => ({ role, link: null, ...(editorsCanName !== undefined && { editorsCanName }) }),
+    async manage(operation) {
+      requests.push(operation);
+      if (fail && operation !== "check-link") throw new Error("refused");
+      if (operation === "allow-naming") editorsCanName = true;
+      if (operation === "forbid-naming") editorsCanName = false;
+    }
+  });
+  const naming = h.button("naming");
+  const status = h.el("shared-popover").querySelector("[role=status]");
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  h.popover.open();
+  assert.equal(naming.hidden, true);
+  role = "owner";
+  editorsCanName = undefined;
+  h.connect();
+  assert.equal(naming.hidden, true);
+  editorsCanName = false;
+  h.button("close").click();
+  h.popover.open();
+  await settle();
+  assert.equal(naming.hidden, false);
+  assert.equal(naming.getAttribute("role"), "switch");
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(naming.textContent, "Editors can name versions");
+  assert.equal(naming.disabled, false);
+  naming.click();
+  await settle();
+  assert.deepEqual(requests.slice(-1), ["allow-naming"]);
+  assert.equal(naming.getAttribute("aria-checked"), "true");
+  assert.equal(status?.textContent, "Editors can now name versions.");
+  naming.click();
+  await settle();
+  assert.deepEqual(requests.slice(-1), ["forbid-naming"]);
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(status?.textContent, "Only owners can name versions now.");
+  fail = true;
+  naming.click();
+  await settle();
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(status?.textContent, "Could not change who can name versions.");
+  h.collaboration.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
+  assert.equal(naming.disabled, true);
+  const before = requests.length;
+  h.fire(naming, "click");
+  assert.equal(requests.length, before);
+  h.connect();
+  h.collaboration.setRefusal("script-deleted");
+  assert.equal(naming.hidden, true);
+});
+
 test("promotion availability starts hidden on every open and ignores an earlier check", async t => {
   const checks: ReturnType<typeof deferred<boolean>>[] = [];
   const h = setup(t, {

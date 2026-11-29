@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readdirSync } from "node:fs";
 import { createServer, get } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ import { zstdCompressSync } from "node:zlib";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { DB_NAME } from "../../../../collab-server/storage.ts";
+import { DB_NAME, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { versionRequests } from "../../../../collab-server/version-http.ts";
 import type { versionStorage } from "../../../../collab-server/version-storage.ts";
 import { appendText, NAME, ORIGIN, serverHarness, storedState, storedText } from "./server-harness.ts";
@@ -336,4 +337,131 @@ test("online backup verifies both frozen version tables and restore keeps their 
   assert.deepEqual(await history(restored, fresh), [original]);
   assert.deepEqual(await snapshot(restored, `${HISTORY}/${original.id}`, fresh), saved);
   assert.equal((await status(restored)).versionBytes, original.bytes);
+});
+
+function namingRequests(run: RelayRun, scriptId: string) {
+  const cuts = `scripts/${scriptId}/history/v1`;
+  const permissions = `scripts/${scriptId}/permissions`;
+  const json = (method: string, body: string) => ({ method, headers: { "Content-Type": "application/json" }, body });
+  return {
+    name: (token: string, value: string | null) => run.owner(cuts + "/2/name", json("PUT", JSON.stringify(value)), token),
+    restore: (token: string) => run.owner(cuts + "/2/restore", { method: "POST", body: new Uint8Array(8) }, token),
+    async list(token: string) {
+      const response = await run.owner(cuts, {}, token);
+      assert.equal(response.status, 200);
+      const { canName, canRestore, cuts: listed } = await response.json() as {
+        canName: boolean; canRestore: boolean; cuts: { sequence?: number; name: string | null }[];
+      };
+      return { canName, canRestore, name: listed.find(cut => cut.sequence === 2)?.name };
+    },
+    read: (token?: string | null) => run.owner(permissions, {}, token),
+    allow: (value: { editorsCanName: boolean } | string, token?: string) =>
+      run.owner(permissions, json("PUT", typeof value === "string" ? value : JSON.stringify(value)), token)
+  };
+}
+
+async function sharedCut(kit: ReturnType<typeof serverHarness>, run: RelayRun, scriptId: string, token: string) {
+  const copy = kit.copy(await run.port(), { kind: "empty" }, scriptId, token);
+  await kit.until(() => copy.text() === "word" || undefined);
+  appendText(copy.session, " edited", 4);
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+}
+
+test("editors name versions only while the owner allows it, and restore stays with the owner", async t => {
+  const kit = serverHarness(t);
+  const run = kit.launch();
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
+  assert.ok(owner && guest);
+  await sharedCut(kit, run, scriptId, owner.token);
+  const naming = namingRequests(run, scriptId);
+
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: false });
+  assert.deepEqual(await naming.list(owner.token), { canName: true, canRestore: true, name: null });
+  assert.deepEqual(await naming.list(guest.token), { canName: false, canRestore: false, name: null });
+  assert.equal((await naming.name(guest.token, "Guest draft")).status, 403);
+  assert.equal((await naming.name(owner.token, "Owner draft")).status, 204);
+
+  assert.equal((await naming.read(guest.token)).status, 403);
+  assert.equal((await naming.allow({ editorsCanName: true }, guest.token)).status, 403);
+  assert.equal((await naming.read(null)).status, 401);
+  for (const invalid of ["true", "null", "[]", "{}", '{"editorsCanName":"yes"}', '{"editorsCanName":true,"other":1}', "{"]) {
+    assert.equal((await naming.allow(invalid, owner.token)).status, 400, invalid);
+  }
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: false });
+
+  assert.equal((await naming.allow({ editorsCanName: true }, owner.token)).status, 204);
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: true });
+  assert.deepEqual(await naming.list(guest.token), { canName: true, canRestore: false, name: "Owner draft" });
+  assert.equal((await naming.name(guest.token, "Guest draft")).status, 204);
+  assert.equal((await naming.list(owner.token)).name, "Guest draft");
+  assert.equal((await naming.name(guest.token, "Guest final")).status, 204);
+  assert.equal((await naming.name(guest.token, null)).status, 204);
+  assert.equal((await naming.list(owner.token)).name, null);
+  assert.equal((await naming.restore(guest.token)).status, 403);
+
+  assert.equal((await naming.allow({ editorsCanName: false }, owner.token)).status, 204);
+  assert.deepEqual(await naming.list(guest.token), { canName: false, canRestore: false, name: null });
+  assert.equal((await naming.name(guest.token, "Guest again")).status, 403);
+  assert.equal((await naming.list(owner.token)).name, null);
+  assert.equal((await naming.name(owner.token, "Owner final")).status, 204);
+
+  assert.equal((await naming.allow({ editorsCanName: true })).status, 204);
+  assert.equal((await naming.list(guest.token)).canName, true);
+  assert.equal((await run.owner(`scripts/${scriptId}`, { method: "DELETE" }, owner.token)).status, 204);
+  assert.equal((await naming.allow({ editorsCanName: false }, owner.token)).status, 409);
+  assert.equal((await naming.allow({ editorsCanName: false })).status, 409);
+});
+
+test("a v9 relay upgrades to v10 with naming off, and backup and isolated restore keep the switch", async t => {
+  const kit = serverHarness(t);
+  const first = kit.launch();
+  const { scriptId, owner } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
+  assert.ok(owner);
+  await sharedCut(kit, first, scriptId, owner.token);
+  await first.stop("clean");
+  const path = join(kit.directory, DB_NAME);
+  {
+    using v9 = new DatabaseSync(path);
+    v9.exec("ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 9");
+    assert.equal(verifyDatabase(v9), 9);
+  }
+  const upgraded = kit.launch({}, new URL("./server-process.ts", import.meta.url));
+  await upgraded.port();
+  const [automatic] = readdirSync(join(kit.directory, "backups"));
+  assert.ok(automatic);
+  {
+    using archived = new DatabaseSync(join(kit.directory, "backups", automatic, DB_NAME), { readOnly: true });
+    assert.equal(verifyDatabase(archived), 9);
+  }
+  using live = new DatabaseSync(path, { readOnly: true });
+  assert.equal(verifyDatabase(live), 10);
+  const policy = "SELECT name, editors_can_name FROM scripts ORDER BY name";
+  assert.ok(live.prepare(policy).all().every(row => row.editors_can_name === 0));
+  const naming = namingRequests(upgraded, scriptId);
+  assert.equal((await naming.allow({ editorsCanName: true }, owner.token)).status, 204);
+  assert.equal(live.prepare("SELECT editors_can_name FROM scripts WHERE name = ?").get(scriptId)?.editors_can_name, 1);
+
+  const archive = join(kit.directory, "backups", await backupRelay({ SPLITPAGE_DATA_DIR: kit.directory }));
+  const target = join(kit.directory, "restored");
+  await restoreRelay(archive, target);
+  {
+    using restoredDb = new DatabaseSync(join(target, DB_NAME));
+    assert.equal(verifyDatabase(restoredDb), 10);
+    assert.deepEqual(restoredDb.prepare(policy).all(), live.prepare(policy).all());
+    using source = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
+    restoredDb.prepare("UPDATE scripts SET editors_can_name = 0 WHERE name = ?").run(scriptId);
+    assert.throws(() => verifyCopy(source, restoredDb), /scripts differ/);
+    restoredDb.prepare("UPDATE scripts SET editors_can_name = 1 WHERE name = ?").run(scriptId);
+  }
+  const restored = kit.launch({ SPLITPAGE_DATA_DIR: target });
+  assert.equal((await namingRequests(restored, scriptId).read(owner.token)).status, 403);
+  const reset = await restored.owner(`scripts/${scriptId}/reset`, { method: "POST" });
+  assert.equal(reset.status, 200);
+  const { token } = await reset.json() as { token: string };
+  kit.redact(token);
+  assert.deepEqual(await namingRequests(restored, scriptId).list(token), { canName: true, canRestore: false, name: null });
+
+  using relabelled = new DatabaseSync(join(archive, DB_NAME));
+  relabelled.exec("PRAGMA user_version = 9");
+  assert.throws(() => verifyDatabase(relabelled), /unrecognized identity or schema/);
 });

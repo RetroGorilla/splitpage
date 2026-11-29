@@ -1190,6 +1190,12 @@ invitation. Private status reports `headBytes` for live document states, `snapsh
 and `backupGrowthBytes` for the difference in database file size between the two newest retained backups, or zero
 until there are two. Store failures use `lastStorageFailure`.
 
+Relay storage v10 adds one per-script switch, `editors_can_name`, off by default and off for every upgraded script.
+An owner credential or the management secret reads and sets it on `GET` and `PUT /api/scripts/<id>/permissions`.
+The history list reports `canName` from that switch for guests and always for owners, and the naming route rechecks
+it after reading the body. The list also reports `canRestore`, which stays owner-only. Clients reading a v9 relay,
+which sends no `canRestore`, treat `canName` as the owner check. Backups and isolated restores keep the switch.
+
 An older local cache may have the relay's clocks and lack the deleted content needed to reconstruct a cut.
 The editing session keeps that cache's unsent edits and syncs them through the usual connection. A history
 consumer starts with a fresh, authenticated relay download into a GC-off document. It can then open a stored

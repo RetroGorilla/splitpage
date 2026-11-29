@@ -27,6 +27,7 @@ import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from
 import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts";
 import { keepLandedFile, openSharedFileCopy } from "./shared-file-copy.ts";
 import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
+import type { SharingOperation } from "../../features/collaboration/ports.ts";
 import { activateSharedHistory, createSharedHistory } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
 
@@ -50,8 +51,9 @@ interface RetainedSharingControls {
   readonly link: string | null;
   readonly canManage: () => Promise<boolean>;
   readonly passwordRequired: boolean;
+  readonly editorsCanName?: boolean;
   readonly recoveryPasswordRequired: boolean | null;
-  readonly manage: (operation: "promote" | "reset" | "stop" | "check-link" | "set-password" | "remove-password", password?: string) => Promise<void>;
+  readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
   readonly reenter: (password: string | null, signal: AbortSignal) => Promise<string | null>;
   readonly retryPasswordCheck: () => void;
 }
@@ -521,6 +523,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           role: membership?.role ?? "guest",
           link: membership?.role === "owner" ? link?.href ?? null : null,
           passwordRequired: membership?.linkPasswordRequired ?? false,
+          ...(membership?.role === "owner" && membership.editorsCanName !== undefined && { editorsCanName: membership.editorsCanName }),
           recoveryPasswordRequired,
           retryPasswordCheck() { retryPasswordCheck?.(); },
           async canManage() {
@@ -566,7 +569,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               return lifetime.aborted ? "cancelled" : "password-save-failed";
             } finally { managing = false; }
           },
-          async manage(operation: "promote" | "reset" | "stop" | "check-link" | "set-password" | "remove-password", password?: string) {
+          async manage(operation: SharingOperation, password?: string) {
             if (!sessionCurrent() || !manage || !pictureOrigin || !liveRelay || managing || sessionEntryRefusal()) {
               throw new Error("The shared script is busy.");
             }

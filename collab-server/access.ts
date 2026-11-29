@@ -77,6 +77,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const pruneDevice = db.prepare("DELETE FROM invitations WHERE id = ? AND kind = 'device'");
   const revokeAll = db.prepare("UPDATE invitations SET revoked = 1 WHERE script = ? AND revoked = 0");
   const clearUntouched = db.prepare("UPDATE scripts SET untouched = 0 WHERE name = ? AND untouched = 1");
+  const namingPolicy = db.prepare("SELECT editors_can_name FROM scripts WHERE name = ?");
+  const writeNamingPolicy = db.prepare("UPDATE scripts SET editors_can_name = ? WHERE name = ?");
   const remove = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0 WHERE name = ?");
   const removeUntouched = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0 WHERE name = ? AND status = 'active' AND untouched = 1");
   const removeDocument = db.prepare("DELETE FROM documents WHERE name = ?");
@@ -342,6 +344,26 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         }
         db.exec("COMMIT");
         return allowed;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    editorsCanName(name: string): boolean {
+      return namingPolicy.get(name)?.editors_can_name === 1;
+    },
+    setEditorsCanName(name: string, token: string | null, allowed: boolean): boolean {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const invitation = token === null ? null : match.get(tokenHash(token), name);
+        const permitted = state.get(name)?.status === "active"
+          && (token === null || (invitation?.role === "owner" && !invitation.revoked));
+        if (permitted) {
+          writeNamingPolicy.run(allowed ? 1 : 0, name);
+          clearUntouched.run(name);
+        }
+        db.exec("COMMIT");
+        return permitted;
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;

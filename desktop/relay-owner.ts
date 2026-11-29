@@ -153,6 +153,21 @@ function createRelayOwner(userData: string, keyStore: {
       body: body ?? null, credentials: "omit", redirect: "error",
       signal: AbortSignal.timeout(5000)
     });
+    async function checkLink(): Promise<NativeMembershipRecord> {
+      if (membership.guestLinkToken) {
+        const response = await send("HEAD", "/link", membership.guestLinkToken);
+        if (response.headers.get("Splitpage-Deployment") !== deployment) throw new Error("Could not check guest invitation.");
+        if (response.status === 428) return { ...membership, linkPasswordRequired: true };
+        if (response.ok) return membership.linkPasswordRequired ? { ...membership, linkPasswordRequired: false } : membership;
+        if (response.status !== 403) throw new Error("Could not check guest invitation.");
+      }
+      const response = await send("GET", "/password", membership.token);
+      if (response.status === 404) return { role: membership.role, token: membership.token };
+      if (!response.ok) throw new Error("Could not check link password.");
+      const status = await response.json() as { required?: unknown } | null;
+      if (typeof status?.required !== "boolean") throw new Error("Invalid link password status.");
+      return { role: membership.role, token: membership.token, linkPasswordRequired: status.required };
+    }
     if (operation === "promote" && membership.role === "guest") {
       if (read()?.address !== origin) throw new Error("No management credential for this relay.");
       const access = await send("HEAD", "/link", membership.token);
@@ -174,6 +189,12 @@ function createRelayOwner(userData: string, keyStore: {
       if (response.status !== 204) throw new Error("Could not change link password.");
       return { ...membership, linkPasswordRequired: value !== null };
     }
+    if (operation === "allow-naming" || operation === "forbid-naming") {
+      const editorsCanName = operation === "allow-naming";
+      const response = await send("PUT", "/permissions", membership.token, JSON.stringify({ editorsCanName }));
+      if (response.status !== 204) throw new Error("Could not change who can name versions.");
+      return { ...membership, editorsCanName };
+    }
     if (operation === "reset") {
       const response = await send("POST", "/reset", membership.token);
       if (!response.ok) throw new Error("Could not reset guest invitation.");
@@ -184,19 +205,20 @@ function createRelayOwner(userData: string, keyStore: {
       return membership;
     }
     if (operation === "check-link") {
-      if (membership.guestLinkToken) {
-        const response = await send("HEAD", "/link", membership.guestLinkToken);
-        if (response.headers.get("Splitpage-Deployment") !== deployment) throw new Error("Could not check guest invitation.");
-        if (response.status === 428) return { ...membership, linkPasswordRequired: true };
-        if (response.ok) return membership.linkPasswordRequired ? { ...membership, linkPasswordRequired: false } : membership;
-        if (response.status !== 403) throw new Error("Could not check guest invitation.");
+      const checked = await checkLink();
+      const response = await send("GET", "/permissions", checked.token);
+      let editorsCanName: boolean | undefined;
+      if (response.status === 404) await response.body?.cancel();
+      else {
+        if (!response.ok) throw new Error("Could not check who can name versions.");
+        const status = await response.json() as { editorsCanName?: unknown } | null;
+        if (typeof status?.editorsCanName !== "boolean") throw new Error("Invalid naming permission.");
+        editorsCanName = status.editorsCanName;
       }
-      const response = await send("GET", "/password", membership.token);
-      if (response.status === 404) return { role: membership.role, token: membership.token };
-      if (!response.ok) throw new Error("Could not check link password.");
-      const status = await response.json() as { required?: unknown } | null;
-      if (typeof status?.required !== "boolean") throw new Error("Invalid link password status.");
-      return { role: membership.role, token: membership.token, linkPasswordRequired: status.required };
+      if (checked.editorsCanName === editorsCanName) return checked;
+      const { token, role, guestLinkToken, linkPasswordRequired } = checked;
+      return { token, role, ...(guestLinkToken !== undefined && { guestLinkToken }),
+        ...(linkPasswordRequired !== undefined && { linkPasswordRequired }), ...(editorsCanName !== undefined && { editorsCanName }) };
     }
     throw new Error("Invalid sharing operation.");
   }

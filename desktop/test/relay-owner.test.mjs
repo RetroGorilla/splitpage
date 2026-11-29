@@ -84,6 +84,8 @@ test("sharing management checks the guest and relay before minting an owner, and
       res.writeHead(204).end();
     } else if (req.method === "GET" && req.url.endsWith("/password")) {
       res.writeHead(200).end(JSON.stringify({ required: true }));
+    } else if (req.method === "GET" && req.url.endsWith("/permissions")) {
+      res.writeHead(200).end(JSON.stringify({ editorsCanName: false }));
     } else {
       res.writeHead(200).end(JSON.stringify({ token: nextGuest }));
     }
@@ -102,7 +104,7 @@ test("sharing management checks the guest and relay before minting an owner, and
   assert.deepEqual(await manage("reset", owner), { ...owner, guestLinkToken: nextGuest });
   assert.equal(await manage("stop", owner), owner);
   revoked = true;
-  assert.deepEqual(await manage("check-link", owner), { role: "owner", token: ownerToken, linkPasswordRequired: true });
+  assert.deepEqual(await manage("check-link", owner), { role: "owner", token: ownerToken, linkPasswordRequired: true, editorsCanName: false });
   assert.deepEqual(checks, [
     ["HEAD", "/api/scripts/script/link", "guest"],
     ["HEAD", "/api/scripts/script/link", "guest"],
@@ -110,7 +112,57 @@ test("sharing management checks the guest and relay before minting an owner, and
     ["POST", "/api/scripts/script/reset", "owner"],
     ["DELETE", "/api/scripts/script", "owner"],
     ["HEAD", "/api/scripts/script/link", "guest"],
-    ["GET", "/api/scripts/script/password", "owner"]
+    ["GET", "/api/scripts/script/password", "owner"],
+    ["GET", "/api/scripts/script/permissions", "owner"]
+  ]);
+});
+
+test("the owner switch for naming versions writes and reads the relay permission with the owner credential", async t => {
+  const { dir, keyStore } = store(t);
+  const guestToken = randomBytes(32).toString("base64url");
+  const ownerToken = randomBytes(32).toString("base64url");
+  const checks = [];
+  let editorsCanName = false;
+  let supported = true;
+  const address = await serve(t, async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const token = req.headers.authorization?.slice("Bearer ".length);
+    checks.push([req.method, req.url, token === ownerToken ? "owner" : "guest", body]);
+    if (req.method === "HEAD") res.writeHead(204, { "Splitpage-Deployment": "deployment" }).end();
+    else if (!supported || !req.url.endsWith("/permissions")) res.writeHead(404).end();
+    else if (token !== ownerToken) res.writeHead(403).end();
+    else if (req.method === "PUT") {
+      editorsCanName = JSON.parse(body).editorsCanName;
+      res.writeHead(204).end();
+    } else res.writeHead(200).end(JSON.stringify({ editorsCanName }));
+  });
+  const settings = createRelayOwner(dir, keyStore, fetch, true);
+  const manage = (operation, record) => settings.manageSharing(operation, "deployment/script", address, record);
+  const owner = { role: "owner", token: ownerToken, guestLinkToken: guestToken };
+  await assert.rejects(manage("allow-naming", { role: "guest", token: guestToken }), /Owner membership required/);
+  assert.deepEqual(await manage("check-link", owner), { ...owner, editorsCanName: false });
+  const allowed = await manage("allow-naming", owner);
+  assert.deepEqual(allowed, { ...owner, editorsCanName: true });
+  assert.equal(editorsCanName, true);
+  assert.equal(await manage("check-link", allowed), allowed);
+  editorsCanName = false;
+  assert.deepEqual(await manage("check-link", allowed), { ...owner, editorsCanName: false });
+  editorsCanName = true;
+  assert.deepEqual(await manage("forbid-naming", allowed), { ...owner, editorsCanName: false });
+  assert.equal(editorsCanName, false);
+  supported = false;
+  assert.deepEqual(await manage("check-link", allowed), owner);
+  await assert.rejects(manage("allow-naming", owner), /Could not change who can name versions/);
+  await assert.rejects(manage("rename-everything", owner), /Invalid sharing operation/);
+  assert.deepEqual(checks.filter(([method]) => method !== "HEAD"), [
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":true}'],
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":false}'],
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":true}']
   ]);
 });
 

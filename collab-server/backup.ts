@@ -120,7 +120,9 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
   verifyRows(source, copy, "documents", version >= 5
     ? "SELECT name, state, version_generation FROM documents ORDER BY name"
     : "SELECT name, state FROM documents ORDER BY name");
-  verifyRows(source, copy, "scripts", version >= 4
+  verifyRows(source, copy, "scripts", version >= 10
+    ? "SELECT name, status, untouched, editors_can_name FROM scripts ORDER BY name"
+    : version >= 4
     ? "SELECT name, status, untouched FROM scripts ORDER BY name"
     : "SELECT name, status FROM scripts ORDER BY name");
   if (version >= 3) verifyRows(source, copy, "script pictures", "SELECT script, sha, bytes, mime FROM script_pictures ORDER BY script, sha");
