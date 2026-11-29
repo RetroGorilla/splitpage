@@ -4,6 +4,8 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import { openRelayFixture, relayFrameType, seedRelaySession } from "./relay-harness.ts";
+import { RELAY_FRAME_WINDOW_MS, RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
+import { FIRST_LOAD_INTERRUPTED_MESSAGE } from "../../../../src/application/collaboration/state.ts";
 
 function seedState() {
   const seed = seedRelaySession();
@@ -112,6 +114,37 @@ test("first-load cuts count at the configured receive timeout minus 100 ms", { t
   await signals.until(() => copy.events.find(event => event.kind === "first-load-too-large"));
   assert.equal(copy.session.ydoc.isDestroyed, true);
 });
+
+test("relay heartbeat closes at 40 s before the 60 s frame wait count as interrupted loads and stop after one restart",
+  { timeout: 15_000 }, async t => {
+    const state = seedState();
+    const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
+    const bridge = kit.bridge(), { signals } = kit;
+    bridge.configure = link => {
+      link.download = (frame, forward) => { if (relayFrameType(frame) !== messageYjsSyncStep2) forward(); };
+    };
+    let now = 0;
+    const copy = kit.copy(await bridge.listen(), undefined, undefined, () => now);
+    const durations = [RELAY_HEARTBEAT_MS - 101, 40_000, 40_000];
+    for (const [index, duration] of durations.entries()) {
+      const link = await signals.until(() => bridge.links[index]?.sent.includes(messageYjsSyncStep2) ? bridge.links[index] : undefined);
+      assert.ok(duration < RELAY_FRAME_WINDOW_MS);
+      now += duration;
+      link.cut();
+      await signals.until(() => !copy.relay.status().connected || undefined);
+      if (index < durations.length - 1) {
+        assert.equal(copy.session.ydoc.isDestroyed, false);
+        assert.equal(copy.events.some(event => event.kind === "first-load-too-large"), false);
+      }
+    }
+    const outcome = await signals.until(() => copy.events.find(event => event.kind === "first-load-too-large"));
+    assert.equal(outcome.message, FIRST_LOAD_INTERRUPTED_MESSAGE);
+    assert.equal(copy.events.some(event => event.kind === "merge-too-large"), false);
+    assert.equal(copy.session.ydoc.isDestroyed, true);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    assert.equal(bridge.links.length, durations.length);
+    assert.equal(copy.relay.status().connected, false);
+  });
 
 test("the first state reply marks first sync even when stock synced and pending zero arrive early", { timeout: 12_000 }, async t => {
   const state = seedState();
@@ -336,8 +369,28 @@ test("a cleanup throw during a live peer update replaces the busy session withou
   }
 );
 
-test("the stock receive wait permits one first-load restart on a slow link, then reports the script cannot load",
-  { timeout: 100_000 }, async t => {
+test("relay copies wait the relay's whole frame window for a frame instead of the stock 30 seconds", async t => {
+  const waits: number[] = [];
+  const attach = HocuspocusProvider.prototype.attach;
+  t.mock.method(HocuspocusProvider.prototype, "attach", function (this: HocuspocusProvider) {
+    waits.push(this.configuration.websocketProvider.configuration.messageReconnectTimeout);
+    attach.call(this);
+  });
+  const state = seedState();
+  const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
+  const copy = kit.copy();
+  await kit.signals.until(() => copy.relay.status().firstSyncDone || undefined);
+  assert.deepEqual(waits, [RELAY_FRAME_WINDOW_MS]);
+  assert.ok(RELAY_FRAME_WINDOW_MS > 30_000);
+});
+
+test("the receive wait permits one first-load restart on a slow link, then reports the script cannot load",
+  { timeout: 60_000 }, async t => {
+    const attach = HocuspocusProvider.prototype.attach;
+    t.mock.method(HocuspocusProvider.prototype, "attach", function (this: HocuspocusProvider) {
+      this.configuration.websocketProvider.setConfiguration({ messageReconnectTimeout: 9000 });
+      attach.call(this);
+    });
     const state = seedState();
     const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
     const bridge = kit.bridge();
@@ -352,18 +405,18 @@ test("the stock receive wait permits one first-load restart on a slow link, then
           return;
         }
         downloads.push(performance.now());
-        transfer = setTimeout(forward, 45_000);
+        transfer = setTimeout(forward, 13_500);
       };
     };
     const copy = kit.copy(await bridge.listen());
     const outcome = await kit.signals.until(() => copy.events.find(event => event.kind === "first-load-too-large"));
     assert.equal(downloads.length, 2);
-    assert((downloads[1] ?? 0) - (downloads[0] ?? 0) >= 30_000);
-    assert(performance.now() - (downloads[1] ?? 0) >= 30_000);
+    assert((downloads[1] ?? 0) - (downloads[0] ?? 0) >= 9_000);
+    assert(performance.now() - (downloads[1] ?? 0) >= 9_000);
     await kit.signals.until(() => bridge.links[1]?.closed || undefined);
     assert.equal(copy.relay.status().firstSyncDone, false);
     assert.equal(copy.relay.status().connected, false);
     assert.equal(copy.session.ydoc.isDestroyed, true);
-    assert.match(outcome.message, /too large.*connection/);
+    assert.equal(outcome.message, FIRST_LOAD_INTERRUPTED_MESSAGE);
   }
 );

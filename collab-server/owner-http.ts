@@ -22,13 +22,12 @@ type Commands = Pick<
   deleteScript: (name: string) => boolean;
 };
 
-function checkState(bytes: Buffer, limit: number): void {
+function checkState(bytes: Buffer): void {
   const doc = new Doc();
   try {
     applyUpdate(doc, bytes);
-    if (encodeStateAsUpdate(doc).byteLength > limit) throw new RequestError(413);
-  } catch (error) {
-    if (error instanceof RequestError) throw error;
+    encodeStateAsUpdate(doc);
+  } catch {
     throw new RequestError(400);
   } finally {
     doc.destroy();
@@ -259,7 +258,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         if (!request.complete || response.destroyed) return true;
         const actualHash = createHash("sha256").update(bytes).digest();
         if (Buffer.compare(actualHash, expectedHash) !== 0) throw new RequestError(422);
-        if (existing === undefined) checkState(bytes, limit);
+        if (existing === undefined) checkState(bytes);
         const created = await commands.create(id, bytes, actualHash, password);
         if (deployment !== undefined) response.setHeader("Splitpage-Deployment", deployment);
         reply(200, created);

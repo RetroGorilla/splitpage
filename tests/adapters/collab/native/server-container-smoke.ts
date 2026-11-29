@@ -16,6 +16,7 @@ import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { seedRelaySession } from "./relay-harness.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const ORIGIN = "splitpage://app";
@@ -211,7 +212,7 @@ async function main(): Promise<void> {
     oversized.on("error", () => undefined);
     await once(oversized, "open");
     const oversizedClosed = once(oversized, "close");
-    oversized.send(Buffer.alloc(16_000_001));
+    oversized.send(Buffer.alloc(RELAY_MAX_PAYLOAD_BYTES + 1));
     assert.equal((await oversizedClosed)[0], 1009);
 
     const pendingFlood = new WebSocket(wsUrlA, { origin: ORIGIN });

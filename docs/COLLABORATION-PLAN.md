@@ -278,7 +278,7 @@ Select a production schema only after the mandatory traces in section 13 pass, i
 > Superseded on 2026-11-19 in part: removed rows keep a hidden record and cell (decision 4). See note sections 5 and 7 and appendix I.
 
 > Relay storage v9 [keeps every changed store](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a) without thinning, compaction or a history budget. The existing v8 list and downloads serve the published full copies.
-> Live editing and sync have no 15 MB document limit in v9. Each incoming WebSocket frame still has a 16,000,000-byte limit.
+> Live editing, sync and sharing have no fixed script-size limit. Each WebSocket frame and creation or restore upload is limited to [one relay transfer](collaboration/native-adapter-design.md#transfer-envelope).
 
 Each structural operation needs enough retained identity to explain its result after delayed, reordered and duplicated updates. A removed beat's metadata alone does not retain narration that lives elsewhere. A snapshot at deletion alone does not identify later concurrent edits.
 

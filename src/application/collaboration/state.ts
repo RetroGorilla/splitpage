@@ -42,6 +42,7 @@ export interface CollaborationSnapshot {
   readonly refusal: CollaborationPermanentRefusal | null;
   readonly passwordRecoveryCheck: "checking" | "retryable" | null;
   readonly mergeTooLarge: string | null;
+  readonly connectionProblem: string | null;
   readonly restoredSequence: number | null;
   readonly offlineClashes: readonly OfflineClashEntry[];
 }
@@ -62,6 +63,7 @@ export interface CollaborationState extends CollaborationReads {
   readonly clearRefusal: () => void;
   readonly setPasswordRecoveryCheck: (check: NonNullable<CollaborationSnapshot["passwordRecoveryCheck"]>) => void;
   readonly setMergeTooLarge: (message: string) => void;
+  readonly setConnectionProblem: (message: string) => void;
   readonly noteRestore: (beforeSequence: number) => void;
   readonly dismissRestore: () => void;
   readonly setOfflineClashes: (clashes: readonly OfflineClash[]) => void;
@@ -80,8 +82,10 @@ export const PERMANENT_COLLABORATION_REFUSALS: readonly CollaborationPermanentRe
   "unsupported-version"
 ]);
 
-export const MERGE_TOO_LARGE_MESSAGE = "Your changes could not sync because combining the copies would exceed the 15 MB limit. You can still read your local copy. Export it as a fresh .splitpage project to start a new shared session.";
-export const PASSWORD_RECOVERY_UNREACHABLE = "Could not reach the relay. Check your connection and try again.";
+export const TRANSFER_TOO_LARGE_MESSAGE = "Your changes could not sync because they are too large to send to the relay in one transfer. You can still read your local copy. Export it as a fresh .splitpage project to start a new shared session.";
+export const MERGE_TOO_LARGE_MESSAGE ="Your changes could not sync because combining the copies would exceed the 15 MB limit. You can still read your local copy. Export it as a fresh .splitpage project to start a new shared session.";
+export const FIRST_LOAD_INTERRUPTED_MESSAGE = "This script could not finish loading over this connection. Your work on this device is kept. Reopen the script to try again, ideally on a faster connection.";
+export const PASSWORD_RECOVERY_UNREACHABLE ="Could not reach the relay. Check your connection and try again.";
 
 export const IDLE_COLLABORATION_SNAPSHOT: CollaborationSnapshot = Object.freeze({
   active: false,
@@ -92,6 +96,7 @@ export const IDLE_COLLABORATION_SNAPSHOT: CollaborationSnapshot = Object.freeze(
   refusal: null,
   passwordRecoveryCheck: null,
   mergeTooLarge: null,
+  connectionProblem: null,
   restoredSequence: null,
   offlineClashes: Object.freeze([])
 });
@@ -147,6 +152,7 @@ function sameSnapshot(a: CollaborationSnapshot, b: CollaborationSnapshot): boole
     && a.refusal === b.refusal
     && a.passwordRecoveryCheck === b.passwordRecoveryCheck
     && a.mergeTooLarge === b.mergeTooLarge
+    && a.connectionProblem === b.connectionProblem
     && a.restoredSequence === b.restoredSequence
     && a.offlineClashes === b.offlineClashes;
 }
@@ -207,6 +213,7 @@ export function createCollaborationState(): CollaborationState {
         refusal: initial?.refusal ?? null,
         passwordRecoveryCheck: initial?.passwordRecoveryCheck ?? null,
         mergeTooLarge: initial?.mergeTooLarge ?? null,
+        connectionProblem: initial?.connectionProblem ?? null,
         restoredSequence: null,
         offlineClashes: IDLE_COLLABORATION_SNAPSHOT.offlineClashes
       });
@@ -223,7 +230,7 @@ export function createCollaborationState(): CollaborationState {
       update({ ...current, localWriteError: freezeError(error) });
     },
     setRelay(relay) {
-      if (!current.active || current.refusal || current.passwordRecoveryCheck || current.mergeTooLarge) return;
+      if (!current.active || current.refusal || current.passwordRecoveryCheck || current.mergeTooLarge || current.connectionProblem) return;
       update({
         ...current,
         relay: freezeRelay(relay)
@@ -261,6 +268,16 @@ export function createCollaborationState(): CollaborationState {
       update({
         ...current,
         mergeTooLarge: message || MERGE_TOO_LARGE_MESSAGE,
+        passwordRecoveryCheck: null,
+        pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
+        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })
+      });
+    },
+    setConnectionProblem(message) {
+      if (!current.active || current.refusal || current.mergeTooLarge) return;
+      update({
+        ...current,
+        connectionProblem: message || FIRST_LOAD_INTERRUPTED_MESSAGE,
         passwordRecoveryCheck: null,
         pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
         relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })

@@ -19,6 +19,7 @@ COPY collab-server/*.ts ./
 COPY shared/blob-policy.ts ../shared/blob-policy.ts
 COPY shared/collaboration-presence.ts ../shared/collaboration-presence.ts
 COPY shared/collaboration-restore.ts ../shared/collaboration-restore.ts
+COPY shared/collaboration-transfer.ts ../shared/collaboration-transfer.ts
 COPY shared/link-password.ts ../shared/link-password.ts
 COPY --from=app /build/index.html /build/sw.js /build/manifest.webmanifest /build/icon.svg /build/icon-maskable.svg /app/
 ENV SPLITPAGE_DATA_DIR=/data SPLITPAGE_PORT=8080 SPLITPAGE_APP_DIR=/app

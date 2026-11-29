@@ -114,6 +114,8 @@ test("ordinary sessions allow edits beyond 15 MB including after reopening", t =
   const reopened = fromState(bytes(seed));
   t.after(reopened.close);
   assert.equal(reopened.commands.typeText(anchor(reopened, 6), "?", {}).kind, "written");
+  assert.deepEqual([seed.size, reopened.size], ["ok", "ok"]);
+  assert.deepEqual(reopened.sizeLimits, { limit: Infinity, warning: Infinity });
 });
 
 test("an explicit size limit keeps its 105% ceiling", t => {

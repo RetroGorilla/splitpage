@@ -6,6 +6,7 @@ import type * as NodePath from "node:path";
 import type * as NodeCrypto from "node:crypto";
 import type { RelayConnectionCheck, RelaySetupSave, ShareScriptCreation } from "../shared/desktop-contract.d.ts";
 import type * as LinkPassword from "../shared/link-password.ts";
+import type * as Transfer from "../shared/collaboration-transfer.ts";
 
 const fs: typeof NodeFs = require("node:fs");
 const { join }: typeof NodePath = require("node:path");
@@ -14,7 +15,6 @@ const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const HASH = /^[a-f0-9]{64}(?![\s\S])/;
 const REPLICA = /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
-const MAX_SNAPSHOT_BYTES = 15_000_000;
 
 type PendingShare = { creationId: string; contentHash: string; relay: string; replica?: string };
 type ShareJournal = { pending: PendingShare[]; abandon: Record<string, string[]> };
@@ -241,7 +241,8 @@ function isShareJournal(value: unknown): value is ShareJournal {
       && ids.every((id: unknown) => typeof id === "string" && ID.test(id)));
 }
 
-function createShareCreations(userData: string, owner: ReturnType<typeof createRelayOwner>, eraseReplica: (name: string) => Promise<void>) {
+function createShareCreations(userData: string, owner: ReturnType<typeof createRelayOwner>, eraseReplica: (name: string) => Promise<void>,
+  transfer: Pick<typeof Transfer, "RELAY_MAX_PAYLOAD_BYTES" | "transferWindowMs">) {
   const file = join(userData, "relay-owner-shares.json");
   const tabs = new Map<string, string>();
   let tail = Promise.resolve<unknown>(undefined);
@@ -301,7 +302,8 @@ function createShareCreations(userData: string, owner: ReturnType<typeof createR
     return ordered(async (): Promise<ShareScriptCreation> => {
       if (!ID.test(creationId) || !HASH.test(contentHash) || !(bytes instanceof Uint8Array) ||
           !(bytes.buffer instanceof ArrayBuffer) || !bytes.byteLength) return { kind: "failed" };
-      if (bytes.byteLength > MAX_SNAPSHOT_BYTES || bytes.buffer.byteLength > MAX_SNAPSHOT_BYTES) return { kind: "too-large" };
+      const limit = transfer.RELAY_MAX_PAYLOAD_BYTES;
+      if (bytes.byteLength > limit || bytes.buffer.byteLength > limit) return { kind: "too-large" };
       if (sha256(bytes) !== contentHash) return { kind: "failed" };
       if (password !== undefined && !owner.passwordPolicy.validLinkPassword(password)) return { kind: "failed" };
       const address = owner.status().address;
@@ -326,7 +328,7 @@ function createShareCreations(userData: string, owner: ReturnType<typeof createR
         body = Buffer.concat([length, encoded, body]);
       }
       const result = await owner.ownerRequest("/api/scripts", {
-        method: "POST", address, body, timeout: 30_000,
+        method: "POST", address, body, timeout: transfer.transferWindowMs(body.length),
         headers: { "Content-Type": password === undefined ? "application/octet-stream" : owner.passwordPolicy.PASSWORD_SHARE_TYPE,
           "Idempotency-Key": creationId, "Splitpage-Content-SHA256": contentHash }
       });

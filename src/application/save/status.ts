@@ -75,7 +75,7 @@ export function flowSaveStatus(input: SaveStatusInput): { readonly text: string;
   return { text: input.dirty ? "Unsaved changes" : "Saved", actionable: false, problem: false };
 }
 
-export type SharedSaveBannerKind = "save-error" | "merge-too-large" | "access-removed" | "password-recovery" | null;
+export type SharedSaveBannerKind = "save-error" | "merge-too-large" | "access-removed" | "password-recovery" | "connection" | null;
 
 export interface SharedSaveStatusView {
   readonly label: string;
@@ -116,6 +116,16 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot): SharedSaveSta
       title: message,
       banner: "access-removed",
       bannerMessage: message
+    });
+  }
+  if (snapshot.connectionProblem) {
+    return Object.freeze({
+      label: "Offline · local work kept",
+      state: "warn",
+      actionable: true,
+      title: snapshot.connectionProblem,
+      banner: "connection",
+      bannerMessage: snapshot.connectionProblem
     });
   }
   if (snapshot.localPending || snapshot.pictures.checking > 0) {

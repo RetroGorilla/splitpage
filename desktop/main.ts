@@ -46,6 +46,7 @@ import type * as IpcTestMode from "./ipc-test-mode.ts";
 import type * as IpcPrint from "./ipc-print.ts";
 import type { readNativeMembership as ReadNativeMembership } from "../shared/native-membership.ts";
 import type * as LinkPassword from "../shared/link-password.ts";
+import type * as Transfer from "../shared/collaboration-transfer.ts";
 import type { createNativeReplicaIpc as CreateNativeReplicaIpc } from "./native-replica-ipc.ts";
 import type * as PrintPdf from "./print-pdf.ts";
 import type * as HistoryPolicy from "../shared/history-policy.ts";
@@ -1934,7 +1935,8 @@ const relaySetup = COLLAB_UI ? (() => {
   // why: only test builds accept a loopback HTTP relay, matching the test build's ws://127.0.0.1 connection policy
   const passwordPolicy: typeof LinkPassword = require(path.join(SHARED_ROOT, "link-password.ts"));
   const owner = createRelayOwner(userData, safeStorage, passwordPolicy, fetch, TEST_RELAY);
-  const shares = createShareCreations(userData, owner, createNativeReplicaFiles(userData).remove);
+  const transfer: typeof Transfer = require(path.join(SHARED_ROOT, "collaboration-transfer.ts"));
+  const shares = createShareCreations(userData, owner, createNativeReplicaFiles(userData).remove, transfer);
   function tabWindow(event: DesktopIpcEvent) {
     const tab = tabOf(event);
     if (!tab || event.senderFrame !== event.sender.mainFrame) return null;

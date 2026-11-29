@@ -61,6 +61,7 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
   let lastRefusal: CollaborationSnapshot["refusal"] = null;
   let lastPasswordCheck: CollaborationSnapshot["passwordRecoveryCheck"] = null;
   let lastMergeTooLarge: string | null = null;
+  let lastConnectionProblem: string | null = null;
 
   function setText(id: string, value: string): void {
     const el = byId(id);
@@ -112,9 +113,12 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
     if (reveal) saveErrorBanner.hidden = false;
   }
 
-  function showAccess({ refusal, passwordRecoveryCheck }: CollaborationSnapshot, reveal: boolean): void {
+  function showAccess({ refusal, passwordRecoveryCheck, connectionProblem }: CollaborationSnapshot, reveal: boolean): void {
     if (!accessBanner) return;
-    if (passwordRecoveryCheck) {
+    if (connectionProblem && !refusal) {
+      setText("collab-access-title", "Offline · local work kept");
+      setText("collab-access-text", connectionProblem);
+    } else if (passwordRecoveryCheck) {
       setText("collab-access-title", "Offline · local work kept");
       setText("collab-access-text", passwordRecoveryCheck === "checking" ? "Checking access…" : PASSWORD_RECOVERY_UNREACHABLE);
     } else if (refusal) {
@@ -157,6 +161,7 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
       lastRefusal = null;
       lastPasswordCheck = null;
       lastMergeTooLarge = null;
+      lastConnectionProblem = null;
       lastWriterOpen = false;
       lastActive = false;
       return;
@@ -166,7 +171,8 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
     const writerOpen = !!writer && !writer.hidden;
     const errorChanged = snapshot.localWriteError !== lastError;
     const sizeChanged = snapshot.mergeTooLarge !== lastMergeTooLarge;
-    const accessChanged = snapshot.refusal !== lastRefusal || snapshot.passwordRecoveryCheck !== lastPasswordCheck;
+    const accessChanged = snapshot.refusal !== lastRefusal || snapshot.passwordRecoveryCheck !== lastPasswordCheck
+      || snapshot.connectionProblem !== lastConnectionProblem;
     const fileCopyAdded = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && anchor(byId("file-copy-banner"));
     if (lastActive && !errorChanged && !sizeChanged && !accessChanged && !fileCopyAdded && writerOpen === lastWriterOpen) return;
 
@@ -183,10 +189,11 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
     }
 
     if (!lastActive || accessChanged) {
-      if (snapshot.refusal || snapshot.passwordRecoveryCheck) showAccess(snapshot, accessChanged);
+      if (snapshot.refusal || snapshot.passwordRecoveryCheck || snapshot.connectionProblem) showAccess(snapshot, accessChanged);
       else hideBanner(accessBanner);
       lastRefusal = snapshot.refusal;
       lastPasswordCheck = snapshot.passwordRecoveryCheck;
+      lastConnectionProblem = snapshot.connectionProblem;
     }
 
     if (!lastActive || errorChanged || sizeChanged || accessChanged || fileCopyAdded || writerOpen !== lastWriterOpen) {
@@ -209,7 +216,7 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
       showMergeTooLarge(snapshot.mergeTooLarge, true);
       placeBanners(true);
       byId("collab-size-export")?.focus({ preventScroll: true });
-    } else if (view.banner === "access-removed" || view.banner === "password-recovery") {
+    } else if (view.banner === "access-removed" || view.banner === "password-recovery" || view.banner === "connection") {
       showAccess(snapshot, true);
       placeBanners(true);
       (view.banner === "password-recovery" ? retryButton : byId("collab-access-export"))?.focus({ preventScroll: true });

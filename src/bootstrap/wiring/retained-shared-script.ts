@@ -192,6 +192,11 @@ export function createRetainedPictureBinding(options: {
         }
       } else if (event.kind === "synced" || event.kind === "restored") {
         return;
+      } else if (event.kind === "first-load-too-large") {
+        permanentlyStopped = true;
+        collaborationState().setConnectionProblem(event.message);
+        detach();
+        options.onRelayConnected?.(false);
       } else {
         permanentlyStopped = true;
         detach();

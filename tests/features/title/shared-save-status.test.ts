@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MERGE_TOO_LARGE_MESSAGE, createCollaborationState, localWriteErrorMessage } from "../../../src/application/collaboration/state.ts";
+import {
+  FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, createCollaborationState, localWriteErrorMessage
+} from "../../../src/application/collaboration/state.ts";
 import type { Home } from "../../../src/application/location/document-location.ts";
 import type { PreferenceName } from "../../../src/application/preferences/preferences.ts";
 import { mountSaveStatus } from "../../../src/features/title/save-status.ts";
@@ -232,6 +234,21 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
     h.banners.sync();
     assert.equal(writer.contains(sizeBanner), false);
     assert.equal(h.el("root").contains(sizeBanner), true);
+
+    h.actions.length = 0;
+    h.collab.enter({ relay: { connected: true, firstSyncDone: false, pendingChangeCount: 0 } });
+    assert.equal(accessBanner.hidden, true);
+    h.collab.setConnectionProblem(FIRST_LOAD_INTERRUPTED_MESSAGE);
+    assert.equal(accessBanner.hidden, false);
+    assert.equal(sizeBanner.hidden, true);
+    assert.equal(h.el("collab-access-title").textContent, "Offline · local work kept");
+    assert.equal(h.el("collab-access-text").textContent, FIRST_LOAD_INTERRUPTED_MESSAGE);
+    h.fire(h.el("collab-access-dismiss"), "click");
+    assert.equal(accessBanner.hidden, true);
+    h.banners.openRecovery();
+    assert.equal(accessBanner.hidden, false);
+    h.fire(h.el("collab-access-export"), "click");
+    assert.deepEqual(h.actions, ["exportCopy"]);
 
     h.collab.leave();
     assert.equal(sizeBanner.hidden, true);

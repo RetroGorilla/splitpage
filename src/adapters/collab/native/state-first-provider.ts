@@ -4,6 +4,7 @@ import { createDecoder, readVarInt, readVarString, readVarUint } from "lib0/deco
 import { createEncoder, Encoder, length, toUint8Array, writeVarString } from "lib0/encoding";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
+import { RELAY_FRAME_WINDOW_MS } from "../../../../shared/collaboration-transfer.ts";
 
 export interface StateFirstConfirmationHooks {
   readonly onReset: () => void;
@@ -64,6 +65,12 @@ export class StateFirstProvider extends HocuspocusProvider {
     this.onStateRequest = onStateRequest;
     this.checkPeerDelivery = checkPeerDelivery;
     this.confirmations = confirmations;
+  }
+
+  override attach() {
+    // why: one relay frame can carry a whole script, and a browser socket reports nothing until the frame completes
+    this.configuration.websocketProvider.setConfiguration({ messageReconnectTimeout: RELAY_FRAME_WINDOW_MS });
+    super.attach();
   }
 
   override async onOpen(event: Event) {

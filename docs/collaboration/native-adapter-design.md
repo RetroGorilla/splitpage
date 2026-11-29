@@ -314,7 +314,7 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | Concurrent shot prop additions | Distinct prop keys survive, with at most 40 shown. Removing a visible entry can reveal an overflow entry. | [#1678](https://github.com/RetroGorilla/splitpage/pull/1678) |
 | Concurrent shot prop moves | Two moves of one prop compete for its rank. Undo of the winning move can clear the rank and put the prop before ranked entries. Redo restores the winning order. See [section 5](#5-accepted-losses). | [#1678](https://github.com/RetroGorilla/splitpage/pull/1678) |
 | Cleared beat status | A cleared status is absent in the shared snapshot. Core reload supplies `todo`. | [#1660](https://github.com/RetroGorilla/splitpage/pull/1660) |
-| Edit size admission | Storage v9 allows local edits and sync at any encoded document size. Each incoming WebSocket payload is limited to 16,000,000 bytes. | [Relay admission tests](../../tests/adapters/collab/native/server-admission.test.ts), [Session size tests](../../tests/adapters/collab/native/session-size.test.ts) |
+| Edit size admission | Storage v9 allows local edits and sync at any encoded document size. Each incoming WebSocket payload is limited to one relay transfer, `RELAY_MAX_PAYLOAD_BYTES` in `shared/collaboration-transfer.ts`. | [Relay admission tests](../../tests/adapters/collab/native/server-admission.test.ts), [Session size tests](../../tests/adapters/collab/native/session-size.test.ts) |
 
 ## Server-stop results and backup runbook
 
@@ -503,8 +503,9 @@ listings or logs; when calling `/api/` HTTP endpoints directly, read credentials
 stdin (such as `curl -K -`). Configure the HTTPS proxy to omit authorization headers and request bodies from logging.
 The owner and status endpoints refuse requests (`401`) when the relay has no configured secret.
 
-The CLI (`collab-server/owner-command.ts`) covers `scripts`, `issue`, `list`, `reset`, `revoke` and `delete` over an
-`https:` origin only: from `collab-server/`, run `node owner-command.ts <https-origin> scripts`,
+The CLI (`collab-server/owner-command.ts`) covers `status`, `scripts`, `issue`, `list`, `reset`, `revoke` and `delete`
+over an `https:` origin only: from `collab-server/`, run `node owner-command.ts <https-origin> status` (the private
+status JSON), `scripts` (each listed script with its `usage` bytes from the status report),
 `issue <script-id> <owner|guest> <label>`, `list <script-id>`, `reset <script-id>`, `revoke <invitation-id>` or
 `delete <script-id>`. `issue` with `guest` (and `reset`) prints the bearer join link
 `https://<host>/?join=<script-id>#<token>` once to stdout; `issue` with `owner` prints JSON `{ id, role, token }`:
@@ -851,8 +852,8 @@ server.listen(port, "127.0.0.1");
   `SPLITPAGE_MAX_CONNECTIONS` (default `64`), `SPLITPAGE_MAX_CONNECTIONS_PER_INVITATION` (default `8`),
   `SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION` (default `24`),
   `SPLITPAGE_MAX_MESSAGES_PER_SECOND` (default `60`) and `SPLITPAGE_MAX_UPLOADS_IN_FLIGHT` (default `4`, range `1`–`4`
-  to preserve the 64 MiB staging maximum), alongside the WebSocket and Hocuspocus pre-auth bounds (`maxPayload` 16 MB,
-  `maxFragments` 4,096, `maxBufferedChunks` 32,768 so near-15 MB reconnects over small TCP chunks succeed,
+  to preserve the 64 MiB staging maximum), alongside the WebSocket and Hocuspocus pre-auth bounds (`maxPayload` one
+  relay transfer, `maxFragments` 4,096, `maxBufferedChunks` 32,768 so large reconnects over small TCP chunks succeed,
   `perMessageDeflate: false`, `maxUnauthenticatedQueueSize` 256 KiB, `maxUnauthenticatedQueueMessages` 32,
   `maxPendingDocuments` 4) and Node HTTP header/request timeouts. Per maintainer-approved transport decisions,
   authenticated rate limiting uses stock `@hocuspocus/server` 4.8.0's processing-time `beforeHandleMessage` hook
@@ -868,6 +869,13 @@ server.listen(port, "127.0.0.1");
   `pictureBytes`, sanitized `lastStorageFailure` and `lastBackupAt` (recorded atomically in `/data/last-backup.json`
   only after a verified backup is fsynced and published; POSIX hosts fsync both `backups/` and `/data`, whereas
   Windows cannot open directory descriptors for fsync), and omits script names, script content, tokens and paths.
+  `capacity` adds per-script `liveBytes`, `historyBytes`, `historyCuts`, `historyGaps`, `beforeRestoreBytes`,
+  `legacyBytes` and `growthBytesSinceStart` (live, history and legacy bytes added since the relay started), keyed by
+  the first 16 hex digits of the SHA-256 of the script id rather than the id itself. It also
+  reports SQLite, WAL, backup and picture totals, disk use, growth per day and runway once the relay has run an hour,
+  RSS and heap, the largest framed payload received and sent, oversized-frame refusals, store and load latency, and
+  `warnings`: `volume` at 70% of the volume, `runway` under 30 days, `transfer` at 75% of the payload limit. Guest
+  routes never expose it.
 - **Read-only container smoke.** On any Docker host, run `node tests/adapters/collab/native/server-container-smoke.ts`
   to build the current image, start it with the bounded flags above, verify non-root execution, `EROFS` on the
   container root and `ENOSPC` past the 16 MiB `/tmp` tmpfs bound, exercise owner commands, admission, revocation,
@@ -1135,11 +1143,35 @@ Kept records add about 100 bytes per removed row, 160 to 174 for edited ones (E1
 [appendix J](#j-relay-size-and-the-reconnect-wrapper).
 
 With storage v9, live editing and sync have no encoded document size ceiling. This lets retained history grow
-without making a script read-only or refusing a merge. Each incoming WebSocket payload still has a
-16,000,000-byte limit and an oversized payload closes the socket with code 1009. Share creation and legacy version
-downloads keep their separate bounds. The admission tests exercise both large heads and the frame limit.
-An exported script whose share upload exceeds 15 MB cannot be shared again under the current upload cap.
-Until the transport work lands, an offline batch over 16 MB retries without a message. Its edits stay in the local copy.
+without making a script read-only or refusing a merge.
+
+### Transfer envelope
+
+There is no fixed script-size limit. Each single transfer, whether an incoming WebSocket message, a share creation
+or a restore upload, is limited to `RELAY_MAX_PAYLOAD_BYTES` (32 MiB) in `shared/collaboration-transfer.ts`. A
+download from the relay is one message but has no size limit; only time bounds it. An incoming message over the
+limit closes the socket with code 1009. The copy then shows that its changes are too large to send in one transfer,
+keeps its local work and stops reconnecting. Private status counts the refusal. A share or creation over the
+limit is refused before upload. HTTP waits scale with size: 30 s plus the bytes at 4 Mbit/s.
+
+Stock `@hocuspocus/server` runs its WebSocket through crossws, which pings every 30 s and drops a socket that has
+not answered by the next sweep. On a slow link the ping, or on an upload the pong, waits behind the large message.
+Going by the sweep timing alone, and not by any guarantee, a message that takes under 30 s should arrive, one under
+60 s may, and none past 60 s will. Copies therefore wait 60 s for a frame (`RELAY_FRAME_WINDOW_MS`) rather than the
+provider's stock 30 s. A first download cut off this way is retried once, then stops with a connection message and
+keeps local work. Hocuspocus exposes no setting for the sweep. Removing it means serving connections from our own
+listener through `handleConnection`, which needs a maintainer decision. Until then, the link speed decides the largest
+transfer that works: 32 MiB needs about 9 Mbit/s, and 4 Mbit/s carries about 15 MB. History downloads over HTTP wait
+30 s for headers and then 30 s between body chunks, so a slow download that keeps arriving is not cut off.
+
+These numbers come from a local throttling proxy. Under the approved transfer decision, scripts above the old
+envelope are not rolled out until the real reverse proxy, devices and slow links have been rehearsed.
+
+`tests/adapters/collab/native/measure-transfer.ts` measures one relay with a throttling proxy. At 32 MiB, local
+creation, fresh download, offline return and a dense restore of about 33 MB each took 0.1 to 0.5 s, with relay RSS
+peaking at 533 MiB. At 4 Mbit/s, 12 MB passed both ways; a 20 MB download passed on its second attempt and a 20 MB
+upload never completed in 110 s. At 10 Mbit/s, 33 MB passed both ways. The 64 MiB stretch passed locally and at
+25 Mbit/s, but peaked at 851 MiB RSS, so the relay ships 32 MiB.
 
 ### Picture availability (Stage 3 Part 3b)
 
@@ -1204,7 +1236,8 @@ in another copy, such as a published v8 version. Deleting content and reopening 
 
 The relay keeps published v8 copies and serves their UUIDs, metadata and exact bytes on the existing authenticated
 list and GET routes. Owner and guest invitations authorize both routes for active scripts and clear the untouched flag.
-The legacy read limit is 15,000,000 decompressed bytes with four simultaneous reads. Origins, shutdown refusals,
+A legacy read streams the stored copy twice: once to check its SHA-256 and length, then to send it with that length.
+A copy whose hash differs returns `500`. Four reads run at once. Origins, shutdown refusals,
 and full-copy downloads retain their existing behavior. Collaborators update together for new history.
 
 **Compatibility rehearsal.** Export `src` and `shared` from each of `v0.5.0` and `v0.5.1` with `git archive`.
@@ -1297,7 +1330,7 @@ questions. Earlier rounds: [appendix K](#k-earlier-rounds).
 **(h) Session acceptance notes.**
 
 - Pinned. Refused carets and selections, including root-named relative positions, leave `doc.share` and the encoded state unchanged. [Text command tests](../../tests/adapters/collab/native/text-commands.test.ts). [Slice 3a PR, Deferred](https://github.com/RetroGorilla/splitpage/pull/1654).
-- The session can report a measured 12 MB warning. Live editing uses no hard limit with storage v9. The session measures at open and after enough Yjs update bytes accumulate to reach its growth recheck. It publishes size transitions after the transaction. Deleting content retains the deleted payload for history through reopen. [Session size tests](../../tests/adapters/collab/native/session-size.test.ts).
+- Live editing uses no size limit or warning with storage v9. A session given an explicit size limit, as tests do, measures at open and after enough Yjs update bytes accumulate to reach its growth recheck. It publishes size transitions after the transaction. Deleting content retains the deleted payload for history through reopen. [Session size tests](../../tests/adapters/collab/native/session-size.test.ts).
 - Pinned. Removing a comment leaves its inline mark in `document()`, matching core reload, which keeps orphan comment marks. [Record command tests](../../tests/adapters/collab/native/record-commands.test.ts). [Slice 5 PR](https://github.com/RetroGorilla/splitpage/pull/1658).
 - Author-only editing compares names. The session supplies the actor. [Record command tests](../../tests/adapters/collab/native/record-commands.test.ts) pin the equal-name edit. [Session tests](../../tests/adapters/collab/native/session.test.ts) pin actor selection for comment and reply bodies. [Slice 5 PR](https://github.com/RetroGorilla/splitpage/pull/1658).
 - Pinned. `document()` returns a snapshot frozen at every depth, and with several headings stacked above one row only the heading directly above it appears in `sections` while `problems()` reports each omitted heading. [Reader tests](../../tests/adapters/collab/native/reader.test.ts), [record command tests](../../tests/adapters/collab/native/record-commands.test.ts). [Slice 3b PR](https://github.com/RetroGorilla/splitpage/pull/1653), [native reader](../../src/adapters/collab/native/reader.ts).

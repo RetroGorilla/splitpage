@@ -3,7 +3,7 @@ import { writeSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Database } from "@hocuspocus/extension-database";
 import { IncomingMessage as RelayMessage, Server } from "@hocuspocus/server";
-import type { Connection, Document, Extension, LocalTransactionOrigin } from "@hocuspocus/server";
+import type { Connection, Document, Extension, LocalTransactionOrigin, WebSocketLike } from "@hocuspocus/server";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { scriptAccess } from "./access.ts";
@@ -11,6 +11,7 @@ import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
 import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
+import { relayDiagnostics } from "./diagnostics.ts";
 import { historyStorage } from "./history-storage.ts";
 import { historyRequests } from "./history-http.ts";
 import {
@@ -35,11 +36,11 @@ import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from 
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
-import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal, RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-restore.ts";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal } from "../shared/collaboration-restore.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-transfer.ts";
 
-const CREATION_UPLOAD_BYTES = 15_000_000;
-const LEGACY_VERSION_READ_BYTES = 15_000_000;
 const VERSION_READ_LIMIT = 4;
+const OVERSIZED_FRAME = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
 const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
 
 function failShutdown(message: string): never {
@@ -81,6 +82,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let shutdown: NodeJS.Timeout | undefined;
   let stopping = false;
   let lastStorageFailure: StorageFailureRecord | null = null;
+  const diagnostics = relayDiagnostics();
   function beginShutdown(): void {
     stopping = true;
     shutdown ??= setTimeout(() => failShutdown("Relay shutdown timed out. Some edits may not have been stored."), 15_000);
@@ -100,7 +102,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const storage = new Database({
     async fetch({ documentName }) {
       try {
-        return history.load(documentName);
+        return diagnostics.timeLoad(() => history.load(documentName));
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-load-failed" };
         throw error;
@@ -108,7 +110,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     },
     async store({ document, documentName, state }) {
       try {
-        history.store(documentName, document, state, editingNames.get(document), reconnecting.has(document));
+        diagnostics.timeStore(() => history.store(documentName, document, state, editingNames.get(document), reconnecting.has(document)));
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
@@ -158,7 +160,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     return result;
   }
 
-  const manage = ownerRequests(managementSecret, CREATION_UPLOAD_BYTES, {
+  const manage = ownerRequests(managementSecret, RELAY_MAX_PAYLOAD_BYTES, {
     findCreation: access.findCreation,
     create: access.create,
     abandonCreation,
@@ -188,10 +190,12 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     openDocuments: () => relay.hocuspocus.getDocumentsCount(),
     uploadsInFlight: () => pictures.inFlight(),
     lastStorageFailure: () => lastStorageFailure,
-    versionBytes: versions.total
+    versionBytes: versions.total,
+    diagnostics: diagnostics.snapshot,
+    maxPayloadBytes: RELAY_MAX_PAYLOAD_BYTES
   });
   const versionRequest = versionRequests(versions, access, origins, {
-    documentBytes: LEGACY_VERSION_READ_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
+    readLimit: VERSION_READ_LIMIT, stopping: () => stopping
   });
   const historyRequest = historyRequests(history, versions, access, origins, VERSION_READ_LIMIT, () => stopping, {
     maxPayload: RELAY_MAX_PAYLOAD_BYTES,
@@ -354,7 +358,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         names.add(name);
       }
     },
-    async beforeHandleMessage({ context, socketId }) {
+    async beforeHandleMessage({ context, socketId, update }) {
+      diagnostics.incoming(update.byteLength);
       requireAccess(context);
       if (!limits.allowMessage(socketId)) {
         throw { code: 4429, reason: "rate-limited" };
@@ -398,6 +403,24 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       closeStorage();
     }
   });
+  const hocuspocus = relay.hocuspocus;
+  const handleConnection = hocuspocus.handleConnection.bind(hocuspocus);
+  // why: only the raw socket reports an oversized frame, which arrives before any document connection exists
+  hocuspocus.handleConnection = (incoming, ...rest) => {
+    measureSocket(incoming);
+    return handleConnection(incoming, ...rest);
+  };
+  function measureSocket(socket: WebSocketLike): void {
+    const send = socket.send.bind(socket);
+    socket.send = data => {
+      diagnostics.outgoing(typeof data === "string" ? Buffer.byteLength(data) : data instanceof Blob ? data.size : data.byteLength);
+      send(data);
+    };
+    if (!("on" in socket) || typeof socket.on !== "function") return;
+    socket.on("error", (error: unknown) => {
+      if (error instanceof RangeError && "code" in error && error.code === OVERSIZED_FRAME) diagnostics.refused();
+    });
+  }
   relay.httpServer.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
   relay.httpServer.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
   relay.httpServer.requestTimeout = HTTP_REQUEST_TIMEOUT_MS;

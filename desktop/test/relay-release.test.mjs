@@ -104,6 +104,7 @@ test("a release stage following a test stage keeps collaboration and removes the
     assert.ok(leakedCollaboration(enabledHtml).includes(marker), marker);
   }
   assert.ok(existsSync(join(app, "shared", "link-password.ts")));
+  assert.ok(existsSync(join(app, "shared", "collaboration-transfer.ts")));
   assert.match(enabledHtml, /connect-src 'self' https: http: wss: ws:\/\/127\.0\.0\.1:\*;/);
   assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), ["index.html", "preload.js", "setup.css"]);
   assert.deepEqual(readdirSync(code).sort(), ["collaboration.json", "relay-owner.ts", "relay-setup-window.ts"]);
