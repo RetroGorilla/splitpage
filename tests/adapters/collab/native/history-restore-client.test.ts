@@ -151,8 +151,7 @@ test("a relay that only accepts the earlier restore route cannot commit through 
   assert.deepEqual(requests, [history]);
   const client = sharedHistoryHttp(origin, "script", "owner");
   assert.deepEqual(await client.list(t.signal), { canName: true, restoreSupported: false, cuts: [] });
-  await assert.rejects(client.restore(1, { expectedSnapshot: Uint8Array.of(1), update: null }, "Owner", t.signal),
-    { message: "Invalid shared restore response." });
+  assert.equal(await client.restore(1, { expectedSnapshot: Uint8Array.of(1), update: null }, "Owner", t.signal), "unknown");
   assert.equal(requests.length, 3);
   assert.equal(requests.includes(`${history}/1/restore`), false);
 });
