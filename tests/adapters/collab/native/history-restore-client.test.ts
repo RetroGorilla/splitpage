@@ -14,6 +14,7 @@ import { createSharedHistory } from "../../../../src/bootstrap/wiring/shared-his
 import { eventResult } from "./indexeddb-fixture.ts";
 import { anchor, seed, written } from "./restore-harness.ts";
 import { serverHarness, storedState } from "./server-harness.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 const statusField = { kind: "beat", id: "A", field: "status" } as const;
 let workerBundle: string | undefined;
@@ -358,9 +359,9 @@ test("restore admits an exact-limit framed body, refuses one extra byte locally,
   const http = sharedHistoryHttp("https://relay.example", "script", "owner");
   const send = (updateBytes: number) =>
     http.restore(1, { expectedSnapshot: Uint8Array.of(1), update: new Uint8Array(updateBytes) }, "Ada", t.signal);
-  assert.equal(await send(15_999_995), "restored");
-  assert.equal(await send(15_999_996), "too-large");
-  assert.deepEqual(sizes, [16_000_000]);
+  assert.equal(await send(RELAY_MAX_PAYLOAD_BYTES - 5), "restored");
+  assert.equal(await send(RELAY_MAX_PAYLOAD_BYTES - 4), "too-large");
+  assert.deepEqual(sizes, [RELAY_MAX_PAYLOAD_BYTES]);
   assert.equal(await send(1), "too-large");
-  assert.deepEqual(sizes, [16_000_000, 6]);
+  assert.deepEqual(sizes, [RELAY_MAX_PAYLOAD_BYTES, 6]);
 });

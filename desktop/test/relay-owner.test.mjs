@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as passwordPolicy from "../../shared/link-password.ts";
+import * as transfer from "../../shared/collaboration-transfer.ts";
 
 const require = createRequire(import.meta.url);
 const { createRelayOwner: createOwner, createShareCreations } = require("../relay-owner.ts");
@@ -174,7 +175,7 @@ test("addresses blocked for sharing are refused before a relay request, includin
   };
   for (const testBuild of [false, true]) {
     const owner = createRelayOwner(dir, keyStore, request, testBuild);
-    const shares = createShareCreations(dir, owner, async () => {});
+    const shares = createShareCreations(dir, owner, async () => {}, transfer);
     const allowed = testBuild ? ["https://relay.example", "http://127.0.0.1:8765", "http://127.0.0.1:80"] : ["https://relay.example"];
     for (const address of allowed) {
       assert.equal(owner.save(address, secret), "saved");

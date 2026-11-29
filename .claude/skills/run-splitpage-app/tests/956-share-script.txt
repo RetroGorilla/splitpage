@@ -52,6 +52,6 @@ expect fileUnchanged && F.state().title === 'Original file'
 click [data-share="start"]
 wait uploads.length === 3
 eval answerUpload({kind:'too-large'})
-wait document.getElementById('share-script-status').textContent === 'This script exceeds the 15 MB sharing limit.'
+wait document.getElementById('share-script-status').textContent === 'This script is too large to send to the relay in one transfer.'
 expect document.querySelector('[data-share="start"]').hidden
 quit

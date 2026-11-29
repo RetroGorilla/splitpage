@@ -5,8 +5,10 @@ import { symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { scriptUsageKey } from "../../../../collab-server/diagnostics.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
 import { serverHarness } from "./server-harness.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 const CLI = fileURLToPath(new URL("../../../../collab-server/owner-command.ts", import.meta.url));
 const REMOTE = "https://relay.example.test";
@@ -40,8 +42,21 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
     };
 
     const scriptsOut = await execCli([REMOTE, "scripts"]);
-    const scripts = JSON.parse(scriptsOut) as { id: string; status: string; untouched: boolean }[];
+    const scripts = JSON.parse(scriptsOut) as { id: string; status: string; untouched: boolean; usage?: Record<string, number> }[];
     assert.equal(scripts.some(entry => entry.id === created.scriptId && entry.status === "active" && entry.untouched === true), true);
+    const usage = scripts.find(entry => entry.id === created.scriptId)?.usage;
+    assert.deepEqual(Object.keys(usage ?? {}).sort(),
+      ["beforeRestoreBytes", "historyBytes", "historyCuts", "historyGaps", "legacyBytes", "liveBytes"]);
+    assert.equal(usage?.liveBytes, state.byteLength);
+    assert.equal(scriptsOut.includes(secret), false);
+
+    const statusOut = await execCli([REMOTE, "status"]);
+    const report = JSON.parse(statusOut) as { capacity: { scripts: { key: string }[]; transfer: { maxPayloadBytes: number }; warnings: string[] } };
+    assert.ok(report.capacity.scripts.some(entry => entry.key === scriptUsageKey(created.scriptId)));
+    assert.equal(statusOut.includes(created.scriptId), false);
+    assert.equal(report.capacity.transfer.maxPayloadBytes, RELAY_MAX_PAYLOAD_BYTES);
+    assert.deepEqual(report.capacity.warnings.filter(warning => warning === "transfer"), []);
+    assert.equal(statusOut.includes(secret), false);
 
     const guestLink = await execCli([REMOTE, "issue", created.scriptId, "guest", "Clip Editor"]);
     const parsedGuestUrl = new URL(guestLink);

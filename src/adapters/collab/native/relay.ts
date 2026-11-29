@@ -1,4 +1,4 @@
-import { MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS } from "../../../application/collaboration/state.ts";
+import { MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS, TRANSFER_TOO_LARGE_MESSAGE } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { nativeStoreSession } from "./local-store.ts";
 import { openNativeSession } from "./session.ts";
@@ -39,6 +39,7 @@ export interface NativeRelayOptions {
   readonly onPresence?: (peers: readonly PresencePeer[]) => void;
 }
 
+const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
 const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
@@ -227,6 +228,11 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
       },
       onClose({ event }) {
         if (publicationStopped) return;
+        if (event.code === MESSAGE_TOO_BIG) {
+          emit({ kind: "merge-too-large", message: TRANSFER_TOO_LARGE_MESSAGE });
+          stopPermanently();
+          return;
+        }
         if (PERMANENT_REFUSALS.has(event.reason)) {
           emit({ kind: "authentication-failed", reason: event.reason });
           stopPermanently();

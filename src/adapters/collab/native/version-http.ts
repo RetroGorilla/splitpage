@@ -1,5 +1,6 @@
 import { presenceName } from "../../../../shared/collaboration-presence.ts";
-import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL, RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-restore.ts";
+import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../../../../shared/collaboration-restore.ts";
+import { RELAY_MAX_PAYLOAD_BYTES, RELAY_TRANSFER_WINDOW_MS, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
 
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -17,7 +18,8 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
   const path = "/api/scripts/" + encodeURIComponent(script);
   const history = "/history/v1";
 
-  function send(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">) {
+  function send(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">,
+    timeoutMs = transferWindowMs(0)) {
     const headers = new Headers(options?.headers);
     headers.set("Authorization", "Bearer " + token);
     return fetch(new URL(path + suffix, origin), {
@@ -26,12 +28,13 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       cache: "no-store",
       credentials: "omit",
       redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
     });
   }
 
-  async function request(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">) {
-    const response = await send(suffix, signal, options);
+  async function request(suffix: string, signal: AbortSignal, options?: Pick<RequestInit, "method" | "body" | "headers">,
+    timeoutMs?: number) {
+    const response = await send(suffix, signal, options, timeoutMs);
     if (response.ok) return response;
     await response.body?.cancel();
     throw new Error("Could not access shared versions.");
@@ -68,10 +71,10 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
     },
     async readLegacy(id: string, signal: AbortSignal) {
       if (!VERSION_ID.test(id)) throw new Error("Invalid version.");
-      return new Uint8Array(await (await request("/versions/" + id, signal)).arrayBuffer());
+      return new Uint8Array(await (await request("/versions/" + id, signal, undefined, RELAY_TRANSFER_WINDOW_MS)).arrayBuffer());
     },
     async read(sequence: number, signal: AbortSignal) {
-      return new Uint8Array(await (await request(history + "/" + sequence, signal)).arrayBuffer());
+      return new Uint8Array(await (await request(history + "/" + sequence, signal, undefined, RELAY_TRANSFER_WINDOW_MS)).arrayBuffer());
     },
     async name(sequence: number, name: string | null, signal: AbortSignal) {
       await request(history + "/" + sequence + "/name", signal, {
@@ -95,7 +98,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
             "Content-Type": "application/octet-stream",
             "Splitpage-Restored-By": encodeURIComponent(presenceName(restoredBy))
           }
-        });
+        }, transferWindowMs(size));
         if (response.status === 413) {
           void response.body?.cancel().catch(() => {});
           return "too-large" as const;

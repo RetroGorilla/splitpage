@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { desktopFixture, desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { STORED } from "./local-store-fixture.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
+const require = createRequire(import.meta.url);
+const { MAX_REPLICA_UPDATE_BYTES }: { MAX_REPLICA_UPDATE_BYTES: number } = require("../../../../desktop/native-replica-files.ts");
 const locked = { kind: "failed", reason: "locked" };
 const closed = { kind: "failed", reason: "closed" };
 const bytes = new Uint8Array([0, 0]);
@@ -30,7 +34,7 @@ test("desktop main validates every argument before accepting a replica request",
     ["write", id, lease, 1, false, bytes.buffer], ["write", id, lease, 1, false, new Uint8ClampedArray(2)],
     ["write", id, lease, 1, false, new Uint8Array(new SharedArrayBuffer(2))],
     ["write", id, lease, 1, false, new DataView(bytes.buffer)], ["write", id, lease, 1, false, new Uint16Array(2)],
-    ["write", id, lease, 1, false, new Uint8Array(32_000_001).subarray(0, 1)], ["write", id, lease, 1, false, bytes, 0],
+    ["write", id, lease, 1, false, new Uint8Array(MAX_REPLICA_UPDATE_BYTES + 1).subarray(0, 1)], ["write", id, lease, 1, false, bytes, 0],
     ["write", id, lease, 1, false, bytes, new Uint8Array()],
     ["write", id, lease, 1, false, bytes, new Uint8Array(16_000_001).subarray(0, 1)],
     ["write", id, lease, 1, false, bytes, bytes, 0],
@@ -60,6 +64,26 @@ test("desktop main validates every argument before accepting a replica request",
   const invalidGeneration = await first.invoke(["write", id, lease, 1, false, bytes]);
   assert.deepEqual(invalidGeneration, { kind: "failed", reason: "io" });
   assert.deepEqual(await first.invoke(["close", id, lease]), STORED);
+});
+
+test("a checkpoint larger than one relay transfer survives the IPC write and a restarted main process", async t => {
+  const { first, restart } = await desktopFixture(t);
+  const opened = await first.invoke(["open", "large"]);
+  assert.equal(opened.kind, "opened");
+  const large = new Uint8Array(RELAY_MAX_PAYLOAD_BYTES + 1).fill(7);
+  assert.deepEqual(await first.invoke(["write", "large", opened.lease, 1, true, large]), STORED);
+  assert.deepEqual(await first.invoke(["close", "large", opened.lease]), STORED);
+  const reopened = restart();
+  const lease = await reopened.invoke(["open", "large"]);
+  assert.equal(lease.kind, "opened");
+  const read = await reopened.invoke(["read", "large", lease.lease, null]);
+  assert.equal(read.kind, "read");
+  const [entry, ...others] = read.entries;
+  assert.ok(entry);
+  assert.deepEqual(others, []);
+  assert.equal(entry.checkpoint, true);
+  assert.equal(entry.bytes.byteLength, large.byteLength);
+  assert.ok(entry.bytes.every((value: number) => value === 7));
 });
 
 test("leases belong to the claiming window and expire when a replacement opens", async t => {

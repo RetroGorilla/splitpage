@@ -15,6 +15,7 @@ import { scriptAccess } from "../../../../collab-server/access.ts";
 import { relayConfig, retentionCount } from "../../../../collab-server/config.ts";
 import { DB_NAME, openWriter, verifyDurability } from "../../../../collab-server/storage.ts";
 import { readInvitationSnapshot } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
+import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 import { NAME, ORIGIN, serverHarness, storedState } from "./server-harness.ts";
 
 const MAIN = new URL("../../../../collab-server/main.ts", import.meta.url);
@@ -209,7 +210,7 @@ test("oversized WebSocket payload closes before protocol processing", { timeout:
   const ws = socket(t, await run.port(), ORIGIN);
   await once(ws, "open", { signal: t.signal });
   const closed = once(ws, "close", { signal: t.signal });
-  ws.send(Buffer.alloc(16_000_001));
+  ws.send(Buffer.alloc(RELAY_MAX_PAYLOAD_BYTES + 1));
   assert.equal((await closed)[0], 1009);
   assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
   assert.match(run.errors(), /Relay library error/);

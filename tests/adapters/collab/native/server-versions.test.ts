@@ -72,25 +72,25 @@ for (const disposition of ["abandon", "delete"] as const) {
   });
 }
 
-test("snapshot reads cap output and hold a slot until delivery or disconnect, and shutdown reports temporary refusal", async t => {
-  const documentBytes = 15_000_000;
+test("snapshot reads verify output beyond the old 15 MB cap and hold a slot until delivery or disconnect, and shutdown reports temporary refusal", async t => {
+  const documentBytes = 20_000_000;
   const version = (state: Buffer) => ({
     compressed: zstdCompressSync(state), hash: createHash("sha256").update(state).digest()
   });
   const small = version(Buffer.of(1, 2));
   const full = version(Buffer.alloc(documentBytes));
-  const oversized = version(Buffer.alloc(documentBytes + 1));
+  const damaged = { ...version(Buffer.alloc(documentBytes)), hash: createHash("sha256").update("other").digest() };
   let stopping = false;
   let authentications = 0;
   const handle = versionRequests({
     list: () => [],
-    read: (_script, id) => id === "full" ? full : id === "oversized" ? oversized : small
+    read: (_script, id) => id === "full" ? full : id === "damaged" ? damaged : small
   }, {
     authenticate: () => {
       authentications += 1;
       return { id: "fixture", role: "guest" };
     }
-  }, new Set([ORIGIN]), { documentBytes, readLimit: 1, stopping: () => stopping });
+  }, new Set([ORIGIN]), { readLimit: 1, stopping: () => stopping });
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/full")) {
       t.mock.method(res, "end", () => {
@@ -109,7 +109,7 @@ test("snapshot reads cap output and hold a slot until delivery or disconnect, an
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const url = `http://127.0.0.1:${address.port}/api/${HISTORY}`;
-  assert.equal((await fetch(url + "/oversized")).status, 500);
+  assert.equal((await fetch(url + "/damaged")).status, 500);
   const fullResponse = await new Promise<IncomingMessage>((resolve, reject) =>
     get(url + "/full", resolve).once("error", reject));
   assert.equal(fullResponse.statusCode, 200);

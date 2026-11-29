@@ -23,6 +23,7 @@ import { appendText, contentHash, serverHarness, storedText } from "./server-har
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { seedReplica, STORE_OPTIONS } from "./local-store-fixture.ts";
 import * as passwordPolicy from "../../../../shared/link-password.ts";
+import * as transfer from "../../../../shared/collaboration-transfer.ts";
 
 const require = createRequire(import.meta.url);
 const { createRelayOwner, createShareCreations }: {
@@ -85,7 +86,7 @@ async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
   }, true);
   assert.equal(owner.save(address, secret), "saved");
   const files = createNativeReplicaFiles(directory);
-  const start = () => createShareCreations(directory, owner, files.remove);
+  const start = () => createShareCreations(directory, owner, files.remove, transfer);
   const main = start();
   const journal = async () => JSON.parse(await readFile(join(directory, "relay-owner-shares.json"), "utf8")) as {
     pending: { creationId: string; contentHash: string; replica?: string }[]; abandon: Record<string, string[]>;
@@ -391,7 +392,7 @@ test("a restart during an upload abandons the id recorded before sending the req
   assert.deepEqual(await f.journal(), { pending: [], abandon: {} });
 });
 
-test("a snapshot over 15 MB is refused before hashing or uploading", async t => {
+test("a snapshot over one relay transfer is refused before hashing or uploading", async t => {
   const source = seedRelaySession();
   t.after(source.close);
   const operations = createOperations({
@@ -402,7 +403,7 @@ test("a snapshot over 15 MB is refused before hashing or uploading", async t => 
   const never = () => { assert.fail("Over-limit snapshot reached the upload path"); };
   const workflow = createShareAttempt({
     operations, generation: () => 1, current: () => enterSharedDocument(source.document()), hold: () => () => {},
-    snapshot: () => new Uint8Array(15_000_001), hash: never, newId: never,
+    snapshot: () => new Uint8Array(transfer.RELAY_MAX_PAYLOAD_BYTES + 1), hash: never, newId: never,
     relay: { create: never, abandon: never, complete: never }, enter: never, link: never
   });
   assert.deepEqual(await workflow.share("https://relay.example", new AbortController().signal, never), { kind: "too-large" });

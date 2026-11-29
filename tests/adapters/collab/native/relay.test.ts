@@ -4,6 +4,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import { openRelayFixture, relayFrameType, seedRelaySession } from "./relay-harness.ts";
+import { RELAY_FRAME_WINDOW_MS } from "../../../../shared/collaboration-transfer.ts";
 
 function seedState() {
   const seed = seedRelaySession();
@@ -336,8 +337,28 @@ test("a cleanup throw during a live peer update replaces the busy session withou
   }
 );
 
-test("the stock receive wait permits one first-load restart on a slow link, then reports the script cannot load",
-  { timeout: 100_000 }, async t => {
+test("relay copies wait the relay's whole frame window for a frame instead of the stock 30 seconds", async t => {
+  const waits: number[] = [];
+  const attach = HocuspocusProvider.prototype.attach;
+  t.mock.method(HocuspocusProvider.prototype, "attach", function (this: HocuspocusProvider) {
+    waits.push(this.configuration.websocketProvider.configuration.messageReconnectTimeout);
+    attach.call(this);
+  });
+  const state = seedState();
+  const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
+  const copy = kit.copy();
+  await kit.signals.until(() => copy.relay.status().firstSyncDone || undefined);
+  assert.deepEqual(waits, [RELAY_FRAME_WINDOW_MS]);
+  assert.ok(RELAY_FRAME_WINDOW_MS > 30_000);
+});
+
+test("the receive wait permits one first-load restart on a slow link, then reports the script cannot load",
+  { timeout: 60_000 }, async t => {
+    const attach = HocuspocusProvider.prototype.attach;
+    t.mock.method(HocuspocusProvider.prototype, "attach", function (this: HocuspocusProvider) {
+      this.configuration.websocketProvider.setConfiguration({ messageReconnectTimeout: 9000 });
+      attach.call(this);
+    });
     const state = seedState();
     const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
     const bridge = kit.bridge();
@@ -352,14 +373,14 @@ test("the stock receive wait permits one first-load restart on a slow link, then
           return;
         }
         downloads.push(performance.now());
-        transfer = setTimeout(forward, 45_000);
+        transfer = setTimeout(forward, 13_500);
       };
     };
     const copy = kit.copy(await bridge.listen());
     const outcome = await kit.signals.until(() => copy.events.find(event => event.kind === "first-load-too-large"));
     assert.equal(downloads.length, 2);
-    assert((downloads[1] ?? 0) - (downloads[0] ?? 0) >= 30_000);
-    assert(performance.now() - (downloads[1] ?? 0) >= 30_000);
+    assert((downloads[1] ?? 0) - (downloads[0] ?? 0) >= 9_000);
+    assert(performance.now() - (downloads[1] ?? 0) >= 9_000);
     await kit.signals.until(() => bridge.links[1]?.closed || undefined);
     assert.equal(copy.relay.status().firstSyncDone, false);
     assert.equal(copy.relay.status().connected, false);

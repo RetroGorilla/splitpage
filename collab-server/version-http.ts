@@ -1,20 +1,33 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { finished } from "node:stream/promises";
-import { promisify } from "node:util";
-import { zstdDecompress } from "node:zlib";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createZstdDecompress } from "node:zlib";
 import type { scriptAccess } from "./access.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import type { versionStorage } from "./version-storage.ts";
 
-const decompress = promisify(zstdDecompress);
 const ROUTE = /^\/api\/scripts\/([^/]+)\/versions(?:\/([^/]+))?$/;
+
+function expand(compressed: Buffer) {
+  return Readable.from([compressed], { objectMode: false }).pipe(createZstdDecompress());
+}
+
+async function verifiedLength(compressed: Buffer, hash: Uint8Array): Promise<number | undefined> {
+  const digest = createHash("sha256");
+  let length = 0;
+  for await (const chunk of expand(compressed) as AsyncIterable<Buffer>) {
+    digest.update(chunk);
+    length += chunk.length;
+  }
+  return digest.digest().equals(hash) ? length : undefined;
+}
 
 export function versionRequests(
   versions: Pick<ReturnType<typeof versionStorage>, "list" | "read">,
   access: Pick<ReturnType<typeof scriptAccess>, "authenticate">,
   origins: ReadonlySet<string>,
-  { documentBytes, readLimit, stopping }: { documentBytes: number; readLimit: number; stopping: () => boolean }
+  { readLimit, stopping }: { readLimit: number; stopping: () => boolean }
 ) {
   let reads = 0;
   function unavailable(response: ServerResponse): void {
@@ -73,13 +86,13 @@ export function versionRequests(
           response.writeHead(404).end();
           return true;
         }
-        const bytes = await decompress(version.compressed, { maxOutputLength: documentBytes });
-        if (!createHash("sha256").update(bytes).digest().equals(version.hash)) {
+        const length = await verifiedLength(version.compressed, version.hash);
+        if (length === undefined) {
           response.writeHead(500).end();
           return true;
         }
-        response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": bytes.length }).end(bytes);
-        await finished(response, { cleanup: true });
+        response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": length });
+        await pipeline(expand(version.compressed), response);
       }
     } catch {
       if (!response.destroyed) {

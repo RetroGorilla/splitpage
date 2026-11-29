@@ -80,7 +80,8 @@ export const PERMANENT_COLLABORATION_REFUSALS: readonly CollaborationPermanentRe
   "unsupported-version"
 ]);
 
-export const MERGE_TOO_LARGE_MESSAGE = "Your changes could not sync because combining the copies would exceed the 15 MB limit. You can still read your local copy. Export it as a fresh .splitpage project to start a new shared session.";
+export const TRANSFER_TOO_LARGE_MESSAGE = "Your changes could not sync because they are too large to send to the relay in one transfer. You can still read your local copy. Export it as a fresh .splitpage project to start a new shared session.";
+export const MERGE_TOO_LARGE_MESSAGE ="Your changes could not sync because combining the copies would exceed the 15 MB limit. You can still read your local copy. Export it as a fresh .splitpage project to start a new shared session.";
 export const PASSWORD_RECOVERY_UNREACHABLE = "Could not reach the relay. Check your connection and try again.";
 
 export const IDLE_COLLABORATION_SNAPSHOT: CollaborationSnapshot = Object.freeze({
