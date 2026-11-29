@@ -249,7 +249,10 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     button("close").focus();
     sync();
     if (ports.membership()?.role === "owner" && ports.collaboration.snapshot().relay.connected) {
-      void run(() => ports.manage("check-link"), "Could not check the guest link.");
+      void run(async () => {
+        try { await ports.manage("check-link"); }
+        finally { await ports.manage("check-naming").catch(() => {}); }
+      }, "Could not check the guest link.");
     } else {
       void ports.canManage().then(available => {
         if (generation !== opening) return;

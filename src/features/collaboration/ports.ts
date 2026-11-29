@@ -44,7 +44,7 @@ export interface ShareDialogPorts {
 }
 
 export type SharingOperation =
-  "promote" | "reset" | "stop" | "check-link" | "set-password" | "remove-password" | "allow-naming" | "forbid-naming";
+  "promote" | "reset" | "stop" | "check-link" | "check-naming" | "set-password" | "remove-password" | "allow-naming" | "forbid-naming";
 
 export interface SharedPopoverPorts {
   readonly collaboration: CollaborationReads;

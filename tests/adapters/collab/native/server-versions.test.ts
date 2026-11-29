@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readdirSync } from "node:fs";
-import { createServer, get } from "node:http";
+import { createServer, get, request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
@@ -410,6 +410,72 @@ test("editors name versions only while the owner allows it, and restore stays wi
   assert.equal((await run.owner(`scripts/${scriptId}`, { method: "DELETE" }, owner.token)).status, 204);
   assert.equal((await naming.allow({ editorsCanName: false }, owner.token)).status, 409);
   assert.equal((await naming.allow({ editorsCanName: false })).status, 409);
+});
+
+async function slowName(run: RelayRun, scriptId: string, token: string, value: string, meanwhile: () => Promise<void>) {
+  const body = Buffer.from(JSON.stringify(value));
+  const pending = httpRequest({
+    host: "127.0.0.1", port: await run.port(), method: "PUT", path: `/api/scripts/${scriptId}/history/v1/2/name`,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Content-Length": String(body.length) }
+  });
+  let answered = false;
+  const response = new Promise<IncomingMessage>((resolve, reject) => {
+    pending.once("response", reply => { answered = true; resolve(reply); }).once("error", reject);
+  });
+  pending.write(body.subarray(0, 2));
+  await delay(150);
+  const answeredEarly = answered;
+  await meanwhile();
+  pending.end(body.subarray(2));
+  const reply = await response;
+  reply.resume();
+  return { answeredEarly, status: reply.statusCode };
+}
+
+test("the naming switch refuses other scripts' and revoked owners, rechecks a pending name and grants no CORS access", async t => {
+  const kit = serverHarness(t);
+  const run = kit.launch();
+  const seed = kit.seed();
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), seed);
+  const other = await run.createScriptWithCredentials(randomUUID(), seed);
+  assert.ok(owner && guest && other.owner);
+  await sharedCut(kit, run, scriptId, owner.token);
+  const naming = namingRequests(run, scriptId);
+
+  assert.equal((await naming.read(other.owner.token)).status, 401);
+  assert.equal((await naming.allow({ editorsCanName: true }, other.owner.token)).status, 401);
+  const issued = await run.owner(`scripts/${scriptId}/invitations`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "owner", label: "Second owner" })
+  });
+  assert.equal(issued.status, 201);
+  const second = await issued.json() as { id: string; token: string };
+  kit.redact(second.token);
+  assert.equal((await naming.allow({ editorsCanName: true }, second.token)).status, 204);
+  assert.equal((await run.owner(`invitations/${second.id}`, { method: "DELETE" })).status, 204);
+  assert.equal((await naming.read(second.token)).status, 403);
+  assert.equal((await naming.allow({ editorsCanName: false }, second.token)).status, 403);
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: true });
+
+  const allowedThroughout = await slowName(run, scriptId, guest.token, "Kept", async () => {});
+  assert.deepEqual(allowedThroughout, { answeredEarly: false, status: 204 });
+  assert.equal((await naming.list(owner.token)).name, "Kept");
+  const switchedOff = await slowName(run, scriptId, guest.token, "Refused", async () => {
+    assert.equal((await naming.allow({ editorsCanName: false }, owner.token)).status, 204);
+  });
+  assert.deepEqual(switchedOff, { answeredEarly: false, status: 403 });
+  assert.equal((await naming.list(owner.token)).name, "Kept");
+
+  const preflight = await run.owner(`scripts/${scriptId}/permissions`, {
+    method: "OPTIONS",
+    headers: { Origin: ORIGIN, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization, content-type" }
+  }, null);
+  assert.notEqual(preflight.status, 204);
+  assert.ok(!preflight.ok);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), null);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Methods"), null);
+  const fromPage = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: ORIGIN } }, owner.token);
+  assert.equal(fromPage.status, 200);
+  assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), null);
 });
 
 test("a v9 relay upgrades to v10 with naming off, and backup and isolated restore keep the switch", async t => {
