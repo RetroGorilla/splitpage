@@ -7,6 +7,7 @@ import type { Connection, Document, Extension, LocalTransactionOrigin } from "@h
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { scriptAccess } from "./access.ts";
+import { COLLABORATION_ROLES_QUERY } from "../shared/collaboration-roles.ts";
 import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
 import { backupRelay } from "./backup.ts";
@@ -118,8 +119,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       reconnecting.delete(document);
     }
   });
-  function requireAccess(context: Admission): void {
-    const reason = access.refusal(context.invitationId);
+  function requireAccess(context: Admission, script: string, action = "connect"): void {
+    const reason = access.refusal(context.invitationId, action, script);
     if (reason) throw { code: 4403, reason };
   }
 
@@ -307,23 +308,33 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
           await pictures.handle(request, response) || await historyRequest(request, response) ||
           await versionRequest(request, response)) throw null;
     },
-    async onAuthenticate({ token, instance, documentName, requestParameters }) {
+    async onAuthenticate({ token, instance, documentName, requestParameters, connectionConfig }) {
       if (requestParameters.getAll("wire").join(",") !== "1" || requestParameters.getAll("schema").join(",") !== "1") {
         throw { reason: "unsupported-version" };
       }
-      const { id: invitationId, parentLinkId, role } = access.authenticate(documentName, token);
-      const quotaId = parentLinkId ?? invitationId;
-      if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };
+      const check = () => {
+        const invitation = access.authenticate(documentName, token, false);
+        if (invitation.level === "viewer" && requestParameters.getAll(COLLABORATION_ROLES_QUERY).join(",") !== "1") {
+          throw { reason: "unsupported-version" };
+        }
+        return invitation;
+      };
+      let invitation = check();
       const loading = instance.loadingDocuments.get(documentName);
       if (loading) {
         await loading;
-        access.authenticate(documentName, token);
+        invitation = check();
       }
+      const { id: invitationId, parentLinkId, role } = invitation;
+      const quotaId = parentLinkId ?? invitationId;
+      if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };
+      connectionConfig.readOnly = !access.can(documentName, invitation, "write");
+      access.authenticate(documentName, token);
       const restoreSync = requestParameters.get(HISTORY_RESTORE_QUERY) === "1" ? "awaiting" : undefined;
       return { invitationId, quotaId, role, restoreSync };
     },
-    async connected({ context, connection }) {
-      const reason = access.refusal(context.invitationId);
+    async connected({ context, connection, documentName }) {
+      const reason = access.refusal(context.invitationId, "connect", documentName);
       if (reason) {
         connection.close({ code: 4403, reason });
         return;
@@ -354,29 +365,32 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         names.add(name);
       }
     },
-    async beforeHandleMessage({ context, socketId }) {
-      requireAccess(context);
+    async beforeHandleMessage({ context, socketId, documentName }) {
+      requireAccess(context, documentName);
       if (!limits.allowMessage(socketId)) {
         throw { code: 4429, reason: "rate-limited" };
       }
     },
-    async beforeHandleAwareness({ context }) {
-      if (context) requireAccess(context);
+    async beforeHandleAwareness({ context, documentName }) {
+      if (context) requireAccess(context, documentName);
     },
     async beforeSync({ connection, context, document, type, payload }) {
-      if (type === messageYjsSyncStep1 && context.restoreSync === "awaiting") {
-        context.restoreSync = "reply";
-        connection.sendStateless(HISTORY_RESTORE_DOWNLOAD);
+      if (type === messageYjsSyncStep1) {
+        requireAccess(context, document.name);
+        if (context.restoreSync === "awaiting") {
+          context.restoreSync = "reply";
+          connection.sendStateless(HISTORY_RESTORE_DOWNLOAD);
+        }
       }
       const returning = type === messageYjsSyncStep2 && !(payload.length === 2 && payload[0] === 0 && payload[1] === 0);
-      if (!returning && (type !== messageYjsUpdate || connection.readOnly)) return;
+      if (connection.readOnly || (!returning && type !== messageYjsUpdate)) return;
       // why: the stock receiver awaits this hook before applying, so attribution must stay with its update
       let active = writes.get(document);
       while (active) {
         await active.done;
         active = writes.get(document);
       }
-      requireAccess(context);
+      requireAccess(context, document.name, "write");
       let release!: () => void;
       const done = new Promise<void>(resolve => { release = resolve; });
       writes.set(document, { connection, done, release, returning });

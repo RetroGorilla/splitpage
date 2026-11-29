@@ -1,5 +1,6 @@
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
+import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 
 export class InvitationSnapshotError extends Error {
@@ -14,6 +15,7 @@ export class InvitationSnapshotError extends Error {
 export interface NativeInvitationSeed {
   readonly state: Uint8Array;
   readonly lastRestore?: number;
+  readonly readOnly?: true;
 }
 
 async function captureInvitation(url: string, script: string, token: string, includeRestore: boolean,
@@ -21,6 +23,7 @@ async function captureInvitation(url: string, script: string, token: string, inc
   const relay = new URL(url);
   relay.searchParams.set("wire", "1");
   relay.searchParams.set("schema", "1");
+  relay.searchParams.set(COLLABORATION_ROLES_QUERY, "1");
   if (includeRestore) relay.searchParams.set(HISTORY_RESTORE_QUERY, "1");
 
   async function attempt(): Promise<NativeInvitationSeed | "stalled" | "dropped"> {
@@ -34,7 +37,10 @@ async function captureInvitation(url: string, script: string, token: string, inc
       const synced = await new Promise<NativeInvitationSeed | "stalled" | "dropped">((resolve, reject) => {
         let awaitCheckpoint = false, downloaded = false;
         function finish(lastRestore?: number) {
-          try { resolve({ state: encodeStateAsUpdate(document), ...(lastRestore !== undefined && { lastRestore }) }); }
+          try {
+            resolve({ state: encodeStateAsUpdate(document), ...(lastRestore !== undefined && { lastRestore }),
+              ...(provider?.authorizedScope === "readonly" && { readOnly: true }) });
+          }
           catch (error) { reject(error); }
         }
         abort = () => reject(signal?.reason);

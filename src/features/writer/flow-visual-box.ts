@@ -127,6 +127,9 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     target = range;
     first = !isCollapsed(range);
     dirty = false;
+    cell.contentEditable = root.contentEditable === "false" ? "false" : "true";
+    if (cell.contentEditable === "false") cell.tabIndex = 0;
+    else cell.removeAttribute("tabindex");
     cell.dataset.id = row.id;
     cell.innerHTML = first ? "" : row.visualText ?? "";
     shownHtml = row.visualText ?? "";

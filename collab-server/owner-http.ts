@@ -5,6 +5,7 @@ import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
 import type { AbandonResult, InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import { RelayError } from "./config.ts";
+import { mayAccessScript } from "./policy.ts";
 import { managementAuthorizer } from "./management-auth.ts";
 import { body, RequestError } from "./request-body.ts";
 
@@ -49,7 +50,7 @@ function parseIssuePayload(raw: Buffer): { role: InvitationRole; label: string }
     throw new RequestError(400);
   }
   const { role, label } = record;
-  if ((role !== "owner" && role !== "guest") || typeof label !== "string") throw new RequestError(400);
+  if ((role !== "owner" && role !== "guest" && role !== "viewer") || typeof label !== "string") throw new RequestError(400);
   const trimmed = label.trim();
   if (!trimmed || Buffer.byteLength(trimmed, "utf8") > 1024) throw new RequestError(400);
   return { role, label: trimmed };
@@ -181,7 +182,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         reply(204);
         return true;
       }
-      const isManager = authorize(request);
+      const isManager = authorize(request) && mayAccessScript("operator", "operator:manage");
       function ownerToken(scriptName: string): string | null {
         if (isManager) return null;
         const token = bearerToken(request);

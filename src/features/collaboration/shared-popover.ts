@@ -193,10 +193,10 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     const online = snapshot.relay.connected && snapshot.relay.firstSyncDone;
     const summary = snapshot.refusal ? "Access removed · local work kept" : online ? "Connected" : "Offline";
     dot.style.backgroundColor = online ? "var(--ok)" : "currentColor";
-    connection.textContent = summary;
+    const membership = ports.membership();
+    connection.textContent = membership?.role === "viewer" ? `Viewer (read-only) · ${summary}` : summary;
     syncPeople(online && !snapshot.refusal && !snapshot.mergeTooLarge);
     syncPillLabel();
-    const membership = ports.membership();
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     const owner = membership?.role === "owner" && !snapshot.refusal;
     if (!owner) passwordDialog?.dispose();

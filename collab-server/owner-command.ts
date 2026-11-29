@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const usage = "Usage: node owner-command.ts <https-origin> scripts | issue <script-id> <owner|guest> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
+const usage = "Usage: node owner-command.ts <https-origin> scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -25,7 +25,7 @@ export async function runOwnerCommand(
   let method: string;
   let body: string | null = null;
   let scriptId = "";
-  let issuedRole: "owner" | "guest" | undefined;
+  let issuedRole: "owner" | "guest" | "viewer" | undefined;
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` };
 
   if (command === "scripts") {
@@ -34,7 +34,7 @@ export async function runOwnerCommand(
     method = "GET";
   } else if (command === "issue") {
     const [id, role, label, ...extra] = rest;
-    if (!validId(id) || (role !== "owner" && role !== "guest") || !label?.trim() || extra.length) throw new Error(usage);
+    if (!validId(id) || (role !== "owner" && role !== "guest" && role !== "viewer") || !label?.trim() || extra.length) throw new Error(usage);
     scriptId = id;
     issuedRole = role;
     path = `/api/scripts/${id}/invitations`;
@@ -75,7 +75,7 @@ export async function runOwnerCommand(
     if (!result || typeof result !== "object" ||
         !("id" in result) || typeof result.id !== "string" || !result.id ||
         !("token" in result) || typeof result.token !== "string" || !/^[a-zA-Z0-9_-]{43}$/.test(result.token) ||
-        !("role" in result) || (result.role !== "owner" && result.role !== "guest")) {
+        !("role" in result) || (result.role !== "owner" && result.role !== "guest" && result.role !== "viewer")) {
       throw new Error("Relay did not return an invitation token.");
     }
     const expectedRole = command === "reset" ? "guest" : issuedRole;

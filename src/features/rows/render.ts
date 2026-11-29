@@ -168,6 +168,7 @@ function rowFieldHtml(row: Row, field: TextField): string {
     rowId: row.id,
     field: field,
     value: row[field],
+    readOnly: !state.screen.edit,
     placeholder: FIELD_PLACEHOLDERS[field],
     toolbar: field === "audioText" ? "scriptAudio" : "script"
   });
@@ -743,6 +744,7 @@ function paintAll(): void {
   if (!doc) return;
   state.renderCalls++;
   const rowsEl = document.getElementById("rows") as HTMLElement;
+  state.screen.edit = ports.edits.allowed();
   const plan = planRows(rowsEl, doc);
   const title = doc.title || "";
 
@@ -757,7 +759,8 @@ function paintAll(): void {
   if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus);
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
-  if (document.activeElement !== titleInput) titleInput.value = title;
+  titleInput.readOnly = !state.screen.edit;
+  if (document.activeElement !== titleInput || titleInput.readOnly) titleInput.value = title;
   const version = typeof doc.titleVersion === "string" ? doc.titleVersion : "";
   ["doc-version"].forEach(function (id) {
     const tag = document.getElementById(id);
@@ -773,7 +776,6 @@ function paintAll(): void {
   const link = ports.editing.selection().heldLink();
   if (link && !link.cell.isConnected) ports.editing.selection().dropLink();
   state.screen.drawn = true;
-  state.screen.edit = ports.edits.allowed();
 }
 
 const REDRAW_FAILED = "Could not redraw the script after the update. Nothing was lost — press Redraw before you keep editing.";

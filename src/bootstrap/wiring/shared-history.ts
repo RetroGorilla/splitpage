@@ -150,7 +150,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
 
   return {
     online,
-    putBack: beat => online() && putBack(beat),
+    ...(putBack && { putBack: (beat: Parameters<NonNullable<SharedHistorySource["putBack"]>>[0]) => online() && putBack(beat) }),
     list: signal => sharedHistoryHttp(origin, script, token()).list(connection(signal)),
     name: (sequence, value, signal) => sharedHistoryHttp(origin, script, token()).name(sequence, value, connection(signal)),
     closePreview,

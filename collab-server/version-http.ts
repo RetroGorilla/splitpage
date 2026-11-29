@@ -46,10 +46,11 @@ export function versionRequests(
       unavailable(response);
       return true;
     }
+    const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
     let script: string;
     try {
       script = decodeURIComponent(encodedScript);
-      access.authenticate(script, /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "");
+      access.authenticate(script, token, true, "history:read");
     } catch {
       response.writeHead(403).end();
       return true;
@@ -74,6 +75,8 @@ export function versionRequests(
           return true;
         }
         const bytes = await decompress(version.compressed, { maxOutputLength: documentBytes });
+        try { access.authenticate(script, token, false, "history:read"); }
+        catch { response.writeHead(403).end(); return true; }
         if (!createHash("sha256").update(bytes).digest().equals(version.hash)) {
           response.writeHead(500).end();
           return true;

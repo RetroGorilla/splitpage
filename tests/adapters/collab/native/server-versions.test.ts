@@ -89,7 +89,7 @@ test("snapshot reads cap output and hold a slot until delivery or disconnect, an
   }, {
     authenticate: () => {
       authentications += 1;
-      return { id: "fixture", role: "guest" };
+      return { id: "fixture", role: "guest", level: "editor", kind: "link" };
     }
   }, new Set([ORIGIN]), { documentBytes, readLimit: 1, stopping: () => stopping });
   const server = createServer((req, res) => {
@@ -478,7 +478,7 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), null);
 });
 
-test("a v9 relay upgrades to v10 with naming off, and backup and isolated restore keep the switch", async t => {
+test("a v9 relay upgrades to v11 with naming off, and backup and isolated restore keep the switch", async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -488,7 +488,7 @@ test("a v9 relay upgrades to v10 with naming off, and backup and isolated restor
   const path = join(kit.directory, DB_NAME);
   {
     using v9 = new DatabaseSync(path);
-    v9.exec("ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 9");
+    v9.exec("ALTER TABLE invitations DROP COLUMN access_level; ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 9");
     assert.equal(verifyDatabase(v9), 9);
   }
   const upgraded = kit.launch({}, new URL("./server-process.ts", import.meta.url));
@@ -500,7 +500,7 @@ test("a v9 relay upgrades to v10 with naming off, and backup and isolated restor
     assert.equal(verifyDatabase(archived), 9);
   }
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 10);
+  assert.equal(verifyDatabase(live), 11);
   const policy = "SELECT name, editors_can_name FROM scripts ORDER BY name";
   assert.ok(live.prepare(policy).all().every(row => row.editors_can_name === 0));
   const naming = namingRequests(upgraded, scriptId);
@@ -512,7 +512,7 @@ test("a v9 relay upgrades to v10 with naming off, and backup and isolated restor
   await restoreRelay(archive, target);
   {
     using restoredDb = new DatabaseSync(join(target, DB_NAME));
-    assert.equal(verifyDatabase(restoredDb), 10);
+    assert.equal(verifyDatabase(restoredDb), 11);
     assert.deepEqual(restoredDb.prepare(policy).all(), live.prepare(policy).all());
     using source = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
     restoredDb.prepare("UPDATE scripts SET editors_can_name = 0 WHERE name = ?").run(scriptId);
