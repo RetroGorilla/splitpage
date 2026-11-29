@@ -80,6 +80,8 @@ function Start-ServerOnce {
     }
     $l = New-Object System.Net.HttpListener
     $l.Prefixes.Add("http://localhost:$port/")
+    # why: suites open invitation links on 127.0.0.1, and http.sys answers 400 for a host with no prefix
+    $l.Prefixes.Add("http://127.0.0.1:$port/")
     $l.Start()
     $ready.up = $true
     while ($l.IsListening) {
