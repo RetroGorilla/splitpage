@@ -78,7 +78,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
           throw error;
         }
         // why: once a POST is sent, only a definite stale reply permits another attempt.
-        const result = await http.restore(sequence, prepared.proposal, restoredBy, connection(active));
+        const result = await http.restore(sequence, prepared.proposal, restoredBy, connection(attempt));
         if (result !== "stale") return result;
         retryWindow ??= AbortSignal.timeout(RESTORE_RETRY_MS);
       }

@@ -165,7 +165,9 @@ for (const ongoing of [false, true]) {
     let reads = 0;
     const source = f.source(t.signal, async signal => {
       const state = await f.writer.relay.readHistoryBase(signal);
-      if (++reads === 1 || ongoing) {
+      reads++;
+      if (ongoing && reads === 3) await once(new EventTarget(), "unreachable", { signal });
+      if (reads === 1 || ongoing) {
         const status = reads % 2 === 1 ? "ready" : "shot";
         written(f.peer.session.commands.setField(statusField, status));
         await f.kit.until(() => f.writer.session.document().rows[0]?.status === status || undefined);
@@ -177,6 +179,8 @@ for (const ongoing of [false, true]) {
     assert.ok(posts.every(post => post.path.endsWith("/history/v1/1/restore-with-reset")));
     const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
     if (ongoing) {
+      assert.equal(reads, 3);
+      assert.deepEqual(posts.map(post => post.status), [409, 409]);
       assert.ok(posts.length > 1 && posts.every(post => post.status === 409));
       assert.equal(cuts.some(cut => cut.beforeRestore), false);
       assert.notEqual(f.peer.session.document().rows[0]?.status, "todo");
@@ -189,6 +193,41 @@ for (const ongoing of [false, true]) {
     }
   });
 }
+
+test("expiry while a retry POST is awaiting its reply leaves the outcome unconfirmed", async t => {
+  const f = await setup(t);
+  realHistoryWorker(t);
+  const deadline = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => ms === 3_000 ? deadline.signal : timeout(ms));
+  const send = globalThis.fetch;
+  const statuses: number[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL, init?: RequestInit) => {
+    const response = await send(url, init);
+    if (init?.method === "POST" && url.pathname.endsWith("/restore-with-reset")) {
+      statuses.push(response.status);
+      if (statuses.length === 2) {
+        deadline.abort(new DOMException("Restore deadline elapsed", "TimeoutError"));
+        init.signal?.throwIfAborted();
+      }
+    }
+    return response;
+  });
+  let reads = 0;
+  const source = f.source(t.signal, async signal => {
+    const state = await f.writer.relay.readHistoryBase(signal);
+    if (++reads === 1) {
+      written(f.peer.session.commands.setField(statusField, "ready"));
+      await f.kit.until(() => f.writer.session.document().rows[0]?.status === "ready" || undefined);
+    }
+    return state;
+  });
+  await assert.rejects(source.restore(1, "Owner", t.signal), { name: "TimeoutError" });
+  assert.deepEqual(statuses, [409, 200]);
+  const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
+  assert.equal(cuts.filter(cut => cut.beforeRestore).length, 1);
+  await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
+});
 
 test("confirmed restore stops on a verified no-op", async t => {
   const f = await setup(t);
