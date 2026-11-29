@@ -202,6 +202,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
       row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]')?.focus({ preventScroll: true });
     },
     membership: retainedSharingControls,
+    desktopHandoff: () => retainedSharingControls()?.desktopHandoff ?? null,
     canManage: () => retainedSharingControls()?.canManage() ?? Promise.resolve(false),
     async manage(operation, password) {
       const controls = retainedSharingControls();

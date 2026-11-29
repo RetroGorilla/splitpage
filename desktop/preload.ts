@@ -416,7 +416,20 @@ if (location.origin === "splitpage://app") {
   }
 
   if (SPLITPAGE_COLLAB_UI && channelDirections.has("splitpage:relay-owner-status")) {
+    let joinHandoffListener: Parameters<NonNullable<DesktopPort["onJoinHandoff"]>>[0] = null;
+    let pendingHandoff: DesktopIpcReceiveArgs<"splitpage:join-handoff"> | null = null;
+    receive("splitpage:join-handoff", (_event, deployment, script) => {
+      if (joinHandoffListener) joinHandoffListener(deployment, script);
+      else pendingHandoff = [deployment, script];
+    });
     Object.assign(bridge, {
+      onJoinHandoff(cb: typeof joinHandoffListener) {
+        joinHandoffListener = cb;
+        if (!cb || !pendingHandoff) return;
+        const ids = pendingHandoff;
+        pendingHandoff = null;
+        cb(...ids);
+      },
       relayOwner: {
         status: () => invoke("splitpage:relay-owner-status"),
         open: () => invoke("splitpage:relay-owner-open"),

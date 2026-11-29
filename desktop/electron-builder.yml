@@ -88,6 +88,11 @@ fileAssociations:
     description: Splitpage script
     role: Editor
 
+protocols:
+  - name: Open in Splitpage
+    schemes:
+      - splitpage
+
 mac:
   target:
     - dmg

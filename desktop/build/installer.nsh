@@ -143,9 +143,21 @@
 
 !macro customInstall
   Delete "$SMPROGRAMS\Splitpage\Splitpage (shared session).lnk"
+  WriteRegStr SHCTX "Software\Classes\splitpage" "" "URL:Splitpage Protocol"
+  WriteRegStr SHCTX "Software\Classes\splitpage" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\splitpage\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
 !macroend
 
 !macro customUnInstall
+  Push $R0
+  Push $R1
+  ReadRegStr $R0 SHCTX "Software\Classes\splitpage\shell\open\command" ""
+  StrCpy $R1 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+  ${If} $R0 == $R1
+    DeleteRegKey SHCTX "Software\Classes\splitpage"
+  ${EndIf}
+  Pop $R1
+  Pop $R0
   Delete "$SMPROGRAMS\Splitpage\Splitpage (shared session).lnk"
   RMDir "$SMPROGRAMS\Splitpage"
 !macroend

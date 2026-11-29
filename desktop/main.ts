@@ -5,7 +5,7 @@ import type { DesktopNativePath, DesktopNativeFsPromises, DesktopNativeFs } from
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
 import type { DesktopIpcEvent, DesktopFileIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
 
-import type { DesktopWireHistoryMeta, DesktopWireUpdateStatus, DesktopIpcArgs, DesktopIpcResult } from "../shared/desktop-contract.d.ts";
+import type { DesktopWireHistoryMeta, DesktopWireUpdateStatus, DesktopIpcArgs, DesktopIpcReceiveArgs, DesktopIpcResult } from "../shared/desktop-contract.d.ts";
 
 import type * as Electron from "electron";
 import type * as NodeCrypto from "node:crypto";
@@ -197,7 +197,10 @@ const COLLABORATION_SETTING = (() => {
 const COLLAB_UI = COLLABORATION_SETTING?.collabUi === true;
 const TEST_RELAY = COLLAB_UI && COLLABORATION_SETTING?.testRelay === true;
 const SHARED_ROOT = path.join(APP_ROOT, "shared");
-const { readSharedScriptCatalogueEntry, readSharedScriptIdentity, sharedScriptKey }: typeof SharedScripts =
+const {
+  readSharedScriptCatalogueEntry, readSharedScriptIdentity, sharedScriptKey,
+  DESKTOP_HANDOFF_SCHEME, DEV_DESKTOP_HANDOFF_SCHEME, isDesktopHandoffArgument, readDesktopHandoff
+}: typeof SharedScripts =
   require(path.join(SHARED_ROOT, "shared-script.ts"));
 const { readNativeMembership }: { readNativeMembership: typeof ReadNativeMembership } = require(path.join(SHARED_ROOT, "native-membership.ts"));
 const historyPolicy: typeof HistoryPolicy = require(path.join(SHARED_ROOT, "history-policy.ts"));
@@ -219,12 +222,21 @@ const STATIC_ALLOWLIST: NonNullable<Parameters<typeof createVoiceComposition>[0]
 
 const rawArgv = app.isPackaged ? process.argv.slice(1) : process.argv.slice(2);
 
-const argvFilesToOpen = filesToOpenFrom(rawArgv, process.cwd());
+const handoffScheme = app.isPackaged ? DESKTOP_HANDOFF_SCHEME : DEV_DESKTOP_HANDOFF_SCHEME;
+const argvFilesToOpen = launchFilesFrom(rawArgv, process.cwd());
+
+function launchFilesFrom(argv: string[], cwd: string) {
+  return filesToOpenFrom(argv.filter(arg => !isDesktopHandoffArgument(arg)), cwd);
+}
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
+
+let queuedHandoff = COLLAB_UI ? readDesktopHandoff(rawArgv, handoffScheme) : null;
+let launchRestored = false;
+const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
 
 if (TEST_MODE) {
   process.on("uncaughtException", (err) => {
@@ -2085,6 +2097,38 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
   return desktopState.read().sharedScripts?.find(entry => sharedScriptKey(entry) === key);
 }
 
+function routeDesktopHandoff(identity: SharedScriptIdentity): void {
+  if (!launchRestored) {
+    queuedHandoff = identity;
+    return;
+  }
+  const entry = retainedSharedScript(identity);
+  if (entry && focusSharedTab(sharedScriptKey(entry))) return;
+  const w = windowRecordFor(lastFocusedWindowId) ?? createTabWindow({});
+  if (entry) {
+    const { deployment, script } = entry;
+    createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } });
+  } else {
+    const active = tabs.get(w.activeTabId);
+    const tab = active?.source.kind === "blank" && !active.shared && active.pristine && !active.crashedNotReloaded
+      ? active : createTab(w.id);
+    if (tab) {
+      pendingJoins.set(tab, identity);
+      deliverPendingJoin(tab);
+    }
+  }
+  focusWindow(w.id);
+}
+
+function deliverPendingJoin(tab: DesktopMainTab): void {
+  const identity = pendingJoins.get(tab);
+  if (!identity || !tab.ready || tab.view.webContents.isDestroyed()) return;
+  pendingJoins.delete(tab);
+  const { deployment, script } = identity;
+  const ids: DesktopIpcReceiveArgs<"splitpage:join-handoff"> = [deployment, script];
+  tab.view.webContents.send("splitpage:join-handoff", ...ids);
+}
+
 function sharedReferenceFor(tab: DesktopMainTab) {
   if (tab.source.kind !== "shared") return tab.shared ?? null;
   const entry = retainedSharedScript(tab.source);
@@ -2219,7 +2263,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 
 const { registerDocumentIpc } = createDocumentIpc({
   tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
-  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, restoreNotice,
+  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(fileCopies && { canAttachFile(tab: DesktopMainTab, absPath: string) {
@@ -2245,13 +2289,23 @@ const { registerTestModeIpc } = createTestModeIpc({
 const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app, session, WebContentsView }) });
 
 app.on("second-instance", (_event, argv, cwd) => {
-  const files = filesToOpenFrom(app.isPackaged ? argv.slice(1) : argv.slice(2), cwd);
+  const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
+  const files = launchFilesFrom(args, cwd);
   for (const f of files) routeOpenPath(f, { fromWindowId: lastFocusedWindowId });
-  focusWindow(lastFocusedWindowId);
+  const handoff = COLLAB_UI && readDesktopHandoff(args, handoffScheme);
+  if (handoff) routeDesktopHandoff(handoff);
+  else focusWindow(lastFocusedWindowId);
+});
+
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  const handoff = COLLAB_UI && readDesktopHandoff([url], handoffScheme);
+  if (handoff) routeDesktopHandoff(handoff);
 });
 
 app.on("open-file", (event, filePath) => {
   event.preventDefault();
+  if (isDesktopHandoffArgument(filePath)) return;
   if (!app.isReady()) {
     argvFilesToOpen.push(filePath);
     return;
@@ -2263,6 +2317,10 @@ app.on("open-file", (event, filePath) => {
 app.setAppUserModelId("com.retrogorilla.splitpage");
 
 app.whenReady().then(async () => {
+  if (COLLAB_UI && !TEST_MODE && process.platform === "win32") {
+    if (app.isPackaged) app.setAsDefaultProtocolClient(handoffScheme);
+    else app.setAsDefaultProtocolClient(handoffScheme, process.execPath, [__dirname]);
+  }
   nativeTheme.themeSource = themeChoice.read();
   desktopState.sweepTempFiles();
   recents.load();
@@ -2311,6 +2369,12 @@ app.whenReady().then(async () => {
   if (!SKIP_UPDATE_CHECK) checkForUpdate();
 
   restoreSessionAtLaunch(draftInit);
+  launchRestored = true;
+  if (queuedHandoff) {
+    const handoff = queuedHandoff;
+    queuedHandoff = null;
+    routeDesktopHandoff(handoff);
+  }
 
   registerActivate();
 });

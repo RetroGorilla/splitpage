@@ -16,10 +16,10 @@ import { holdDesktopDocumentPublication } from "./desktop-owners.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { focusDesktopSharedScript } from "../../adapters/collab/native/desktop-local-store.ts";
 import { relayUrlAllowed } from "./relay-address.ts";
+import { isSharedScriptId } from "../../../shared/shared-script.ts";
 
 declare let splitpageInvitation: { readonly script: string; readonly token: string } | false | null;
 
-const SCRIPT_ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const INVITATION = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
 
 function readLink(request: JoinRequest): { script: string; token: string; origin: string } | null {
@@ -29,7 +29,7 @@ function readLink(request: JoinRequest): { script: string; token: string; origin
     if (request.kind === "browser") return request.invitation ? { ...request.invitation, origin: url.origin } : null;
     const [script, extra] = url.searchParams.getAll("join");
     const token = url.hash.slice(1);
-    return script && extra === undefined && SCRIPT_ID.test(script) && INVITATION.test(token)
+    return extra === undefined && isSharedScriptId(script) && INVITATION.test(token)
       ? { script, token, origin: url.origin } : null;
   } catch { return null; }
 }
@@ -58,7 +58,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
           signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)])
         });
         const deployment = response.headers.get("Splitpage-Deployment");
-        if (!response.ok || !deployment || !SCRIPT_ID.test(deployment)) return { kind: "failed", reason: "relay-unreachable" };
+        if (!response.ok || !isSharedScriptId(deployment)) return { kind: "failed", reason: "relay-unreachable" };
         const desktop = desktopPort();
         if (desktop && await focusDesktopSharedScript(desktop.nativeReplica, deployment, script)) return { kind: "focused" };
         const endpoint = new URL("/", origin);
@@ -119,6 +119,15 @@ export function openDesktopJoin(): void {
 
 export function startInvitationEntry() {
   let connected = false, settled = false;
+  const desktop = desktopPort();
+  const lifetime = new AbortController();
+  desktop?.onJoinHandoff?.(() => {
+    void startupReady()?.then(() => {
+      if (lifetime.signal.aborted) return;
+      desktopDialog?.dispose();
+      openDesktopJoin();
+    }, () => {});
+  });
   const invitation = typeof splitpageInvitation !== "undefined" ? splitpageInvitation : null;
   if (typeof splitpageInvitation !== "undefined") splitpageInvitation = null;
   if (invitation !== null) invited = true;
@@ -128,6 +137,8 @@ export function startInvitationEntry() {
     hasInvitation: invitation !== null,
     status: () => ({ connected, settled }),
     dispose() {
+      lifetime.abort();
+      desktop?.onJoinHandoff?.(null);
       browserDialog?.dispose();
       desktopDialog?.dispose();
       desktopDialog = undefined;

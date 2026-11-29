@@ -483,6 +483,17 @@ test("checkArgs accepts what the channels really send", () => {
   assert.equal(checkArgs(channelFor("splitpage:draft-write", "invoke").argsSchema, [{ seq: 1 }]), null);
 });
 
+test("the handoff channel delivers two IDs to the collaboration app renderer only", () => {
+  const row = channelFor("splitpage:join-handoff", "receive", true);
+  assert.deepEqual(row.allowedOrigins, [APP_ORIGIN]);
+  assert.equal(channelFor(row.name, "receive"), null);
+  assert.equal(channelFor(row.name, "invoke", true), null);
+  assert.equal(checkArgs(row.argsSchema, ["deployment", "script"]), null);
+  for (const args of [[], ["splitpage://open"], ["deployment", "script", "token"], [{ deployment: "deployment", script: "script" }]]) {
+    assert.ok(checkArgs(row.argsSchema, args));
+  }
+});
+
 test("checkArgs refuses the shapes the handlers used to refuse for themselves", () => {
   const doc = () => "d0123456789abcdef0123456789abcdef";
   const bad = (name, direction, args) => checkArgs(channelFor(name, direction).argsSchema, args);

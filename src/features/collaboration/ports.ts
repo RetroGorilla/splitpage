@@ -53,6 +53,7 @@ export interface SharedPopoverPorts {
   readonly membership: () => {
     readonly role: "guest" | "owner"; readonly link: string | null; readonly passwordRequired?: boolean; readonly editorsCanName?: boolean;
   } | null;
+  readonly desktopHandoff: () => string | null;
   readonly canManage: () => Promise<boolean>;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
   readonly saveCopy: () => void;

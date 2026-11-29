@@ -17,7 +17,7 @@ const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit
 
 function createDocumentIpc({
   tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
-  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, restoreNotice,
+  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
   pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent, canAttachFile
 }: DesktopDocumentIpcDependencies) {
@@ -62,6 +62,7 @@ function createDocumentIpc({
       if (!tab) return;
       tab.ready = true;
       flushPendingPayload(tab);
+      deliverPendingJoin(tab);
       if (restoreNotice.isFor(tab.id)) restoreNotice.deliver(tab);
     });
 
