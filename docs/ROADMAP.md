@@ -68,7 +68,7 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 
 | Work | Evidence |
 | --- | --- |
-| Shared version restore: the owner restores an earlier version for everyone, with a **Before restore** backup in version history. Release builds include it. | #1823 |
+| Shared version restore: the owner restores an earlier version for everyone, with a **Before restore** backup in version history. Release builds include it. | #1823, #1825 |
 
 ## Parked and manual checks
 
