@@ -5,8 +5,9 @@ import type {
   SharedHistoryHeadingDiff, SharedHistoryRichPart, SharedHistoryTextPart
 } from "../../../application/collaboration/history-changes.ts";
 import type { TagName } from "../../../core/document/tags.ts";
-import { normalizeCell, sameMarks } from "../../../core/text/runs.ts";
-import type { Run } from "../../../core/text/runs.ts";
+import { toHtml } from "../../../core/text/html.ts";
+import { defaultTagOf, normalizeCell } from "../../../core/text/runs.ts";
+import type { AtomRun, Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf } from "./inline.ts";
 import { readNativeOnce } from "./reader.ts";
 import type { NativeOutlineEntry, NativeReadRow, NativeSpanPlace } from "./reader.ts";
@@ -124,14 +125,15 @@ function plainText(runs: readonly Run[]): string {
   return runs.map(run => run.text).join("");
 }
 
-function atomSignature(runs: readonly Run[]): string {
-  return JSON.stringify(runs.flatMap(run => {
-    if (!run.atom) return [];
-    if (run.atom === "image") return [["image", run.ref]];
-    if (run.atom === "video") return [["video", run.href, run.host]];
-    if (run.atom === "who") return [["who", run.name]];
-    return [["broll", run.id, run.text]];
-  }));
+function atomUnitKey(run: AtomRun): string {
+  if (run.atom === "image") return "a:image:" + JSON.stringify(run.ref);
+  if (run.atom === "video") return "a:video:" + JSON.stringify([run.href, run.host]);
+  if (run.atom === "who") return "a:who:" + run.name;
+  return "a:broll:" + JSON.stringify([run.id, run.text]);
+}
+
+function sameUnitSequence(left: readonly RichUnit[], right: readonly RichUnit[]): boolean {
+  return left.length === right.length && left.every((unit, index) => unit.key === right[index]?.key);
 }
 
 function beatIdOf(insert: unknown): string | null {
@@ -230,7 +232,7 @@ function entryKey(entry: NativeOutlineEntry): string {
 }
 
 function betterLis(candidate: LisNode, current: LisNode): boolean {
-  return candidate.len !== current.len ? candidate.len > current.len : candidate.score > current.score;
+  return candidate.score !== current.score ? candidate.score > current.score : candidate.len > current.len;
 }
 
 function unchangedOrderKeys(
@@ -295,7 +297,8 @@ function sliceTextRuns(runs: readonly Run[], start: number, end: number): Run[] 
 }
 
 function alignedRichParts(
-  beforeRuns: readonly Run[], afterRuns: readonly Run[], alignedParts: readonly SharedHistoryTextPart[]
+  beforeRuns: readonly Run[], afterRuns: readonly Run[], alignedParts: readonly SharedHistoryTextPart[],
+  beforeTagOf: (id: string) => TagName | null, afterTagOf: (id: string) => TagName | null
 ): { readonly richParts: readonly SharedHistoryRichPart[]; readonly formattingChanged: boolean } {
   const parts: { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[] = [];
   let beforeOffset = 0, afterOffset = 0, formattingChanged = false;
@@ -304,7 +307,7 @@ function alignedRichParts(
     if (part.kind === "same") {
       const beforeSlice = normalizeCell(sliceTextRuns(beforeRuns, beforeOffset, beforeOffset + len));
       const afterSlice = normalizeCell(sliceTextRuns(afterRuns, afterOffset, afterOffset + len));
-      if (JSON.stringify(beforeSlice) !== JSON.stringify(afterSlice)) formattingChanged = true;
+      if (toHtml(beforeSlice, { tagOf: beforeTagOf }) !== toHtml(afterSlice, { tagOf: afterTagOf })) formattingChanged = true;
       pushRichRuns(parts, "same", afterSlice);
       beforeOffset += len;
       afterOffset += len;
@@ -323,7 +326,7 @@ function richUnitsOf(runs: readonly Run[]): RichUnit[] {
   const units: RichUnit[] = [];
   for (const run of normalizeCell(runs)) {
     if (run.atom) {
-      units.push({ key: "a:" + JSON.stringify(run), run });
+      units.push({ key: atomUnitKey(run), run });
       continue;
     }
     for (const ch of Array.from(run.text)) {
@@ -383,11 +386,13 @@ function lcsOps(left: readonly string[], right: readonly string[]): { readonly k
   return ops;
 }
 
-function diffRichRuns(beforeRuns: readonly Run[], afterRuns: readonly Run[]): {
+function diffRichRuns(
+  left: readonly RichUnit[], right: readonly RichUnit[],
+  beforeTagOf: (id: string) => TagName | null, afterTagOf: (id: string) => TagName | null
+): {
   readonly richParts: readonly SharedHistoryRichPart[];
   readonly formattingChanged: boolean;
 } {
-  const left = richUnitsOf(beforeRuns), right = richUnitsOf(afterRuns);
   let start = 0;
   while (start < left.length && start < right.length && left[start]?.key === right[start]?.key) start++;
   let leftEnd = left.length, rightEnd = right.length;
@@ -397,7 +402,7 @@ function diffRichRuns(beforeRuns: readonly Run[], afterRuns: readonly Run[]): {
   const parts: { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[] = [];
   let formattingChanged = false;
   const emitSame = (b: RichUnit, a: RichUnit) => {
-    if (!b.run.atom && !a.run.atom && !sameMarks(b.run.marks, a.run.marks)) formattingChanged = true;
+    if (toHtml([b.run], { tagOf: beforeTagOf }) !== toHtml([a.run], { tagOf: afterTagOf })) formattingChanged = true;
     pushRichRuns(parts, "same", [a.run]);
   };
   for (let i = 0; i < start; i++) emitSame(left[i] as RichUnit, right[i] as RichUnit);
@@ -418,7 +423,7 @@ function diffRichRuns(beforeRuns: readonly Run[], afterRuns: readonly Run[]): {
       for (const op of lcsOps(tokensLeft.map(t => t.key), tokensRight.map(t => t.key))) {
         if (op.kind === "same") {
           const bRuns = (tokensLeft[op.left] as RichToken).runs, aRuns = (tokensRight[op.right] as RichToken).runs;
-          if (JSON.stringify(bRuns) !== JSON.stringify(aRuns)) formattingChanged = true;
+          if (toHtml(bRuns, { tagOf: beforeTagOf }) !== toHtml(aRuns, { tagOf: afterTagOf })) formattingChanged = true;
           pushRichRuns(parts, "same", aRuns);
         } else if (op.kind === "removed") {
           pushRichRuns(parts, "removed", (tokensLeft[op.left] as RichToken).runs);
@@ -438,22 +443,23 @@ function diffRichRuns(beforeRuns: readonly Run[], afterRuns: readonly Run[]): {
 }
 
 function cellDiff(
-  beforeRuns: readonly Run[], beforeHtml: string,
-  afterRuns: readonly Run[], afterHtml: string,
+  beforeRuns: readonly Run[], afterRuns: readonly Run[],
+  beforeTagOf: (id: string) => TagName | null, afterTagOf: (id: string) => TagName | null,
   alignedParts?: readonly SharedHistoryTextPart[]
 ): SharedHistoryCellDiff {
-  if (beforeHtml === afterHtml) {
+  if (toHtml(beforeRuns, { tagOf: beforeTagOf }) === toHtml(afterRuns, { tagOf: afterTagOf })) {
     return { runs: afterRuns, formattingChanged: false, changed: false };
   }
-  if (alignedParts && alignedParts.some(part => part.kind !== "same")) {
-    const { richParts, formattingChanged } = alignedRichParts(beforeRuns, afterRuns, alignedParts);
-    return { parts: alignedParts, richParts, runs: afterRuns, formattingChanged, changed: true };
-  }
-  const beforePlain = plainText(beforeRuns), afterPlain = plainText(afterRuns);
-  if (beforePlain === afterPlain && atomSignature(beforeRuns) === atomSignature(afterRuns)) {
+  const left = richUnitsOf(beforeRuns), right = richUnitsOf(afterRuns);
+  if (sameUnitSequence(left, right)) {
     return { runs: afterRuns, formattingChanged: true, changed: true };
   }
-  const { richParts, formattingChanged } = diffRichRuns(beforeRuns, afterRuns);
+  if (alignedParts && alignedParts.some(part => part.kind !== "same")) {
+    const { richParts, formattingChanged } = alignedRichParts(beforeRuns, afterRuns, alignedParts, beforeTagOf, afterTagOf);
+    return { parts: alignedParts, richParts, runs: afterRuns, formattingChanged, changed: true };
+  }
+  const { richParts, formattingChanged } = diffRichRuns(left, right, beforeTagOf, afterTagOf);
+  const beforePlain = plainText(beforeRuns), afterPlain = plainText(afterRuns);
   const parts = beforePlain !== afterPlain ? diffText(beforePlain, afterPlain) : undefined;
   return { ...(parts ? { parts } : {}), richParts, runs: afterRuns, formattingChanged, changed: true };
 }
@@ -464,7 +470,7 @@ function alignedNarrationParts(
   beforeCut: ProjectedCut, afterCut: ProjectedCut,
   segmentDelta: ((segment: string) => ReadonlyMap<string, PairedDelta>) | null
 ): readonly SharedHistoryTextPart[] | undefined {
-  if (!segmentDelta || beforeRow.audioText === afterRow.audioText) return undefined;
+  if (!segmentDelta) return undefined;
   if (beforeRow.members.length !== 1 || beforeRow.members[0] !== id ||
       afterRow.members.length !== 1 || afterRow.members[0] !== id) return undefined;
   if (beforeRow.narration.some(run => run.atom) || afterRow.narration.some(run => run.atom)) return undefined;
@@ -499,6 +505,8 @@ export function diffNativeSnapshots(
 ): { readonly diff: SharedHistoryDiff; readonly hashes: readonly string[] } {
   const before = projectCut(beforeDoc);
   const after = projectCut(afterDoc);
+  const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? defaultTagOf(id);
+  const afterTagOf = (id: string): TagName | null => after.tags[id] ?? defaultTagOf(id);
   const sourceSegments = paired ? declareNativeRoots(paired.source).segments : null;
   const cachedSegments = new Map<string, ReadonlyMap<string, PairedDelta>>();
   const segmentDelta = paired && sourceSegments ? (segment: string) => {
@@ -571,9 +579,12 @@ export function diffNativeSnapshots(
           entries.push(beatEntry(afterRow.id, "added", false, afterRow,
             unchangedCell(afterRow.visual), unchangedCell(afterRow.narration), false));
         } else {
-          const narration = cellDiff(beforeRow.narration, beforeRow.audioText, afterRow.narration, afterRow.audioText,
-            alignedNarrationParts(afterRow.id, beforeRow, afterRow, before, after, segmentDelta));
-          const visual = cellDiff(beforeRow.visual, beforeRow.visualText, afterRow.visual, afterRow.visualText);
+          const narrationHtmlChanged = toHtml(beforeRow.narration, { tagOf: beforeTagOf }) !== toHtml(afterRow.narration, { tagOf: afterTagOf });
+          const narration = cellDiff(
+            beforeRow.narration, afterRow.narration, beforeTagOf, afterTagOf,
+            narrationHtmlChanged ? alignedNarrationParts(afterRow.id, beforeRow, afterRow, before, after, segmentDelta) : undefined
+          );
+          const visual = cellDiff(beforeRow.visual, afterRow.visual, beforeTagOf, afterTagOf);
           const pictureChanged = JSON.stringify(normalizeImageRef(beforeRow.fields.imageRef)) !==
             JSON.stringify(normalizeImageRef(afterRow.fields.imageRef));
           const status = narration.changed || visual.changed || pictureChanged ? "changed" : moved ? "moved" : "unchanged";

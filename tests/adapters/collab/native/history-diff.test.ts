@@ -467,3 +467,93 @@ test("mixed rich content stays intact alongside inline edits", () => {
     { kind: "added", runs: [{ text: "!", marks: {} }] }
   ]);
 });
+
+test("multi-beat move prefers stationary native rank anchors over longer reranked subsequences", () => {
+  let dId = "";
+  const diff = runCase(
+    session => {
+      const inserted = session.commands.insertAdjacentBeat("C", "below");
+      assert.equal(inserted.kind, "written");
+      dId = inserted.created;
+      written(session.commands.typeText(anchor(session, dId, 0), "delta", {}));
+    },
+    session => {
+      written(session.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: dId }));
+      written(session.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: dId }));
+    }
+  );
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["C", "unchanged", false],
+    ["A", "moved", true],
+    ["B", "moved", true],
+    [dId, "unchanged", false]
+  ]);
+});
+
+test("applying an existing custom production tag with no text edit is detected with its registry entry", () => {
+  let tagId = "";
+  const diff = runCase(
+    session => {
+      written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat: "prop", name: "Red mug" } }));
+      tagId = session.document().productionTags[0]?.id ?? "";
+      assert.ok(tagId);
+      written(session.commands.replaceText(anchor(session, "A", 0, 5), [{ text: "Mug", marks: {} }]));
+    },
+    session => {
+      written(session.commands.replaceText(anchor(session, "A", 0, 3), [{ text: "Mug", marks: { tag: tagId } }]));
+    }
+  );
+  assert.equal(diff.hasChanges, true);
+  assert.deepEqual(diff.tags?.[tagId], { cat: "prop", name: "Red mug" });
+  const beatA = beatsOf(diff)[0];
+  assert.ok(beatA);
+  assert.equal(beatA.status, "changed");
+  assert.equal(beatA.formattingChanged, true);
+  assert.equal(beatA.narration.changed, true);
+  assert.equal(beatA.narration.formattingChanged, true);
+  assert.equal(
+    toHtml(beatA.narration.runs, { tagOf: id => diff.tags?.[id] ?? null }),
+    '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Red mug" contenteditable="false">Mug</span>'
+  );
+});
+
+test("moving an inline video from between letters to start shows before/after placement rather than formatting", () => {
+  const video = { atom: "video" as const, href: "https://example.com/clip", host: "example.com", text: "" as const, marks: {} };
+  const diff = runCase(
+    session => {
+      const visualRange = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 1);
+      assert.equal(visualRange.kind, "anchored");
+      written(session.commands.replaceText(visualRange.range, [
+        { text: "ab", marks: {} },
+        video,
+        { text: "cd", marks: {} }
+      ]));
+    },
+    session => {
+      const visualRange = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 5);
+      assert.equal(visualRange.kind, "anchored");
+      written(session.commands.replaceText(visualRange.range, [
+        video,
+        { text: "abcd", marks: {} }
+      ]));
+    }
+  );
+  assert.equal(diff.hasChanges, true);
+  const beatA = beatsOf(diff)[0];
+  assert.ok(beatA);
+  assert.equal(beatA.status, "changed");
+  assert.equal(beatA.formattingChanged, false);
+  assert.equal(beatA.visual.changed, true);
+  assert.equal(beatA.visual.formattingChanged, false);
+  assert.ok(beatA.visual.richParts);
+  assert.deepEqual(
+    beatA.visual.richParts.map(part => [part.kind, part.runs.map(run => run.atom ? run.atom : run.text)]),
+    [
+      ["added", ["video"]],
+      ["same", ["ab"]],
+      ["removed", ["video"]],
+      ["same", ["cd"]]
+    ]
+  );
+});
