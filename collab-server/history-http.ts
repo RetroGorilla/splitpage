@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { finished } from "node:stream/promises";
 import { promisify } from "node:util";
 import { zstdDecompress } from "node:zlib";
-import { decodeSnapshotV2 } from "yjs";
+import { decodeSnapshotV2, encodeSnapshotV2 } from "yjs";
 import type { Snapshot } from "yjs";
 import type { InvitationRole, scriptAccess } from "./access.ts";
 import type { historyStorage } from "./history-storage.ts";
@@ -82,7 +82,9 @@ export function historyRequests(
         try {
           length = raw.readUInt32BE();
           if (!length || length > raw.length - 4) throw new RequestError(400);
-          expected = decodeSnapshotV2(raw.subarray(4, 4 + length));
+          const snapshot = raw.subarray(4, 4 + length);
+          expected = decodeSnapshotV2(snapshot);
+          if (Buffer.compare(snapshot, encodeSnapshotV2(expected)) !== 0) throw new RequestError(400);
           restoredBy = presenceName(decodeURIComponent(String(request.headers["splitpage-restored-by"] ?? ""))) || "Owner";
         } catch { throw new RequestError(400); }
         const kind = await restore.commit(script, sequence, expected, raw.subarray(4 + length), restoredBy, () => {

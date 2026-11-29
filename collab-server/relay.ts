@@ -206,10 +206,17 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     script: string, target: number, expected: Y.Snapshot, update: Uint8Array, restoredBy: string, authorize: () => void
   ) {
     authorize();
-    const direct = await relay.hocuspocus.openDirectConnection(script);
+    const instance = relay.hocuspocus;
+    let document = instance.documents.get(script);
+    while (!document) {
+      await instance.createDocument(script, new Request("http://127.0.0.1"), crypto.randomUUID(), {
+        isAuthenticated: true, readOnly: false
+      });
+      document = instance.documents.get(script);
+    }
+    // why: DirectConnection.disconnect schedules a store even when the restore wrote nothing.
+    document.addDirectConnection();
     try {
-      const document = direct.document;
-      if (!document) throw new Error("Restore connection closed.");
       for (let active = writes.get(document); active; active = writes.get(document)) await active.done;
       authorize();
       const before = Y.snapshot(document);
@@ -247,7 +254,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         candidate.destroy();
       }
     } finally {
-      await direct.disconnect({ unloadImmediately: false });
+      document.removeDirectConnection();
+      await instance.unloadDocument(document);
     }
   }
 

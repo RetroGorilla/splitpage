@@ -4,10 +4,15 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
+import type { onMessageParameters } from "@hocuspocus/provider";
+import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
+import { writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
+import { eventResult } from "./indexeddb-fixture.ts";
 import { open, seed, written } from "./restore-harness.ts";
 import { serverHarness } from "./server-harness.ts";
 
@@ -52,8 +57,12 @@ async function setup(t: TestContext) {
     return read(db);
   }
   const stored = () => inspect(db => db.prepare("SELECT state, version_generation FROM documents WHERE name = ?").get(scriptId));
-  function commit({ snapshot = expected, bytes = update, token = ownerToken, target = 1 } = {}) {
-    const encoded = Buffer.from(Y.encodeSnapshotV2(snapshot));
+  const historyRows = () => inspect(db => ({
+    snapshots: db.prepare("SELECT * FROM history_snapshots WHERE script = ? ORDER BY sequence").all(scriptId),
+    markers: db.prepare("SELECT * FROM history_markers WHERE script = ? ORDER BY id").all(scriptId)
+  }));
+  function commit({ snapshot = expected, bytes = update, token = ownerToken, target = 1, trailing = new Uint8Array() } = {}) {
+    const encoded = Buffer.concat([Y.encodeSnapshotV2(snapshot), trailing]);
     const length = Buffer.alloc(4);
     length.writeUInt32BE(encoded.length);
     return run.owner(`${url}/${target}/restore`, {
@@ -65,7 +74,10 @@ async function setup(t: TestContext) {
   const list = async () => (await run.owner(url, {}, guest.token)).json() as Promise<{
     cuts: { sequence: number; beforeRestore?: { targetSequence: number; targetName: string | null; restoredBy: string; prominent: boolean } }[];
   }>;
-  return { kit, run, scriptId, writer, peer, owner, guest, original, before, tagId, expected, url, update, commit, marker, list, stored, inspect };
+  return {
+    kit, run, scriptId, writer, peer, owner, guest, original, before, tagId, expected, url, update,
+    commit, marker, list, stored, historyRows, inspect
+  };
 }
 
 test("owner restore reaches connected and reopened copies, keeps hidden Production records and marks the exact pre-image once", async t => {
@@ -143,6 +155,88 @@ test("a delete-only edit makes a proposal stale and the refusal leaves storage a
   assert.equal(f.peer.session.document().rows[0]?.status, "shot");
   assert.deepEqual(await f.list(), list);
   assert.deepEqual(f.stored(), stored);
+});
+
+test("a stale restore does not store the room even when the latest cut is unreadable", async t => {
+  const f = await setup(t);
+  f.inspect(db => db.prepare("UPDATE history_snapshots SET encoded_snapshot = X'00' WHERE script = ? AND sequence = 2").run(f.scriptId));
+  const before = f.stored(), history = f.historyRows();
+  const original = Y.decodeSnapshotV2(await f.marker(1));
+  assert.equal((await f.commit({ snapshot: original })).status, 409);
+  assert.equal((await f.run.stop("clean")).code, 0);
+  assert.deepEqual(f.stored(), before);
+  assert.deepEqual(f.historyRows(), history);
+});
+
+test("a no-op restore does not persist an out-of-order update waiting for its dependency", { timeout: 15_000 }, async t => {
+  const f = await setup(t);
+  const before = f.stored(), history = f.historyRows();
+  const writer = new Y.Doc();
+  t.after(() => writer.destroy());
+  const ready = eventResult<undefined>();
+  const port = await f.run.port();
+  const provider = new HocuspocusProvider({
+    url: `ws://127.0.0.1:${port}?wire=1&schema=1`, name: f.scriptId, token: f.guest.token,
+    document: writer, awareness: null, onSynced() { ready.resolve(undefined); }
+  });
+  t.after(() => provider.destroy());
+  await ready.promise;
+  const detached = new Y.Doc();
+  t.after(() => detached.destroy());
+  const text = detached.getText("fixture");
+  text.insert(0, "first");
+  const vector = Y.encodeStateVector(detached);
+  text.insert(5, "second");
+  const frame = createEncoder();
+  writeVarString(frame, f.scriptId);
+  writeVarUint(frame, MessageType.Sync);
+  writeUpdate(frame, Y.encodeStateAsUpdate(detached, vector));
+  const acknowledged = eventResult<undefined>();
+  provider.on("message", ({ message }: onMessageParameters) => {
+    message.readVarString();
+    if (message.readVarUint() === MessageType.SyncStatus) acknowledged.resolve(undefined);
+  });
+  provider.configuration.websocketProvider.send(toUint8Array(frame));
+  await acknowledged.promise;
+  const response = await f.commit({ target: 2, bytes: new Uint8Array() });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { kind: "noop" });
+  provider.destroy();
+  assert.equal((await f.run.stop("clean")).code, 0);
+  assert.deepEqual(f.stored(), before);
+  assert.deepEqual(f.historyRows(), history);
+});
+
+test("a stale restore and a no-op leave a collaborator's pending store intact", async t => {
+  const f = await setup(t);
+  const before = f.stored(), history = f.historyRows();
+  f.run.send("hold");
+  await f.kit.until(() => f.run.messages.includes("armed") || undefined);
+  written(f.peer.session.commands.setField(statusField, "ready"));
+  await f.kit.until(() => f.writer.session.document().rows[0]?.status === "ready" || undefined);
+  assert.equal((await f.commit()).status, 409);
+  const snapshot = Y.snapshot(f.writer.session.ydoc);
+  const response = await f.commit({ target: 2, snapshot, bytes: new Uint8Array() });
+  assert.deepEqual(await response.json(), { kind: "noop" });
+  assert.deepEqual(f.stored(), before);
+  assert.deepEqual(f.historyRows(), history);
+  f.run.send("release");
+  await f.kit.until(() => f.run.messages.filter(message => message === `stored:${f.scriptId}`).length >= 2 || undefined);
+  assert.equal(f.stored()?.version_generation, Number(before?.version_generation) + 1);
+  const state = f.stored()?.state;
+  assert.ok(state instanceof Uint8Array);
+  const reopened = open(state);
+  t.after(reopened.close);
+  assert.equal(reopened.document().rows[0]?.status, "ready");
+  assert.deepEqual((await f.list()).cuts.map(cut => cut.sequence), [3, 2, 1]);
+});
+
+test("the restore endpoint rejects extra bytes in the length-delimited expected snapshot", async t => {
+  const f = await setup(t);
+  const before = f.stored(), cuts = await f.list();
+  assert.equal((await f.commit({ trailing: Uint8Array.of(0) })).status, 400);
+  assert.deepEqual(f.stored(), before);
+  assert.deepEqual(await f.list(), cuts);
 });
 
 test("an engine no-op writes no head or history, including after the room unloads", async t => {
