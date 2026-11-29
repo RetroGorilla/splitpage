@@ -1,5 +1,10 @@
 import { reportFailure, restrictLibraryLogs } from "../../../../collab-server/logging.ts";
 import { startRelay } from "../../../../collab-server/relay.ts";
+import { DatabaseSync } from "node:sqlite";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
+
+const SYNC_UPDATE = 2;
+const SYNC_STATUS = 8;
 
 interface DecoderRefusalRule {
   readonly stage: "beforeHandleMessage" | "beforeSync";
@@ -22,7 +27,44 @@ let heldSyncType: number | undefined;
 let heldTraffic: Promise<void> | undefined;
 let releaseTraffic: (() => void) | undefined;
 let decoderRefusal: DecoderRefusalRule | undefined;
+let crashPoint: string | undefined;
+let holdAfterCommit = false;
+let releaseCommit: (() => void) | undefined;
+let writer: DatabaseSync | undefined;
+const originalExec = DatabaseSync.prototype.exec;
+DatabaseSync.prototype.exec = function (sql) {
+  if (sql === "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL") captureWriter(this);
+  if (crashPoint === "trim" && sql === "COMMIT") {
+    process.send?.("crash:trim");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
+  }
+  return originalExec.call(this, sql);
+};
+function captureWriter(db: DatabaseSync): void {
+  writer = db;
+}
 process.on("message", message => {
+  if (message === "fill-disk" && writer) {
+    const pageCount = Number(writer.prepare("PRAGMA page_count").get()?.page_count);
+    writer.exec(`PRAGMA max_page_count = ${pageCount}`);
+    process.send?.("disk-full");
+  }
+  if (message === "free-disk") {
+    writer?.exec("PRAGMA max_page_count = 4294967294");
+    process.send?.("disk-available");
+  }
+  if (typeof message === "string" && message.startsWith("crash:")) {
+    crashPoint = message.slice("crash:".length);
+    process.send?.("crash-armed");
+  }
+  if (message === "hold-after-commit") {
+    holdAfterCommit = true;
+    process.send?.("commit-armed");
+  }
+  if (message === "release-commit") {
+    releaseCommit?.();
+    releaseCommit = undefined;
+  }
   if (message === "hold") {
     hold = new Promise<void>(resolve => { release = resolve; });
     process.send?.("armed");
@@ -151,6 +193,11 @@ try {
       releaseLoad = undefined;
     },
     async beforeSync({ type }) {
+      if (type === SYNC_UPDATE && releaseCommit) process.send?.("queued-behind-commit");
+      if (type === SYNC_UPDATE && crashPoint === "before-commit") {
+        process.send?.("crash:before-commit");
+        await new Promise<void>(() => {});
+      }
       if (type !== heldSyncType || !heldTraffic) return;
       process.send?.("edit-queued");
       await heldTraffic;
@@ -175,7 +222,28 @@ try {
   }]);
   // why: push after startRelay so this test hook runs after relay.ts acquires its per-document write lock
   relay.hocuspocus.configuration.extensions.push({
-    async beforeSync({ context, type, payload }) {
+    async beforeSync({ connection, context, type, payload }) {
+      if (type === SYNC_UPDATE && holdAfterCommit) {
+        holdAfterCommit = false;
+        await new Promise<void>(resolve => {
+          releaseCommit = resolve;
+          process.send?.("commit-held");
+        });
+      }
+      if (type === SYNC_UPDATE && crashPoint === "after-commit") {
+        process.send?.("crash:after-commit");
+        await new Promise<void>(() => {});
+      }
+      if (type === SYNC_UPDATE && crashPoint === "before-ack") {
+        const send = connection.send.bind(connection);
+        connection.send = message => {
+          const reply = createDecoder(message);
+          readVarString(reply);
+          if (readVarUint(reply) !== SYNC_STATUS) return send(message);
+          connection.send = send;
+          if (connection.document.getText("crash").toString() === "recover me") process.send?.("crash:before-ack");
+        };
+      }
       const invitationId = (context as { invitationId?: string } | undefined)?.invitationId;
       if (decoderRefusal?.stage !== "beforeSync" || invitationId !== decoderRefusal.invitationId) return;
       if (decoderRefusal.syncType !== undefined && type !== decoderRefusal.syncType) return;

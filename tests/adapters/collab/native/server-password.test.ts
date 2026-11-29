@@ -97,7 +97,7 @@ test("exchanged credentials share their link's connection quota and churn cannot
   const recoveryPath = `scripts/${scriptId}/password-exchange`;
   const checkLink = passwordRequest(null);
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-  assert.equal(verifyDatabase(db), 11);
+  assert.equal(verifyDatabase(db), 12);
   const deviceId = db.prepare("SELECT id FROM invitations WHERE token_hash = ?");
   const revokedId = deviceId.get(createHash("sha256").update(revoked).digest())?.id;
   assert.equal(typeof revokedId, "string");
@@ -235,6 +235,7 @@ test("v5 data upgrades in place and password records survive verified backup and
     v5.exec(`DROP INDEX script_device_credentials; ALTER TABLE invitations DROP COLUMN parent_link;
       ALTER TABLE invitations DROP COLUMN revocation_reason; ALTER TABLE invitations DROP COLUMN kind;
       DROP TABLE link_passwords; DROP TABLE version_editors; DROP TABLE history_markers; DROP TABLE history_snapshots;
+      DROP TABLE update_journal; DROP TABLE update_quarantine;
       ALTER TABLE invitations DROP COLUMN access_level;
       ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 5`);
     assert.equal(verifyDatabase(v5), 5);
@@ -246,7 +247,7 @@ test("v5 data upgrades in place and password records survive verified backup and
   assert.equal((await run.owner(path + "/password-exchange", passwordRequest(null), guest.token)).status, 428);
   using source = new DatabaseSync(database, { readOnly: true });
   const keys = "SELECT script, salt, key FROM link_passwords";
-  assert.equal(verifyDatabase(source), 11);
+  assert.equal(verifyDatabase(source), 12);
   const record = source.prepare(keys).get();
   assert.ok(record?.salt instanceof Uint8Array && record.key instanceof Uint8Array);
   assert.equal(record.salt.byteLength, 32);
@@ -278,6 +279,7 @@ test("v6 password credentials retain their access and inherit the link quota on 
     using v6 = new DatabaseSync(path);
     v6.exec(`DROP INDEX script_device_credentials; ALTER TABLE invitations DROP COLUMN parent_link;
       DROP TABLE version_editors; DROP TABLE history_markers; DROP TABLE history_snapshots;
+      DROP TABLE update_journal; DROP TABLE update_quarantine;
       ALTER TABLE invitations DROP COLUMN access_level;
       ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 6`);
     const oldDevice = v6.prepare(`INSERT INTO invitations (id, script, label, token_hash, revoked, role, kind, revocation_reason)
@@ -291,7 +293,7 @@ test("v6 password credentials retain their access and inherit the link quota on 
   const upgraded = kit.launch({ SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION: "1" });
   const port = await upgraded.port();
   using storage = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(storage), 11);
+  assert.equal(verifyDatabase(storage), 12);
   assert.equal(storage.prepare("SELECT parent_link FROM invitations WHERE kind = 'device' AND revoked = 0").get()?.parent_link, guest.id);
   assert.equal(storage.prepare("SELECT count(*) AS count FROM invitations WHERE kind = 'device'").get()?.count,
     MAX_DEVICE_CREDENTIALS_PER_SCRIPT);
