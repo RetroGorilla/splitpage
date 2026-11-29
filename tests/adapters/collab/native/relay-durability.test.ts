@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
+import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
+import * as Y from "yjs";
+import { openWriter } from "../../../../collab-server/storage.ts";
+import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
+import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import type { NativeRelayEvent, NativeRelayOptions } from "../../../../src/adapters/collab/native/relay.ts";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
+import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
+import { startSharedPictures } from "../../../../src/adapters/collab/native/shared-pictures.ts";
+import { createBlobStore, createMemoryBlobBackend } from "../../../../src/adapters/storage/blob-store.ts";
+import { imageRecordOf } from "../../../../src/core/document/media.ts";
+import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
+import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { journalProbe } from "./server-journal-probe.ts";
+
+function frameType(frame: Buffer) {
+  if (frame.length <= 1) return;
+  const decoder = createDecoder(frame);
+  readVarString(decoder);
+  return readVarUint(decoder);
+}
+
+function stateless(frame: Buffer): string | undefined {
+  if (frameType(frame) !== MessageType.Stateless) return;
+  const decoder = createDecoder(frame);
+  readVarString(decoder);
+  readVarUint(decoder);
+  return readVarString(decoder);
+}
+
+function requestId(frame: Buffer, kind: string): string | undefined {
+  const payload = stateless(frame);
+  if (payload?.startsWith("{")) {
+    const message: unknown = JSON.parse(payload);
+    if (message && typeof message === "object" && "kind" in message && message.kind === kind &&
+      "requestId" in message && typeof message.requestId === "string") return message.requestId;
+  }
+}
+
+async function fixture(t: TestContext, prepare?: (directory: string) => void) {
+  const kit = serverHarness(t);
+  kit.seed();
+  const { token } = kit.provision(NAME);
+  prepare?.(kit.directory);
+  const run = kit.launch({ SPLITPAGE_STORE_DEBOUNCE_MS: "60000", SPLITPAGE_STORE_MAX_DEBOUNCE_MS: "60000" });
+  const port = await run.port();
+  const signals = new RelaySignals(t.signal);
+  const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, signals, ORIGIN);
+  t.after(() => bridge.close());
+  const url = await bridge.listen();
+  function copy(pictureEvidence?: NativeRelayOptions["pictureEvidence"]) {
+    const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
+    const session = openNativeSession({ kind: "empty" }, sessionOptions);
+    session.subscribe(() => signals.notify());
+    const events: NativeRelayEvent[] = [];
+    const relay = openNativeRelay(session, {
+      url, name: NAME, token, sessionOptions, ...pictureEvidence && { pictureEvidence },
+      onEvent(event) { events.push(event); signals.notify(); }
+    });
+    t.after(relay.close);
+    return { session, relay, events };
+  }
+  return { kit, run, port, token, signals, bridge, copy };
+}
+
+test("reconnect covers saved, sent without receipt, and never-sent updates with a fresh barrier", { timeout: 15_000 }, async t => {
+  const { kit, run, token, signals, bridge, copy } = await fixture(t);
+  const requests: string[] = [];
+  const held: { id: string; forward: () => void }[] = [];
+  let hold = false;
+  bridge.configure = link => {
+    link.upload = (frame, forward) => {
+      const id = requestId(frame, DURABILITY_BARRIER);
+      if (id) requests.push(id);
+      forward();
+    };
+    link.download = (frame, forward) => {
+      const id = requestId(frame, DURABLE_ACK);
+      if (id && hold) held.push({ id, forward });
+      else forward();
+    };
+  };
+  const { session, relay } = copy();
+  assert.equal(session.pendingEdits, null);
+  await signals.until(() => relay.status().serverSaved || undefined);
+  const text = session.ydoc.getText("receipt-fixture");
+  text.insert(0, "saved");
+  assert.equal(relay.status().serverSaved, false);
+  await signals.until(() => relay.status().serverSaved || undefined);
+  hold = true;
+  text.insert(5, " sent");
+  const prior = await signals.until(() => held[0]);
+  assert.equal(relay.status().serverSaved, false);
+  const first = bridge.links[0];
+  assert.ok(first);
+  first.cut();
+  await signals.until(() => !relay.status().connected || undefined);
+  text.insert(10, " offline");
+  const current = await signals.until(() => held[1]);
+  assert.equal(relay.status().serverSaved, false);
+  assert.notEqual(current.id, prior.id);
+  prior.forward();
+  current.forward();
+  await signals.until(() => relay.status().serverSaved || undefined);
+  assert.deepEqual(requests.slice(2), [prior.id, current.id]);
+  assert.equal(new Set(requests).size, 4);
+  assert.deepEqual(first.sent.filter(type => type === messageYjsUpdate), [messageYjsUpdate, messageYjsUpdate]);
+  assert.deepEqual(bridge.links[1]?.sent, [messageYjsSyncStep1, messageYjsSyncStep2]);
+
+  relay.close();
+  await run.stop("kill");
+  const recovered = await journalProbe(t, await kit.launch().port(), token);
+  assert.equal(recovered.doc.getText("receipt-fixture").toString(), "saved sent offline");
+});
+
+test("a delete-only update and a duplicate send each wait for their covering receipt", { timeout: 15_000 }, async t => {
+  const { signals, bridge, copy } = await fixture(t);
+  const send = StateFirstProvider.prototype.send;
+  let duplicate = false;
+  t.mock.method(StateFirstProvider.prototype, "send", function (this: StateFirstProvider, ...args: Parameters<StateFirstProvider["send"]>) {
+    send.apply(this, args);
+    if (duplicate && args[1]?.update instanceof Uint8Array) send.apply(this, args);
+  });
+  const receipts: (() => void)[] = [];
+  let hold = false;
+  let duplicateStatus: (() => void) | undefined;
+  let statuses = 0;
+  const updates: Buffer[] = [];
+  bridge.configure = link => {
+    link.upload = (frame, forward) => {
+      if (relayFrameType(frame) === messageYjsUpdate) updates.push(frame);
+      forward();
+    };
+    link.download = (frame, forward) => {
+      if (duplicate && frameType(frame) === MessageType.SyncStatus && ++statuses === 2) duplicateStatus = forward;
+      else if (hold && requestId(frame, DURABLE_ACK)) receipts.push(forward);
+      else forward();
+    };
+  };
+  const { session, relay } = copy();
+  await signals.until(() => relay.status().serverSaved || undefined);
+  const text = session.ydoc.getText("receipt-fixture");
+  text.insert(0, "delete me");
+  await signals.until(() => relay.status().serverSaved || undefined);
+  hold = true;
+  let deletion: Uint8Array | undefined;
+  session.ydoc.once("update", update => { deletion = update; });
+  text.delete(0, 9);
+  assert.ok(deletion);
+  assert.equal(Y.decodeUpdate(deletion).structs.length, 0);
+  const oldReceipt = await signals.until(() => receipts[0]);
+  assert.equal(relay.status().serverSaved, false);
+  duplicate = true;
+  text.insert(0, "duplicate");
+  const finishDuplicate = await signals.until(() => duplicateStatus);
+  assert.deepEqual(updates[2], updates[3]);
+  assert.equal(receipts.length, 1);
+  oldReceipt();
+  finishDuplicate();
+  const latest = await signals.until(() => receipts[1]);
+  assert.equal(relay.status().serverSaved, false);
+  latest();
+  await signals.until(() => relay.status().serverSaved || undefined);
+});
+
+test("a storage refusal keeps the socket open and requires a fresh connection and barrier", { timeout: 15_000 }, async t => {
+  const { kit, signals, bridge, copy } = await fixture(t);
+  let statuses = 0;
+  bridge.configure = link => {
+    link.download = (frame, forward) => {
+      if (frameType(frame) === MessageType.SyncStatus) statuses++;
+      forward();
+    };
+  };
+  const { session, relay, events } = copy();
+  await signals.until(() => relay.status().serverSaved || undefined);
+  using db = openWriter(kit.directory);
+  db.exec("CREATE TRIGGER refuse_receipt BEFORE INSERT ON update_journal BEGIN SELECT RAISE(ABORT, 'receipt test'); END");
+  const text = session.ydoc.getText("receipt-fixture");
+  text.insert(0, "retry");
+  await signals.until(() => events.some(event => event.kind === "temporary-refusal" && event.reason === STORAGE_UNAVAILABLE) || undefined);
+  assert.equal(relay.status().serverSaved, false);
+  assert.equal(relay.status().connected, true);
+  assert.equal(bridge.links[0]?.closed, false);
+  db.exec("DROP TRIGGER refuse_receipt");
+  const independent = new Y.Doc();
+  independent.getMap("other-fixture").set("later", true);
+  Y.applyUpdate(session.ydoc, Y.encodeStateAsUpdate(independent));
+  independent.destroy();
+  await signals.until(() => statuses === 3 || undefined);
+  assert.equal(relay.status().serverSaved, false);
+  const held: (() => void)[] = [];
+  bridge.configure = link => {
+    link.download = (frame, forward) => {
+      if (requestId(frame, DURABLE_ACK)) held.push(forward);
+      else forward();
+    };
+  };
+  bridge.links[0]?.cut();
+  const finish = await signals.until(() => held[0]);
+  assert.equal(relay.status().serverSaved, false);
+  finish();
+  await signals.until(() => relay.status().serverSaved || undefined);
+});
+
+test("a client on a quarantined script can sync without a durability receipt", { timeout: 15_000 }, async t => {
+  const { signals, bridge, copy } = await fixture(t, directory => {
+    using db = openWriter(directory);
+    db.prepare("INSERT INTO update_quarantine VALUES (?, 1, ?, 1, NULL, 0, 'uncovered', 2, NULL)")
+      .run(NAME, Uint8Array.of(0, 0));
+  });
+  const received: string[] = [];
+  bridge.configure = link => {
+    link.download = (frame, forward) => {
+      const payload = stateless(frame);
+      if (payload) received.push(payload);
+      forward();
+    };
+  };
+  const { session, relay } = copy();
+  await signals.until(() => relay.status().firstSyncDone || undefined);
+  session.ydoc.getText("receipt-fixture").insert(0, "editable");
+  await signals.until(() => relay.status().pendingChangeCount === 0 || undefined);
+  assert.equal(received.includes(DURABLE_ACKS), false);
+  assert.equal(relay.status().serverSaved, false);
+});
+
+test("clients and relays can sync across the capability announcement boundary", { timeout: 15_000 }, async t => {
+  const { signals, bridge, copy, port, token } = await fixture(t);
+  let suppressed = 0, barriers = 0;
+  bridge.configure = link => {
+    link.download = (frame, forward) => {
+      if (stateless(frame) === DURABLE_ACKS) suppressed++;
+      else forward();
+    };
+    link.upload = (frame, forward) => {
+      if (requestId(frame, DURABILITY_BARRIER)) barriers++;
+      forward();
+    };
+  };
+  const { session, relay } = copy();
+  const legacy = new HocuspocusProvider({
+    url: `ws://127.0.0.1:${port}?wire=1&schema=1`, name: NAME, token,
+    onSynced() { signals.notify(); }
+  });
+  t.after(() => { legacy.destroy(); legacy.document.destroy(); });
+  const legacyText = legacy.document.getText("receipt-fixture");
+  legacyText.observe(() => signals.notify());
+  await signals.until(() => legacy.synced && relay.status().firstSyncDone || undefined);
+  const modernText = session.ydoc.getText("receipt-fixture");
+  modernText.insert(0, "modern");
+  await signals.until(() => legacyText.toString() === "modern" || undefined);
+  legacyText.insert(6, " legacy");
+  await signals.until(() => modernText.toString() === "modern legacy" || undefined);
+  assert.equal(suppressed, 1);
+  assert.equal(barriers, 0);
+  assert.equal(relay.status().serverSaved, false);
+});
+
+test("a required picture refused with HTTP 413 blocks serverSaved after the document receipt and after reconnect", { timeout: 15_000 }, async t => {
+  const { kit, port, token, bridge, signals, copy } = await fixture(t, directory => {
+    using db = openWriter(directory);
+    db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)").run(NAME, "0".repeat(64), 200 * 1024 * 1024, "image/png");
+  });
+  const bytes = Uint8Array.from(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
+  ));
+  const picture = imageRecordOf(bytes);
+  assert.ok(picture);
+  const store = createBlobStore({
+    preferred: null, fallback: createMemoryBlobBackend, objectUrl: () => "",
+    revokeObjectUrl() {}, later: queueMicrotask, warn() {}
+  });
+  store.setBackend({ ...createMemoryBlobBackend(), persistent: true });
+  store.intern(bytes);
+  assert.deepEqual(await store.persist([picture.sha256]), []);
+  const uploads: number[] = [];
+  const http = sharedPictureHttp(`http://127.0.0.1:${port}`, NAME, token, async (url, init) => {
+    const response = await fetch(url, init);
+    if (init?.method === "PUT") uploads.push(response.status);
+    signals.notify();
+    return response;
+  });
+  let refresh = () => {};
+  const pictures = startSharedPictures(http, store, () => { refresh(); signals.notify(); });
+  t.after(pictures.stop);
+  let receipts = 0;
+  const receive = StateFirstProvider.prototype.onMessage;
+  t.mock.method(StateFirstProvider.prototype, "onMessage", function (this: StateFirstProvider, event: MessageEvent) {
+    receive.call(this, event);
+    if (!requestId(Buffer.from(event.data as ArrayBuffer), DURABLE_ACK)) return;
+    receipts++;
+    signals.notify();
+  });
+  const { session, relay, events } = copy({
+    reconnect: pictures.reconnect,
+    confirmed: target => pictures.confirmedOnRelay(target.pictureReferences().required)
+  });
+  refresh = relay.refreshPictures;
+  await signals.until(() => events.some(event => event.kind === "status" && event.status.serverSaved) || undefined);
+  const eventStart = events.length;
+  const row = session.document().rows[0];
+  assert.ok(row);
+  assert.equal(session.commands.setField({ kind: "gallery", id: row.id }, { imageRef: picture }).kind, "written");
+  assert.deepEqual(session.pictureReferences().required, [picture.sha256]);
+  pictures.track(session.pictureReferences().tracked);
+  const settled = (attempt: number) => signals.until(() =>
+    uploads.length === attempt && receipts === attempt + 1 && pictures.counts().uploading === 0 || undefined);
+  await settled(1);
+  assert.deepEqual(uploads, [413]);
+  assert.equal(relay.status().serverSaved, false);
+  bridge.links[0]?.cut();
+  await settled(2);
+  assert.deepEqual(uploads, [413, 413]);
+  assert.equal(relay.status().serverSaved, false);
+  const published = events.slice(eventStart).filter(event => event.kind === "status").map(event => event.status);
+  assert.equal(published.some(status => status.serverSaved), false, JSON.stringify(published));
+
+  using db = openWriter(kit.directory);
+  db.prepare("DELETE FROM script_pictures WHERE script = ?").run(NAME);
+  bridge.links[1]?.cut();
+  await settled(3);
+  await signals.until(() => relay.status().serverSaved || undefined);
+  assert.deepEqual(uploads, [413, 413, 201]);
+});

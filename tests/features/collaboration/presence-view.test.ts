@@ -66,7 +66,7 @@ test("the presence view samples while synced and keeps a marker on a replaced fi
   collaboration.enter();
   t.mock.timers.tick(100);
   assert.deepEqual(published, []);
-  collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+  collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   t.mock.timers.tick(100);
   assert.deepEqual(published, [{ name: "Ada", color: "#80BDFB", view: "split", beat: null, side: null, caret: null }]);
   const binding = presence.bind(() => {});
@@ -114,7 +114,7 @@ test("the presence view sends the focused cell's selection as a caret, clamping 
   });
   const dispose = mountPresenceView(ports);
   collaboration.enter();
-  collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+  collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   const cell = h.document.querySelector<HTMLElement>("#rows .cell-editable") as HTMLElement;
   cell.focus();
   h.document.getSelection()?.setBaseAndExtent(cell.firstChild as Node, 8, cell.firstChild as Node, 2);

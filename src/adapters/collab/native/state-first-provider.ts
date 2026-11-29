@@ -10,6 +10,7 @@ export interface StateFirstConfirmationHooks {
   readonly onReset: () => void;
   readonly onSyncReplySent: () => void;
   readonly onConnectedUpdateSent: () => void;
+  readonly onLocalUpdate: () => void;
   readonly onSyncStatus: (applied: boolean) => void;
   readonly onSynced?: () => void;
 }
@@ -86,28 +87,36 @@ export class StateFirstProvider extends HocuspocusProvider {
   }
 
   override send(...args: Parameters<HocuspocusProvider["send"]>) {
-    const attached = this.isAttached;
     const encoder: unknown = args[1]?.encoder;
+    const syncReply = encoder instanceof Encoder && outgoingSyncType(encoder) === messageYjsSyncStep2;
+    const update = args[1]?.update instanceof Uint8Array;
     // why: a retained viewer copy may hold edits from a previous credential.
-    if (this.readOnly && encoder instanceof Encoder && outgoingSyncType(encoder) === messageYjsSyncStep2) return;
-    if (this.duringReply && encoder instanceof Encoder) {
+    if (this.readOnly && (syncReply || update)) return;
+    // why: a queued sync frame would bypass attribution when the websocket drains its queue on another connection.
+    if ((syncReply || update) && (!this.isAttached || !this.socketOpen())) {
+      this.confirmations?.onLocalUpdate();
+      return;
+    }
+    if (this.duringReply && syncReply) {
       const address = createEncoder();
       writeVarString(address, this.effectiveName);
       // why: an empty reply adds two type bytes, a length byte and the two-byte empty Yjs update
       if (length(encoder) > length(address) + 5) this.heldSync = [];
     }
+    if (syncReply) this.confirmations?.onSyncReplySent();
+    if (update) this.confirmations?.onConnectedUpdateSent();
     super.send(...args);
-    if (attached && this.confirmations && encoder instanceof Encoder && outgoingSyncType(encoder) === messageYjsSyncStep2) {
-      this.confirmations.onSyncReplySent();
-    }
+  }
+
+  socketOpen(): boolean {
+    return this.configuration.websocketProvider.webSocket?.readyState === WebSocket.OPEN;
   }
 
   override documentUpdateHandler(update: Uint8Array, origin: unknown) {
     if (origin === this || this.readOnly) return;
-    if (this.sentState && this.configuration.websocketProvider.webSocket?.readyState === WebSocket.OPEN) {
-      const attached = this.isAttached;
+    this.confirmations?.onLocalUpdate();
+    if (this.sentState && this.socketOpen()) {
       super.documentUpdateHandler(update, origin);
-      if (attached) this.confirmations?.onConnectedUpdateSent();
     } else {
       this.duringReply?.push(update);
       if (!this.hasUnsyncedChanges) this.incrementUnsyncedChanges();
@@ -194,6 +203,7 @@ export class StateFirstProvider extends HocuspocusProvider {
 
   override onClose() {
     this.confirmations?.onReset();
+    this.sentState = false;
     this.heldSync = null;
     this.restoreDownload = undefined;
     this.afterPeerUpdate = undefined;
@@ -202,6 +212,7 @@ export class StateFirstProvider extends HocuspocusProvider {
 
   override destroy() {
     this.confirmations?.onReset();
+    this.sentState = false;
     this.heldSync = null;
     this.restoreDownload = undefined;
     this.afterPeerUpdate = undefined;

@@ -166,7 +166,7 @@ test("the first state reply marks first sync even when stock synced and pending 
   });
   const viewer = kit.copy(await bridge.listen());
   await kit.signals.until(() => stockSynced && viewer.relay.status().pendingChangeCount === 0 || undefined);
-  assert.deepEqual(viewer.relay.status(), { connected: true, firstSyncDone: false, pendingChangeCount: 0 });
+  assert.deepEqual(viewer.relay.status(), { connected: true, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
   assert.deepEqual(viewer.session.document().rows, []);
   (await kit.signals.until(() => resume))();
   await kit.signals.until(() => viewer.relay.status().firstSyncDone || undefined);

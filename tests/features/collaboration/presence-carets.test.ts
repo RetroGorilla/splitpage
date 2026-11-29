@@ -65,7 +65,7 @@ function harness(t: TestContext) {
   const flush = () => { const pending = frames.splice(0); pending.forEach(frame => frame(0)); return pending.length; };
   const online = () => {
     fake.collaboration.enter();
-    fake.collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+    fake.collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   };
   const layer = () => document.querySelector<HTMLElement>("body > .presence-carets");
   const caretAt = () => {

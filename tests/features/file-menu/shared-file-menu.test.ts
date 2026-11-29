@@ -90,7 +90,7 @@ test("File menu shows the shared card status and hides Autosave and Create bundl
     assert.equal(createBundle.hidden, false);
     assert.equal(h.el("fm-card-name").textContent, "Not saved yet");
 
-    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } });
+    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
     h.menu.refreshOpenFileMenu();
     assert.equal(exists("share-script"), false);
     assert.equal(exists("join-script"), false);

@@ -21,6 +21,7 @@ import { notices } from "./ports/effects.ts";
 import { browserSharedCatalogue } from "./ports/shared-scripts.ts";
 import { bindNativeEditor } from "./native-shared-session.ts";
 import { bindSharedPictures } from "./shared-picture-session.ts";
+import { STORAGE_UNAVAILABLE } from "../../../shared/collaboration-durability.ts";
 import { holdSessionCommands, sessionEntryRefusal, sharedSession } from "./session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession, SHARED_ALREADY, SHARED_ENTER_FAILED, SHARED_NOT_RUNNING } from "./shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
@@ -101,6 +102,7 @@ export function createRetainedPictureBinding(options: {
   readonly onLocalError: (error: CollaborationLocalWriteError | null) => void;
   readonly onRelayConnected?: ((connected: boolean) => void) | undefined;
   readonly onPictureAvailable?: () => void;
+  readonly onPictureEvidenceChanged?: () => void;
   readonly readOnly?: boolean;
 }) {
   let pictures: ReturnType<typeof bindSharedPictures> | undefined;
@@ -108,10 +110,10 @@ export function createRetainedPictureBinding(options: {
   let stopCounts: (() => void) | undefined;
   let stopStorage: (() => void) | undefined;
   let started = false;
-  let connected = false;
   let permanentlyStopped = false;
   const bind = (copy: Parameters<typeof bindSharedPictures>[0], signal?: AbortSignal) =>
-    bindSharedPictures(copy, options.pictureOrigin, options.script, token, signal, undefined, options.onPictureAvailable, options.readOnly);
+    bindSharedPictures(copy, options.pictureOrigin, options.script, token, signal, undefined,
+      options.onPictureAvailable, options.readOnly, options.onPictureEvidenceChanged);
 
   function detach(): void {
     pictures?.stop();
@@ -120,6 +122,7 @@ export function createRetainedPictureBinding(options: {
     stopStorage?.();
     stopCounts = undefined;
     stopStorage = undefined;
+    options.onPictureEvidenceChanged?.();
     if (options.sessionCurrent()) options.onLocalError(null);
   }
 
@@ -147,7 +150,6 @@ export function createRetainedPictureBinding(options: {
     replaceToken(session: RetainedReplica["session"], next: string) {
       detach();
       token = next;
-      connected = false;
       permanentlyStopped = false;
       attach(bind({ session }));
     },
@@ -162,18 +164,17 @@ export function createRetainedPictureBinding(options: {
       if (pictures && options.sessionCurrent()) collaborationState().setPictures(pictures.counts());
     },
     reconnect() { pictures?.reconnect(); },
+    confirmedOnRelay: (session: RetainedReplica["session"]) => pictures?.confirmedOnRelay(session) === true,
     retryStorage() { pictures?.retryStorage(); },
     finishPreparation() { pictures?.finishPreparation(); },
     onRelayEvent(event: NativeRelayEvent, checkPasswordRecovery?: () => void) {
       if (!options.sessionCurrent()) return;
       if (event.kind === "status") {
         if (permanentlyStopped) return;
-        if (event.status.connected && !connected) pictures?.reconnect();
-        connected = event.status.connected;
         collaborationState().setRelay(event.status);
         options.onRelayConnected?.(event.status.connected && event.status.firstSyncDone);
       } else if (event.kind === "temporary-refusal") {
-        options.onRelayConnected?.(false);
+        if (event.reason !== STORAGE_UNAVAILABLE) options.onRelayConnected?.(false);
       } else if (event.kind === "merge-too-large") {
         permanentlyStopped = true;
         collaborationState().setMergeTooLarge(event.message);
@@ -383,6 +384,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         if (!sessionCurrent()) return;
         collaborationState().setLocalWriteError(docWriteError ?? pictureWriteError);
       };
+      let liveRelay: ReturnType<typeof openNativeRelay> | undefined;
       const pictureBinding = pictureOrigin
         ? createRetainedPictureBinding({
           pictureOrigin,
@@ -392,10 +394,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           sessionCurrent,
           onLocalError: error => { pictureWriteError = error; syncLocalError(); },
           onRelayConnected: entry.onRelayConnected,
-          onPictureAvailable: () => fileCopy?.picturesChanged()
+          onPictureAvailable: () => fileCopy?.picturesChanged(),
+          onPictureEvidenceChanged: () => liveRelay?.refreshPictures()
         })
         : null;
-      let liveRelay: ReturnType<typeof openNativeRelay> | undefined;
       const recoveryLifetime = new AbortController();
       let retryPasswordCheck: (() => void) | undefined;
       let recoveryPasswordRequired: boolean | null = null;
@@ -406,6 +408,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           const relay = openNativeRelay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly, reopen: replica.reopen,
             sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
+            pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
               onPresence: peers => { if (sessionCurrent()) presence?.receive(peers); }
             }),
