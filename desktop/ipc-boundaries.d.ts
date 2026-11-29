@@ -74,6 +74,8 @@ export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, 
   canAttachFile?: (tab: DesktopMainTab, absPath: string) => boolean;
   routeSharedRecent: (tab: DesktopMainTab, fileId: string) => { where: "other-tab" | "new-tab" } | null;
   nativeReplicaForDevice: (sender: WebContents, request: unknown) => Promise<NativeReplicaReply>;
+  sharedMediaForDevice?: (event: IpcMainInvokeEvent, ...args: DesktopIpcArgs<"splitpage:shared-media">)
+    => Promise<DesktopIpcResult<"splitpage:shared-media">>;
   unindexTabSource: (tab: DesktopMainTab) => void;
   indexTabSource: (tab: DesktopMainTab) => void;
   applyWindowTitle: (window: DesktopMainWindow) => void;

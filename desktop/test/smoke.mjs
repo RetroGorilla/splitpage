@@ -2952,6 +2952,14 @@ async function caseShareScript(target, fixturesDir) {
   const tag = target.name + " sharing a script";
   if (!collaborationBuild(target).testRelay) return;
   const fixture = writeFixture(fixturesDir, "share-original.splitpage", "Sharing fixture", [["Original visual", "Original narration"]]);
+  const mediaFolder = path.join(fixturesDir, "project media");
+  fs.mkdirSync(mediaFolder);
+  const clip = path.join(mediaFolder, "take.mp4");
+  fs.writeFileSync(clip, "clip");
+  fs.writeFileSync(path.join(mediaFolder, "notes.pdf"), "notes");
+  const script = JSON.parse(fs.readFileSync(fixture, "utf8"));
+  script.rows[0].imageLinks = [{ name: "take.mp4", size: 4, poster: true }, { name: "notes.pdf", size: 5 }];
+  fs.writeFileSync(fixture, JSON.stringify(script));
   const original = fs.readFileSync(fixture);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-share-relay-"));
   const secret = crypto.randomBytes(32).toString("base64url");
@@ -3168,7 +3176,7 @@ async function caseShareScript(target, fixturesDir) {
 
     second = await launchApp(target, { label: "share-second", fixtures: [fixture], dialogs: [stoppedPath] });
     const saved = path.join(fixturesDir, "guest-copy.splitpage");
-    guest = await launchApp(target, { label: "join-script", dialogs: [saved, "confirm"] });
+    guest = await launchApp(target, { label: "join-script", dialogs: [mediaFolder, "link-media", saved, "confirm"] });
     const guestPage = guest.cdp;
     await waitForRows(guestPage);
     await evalPage(guestPage, "window.__onboarding.autoShowDecided()");
@@ -3194,11 +3202,24 @@ async function caseShareScript(target, fixturesDir) {
     const guestReplica = path.join(guest.userDataDir, "native-replicas", crypto.createHash("sha256").update(name).digest("hex"));
     record(tag + ": desktop joins the relay and saves encrypted membership",
       fs.existsSync(path.join(guestReplica, "membership")) && !fs.readFileSync(path.join(guestReplica, "membership")).includes(link.hash.slice(1)));
+    record(tag + ": shared media refuses a forged path", await evalPage(guestPage,
+      `window.splitpageDesktop.sharedMedia(${JSON.stringify(name)}, 'open', [{name:${JSON.stringify(clip)},size:4}]).then(result => result.outcome === 'failed')`));
+    await evalPage(guestPage, "document.querySelector('#rows button[data-action=gallery-link][data-key=\"f:take.mp4:4\"]').click()");
+    await poll(guestPage, "document.querySelectorAll('[data-gact=media-locate]').length === 2");
+    await evalPage(guestPage, "document.querySelector('[data-gact=media-folder]').click()");
+    await poll(guestPage, "document.querySelectorAll('[data-gact=media-open]').length === 2");
+    await evalPage(guestPage, "document.querySelector('[data-gact=media-open]').click()");
+    await poll(guestPage, `window.splitpageDesktop.__testShell('videoFileOpens', null).then(files => files.includes(${JSON.stringify(fs.realpathSync(clip))}))`);
+    fs.renameSync(clip, path.join(mediaFolder, "moved.mp4"));
+    await evalPage(guestPage, "document.querySelector('[data-gact=media-open]').click()");
+    await poll(guestPage, "document.querySelectorAll('[data-gact=media-open]').length === 1 && document.querySelector('[data-gact=media-locate]').textContent === 'Locate…'");
+    await evalPage(guestPage, "document.querySelector('#gallery-close').click()");
+    record(tag + ": the chosen folder relinks both files and a moved file falls back to Locate", true);
     record(tag + ": app-data export excludes the credential, shared catalogue and local copy", await evalPage(guestPage,
       `window.__appDataTest.build().then(bundle => {
         const exported = JSON.stringify(bundle);
         return !exported.includes(${JSON.stringify(link.hash.slice(1))}) && !exported.includes(${JSON.stringify(name)}) &&
-          !exported.includes("Original narration");
+          !exported.includes("Original narration") && !exported.includes("project media");
       })`));
     await evalPage(guestPage, "document.querySelector('#btn-file').click(); document.querySelector('[data-file-action=leave-shared-script]').click()");
     await poll(guestPage, "!!document.querySelector('#leave-script-modal [data-save-copy]')");
@@ -3206,6 +3227,8 @@ async function caseShareScript(target, fixturesDir) {
     await poll(guestPage, "!document.querySelector('#leave-script-modal')");
     record(tag + ": Save a copy first writes the project and Leave erases the retained replica and membership",
       !fs.existsSync(guestReplica) && JSON.parse(fs.readFileSync(saved, "utf8")).title === "Sharing fixture");
+    record(tag + ": exported script keeps the link identities and omits the project media folder",
+      fs.readFileSync(saved, "utf8").includes("take.mp4") && !fs.readFileSync(saved, "utf8").includes("project media"));
     record(tag + ": Leave removes the script from Recent", await evalPage(guestPage,
       "window.splitpageDesktop.listRecents().then(entries => entries.every(entry => !entry.shared))"));
     await contains(second, "Original narration");

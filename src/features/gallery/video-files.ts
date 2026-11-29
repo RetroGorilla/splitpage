@@ -162,7 +162,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       if (win) win.opener = null;
       return;
     }
-    openVideoFile(link);
+    if (!ports.openShared(link, rowId, slot)) openVideoFile(link);
   }
 
   const off = ports.document.onReplaced(releaseSessionVideoUrls);

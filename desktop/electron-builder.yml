@@ -21,6 +21,7 @@ files:
   - ipc-test-mode.ts
   - native-replica-ipc.ts
   - native-replica-files.ts
+  - shared-media.ts
   - ipc-print.ts
   - bundle-copy.ts
   - bundle-jobs.ts

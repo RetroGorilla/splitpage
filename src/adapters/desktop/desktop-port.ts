@@ -32,6 +32,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly sharedReference?: DesktopCall<"splitpage:relay-owner-resume">;
   readonly manageSharing?: DesktopCall<"splitpage:relay-owner-sharing">;
   readonly nativeReplica: NativeReplicaInvoke;
+  readonly sharedMedia?: DesktopCall<"splitpage:shared-media">;
   readonly isDesktop: true;
   readonly platform: string;
   readonly appVersion: DesktopIpcResult<"splitpage:get-app-version-sync">;

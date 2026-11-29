@@ -1,0 +1,17 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Shared media',paragraphsDecided:true,rows:[{id:'r1',audioText:'Video and web link',imageLinks:[{name:'take.mp4',size:12,poster:true},{href:'https://example.com/clip'}]},{id:'r2',audioText:'Attachment',imageLinks:[{name:'notes.pdf',size:32}]}]})],'media.splitpage'))
+wait F.state().title === 'Shared media'
+eval window.gallery=()=>document.querySelector('#gallery-modal');window.showGallery=id=>document.querySelector('#rows [data-id="'+id+'"][data-action="gallery-open"]').click();showGallery('r1')
+wait !gallery().hidden && !!gallery().querySelector('[data-gact="open"]')
+eval document.querySelector('#gallery-close').click()
+eval S.enter()
+eval showGallery('r1')
+wait !gallery().hidden && gallery().textContent.includes('take.mp4 · 12 bytes') && gallery().textContent.includes('Open in Splitpage Desktop or add a web link.')
+expect gallery().querySelector('[data-gact="link"]').textContent === 'example.com/clip'
+expect !gallery().querySelector('[data-gact="media-locate"], [data-gact="media-folder"], [data-gact="open"]')
+eval document.querySelector('#gallery-close').click();window.attachment=()=>document.querySelector('#rows [data-id="r2"] .scene-gallery-caption')
+wait attachment()?.textContent.includes('notes.pdf · 32 bytes — local file. Open in Splitpage Desktop or add a web link.')
+expect !attachment().querySelector('[data-action="gallery-link"], [data-action="gallery-open"]')
+eval document.querySelector('#gallery-close').click()
+eval S.leave()

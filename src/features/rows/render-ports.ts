@@ -41,6 +41,7 @@ export interface RowsRenderPorts {
     readonly card: (url: string) => HTMLElement;
     readonly hostLabel: (link: { href?: string | undefined; name?: string | undefined }) => string;
   };
+  readonly sharedMedia: { readonly active: () => boolean; readonly desktop: () => boolean };
   readonly editing: {
     readonly cells: () => Pick<CellEditing<Element>, "edit" | "sync">;
     readonly selection: () => Pick<EditorSelection<Element, Range, Element>, "remember" | "forget" | "resolve" | "paintedEpoch" | "notePainted" | "holdLink" | "heldLink" | "dropLink">;

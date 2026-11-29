@@ -40,6 +40,7 @@ const NONE: string[] = [];
 
 const COLLABORATION_CHANNELS = [
   { name: "splitpage:join-handoff", direction: "receive", argsSchema: ["string", "string"], allowedOrigins: APP },
+  { name: "splitpage:shared-media", direction: "invoke", argsSchema: ["string", "string", "array"], allowedOrigins: APP },
   { name: "splitpage:relay-owner-status", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:relay-owner-open", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:relay-owner-test", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },

@@ -218,6 +218,10 @@
   .scene-gallery-preview-caption .scene-gallery-line { justify-content: center; gap: var(--space-8); max-width: 100%; }
   .scene-gallery-preview-caption .scene-gallery-host { width: auto; }
   .scene-gallery-preview-caption .scene-gallery-line.is-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-gallery-line.is-local-file {
+    height: auto; flex-wrap: wrap; overflow-wrap: anywhere;
+  }
+  .scene-gallery-preview-caption .scene-gallery-line.is-local-file { text-align: center; }
   .scene-gallery-actions {
     flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-12);
     min-height: 32px; margin: var(--space-8) var(--space-24) 0;

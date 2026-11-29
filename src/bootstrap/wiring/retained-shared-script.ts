@@ -31,6 +31,7 @@ import type { SharingOperation } from "../../features/collaboration/ports.ts";
 import { activateSharedHistory, createSharedHistory } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
 import { desktopHandoffHref } from "../../../shared/shared-script.ts";
+import { setSharedMediaIdentity } from "./ports/shared-media.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -736,7 +737,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           stopHistory?.();
           if (leaveWithFile === leave) leaveWithFile = undefined;
           attempt(() => fileCopy?.dispose());
-          if (localCopy === replica) localCopy = null;
+          if (localCopy === replica) {
+            localCopy = null;
+            setSharedMediaIdentity(null);
+          }
           trackClosing(name, replica);
           attempt(() => { if (sessionToken === activeSessionToken) setSharedRetryLocalWrite(null); });
           attempt(() => pictureBinding?.detach());
@@ -764,6 +768,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               notices.show("Could not remember this shared script for reopening.", "warn");
             });
             await catalogueReady;
+            if (sessionCurrent() && localCopy === prepared.replica) setSharedMediaIdentity(name);
             startFileCopy?.();
           }
           else await browserSharedCatalogue().note(details);

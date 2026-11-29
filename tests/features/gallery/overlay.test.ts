@@ -14,9 +14,11 @@ const MODAL = '<div id="gallery-modal" hidden><h2 id="gallery-title"></h2><p id=
   '<div id="gallery-zoom" hidden><div id="gallery-zoom-stage"></div><p id="gallery-zoom-info"></p><button id="gallery-zoom-close"></button></div></div>' +
   '<div id="rows"></div>';
 
-function setup(desktop = false) {
+const standaloneMedia: GalleryOverlayPorts["sharedMedia"] = { active: () => false, request: () => null };
+
+function setup(desktop = false, sharedMedia = standaloneMedia, links: unknown[] = [{ href: "https://example.com/clip", poster: true }]) {
   document.body.innerHTML = MODAL;
-  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: "https://example.com/clip", poster: true }] }] }, fakeMigration().ports);
+  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", imageLinks: links }] }, fakeMigration().ports);
   const changes = fakePreferenceChanges();
   const edits: string[] = [];
   const picked: string[] = [];
@@ -32,6 +34,7 @@ function setup(desktop = false) {
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
     video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
     sessionVideos: { has: () => false, url: () => null },
+    sharedMedia,
     desktop: () => desktop
   };
   return { owner: mountOverlay(ports), changes, edits, picked };
@@ -105,6 +108,7 @@ function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>) 
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
     video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, fetchThumbnail, hostLabel: () => "YouTube" },
     sessionVideos: { has: () => false, url: () => null },
+    sharedMedia: standaloneMedia,
     desktop: () => false
   };
   return { owner: mountOverlay(ports), doc, shown: notes.shown };
@@ -113,6 +117,34 @@ function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>) 
 function settle(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
 }
+
+test("a shared desktop file goes from Locate to Open and returns to Locate when the file moves", async () => {
+  const link = { name: "take.mp4", size: 12, poster: true };
+  let available = false;
+  const calls: unknown[] = [];
+  const { owner } = setup(true, {
+    active: () => true,
+    request: () => async (operation, files) => {
+      calls.push([operation, files]);
+      if (operation === "locate") available = true;
+      if (operation === "open") { available = false; return { outcome: "missing" }; }
+      return { outcome: "ok", available: [available] };
+    }
+  }, [link]);
+  openGalleryOverlay("r1");
+  await settle();
+  assert.match(document.querySelector(".scene-gallery-preview-caption")?.textContent ?? "", /take.mp4 · 12 bytes.*Not on this device/);
+  press("media-locate");
+  await settle();
+  press("media-open");
+  await settle();
+  assert.equal(document.querySelector('[data-gact="media-locate"]')?.textContent, "Locate…");
+  assert.ok(document.querySelector('[data-gact="media-folder"]'));
+  const identity = [{ name: "take.mp4", size: 12 }];
+  assert.deepEqual(calls, ["status", "locate", "status", "open", "status"].map(action => [action, identity]));
+  closeGalleryOverlay();
+  owner.dispose();
+});
 
 test("gallery overlay: Retry thumbnail says nothing wrong when an automatic fetch added the thumbnail while it ran", async () => {
   let release: ((rec: ImageRef | null) => void) | null = null;
@@ -148,6 +180,7 @@ function heldSetup(row: Record<string, unknown>) {
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
     video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, fetchThumbnail: () => Promise.resolve(PICTURE), hostLabel: () => "YouTube" },
     sessionVideos: { has: () => false, url: () => null },
+    sharedMedia: standaloneMedia,
     desktop: () => false
   };
   return { owner: mountOverlay(ports), shown: notes.shown, edits };

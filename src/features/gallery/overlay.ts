@@ -2,7 +2,7 @@ import { annotateGallerySlot, locatedVideoKey, moveGallerySlot, removeGallerySlo
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
-import { slotPoster } from "../common/gallery.ts";
+import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, sharedMediaLink, slotPoster } from "../common/gallery.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
@@ -10,6 +10,7 @@ import type { GalleryOverlayMount, GalleryOverlayPorts } from "./ports.ts";
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
+import type { SharedMediaOperation } from "../../../shared/shared-media.d.ts";
 
 type OverlayDocument = Pick<DocumentView, "rows">;
 interface OverlayPortUse extends Omit<GalleryOverlayPorts, "document"> {
@@ -26,6 +27,7 @@ interface GalleryView {
   playing: string | null;
   refused: string | null;
   fetching?: string | null;
+  mediaBusy?: boolean;
 }
 interface GalleryZoom {
   w: number;
@@ -144,7 +146,7 @@ function paint() {
     (poster ? ": " + videoLinkLabel(poster) + (length ? ", " + length : "") +
       (still ? ". " + stillKind.charAt(0).toUpperCase() + stillKind.slice(1) + " shown; " : ". No picture of it; ") +
       (play && play.can ? "Play plays it here; " : "") +
-      (poster.href ? "Open link opens it in your browser" : "Open file plays it in your video player")
+      (poster.href ? "Open link opens it in your browser" : sharedFile(poster) ? "Local video file" : "Open file plays it in your video player")
       : slot.name ? ": " + slot.name : "");
   let inner;
   if (playing) {
@@ -182,6 +184,7 @@ function paint() {
 
   const caption = slot.links.length
     ? slot.links.map(function (l) {
+        if (sharedFile(l)) return sharedFileHtml(l);
         return '<div class="scene-gallery-line"><span class="scene-gallery-host">' + escapeHtml((ports as OverlayPortUse).video.hostLabel(l)) + '</span>' +
           '<button type="button" class="scene-gallery-link' + (l.href ? '' : ' is-file') + '" data-gact="link" data-key="' +
           escapeHtml(videoLinkKey(l)) + '" title="' + escapeHtml(l.href || l.name) + '">' + escapeHtml(videoLinkLabel(l)) + '</button></div>';
@@ -196,7 +199,9 @@ function paint() {
       (slot.annotation ? 'Edit annotations' : 'Annotate') + '</button>' +
     (slot.annotation ? '<button type="button" class="btn-outline" data-gact="unannotate" title="Go back to the picture as it was">Remove annotations</button>' : '');
   const buttons =
-    (openLink ? openButtonHtml(openLink) : '') + retry + annotate +
+    (openLink && !sharedFile(openLink) ? openButtonHtml(openLink) : '') +
+    (slot.links.some(link => sharedFile(link) && sharedMediaLink(link)) && (ports as OverlayPortUse).sharedMedia.request()
+      ? '<button type="button" class="btn-outline" data-gact="media-folder">Choose media folder…</button>' : '') + retry + annotate +
     '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
     '<button type="button" class="scene-gallery-remove" data-gact="remove">Remove</button>';
   const hint = shown.length < 2 ? '' :
@@ -242,6 +247,64 @@ function paint() {
   const after = modal().querySelector<HTMLElement>(".scene-gallery-grid");
   (after as HTMLElement).scrollTop = scrolled;
   revealPicked(after);
+  checkSharedFiles(slot.links);
+}
+
+function sharedFile(link: VideoLink): boolean {
+  return !link.href && !!ports?.sharedMedia.active();
+}
+
+function sharedFileHtml(link: VideoLink): string {
+  const label = escapeHtml(localFileLabel(link));
+  const request = (ports as OverlayPortUse).sharedMedia.request();
+  const status = !request ? LOCAL_FILE_BROWSER_GUIDANCE
+    : sharedMediaLink(link) ? '<span data-media-status>Checking this device…</span>' : " — local file details unavailable.";
+  return '<div class="scene-gallery-line is-local-file"><span>' + label + '</span>' + status + '</div>';
+}
+
+function checkSharedFiles(links: readonly VideoLink[]): void {
+  const request = ports?.sharedMedia.request();
+  if (!request || !view) return;
+  const files = links.filter(sharedFile).map(sharedMediaLink).filter(file => file !== null);
+  if (!files.length) return;
+  const statuses = modal().querySelectorAll<HTMLElement>("[data-media-status]");
+  function show(available: readonly boolean[] = []): void {
+    statuses.forEach((status, index) => {
+      const file = files[index];
+      if (!status.isConnected || !file) return;
+      const found = available[index];
+      status.innerHTML = (found ? "" : "Not on this device ") +
+        '<button type="button" class="btn-outline" data-gact="media-' + (found ? "open" : "locate") + '" data-key="' +
+        escapeHtml(videoLinkKey(file)) + '">' + (found ? "Open file" : "Locate…") + '</button>' +
+        (found ? ' <button type="button" class="btn-outline" data-gact="media-locate" data-key="' +
+          escapeHtml(videoLinkKey(file)) + '">Relink…</button>' : '');
+    });
+  }
+  void request("status", files).then(result => show(result.available), () => show());
+}
+
+async function useSharedMedia(operation: Exclude<SharedMediaOperation, "status">, key: string | null): Promise<void> {
+  const overlay = view;
+  const current = ports;
+  const request = current?.sharedMedia.request();
+  if (!overlay || !current || !request || overlay.mediaBusy) return;
+  const doc = current.document.current();
+  const rows = operation === "folder" ? doc?.rows ?? [] : [rowOf(overlay.rowId)?.row];
+  const files = rows.flatMap(row => rowSlots(row).flatMap((slot, index) =>
+    operation === "folder" || index === overlay.sel ? slot.links.map(sharedMediaLink).filter(file => file !== null) : []));
+  const selected = operation === "folder" ? [...new Map(files.map(file => [videoLinkKey(file), file])).values()]
+    : files.filter(file => videoLinkKey(file) === key);
+  if (!selected.length) return;
+  const ownership = current.ownership.capture();
+  overlay.mediaBusy = true;
+  try {
+    const result = await request(operation, selected).catch(() => ({ outcome: "failed" } as const));
+    if (ports !== current || !current.ownership.stillOwns(ownership)) return;
+    if (result.outcome === "failed") current.notices.show("Could not " + (operation === "open" ? "open the file." : "link the file on this device."), "warn");
+    if (result.outcome === "no-matches") current.notices.show("No missing files matched this folder.");
+    if (result.outcome === "missing") current.notices.show("This file is no longer where it was.", "warn");
+    if (view === overlay && result.outcome !== "cancelled") refreshGalleryOverlay();
+  } finally { overlay.mediaBusy = false; }
 }
 
 const OPEN_ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v4.5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5V8.5A1.5 1.5 0 0 1 6 7h4.5"/></svg>';
@@ -266,6 +329,7 @@ function playState(poster: VideoLink | null | undefined): GalleryPlay | null {
     const why = (view as GalleryView).refused === key ? "The player couldn’t load here." : (ports as OverlayPortUse).video.embedRefusal(v);
     return why ? { note: why } : { can: true, embed: v };
   }
+  if (sharedFile(poster)) return null;
   if ((ports as OverlayPortUse).sessionVideos.has(poster)) return { can: true, file: true };
   return { note: "Only this video’s name is kept, so it can’t play here. Drop the file on this beat again to play it." };
 }
@@ -437,6 +501,8 @@ function onClick(e: MouseEvent) {
   else if (act === "play") startPlaying();
   else if (act === "zoom") openZoom();
   else if (act === "retry-thumb") retryThumbnail();
+  else if (act === "media-open" || act === "media-locate" || act === "media-folder")
+    void useSharedMedia(act === "media-open" ? "open" : act === "media-locate" ? "locate" : "folder", el.getAttribute("data-key"));
   else if (act === "open" || act === "link") (ports as OverlayPortUse).actions.invoke("open-picture-link", "button", { rowId: (view as GalleryView).rowId, slot: (view as GalleryView).sel, key: el.getAttribute("data-key") });
   else if (act === "add") (ports as OverlayPortUse).pickPicture((view as GalleryView).rowId);
 }

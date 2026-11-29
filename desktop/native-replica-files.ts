@@ -233,7 +233,14 @@ function createNativeReplicaFiles(userData: string, disk: NativeReplicaFileSyste
     }
 
     const membership = join(dir, "membership");
+    const media = join(dir, "local-media");
     return {
+      readMedia: () => read(media),
+      async writeMedia(bytes: Uint8Array): Promise<void> {
+        await initialize();
+        await replace(media, bytes);
+        await syncEntry(media, dir);
+      },
       readMembership: () => read(membership),
       async clearMembership(): Promise<void> {
         await disk.rm(membership, { force: true });
