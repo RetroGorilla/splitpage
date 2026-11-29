@@ -407,6 +407,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 }
                 return;
               }
+              if (event.kind === "restored") {
+                if (sessionCurrent()) collaborationState().noteRestore(event.beforeSequence);
+                return;
+              }
               if (event.kind === "session-replaced" && sessionCurrent()) collaborationState().dismissOfflineClashes();
               const previous = membership;
               const origin = pictureOrigin;

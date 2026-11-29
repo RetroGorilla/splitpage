@@ -42,6 +42,7 @@ export interface CollaborationSnapshot {
   readonly refusal: CollaborationPermanentRefusal | null;
   readonly passwordRecoveryCheck: "checking" | "retryable" | null;
   readonly mergeTooLarge: string | null;
+  readonly restoredSequence: number | null;
   readonly offlineClashes: readonly OfflineClashEntry[];
 }
 
@@ -61,6 +62,8 @@ export interface CollaborationState extends CollaborationReads {
   readonly clearRefusal: () => void;
   readonly setPasswordRecoveryCheck: (check: NonNullable<CollaborationSnapshot["passwordRecoveryCheck"]>) => void;
   readonly setMergeTooLarge: (message: string) => void;
+  readonly noteRestore: (beforeSequence: number) => void;
+  readonly dismissRestore: () => void;
   readonly setOfflineClashes: (clashes: readonly OfflineClash[]) => void;
   readonly dismissOfflineClashes: () => void;
   readonly restoreOfflineClash: (entry: OfflineClashEntry, write: (beat: OfflineSavedBeat) => boolean) => boolean;
@@ -89,6 +92,7 @@ export const IDLE_COLLABORATION_SNAPSHOT: CollaborationSnapshot = Object.freeze(
   refusal: null,
   passwordRecoveryCheck: null,
   mergeTooLarge: null,
+  restoredSequence: null,
   offlineClashes: Object.freeze([])
 });
 
@@ -143,6 +147,7 @@ function sameSnapshot(a: CollaborationSnapshot, b: CollaborationSnapshot): boole
     && a.refusal === b.refusal
     && a.passwordRecoveryCheck === b.passwordRecoveryCheck
     && a.mergeTooLarge === b.mergeTooLarge
+    && a.restoredSequence === b.restoredSequence
     && a.offlineClashes === b.offlineClashes;
 }
 
@@ -202,6 +207,7 @@ export function createCollaborationState(): CollaborationState {
         refusal: initial?.refusal ?? null,
         passwordRecoveryCheck: initial?.passwordRecoveryCheck ?? null,
         mergeTooLarge: initial?.mergeTooLarge ?? null,
+        restoredSequence: null,
         offlineClashes: IDLE_COLLABORATION_SNAPSHOT.offlineClashes
       });
     },
@@ -259,6 +265,12 @@ export function createCollaborationState(): CollaborationState {
         pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
         relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })
       });
+    },
+    noteRestore(beforeSequence) {
+      if (current.active) update({ ...current, restoredSequence: beforeSequence });
+    },
+    dismissRestore() {
+      if (current.restoredSequence !== null) update({ ...current, restoredSequence: null });
     },
     setOfflineClashes(clashes) {
       if (!current.active || !clashes.length) return;

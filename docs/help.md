@@ -9,6 +9,12 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 `.splitpage` files. Splitpage runs in a browser or as a
 [desktop app](#desktop-app) for Windows.
 
+## What's new since 0.5.1
+
+- **Shared version restore.** Where enabled, the owner can restore an earlier
+  version for everyone. **Before restore** keeps the version saved just before
+  the change. Undo and Redo start fresh once the restore syncs.
+
 ## What's new in 0.5.1
 
 The instructions below describe this release.
@@ -1210,6 +1216,14 @@ included (they're your files).
 - **File ▸ Version history…** lists versions kept by the relay while you’re
   connected. Open a version to read it, save a separate project, or put an
   individual beat back into the live script.
+- Where shared restore is enabled, the owner can open a version, choose
+  **Restore this version**, and confirm **Restore for everyone**. If a picture
+  file is unavailable, a placeholder appears until the picture can load.
+- A completed restore clears Undo and Redo when it syncs, including after
+  reconnecting. Use **View Before restore** in the notice to open the script as
+  it was just before the change. That version stays at the top of history for
+  seven days, then appears by date. If Splitpage cannot confirm the restore,
+  check Version history for a new **Before restore** entry before trying again.
 
 ### Keep a copy or leave
 

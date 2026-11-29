@@ -77,6 +77,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
           const base = await readHistoryBase(connection(attempt));
           const preparedSignal = connection(attempt);
           prepared = await waitDuringLifetime(preparation.request({ kind: "prepare-restore", marker, base }), preparedSignal);
+          if (prepared.kind === "restore-limit") return prepared.kind;
           if (prepared.kind !== "prepared-restore") throw new Error("Could not prepare the shared version restore.");
         } catch (error) {
           active.throwIfAborted();
@@ -178,6 +179,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       const loadPictures = loadPicturesFor(hashes);
       return {
         title: state.title, outline, loadPictures,
+        missingPictures: () => hashes.filter(hash => !blobStore.bytesFor(hash)).length,
         async saveCopy(signal) {
           const doc = exportDocumentOf(state, { docId: mintDocId() });
           if (fileImagesMissing(doc).length) await loadPictures(signal);

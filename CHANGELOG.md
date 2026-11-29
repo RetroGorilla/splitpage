@@ -4,6 +4,13 @@ What changed for a person using Splitpage, newest first. The same entries
 appear in the app under **Help**. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## Unreleased
+
+### Added
+- Where enabled, owners can restore an earlier version of a shared script
+  for everyone. Version history keeps a **Before restore** backup, and Undo and
+  Redo clear when the restore syncs.
+
 ## 0.5.1 — 2026-11-27
 
 This release brings tags, sound cues and B-roll to shared scripts.

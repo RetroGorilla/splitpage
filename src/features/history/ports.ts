@@ -17,12 +17,14 @@ export interface SharedHistoryVersion {
   readonly kind: "store" | "reconnect" | "legacy";
   readonly name: string | null;
   readonly sequence?: number;
+  readonly beforeRestore?: { readonly prominent: boolean; readonly targetSequence: number; readonly targetName: string | null; readonly restoredBy: string };
 }
 
 export interface SharedHistoryPreview {
   readonly title: string;
   readonly outline: readonly ({ readonly heading: string } | { readonly beat: OfflineSavedBeat })[];
   readonly loadPictures: (signal: AbortSignal) => Promise<void>;
+  readonly missingPictures: () => number;
   readonly saveCopy: (signal: AbortSignal) => Promise<boolean>;
 }
 
@@ -39,7 +41,7 @@ export interface SharedHistorySource {
   readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
   readonly compare: (version: SharedHistoryVersion, previous: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryComparison>;
   readonly name: (sequence: number, value: string | null, signal: AbortSignal) => Promise<void>;
-  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<"restored" | "noop" | "contended">;
+  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<"restored" | "noop" | "contended" | "unknown" | "restore-limit">;
   readonly closePreview: () => void;
   readonly putBack: (beat: OfflineSavedBeat) => boolean;
 }
@@ -47,6 +49,9 @@ export interface SharedHistorySource {
 export interface SharedHistoryPanelPort {
   readonly active: () => boolean;
   readonly current: () => SharedHistorySource | null;
+  readonly restoreEnabled?: () => boolean;
+  readonly restoredSequence?: () => number | null;
+  readonly dismissRestore?: () => void;
   readonly onChange: (listener: () => void) => () => void;
 }
 

@@ -10,7 +10,7 @@ const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: 
 const otherVersion: SharedHistoryVersion = { id: "new", at: 2, names: ["Bea"], kind: "legacy", name: null };
 const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false, restoreSupported: false });
 const preview: SharedHistoryPreview = {
-  title: "Old version", outline: [], loadPictures: async () => {}, saveCopy: async () => true
+  title: "Old version", outline: [], loadPictures: async () => {}, missingPictures: () => 0, saveCopy: async () => true
 };
 const emptyDiff = {
   diff: { hasChanges: false, title: { changed: false, text: "Old version" }, entries: [] },
@@ -24,8 +24,9 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function setup(fields: Partial<SharedHistorySource> = {}) {
-  document.body.innerHTML = '<section id="history-panel"><div id="history-list"></div></section>';
+function setup(fields: Partial<SharedHistorySource> = {}, enabled = true) {
+  document.body.innerHTML = '<section id="shared-restore-banner" hidden><button id="shared-restore-before">Before restore</button>' +
+    '<button id="shared-restore-dismiss">Dismiss</button></section><section id="history-panel"><div id="history-list"></div></section>';
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
   const noticeFake = fakeNotices();
@@ -35,9 +36,16 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
     name: async () => {}, restore: async () => "noop", closePreview: () => {}, ...fields
   };
   let current = source;
+  let before: number | null = null;
+  let changed: (() => void) | undefined;
+  function noteRestore(sequence: number | null) {
+    before = sequence;
+    changed?.();
+  }
   const panel = createSharedHistoryPanel({
-    active: () => true, current: () => current, onChange: () => () => {}
-  }, time => time.toISOString(), noticeFake.notices.show, async () => {});
+    active: () => true, current: () => current, onChange: listener => { changed = listener; return () => { changed = undefined; }; },
+    restoreEnabled: () => enabled, restoredSequence: () => before, dismissRestore: () => noteRestore(null)
+  }, time => time.toISOString(), noticeFake.notices.show, async () => {}, () => "Ada", sequence => { void panel.render(sequence); });
   list.addEventListener("click", event => { panel.click(event); });
   const click = (selector: string) => {
     const button = list.querySelector<HTMLButtonElement>(selector);
@@ -46,7 +54,7 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
     return button;
   };
   return {
-    panel, list, click, notices: noticeFake.shown,
+    panel, list, click, noteRestore, notices: noticeFake.shown,
     replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; }
   };
 }
@@ -336,6 +344,7 @@ test("Save a copy survives comparison toggles, blocks double delivery across com
       title: "Cut " + version.id,
       outline: [{ beat: { id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: [] }, joined: null, visual: [], narration: [{ text: "hello", marks: {} }], fields: {} } }],
       loadPictures: async () => {},
+      missingPictures: () => 0,
       saveCopy: async signal => {
         saveCalls++;
         lastSaveSignal = signal;
@@ -802,4 +811,124 @@ test("comparison identifies each restore target when both cuts show one joined r
   assert.deepEqual(buttons.map(button => button.getAttribute("aria-label") ?? button.textContent), labels);
   buttons.forEach(button => button.click());
   assert.deepEqual(putBackIds, ["A", "B"]);
+});
+
+const restoreCut: SharedHistoryVersion = {
+  id: "1", sequence: 1, at: 1, names: ["Ada"], kind: "store", name: "First draft"
+};
+const beforeCut: SharedHistoryVersion = {
+  id: "2", sequence: 2, at: 2, names: ["Bea"], kind: "store", name: null,
+  beforeRestore: { prominent: true, targetSequence: 1, targetName: "First draft", restoredBy: "Ada" }
+};
+
+test("shared restore is withheld until enabled on a compatible relay and disabled for guests", async () => {
+  const variant = [
+    { enabled: false, supported: true, owner: true },
+    { enabled: true, supported: false, owner: true },
+    { enabled: true, supported: true, owner: false }
+  ];
+  for (const { enabled, supported, owner } of variant) {
+    const { panel, list, click } = setup({
+      list: async () => ({ cuts: [restoreCut], canName: owner, restoreSupported: supported })
+    }, enabled);
+    await panel.render();
+    click('[data-shared-version="1"]');
+    await settle();
+    const button = list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
+    if (enabled && supported) {
+      assert.ok(button?.disabled);
+      assert.match(list.textContent ?? "", /Only the owner can restore for everyone/);
+    } else assert.equal(button, null);
+    panel.dispose();
+  }
+});
+
+test("only confirmation dispatches once, acknowledges the selected cut and reports no-op, contention or the restore limit", async () => {
+  for (const [outcome, message] of [
+    ["noop", "The shared script already matches this version."],
+    ["contended", "Someone is still typing. Ask them to pause and try again."],
+    ["restore-limit", "This shared script has reached its restore limit. You can still save the version as a separate copy."]
+  ] as const) {
+    const response = deferred<typeof outcome>();
+    const requests: [number, string][] = [];
+    const { panel, click, notices } = setup({
+      list: async () => ({ cuts: [restoreCut], canName: true, restoreSupported: true }),
+      read: async () => ({ ...preview, missingPictures: () => 2 }),
+      restore(sequence, editorName) {
+        requests.push([sequence, editorName]);
+        return response.promise;
+      }
+    });
+    await panel.render();
+    click('[data-shared-version="1"]');
+    await settle();
+
+    const trigger = click('[data-shared-history="restore"]');
+    const cancel = document.querySelector<HTMLButtonElement>("[data-restore-cancel]");
+    assert.equal(document.activeElement, cancel);
+    const dialog = cancel?.closest('[role="dialog"]');
+    assert.match(dialog?.textContent ?? "", /First draft.*Before restore.*Undo and Redo.*2 pictures are unavailable/);
+    cancel?.click();
+    assert.equal(document.activeElement, trigger);
+    assert.deepEqual(requests, []);
+
+    trigger.click();
+    const confirm = document.querySelector<HTMLButtonElement>("[data-restore-confirm]");
+    assert.ok(confirm);
+    confirm.click();
+    confirm.click();
+    assert.deepEqual(requests, [[1, "Ada"]]);
+    response.resolve(outcome);
+    await settle();
+    assert.equal(document.querySelector("[data-restore-confirm]"), null);
+    assert.equal(notices.at(-1)?.message, message);
+    assert.equal(document.getElementById("shared-restore-banner")?.hidden, true);
+    panel.dispose();
+  }
+});
+
+test("an unknown result directs the owner to fresh history before a second confirmation", async t => {
+  let lists = 0;
+  let restores = 0;
+  const { panel, click, list, notices } = setup({
+    list: async () => ({ cuts: ++lists > 1 ? [beforeCut, restoreCut] : [restoreCut], canName: true, restoreSupported: true }),
+    restore: async () => { restores++; return "unknown"; }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="1"]');
+  await settle();
+  click('[data-shared-history="restore"]');
+  document.querySelector<HTMLButtonElement>("[data-restore-confirm]")?.click();
+  await settle();
+  assert.equal(restores, 1);
+  assert.match(notices.at(-1)?.message ?? "", /Could not confirm.*Check Version history/);
+  assert.ok(list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]')?.disabled);
+  click('[data-shared-history="check-restore"]');
+  await settle();
+  assert.equal(lists, 2);
+  const marker = list.querySelector('[aria-label="Recent restore backups"] [data-shared-version="2"]');
+  assert.match(marker?.textContent ?? "", /Before restore.*Ada restored.*First draft/);
+  assert.equal(document.activeElement, marker);
+});
+
+test("the sticky reset notice opens the exact backup after the source reports application", async t => {
+  const otherMarker = { ...beforeCut, id: "3", sequence: 3, at: 3 };
+  const opened: string[] = [];
+  const { panel, noteRestore, list } = setup({
+    list: async () => ({ cuts: [otherMarker, beforeCut, restoreCut], canName: false, restoreSupported: true }),
+    read: async cut => { opened.push(cut.id); return preview; }
+  });
+  t.after(panel.dispose);
+  const banner = document.getElementById("shared-restore-banner");
+  assert.equal(banner?.hidden, true);
+  noteRestore(2);
+  assert.equal(banner?.hidden, false);
+  document.getElementById("shared-restore-before")?.click();
+  await settle();
+  assert.deepEqual(opened, ["2"]);
+  assert.match(list.textContent ?? "", /Before restore/);
+  assert.equal(banner?.hidden, false);
+  document.getElementById("shared-restore-dismiss")?.click();
+  assert.equal(banner?.hidden, true);
 });

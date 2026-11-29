@@ -5,6 +5,8 @@ import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 import { sameNativeValue } from "./values.ts";
 
+export class RestoreClientIdsExhausted extends Error {}
+
 export interface NativeHistoryRestoreProposal {
   readonly expectedSnapshot: Uint8Array;
   readonly update: Uint8Array | null;
@@ -105,7 +107,7 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     // why: concurrent map writes break ties by client ID, so a reserved low ID gives the collaborator priority
     let client = 1;
     while (client <= NATIVE_RESTORE_CLIENT_ID_MAX && (liveSnapshot.sv.has(client) || oldSnapshot.sv.has(client))) client++;
-    if (client > NATIVE_RESTORE_CLIENT_ID_MAX) throw new Error("All reserved restore client IDs have been used");
+    if (client > NATIVE_RESTORE_CLIENT_ID_MAX) throw new RestoreClientIdsExhausted("All reserved restore client IDs have been used");
     temporary.clientID = client;
 
     for (const root of retainedRoots) {

@@ -33,6 +33,7 @@ export function appJs(testHooks, collabUi = true) {
     logLevel: "warning",
     define: {
       SPLITPAGE_TEST_HOOKS: String(testHooks), SPLITPAGE_COLLAB_UI: String(collabUi),
+      SPLITPAGE_HISTORY_RESTORE_UI: String(collabUi && (testHooks || process.env.SPLITPAGE_RESTORE_DRILL === "1")),
       SPLITPAGE_HISTORY_WORKER: collabUi ? JSON.stringify(historyWorkerJs()) : "undefined"
     },
     write: false

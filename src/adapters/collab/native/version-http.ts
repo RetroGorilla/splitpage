@@ -43,6 +43,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       if (!Array.isArray(result?.cuts) || typeof result.canName !== "boolean") throw new Error("Invalid versions list.");
       const cuts = result.cuts.map((entry: {
         id?: unknown; sequence?: unknown; createdAt?: unknown; editors?: unknown; kind?: unknown; name?: unknown;
+        beforeRestore?: { prominent?: unknown; targetSequence?: unknown; targetName?: unknown; restoredBy?: unknown };
       }) => {
         if (!entry || typeof entry.createdAt !== "number" || !Number.isFinite(new Date(entry.createdAt).getTime()) ||
             !Array.isArray(entry.editors) || !entry.editors.every(name => typeof name === "string") ||
@@ -53,7 +54,14 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
         const common = { at: entry.createdAt, names: editors as string[], name };
         if (kind === "legacy" && typeof id === "string" && VERSION_ID.test(id)) return { ...common, id, kind } as const;
         if ((kind === "store" || kind === "reconnect") && typeof sequence === "number" &&
-            Number.isSafeInteger(sequence) && sequence > 0) return { ...common, id: String(sequence), sequence, kind } as const;
+            Number.isSafeInteger(sequence) && sequence > 0) {
+          const marker = entry.beforeRestore;
+          const beforeRestore = typeof marker?.prominent === "boolean" && typeof marker.restoredBy === "string"
+            && typeof marker.targetSequence === "number" && Number.isSafeInteger(marker.targetSequence)
+            && marker.targetSequence > 0 && (typeof marker.targetName === "string" || marker.targetName === null)
+            ? { prominent: marker.prominent, targetSequence: marker.targetSequence, restoredBy: marker.restoredBy, targetName: marker.targetName } : undefined;
+          return { ...common, id: String(sequence), sequence, kind, ...(beforeRestore && { beforeRestore }) } as const;
+        }
         throw new Error("Invalid version entry.");
       });
       return { canName: result.canName, restoreSupported: result.restoreProtocol === HISTORY_RESTORE_PROTOCOL, cuts };
@@ -78,28 +86,33 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       new DataView(body.buffer).setUint32(0, expectedSnapshot.length);
       body.set(expectedSnapshot, 4);
       if (update) body.set(update, 4 + expectedSnapshot.length);
-      const response = await send(history + "/" + sequence + "/" + HISTORY_RESTORE_PATH, signal, {
-        method: "POST", body,
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "Splitpage-Restored-By": encodeURIComponent(presenceName(restoredBy))
+      try {
+        const response = await send(history + "/" + sequence + "/" + HISTORY_RESTORE_PATH, signal, {
+          method: "POST", body,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Splitpage-Restored-By": encodeURIComponent(presenceName(restoredBy))
+          }
+        });
+        if (response.status !== 200 && response.status !== 409) {
+          await response.body?.cancel();
+          throw new SharedRestoreHttpError(response.status);
         }
-      });
-      if (response.status !== 200 && response.status !== 409) {
-        await response.body?.cancel();
-        throw new SharedRestoreHttpError(response.status);
-      }
-      const contentType = response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
-      if (contentType !== "application/json") {
-        await response.body?.cancel();
+        const contentType = response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+        if (contentType !== "application/json") {
+          await response.body?.cancel();
+          throw new Error("Invalid shared restore response.");
+        }
+        const result: { kind?: unknown } | null = await response.json();
+        signal.throwIfAborted();
+        const kind = result?.kind;
+        if (response.status === 409 && kind === "stale") return kind;
+        if (response.status === 200 && (kind === "noop" || kind === "restored")) return kind;
         throw new Error("Invalid shared restore response.");
+      } catch (error) {
+        if (error instanceof SharedRestoreHttpError && [400, 403, 404, 405, 413].includes(error.status)) throw error;
+        return "unknown" as const;
       }
-      const result: { kind?: unknown } | null = await response.json();
-      signal.throwIfAborted();
-      const kind = result?.kind;
-      if (response.status === 409 && kind === "stale") return kind;
-      if (response.status === 200 && (kind === "noop" || kind === "restored")) return kind;
-      throw new Error("Invalid shared restore response.");
     }
   };
 }

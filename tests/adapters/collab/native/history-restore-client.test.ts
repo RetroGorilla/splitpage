@@ -222,7 +222,7 @@ test("expiry while a retry POST is awaiting its reply leaves the outcome unconfi
     }
     return state;
   });
-  await assert.rejects(source.restore(1, "Owner", t.signal), { name: "TimeoutError" });
+  assert.equal(await source.restore(1, "Owner", t.signal), "unknown");
   assert.deepEqual(statuses, [409, 200]);
   const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
   assert.equal(cuts.filter(cut => cut.beforeRestore).length, 1);
@@ -244,7 +244,7 @@ test("confirmed restore does not retry a lost HTTP reply after the relay commits
   realHistoryWorker(t);
   const lostReply = new TypeError("Lost reply after commit");
   const posts = observePosts(t, () => { throw lostReply; });
-  await assert.rejects(f.source(t.signal).restore(1, "Owner", t.signal), error => error === lostReply);
+  assert.equal(await f.source(t.signal).restore(1, "Owner", t.signal), "unknown");
   await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
   assert.deepEqual(posts.map(post => post.status), [200]);
   const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };

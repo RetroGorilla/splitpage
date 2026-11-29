@@ -71,7 +71,8 @@ function selectedCellContent(cell: Element) {
 }
 
 export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTime: (time: Date) => string,
-  notice: NoticePort["show"], renderHistory: () => Promise<void>) {
+  notice: NoticePort["show"], renderHistory: () => Promise<void>,
+  editorName: () => string = () => "", openHistory: (beforeSequence: number) => void = () => {}) {
   let request: AbortController | undefined;
   let compareRequest: AbortController | undefined;
   let preview: SharedHistoryPreview | undefined;
@@ -87,7 +88,28 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   let endFocus: (() => void) | undefined;
   let restore: (() => void) | undefined;
   let versionId: string | undefined;
-  let canName = false, namedOnly = false;
+  let canName = false, restoreSupported = false, namedOnly = false;
+  let closeConfirmation: (() => void) | undefined;
+  const uncertain = new WeakSet<SharedHistorySource>();
+  const undoNotice = document.getElementById("shared-restore-banner");
+  const viewBefore = document.getElementById("shared-restore-before");
+  const dismiss = document.getElementById("shared-restore-dismiss");
+  function openBeforeRestore() {
+    const sequence = ports.restoredSequence?.();
+    if (sequence) openHistory(sequence);
+  }
+  function dismissUndoNotice() {
+    ports.dismissRestore?.();
+    restoreDialogFocus(document, null);
+  }
+  viewBefore?.addEventListener("click", openBeforeRestore);
+  dismiss?.addEventListener("click", dismissUndoNotice);
+
+  function updateUndoNotice() {
+    const hidden = !ports.restoredSequence?.();
+    if (undoNotice && undoNotice.hidden !== hidden) undoNotice.hidden = hidden;
+  }
+  updateUndoNotice();
 
   function listElement() { return document.getElementById("history-list"); }
   function visible() { return document.getElementById("history-panel")?.hidden === false; }
@@ -121,11 +143,11 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   function closeShared(returnFocus = true) {
     endFocus?.();
     endFocus = undefined;
+    reset();
     if (returnFocus) restore?.();
     restore = undefined;
     versionId = undefined;
     namedOnly = false;
-    reset();
   }
 
   function clearPreview() {
@@ -146,10 +168,12 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   function reset() {
     request?.abort();
     request = undefined;
+    closeConfirmation?.();
     source?.closePreview();
     clearPreview();
     versions = [];
     canName = false;
+    restoreSupported = false;
     active = ports.active();
     source = ports.current();
     online = source?.online() ?? false;
@@ -163,6 +187,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   }
 
   const unsubscribe = ports.onChange(() => {
+    updateUndoNotice();
     const next = ports.current();
     if (visible() && (active !== ports.active() || source !== next || online !== (next?.online() ?? false))) {
       if (!ports.active()) {
@@ -187,27 +212,44 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     return isCurrentRequest(signal) && !!source?.online();
   }
 
+  function restoreCheckHtml() {
+    return source && uncertain.has(source)
+      ? '<p class="history-older-meta" role="status">Could not confirm whether the version was restored. Check Version history for Before restore before trying again.</p>' +
+        '<button type="button" class="btn-outline" data-shared-history="check-restore">Check Version history</button>'
+      : "";
+  }
+
   function showList(returnTo?: string) {
     const list = listElement();
     if (!list) return;
-    const cuts = namedOnly ? versions.filter(version => version.name) : versions;
+    const prominent = versions.filter(version => version.beforeRestore?.prominent);
+    const cuts = versions.filter(version => !version.beforeRestore?.prominent && (!namedOnly || version.name));
     const time = (version: SharedHistoryVersion) => escapeHtml(formatTime(new Date(version.at)));
+    const bySequence = new Map(versions.map(version => [version.sequence, version]));
     function card(version: SharedHistoryVersion) {
       const id = escapeHtml(version.id);
       const who = escapeHtml(version.names.join(" · ") || "Editors unnamed");
       const kind = version.kind === "reconnect" ? "Synced after reconnect" : version.kind === "legacy" ? "Older version" : "";
+      const marker = version.beforeRestore;
+      const target = marker && bySequence.get(marker.targetSequence);
+      const targetLabel = marker?.targetName ? "“" + marker.targetName + "”"
+        : target ? "the version from " + formatTime(new Date(target.at)) : "an earlier version";
       return '<li class="history-card"><button type="button" class="btn-outline shared-history-version" data-shared-version="' +
-        id + '">' + (version.name ? '<strong>' + escapeHtml(version.name) + '</strong>' : "") +
+        id + '">' + (marker ? '<strong>Before restore</strong><span>' + escapeHtml(
+          marker.restoredBy + " restored " + targetLabel
+        ) + '</span>' : "") + (version.name ? '<strong>' + escapeHtml(version.name) + '</strong>' : "") +
         '<time datetime="' + new Date(version.at).toISOString() + '">' + time(version) + '</time><span>' + who + '</span>' +
         (kind ? '<span>' + kind + '</span>' : "") + '</button>' +
         (canName && version.sequence !== undefined ? '<button type="button" class="btn-outline is-small" data-shared-history="name" data-cut="' +
           id + '">' + (version.name ? "Rename version" : "Name version") + '</button>' : "") + '</li>';
     }
-    list.innerHTML = '<button type="button" class="btn-outline is-small shared-history-filter" data-shared-history="named" aria-pressed="' +
+    list.innerHTML = restoreCheckHtml() + (prominent.length
+      ? '<ol class="history-day-list shared-history-versions" aria-label="Recent restore backups">' + prominent.map(card).join("") + '</ol>'
+      : "") + '<button type="button" class="btn-outline is-small shared-history-filter" data-shared-history="named" aria-pressed="' +
       namedOnly + '">Only show named versions</button>' + (cuts.length
       ? namedOnly ? '<ol class="history-day-list shared-history-versions">' + cuts.map(card).join("") + '</ol>'
         : renderSharedHistoryGroups(cuts, card, time)
-      : '<p class="history-empty" role="status">No named versions yet.</p>');
+      : namedOnly ? '<p class="history-empty" role="status">No named versions yet.</p>' : "");
     if (!returnTo) return;
     const chosen = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-shared-version]"))
       .find(button => button.dataset.sharedVersion === returnTo);
@@ -217,7 +259,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     (chosen ?? list.querySelector<HTMLButtonElement>('[data-shared-history="named"]'))?.focus();
   }
 
-  async function render() {
+  async function render(beforeSequence?: number) {
     reset();
     if (!active) return;
     const subtitle = document.getElementById("history-subtitle");
@@ -227,12 +269,13 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       if (element) { element.hidden = true; }
     }
     if (!source || !online) { message(OFFLINE); return; }
-    await loadList();
+    await loadList(beforeSequence === undefined ? undefined : String(beforeSequence), beforeSequence !== undefined);
   }
 
-  async function loadList(returnTo?: string) {
+  async function loadList(returnTo?: string, openBefore = false, checkRestore = false) {
     const from = source;
     if (!from) return;
+    closeConfirmation?.();
     clearPreview();
     message("Loading versions…");
     const signal = begin();
@@ -241,8 +284,18 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       if (!current(signal)) return;
       versions = listed.cuts;
       canName = listed.canName;
+      restoreSupported = listed.restoreSupported;
+      if (checkRestore) uncertain.delete(from);
+      if (openBefore) {
+        const marker = versions.find(cut => cut.id === returnTo && cut.beforeRestore);
+        if (marker) {
+          namedOnly = false;
+          return open(marker);
+        }
+        notice("Could not find the Before restore version.", "warn");
+      }
       if (!versions.length) { message("No shared versions yet."); return; }
-      showList(returnTo);
+      showList(checkRestore ? versions.find(cut => cut.beforeRestore)?.id ?? returnTo : returnTo);
     } catch {
       if (isCurrentRequest(signal)) message(source?.online() ? "Could not load versions. Check your connection and reopen Version history." : OFFLINE);
     }
@@ -395,15 +448,22 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           '<div data-history-cell>' + toHtml(beat.visual) + '</div></div><div data-history-cell>' + toHtml(beat.narration) + "</div>" +
           putBackButton(index) + "</article>";
       }).join("");
+    const canOfferRestore = ports.restoreEnabled?.() && restoreSupported && version.sequence !== undefined;
+    const ownerHint = canOfferRestore && !canName
+      ? '<p class="history-older-meta" id="shared-history-owner-hint">Only the owner can restore for everyone.</p>' : "";
+    const restoreButton = canOfferRestore
+      ? '<button type="button" class="btn-outline" data-shared-history="restore"' +
+        (!canName ? ' disabled aria-describedby="shared-history-owner-hint"'
+          : source && uncertain.has(source) ? ' disabled' : "") + '>Restore this version</button>' : "";
     const savedFocus = focusHeading ? null : capturePreviewFocus(list);
     list.innerHTML = '<section class="shared-history-preview" contenteditable="false" aria-label="Read-only version">' +
       '<h3 tabindex="-1">' + titleHtml + '</h3><p class="history-older-meta">Read-only · ' +
-      escapeHtml(formatTime(new Date(version.at))) + "</p>" +
+      escapeHtml(formatTime(new Date(version.at))) + (version.beforeRestore ? " · Before restore" : "") + "</p>" +
       '<div class="shared-history-actions"><button type="button" class="btn-outline" data-shared-history="back">Back to versions</button>' +
       changesButton +
       '<button type="button" class="btn-outline" data-shared-history="save"' +
-      (saving ? ' aria-disabled="true"' : "") + '>Save a copy…</button></div>' +
-      compareMeta + '<div class="shared-history-beats">' + beatsHtml + "</div></section>";
+      (saving ? ' aria-disabled="true"' : "") + '>Save a copy…</button>' + restoreButton + '</div>' +
+      ownerHint + restoreCheckHtml() + compareMeta + '<div class="shared-history-beats">' + beatsHtml + "</div></section>";
     if (focusHeading) list.querySelector<HTMLElement>("h3")?.focus();
     else restorePreviewFocus(list, savedFocus);
   }
@@ -444,6 +504,80 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
         }
       }
     }
+  }
+
+  function confirmRestore(trigger: HTMLButtonElement, signal: AbortSignal) {
+    const from = source;
+    const version = openedVersion;
+    const sequence = version?.sequence;
+    const opened = preview;
+    if (!from || !opened || !version || sequence === undefined || !ports.restoreEnabled?.() || !restoreSupported ||
+        !canName || uncertain.has(from) || closeConfirmation) return;
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop collaboration-dialog";
+    const label = version.name ?? formatTime(new Date(version.at));
+    const missing = opened.missingPictures();
+    backdrop.innerHTML = '<div class="modal-panel" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="shared-restore-confirm-title" aria-describedby="shared-restore-confirm-summary">' +
+      '<div class="modal-header"><h2 id="shared-restore-confirm-title">Restore this version for everyone?</h2></div>' +
+      '<div id="shared-restore-confirm-summary"><p>Restore ' + escapeHtml(label) + ' as the shared script for everyone. Version history will keep a Before restore copy.</p>' +
+      '<p>Undo and Redo will be cleared for everyone when this change syncs.</p>' +
+      (missing ? '<p>' + (missing === 1 ? "One picture is unavailable" : missing + " pictures are unavailable") +
+        ' on this device and may appear as placeholders until the image files are available.</p>' : "") +
+      '</div><p class="modal-hint" role="status"></p><div class="modal-footer"><button type="button" class="btn" data-restore-cancel>Cancel</button>' +
+      '<div class="modal-footer-actions"><button type="button" class="btn btn-accent" data-restore-confirm>Restore for everyone</button></div>' +
+      '</div></div>';
+    const panel = backdrop.querySelector<HTMLElement>('[role="dialog"]')!;
+    const cancel = backdrop.querySelector<HTMLButtonElement>("[data-restore-cancel]")!;
+    const confirm = backdrop.querySelector<HTMLButtonElement>("[data-restore-confirm]")!;
+    const status = backdrop.querySelector<HTMLElement>('[role="status"]')!;
+    const history = document.getElementById("history-panel");
+    const operation = new AbortController();
+    function close() {
+      if (closeConfirmation !== close) return;
+      closeConfirmation = undefined;
+      operation.abort();
+      backdrop.remove();
+      history?.removeAttribute("inert");
+      const replacement = listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
+      restoreDialogFocus(document, trigger.isConnected ? trigger : replacement ?? null, "history-close");
+    }
+    closeConfirmation = close;
+    cancel.addEventListener("click", close);
+    backdrop.addEventListener("keydown", event => handleDialogKey(event, panel, close));
+    confirm.addEventListener("click", async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      status.textContent = "Restoring the shared script…";
+      cancel.focus();
+      const active = AbortSignal.any([signal, operation.signal]);
+      try {
+        const result = await from.restore(sequence, editorName(), active);
+        if (result === "unknown") {
+          uncertain.add(from);
+          if (ports.current() === from) {
+            if (preview) renderPreview(false);
+            else if (visible() && versions.length) showList();
+            notice("Could not confirm whether the version was restored. Check Version history before trying again.", "warn");
+          }
+        } else if (current(active)) {
+          if (result === "restored") {
+            notice("Restored the shared script for everyone.", "ok");
+            void loadList(version.id);
+          } else if (result === "noop") {
+            notice("The shared script already matches this version.", "ok");
+          } else if (result === "restore-limit") {
+            notice("This shared script has reached its restore limit. You can still save the version as a separate copy.", "warn");
+          } else {
+            notice("Someone is still typing. Ask them to pause and try again.", "warn");
+          }
+        }
+      } catch {
+        if (current(active)) notice("Could not restore this version. Check your connection and try again.", "warn");
+      } finally { close(); }
+    });
+    document.body.append(backdrop);
+    history?.setAttribute("inert", "");
+    cancel.focus();
   }
 
   async function toggleChanges() {
@@ -550,6 +684,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     if (sharedHistory === "name" && version) editName(version);
     if (sharedVersion && version) void open(version);
     if (sharedHistory === "back") void loadList(versionId);
+    if (sharedHistory === "check-restore") void loadList(versionId, false, true);
     if (sharedHistory === "named") {
       namedOnly = !namedOnly;
       showList();
@@ -559,6 +694,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const signal = request?.signal;
     if (!preview || !signal || !current(signal)) return true;
     if (sharedHistory === "changes") void toggleChanges();
+    if (sharedHistory === "restore") confirmRestore(button, signal);
     if (sharedHistory === "save") void save(preview, signal);
     if (sharedHistory === "put-back") {
       const entry = preview.outline[Number(beatIndex)];
@@ -570,5 +706,11 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     return true;
   }
 
-  return { render, click, reset, focusOnOpen, close: closeShared, dispose() { unsubscribe(); closeShared(false); } };
+  return { render, click, reset, focusOnOpen, close: closeShared, dispose() {
+    viewBefore?.removeEventListener("click", openBeforeRestore);
+    dismiss?.removeEventListener("click", dismissUndoNotice);
+    if (undoNotice) undoNotice.hidden = true;
+    unsubscribe();
+    closeShared(false);
+  } };
 }

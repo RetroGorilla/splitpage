@@ -3,7 +3,7 @@ import type { SharedHistoryDiff } from "../../../application/collaboration/histo
 import { diffNativeSnapshots } from "./history-diff.ts";
 import { nativeHistoryOutline } from "./pending-edits.ts";
 import { readNativeOnce } from "./reader.ts";
-import { prepareNativeHistoryRestore } from "./restore.ts";
+import { prepareNativeHistoryRestore, RestoreClientIdsExhausted } from "./restore.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
 import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
 
@@ -29,7 +29,7 @@ export type HistoryWorkerReply =
   | { readonly kind: "opened"; readonly projection: ReturnType<typeof project> }
   | { readonly kind: "compared"; readonly diff: SharedHistoryDiff; readonly hashes: readonly string[] }
   | { readonly kind: "prepared-restore"; readonly proposal: NativeHistoryRestoreProposal }
-  | { readonly kind: "need-base" | "failed" };
+  | { readonly kind: "need-base" | "failed" | "restore-limit" };
 
 const port = globalThis as unknown as {
   onmessage: (event: MessageEvent<HistoryWorkerRequest>) => void;
@@ -113,5 +113,5 @@ port.onmessage = event => {
       const transfer = [proposal.expectedSnapshot.buffer, proposal.update?.buffer].filter(buffer => buffer instanceof ArrayBuffer);
       port.postMessage({ kind: "prepared-restore", proposal }, transfer);
     } else port.postMessage(handle(request));
-  } catch { port.postMessage({ kind: "failed" }); }
+  } catch (error) { port.postMessage({ kind: error instanceof RestoreClientIdsExhausted ? "restore-limit" : "failed" }); }
 };
