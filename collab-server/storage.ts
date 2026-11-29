@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 11;
+export const STORAGE_VERSION = 12;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -75,7 +75,25 @@ const V10_SCRIPTS_SCHEMA = V4_SCRIPTS_SCHEMA.replace(") STRICT", `, ${EDITORS_CA
 const V10_SCHEMAS = { ...V9_SCHEMAS, scripts: V10_SCRIPTS_SCHEMA };
 const ACCESS_LEVEL = "access_level TEXT NOT NULL DEFAULT 'editor' CHECK (access_level IN ('owner', 'editor', 'viewer'))";
 const V11_INVITATIONS_SCHEMA = V7_INVITATIONS_SCHEMA.replace(") STRICT", `, ${ACCESS_LEVEL}) STRICT`);
-const CURRENT_SCHEMAS = { ...V10_SCHEMAS, invitations: V11_INVITATIONS_SCHEMA };
+const V11_SCHEMAS = { ...V10_SCHEMAS, invitations: V11_INVITATIONS_SCHEMA };
+const UPDATE_COLUMNS = `
+  script TEXT NOT NULL REFERENCES scripts(name),
+  seq INTEGER NOT NULL CHECK (seq > 0),
+  payload BLOB NOT NULL CHECK (length(payload) > 0),
+  received_at INTEGER NOT NULL,
+  editor TEXT,
+  returning_sync INTEGER NOT NULL CHECK (returning_sync IN (0, 1)),`;
+const UPDATE_JOURNAL_SCHEMA = `CREATE TABLE update_journal (${UPDATE_COLUMNS}
+  PRIMARY KEY (script, seq)
+) STRICT`;
+const UPDATE_QUARANTINE_SCHEMA = `CREATE TABLE update_quarantine (${UPDATE_COLUMNS}
+  reason TEXT NOT NULL CHECK (reason IN ('apply-failed', 'uncovered', 'uncovered-suffix')),
+  quarantined_at INTEGER NOT NULL,
+  verified_at INTEGER,
+  PRIMARY KEY (script, seq)
+) STRICT`;
+const CREATE_UPDATE_JOURNAL = UPDATE_JOURNAL_SCHEMA + "; " + UPDATE_QUARANTINE_SCHEMA;
+const CURRENT_SCHEMAS = { ...V11_SCHEMAS, update_journal: UPDATE_JOURNAL_SCHEMA, update_quarantine: UPDATE_QUARANTINE_SCHEMA };
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -88,6 +106,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 8) return V8_SCHEMAS;
   if (version === 9) return V9_SCHEMAS;
   if (version === 10) return V10_SCHEMAS;
+  if (version === 11) return V11_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -181,7 +200,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V10_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V11_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V10_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V11_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; ${CREATE_UPDATE_JOURNAL}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -220,9 +239,9 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
         if (version < 8) db.exec(VERSION_EDITORS_SCHEMA);
         if (version < 9) db.exec(CREATE_HISTORY);
         if (version < 10) db.exec(`ALTER TABLE scripts ADD COLUMN ${EDITORS_CAN_NAME}`);
-        db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCESS_LEVEL};
-          UPDATE invitations SET access_level = 'owner' WHERE role = 'owner';
-          PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+        if (version < 11) db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCESS_LEVEL};
+          UPDATE invitations SET access_level = 'owner' WHERE role = 'owner'`);
+        db.exec(`${CREATE_UPDATE_JOURNAL}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;

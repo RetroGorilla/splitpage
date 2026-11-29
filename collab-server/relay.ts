@@ -34,9 +34,11 @@ import { RequestError } from "./request-body.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
 import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from "./storage.ts";
+import { containsUpdate, hasPendingUpdates, integratedState, updateJournal } from "./update-journal.ts";
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
+import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../shared/collaboration-durability.ts";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal } from "../shared/collaboration-restore.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-transfer.ts";
 
@@ -47,6 +49,28 @@ const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
 function failShutdown(message: string): never {
   writeSync(2, message + "\n");
   process.exit(1);
+}
+
+function* editorNames(document: Document, connection: Connection) {
+  for (const client of document.getClients(connection)) {
+    if (typeof client !== "number") continue;
+    const profile: unknown = document.awareness.getStates().get(client)?.[PRESENCE_FIELD];
+    const name = profile && typeof profile === "object" && "name" in profile ? presenceName(profile.name) : "";
+    if (name) yield name;
+  }
+}
+
+function barrierRequest(payload: string): { requestId: string; update?: string } | undefined {
+  if (payload[0] !== "{") return;
+  try {
+    const value: unknown = JSON.parse(payload);
+    if (!value || typeof value !== "object" || !("kind" in value) || value.kind !== DURABILITY_BARRIER ||
+        !("requestId" in value) || typeof value.requestId !== "string" || !value.requestId || value.requestId.length > 128) return;
+    if (!("update" in value)) return { requestId: value.requestId };
+    if (typeof value.update === "string" && value.update.length > 0) return { requestId: value.requestId, update: value.update };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", extensions: Extension[] = []) {
@@ -66,6 +90,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let access: ReturnType<typeof scriptAccess>;
   let versions: ReturnType<typeof versionStorage>;
   let history: ReturnType<typeof historyStorage>;
+  let journal: ReturnType<typeof updateJournal>;
   try {
     const previousVersion = storedDatabaseVersion(directory);
     if (previousVersion !== undefined && previousVersion < STORAGE_VERSION) await backupRelay(env);
@@ -73,7 +98,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     access = scriptAccess(db, limits.hasConnectedInvitation);
     pictures = pictureApi(db, directory, access, origins, maxUploadsInFlight);
     versions = versionStorage(db);
-    history = historyStorage(db);
+    journal = updateJournal(db);
+    history = historyStorage(db, journal);
     versions.reclaim();
   } catch (error) {
     db?.close();
@@ -100,10 +126,16 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   };
   const editingNames = new WeakMap<Document, Set<string>>();
   const reconnecting = new WeakSet<Document>();
+  const appliedThrough = new WeakMap<Document, number>();
+  const coveredThrough = new WeakMap<Document, number>();
+  const temporaryReadOnly = new WeakSet<Connection>();
+  const refusedWrite = new WeakSet<Connection>();
   const storage = new Database({
     async fetch({ documentName }) {
       try {
-        return diagnostics.timeLoad(() => history.load(documentName));
+        return diagnostics.timeLoad(() => journal.replay(documentName, history.load(documentName),
+          (document, state, editors, returning, through, quarantine) =>
+            history.store(documentName, document, state, editors, returning, through, quarantine)));
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-load-failed" };
         throw error;
@@ -111,7 +143,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     },
     async store({ document, documentName, state }) {
       try {
-        diagnostics.timeStore(() => history.store(documentName, document, state, editingNames.get(document), reconnecting.has(document)));
+        diagnostics.timeStore(() => history.store(documentName, document, state,
+          editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0));
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
@@ -211,7 +244,9 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     }
   };
 
-  const writes = new WeakMap<Document, { connection: Connection; done: Promise<void>; release: () => void; returning: boolean }>();
+  const writes = new WeakMap<Document, {
+    connection: Connection; done: Promise<void>; release: () => void; returning: boolean; seq: number;
+  }>();
   async function commitRestore(
     script: string, target: number, expected: Y.Snapshot, update: Uint8Array, restoredBy: string, authorize: () => void
   ) {
@@ -248,9 +283,9 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         if (Y.equalSnapshots(before, after)) return "noop";
         let beforeSequence: number;
         try {
-          beforeSequence = history.commitRestore(script, before, after, Y.encodeStateAsUpdate(candidate), {
+          beforeSequence = history.commitRestore(script, before, after, integratedState(candidate, after), {
             targetSequence: target, targetName: cut.name, restoredBy
-          }, editingNames.get(document), reconnecting.has(document));
+          }, editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0);
         } catch (error) {
           lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
           throw error;
@@ -352,6 +387,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       connection.onClose(() => {
         limits.releaseInvitation(reservationId);
       });
+      if (!connection.readOnly && !journal.quarantined(documentName)) connection.sendStateless(DURABLE_ACKS);
     },
     async onDisconnect({ context }) {
       if (context?.reservationId) limits.releaseInvitation(context.reservationId);
@@ -359,11 +395,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async onChange({ document, connection }) {
       if (!connection) return;
       if (writes.get(document)?.returning) reconnecting.add(document);
-      for (const client of document.getClients(connection)) {
-        if (typeof client !== "number") continue;
-        const profile: unknown = document.awareness.getStates().get(client)?.[PRESENCE_FIELD];
-        const name = profile && typeof profile === "object" && "name" in profile ? presenceName(profile.name) : "";
-        if (!name) continue;
+      for (const name of editorNames(document, connection)) {
         let names = editingNames.get(document);
         if (!names) editingNames.set(document, names = new Set());
         names.add(name);
@@ -389,26 +421,71 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       }
       const returning = type === messageYjsSyncStep2 && !(payload.length === 2 && payload[0] === 0 && payload[1] === 0);
       if (connection.readOnly || (!returning && type !== messageYjsUpdate)) return;
+      try {
+        Y.decodeUpdate(payload);
+      } catch {
+        throw { code: 4400, reason: "invalid-update" };
+      }
       // why: the stock receiver awaits this hook before applying, so attribution must stay with its update
       let active = writes.get(document);
       while (active) {
         await active.done;
         active = writes.get(document);
       }
+      if (connection.readOnly) return;
+      const editor = editorNames(document, connection).next().value ?? null;
       requireAccess(context, document.name, "write");
+      let seq: number;
+      try {
+        seq = journal.append(document.name, payload, editor, returning, appliedThrough.get(document) ?? 0);
+      } catch {
+        lastStorageFailure = { at: new Date().toISOString(), reason: STORAGE_UNAVAILABLE };
+        refusedWrite.add(connection);
+        temporaryReadOnly.add(connection);
+        connection.readOnly = true;
+        connection.sendStateless(STORAGE_UNAVAILABLE);
+        return;
+      }
       let release!: () => void;
       const done = new Promise<void>(resolve => { release = resolve; });
-      writes.set(document, { connection, done, release, returning });
+      writes.set(document, { connection, done, release, returning, seq });
     },
     async afterHandleMessage({ document, connection, context }) {
-      const active = writes.get(document);
-      if (active?.connection === connection) {
-        writes.delete(document);
-        active.release();
+      try {
+        const active = writes.get(document);
+        if (active?.connection === connection) {
+          appliedThrough.set(document, active.seq);
+          writes.delete(document);
+          active.release();
+        }
+        if (context.restoreSync === "reply") {
+          context.restoreSync = "ready";
+          connection.sendStateless(historyRestoreSignal("sync", history.latestRestore(document.name)));
+        }
+      } finally {
+        if (temporaryReadOnly.delete(connection)) connection.readOnly = false;
       }
-      if (context.restoreSync === "reply") {
-        context.restoreSync = "ready";
-        connection.sendStateless(historyRestoreSignal("sync", history.latestRestore(document.name)));
+    },
+    async onStateless({ connection, document, payload }) {
+      const request = barrierRequest(payload);
+      if (!request || connection.readOnly || refusedWrite.has(connection) || writes.has(document) ||
+          hasPendingUpdates(document)) return;
+      const context = connection.context as Admission;
+      try {
+        if (journal.quarantined(document.name) || access.refusal(context.invitationId, "write", document.name)) return;
+        const cut = Y.snapshot(document);
+        const through = appliedThrough.get(document) ?? 0;
+        // why: an uncovered earlier row can prevent replay of later writes, even from another connection.
+        if (!journal.covers(document.name, cut, coveredThrough.get(document) ?? 0, through)) return;
+        coveredThrough.set(document, through);
+        if (request.update !== undefined) {
+          const update = Buffer.from(request.update, "base64");
+          if (update.toString("base64") !== request.update || !containsUpdate(cut, update)) return;
+        }
+        connection.sendStateless(JSON.stringify({ kind: DURABLE_ACK, requestId: request.requestId }));
+      } catch {
+        // why: Hocuspocus does not await the stateless hook. A failed read must fail closed without rejecting it.
+        lastStorageFailure = { at: new Date().toISOString(), reason: STORAGE_UNAVAILABLE };
       }
     },
     async onDestroy() {

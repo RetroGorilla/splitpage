@@ -163,6 +163,14 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
       throw new RelayError("Relay backup contains an orphaned history snapshot or marker.");
     }
   }
+  if (version >= 12) {
+    for (const table of ["update_journal", "update_quarantine"]) {
+      verifyRows(source, copy, table, `SELECT * FROM ${table} ORDER BY script, seq`);
+      if (copy.prepare(`PRAGMA foreign_key_check(${table})`).get()) {
+        throw new RelayError("Relay backup contains an orphaned update.");
+      }
+    }
+  }
 }
 
 export function backupGrowthBytes(directory: string): number {

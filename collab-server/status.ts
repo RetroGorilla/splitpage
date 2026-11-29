@@ -47,7 +47,7 @@ export interface RelayCapacity {
 
 export interface StorageFailureRecord {
   readonly at: string;
-  readonly reason: "document-load-failed" | "document-store-failed";
+  readonly reason: "document-load-failed" | "document-store-failed" | "storage-unavailable";
 }
 
 export interface RelayStatusSnapshot {
@@ -66,6 +66,7 @@ export interface RelayStatusSnapshot {
   readonly lastVersionFailure: null;
   readonly lastStorageFailure: StorageFailureRecord | null;
   readonly lastBackupAt: string | null;
+  readonly updateQuarantine: readonly { readonly key: string; readonly rows: number; readonly bytes: number }[];
   readonly capacity: RelayCapacity;
 }
 
@@ -122,6 +123,8 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
   const authorize = managementAuthorizer(secret);
   const storedBytes = db.prepare("SELECT coalesce(sum(length(state)), 0) AS bytes FROM documents");
   const snapshotBytes = db.prepare("SELECT coalesce(sum(length(encoded_snapshot)), 0) AS bytes FROM history_snapshots");
+  const quarantined = db.prepare(`SELECT script, count(*) AS rows, sum(length(payload)) AS bytes
+    FROM update_quarantine WHERE verified_at IS NULL GROUP BY script ORDER BY script`);
   const scriptUsage = db.prepare(`SELECT script.name AS id,
     coalesce((SELECT length(state) FROM documents WHERE documents.name = script.name), 0) AS live,
     (SELECT coalesce(sum(length(encoded_snapshot)), 0) FROM history_snapshots AS cut WHERE cut.script = script.name) AS history,
@@ -216,6 +219,9 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
         lastVersionFailure: null,
         lastStorageFailure: sources.lastStorageFailure(),
         lastBackupAt: lastBackupTime(directory),
+        updateQuarantine: quarantined.all().map(row => ({
+          key: scriptUsageKey(String(row.script)), rows: Number(row.rows), bytes: Number(row.bytes)
+        })),
         capacity: capacity(pictureBytes)
       };
       response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(snapshot));

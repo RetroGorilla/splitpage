@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import * as Y from "yjs";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
+import { journalProbe } from "./server-journal-probe.ts";
 import { appendText, serverHarness, storedText } from "./server-harness.ts";
 
 for (const how of ["clean", "kill"] as const) {
@@ -59,7 +61,7 @@ for (const how of ["clean", "kill"] as const) {
         const restarted = kit.launch({ SPLITPAGE_PORT: String(port) });
         assert.equal(await restarted.port(), port);
         const fresh = kit.copy(port);
-        const expectedFinal = survivors ? "word returned" : expectedOnDisk;
+        const expectedFinal = "word returned";
         await kit.until(() => (fresh.relay.status().firstSyncDone && fresh.text() === expectedFinal) || undefined);
         let pendingReturned: number | null = null;
         if (survivors) {
@@ -68,17 +70,59 @@ for (const how of ["clean", "kill"] as const) {
           pendingReturned = writer.pending();
           assert.equal(writer.events.slice(reconnectFrom).some(event =>
             event.kind === "status" && event.status.pendingChangeCount === 1), true);
-          if (expectedOnDisk !== expectedFinal) {
-            await kit.until(() => restarted.messages.includes("stored") || undefined);
-            assert.equal(storedText(kit.directory), expectedFinal);
-          }
         }
+        assert.equal(storedText(kit.directory), expectedFinal);
         assert.deepEqual([pendingBefore, pendingAfterApply, pendingAtStop, pendingOffline, pendingReturned],
           [0, 0, 0, 0, survivors ? 0 : null]);
         t.diagnostic(`disk at restart: ${expectedOnDisk}; fresh copy: ${expectedFinal}; pending: 0 → 1 → 0 → 0 → 0 → ${survivors ? "1 → 0" : "closed"}`);
       });
     }
   }
+}
+
+for (const point of ["before-commit", "after-commit", "before-ack", "after-ack", "trim"] as const) {
+  test(`journal survives process kill at ${point} with no returning clients`, { timeout: 30_000 }, async t => {
+    const kit = serverHarness(t);
+    kit.seed();
+    const first = kit.launch({ SPLITPAGE_STORE_DEBOUNCE_MS: "60000", SPLITPAGE_STORE_MAX_DEBOUNCE_MS: "60000" });
+    const writer = await journalProbe(t, await first.port(), kit.invitation().token);
+    const source = new Y.Doc();
+    t.after(() => source.destroy());
+    source.getText("crash").insert(0, "recover me");
+    const update = Y.encodeStateAsUpdate(source);
+
+    if (point !== "after-ack" && point !== "trim") {
+      first.send(`crash:${point}`);
+      await kit.until(() => first.messages.includes("crash-armed") || undefined);
+    }
+    writer.update(update);
+    if (point === "after-ack" || point === "trim") {
+      await writer.until(() => writer.statuses[0] === true || undefined);
+      writer.barrier("crash", update);
+      await writer.until(() => writer.confirmed("crash") || undefined);
+      if (point === "trim") {
+        first.send("crash:trim");
+        await kit.until(() => first.messages.includes("crash-armed") || undefined);
+        first.send("force-store");
+        await kit.until(() => first.messages.includes("crash:trim") || undefined);
+      }
+    } else {
+      await kit.until(() => first.messages.includes(`crash:${point}`) || undefined);
+      assert.deepEqual(writer.statuses, []);
+    }
+    {
+      using persisted = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+      assert.equal(persisted.prepare("SELECT count(*) AS rows FROM update_journal").get()?.rows, point === "before-commit" ? 0 : 1);
+      assert.equal(persisted.prepare("SELECT version_generation FROM documents").get()?.version_generation, 0);
+    }
+    assert.deepEqual(await first.stop("kill"), { code: null, exitSignal: "SIGKILL" });
+    await writer.closed();
+    const fresh = await journalProbe(t, await kit.launch().port(), kit.invitation().token);
+    assert.equal(Y.snapshotContainsUpdate(Y.snapshot(fresh.doc), update), point !== "before-commit");
+    assert.equal(fresh.doc.getText("crash").toString(), point === "before-commit" ? "" : "recover me");
+    using recovered = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+    assert.equal(recovered.prepare("SELECT count(*) AS rows FROM update_journal").get()?.rows, 0);
+  });
 }
 
 test("one relay owns a data folder until it exits, and a crash releases the lock", { timeout: 30_000 }, async t => {

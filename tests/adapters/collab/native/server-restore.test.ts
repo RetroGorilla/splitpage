@@ -61,6 +61,7 @@ async function setup(t: TestContext) {
     snapshots: db.prepare("SELECT * FROM history_snapshots WHERE script = ? ORDER BY sequence").all(scriptId),
     markers: db.prepare("SELECT * FROM history_markers WHERE script = ? ORDER BY id").all(scriptId)
   }));
+  const journalRows = () => inspect(db => db.prepare("SELECT seq, payload FROM update_journal WHERE script = ? ORDER BY seq").all(scriptId));
   function commit({ snapshot = expected, bytes = update, token = ownerToken, target = 1, trailing = new Uint8Array() } = {}) {
     const encoded = Buffer.concat([Y.encodeSnapshotV2(snapshot), trailing]);
     const length = Buffer.alloc(4);
@@ -76,7 +77,7 @@ async function setup(t: TestContext) {
   }>;
   return {
     kit, run, scriptId, writer, peer, owner, guest, original, before, tagId, expected, url, update,
-    commit, marker, list, stored, historyRows, inspect
+    commit, marker, list, stored, historyRows, journalRows, inspect
   };
 }
 
@@ -198,6 +199,8 @@ test("a no-op restore does not persist an out-of-order update waiting for its de
   });
   provider.configuration.websocketProvider.send(toUint8Array(frame));
   await acknowledged.promise;
+  const journal = f.journalRows();
+  assert.equal(journal.length, 1);
   const response = await f.commit({ target: 2, bytes: new Uint8Array() });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { kind: "noop" });
@@ -205,6 +208,7 @@ test("a no-op restore does not persist an out-of-order update waiting for its de
   assert.equal((await f.run.stop("clean")).code, 0);
   assert.deepEqual(f.stored(), before);
   assert.deepEqual(f.historyRows(), history);
+  assert.deepEqual(f.journalRows(), journal);
 });
 
 test("a stale restore and a no-op leave a collaborator's pending store intact", async t => {
@@ -214,12 +218,15 @@ test("a stale restore and a no-op leave a collaborator's pending store intact", 
   await f.kit.until(() => f.run.messages.includes("armed") || undefined);
   written(f.peer.session.commands.setField(statusField, "ready"));
   await f.kit.until(() => f.writer.session.document().rows[0]?.status === "ready" || undefined);
+  const journal = f.journalRows();
+  assert.equal(journal.length, 1);
   assert.equal((await f.commit()).status, 409);
   const snapshot = Y.snapshot(f.writer.session.ydoc);
   const response = await f.commit({ target: 2, snapshot, bytes: new Uint8Array() });
   assert.deepEqual(await response.json(), { kind: "noop" });
   assert.deepEqual(f.stored(), before);
   assert.deepEqual(f.historyRows(), history);
+  assert.deepEqual(f.journalRows(), journal);
   f.run.send("release");
   await f.kit.until(() => f.run.messages.filter(message => message === `stored:${f.scriptId}`).length >= 2 || undefined);
   assert.equal(f.stored()?.version_generation, Number(before?.version_generation) + 1);
@@ -289,7 +296,9 @@ test("restore captures edits that are already live while their normal store is s
   const snapshot = Y.snapshot(f.writer.session.ydoc);
   const bytes = buildNativeRestoreUpdate(f.writer.session.ydoc, original);
   assert.ok(bytes);
+  assert.equal(f.journalRows().length, 1);
   assert.deepEqual(await (await f.commit({ snapshot, bytes })).json(), { kind: "restored" });
+  assert.deepEqual(f.journalRows(), []);
   f.run.send("release");
   const { cuts } = await f.list();
   assert.deepEqual(cuts.map(cut => cut.sequence), [4, 3, 2, 1]);
