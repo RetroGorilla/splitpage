@@ -1,5 +1,5 @@
 ﻿import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { IDBObjectStore } from "fake-indexeddb";
@@ -23,7 +23,10 @@ import { sharedUndoRoute } from "../../../../src/bootstrap/wiring/undo.ts";
 import { openDocument } from "../../../../src/bootstrap/wiring/transition-owners.ts";
 import { screen } from "../../../../src/bootstrap/wiring/ports/screen.ts";
 import { cycleRowStatus } from "../../../../src/bootstrap/wiring/beat-status.ts";
-import { NAME, serverHarness } from "./server-harness.ts";
+import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { RelayBridge, RelaySignals } from "./relay-harness.ts";
+import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
 import { printDialog } from "../../../../src/bootstrap/wiring/ports/printing.ts";
 import { restoreDesktop, useDesktopForTest } from "../../../../src/adapters/desktop/desktop-port.ts";
@@ -179,6 +182,52 @@ before(async () => {
   await finishStartup();
 });
 after(closeApp);
+
+test("joining from a relay invitation clears old Undo when a restore lands before the live sync", { timeout: 10_000 }, async t => {
+  const kit = serverHarness(t);
+  const run = kit.launch();
+  const port = await run.port();
+  const source = seedSession({ A: "alpha", B: "bravo", C: "charlie" });
+  const state = source.encodeState();
+  source.close();
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state);
+  assert.ok(owner && guest);
+  const writer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
+  await kit.until(() => writer.text() === "alpha" || undefined);
+  typeAt(writer.session, 0, "new ");
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+  const http = sharedHistoryHttp(`http://127.0.0.1:${port}`, scriptId, owner.token);
+  const proposal = prepareNativeHistoryRestore(await writer.relay.readHistoryBase(t.signal), await http.read(1, t.signal));
+
+  const signals = new RelaySignals(t.signal);
+  const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, signals, ORIGIN);
+  const uploads: (() => void)[] = [];
+  let held = true;
+  bridge.configure = link => {
+    if (bridge.links.length === 2) link.upload = (_, forward) => { if (held) uploads.push(forward); else forward(); };
+  };
+  t.after(async () => {
+    try { await hook().leave(); }
+    finally { await bridge.close(); }
+  });
+  const result = await hook().enterRetained({ ...identity(scriptId), relayUrl: await bridge.listen(), invitation: { token: guest.token } });
+  assert.deepEqual(result, ok);
+  await signals.until(() => uploads.length > 0 || undefined);
+  assert.equal(currentDocument()?.rows[0]?.audioText, "new alpha");
+  cycleRowStatus("B");
+  cycleRowStatus("C");
+  assert.equal(sharedUndoRoute()?.actions.undo().ok, true);
+
+  assert.equal(await http.restore(1, proposal, "Owner", t.signal), "restored");
+  held = false;
+  uploads.forEach(forward => forward());
+  while (currentDocument()?.rows[0]?.audioText !== "alpha") await delay(10, undefined, { signal: t.signal });
+  assert.equal(currentDocument()?.rows[1]?.status, "ready");
+  assert.deepEqual(sharedUndoRoute()?.actions.undo(), { ok: false, empty: true });
+  assert.deepEqual(sharedUndoRoute()?.actions.redo(), { ok: false, empty: true });
+  cycleRowStatus("C");
+  assert.equal(sharedUndoRoute()?.actions.undo().ok, true);
+});
 
 async function currentText() {
   const { currentDocument } = await import("../../../../src/bootstrap/wiring/session-owner.ts");

@@ -6,7 +6,9 @@ import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { openNativeRelay } from "../../adapters/collab/native/relay.ts";
 import { sharedPresence } from "./ports/presence.ts";
 import type { NativeRelayEvent } from "../../adapters/collab/native/relay.ts";
-import { InvitationSnapshotError, readInvitationSnapshot } from "../../adapters/collab/native/invitation-snapshot.ts";
+import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
+import type { NativeInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
+import { nativeStoreSession } from "../../adapters/collab/native/local-store.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage } from "../../application/collaboration/state.ts";
@@ -70,7 +72,7 @@ function trackClosing(name: string, replica: RetainedReplica): void {
 export interface RetainedSharedScript {
   readonly deployment: string;
   readonly script: string;
-  readonly invitation?: { readonly token: string; readonly guestLinkToken?: string; readonly state?: Uint8Array };
+  readonly invitation?: Partial<NativeInvitationSeed> & { readonly token: string; readonly guestLinkToken?: string };
   readonly created?: {
     readonly membership: NativeMembershipRecord;
     readonly state: Uint8Array;
@@ -288,7 +290,9 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         const { token, guestLinkToken } = entry.invitation;
         const invited: NativeMembershipRecord = { role: "guest", token, ...(guestLinkToken && { guestLinkToken }) };
         if (entry.relayUrl) {
-          state ??= await readInvitationSnapshot(entry.relayUrl, entry.script, entry.invitation.token, signal);
+          const seed = state ? { state, lastRestore: entry.invitation.lastRestore }
+            : await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          state = seed.state;
           const preview = openNativeSession({ kind: "stored-script", state }, { actor: ports.editor(), sanitize: sanitizeHtml });
           try {
             if (replica.restored && !applyNativePeerUpdate(preview, replica.session.encodeState())) return SHARED_ENTER_FAILED;
@@ -297,7 +301,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             if (pictureProblem) return pictureProblem;
           } finally { pictures?.stop(); pictures = undefined; preview.close(); }
           signal?.throwIfAborted();
-          if (!replica.restored && !applyNativePeerUpdate(replica.session, state)) return SHARED_ENTER_FAILED;
+          if (!replica.restored) {
+            if (!applyNativePeerUpdate(replica.session, state)) return SHARED_ENTER_FAILED;
+            // why: a relay can upgrade before live sync, so a legacy seed has no acknowledged restore.
+            nativeStoreSession(replica.session)?.rememberRestore(seed.lastRestore ?? 0);
+          }
           if (!replica.session.isStoredScript() || (await replica.flush()).kind !== "stored" || replica.hasUnstoredChanges()) {
             return SHARED_ENTER_FAILED;
           }

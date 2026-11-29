@@ -12,7 +12,7 @@ type Session = ReturnType<typeof openNativeSession>;
 type StoreReopen = (failed: Session) => Promise<Session>;
 interface StoreSession {
   readonly reopen: StoreReopen;
-  readonly retainedRestore: () => number | undefined;
+  readonly restoreBaseline: () => number | undefined;
   readonly rememberRestore: (sequence: number) => void;
 }
 let storeSessions: WeakMap<Session, StoreSession> | null = null;
@@ -170,7 +170,7 @@ export async function attachNativeLocalStore(
   }
   const listeners = new Set<(receipt: NativeLocalStoreReceipt) => void>();
   const closed = deferred<NativeLocalStoreClose>();
-  let rememberedRestore = storedRestore;
+  let rememberedRestore = retained ? storedRestore : undefined;
   let discard: ReturnType<typeof deferred<boolean>> | undefined;
   let released = false;
   let drained = deferred<NativeLocalStoreClose>();
@@ -333,8 +333,9 @@ export async function attachNativeLocalStore(
   }
 
   function rememberRestore(sequence: number): void {
-    if (!writeJournal || !session.pendingEdits || sequence <= rememberedRestore) return;
+    if (rememberedRestore !== undefined && sequence <= rememberedRestore) return;
     rememberedRestore = sequence;
+    if (sequence === 0 || !writeJournal || !session.pendingEdits) return;
     // why: a receipt must be stored after the replica writes that include its restore.
     pending.push({ kind: "journal", journalDirty: true, lastRestore: sequence });
     void flush();
@@ -383,7 +384,7 @@ export async function attachNativeLocalStore(
   function bind(): void {
     (storeSessions ??= new WeakMap()).set(session, {
       reopen,
-      retainedRestore: () => retained ? rememberedRestore : undefined,
+      restoreBaseline: () => rememberedRestore,
       rememberRestore
     });
     lastJournalRevision = journalCorrupt ? -1 : (session.pendingEdits?.revision() ?? 0);

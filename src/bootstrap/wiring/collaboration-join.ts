@@ -1,4 +1,4 @@
-import { InvitationSnapshotError, readInvitationSnapshot } from "../../adapters/collab/native/invitation-snapshot.ts";
+import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
 import { exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -67,8 +67,8 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
         const exchange = password === undefined ? null : await exchangeLinkPassword(origin, script, token, password, signal);
         if (exchange?.kind === "failed") return exchange;
         const credential = exchange?.token ?? token;
-        const state = await readInvitationSnapshot(relayUrl, script, credential, signal);
-        const preview = openNativeSession({ kind: "stored-script", state }, { actor: getEditorName(), sanitize: sanitizeHtml });
+        const seed = await readInvitationSeed(relayUrl, script, credential, signal);
+        const preview = openNativeSession({ kind: "stored-script", state: seed.state }, { actor: getEditorName(), sanitize: sanitizeHtml });
         try {
           if (!preview.isStoredScript()) return { kind: "failed", reason: "invalid-script" };
           const { title, rows } = preview.document();
@@ -82,7 +82,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
               const publish = holdDesktopDocumentPublication();
               try {
                 const outcome = await sharedEntry()?.enter({
-                  deployment, script, relayUrl, invitation: { token: credential, ...(credential !== token && { guestLinkToken: token }), state },
+                  deployment, script, relayUrl, invitation: { token: credential, ...(credential !== token && { guestLinkToken: token }), ...seed },
                   onRelayConnected: connected, onPictureProgress: progress
                 }, joining);
                 if (!outcome?.ok) return outcome?.reason ?? "opening-pending";

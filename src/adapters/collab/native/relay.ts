@@ -60,9 +60,9 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
   relayUrl.searchParams.set("schema", "1");
   const providerUrl = new URL(relayUrl);
   providerUrl.searchParams.set(HISTORY_RESTORE_QUERY, "1");
-  const retainedRestore = replica?.retainedRestore();
-  let hasDownloaded = retainedRestore !== undefined;
-  let seenRestore = retainedRestore ?? 0;
+  const restoreBaseline = replica?.restoreBaseline();
+  let hasDownloaded = restoreBaseline !== undefined;
+  let seenRestore = restoreBaseline ?? 0;
   let stopSettled: (() => void) | undefined;
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;

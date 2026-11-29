@@ -1,4 +1,5 @@
 import { Doc, encodeStateAsUpdate } from "yjs";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 
 export class InvitationSnapshotError extends Error {
@@ -10,13 +11,19 @@ export class InvitationSnapshotError extends Error {
   }
 }
 
-export async function readInvitationSnapshot(url: string, script: string, token: string, signal?: AbortSignal,
-  waitMs = 30_000): Promise<Uint8Array> {
+export interface NativeInvitationSeed {
+  readonly state: Uint8Array;
+  readonly lastRestore?: number;
+}
+
+async function captureInvitation(url: string, script: string, token: string, includeRestore: boolean,
+  signal?: AbortSignal, waitMs = 30_000): Promise<NativeInvitationSeed> {
   const relay = new URL(url);
   relay.searchParams.set("wire", "1");
   relay.searchParams.set("schema", "1");
+  if (includeRestore) relay.searchParams.set(HISTORY_RESTORE_QUERY, "1");
 
-  async function attempt(): Promise<Uint8Array | "stalled" | "dropped"> {
+  async function attempt(): Promise<NativeInvitationSeed | "stalled" | "dropped"> {
     signal?.throwIfAborted();
     const document = new Doc({ gc: false });
     let authenticated = false;
@@ -24,7 +31,12 @@ export async function readInvitationSnapshot(url: string, script: string, token:
     let abort: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const synced = await new Promise<"loaded" | "stalled" | "dropped">((resolve, reject) => {
+      const synced = await new Promise<NativeInvitationSeed | "stalled" | "dropped">((resolve, reject) => {
+        let awaitCheckpoint = false, downloaded = false;
+        function finish(lastRestore?: number) {
+          try { resolve({ state: encodeStateAsUpdate(document), ...(lastRestore !== undefined && { lastRestore }) }); }
+          catch (error) { reject(error); }
+        }
         abort = () => reject(signal?.reason);
         signal?.addEventListener("abort", abort, { once: true });
         timer = setTimeout(() => resolve(authenticated ? "stalled" : "dropped"), waitMs);
@@ -32,14 +44,28 @@ export async function readInvitationSnapshot(url: string, script: string, token:
           url: relay.href, name: script, token, document, awareness: null,
           onAuthenticated() { authenticated = true; },
           onAuthenticationFailed({ reason }) { reject(new InvitationSnapshotError(reason)); },
+          onStateless({ payload }) {
+            if (!includeRestore) return;
+            if (payload === HISTORY_RESTORE_DOWNLOAD) {
+              awaitCheckpoint = true;
+              provider?.awaitRestoreDownload();
+            } else if (awaitCheckpoint && downloaded) {
+              const restore = readHistoryRestoreSignal(payload);
+              // why: later frames can already be queued when the snapshot promise resumes.
+              if (restore?.kind === "sync") finish(restore.beforeSequence);
+            }
+          },
           onClose({ event }) {
             if (event.reason === "access-removed" || event.reason === "password-changed") reject(new InvitationSnapshotError(event.reason));
             else resolve("dropped");
           }
-        }, () => resolve("loaded"), () => {}, () => true);
+        }, () => {
+          downloaded = true;
+          if (!awaitCheckpoint) finish();
+        }, () => {}, () => true);
       });
       signal?.throwIfAborted();
-      return synced === "loaded" ? encodeStateAsUpdate(document) : synced;
+      return synced;
     } finally {
       clearTimeout(timer);
       if (abort) signal?.removeEventListener("abort", abort);
@@ -49,8 +75,17 @@ export async function readInvitationSnapshot(url: string, script: string, token:
   }
 
   const first = await attempt();
-  if (first instanceof Uint8Array) return first;
+  if (typeof first !== "string") return first;
   const second = await attempt();
-  if (second instanceof Uint8Array) return second;
+  if (typeof second !== "string") return second;
   throw new InvitationSnapshotError(second === "stalled" ? "script-too-large-for-connection" : "relay-unreachable");
+}
+
+export function readInvitationSeed(url: string, script: string, token: string, signal?: AbortSignal): Promise<NativeInvitationSeed> {
+  return captureInvitation(url, script, token, true, signal);
+}
+
+export async function readInvitationSnapshot(url: string, script: string, token: string, signal?: AbortSignal,
+  waitMs = 30_000): Promise<Uint8Array> {
+  return (await captureInvitation(url, script, token, false, signal, waitMs)).state;
 }

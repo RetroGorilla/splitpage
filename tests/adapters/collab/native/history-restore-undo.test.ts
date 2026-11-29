@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { MessageType } from "@hocuspocus/provider";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import * as Y from "yjs";
+import { readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
+import { readInvitationSeed } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
+import { nativeStoreSession } from "../../../../src/adapters/collab/native/local-store.ts";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
@@ -41,6 +46,123 @@ async function setup(t: TestContext) {
   };
   return { kit, run, port, scriptId, guest, writer, http, prepare, latest, waitForStore };
 }
+
+for (const restore of ["waiting to connect", "already in seed", "none"] as const) {
+  test(`a fresh IndexedDB invitation catches up with restore ${restore}`, async t => {
+    const f = await setup(t);
+    const stored = f.waitForStore();
+    written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "new ", {}));
+    await stored;
+    const proposal = await f.prepare(1);
+    assert.ok(proposal.update);
+    assert.equal(Y.decodeUpdate(proposal.update).structs.length, 0);
+    const beforeSequence = await f.latest();
+    if (restore === "already in seed") assert.equal(await f.http.restore(1, proposal, "Owner", t.signal), "restored");
+    const { state, lastRestore } = await readInvitationSeed(`ws://127.0.0.1:${f.port}`, f.scriptId, f.guest.token, t.signal);
+    assert.equal(lastRestore, restore === "already in seed" ? beforeSequence : 0);
+    const { store } = fixture();
+    const replica = await store.open(f.scriptId, journalOptions);
+    assert.equal(replica.kind, "opened");
+    assert.equal(replica.restored, false);
+    const session = replica.session;
+    Y.applyUpdate(session.ydoc, state);
+    const storeSession = nativeStoreSession(session);
+    assert.ok(storeSession && lastRestore !== undefined);
+    storeSession.rememberRestore(lastRestore);
+    assert.equal(session.document().rows[0]?.audioText, restore === "already in seed" ? "alpha" : "new alpha");
+    assert.equal((await replica.flush()).kind, "stored");
+
+    const signals = new RelaySignals(AbortSignal.any([t.signal, AbortSignal.timeout(10_000)]));
+    const bridge = new RelayBridge(`ws://127.0.0.1:${f.port}`, signals, ORIGIN);
+    t.after(() => bridge.close());
+    const uploads: (() => void)[] = [];
+    let held = true;
+    bridge.configure = link => { link.upload = (_, forward) => { if (held) uploads.push(forward); else forward(); }; };
+    const events: NativeRelayEvent[] = [];
+    const relay = openNativeRelay(session, {
+      url: await bridge.listen(), name: f.scriptId, token: f.guest.token, sessionOptions: journalOptions, reopen: replica.reopen,
+      onEvent(event) {
+        events.push(event);
+        if (event.kind === "synced") relay.releaseOfflineGate();
+        signals.notify();
+      }
+    });
+    t.after(async () => { relay.close(); await replica.closed; });
+    await signals.until(() => bridge.links.length === 1 || undefined);
+    written(session.commands.setField(statusField("B"), "ready"));
+    written(session.commands.setField(statusField("C"), "shot"));
+    written(session.commands.undo());
+    if (restore === "waiting to connect") assert.equal(await f.http.restore(1, proposal, "Owner", t.signal), "restored");
+    held = false;
+    uploads.forEach(forward => forward());
+    await signals.until(() => events.some(event => event.kind === "synced") || undefined);
+    await f.kit.until(() => f.writer.session.document().rows[1]?.status === "ready" || undefined);
+    assert.equal(session.document().rows[0]?.audioText, restore === "none" ? "new alpha" : "alpha");
+    assert.deepEqual(session.document(), f.writer.session.document());
+    if (restore === "waiting to connect") {
+      assert.deepEqual(restoreEvents(events), [{ kind: "restored", beforeSequence }]);
+      assert.equal(session.commands.undo().kind, "unchanged");
+      assert.equal(session.commands.redo().kind, "unchanged");
+    } else {
+      assert.deepEqual(restoreEvents(events), []);
+      written(session.commands.redo());
+      written(session.commands.undo());
+      written(session.commands.undo());
+    }
+    written(session.commands.setField(statusField("C"), "ready"));
+    if (restore === "waiting to connect") {
+      relay.reconnectWithToken(f.guest.token);
+      await signals.until(() => events.filter(event => event.kind === "synced").length === 2 || undefined);
+      assert.deepEqual(restoreEvents(events), [{ kind: "restored", beforeSequence }]);
+    }
+    written(session.commands.undo());
+    assert.equal(session.document().rows[2]?.status, "todo");
+  });
+}
+
+test("the invitation pairs the seed with its own sync checkpoint when a later restore is already on the wire", async t => {
+  const f = await setup(t);
+  const stored = f.waitForStore();
+  written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "new ", {}));
+  await stored;
+  const proposal = await f.prepare(1);
+  const beforeSequence = await f.latest();
+  const signals = new RelaySignals(AbortSignal.any([t.signal, AbortSignal.timeout(10_000)]));
+  const upstream = `ws://127.0.0.1:${f.port}`;
+  const bridge = new RelayBridge(upstream, signals, ORIGIN);
+  t.after(() => bridge.close());
+  let buffered: (() => void)[] | undefined;
+  bridge.configure = link => {
+    link.download = (frame, forward) => {
+      const decoder = createDecoder(frame);
+      readVarString(decoder);
+      const signal = readVarUint(decoder) === MessageType.Stateless && readHistoryRestoreSignal(readVarString(decoder));
+      if (signal && signal.kind === "sync") buffered = [];
+      if (buffered) buffered.push(forward);
+      else forward();
+    };
+  };
+  let captured = false;
+  const reading = readInvitationSeed(await bridge.listen(), f.scriptId, f.guest.token, t.signal).then(result => {
+    captured = true;
+    return result;
+  });
+  const waiting = await signals.until(() => buffered);
+  assert.equal(await f.http.restore(1, proposal, "Owner", t.signal), "restored");
+  await signals.until(() => waiting.length >= 3 || undefined);
+  assert.equal(captured, false);
+  buffered = undefined;
+  waiting.forEach(forward => forward());
+  const original = await reading;
+  const latest = await readInvitationSeed(upstream, f.scriptId, f.guest.token, t.signal);
+  for (const [result, sequence, text] of [[original, 0, "new alpha"], [latest, beforeSequence, "alpha"]] as const) {
+    const opened = openNativeSession({ kind: "stored-script", state: result.state }, STORE_OPTIONS);
+    try {
+      assert.equal(result.lastRestore, sequence);
+      assert.equal(opened.document().rows[0]?.audioText, text);
+    } finally { opened.close(); }
+  }
+});
 
 async function connectedHistory(t: TestContext) {
   const f = await setup(t);
