@@ -40,6 +40,7 @@ export interface SharedSessionPorts {
   readonly after?: SessionCounters | undefined;
   readonly refused?: ((reason: string) => void) | undefined;
   readonly unsupportedCommands?: string;
+  readonly readOnlyReason?: string;
 }
 
 export type SharedAdmissionRefusal = Extract<CommandOutcome, { readonly kind: "rejected" | "failed" }>;
@@ -229,6 +230,7 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
     if (disposed) return { kind: "rejected", reason: DISPOSED };
     const held = holds.at(-1);
     if (held !== undefined) return { kind: "rejected", reason: held };
+    if (ports.readOnlyReason) return { kind: "rejected", reason: ports.readOnlyReason };
     if (entered || delivering) return { kind: "rejected", reason: REENTERED };
     if (admitting) return null;
     admitting = true;

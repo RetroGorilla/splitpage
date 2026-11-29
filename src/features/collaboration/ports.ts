@@ -51,7 +51,8 @@ export interface SharedPopoverPorts {
   readonly presence: PresenceReads;
   readonly revealBeat: (id: string, side: "audioText" | "visualText") => void;
   readonly membership: () => {
-    readonly role: "guest" | "owner"; readonly link: string | null; readonly passwordRequired?: boolean; readonly editorsCanName?: boolean;
+    readonly localOnlyEdits?: boolean;
+    readonly role: "guest" | "owner" | "viewer"; readonly link: string | null; readonly passwordRequired?: boolean; readonly editorsCanName?: boolean;
   } | null;
   readonly desktopHandoff: () => string | null;
   readonly canManage: () => Promise<boolean>;

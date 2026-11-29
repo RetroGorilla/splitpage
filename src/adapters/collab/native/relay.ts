@@ -9,6 +9,7 @@ import { readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
+import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
 
@@ -35,6 +36,7 @@ export interface NativeRelayOptions {
   readonly url: string;
   readonly name: string;
   readonly token: string;
+  readonly readOnly?: boolean;
   readonly sessionOptions: NativeSessionOptions;
   readonly onEvent: (event: NativeRelayEvent) => void;
   readonly reopen?: (failed: Session) => Promise<Session>;
@@ -51,7 +53,7 @@ const TEMPORARY_REFUSALS = new Set([
   "rate-limited"
 ]);
 
-export function openNativeRelay(session: Session, { url, name, token, sessionOptions, onEvent, reopen, onPresence, now = () => performance.now() }: NativeRelayOptions) {
+export function openNativeRelay(session: Session, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence, now = () => performance.now() }: NativeRelayOptions) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
   const replica = nativeStoreSession(session);
   if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
@@ -62,6 +64,7 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
   const relayUrl = new URL(url);
   relayUrl.searchParams.set("wire", "1");
   relayUrl.searchParams.set("schema", "1");
+  relayUrl.searchParams.set(COLLABORATION_ROLES_QUERY, "1");
   const providerUrl = new URL(relayUrl);
   providerUrl.searchParams.set(HISTORY_RESTORE_QUERY, "1");
   const restoreBaseline = replica?.restoreBaseline();
@@ -102,7 +105,7 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
       | { readonly kind: "pending-update"; readonly beforeThrough: number }
       | { readonly kind: "update"; readonly through: number };
     const pendingSends: PendingSend[] = [];
-    const journal = target.pendingEdits;
+    const journal = readOnly ? undefined : target.pendingEdits;
     let offlineThrough = journal?.hasPending() ? journal.through() : 0;
     let maxBlockedConfirmation = 0;
     releaseGate = () => {
@@ -204,7 +207,7 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
         const connected = socketStatus === WebSocketStatus.Connected;
         if (connected === status.connected) return;
         updateStatus(connected
-          ? { connected, pendingChangeCount: Math.max(1, status.pendingChangeCount) }
+          ? { connected, pendingChangeCount: readOnly ? 0 : Math.max(1, status.pendingChangeCount) }
           : { connected });
         if (!connected) {
           const started = downloadStarted;
@@ -278,9 +281,9 @@ export function openNativeRelay(session: Session, { url, name, token, sessionOpt
       },
       onUnsyncedChanges({ number }) {
         if (publicationStopped) return;
-        updateStatus({ pendingChangeCount: number });
+        if (!readOnly) updateStatus({ pendingChangeCount: number });
       }
-    }, firstReply, stateRequest, target.checkPeerDelivery, confirmations);
+    }, firstReply, stateRequest, target.checkPeerDelivery, confirmations, readOnly);
     if (onPresence) {
       const send = bindNativePresence(attached, onPresence);
       sendPresence = send;

@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { imageDims, isSha256Hex, sniffImageMime } from "../shared/blob-policy.ts";
 import type { scriptAccess } from "./access.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
+import { RequestError } from "./request-body.ts";
 
 const PICTURE_BYTES = 16 * 1024 * 1024;
 const SCRIPT_BYTES = 200 * 1024 * 1024;
@@ -68,6 +69,7 @@ export function pictureApi(
       {
         await using file = await open(temporary, "wx", 0o600);
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+          if (access.refusal(invitation, "pictures:upload", script)) throw new RequestError(403);
           const data = chunk as Buffer;
           if (bytes + data.length > PICTURE_BYTES) return respond(response, 413);
           hash.update(data);
@@ -87,7 +89,7 @@ export function pictureApi(
       if (response.destroyed) return;
       const mime = sniffImageMime(data);
       if (!mime || mime !== request.headers["content-type"] || !imageDims(data)) return respond(response, 415);
-      if (!access.isValid(invitation)) return respond(response, 403);
+      if (access.refusal(invitation, "pictures:upload", script)) return respond(response, 403);
       const existing = find.get(script, sha);
       if (!existing && Number(total.get(script)?.bytes) + bytes > SCRIPT_BYTES) return respond(response, 413);
       const destination = join(pictures, sha);
@@ -144,11 +146,21 @@ export function pictureApi(
       respond(response, 503);
       return true;
     }
+    if (origin !== undefined && !origins.has(origin)) {
+      respond(response, 403);
+      return true;
+    }
+    if (request.method !== "GET" && request.method !== "PUT") {
+      response.setHeader("Allow", "GET, PUT");
+      respond(response, 405);
+      return true;
+    }
+    const action = request.method === "PUT" ? "pictures:upload" : "pictures:read";
     let script: string;
     let invitation: string;
     try {
       script = decodeURIComponent(encodedScript);
-      invitation = access.authenticate(script, /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "").id;
+      invitation = access.authenticate(script, /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "", true, action).id;
     } catch {
       respond(response, 403);
       return true;
@@ -162,21 +174,24 @@ export function pictureApi(
         } finally {
           uploads.delete(request);
         }
-      } else if (request.method === "GET") {
+      } else {
         const picture = find.get(script, sha);
         if (!picture) respond(response, 404);
         else {
           response.setHeader("X-Content-Type-Options", "nosniff");
           response.setHeader("Content-Type", String(picture.mime));
           response.setHeader("Content-Length", Number(picture.bytes));
-          await pipeline(createReadStream(join(pictures, sha)), response);
+          const name = script;
+          await pipeline(createReadStream(join(pictures, sha)), async function* (source: AsyncIterable<Buffer>) {
+            for await (const chunk of source) {
+              if (access.refusal(invitation, "pictures:read", name)) throw new Error("Picture access removed.");
+              yield chunk;
+            }
+          }, response);
         }
-      } else {
-        response.setHeader("Allow", "GET, PUT");
-        respond(response, 405);
       }
-    } catch {
-      if (!response.headersSent) respond(response, 500);
+    } catch (error) {
+      if (!response.headersSent) respond(response, error instanceof RequestError ? error.status : 500);
       else response.destroy();
     }
     return true;

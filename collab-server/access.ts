@@ -2,10 +2,11 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "no
 import type { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { RelayError } from "./config.ts";
+import { mayAccessScript } from "./policy.ts";
+import type { ScriptAccessLevel, ScriptCredentialKind } from "./policy.ts";
 import { MAX_DEVICE_CREDENTIALS_PER_SCRIPT } from "./storage.ts";
 
-export type InvitationRole = "owner" | "guest";
-type InvitationKind = "invitation" | "link" | "device";
+export type InvitationRole = "owner" | "guest" | "viewer";
 type LinkPasswordKey = { salt: Uint8Array; key: Uint8Array };
 const deriveKey = promisify(scrypt);
 
@@ -32,6 +33,8 @@ export interface AuthenticatedInvitation {
   readonly id: string;
   readonly role: InvitationRole;
   readonly parentLinkId?: string;
+  readonly level: ScriptAccessLevel;
+  readonly kind: ScriptCredentialKind;
 }
 
 export interface CreationRecord {
@@ -51,9 +54,13 @@ function hashesMatch(stored: unknown, candidate: Uint8Array): boolean {
 }
 
 export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => boolean = () => false) {
+  function principal(row: { access_level?: unknown; kind?: unknown }) {
+    return { level: row.access_level as ScriptAccessLevel, kind: row.kind as ScriptCredentialKind };
+  }
+
   const state = db.prepare("SELECT status, untouched FROM scripts WHERE name = ?");
-  const match = db.prepare("SELECT id, revoked, role, kind, revocation_reason, parent_link FROM invitations WHERE token_hash = ? AND script = ?");
-  const connection = db.prepare(`SELECT status, revoked, kind, revocation_reason, link_passwords.script AS protected
+  const match = db.prepare("SELECT id, revoked, access_level, kind, revocation_reason, parent_link FROM invitations WHERE token_hash = ? AND script = ?");
+  const connection = db.prepare(`SELECT status, invitations.script, revoked, access_level, kind, revocation_reason, link_passwords.script AS protected
     FROM invitations JOIN scripts ON scripts.name = invitations.script
     LEFT JOIN link_passwords ON link_passwords.script = scripts.name WHERE invitations.id = ?`);
   const password = db.prepare("SELECT salt, key FROM link_passwords WHERE script = ?");
@@ -61,8 +68,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     ON CONFLICT(script) DO UPDATE SET salt = excluded.salt, key = excluded.key`);
   const erasePassword = db.prepare("DELETE FROM link_passwords WHERE script = ?");
   const register = db.prepare("INSERT INTO scripts (name, status, untouched) VALUES (?, ?, ?)");
-  const issueRow = db.prepare(`INSERT INTO invitations (id, script, label, token_hash, role, creation_id, kind, parent_link)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const issueRow = db.prepare(`INSERT INTO invitations (id, script, label, token_hash, role, creation_id, kind, parent_link, access_level)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const revoke = db.prepare(`UPDATE invitations SET revoked = 1,
     revocation_reason = CASE WHEN kind = 'device' THEN 'access-removed' END
     WHERE id = ? OR parent_link = ?`);
@@ -88,14 +95,15 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const recordCreation = db.prepare("INSERT INTO creations (id, script, content_hash) VALUES (?, ?, ?)");
   const initialize = db.prepare("INSERT INTO documents (name, state, version_generation) VALUES (?, ?, 1)");
   const activate = db.prepare("UPDATE scripts SET status = 'active' WHERE name = ?");
-  const list = db.prepare("SELECT id, label, role, revoked FROM invitations WHERE script = ? ORDER BY id");
+  const list = db.prepare("SELECT id, label, access_level, revoked FROM invitations WHERE script = ? ORDER BY id");
   const listScriptsQuery = db.prepare("SELECT name, status, untouched FROM scripts ORDER BY name");
 
   function mintInvitation(name: string, label: string, role: InvitationRole, creationId: string | null,
-    kind: InvitationKind = "invitation", parentLink: string | null = null): IssuedInvitation {
+    kind: ScriptCredentialKind = "invitation", parentLink: string | null = null): IssuedInvitation {
     const id = randomUUID();
     const token = randomBytes(32).toString("base64url");
-    issueRow.run(id, name, label, tokenHash(token), role, creationId, kind, parentLink);
+    const level = role === "guest" ? "editor" : role;
+    issueRow.run(id, name, label, tokenHash(token), role === "viewer" ? "guest" : role, creationId, kind, parentLink, level);
     return { id, token, role };
   }
 
@@ -118,20 +126,31 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     return await deriveKey(value, salt, 32) as Buffer;
   }
 
-  function refusal(id: string): "access-removed" | "password-changed" | null {
+  function refusal(id: string, action = "connect", name?: string): "access-removed" | "password-changed" | "permission-denied" | null {
     const row = connection.get(id);
-    if (!row || row.status !== "active") return "access-removed";
+    if (!row || row.status !== "active" || (name !== undefined && row.script !== name)) return "access-removed";
     if (row.revoked) return row.revocation_reason === "password-changed" ? "password-changed" : "access-removed";
-    return row.kind === "link" && row.protected ? "password-changed" : null;
+    if (row.kind === "link" && row.protected) return "password-changed";
+    return mayAccessScript(principal(row), action) ? null : "permission-denied";
   }
 
   function activeLinkId(name: string, token: string): string | null {
     const invitation = match.get(tokenHash(token), name);
-    return invitation?.kind === "link" && invitation.revoked === 0 && state.get(name)?.status === "active"
+    return invitation && mayAccessScript(principal(invitation), "password:exchange") &&
+      invitation.revoked === 0 && state.get(name)?.status === "active"
       ? String(invitation.id) : null;
   }
 
+  function can(name: string, invitation: AuthenticatedInvitation, action: string): boolean {
+    return mayAccessScript(invitation, action, action === "history:name" && namingPolicy.get(name)?.editors_can_name === 1);
+  }
+
+  function canManage(invitation: ReturnType<typeof match.get>): boolean {
+    return !!invitation && !invitation.revoked && mayAccessScript(principal(invitation), "owner:manage");
+  }
+
   return {
+    can,
     findCreation,
     async create(creationId: string, bytes: Uint8Array, contentHash: Uint8Array, value?: string): Promise<CreatedScript> {
       const known = findCreation(creationId);
@@ -216,17 +235,17 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     },
     list(name: string) {
       if (!state.get(name)) return undefined;
-      return list.all(name).map(({ id, label, role, revoked }) => ({
+      return list.all(name).map(({ id, label, access_level, revoked }) => ({
         id: String(id),
         label: String(label),
-        role: role as InvitationRole,
+        role: (access_level === "editor" ? "guest" : access_level) as InvitationRole,
         state: revoked ? "revoked" : "active"
       }));
     },
     register(name: string, status: "pending" | "active"): void {
       register.run(name, status, 0);
     },
-    authenticate(name: string, token: string, markUsed = true): AuthenticatedInvitation {
+    authenticate(name: string, token: string, markUsed = true, action = "connect"): AuthenticatedInvitation {
       let result: AuthenticatedInvitation | undefined;
       let failure: { reason: string } | undefined;
       db.exec("BEGIN IMMEDIATE");
@@ -240,11 +259,15 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           else if (invitation.revoked) failure = { reason: String(invitation.revocation_reason ?? "invitation-revoked") };
           else if (invitation.kind === "link" && password.get(name)) failure = { reason: "password-changed" };
           else {
-            if (markUsed) clearUntouched.run(name);
-            result = {
-              id: String(invitation.id), role: invitation.role as InvitationRole,
+            const credential = principal(invitation);
+            const authenticated: AuthenticatedInvitation = {
+              ...credential, id: String(invitation.id), role: credential.level === "editor" ? "guest" : credential.level,
               ...(typeof invitation.parent_link === "string" && { parentLinkId: invitation.parent_link })
             };
+            if (can(name, authenticated, action)) {
+              if (markUsed) clearUntouched.run(name);
+              result = authenticated;
+            }
           }
         }
         db.exec("COMMIT");
@@ -262,19 +285,13 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         const invitation = match.get(tokenHash(token), name);
         if (!invitation) {
           outcome = "unknown";
-        } else if (invitation.revoked) {
+        } else if (!canManage(invitation)) {
           outcome = "forbidden";
         } else {
           const status = state.get(name)?.status;
           if (status === "active") {
-            if (invitation.role === "owner") {
-              clearUntouched.run(name);
-              outcome = "allowed";
-            } else {
-              outcome = "forbidden";
-            }
-          } else if (invitation.role !== "owner") {
-            outcome = "forbidden";
+            clearUntouched.run(name);
+            outcome = "allowed";
           } else if (allowDeleted && status === "deleted") {
             outcome = "already-deleted";
           } else {
@@ -289,9 +306,6 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       return outcome;
     },
     refusal,
-    isValid(id: string): boolean {
-      return refusal(id) === null;
-    },
     activeLink(name: string, token: string): boolean {
       return activeLinkId(name, token) !== null;
     },
@@ -335,7 +349,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       try {
         const invitation = token === null ? null : match.get(tokenHash(token), name);
         const allowed = state.get(name)?.status === "active"
-          && (token === null || (invitation?.role === "owner" && !invitation.revoked));
+          && (token === null ? mayAccessScript("operator", "owner:manage") : canManage(invitation ?? undefined));
         if (allowed) {
           if (key) writePassword.run(name, salt, key);
           else erasePassword.run(name);
@@ -357,7 +371,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       try {
         const invitation = token === null ? null : match.get(tokenHash(token), name);
         const permitted = state.get(name)?.status === "active"
-          && (token === null || (invitation?.role === "owner" && !invitation.revoked));
+          && (token === null ? mayAccessScript("operator", "owner:manage") : canManage(invitation ?? undefined));
         if (permitted) {
           writeNamingPolicy.run(allowed ? 1 : 0, name);
           clearUntouched.run(name);

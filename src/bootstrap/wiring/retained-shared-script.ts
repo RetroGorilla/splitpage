@@ -49,6 +49,7 @@ let leaveWithFile: (() => Promise<SharedSwitchOutcome>) | undefined;
 
 interface RetainedSharingControls {
   readonly role: NativeMembershipRecord["role"];
+  readonly localOnlyEdits: boolean;
   readonly link: string | null;
   readonly desktopHandoff: string | null;
   readonly canManage: () => Promise<boolean>;
@@ -100,6 +101,7 @@ export function createRetainedPictureBinding(options: {
   readonly onLocalError: (error: CollaborationLocalWriteError | null) => void;
   readonly onRelayConnected?: ((connected: boolean) => void) | undefined;
   readonly onPictureAvailable?: () => void;
+  readonly readOnly?: boolean;
 }) {
   let pictures: ReturnType<typeof bindSharedPictures> | undefined;
   let token = options.token;
@@ -109,7 +111,7 @@ export function createRetainedPictureBinding(options: {
   let connected = false;
   let permanentlyStopped = false;
   const bind = (copy: Parameters<typeof bindSharedPictures>[0], signal?: AbortSignal) =>
-    bindSharedPictures(copy, options.pictureOrigin, options.script, token, signal, undefined, options.onPictureAvailable);
+    bindSharedPictures(copy, options.pictureOrigin, options.script, token, signal, undefined, options.onPictureAvailable, options.readOnly);
 
   function detach(): void {
     pictures?.stop();
@@ -248,9 +250,9 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
     stopConnection = undefined;
     pictures?.stop();
   }
-  async function hydrate(copy: Parameters<typeof bindSharedPictures>[0], token: string) {
+  async function hydrate(copy: Parameters<typeof bindSharedPictures>[0], token: string, readOnly: boolean) {
     if (!pictureOrigin) return null;
-    const binding = bindSharedPictures(copy, pictureOrigin, entry.script, token, signal, entry.pictureStallMs);
+    const binding = bindSharedPictures(copy, pictureOrigin, entry.script, token, signal, entry.pictureStallMs, undefined, readOnly);
     pictures = binding;
     const progress = () => {
       const { checking, downloading, uploading } = binding.counts();
@@ -297,16 +299,17 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         current = entry.created.membership;
       } else if (entry.invitation) {
         const { token, guestLinkToken } = entry.invitation;
-        const invited: NativeMembershipRecord = { role: "guest", token, ...(guestLinkToken && { guestLinkToken }) };
+        let readOnly = entry.invitation.readOnly === true;
         if (entry.relayUrl) {
-          const seed = state ? { state, lastRestore: entry.invitation.lastRestore }
+          const seed = state ? { ...entry.invitation, state }
             : await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
           state = seed.state;
+          readOnly = seed.readOnly === true;
           const preview = openNativeSession({ kind: "stored-script", state }, { actor: ports.editor(), sanitize: sanitizeHtml });
           try {
             if (replica.restored && !applyNativePeerUpdate(preview, replica.session.encodeState())) return SHARED_ENTER_FAILED;
             if (!preview.isStoredScript()) return SHARED_ENTER_FAILED;
-            const pictureProblem = await hydrate({ session: preview }, entry.invitation.token);
+            const pictureProblem = await hydrate({ session: preview }, token, readOnly);
             if (pictureProblem) return pictureProblem;
           } finally { pictures?.stop(); pictures = undefined; preview.close(); }
           signal?.throwIfAborted();
@@ -324,9 +327,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           if (!replica.restored && (!state || !applyNativePeerUpdate(replica.session, state))) return SHARED_ENTER_FAILED;
           if (!replica.session.isStoredScript()) return SHARED_ENTER_FAILED;
           stopConnection = entry.connect?.(replica, entry.invitation.token);
-          const pictureProblem = await hydrate(replica, entry.invitation.token);
+          const pictureProblem = await hydrate(replica, token, readOnly);
           if (pictureProblem) return pictureProblem;
         }
+        const invited: NativeMembershipRecord = { role: readOnly ? "viewer" : "guest", token, ...(guestLinkToken && { guestLinkToken }) };
         if (signal && membership.stageInvitation) {
           if (replica.restored && !replica.session.isStoredScript()) return SHARED_ENTER_FAILED;
           staged = await membership.stageInvitation(invited, record, signal);
@@ -335,7 +339,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         } else {
           if (!replica.restored && (!state || !applyNativePeerUpdate(replica.session, state))) return SHARED_ENTER_FAILED;
           if (!replica.session.isStoredScript()) return SHARED_ENTER_FAILED;
-          await membership.join(guestLinkToken ? invited : token);
+          await membership.join(guestLinkToken || readOnly ? invited : token);
         }
         current = invited;
       }
@@ -367,6 +371,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let membership = prepared.membership;
       if (!replica || !membership) throw new Error("The retained copy was not prepared.");
       const { token } = membership;
+      const readOnly = membership.role === "viewer";
       if (staged && entry.invitation && !replica.restored && !pictureOrigin &&
           (!state || !applyNativePeerUpdate(replica.session, state) || !replica.session.isStoredScript())) {
         throw new Error("The invitation did not contain a shared script.");
@@ -383,6 +388,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           pictureOrigin,
           script: entry.script,
           token,
+          readOnly,
           sessionCurrent,
           onLocalError: error => { pictureWriteError = error; syncLocalError(); },
           onRelayConnected: entry.onRelayConnected,
@@ -398,7 +404,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           pictureBinding.bindCopy(replica);
           let presence: ReturnType<ReturnType<typeof sharedPresence>["bind"]> | undefined;
           const relay = openNativeRelay(replica.session, {
-            url: entry.relayUrl, name: entry.script, token, reopen: replica.reopen,
+            url: entry.relayUrl, name: entry.script, token, readOnly, reopen: replica.reopen,
             sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
               onPresence: peers => { if (sessionCurrent()) presence?.receive(peers); }
@@ -513,7 +519,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const history = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && entry.relayUrl && pictureOrigin
         ? createSharedHistory(pictureOrigin, entry.script, recoveryLifetime.signal, () => membership?.token ?? "",
           () => sessionCurrent() && !recoveryLifetime.signal.aborted && collaborationState().snapshot().relay.connected,
-          beat => backend.offlineReview?.putBack(beat) ?? false,
+          readOnly ? undefined : beat => backend.offlineReview?.putBack(beat) ?? false,
           async signal => {
             if (!liveRelay) throw new Error("Shared version history needs a connection.");
             return liveRelay.readHistoryBase(signal);
@@ -529,6 +535,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         }
         return {
           role: membership?.role ?? "guest",
+          localOnlyEdits: readOnly && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
           link: membership?.role === "owner" ? link?.href ?? null : null,
           desktopHandoff,
           passwordRequired: membership?.linkPasswordRequired ?? false,
@@ -673,6 +680,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         pictureBinding?.detach();
       };
       const retained: SharedEditorBackend = { ...backend,
+        readOnly,
         bind(session) { editorSession = session; backend.bind(session); },
         ...(entry.created && { async finishEntry() {
           if (!await entry.created?.complete()) throw new Error("Could not complete sharing.");

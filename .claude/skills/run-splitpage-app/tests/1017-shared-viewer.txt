@@ -1,0 +1,23 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Screening',paragraphsDecided:true,rows:[{id:'r1',audioText:'Read this',visualText:'Picture'}],comments:[]})],'screening.splitpage'))
+wait F.state().title === 'Screening'
+eval (async()=>{await S.enter();const state=S.snapshot();await S.leave();window.joined=await S.enterRetained({deployment:'viewer-test',script:'screening',relayUrl:'ws://127.0.0.1:'+location.port,invitation:{token:'fixture',state,readOnly:true}});return true})()
+expect JSON.stringify(joined) === '{"ok":true}'
+wait document.querySelector('#rows .cell-editable[data-field="audioText"]').getAttribute('contenteditable') === 'false'
+expect document.querySelector('#rows .cell-editable[data-field="visualText"]').getAttribute('contenteditable') === 'false'
+expect document.getElementById('doc-title').readOnly
+click #shared-pill
+expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer (read-only)')
+expect !document.querySelector('[data-sharing="save"]').disabled && document.querySelector('[data-sharing="copy"]').hidden
+click #shared-popover [data-sharing="close"]
+eval window.before=JSON.stringify(S.read().app);document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();true
+press x
+jsclick #rows .row[data-id="r1"] [data-action="cycle-status"]
+expect JSON.stringify(S.read().app) === before
+click #btn-write
+wait document.getElementById('writer-doc').getAttribute('contenteditable') === 'false'
+expect document.getElementById('writer-doc').textContent.includes('Read this')
+eval (async()=>{window.left=await S.leave();return true})()
+expect left.ok
+wait document.getElementById('writer-doc').getAttribute('contenteditable') === 'true'

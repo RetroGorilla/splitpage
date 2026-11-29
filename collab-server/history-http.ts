@@ -18,7 +18,7 @@ const decompress = promisify(zstdDecompress);
 export function historyRequests(
   history: Pick<ReturnType<typeof historyStorage>, "list" | "read" | "name">,
   legacy: Pick<ReturnType<typeof versionStorage>, "list">,
-  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "editorsCanName">,
+  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "can">,
   origins: ReadonlySet<string>,
   readLimit: number,
   stopping: () => boolean,
@@ -56,30 +56,29 @@ export function historyRequests(
       }
       if (stopping()) throw new RequestError(503);
       const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
-      function authorize() {
-        try {
-          const script = decodeURIComponent(encodedScript);
-          const { role } = access.authenticate(script, token, !restoring);
-          return { script, role, canName: role === "owner" || (role === "guest" && access.editorsCanName(script)) };
-        } catch { throw new RequestError(403); }
+      const permission = restoring ? "history:restore" : action === "name" ? "history:name" : "history:read";
+      function authorize(markUsed = false) {
+        try { return access.authenticate(decodeURIComponent(encodedScript), token, markUsed, permission); }
+        catch { throw new RequestError(403); }
       }
-      const accessToScript = authorize();
-      const { script } = accessToScript;
+      const credential = authorize(!restoring);
+      const script = decodeURIComponent(encodedScript);
       if (!rawSequence) {
         const cuts = [
           ...history.list(script),
           ...legacy.list(script).map(({ id, createdAt, names }) => ({ id, createdAt, editors: names, kind: "legacy", name: null }))
         ].sort((a, b) => b.createdAt - a.createdAt);
         response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-          canName: accessToScript.canName, canRestore: accessToScript.role === "owner", restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts
+          canName: access.can(script, credential, "history:name"), canRestore: access.can(script, credential, "history:restore"),
+          restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts
         }));
         return;
       }
       const sequence = Number(rawSequence);
       if (!Number.isSafeInteger(sequence)) throw new RequestError(404);
       if (restoring) {
-        if (accessToScript.role !== "owner") throw new RequestError(403);
         const raw = await body(request, restore.maxPayload);
+        authorize();
         let length: number;
         let expected: Snapshot;
         let restoredBy: string;
@@ -93,13 +92,12 @@ export function historyRequests(
         } catch { throw new RequestError(400); }
         const kind = await restore.commit(script, sequence, expected, raw.subarray(4 + length), restoredBy, () => {
           if (stopping()) throw new RequestError(503);
-          if (authorize().role !== "owner") throw new RequestError(403);
+          authorize();
         });
         response.writeHead(kind === "stale" ? 409 : 200, { "Content-Type": "application/json" }).end(JSON.stringify({ kind }));
         return;
       }
       if (action === "name") {
-        if (!accessToScript.canName) throw new RequestError(403);
         const raw = await body(request, 2048);
         let name: unknown;
         try { name = JSON.parse(raw.toString("utf8")); } catch { throw new RequestError(400); }
@@ -107,7 +105,7 @@ export function historyRequests(
           throw new RequestError(400);
         }
         if (stopping()) throw new RequestError(503);
-        if (!authorize().canName) throw new RequestError(403);
+        authorize();
         if (!history.name(script, sequence, typeof name === "string" ? name.trim() : null)) throw new RequestError(404);
         response.writeHead(204).end();
         return;
@@ -118,6 +116,7 @@ export function historyRequests(
       reads++;
       try {
         const bytes = await decompress(packed);
+        authorize();
         response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": bytes.length }).end(bytes);
         await finished(response, { cleanup: true });
       } finally { reads--; }

@@ -71,6 +71,8 @@ export interface CollaborationState extends CollaborationReads {
   readonly restoreOfflineClash: (entry: OfflineClashEntry, write: (beat: OfflineSavedBeat) => boolean) => boolean;
 }
 
+export const VIEWER_READ_ONLY = "You have read-only access to this shared script.";
+
 export const PERMANENT_COLLABORATION_REFUSALS: readonly CollaborationPermanentRefusal[] = Object.freeze([
   "access-removed",
   "password-changed",

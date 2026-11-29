@@ -7,7 +7,7 @@ type PictureTransferKind = "checking" | "uploading" | "downloading";
 type PendingPicture = { attempts: number; due: number; cancel: AbortController; kind: PictureTransferKind };
 
 export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "has" | "bytesFor" | "ensureBytes" | "intern" | "isDurable" | "persist" | "recordFor">,
-  changed: () => void, progress?: () => void, pictureAvailable?: () => void) {
+  changed: () => void, progress?: () => void, pictureAvailable?: () => void, readOnly = false) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const access = new AbortController();
@@ -65,7 +65,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   }
 
   function initialKind(sha: string): PictureTransferKind {
-    return store.has(sha) ? "uploading" : "downloading";
+    return store.has(sha) ? readOnly ? "checking" : "uploading" : "downloading";
   }
 
   function setItemKind(sha: string, kind: PictureTransferKind): void {
@@ -150,12 +150,13 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       setItemKind(sha, "checking");
       await storePicture(sha, requestSignal);
       if (requestSignal.aborted) return;
-      setItemKind(sha, "uploading");
+      setItemKind(sha, initialKind(sha));
       if (!available(sha)) {
         changed();
         return;
       }
     }
+    if (readOnly && available(sha)) confirmed.add(sha);
     if (available(sha)) changed();
     if (confirmed.has(sha) || !available(sha)) return;
     const local = store.bytesFor(sha);

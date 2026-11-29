@@ -12,7 +12,7 @@ export function loadSharedExportPictures(hashes: readonly string[]) {
 }
 
 export function bindSharedPictures(copy: Copy, origin: string, script: string, token: string, cancel?: AbortSignal, stallMs = 30_000,
-  available?: () => void) {
+  available?: () => void, readOnly = false) {
   const session = copy.session;
   let required: readonly string[] = [];
   let changed: (() => void) | undefined;
@@ -32,7 +32,7 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
   const pictures = startSharedPictures(sharedPictureHttp(origin, script, token), blobStore, () => {
     if (typeof document !== "undefined") repaintSharedPictures();
     changed?.();
-  }, progress, available);
+  }, progress, available, readOnly);
 
   function scan() {
     clearTimeout(scheduled);

@@ -21,7 +21,7 @@ function bridgeFetch(port: number): typeof globalThis.fetch {
   };
 }
 
-test("owner CLI lists scripts, issues owner and guest invitations, resets guest links, revokes and deletes",
+test("owner CLI lists scripts, issues owner, editor and viewer invitations, resets guest links, revokes and deletes",
   { timeout: 30_000 }, async t => {
     const kit = serverHarness(t);
     const state = kit.seed();
@@ -68,6 +68,13 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
     assert.match(guestToken, /^[a-zA-Z0-9_-]{43}$/);
     kit.redact(guestToken);
 
+    const viewerLink = new URL(await execCli([REMOTE, "issue", created.scriptId, "viewer", "Screening"]));
+    assert.equal(viewerLink.origin, REMOTE);
+    assert.equal(viewerLink.searchParams.get("join"), created.scriptId);
+    const viewerToken = viewerLink.hash.slice(1);
+    assert.match(viewerToken, /^[a-zA-Z0-9_-]{43}$/);
+    kit.redact(viewerToken);
+
     const ownerOut = await execCli([REMOTE, "issue", created.scriptId, "owner", "Backup Desktop"]);
     const ownerPayload = JSON.parse(ownerOut) as { id: string; role: string; token: string };
     assert.equal(ownerPayload.role, "owner");
@@ -81,6 +88,8 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
     const listed = JSON.parse(listOut) as { id: string; label: string; role: string; state: string }[];
     assert.equal(listed.some(entry => entry.label === "Clip Editor" && entry.role === "guest" && entry.state === "active"), true);
     assert.equal(listed.some(entry => entry.id === ownerPayload.id && entry.label === "Backup Desktop" && entry.role === "owner" && entry.state === "active"), true);
+    assert.ok(listed.some(entry => entry.label === "Screening" && entry.role === "viewer" && entry.state === "active"));
+    assert.equal(listOut.includes(viewerToken), false);
     assert.equal(listOut.includes(guestToken), false);
     assert.equal(listOut.includes(ownerPayload.token), false);
 
@@ -119,7 +128,7 @@ test("owner CLI lists scripts, issues owner and guest invitations, resets guest 
 
     assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
     const logs = run.output() + run.errors();
-    for (const sensitive of [secret, created.owner.token, created.guest.token, guestToken, ownerPayload.token, newGuestToken]) {
+    for (const sensitive of [secret, created.owner.token, created.guest.token, guestToken, viewerToken, ownerPayload.token, newGuestToken]) {
       assert.equal(logs.includes(sensitive), false);
     }
   }

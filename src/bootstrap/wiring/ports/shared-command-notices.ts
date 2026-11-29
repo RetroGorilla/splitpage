@@ -2,6 +2,7 @@ import type { NoticePort } from "../../../application/effects/ports.ts";
 import type { SharedSessionPorts } from "../../../application/session/shared-session.ts";
 import type { SharedCommandGuard } from "../../../application/session/document-edits.ts";
 import type { CommandOutcome } from "../../../application/session/document-session.ts";
+import { VIEWER_READ_ONLY } from "../../../application/collaboration/state.ts";
 import { SHARED_SESSION_DISABLED } from "../../../application/session/ports.ts";
 import { REWRITE_CELL_CHANGED } from "../../../application/commands/document-edit.ts";
 
@@ -10,7 +11,7 @@ export const NATIVE_REMOVED_TYPING = "native-removed-typing";
 export function sharedCommandRefusalNotice(notices: Pick<NoticePort, "show">): NonNullable<SharedSessionPorts["refused"]> {
   return reason => {
     notices.show(reason === NATIVE_REMOVED_TYPING ? "Typing was discarded because a peer removed this beat."
-      : reason === SHARED_SESSION_DISABLED.moves ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
+      : reason === SHARED_SESSION_DISABLED.moves || reason === VIEWER_READ_ONLY ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
       : "This is not available in a shared session yet.", "warn");
   };
 }
