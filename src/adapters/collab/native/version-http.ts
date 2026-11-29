@@ -39,8 +39,11 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
 
   return {
     async list(signal: AbortSignal) {
-      const result: { cuts?: unknown; canName?: unknown; restoreProtocol?: unknown } | null = await (await request(history, signal)).json();
+      const result: { cuts?: unknown; canName?: unknown; canRestore?: unknown; restoreProtocol?: unknown } | null =
+        await (await request(history, signal)).json();
       if (!Array.isArray(result?.cuts) || typeof result.canName !== "boolean") throw new Error("Invalid versions list.");
+      // why: a v9 relay sends no canRestore, and there only the owner may name.
+      const canRestore = typeof result.canRestore === "boolean" ? result.canRestore : result.canName;
       const cuts = result.cuts.map((entry: {
         id?: unknown; sequence?: unknown; createdAt?: unknown; editors?: unknown; kind?: unknown; name?: unknown;
         beforeRestore?: { prominent?: unknown; targetSequence?: unknown; targetName?: unknown; restoredBy?: unknown };
@@ -64,7 +67,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
         }
         throw new Error("Invalid version entry.");
       });
-      return { canName: result.canName, restoreSupported: result.restoreProtocol === HISTORY_RESTORE_PROTOCOL, cuts };
+      return { canName: result.canName, canRestore, restoreSupported: result.restoreProtocol === HISTORY_RESTORE_PROTOCOL, cuts };
     },
     async readLegacy(id: string, signal: AbortSignal) {
       if (!VERSION_ID.test(id)) throw new Error("Invalid version.");

@@ -19,6 +19,16 @@ test("a guest record ignores stale owner password settings and retains both cred
   assert.deepEqual(readNativeMembership({ ...record, linkPasswordRequired: "true" }), record);
 });
 
+test("only an owner record keeps the editors-can-name setting, and only as a boolean", () => {
+  const guest = { token: "device-token", role: "guest" };
+  const owner = { token: "owner-token", role: "owner", guestLinkToken: "link-token" };
+  assert.deepEqual(readNativeMembership({ ...guest, editorsCanName: true }), guest);
+  assert.deepEqual(readNativeMembership({ ...owner, editorsCanName: true }), { ...owner, editorsCanName: true });
+  assert.deepEqual(readNativeMembership({ ...owner, editorsCanName: false }), { ...owner, editorsCanName: false });
+  assert.deepEqual(readNativeMembership(owner), owner);
+  assert.equal(readNativeMembership({ ...owner, editorsCanName: "true" }), null);
+});
+
 test("the desktop store opens an old encrypted single-token record as a guest", async t => {
   const { directory, store } = await desktopFixture(t);
   const cipher = desktopTestCipher(randomBytes(32));

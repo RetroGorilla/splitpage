@@ -88,7 +88,7 @@ test("double-click while reset is in flight runs one request", async t => {
   h.button("reset").click();
   assert.equal(h.button("reset").disabled, true);
   h.fire(h.button("reset"), "click");
-  assert.deepEqual(requests, ["check-link", "reset"]);
+  assert.deepEqual(requests, ["check-link", "check-naming", "reset"]);
   pending.resolve(undefined);
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(h.button("reset").disabled, false);
@@ -115,7 +115,7 @@ test("the password controls let a connected owner require or remove the password
   const form = dialog.querySelector<HTMLFormElement>("form");
   assert.ok(input && form);
   form.requestSubmit();
-  assert.deepEqual(h.management, [["check-link"]]);
+  assert.deepEqual(h.management, [["check-link"], ["check-naming"]]);
   input.value = "A link password";
   form.requestSubmit();
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -133,6 +133,99 @@ test("the password controls let a connected owner require or remove the password
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(h.management.at(-1), ["remove-password"]);
 });
+
+test("the naming switch is an owner control that follows the relay setting and turns naming on and off", async t => {
+  let role: "guest" | "owner" = "guest";
+  let editorsCanName: boolean | undefined = false;
+  let fail = false;
+  const requests: string[] = [];
+  const h = setup(t, {
+    membership: () => ({ role, link: null, ...(editorsCanName !== undefined && { editorsCanName }) }),
+    async manage(operation) {
+      requests.push(operation);
+      if (fail && operation !== "check-link") throw new Error("refused");
+      if (operation === "allow-naming") editorsCanName = true;
+      if (operation === "forbid-naming") editorsCanName = false;
+    }
+  });
+  const naming = h.button("naming");
+  const status = h.el("shared-popover").querySelector("[role=status]");
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  h.popover.open();
+  assert.equal(naming.hidden, true);
+  role = "owner";
+  editorsCanName = undefined;
+  h.connect();
+  assert.equal(naming.hidden, true);
+  editorsCanName = false;
+  h.button("close").click();
+  h.popover.open();
+  await settle();
+  assert.equal(naming.hidden, false);
+  assert.equal(naming.getAttribute("role"), "switch");
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(naming.textContent, "Editors can name versions");
+  assert.equal(naming.disabled, false);
+  naming.click();
+  await settle();
+  assert.deepEqual(requests.slice(-1), ["allow-naming"]);
+  assert.equal(naming.getAttribute("aria-checked"), "true");
+  assert.equal(status?.textContent, "Editors can now name versions.");
+  naming.click();
+  await settle();
+  assert.deepEqual(requests.slice(-1), ["forbid-naming"]);
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(status?.textContent, "Only owners can name versions now.");
+  fail = true;
+  naming.click();
+  await settle();
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(status?.textContent, "Could not change who can name versions.");
+  h.collaboration.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
+  assert.equal(naming.disabled, true);
+  const before = requests.length;
+  h.fire(naming, "click");
+  assert.equal(requests.length, before);
+  h.connect();
+  h.collaboration.setRefusal("script-deleted");
+  assert.equal(naming.hidden, true);
+});
+
+for (const failure of ["check-naming", "check-link"] as const) {
+  test(`a failed ${failure} on open never stops the guest link check or Copy link`, async t => {
+    const requests: string[] = [];
+    const copied: string[] = [];
+    let editorsCanName: boolean | undefined = true;
+    const h = setup(t, {
+      membership: () => ({ role: "owner", link: "https://relay.example/?join=script#guest",
+        ...(editorsCanName !== undefined && { editorsCanName }) }),
+      async manage(operation) {
+        requests.push(operation);
+        if (operation === "check-naming") editorsCanName = undefined;
+        if (operation === failure) throw new Error("unsupported");
+      },
+      async copy(link) { copied.push(link); }
+    });
+    const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+    const status = h.el("shared-popover").querySelector("[role=status]");
+    h.connect();
+    h.popover.open();
+    await settle();
+    assert.deepEqual(requests, ["check-link", "check-naming"]);
+    assert.equal(h.button("naming").hidden, true);
+    assert.equal(status?.textContent, failure === "check-link" ? "Could not check the guest link." : "");
+    h.button("copy").click();
+    await settle();
+    assert.deepEqual(requests.slice(2), ["check-link"]);
+    if (failure === "check-link") {
+      assert.deepEqual(copied, []);
+      assert.equal(status?.textContent, "Could not copy the link.");
+    } else {
+      assert.deepEqual(copied, ["https://relay.example/?join=script#guest"]);
+      assert.equal(status?.textContent, "Link copied.");
+    }
+  });
+}
 
 test("promotion availability starts hidden on every open and ignores an earlier check", async t => {
   const checks: ReturnType<typeof deferred<boolean>>[] = [];

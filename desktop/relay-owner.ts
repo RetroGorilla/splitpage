@@ -174,6 +174,12 @@ function createRelayOwner(userData: string, keyStore: {
       if (response.status !== 204) throw new Error("Could not change link password.");
       return { ...membership, linkPasswordRequired: value !== null };
     }
+    if (operation === "allow-naming" || operation === "forbid-naming") {
+      const editorsCanName = operation === "allow-naming";
+      const response = await send("PUT", "/permissions", membership.token, JSON.stringify({ editorsCanName }));
+      if (response.status !== 204) throw new Error("Could not change who can name versions.");
+      return { ...membership, editorsCanName };
+    }
     if (operation === "reset") {
       const response = await send("POST", "/reset", membership.token);
       if (!response.ok) throw new Error("Could not reset guest invitation.");
@@ -197,6 +203,22 @@ function createRelayOwner(userData: string, keyStore: {
       const status = await response.json() as { required?: unknown } | null;
       if (typeof status?.required !== "boolean") throw new Error("Invalid link password status.");
       return { role: membership.role, token: membership.token, linkPasswordRequired: status.required };
+    }
+    if (operation === "check-naming") {
+      let editorsCanName: boolean | undefined;
+      try {
+        const response = await send("GET", "/permissions", membership.token);
+        const type = response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+        // why: a v9 relay answers this route with 200 text/plain, so only a JSON boolean means support.
+        if (response.status === 200 && type === "application/json") {
+          const status = await response.json() as { editorsCanName?: unknown } | null;
+          if (typeof status?.editorsCanName === "boolean") editorsCanName = status.editorsCanName;
+        } else await response.body?.cancel();
+      } catch { }
+      if (membership.editorsCanName === editorsCanName) return membership;
+      const { token, role, guestLinkToken, linkPasswordRequired } = membership;
+      return { token, role, ...(guestLinkToken !== undefined && { guestLinkToken }),
+        ...(linkPasswordRequired !== undefined && { linkPasswordRequired }), ...(editorsCanName !== undefined && { editorsCanName }) };
     }
     throw new Error("Invalid sharing operation.");
   }

@@ -43,7 +43,8 @@ export interface UnconfirmedSharedRestore {
 export interface SharedHistorySource {
   readonly online: () => boolean;
   readonly list: (signal: AbortSignal) => Promise<{
-    readonly cuts: readonly SharedHistoryVersion[]; readonly canName: boolean; readonly restoreSupported: boolean;
+    readonly cuts: readonly SharedHistoryVersion[]; readonly canName: boolean; readonly canRestore: boolean;
+    readonly restoreSupported: boolean;
   }>;
   readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
   readonly compare: (version: SharedHistoryVersion, previous: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryComparison>;

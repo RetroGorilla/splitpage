@@ -6,6 +6,7 @@ export interface NativeMembershipRecord {
   readonly role: "owner" | "guest";
   readonly guestLinkToken?: string;
   readonly linkPasswordRequired?: boolean;
+  readonly editorsCanName?: boolean;
 }
 
 export type NativeReplicaRequest =

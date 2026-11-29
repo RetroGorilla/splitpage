@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { zstdDecompress } from "node:zlib";
 import { decodeSnapshotV2, encodeSnapshotV2 } from "yjs";
 import type { Snapshot } from "yjs";
-import type { InvitationRole, scriptAccess } from "./access.ts";
+import type { scriptAccess } from "./access.ts";
 import type { historyStorage } from "./history-storage.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import { body, RequestError } from "./request-body.ts";
@@ -14,12 +14,11 @@ import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../shared/collab
 
 const ROUTE = new RegExp(`^/api/scripts/([^/]+)/history/v1(?:/([1-9]\\d*)(?:/(name|restore|${HISTORY_RESTORE_PATH}))?)?$`);
 const decompress = promisify(zstdDecompress);
-const canName = (role: InvitationRole) => role === "owner";
 
 export function historyRequests(
   history: Pick<ReturnType<typeof historyStorage>, "list" | "read" | "name">,
   legacy: Pick<ReturnType<typeof versionStorage>, "list">,
-  access: Pick<ReturnType<typeof scriptAccess>, "authenticate">,
+  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "editorsCanName">,
   origins: ReadonlySet<string>,
   readLimit: number,
   stopping: () => boolean,
@@ -60,7 +59,8 @@ export function historyRequests(
       function authorize() {
         try {
           const script = decodeURIComponent(encodedScript);
-          return { script, role: access.authenticate(script, token, !restoring).role };
+          const { role } = access.authenticate(script, token, !restoring);
+          return { script, role, canName: role === "owner" || (role === "guest" && access.editorsCanName(script)) };
         } catch { throw new RequestError(403); }
       }
       const accessToScript = authorize();
@@ -71,7 +71,7 @@ export function historyRequests(
           ...legacy.list(script).map(({ id, createdAt, names }) => ({ id, createdAt, editors: names, kind: "legacy", name: null }))
         ].sort((a, b) => b.createdAt - a.createdAt);
         response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-          canName: canName(accessToScript.role), restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts
+          canName: accessToScript.canName, canRestore: accessToScript.role === "owner", restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts
         }));
         return;
       }
@@ -99,7 +99,7 @@ export function historyRequests(
         return;
       }
       if (action === "name") {
-        if (!canName(accessToScript.role)) throw new RequestError(403);
+        if (!accessToScript.canName) throw new RequestError(403);
         const raw = await body(request, 2048);
         let name: unknown;
         try { name = JSON.parse(raw.toString("utf8")); } catch { throw new RequestError(400); }
@@ -107,7 +107,7 @@ export function historyRequests(
           throw new RequestError(400);
         }
         if (stopping()) throw new RequestError(503);
-        if (!canName(authorize().role)) throw new RequestError(403);
+        if (!authorize().canName) throw new RequestError(403);
         if (!history.name(script, sequence, typeof name === "string" ? name.trim() : null)) throw new RequestError(404);
         response.writeHead(204).end();
         return;
