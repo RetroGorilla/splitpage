@@ -49,6 +49,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       <p class="modal-hint" id="shared-copy-hint" hidden>Use Reset link to create a copyable link on this computer.</p>
       <button type="button" class="mi" data-sharing="reset">Reset link</button>
       <button type="button" class="mi" data-sharing="password">Require a password</button>
+      <button type="button" class="mi mi-switch" role="switch" aria-checked="false" data-sharing="naming" hidden><span class="mi-text">Editors can name versions</span><span class="mi-switch-track" aria-hidden="true"><span class="mi-switch-thumb"></span></span></button>
       <button type="button" class="mi" data-sharing="promote" hidden>Manage sharing on this computer</button>
       <button type="button" class="mi" data-sharing="save">Save a copy…</button>
       <button type="button" class="mi" data-sharing="leave">Leave</button>
@@ -201,6 +202,10 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     if (!owner) passwordDialog?.dispose();
     for (const action of ["copy", "reset", "password", "stop"]) button(action).hidden = !owner;
     button("password").textContent = membership?.passwordRequired ? "Change password…" : "Require a password";
+    const naming = button("naming");
+    naming.hidden = !owner || membership?.editorsCanName === undefined;
+    naming.setAttribute("aria-checked", String(!!membership?.editorsCanName));
+    naming.disabled = busy || !online;
     button("promote").hidden = membership?.role !== "guest" || !promotionAvailable || !!snapshot.refusal;
     copyHint.hidden = !owner || !!membership?.link;
     stopHint.hidden = !owner || online;
@@ -244,7 +249,10 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     button("close").focus();
     sync();
     if (ports.membership()?.role === "owner" && ports.collaboration.snapshot().relay.connected) {
-      void run(() => ports.manage("check-link"), "Could not check the guest link.");
+      void run(async () => {
+        try { await ports.manage("check-link"); }
+        finally { await ports.manage("check-naming").catch(() => {}); }
+      }, "Could not check the guest link.");
     } else {
       void ports.canManage().then(available => {
         if (generation !== opening) return;
@@ -302,6 +310,14 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       async save(password) { await ports.manage("set-password", password); return null; },
       ...(required && { async remove() { await ports.manage("remove-password"); return null; } })
     });
+  };
+  button("naming").onclick = () => {
+    if (button("naming").disabled) return;
+    const allow = !ports.membership()?.editorsCanName;
+    void run(async () => {
+      await ports.manage(allow ? "allow-naming" : "forbid-naming");
+      status.textContent = allow ? "Editors can now name versions." : "Only owners can name versions now.";
+    }, "Could not change who can name versions.");
   };
   button("promote").onclick = () => {
     void run(() => ports.manage("promote"), "Could not manage sharing on this computer. Check the relay setup and try again.");

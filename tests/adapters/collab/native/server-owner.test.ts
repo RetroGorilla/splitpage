@@ -665,7 +665,7 @@ function seedLegacyDatabase(directory: string, version: 1 | 2 | 3 | 4, options: 
   assert.equal(verifyDatabase(db), version);
 }
 
-test("storage v4 upgrades all populated tables to v9 atomically", async t => {
+test("storage v4 upgrades all populated tables to v10 atomically", async t => {
   const kit = serverHarness(t);
   const state = kit.seed();
   const dir = join(kit.directory, "atomic-v4");
@@ -685,7 +685,8 @@ test("storage v4 upgrades all populated tables to v9 atomically", async t => {
     CREATE TABLE version_chunks (conflict TEXT)`);
   const orderedRows = () => [
     before.prepare("SELECT id, script, label, token_hash, revoked, role, creation_id FROM invitations ORDER BY id").all(),
-    ...["creations", "scripts", "script_pictures"].map(table => before.prepare(`SELECT * FROM ${table} ORDER BY 1`).all())
+    ...["creations", "script_pictures"].map(table => before.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()),
+    before.prepare("SELECT name, status, untouched FROM scripts ORDER BY 1").all()
   ];
   const expected = orderedRows();
   assert.throws(() => openWriter(dir).close(), /could not be opened or initialized/);
@@ -694,8 +695,9 @@ test("storage v4 upgrades all populated tables to v9 atomically", async t => {
   before.exec("DROP TABLE version_chunks");
   const run = kit.launch({ SPLITPAGE_DATA_DIR: dir }, new URL("./server-process.ts", import.meta.url));
   await run.port();
-  assert.equal(verifyDatabase(before), 9);
+  assert.equal(verifyDatabase(before), 10);
   assert.deepEqual(orderedRows(), expected);
+  assert.deepEqual(before.prepare("SELECT DISTINCT editors_can_name FROM scripts").all().map(row => row.editors_can_name), [0]);
   assert.equal(before.prepare("SELECT kind FROM invitations WHERE id = 'guest-link'").get()?.kind, "link");
   assert.deepEqual(storedState(dir, "created"), state);
   assert.deepEqual(storedState(dir, "original"), state);
@@ -765,7 +767,7 @@ for (const version of [1, 2, 3] as const) {
     }
     assert.deepEqual(storedState(legacyDir, restored.scriptId), tempSession);
     const currentBackup = await backupRelay(env);
-    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 9]] as const) {
+    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 10]] as const) {
       using copy = new DatabaseSync(join(legacyDir, "backups", file, DB_NAME), { readOnly: true });
       assert.equal(verifyDatabase(copy), expectedVersion);
       if (expectedVersion >= 2) {
@@ -773,7 +775,7 @@ for (const version of [1, 2, 3] as const) {
       }
     }
     using live = new DatabaseSync(join(legacyDir, DB_NAME), { readOnly: true });
-    assert.equal(verifyDatabase(live), 9);
+    assert.equal(verifyDatabase(live), 10);
     assert.equal(live.prepare("SELECT count(*) AS count FROM script_pictures").get()?.count, version === 3 ? 1 : 0);
   });
 }

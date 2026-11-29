@@ -43,13 +43,18 @@ export interface ShareDialogPorts {
   readonly settings: () => void;
 }
 
+export type SharingOperation =
+  "promote" | "reset" | "stop" | "check-link" | "check-naming" | "set-password" | "remove-password" | "allow-naming" | "forbid-naming";
+
 export interface SharedPopoverPorts {
   readonly collaboration: CollaborationReads;
   readonly presence: PresenceReads;
   readonly revealBeat: (id: string, side: "audioText" | "visualText") => void;
-  readonly membership: () => { readonly role: "guest" | "owner"; readonly link: string | null; readonly passwordRequired?: boolean } | null;
+  readonly membership: () => {
+    readonly role: "guest" | "owner"; readonly link: string | null; readonly passwordRequired?: boolean; readonly editorsCanName?: boolean;
+  } | null;
   readonly canManage: () => Promise<boolean>;
-  readonly manage: (operation: "promote" | "reset" | "stop" | "check-link" | "set-password" | "remove-password", password?: string) => Promise<void>;
+  readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
   readonly saveCopy: () => void;
   readonly copy: (link: string) => Promise<void>;
   readonly leave: () => Promise<void>;

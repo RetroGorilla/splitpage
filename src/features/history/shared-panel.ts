@@ -88,7 +88,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   let endFocus: (() => void) | undefined;
   let restore: (() => void) | undefined;
   let versionId: string | undefined;
-  let canName = false, restoreSupported = false, namedOnly = false;
+  let canName = false, canRestore = false, restoreSupported = false, namedOnly = false;
   let closeConfirmation: (() => void) | undefined;
   const uncertain = new WeakMap<SharedHistorySource, UnconfirmedSharedRestore>();
   const undoNotice = document.getElementById("shared-restore-banner");
@@ -173,6 +173,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     clearPreview();
     versions = [];
     canName = false;
+    canRestore = false;
     restoreSupported = false;
     active = ports.active();
     source = ports.current();
@@ -290,6 +291,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       if (!current(signal)) return;
       versions = listed.cuts;
       canName = listed.canName;
+      canRestore = listed.canRestore;
       restoreSupported = listed.restoreSupported;
       const unconfirmed = checkRestore ? uncertain.get(from) : undefined;
       if (unconfirmed) {
@@ -468,11 +470,11 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           putBackButton(index) + "</article>";
       }).join("");
     const canOfferRestore = restoreSupported && version.sequence !== undefined;
-    const ownerHint = canOfferRestore && !canName
+    const ownerHint = canOfferRestore && !canRestore
       ? '<p class="history-older-meta" id="shared-history-owner-hint">Only the owner can restore for everyone.</p>' : "";
     const restoreButton = canOfferRestore
       ? '<button type="button" class="btn-outline" data-shared-history="restore"' +
-        (!canName ? ' disabled aria-describedby="shared-history-owner-hint"'
+        (!canRestore ? ' disabled aria-describedby="shared-history-owner-hint"'
           : source && uncertain.has(source) ? ' disabled' : "") + '>Restore this version</button>' : "";
     const savedFocus = focusHeading ? null : capturePreviewFocus(list);
     list.innerHTML = '<section class="shared-history-preview" contenteditable="false" aria-label="Read-only version">' +
@@ -531,7 +533,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const sequence = version?.sequence;
     const opened = preview;
     if (!from || !opened || !version || sequence === undefined || !restoreSupported ||
-        !canName || uncertain.has(from) || closeConfirmation) return;
+        !canRestore || uncertain.has(from) || closeConfirmation) return;
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop collaboration-dialog";
     const label = version.name ?? formatTime(new Date(version.at));

@@ -8,7 +8,7 @@ import { fakeNotices } from "../fakes.ts";
 
 const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: "legacy", name: null };
 const otherVersion: SharedHistoryVersion = { id: "new", at: 2, names: ["Bea"], kind: "legacy", name: null };
-const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false, restoreSupported: false });
+const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false, canRestore: false, restoreSupported: false });
 const preview: SharedHistoryPreview = {
   title: "Old version", outline: [], loadPictures: async () => {}, missingPictures: () => 0, saveCopy: async () => true
 };
@@ -821,16 +821,18 @@ const beforeCut: SharedHistoryVersion = {
   beforeRestore: { prominent: true, targetSequence: 1, targetName: "First draft", restoredBy: "Ada" }
 };
 
-test("shared restore is withheld on an incompatible relay and disabled for guests", async () => {
+test("shared restore is withheld on an incompatible relay and disabled for guests, even guests who may name", async () => {
   const variant = [
-    { supported: false, owner: true },
-    { supported: true, owner: false }
+    { supported: false, owner: true, naming: true },
+    { supported: true, owner: false, naming: false },
+    { supported: true, owner: false, naming: true }
   ];
-  for (const { supported, owner } of variant) {
+  for (const { supported, owner, naming } of variant) {
     const { panel, list, click } = setup({
-      list: async () => ({ cuts: [restoreCut], canName: owner, restoreSupported: supported })
+      list: async () => ({ cuts: [restoreCut], canName: naming, canRestore: owner, restoreSupported: supported })
     });
     await panel.render();
+    assert.equal(!!list.querySelector('[data-shared-history="name"]'), naming);
     click('[data-shared-version="1"]');
     await settle();
     const button = list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
@@ -852,7 +854,7 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
     const response = deferred<typeof outcome>();
     const requests: [number, string][] = [];
     const { panel, click, notices } = setup({
-      list: async () => ({ cuts: [restoreCut], canName: true, restoreSupported: true }),
+      list: async () => ({ cuts: [restoreCut], canName: true, canRestore: true, restoreSupported: true }),
       read: async () => ({ ...preview, missingPictures: () => 2 }),
       restore(sequence, editorName) {
         requests.push([sequence, editorName]);
@@ -899,7 +901,7 @@ for (const scenario of ["unchanged", "unrelated", "matching"] as const) {
     const { panel, click, list, notices } = setup({
       list: async () => ({
         cuts: ++lists > 1 && scenario !== "unchanged" ? [later, beforeCut, restoreCut] : [beforeCut, restoreCut],
-        canName: true, restoreSupported: true
+        canName: true, canRestore: true, restoreSupported: true
       }),
       restore: async () => {
         restores++;
@@ -937,7 +939,7 @@ test("the sticky reset notice opens the exact backup after the source reports ap
   const otherMarker = { ...beforeCut, id: "3", sequence: 3, at: 3 };
   const opened: string[] = [];
   const { panel, noteRestore, list } = setup({
-    list: async () => ({ cuts: [otherMarker, beforeCut, restoreCut], canName: false, restoreSupported: true }),
+    list: async () => ({ cuts: [otherMarker, beforeCut, restoreCut], canName: false, canRestore: false, restoreSupported: true }),
     read: async cut => { opened.push(cut.id); return preview; }
   });
   t.after(panel.dispose);

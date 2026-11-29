@@ -16,6 +16,8 @@ type Commands = Pick<
   authenticate: (name: string, token: string) => unknown;
   resetGuests: (name: string) => IssuedInvitation | undefined;
   changePassword: (name: string, token: string | null, password: string | null) => Promise<boolean>;
+  editorsCanName: (name: string) => boolean;
+  setEditorsCanName: (name: string, token: string | null, allowed: boolean) => boolean;
   revokeInvitation: (id: string) => boolean;
   deleteScript: (name: string) => boolean;
 };
@@ -66,6 +68,17 @@ async function readPasswordBody(request: IncomingMessage): Promise<string | null
   return value;
 }
 
+async function readPermissionsBody(request: IncomingMessage): Promise<boolean> {
+  const raw = await body(request, 2048);
+  let payload: unknown;
+  try { payload = JSON.parse(raw.toString("utf8")); }
+  catch { throw new RequestError(400); }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new RequestError(400);
+  const record = payload as Record<string, unknown>;
+  if (Object.keys(record).length !== 1 || typeof record.editorsCanName !== "boolean") throw new RequestError(400);
+  return record.editorsCanName;
+}
+
 async function creationBody(request: IncomingMessage, limit: number): Promise<{ bytes: Buffer; password?: string }> {
   const protectedShare = request.headers["content-type"] === PASSWORD_SHARE_TYPE;
   const maxPasswordBytes = LINK_PASSWORD_MAX * 3;
@@ -105,7 +118,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
   }
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const path = request.url?.split("?")[0] ?? "";
-    const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange))?$/.exec(path);
+    const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange|permissions))?$/.exec(path);
     const invitation = /^\/api\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     const creation = /^\/api\/creations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     if (path !== "/api/scripts" && !script && !invitation && !creation) return false;
@@ -168,13 +181,26 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         return true;
       }
       const isManager = authorize(request);
-      if (name && script[2] === "password" && (method === "GET" || method === "PUT")) {
-        const token = isManager ? null : bearerToken(request);
-        if (!isManager) {
-          if (!token) throw new RequestError(401);
-          const check = commands.authorizeOwner(name, token, false);
-          if (check !== "allowed") throw new RequestError(check === "unknown" ? 401 : check === "inactive" ? 409 : 403);
+      function ownerToken(scriptName: string): string | null {
+        if (isManager) return null;
+        const token = bearerToken(request);
+        if (!token) throw new RequestError(401);
+        const check = commands.authorizeOwner(scriptName, token, false);
+        if (check !== "allowed") throw new RequestError(check === "unknown" ? 401 : check === "inactive" ? 409 : 403);
+        return token;
+      }
+      if (name && script[2] === "permissions" && (method === "GET" || method === "PUT")) {
+        const token = ownerToken(name);
+        if (method === "GET") reply(200, { editorsCanName: commands.editorsCanName(name) });
+        else {
+          const allowed = await readPermissionsBody(request);
+          if (!request.complete || response.destroyed) return true;
+          reply(commands.setEditorsCanName(name, token, allowed) ? 204 : 409);
         }
+        return true;
+      }
+      if (name && script[2] === "password" && (method === "GET" || method === "PUT")) {
+        const token = ownerToken(name);
         if (method === "GET") reply(200, { required: commands.hasPassword(name) });
         else {
           const value = await readPasswordBody(request);

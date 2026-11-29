@@ -115,6 +115,66 @@ test("sharing management checks the guest and relay before minting an owner, and
   ]);
 });
 
+test("the owner switch for naming versions writes and reads the relay permission with the owner credential", async t => {
+  const { dir, keyStore } = store(t);
+  const guestToken = randomBytes(32).toString("base64url");
+  const ownerToken = randomBytes(32).toString("base64url");
+  const checks = [];
+  let editorsCanName = false;
+  let relay = "v10";
+  const address = await serve(t, async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const token = req.headers.authorization?.slice("Bearer ".length);
+    checks.push([req.method, req.url, token === ownerToken ? "owner" : "guest", body]);
+    if (req.method === "HEAD") res.writeHead(204, { "Splitpage-Deployment": "deployment" }).end();
+    else if (relay === "v9") res.writeHead(200, { "Content-Type": "text/plain" }).end("Welcome to Hocuspocus!");
+    else if (relay === "destroyed") res.destroy();
+    else if (relay === "not-boolean") res.writeHead(200, { "Content-Type": "application/json" }).end('{"editorsCanName":"yes"}');
+    else if (typeof relay === "number") res.writeHead(relay).end();
+    else if (!req.url.endsWith("/permissions")) res.writeHead(404).end();
+    else if (token !== ownerToken) res.writeHead(403).end();
+    else if (req.method === "PUT") {
+      editorsCanName = JSON.parse(body).editorsCanName;
+      res.writeHead(204).end();
+    } else res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ editorsCanName }));
+  });
+  const settings = createRelayOwner(dir, keyStore, fetch, true);
+  const manage = (operation, record) => settings.manageSharing(operation, "deployment/script", address, record);
+  const owner = { role: "owner", token: ownerToken, guestLinkToken: guestToken };
+  await assert.rejects(manage("allow-naming", { role: "guest", token: guestToken }), /Owner membership required/);
+  await assert.rejects(manage("check-naming", { role: "guest", token: guestToken }), /Owner membership required/);
+  assert.equal(await manage("check-link", owner), owner);
+  assert.deepEqual(await manage("check-naming", owner), { ...owner, editorsCanName: false });
+  const allowed = await manage("allow-naming", owner);
+  assert.deepEqual(allowed, { ...owner, editorsCanName: true });
+  assert.equal(editorsCanName, true);
+  assert.equal(await manage("check-naming", allowed), allowed);
+  editorsCanName = false;
+  assert.deepEqual(await manage("check-naming", allowed), { ...owner, editorsCanName: false });
+  editorsCanName = true;
+  assert.deepEqual(await manage("forbid-naming", allowed), { ...owner, editorsCanName: false });
+  assert.equal(editorsCanName, false);
+  const before = checks.length;
+  for (const unsupported of ["v9", 404, 405, 501, 500, "not-boolean", "destroyed"]) {
+    relay = unsupported;
+    assert.deepEqual(await manage("check-naming", allowed), owner, String(unsupported));
+    assert.equal(await manage("check-naming", owner), owner, String(unsupported));
+  }
+  relay = "v9";
+  assert.equal(await manage("check-link", owner), owner);
+  await assert.rejects(manage("allow-naming", owner), /Could not change who can name versions/);
+  await assert.rejects(manage("rename-everything", owner), /Invalid sharing operation/);
+  assert.deepEqual(checks.slice(0, before).filter(([method]) => method !== "HEAD"), [
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":true}'],
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["GET", "/api/scripts/script/permissions", "owner", ""],
+    ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":false}']
+  ]);
+  assert.ok(checks.slice(before).every(([method, url]) => method === "HEAD" ? url.endsWith("/link") : url.endsWith("/permissions")));
+});
+
 test("invalid addresses, invalid secrets and unavailable storage leave the previous relay intact", async t => {
   const { dir, keyStore, secret } = store(t);
   const address = "https://relay.example";

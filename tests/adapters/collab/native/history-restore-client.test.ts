@@ -11,6 +11,7 @@ import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../../../src/a
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { sharedHistoryHttp, SharedRestoreHttpError } from "../../../../src/adapters/collab/native/version-http.ts";
 import { createSharedHistory } from "../../../../src/bootstrap/wiring/shared-history.ts";
+import { HISTORY_RESTORE_PROTOCOL } from "../../../../shared/collaboration-restore.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { anchor, seed, written } from "./restore-harness.ts";
 import { serverHarness, storedState } from "./server-harness.ts";
@@ -151,10 +152,31 @@ test("a relay that only accepts the earlier restore route cannot commit through 
   await assert.rejects(source.restore(1, "Owner", t.signal), { message: "This relay does not support shared version restore." });
   assert.deepEqual(requests, [history]);
   const client = sharedHistoryHttp(origin, "script", "owner");
-  assert.deepEqual(await client.list(t.signal), { canName: true, restoreSupported: false, cuts: [] });
+  assert.deepEqual(await client.list(t.signal), { canName: true, canRestore: true, restoreSupported: false, cuts: [] });
   assert.equal(await client.restore(1, { expectedSnapshot: Uint8Array.of(1), update: null }, "Owner", t.signal), "unknown");
   assert.equal(requests.length, 3);
   assert.equal(requests.includes(`${history}/1/restore`), false);
+});
+
+test("a guest who may name is still refused restore before the client sends one", async t => {
+  const requests: (string | undefined)[] = [];
+  const history = "/api/scripts/script/history/v1";
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    response.end(JSON.stringify({ canName: true, canRestore: false, restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts: [] }));
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening", { signal: t.signal });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = `http://127.0.0.1:${address.port}`;
+  assert.deepEqual(await sharedHistoryHttp(origin, "script", "guest").list(t.signal),
+    { canName: true, canRestore: false, restoreSupported: true, cuts: [] });
+  const source = createSharedHistory(origin, "script", t.signal, () => "guest", () => true, () => false,
+    async () => assert.fail("A guest must be refused before loading a restore base."));
+  await assert.rejects(source.restore(1, "Guest", t.signal), { message: "Only the owner can restore for everyone." });
+  assert.deepEqual(requests, [history, history]);
 });
 
 for (const ongoing of [false, true]) {

@@ -178,6 +178,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       if (changed) closeRemovedAccess();
       return changed;
     },
+    editorsCanName: access.editorsCanName,
+    setEditorsCanName: access.setEditorsCanName,
     resetGuests,
     revokeInvitation,
     deleteScript
