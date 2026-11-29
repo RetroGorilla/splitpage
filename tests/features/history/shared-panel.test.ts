@@ -157,3 +157,20 @@ test("a named cut remains visible among folded cuts and the named filter hides u
   assert.deepEqual(Array.from(list.querySelectorAll("[data-shared-version]"), button =>
     button.getAttribute("data-shared-version")), ["new"]);
 });
+
+test("a named cut stays visible within a single calendar group", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { ...otherVersion, id: "latest", at: 4 },
+    { ...version, id: "after", at: 3 },
+    { ...version, id: "named", at: 2, name: "Review draft" },
+    { ...version, id: "before", at: 1 }
+  ];
+  const { panel, list } = setup({ list: async () => listed(...cuts) });
+  t.after(panel.dispose);
+  await panel.render();
+  const summaries = Array.from(list.querySelectorAll("summary"), summary => summary.textContent);
+  assert.equal(summaries.length, new Set(summaries).size);
+  const named = list.querySelector('[data-shared-version="named"]');
+  assert.ok(named);
+  assert.equal(named.closest("details:not([open])"), null);
+});

@@ -143,15 +143,22 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       if (element) { element.hidden = true; }
     }
     if (!source || !online) { message(OFFLINE); return; }
+    await loadList();
+  }
+
+  async function loadList(returnTo?: string) {
+    const from = source;
+    if (!from) return;
+    preview = undefined;
     message("Loading versions…");
     const signal = begin();
     try {
-      const listed = await source.list(signal);
+      const listed = await from.list(signal);
       if (!current(signal)) return;
       versions = listed.cuts;
       canName = listed.canName;
       if (!versions.length) { message("No shared versions yet."); return; }
-      showList();
+      showList(returnTo);
     } catch {
       if (isCurrentRequest(signal)) message(source?.online() ? "Could not load versions. Check your connection and reopen Version history." : OFFLINE);
     }
@@ -258,11 +265,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const version = versions.find(entry => entry.id === (sharedVersion ?? cut));
     if (sharedHistory === "name" && version) editName(version);
     if (sharedVersion && version) void open(version);
-    if (sharedHistory === "back") {
-      request?.abort();
-      preview = undefined;
-      showList(versionId);
-    }
+    if (sharedHistory === "back") void loadList(versionId);
     if (sharedHistory === "named") {
       namedOnly = !namedOnly;
       showList();

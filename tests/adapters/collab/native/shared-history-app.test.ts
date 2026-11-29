@@ -39,6 +39,7 @@ test("shared history reads relay versions, saves a separate file, and restores a
   const bundle = historyWorkerJs();
   Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
   let workersStarted = 0, workersClosed = 0;
+  let failWorker: (() => void) | undefined;
   let openedState: Extract<HistoryWorkerReply, { kind: "opened" }>["projection"]["state"] | undefined;
   const threads = new Set<Thread>();
   class VersionWorker {
@@ -53,6 +54,7 @@ test("shared history reads relay versions, saves a separate file, and restores a
     constructor() {
       workersStarted++;
       threads.add(this.thread);
+      failWorker = () => this.onerror?.(new Error("Preview worker stopped."));
       this.thread.on("message", (data: HistoryWorkerReply) => {
         if (data.kind === "opened") openedState = data.projection.state;
         this.onmessage?.({ data });
@@ -184,24 +186,37 @@ test("shared history reads relay versions, saves a separate file, and restores a
   }
 
   assert.equal(workersStarted, 0);
-  const live = currentDocument();
+  const liveBeforePreview = currentDocument();
   for (const [sequence, expected] of [["2", editedCut], ["1", initialCut]] as const) {
     click(`[data-shared-version="${sequence}"]`);
     await wait(() => !!list.querySelector(".shared-history-preview"));
     assert.deepEqual(openedState, expected);
     assert.deepEqual(Array.from(list.querySelectorAll("article > div:nth-child(2)"), row => row.textContent),
       expected.rows.map(row => row.audioText));
-    assert.deepEqual(currentDocument(), live);
+    assert.deepEqual(currentDocument(), liveBeforePreview);
+    if (sequence === "1") {
+      const range = peer.session.commands.anchorText({ beat: "A", cell: "narration" }, 9);
+      assert.equal(range.kind, "anchored");
+      assert.equal(peer.session.commands.typeText(range.range, " updated", {}).kind, "written");
+      await kit.until(() => run.messages.filter(message => message === `stored:${scriptId}`).length === 2 || undefined);
+    }
     click('[data-shared-history="back"]');
-    await wait(() => list.querySelectorAll("[data-shared-version]").length === 4);
+    await wait(() => list.querySelectorAll("[data-shared-version]").length === (sequence === "1" ? 5 : 4));
   }
+  const refreshedCut = peer.session.document();
+  await wait(() => currentDocument()?.rows[0]?.audioText === "Live beat updated");
+  const live = currentDocument();
+  click('[data-shared-version="3"]');
+  await wait(() => !!list.querySelector(".shared-history-preview"));
+  assert.deepEqual(openedState, refreshedCut);
+  assert.deepEqual(currentDocument(), live);
   assert.equal(workersStarted, 1);
   assert.equal(workersClosed, 0);
   click("#history-close");
   assert.equal(workersClosed, 1);
   toggleFileMenu(true);
   click('#file-menu [data-file-action="history"]');
-  await wait(() => list.querySelectorAll("[data-shared-version]").length === 4);
+  await wait(() => list.querySelectorAll("[data-shared-version]").length === 5);
   click(`[data-shared-version="${oldId}"]`);
   await wait(() => !!list.querySelector(".shared-history-preview"));
   assert.deepEqual(openedState, initialCut);
@@ -240,13 +255,22 @@ test("shared history reads relay versions, saves a separate file, and restores a
   assert.equal(currentDocument()?.docId, scriptDocId);
   sharedUndoRoute()?.replay?.("undo");
   await wait(() => currentDocument()?.rows.length === 1 && peer.session.document().rows.length === 1);
-  assert.equal(currentDocument()?.rows[0]?.audioText, "Live beat");
+  assert.equal(currentDocument()?.rows[0]?.audioText, "Live beat updated");
+
+  click('[data-shared-history="back"]');
+  await wait(() => !!list.querySelector(`[data-shared-version="${oldId}"]`));
+  assert.ok(failWorker);
+  failWorker();
+  click(`[data-shared-version="${oldId}"]`);
+  await wait(() => !!list.querySelector(".shared-history-preview"));
+  assert.equal(workersStarted, 3);
+  assert.equal(workersClosed, 2);
 
   const relay = collaborationState().snapshot().relay;
   collaborationState().setRelay({ ...relay, connected: false });
   await wait(() => /You are offline\./.test(list.textContent ?? ""));
-  assert.equal(workersStarted, 2);
-  assert.equal(workersClosed, 2);
+  assert.equal(workersStarted, 3);
+  assert.equal(workersClosed, 3);
   assert.equal(list.querySelectorAll("[data-shared-version]").length, 0);
   click("#history-close");
   assert.deepEqual(await hook.leave(), { ok: true });

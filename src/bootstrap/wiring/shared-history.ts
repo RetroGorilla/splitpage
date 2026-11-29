@@ -27,6 +27,14 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   }
   lifetime.addEventListener("abort", closePreview, { once: true });
 
+  function previewWorker() {
+    if (worker) return worker;
+    const started = startHistoryWorker(() => {
+      if (worker === started) worker = undefined;
+    });
+    return worker = started;
+  }
+
   function connection(signal: AbortSignal) {
     const active = AbortSignal.any([signal, lifetime]);
     active.throwIfAborted();
@@ -46,7 +54,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       const bytes = version.sequence === undefined
         ? await http.readLegacy(version.id, active) : await http.read(version.sequence, active);
       connection(active);
-      const opening = worker ??= startHistoryWorker();
+      const opening = previewWorker();
       const request = version.sequence === undefined
         ? { kind: "legacy" as const, state: bytes } : { kind: "snapshot" as const, marker: bytes };
       let result;

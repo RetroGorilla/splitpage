@@ -2,26 +2,37 @@ import type { HistoryWorkerReply, HistoryWorkerRequest } from "./history-worker-
 
 declare const SPLITPAGE_HISTORY_WORKER: string | undefined;
 
-export function startHistoryWorker() {
+export function startHistoryWorker(onFailure: () => void) {
   if (typeof SPLITPAGE_HISTORY_WORKER !== "string") throw new Error("The version preview is unavailable.");
-  const url = URL.createObjectURL(new Blob([SPLITPAGE_HISTORY_WORKER], { type: "text/javascript" }));
+  let url: string | undefined = URL.createObjectURL(new Blob([SPLITPAGE_HISTORY_WORKER], { type: "text/javascript" }));
+  function releaseUrl() {
+    if (url === undefined) return;
+    URL.revokeObjectURL(url);
+    url = undefined;
+  }
   let worker: Worker;
   try { worker = new Worker(url); }
-  finally { URL.revokeObjectURL(url); }
+  catch (error) { releaseUrl(); throw error; }
   let pending: { resolve: (reply: HistoryWorkerReply) => void; reject: (error: Error) => void } | undefined;
   let closed = false;
   worker.onmessage = (event: MessageEvent<HistoryWorkerReply>) => {
+    releaseUrl();
     const reply = pending;
     pending = undefined;
     reply?.resolve(event.data);
   };
-  worker.onerror = () => close();
-  worker.onmessageerror = () => close();
+  function fail() {
+    close();
+    onFailure();
+  }
+  worker.onerror = fail;
+  worker.onmessageerror = fail;
 
   function close() {
     if (closed) return;
     closed = true;
     worker.terminate();
+    releaseUrl();
     pending?.reject(new Error("The version preview closed."));
     pending = undefined;
   }

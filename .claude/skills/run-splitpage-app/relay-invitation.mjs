@@ -141,6 +141,7 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave }) {
     "wait $('[aria-label=\"Read-only version\"] article')?.textContent.includes('word updated')",
     "expect window.__sharedTest.read().app.rows[0].audioText==='word updated'",
     "click [data-shared-history=back]",
+    'wait $(\'[data-shared-version="1"]\')',
     'click [data-shared-version="1"]',
     "wait $('[aria-label=\"Read-only version\"] article')?.textContent.includes('word')",
     "expect !$('[aria-label=\"Read-only version\"] article').textContent.includes('updated') && window.__sharedTest.read().app.rows[0].audioText==='word updated'",
@@ -312,7 +313,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
     "expect window.getCount===" + resources(2) + ".length"
   ] : null;
   const joinSteps = ["wait " + seeded, "wait window.__sharedTest.invitationConnected()",
-    "wait !document.querySelector('#join-script-modal')"];
+    "expect !document.querySelector('#join-script-modal')"];
   const restartSteps = [
     ...reenter, "wait document.querySelector('#join-script-status')?.textContent.startsWith('Loading script')",
     'eval "restart-initial-snapshot"', summary, name, confirmJoin, ...joinSteps
