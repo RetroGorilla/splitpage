@@ -239,6 +239,21 @@ test("the restore endpoint rejects extra bytes in the length-delimited expected 
   assert.deepEqual(await f.list(), cuts);
 });
 
+test("restore requires exactly one complete v1 update", async t => {
+  const f = await setup(t);
+  const before = f.stored(), history = f.historyRows();
+  for (const bytes of [
+    Y.convertUpdateFormatV1ToV2(f.update),
+    Uint8Array.of(0, 0, 1),
+    Buffer.concat([f.update, Uint8Array.of(1)])
+  ]) {
+    assert.equal((await f.commit({ bytes })).status, 400);
+    assert.deepEqual(f.stored(), before);
+    assert.deepEqual(f.historyRows(), history);
+    assert.deepEqual(f.peer.session.document(), f.before);
+  }
+});
+
 test("an engine no-op writes no head or history, including after the room unloads", async t => {
   const f = await setup(t);
   assert.equal((await f.commit()).status, 200);

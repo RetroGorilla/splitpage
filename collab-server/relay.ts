@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { writeSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Database } from "@hocuspocus/extension-database";
-import { Server } from "@hocuspocus/server";
+import { IncomingMessage as RelayMessage, Server } from "@hocuspocus/server";
 import type { Connection, Document, Extension, LocalTransactionOrigin } from "@hocuspocus/server";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
@@ -229,7 +229,9 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         Y.applyUpdate(candidate, Y.encodeStateAsUpdate(document));
         let after: Y.Snapshot;
         try {
-          Y.applyUpdate(candidate, update);
+          const { decoder } = new RelayMessage(update);
+          Y.readUpdate(decoder, candidate, null);
+          if (decoder.pos !== update.length) throw new RequestError(400);
           after = Y.snapshot(candidate);
           if (!Y.snapshotContainsUpdate(after, update)) throw new RequestError(400);
         } catch { throw new RequestError(400); }
