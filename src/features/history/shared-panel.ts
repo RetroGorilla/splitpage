@@ -538,7 +538,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       closeConfirmation = undefined;
       operation.abort();
       backdrop.remove();
-      history.removeAttribute("inert");
+      history?.removeAttribute("inert");
       const replacement = listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
       restoreDialogFocus(document, trigger.isConnected ? trigger : replacement ?? null, "history-close");
     }
