@@ -5,11 +5,12 @@ import { Database } from "@hocuspocus/extension-database";
 import { Server } from "@hocuspocus/server";
 import type { Connection, Document, Extension } from "@hocuspocus/server";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
-import { applyUpdate, Doc, encodeStateAsUpdate, snapshot, snapshotContainsUpdate } from "yjs";
 import { scriptAccess } from "./access.ts";
 import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
+import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
+import { historyStorage } from "./history-storage.ts";
 import {
   createRelayLimits,
   HTTP_HEADERS_TIMEOUT_MS,
@@ -27,13 +28,13 @@ import { ownerRequests } from "./owner-http.ts";
 import { pictureApi } from "./pictures.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
-import { claimWriter, openWriter } from "./storage.ts";
+import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from "./storage.ts";
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
-import { versionHistory } from "./versions.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
 
-const DOCUMENT_BYTES = 15_000_000;
+const CREATION_UPLOAD_BYTES = 15_000_000;
+const LEGACY_VERSION_READ_BYTES = 15_000_000;
 const VERSION_READ_LIMIT = 4;
 const MAX_PAYLOAD = 16_000_000;
 const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
@@ -43,22 +44,10 @@ function failShutdown(message: string): never {
   process.exit(1);
 }
 
-function exceedsMergeLimit(document: Document, update: Uint8Array): boolean {
-  const candidate = new Doc({ gc: document.gc, gcFilter: document.gcFilter });
-  try {
-    applyUpdate(candidate, encodeStateAsUpdate(document));
-    applyUpdate(candidate, update);
-    return encodeStateAsUpdate(candidate).byteLength > DOCUMENT_BYTES;
-  } finally {
-    candidate.destroy();
-  }
-}
-
 export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", extensions: Extension[] = []) {
   const {
     directory, deployment, port, origins, debounce, maxDebounce, managementSecret,
-    maxConnections, maxConnectionsPerInvitation, maxConnectionsPerGuestInvitation, maxMessagesPerSecond, maxUploadsInFlight,
-    versions: versionOptions
+    maxConnections, maxConnectionsPerInvitation, maxConnectionsPerGuestInvitation, maxMessagesPerSecond, maxUploadsInFlight
   } = relayConfig(env);
   const limits = createRelayLimits({
     maxConnections,
@@ -71,13 +60,16 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let pictures: ReturnType<typeof pictureApi>;
   let access: ReturnType<typeof scriptAccess>;
   let versions: ReturnType<typeof versionStorage>;
-  let history: ReturnType<typeof versionHistory>;
+  let history: ReturnType<typeof historyStorage>;
   try {
-    db = openWriter(directory);
+    const previousVersion = storedDatabaseVersion(directory);
+    if (previousVersion !== undefined && previousVersion < STORAGE_VERSION) await backupRelay(env);
+    db = openWriter(directory, previousVersion);
     access = scriptAccess(db, limits.hasConnectedInvitation);
     pictures = pictureApi(db, directory, access, origins, maxUploadsInFlight);
     versions = versionStorage(db);
-    history = versionHistory(versions, directory, versionOptions);
+    history = historyStorage(db);
+    versions.reclaim();
   } catch (error) {
     db?.close();
     lock.close();
@@ -86,45 +78,38 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let shutdown: NodeJS.Timeout | undefined;
   let stopping = false;
   let lastStorageFailure: StorageFailureRecord | null = null;
-  function stopHistory(): void {
-    stopping = true;
-    history.stop();
-  }
   function beginShutdown(): void {
-    stopHistory();
+    stopping = true;
     shutdown ??= setTimeout(() => failShutdown("Relay shutdown timed out. Some edits may not have been stored."), 15_000);
   }
   function closeStorage(): void {
     clearTimeout(shutdown);
     for (const signal of STOP_SIGNALS) process.removeListener(signal, beginShutdown);
-    history.close();
     db?.close();
     lock.close();
   }
-  const load = db.prepare("SELECT state FROM documents WHERE name = ?");
-  const size = db.prepare("SELECT length(state) AS bytes FROM documents WHERE name = ?");
   type Admission = { invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string };
   const editingNames = new WeakMap<Document, Set<string>>();
+  const reconnecting = new WeakSet<Document>();
   const storage = new Database({
     async fetch({ documentName }) {
       try {
-        return (load.get(documentName)?.state as Uint8Array | undefined) ?? null;
+        return history.load(documentName);
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-load-failed" };
         throw error;
       }
     },
     async store({ document, documentName, state }) {
-      let editorsStored: boolean;
       try {
-        editorsStored = versions.storeDocument(documentName, state, editingNames.get(document));
+        history.store(documentName, document, state, editingNames.get(document), reconnecting.has(document));
       } catch (error) {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
         throw error;
       }
       editingNames.delete(document);
-      history.changed(documentName, editorsStored);
+      reconnecting.delete(document);
     }
   });
   function requireAccess(context: Admission): void {
@@ -156,27 +141,20 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
 
   function deleteScript(name: string): boolean {
     if (!access.deleteScript(name)) return false;
-    history.reclaimSoon(name);
+    versions.reclaim();
     closeRemovedAccess();
     return true;
   }
 
   function abandonCreation(id: string) {
     const result = access.abandon(id);
-    if (result === "deleted") {
-      const creation = access.findCreation(id);
-      if (creation) history.reclaimSoon(creation.script);
-    }
+    if (result === "deleted") versions.reclaim();
     return result;
   }
 
-  const manage = ownerRequests(managementSecret, DOCUMENT_BYTES, {
+  const manage = ownerRequests(managementSecret, CREATION_UPLOAD_BYTES, {
     findCreation: access.findCreation,
-    async create(creationId, bytes, hash, password) {
-      const created = await access.create(creationId, bytes, hash, password);
-      if (created.owner) history.changed(created.scriptId);
-      return created;
-    },
+    create: access.create,
     abandonCreation,
     listScripts: access.listScripts,
     issue: access.issue,
@@ -202,11 +180,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     openDocuments: () => relay.hocuspocus.getDocumentsCount(),
     uploadsInFlight: () => pictures.inFlight(),
     lastStorageFailure: () => lastStorageFailure,
-    versionBytes: versions.total,
-    lastVersionFailure: history.lastFailure
+    versionBytes: versions.total
   });
   const versionRequest = versionRequests(versions, access, origins, {
-    documentBytes: DOCUMENT_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
+    documentBytes: LEGACY_VERSION_READ_BYTES, readLimit: VERSION_READ_LIMIT, stopping: () => stopping
   });
 
   const limitsExtension: Extension<Admission> = {
@@ -217,9 +194,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     }
   };
 
-  const writes = new WeakMap<Document, { connection: Connection; done: Promise<void>; release: () => void }>();
+  const writes = new WeakMap<Document, { connection: Connection; done: Promise<void>; release: () => void; returning: boolean }>();
   const relay = new Server<Admission>({
     address, port, debounce, maxDebounce, quiet: true,
+    yDocOptions: { gc: false, gcFilter: () => true },
     maxUnauthenticatedQueueSize: MAX_UNAUTHENTICATED_QUEUE_BYTES,
     maxUnauthenticatedQueueMessages: MAX_UNAUTHENTICATED_QUEUE_MESSAGES,
     maxPendingDocuments: MAX_PENDING_DOCUMENTS,
@@ -251,7 +229,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       if (deploymentRequest(request, response, deployment, origins) || status(request, response) || await manage(request, response) ||
           await pictures.handle(request, response) || await versionRequest(request, response)) throw null;
     },
-    async onAuthenticate({ token, instance, documentName, connectionConfig, requestParameters }) {
+    async onAuthenticate({ token, instance, documentName, requestParameters }) {
       if (requestParameters.getAll("wire").join(",") !== "1" || requestParameters.getAll("schema").join(",") !== "1") {
         throw { reason: "unsupported-version" };
       }
@@ -259,10 +237,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       const quotaId = parentLinkId ?? invitationId;
       if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };
       const loading = instance.loadingDocuments.get(documentName);
-      const live = instance.documents.get(documentName) ?? (loading ? await loading : undefined);
-      if (loading) access.authenticate(documentName, token);
-      const bytes = live ? encodeStateAsUpdate(live).byteLength : Number(size.get(documentName)?.bytes ?? 0);
-      connectionConfig.readOnly = bytes >= DOCUMENT_BYTES;
+      if (loading) {
+        await loading;
+        access.authenticate(documentName, token);
+      }
       return { invitationId, quotaId, role };
     },
     async connected({ context, connection }) {
@@ -286,6 +264,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     },
     async onChange({ document, connection }) {
       if (!connection) return;
+      if (writes.get(document)?.returning) reconnecting.add(document);
       for (const client of document.getClients(connection)) {
         if (typeof client !== "number") continue;
         const profile: unknown = document.awareness.getStates().get(client)?.[PRESENCE_FIELD];
@@ -308,7 +287,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     async beforeSync({ connection, context, document, type, payload }) {
       const returning = type === messageYjsSyncStep2 && !(payload.length === 2 && payload[0] === 0 && payload[1] === 0);
       if (!returning && (type !== messageYjsUpdate || connection.readOnly)) return;
-      // why: the stock receiver awaits this hook before applying, so a second writer could otherwise race the check
+      // why: the stock receiver awaits this hook before applying, so attribution must stay with its update
       let active = writes.get(document);
       while (active) {
         await active.done;
@@ -317,12 +296,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       requireAccess(context);
       let release!: () => void;
       const done = new Promise<void>(resolve => { release = resolve; });
-      writes.set(document, { connection, done, release });
-      if (!returning || snapshotContainsUpdate(snapshot(document), payload)) return;
-      if (connection.readOnly || exceedsMergeLimit(document, payload)) {
-        connection.readOnly = true;
-        connection.sendStateless("merge-too-large");
-      }
+      writes.set(document, { connection, done, release, returning });
     },
     async afterHandleMessage({ document, connection }) {
       const active = writes.get(document);
@@ -331,7 +305,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       active.release();
     },
     async onDestroy() {
-      stopHistory();
+      stopping = true;
       await pictures.close();
       closeStorage();
     }
@@ -350,7 +324,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     const destroy = relay.destroy.bind(relay);
     return Object.assign(relay, {
       destroy() {
-        stopHistory();
+        stopping = true;
         return destroy();
       },
       registerScript: access.register,

@@ -18,7 +18,7 @@ import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { addGalleryPicture, moveGallerySlot, replaceGalleryPicture } from "../core/document/gallery.ts";
 import { enterSharedSession, forceLeaveSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { Doc, encodeStateAsUpdate } from "yjs";
@@ -692,8 +692,11 @@ async function openDirect(t) {
   const ports = { ...fixture.ports, commandRefused: refused };
   let native, backend, binding;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    native = opened.native;
+    const actor = ports.editor();
+    native = openNativeSession({ kind: "document", document: doc,
+      conversion: { cells: scriptCellOf, creation: doc.docId, at: new Date(ports.now()).toISOString(), by: actor }
+    }, { actor, sanitize: sanitizeHtml, noticeJournal: true, sizeLimit: 4096, sizeMinimumStep: 64 });
+    const opened = bindNativeEditor(ports, native, failed);
     backend = opened.backend;
     return { ...opened.backend, bind: session => { binding = session; opened.backend.bind(session); } };
   }), { ok: true });

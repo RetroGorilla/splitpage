@@ -100,7 +100,7 @@ export function nativeLocalStoreFailure(error: unknown): NativeLocalStoreFailure
 }
 
 function replicaState(entries: readonly NativeReplicaEntry[]): Uint8Array {
-  const doc = new Y.Doc();
+  const doc = new Y.Doc({ gc: false });
   try {
     doc.transact(() => {
       for (const entry of entries) {

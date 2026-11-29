@@ -64,7 +64,7 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
   const valid = isPlainObject(parsed) &&
     hasExactKeys(parsed, [
       "connections", "uploadsInFlight", "storedBytes", "pictureBytes", "lastStorageFailure",
-      "versionBytes", "lastVersionFailure", "lastBackupAt"
+      "versionBytes", "lastVersionFailure", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes"
     ]) &&
     isPlainObject(parsed.connections) &&
     hasExactKeys(parsed.connections, ["total", "authenticated", "documents"]) &&
@@ -74,6 +74,9 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
     parsed.uploadsInFlight === expected.uploadsInFlight &&
     isNonNegativeInteger(parsed.storedBytes) &&
     parsed.storedBytes > 0 &&
+    parsed.headBytes === parsed.storedBytes &&
+    isNonNegativeInteger(parsed.snapshotBytes) &&
+    parsed.backupGrowthBytes === 0 &&
     parsed.pictureBytes === expected.pictureBytes &&
     parsed.lastStorageFailure === null &&
     isNonNegativeInteger(parsed.versionBytes) &&
@@ -468,6 +471,9 @@ test("rotation failure diagnostics redact secrets while preserving static payloa
     connections: { total: 0, authenticated: 0, documents: 0 },
     uploadsInFlight: 0,
     storedBytes: 128,
+    headBytes: 128,
+    snapshotBytes: 0,
+    backupGrowthBytes: 0,
     pictureBytes: 42,
     lastStorageFailure: null,
     versionBytes: 0,
@@ -655,7 +661,7 @@ function seedLegacyDatabase(directory: string, version: 1 | 2 | 3 | 4, options: 
   assert.equal(verifyDatabase(db), version);
 }
 
-test("storage v4 upgrades all populated tables to v8 atomically", async t => {
+test("storage v4 upgrades all populated tables to v9 atomically", async t => {
   const kit = serverHarness(t);
   const state = kit.seed();
   const dir = join(kit.directory, "atomic-v4");
@@ -684,7 +690,7 @@ test("storage v4 upgrades all populated tables to v8 atomically", async t => {
   before.exec("DROP TABLE version_chunks");
   const run = kit.launch({ SPLITPAGE_DATA_DIR: dir }, new URL("./server-process.ts", import.meta.url));
   await run.port();
-  assert.equal(verifyDatabase(before), 8);
+  assert.equal(verifyDatabase(before), 9);
   assert.deepEqual(orderedRows(), expected);
   assert.equal(before.prepare("SELECT kind FROM invitations WHERE id = 'guest-link'").get()?.kind, "link");
   assert.deepEqual(storedState(dir, "created"), state);
@@ -755,7 +761,7 @@ for (const version of [1, 2, 3] as const) {
     }
     assert.deepEqual(storedState(legacyDir, restored.scriptId), tempSession);
     const currentBackup = await backupRelay(env);
-    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 8]] as const) {
+    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 9]] as const) {
       using copy = new DatabaseSync(join(legacyDir, "backups", file, DB_NAME), { readOnly: true });
       assert.equal(verifyDatabase(copy), expectedVersion);
       if (expectedVersion >= 2) {
@@ -763,7 +769,7 @@ for (const version of [1, 2, 3] as const) {
       }
     }
     using live = new DatabaseSync(join(legacyDir, DB_NAME), { readOnly: true });
-    assert.equal(verifyDatabase(live), 8);
+    assert.equal(verifyDatabase(live), 9);
     assert.equal(live.prepare("SELECT count(*) AS count FROM script_pictures").get()?.count, version === 3 ? 1 : 0);
   });
 }

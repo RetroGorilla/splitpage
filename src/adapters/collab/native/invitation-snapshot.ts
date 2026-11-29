@@ -18,7 +18,7 @@ export async function readInvitationSnapshot(url: string, script: string, token:
 
   async function attempt(): Promise<Uint8Array | "stalled" | "dropped"> {
     signal?.throwIfAborted();
-    const document = new Doc();
+    const document = new Doc({ gc: false });
     let authenticated = false;
     let provider: StateFirstProvider | undefined;
     let abort: (() => void) | undefined;

@@ -3,9 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isSha256Hex } from "../shared/blob-policy.ts";
-import { lastBackupTime } from "./backup.ts";
+import { backupGrowthBytes, lastBackupTime } from "./backup.ts";
 import { managementAuthorizer } from "./management-auth.ts";
-import type { VersionFailureRecord } from "./versions.ts";
 
 export interface StorageFailureRecord {
   readonly at: string;
@@ -20,9 +19,12 @@ export interface RelayStatusSnapshot {
   };
   readonly uploadsInFlight: number;
   readonly storedBytes: number;
+  readonly headBytes: number;
+  readonly snapshotBytes: number;
+  readonly backupGrowthBytes: number;
   readonly pictureBytes: number;
   readonly versionBytes: number;
-  readonly lastVersionFailure: VersionFailureRecord | null;
+  readonly lastVersionFailure: null;
   readonly lastStorageFailure: StorageFailureRecord | null;
   readonly lastBackupAt: string | null;
 }
@@ -34,7 +36,6 @@ export interface RelayStatusSources {
   readonly uploadsInFlight: () => number;
   readonly lastStorageFailure: () => StorageFailureRecord | null;
   readonly versionBytes: () => number;
-  readonly lastVersionFailure: () => VersionFailureRecord | null;
 }
 
 function measurePictureBytes(directory: string): number {
@@ -61,6 +62,7 @@ function measurePictureBytes(directory: string): number {
 export function statusRequests(secret: string | undefined, db: DatabaseSync, directory: string, sources: RelayStatusSources) {
   const authorize = managementAuthorizer(secret);
   const storedBytes = db.prepare("SELECT coalesce(sum(length(state)), 0) AS bytes FROM documents");
+  const snapshotBytes = db.prepare("SELECT coalesce(sum(length(encoded_snapshot)), 0) AS bytes FROM history_snapshots");
 
   return (request: IncomingMessage, response: ServerResponse): boolean => {
     const path = (request.url ?? "").split("?")[0] ?? "";
@@ -75,6 +77,7 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
       return true;
     }
     try {
+      const headBytes = Number(storedBytes.get()?.bytes ?? 0);
       const snapshot: RelayStatusSnapshot = {
         connections: {
           total: sources.totalConnections(),
@@ -82,10 +85,13 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
           documents: sources.openDocuments()
         },
         uploadsInFlight: sources.uploadsInFlight(),
-        storedBytes: Number(storedBytes.get()?.bytes ?? 0),
+        storedBytes: headBytes,
+        headBytes,
+        snapshotBytes: Number(snapshotBytes.get()?.bytes ?? 0),
+        backupGrowthBytes: backupGrowthBytes(directory),
         pictureBytes: measurePictureBytes(directory),
         versionBytes: sources.versionBytes(),
-        lastVersionFailure: sources.lastVersionFailure(),
+        lastVersionFailure: null,
         lastStorageFailure: sources.lastStorageFailure(),
         lastBackupAt: lastBackupTime(directory)
       };

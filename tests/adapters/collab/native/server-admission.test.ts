@@ -7,7 +7,6 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, MessageType } from "@hocuspocus/provider";
-import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { WebSocket } from "ws";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
@@ -29,7 +28,6 @@ function socket(t: TestContext, port: number, origin?: string) {
 
 function provider(t: TestContext, url: string, token: string, doc = new Doc(), presence = false) {
   const events = new EventTarget();
-  let rejectedWrite = false;
   let closeReason: string | undefined;
   const client = new HocuspocusProvider({
     url: url + "?wire=1&schema=1", name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
@@ -41,17 +39,14 @@ function provider(t: TestContext, url: string, token: string, doc = new Doc(), p
       events.dispatchEvent(new Event("change"));
     }
   });
-  client.on("message", ({ event }: { event: MessageEvent }) => {
-    const decoder = createDecoder(new Uint8Array(event.data as ArrayBuffer));
-    readVarString(decoder);
-    if (readVarUint(decoder) === MessageType.SyncStatus && readVarUint(decoder) === 0) rejectedWrite = true;
+  client.on("message", () => {
     events.dispatchEvent(new Event("change"));
   });
   t.after(() => { client.destroy(); doc.destroy(); });
   async function until(predicate: () => boolean) {
     while (!predicate()) await once(events, "change", { signal: t.signal });
   }
-  return { client, until, rejected: () => rejectedWrite, closeReason: () => closeReason };
+  return { client, until, closeReason: () => closeReason };
 }
 
 test("only listed origins can upgrade, and only a valid invitation can load a script", { timeout: 30_000 }, async t => {
@@ -240,7 +235,7 @@ test("stock protocol warnings omit document names and frame data", { timeout: 30
 });
 
 for (const state of ["stored", "live"] as const) {
-  test(`the 15 MB ${state} document admits a read-only connection and declines writes without disconnecting`, { timeout: 30_000 }, async t => {
+  test(`the 15 MB ${state} document accepts a fresh writer and persists their edit`, { timeout: 30_000 }, async t => {
     const kit = serverHarness(t);
     const full = new Doc();
     t.after(() => full.destroy());
@@ -265,20 +260,22 @@ for (const state of ["stored", "live"] as const) {
       assert.equal(run.messages.includes("store-started"), false);
     }
     const snapshot = await readInvitationSnapshot(url, NAME, kit.invitation().token, t.signal);
-    assert.ok(Buffer.from(snapshot).equals(fullState), "the bootstrap downloads the complete read-only snapshot");
-    const viewer = provider(t, url, kit.invitation().token);
-    await viewer.until(() => viewer.client.synced && viewer.client.document.getMap("fixture").has("data"));
-    assert.equal(viewer.client.authorizedScope, "readonly");
-    viewer.client.document.getMap("fixture").set("blocked", "do not persist");
-    await viewer.until(viewer.rejected);
-    assert.equal(viewer.client.isAuthenticated, true);
+    assert.ok(Buffer.from(snapshot).equals(fullState), "the bootstrap downloads the complete snapshot");
+    const writer = provider(t, url, kit.invitation().token);
+    await writer.until(() => writer.client.synced && writer.client.document.getMap("fixture").has("data"));
+    assert.equal(writer.client.authorizedScope, "read-write");
+    writer.client.document.getMap("fixture").set("after", "new writer");
+    await writer.until(() => writer.client.unsyncedChanges === 0);
+    assert.equal(writer.client.isAuthenticated, true);
     assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
-    using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-    assert.equal(db.prepare("SELECT length(state) AS bytes FROM documents").get()?.bytes, 15_000_000);
+    const stored = new Doc();
+    t.after(() => stored.destroy());
+    applyUpdate(stored, storedState(kit.directory));
+    assert.equal(stored.getMap("fixture").get("after"), "new writer");
   });
 }
 
-test("a join waits for the in-progress document before deciding 15 MB access", { timeout: 30_000 }, async t => {
+test("a join waits for a 15 MB document in progress and both clients can write", { timeout: 30_000 }, async t => {
   const kit = serverHarness(t);
   const run = kit.launch();
   const url = `ws://127.0.0.1:${await run.port()}`;
@@ -289,7 +286,9 @@ test("a join waits for the in-progress document before deciding 15 MB access", {
   const joining = provider(t, url, kit.invitation().token);
   await joining.until(() => joining.client.synced && joining.client.document.getMap("fixture").has("data"));
   assert.equal(first.client.authorizedScope, "read-write");
-  assert.equal(joining.client.authorizedScope, "readonly");
+  assert.equal(joining.client.authorizedScope, "read-write");
+  joining.client.document.getMap("fixture").set("from-joiner", true);
+  await first.until(() => first.client.document.getMap("fixture").get("from-joiner") === true);
 });
 
 test("an existing writer can cross 15 MB and keep writing", { timeout: 30_000 }, async t => {

@@ -227,7 +227,7 @@ export function convertToNativeScript(script: NativeScript, source: ValidatedDoc
 }
 
 export function createNativeShareSnapshot(source: ValidatedDocument, ports: NativeConversionPorts): Uint8Array {
-  const doc = new Y.Doc();
+  const doc = new Y.Doc({ gc: false });
   try {
     useNativeWriterClientId(doc);
     convertToNativeScript(openNativeScript(doc), source, ports);

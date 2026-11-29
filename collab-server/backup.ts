@@ -151,6 +151,23 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
       throw new RelayError("Relay backup contains an orphaned version or chunk.");
     }
   }
+  if (version >= 9) {
+    verifyRows(source, copy, "history snapshots", "SELECT * FROM history_snapshots ORDER BY script, sequence");
+    verifyRows(source, copy, "history markers", "SELECT * FROM history_markers ORDER BY id");
+    if (copy.prepare("PRAGMA foreign_key_check(history_snapshots)").get() ||
+        copy.prepare("PRAGMA foreign_key_check(history_markers)").get()) {
+      throw new RelayError("Relay backup contains an orphaned history snapshot or marker.");
+    }
+  }
+}
+
+export function backupGrowthBytes(directory: string): number {
+  const backups = join(directory, "backups");
+  if (!lstatSync(backups, { throwIfNoEntry: false })) return 0;
+  const latest = existingBackups(backups).slice(0, 2);
+  const [newer, older] = latest.map(name =>
+    lstatSync(name.endsWith(".backup") ? join(backups, name, DB_NAME) : join(backups, name), { throwIfNoEntry: false })?.size);
+  return newer !== undefined && older !== undefined ? newer - older : 0;
 }
 
 function valuesMatch(left: SQLOutputValue, right: SQLOutputValue | undefined): boolean {

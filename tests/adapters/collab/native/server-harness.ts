@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fork } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { zstdCompressSync } from "node:zlib";
 import { WebSocket } from "ws";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import type { CreatedScript, InvitationRole, IssuedInvitation } from "../../../../collab-server/access.ts";
-import { DB_NAME, openWriter } from "../../../../collab-server/storage.ts";
+import { DB_NAME, openWriter, VERSION_CHUNK_BYTES } from "../../../../collab-server/storage.ts";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
@@ -267,7 +268,21 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
     return result;
   }
 
-  return { directory, launch, copy, seed, until, provision, invitation, redact };
+  function seedLegacyVersion(script: string, state: Uint8Array, createdAt = Date.now(), names: readonly string[] = []) {
+    using db = new DatabaseSync(join(directory, DB_NAME), { timeout: 5000 });
+    const compressed = zstdCompressSync(state), id = randomUUID();
+    db.exec("BEGIN");
+    db.prepare("INSERT INTO versions VALUES (?, ?, 1, ?, ?, ?, ?, 'published')")
+      .run(id, script, createdAt, compressed.length, createHash("sha256").update(state).digest(), JSON.stringify(names));
+    const chunk = db.prepare("INSERT INTO version_chunks VALUES (?, ?, ?)");
+    for (let offset = 0; offset < compressed.length; offset += VERSION_CHUNK_BYTES) {
+      chunk.run(id, offset / VERSION_CHUNK_BYTES, compressed.subarray(offset, offset + VERSION_CHUNK_BYTES));
+    }
+    db.exec("COMMIT");
+    return { id, createdAt, bytes: compressed.length, names };
+  }
+
+  return { directory, launch, copy, seed, seedLegacyVersion, until, provision, invitation, redact };
 }
 
 export function storedState(directory: string, name = NAME) {

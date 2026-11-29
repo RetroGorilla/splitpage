@@ -44,7 +44,7 @@ The Stage 4 and 5 plan of 2026-11-23 (sharing, joining, version history and pres
 | "A shared instance must not remain attached to an automatic file writer" (section 3) | The desktop that shared a saved file keeps it current with a [one-way copy](collaboration/native-adapter-design.md#the-desktop-file-copy-stage-4-part-8). The file is never read back |
 | History snapshots stay as checkpoints only (section 3) | The relay keeps [version history](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a) |
 | Presence is names and connection state; carets optional (section 1) | Names, positions on the Rundown strip, a jump to a person's beat, a Writer sign, and remote carets and selections in Split and Writer are in |
-| Automatic reclamation is outside the first version (section 6) | Old versions are thinned on a schedule. Script content and pictures are still never removed automatically |
+| Automatic reclamation is outside the first version (section 6) | Relay storage v9 keeps every successful changed store. Published v8 versions stay readable |
 
 ## 1 Purpose and decisions
 
@@ -258,7 +258,7 @@ Every field has one authoritative representation. Boundary atoms carry stable id
 | People, tags, shots and gallery entries | Stable record identities; ordered sequence, set or atomic value chosen by meaning |
 | Images | Existing sha256 references and metadata; binary data stays outside CRDT updates |
 | Video and file links | Descriptive fields synchronize; a link's local `location` does not (section 7) |
-| Edit stamps and counters (`updatedAt`, `updatedBy`, `rev`, `lastEditedBy`, `lastEditedAt`, `personColors`) | Derived from shared state, written rarely, or absent in shared mode; never a second shared write on every keystroke. `rev` and `lastEdited*` are written when a save is confirmed, and a shared script has no such moment. Decided on 2026-11-09: a beat's "last edited" updates once per typing group, and the script's revision and last editor are written only on export |
+| Edit stamps and counters (`updatedAt`, `updatedBy`, `rev`, `lastEditedBy`, `lastEditedAt`, `personColors`) | A shared beat records "last edited" at most once a minute per person and beat, and records a new editor immediately. The script's revision and last editor are written only on export |
 | Presence | Ephemeral awareness data outside saved document history |
 
 Specify mark behavior at boundaries for formatting, comments, links, tags and cues. Tags nest: each character carries a stack of tags, a tag sits wholly inside or wholly outside another, and INV-03 also requires a comment or link to cover all of a tag or none of it. Yjs resolves each text attribute on its own, and concurrent writes to one attribute leave a single winner per character. Every mark with an identity (comment, tag, link) therefore needs its own representation, and the projection needs one deterministic reading of merged states that INV-03 forbids, such as crossing tags. Keep the intent of INV-18: comment marks travel with their words. Derive export marks and plain-document anchors without introducing a second shared authority. Removed or detached comments remain accessible through recovery; retain standalone behavior separately where it intentionally differs.
@@ -277,7 +277,8 @@ Select a production schema only after the mandatory traces in section 13 pass, i
 
 > Superseded on 2026-11-19 in part: removed rows keep a hidden record and cell (decision 4). See note sections 5 and 7 and appendix I.
 
-> Stage 4 Part 11a [thins old relay versions on a schedule](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a). Live script content and pictures remain outside automatic reclamation.
+> Relay storage v9 [keeps every changed store](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a) without thinning, compaction or a history budget. The existing v8 list and downloads serve the published full copies.
+> Live editing and sync have no 15 MB document limit in v9. Each incoming WebSocket frame still has a 16,000,000-byte limit.
 
 Each structural operation needs enough retained identity to explain its result after delayed, reordered and duplicated updates. A removed beat's metadata alone does not retain narration that lives elsewhere. A snapshot at deletion alone does not identify later concurrent edits.
 

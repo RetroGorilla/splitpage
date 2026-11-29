@@ -141,9 +141,7 @@ The Stage 4 and 5 plan of 2026-11-23 is on `main` through `452ce26d8`. Part 16 t
 - **Part 11b (`bb1d7082b`):** the History panel lists relay versions and opens one read-only, with **Save a copy…**
   and **Put this beat back**. A version names the people who edited since the previous version (option C), not the
   people present when it was stored. The relay records the presence name of each connection that sends a change.
-  Storage v8 keeps those pending names in `version_editors`, so a relay restart does not lose them. A failed name
-  write never holds up the live save; `/api/status` reports it as `version-editors-store-failed`. Names are what
-  people typed and are not verified.
+  Storage v9 includes those names in the atomic store. Names come from the presence profile and are unverified.
 - **Parts 12a (`6da0ce294`) and 12b (`c312eaf69`):** the pending-edit journal stored with the local copy, the
   offline clash banner and the **What changed while offline** screen with **Put it back**.
 - **Part 13 (`b26c644cb`):** the link password. Storage v6 holds a salted `scrypt` key per guest link, a password
@@ -316,7 +314,7 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | Concurrent shot prop additions | Distinct prop keys survive, with at most 40 shown. Removing a visible entry can reveal an overflow entry. | [#1678](https://github.com/RetroGorilla/splitpage/pull/1678) |
 | Concurrent shot prop moves | Two moves of one prop compete for its rank. Undo of the winning move can clear the rank and put the prop before ranked entries. Redo restores the winning order. See [section 5](#5-accepted-losses). | [#1678](https://github.com/RetroGorilla/splitpage/pull/1678) |
 | Cleared beat status | A cleared status is absent in the shared snapshot. Core reload supplies `todo`. | [#1660](https://github.com/RetroGorilla/splitpage/pull/1660) |
-| Edit size admission | One admitted edit can cross the measured 15 MB limit and even the 15.75 MB ceiling. It stays committed. The next addition is refused at the measured limit. At the measured ceiling all local writes, including removals and undo or redo, are refused. Reading, export and peer delivery remain available. | [#1667](https://github.com/RetroGorilla/splitpage/pull/1667), [#1680](https://github.com/RetroGorilla/splitpage/pull/1680) |
+| Edit size admission | Storage v9 allows local edits and sync at any encoded document size. Each incoming WebSocket payload is limited to 16,000,000 bytes. | [Relay admission tests](../../tests/adapters/collab/native/server-admission.test.ts), [Session size tests](../../tests/adapters/collab/native/session-size.test.ts) |
 
 ## Server-stop results and backup runbook
 
@@ -1136,10 +1134,12 @@ At 15 MB a keystroke took 0.201 ms (E8); a first download at 1 to 4 Mbit/s never
 Kept records add about 100 bytes per removed row, 160 to 174 for edited ones (E14). Detail:
 [appendix J](#j-relay-size-and-the-reconnect-wrapper).
 
-The server checks the encoded size when a copy joins. At 15 MB and above, the new connection is read-only.
-A connection already admitted as writable keeps that access if the script crosses 15 MB. The clients refuse
-additions at 15 MB, with a 105% ceiling (#1667), and the server still caps each WebSocket payload at
-16,000,000 bytes. The admission tests pin both outcomes.
+With storage v9, live editing and sync have no encoded document size ceiling. This lets retained history grow
+without making a script read-only or refusing a merge. Each incoming WebSocket payload still has a
+16,000,000-byte limit and an oversized payload closes the socket with code 1009. Share creation and legacy version
+downloads keep their separate bounds. The admission tests exercise both large heads and the frame limit.
+An exported script whose share upload exceeds 15 MB cannot be shared again under the current upload cap.
+Until the transport work lands, an offline batch over 16 MB retries without a message. Its edits stay in the local copy.
 
 ### Picture availability (Stage 3 Part 3b)
 
@@ -1175,51 +1175,40 @@ Word, both Markdown layouts, SplitShare and the Splitpage copy.
 
 ### Relay version history (Stage 4 Part 11a)
 
-Approved 2026-11-24. Storage v5 upgrades v1–v4 in one startup transaction. The live document commits first. Its
-generation lets the relay resume a pending capture after restart. The first committed change is eligible immediately,
-including a new script's initial state. Later captures are at least five minutes apart. A timer catches a final edit
-without more traffic, and a SHA-256 comparison skips unchanged Yjs bytes.
+Relay storage v9 uses Yjs snapshots. The relay, native sessions, invitation downloads and local reopen paths
+construct documents with garbage collection off. Each changed integrated state yields one snapshot in the same
+SQLite transaction as the live head. A snapshot uses Yjs v2 encoding and its own Zstandard frame. The relay
+compares the state vector and delete set, so a delete-only store adds a step and an unchanged store adds none.
+The first changed store also records the preceding durable head, preserving the start of a new share or the final v8 head.
+An offline catch-up is one step when stored together. Editor names reflect changes during that store.
+History keeps every step without thinning, compaction or a storage budget. The marker table holds owner names
+and the expiry of protected **Before restore** markers.
 
-The relay compresses each independent snapshot asynchronously with Zstandard and stages it in SQLite in transactions
-of at most 512 KiB of payload each. Publication, retention and budget eviction change visibility in one transaction.
-The relay reclaims retired or interrupted chunks in separate yielding transactions. An hourly sweep keeps every
-capture for six hours, then the newest per UTC hour through seven days, per UTC day through 30 days, and per
-Monday-start UTC week through 90 days. The newest version always survives age-based thinning. Each script has a
-64 MiB budget for published compressed payloads. Oldest retained snapshots leave first. An oversized incoming
-snapshot leaves the existing history intact. Abandoning a creation or deleting a script retires its history in the
-same transaction and schedules prompt chunk reclamation.
+The relay takes and verifies a v8 backup under the writer lock immediately before upgrading. Backups and isolated
+restores verify both v9 tables, including their references, alongside the earlier tables. Restore revokes every
+invitation. Private status reports `headBytes` for live document states, `snapshotBytes` for compressed snapshots,
+and `backupGrowthBytes` for the difference in database file size between the two newest retained backups, or zero
+until there are two. Store failures use `lastStorageFailure`.
 
-Capture and reclamation pause during backup or shutdown. Write failures retry at the capture interval. The running
-relay remembers the hash of an oversized snapshot and skips compression until the state changes. The private
-`GET /api/status` reports `versionBytes` and a process-local `lastVersionFailure` with a timestamp and fixed reason.
-`SPLITPAGE_VERSION_INTERVAL_MS`, `SPLITPAGE_VERSION_THIN_INTERVAL_MS` and `SPLITPAGE_VERSION_BUDGET_BYTES` set the
-operational limits. Backup verifies the two version tables, and restore preserves their history and revokes all invitations.
+An older local cache may have the relay's clocks and lack the deleted content needed to reconstruct a cut.
+The editing session keeps that cache's unsent edits and syncs them through the usual connection. A history
+consumer starts with a fresh, authenticated relay download into a GC-off document. It can then open a stored
+snapshot with `Y.createDocFromSnapshot`. Content discarded by an earlier relay is available only where preserved
+in another copy, such as a published v8 version. Deleting content and reopening retains those bytes in the live state.
 
-Owner and guest invitations authorize `GET /api/scripts/:id/versions` and
-`GET /api/scripts/:id/versions/:versionId` for active scripts and clear the script's untouched flag. The list returns
-newest-first `id`, `createdAt` in Unix milliseconds, compressed `bytes`, and `names` (empty in Part 11a).
-The version endpoint returns exact Yjs bytes with `Cache-Control: no-store`. It limits decompression to 15,000,000
-bytes and allows four simultaneous snapshot reads. Both routes honor the relay origin allowlist. A saturated read
-or a request during shutdown receives `503` with `Retry-After`.
+The relay keeps published v8 copies and serves their UUIDs, metadata and exact bytes on the existing authenticated
+list and GET routes. Owner and guest invitations authorize both routes for active scripts and clear the untouched flag.
+The legacy read limit is 15,000,000 decompressed bytes with four simultaneous reads. Origins, shutdown refusals,
+and full-copy downloads retain their existing behavior. Collaborators update together for new history.
 
-Full-budget thinning measurement on Windows with Node 24.22.1 and SQLite 3.53.4. A 4,194,955-byte live Yjs script
-received edits over loopback with store debounce disabled. The sweep reduced published history from 67,108,864 to
-4,209,664 bytes. The measurement observed 119 retired chunks when it entered the reclamation loop and 3,506.066 ms
-through their removal and final live-state verification. Store timings cover Yjs encoding and the SQLite commit. Edit-to-commit
-timings also include WebSocket delivery and return of the commit signal over IPC.
-
-| Phase | Samples | Store p50 / p95 / max (ms) | Edit to commit p50 / p95 / max (ms) |
-| --- | ---: | --- | --- |
-| Before sweep | 15 | 19.302 / 26.816 / 26.816 | 20.517 / 29.739 / 29.739 |
-| Edit spanning the publication change | 1 | 22.373 | 29.041 |
-| During chunk reclamation | 132 | 23.148 / 25.171 / 30.086 | 26.297 / 29.376 / 33.752 |
-| During near-limit capture and parallel reads | 12 | 69.649 / 82.137 / 82.137 | 72.802 / 89.082 / 89.082 |
-
-The near-limit run used a 14,400,651-byte Yjs script, a 180 ms capture interval, and three loopback snapshot
-readers. They completed 21 reads during the run. The 12 sampled stores began while a snapshot was being staged
-and at least two version responses were in flight. They spanned four captures among 36 live commits.
-
-Reproduce with `node --test tests/adapters/collab/native/server-version-measurement.ts`.
+**Compatibility rehearsal.** Export `src` and `shared` from each of `v0.5.0` and `v0.5.1` with `git archive`.
+Run each tag's native session, state-first provider and version HTTP adapter against a local v9 relay with a two-beat
+script and one published v8 fixture. Insert and delete text online. Store another insertion, go offline and delete it,
+then insert and delete temporary text before reconnecting. Edit the second beat with an updated client while the old
+client is away. Repeat offline after reopening the old cache, with one surviving offline edit.
+Unload and reload the room, then open all seven cuts from the final durable head. Both tags matched the complete native
+document at every cut and read the same legacy list and fixture bytes. Each reconnect wrote one cut. The old reopened
+cache had already discarded temporary text created and deleted wholly offline, and the surviving edit synced.
 
 ## 9. Offline notice
 
@@ -1302,7 +1291,7 @@ questions. Earlier rounds: [appendix K](#k-earlier-rounds).
 **(h) Session acceptance notes.**
 
 - Pinned. Refused carets and selections, including root-named relative positions, leave `doc.share` and the encoded state unchanged. [Text command tests](../../tests/adapters/collab/native/text-commands.test.ts). [Slice 3a PR, Deferred](https://github.com/RetroGorilla/splitpage/pull/1654).
-- The session warns at a measured 12 MB and refuses local additions at a measured 15 MB. It measures at open and after enough Yjs update bytes accumulate to cover half the distance to the next line, with a minimum step of 64 KiB. Near a line, the measurement tolerance is in update bytes. One large edit can jump several lines. The published state can lag behind the exact size by more than a step because Yjs can split retained items or hold pending peer updates without emitting an update until they integrate. The session publishes one size event with the latest measured state after the transaction when the published state changes. Removals and undo/redo still work below the measured ceiling of 105% of the limit. At the ceiling every local write is refused, and reading, export and close remain available. Peer updates still apply. After a deletion while warning or full, a recovery measure can run before the growth step is reached, at least two seconds after the last measure. An arriving update or an attempted addition at full checks for recovery. One timer checks again when due if the copy stays idle. Closing cancels the timer. Deleting does not free space on your own copy while undo retains the text. Reopening may reclaim that space, and removed rows and comments keep their records. Export is the way out. [Session size tests](../../tests/adapters/collab/native/session-size.test.ts).
+- The session can report a measured 12 MB warning. Live editing uses no hard limit with storage v9. The session measures at open and after enough Yjs update bytes accumulate to reach its growth recheck. It publishes size transitions after the transaction. Deleting content retains the deleted payload for history through reopen. [Session size tests](../../tests/adapters/collab/native/session-size.test.ts).
 - Pinned. Removing a comment leaves its inline mark in `document()`, matching core reload, which keeps orphan comment marks. [Record command tests](../../tests/adapters/collab/native/record-commands.test.ts). [Slice 5 PR](https://github.com/RetroGorilla/splitpage/pull/1658).
 - Author-only editing compares names. The session supplies the actor. [Record command tests](../../tests/adapters/collab/native/record-commands.test.ts) pin the equal-name edit. [Session tests](../../tests/adapters/collab/native/session.test.ts) pin actor selection for comment and reply bodies. [Slice 5 PR](https://github.com/RetroGorilla/splitpage/pull/1658).
 - Pinned. `document()` returns a snapshot frozen at every depth, and with several headings stacked above one row only the heading directly above it appears in `sections` while `problems()` reports each omitted heading. [Reader tests](../../tests/adapters/collab/native/reader.test.ts), [record command tests](../../tests/adapters/collab/native/record-commands.test.ts). [Slice 3b PR](https://github.com/RetroGorilla/splitpage/pull/1653), [native reader](../../src/adapters/collab/native/reader.ts).
@@ -1457,8 +1446,8 @@ behavior is listed above. The visual embed and shot record use the existing shar
 
 The throw-in-transaction check is why every command checks before its first write (section 2). The cleared-undo
 check backs the rebuild in appendix C. The rebuilt-history check is why a stored room is never rebuilt from its
-visible text. The paste check is why size is counted in encoded bytes: a command that would pass 15 MB is refused
-before writing.
+visible text. The paste check measured the pre-v9 admission guard in encoded bytes. Storage v9 removes that
+15 MB guard from live editing and sync.
 
 ### C. Costs and rebuild
 
@@ -1598,7 +1587,7 @@ Each is the design's default unless the owner objects.
 | What a removed row leaves in the stored script | Kept for the script's life; no clean-up in the first version (E14 lists what one would need) | Its visual text, fields, rank and tags stay readable to anyone holding the script, in every later copy; its narration does not |
 | A segment's first row lost in a remove, undo and redo race | As built (E15, E16); rule (g) does not change it, since the record is not what is missing (E17) | The row's narration joins the start of the next row (5 of 5 deliveries); its visual text and fields stay stored, not shown. The inherited recovery list showed a non-empty visual as unplaced (E16); the product reader leaves kept records out (section 7) |
 | Formatting that differs by delivery order | Accept: library behaviour (E11) | A mark's exact edge can differ; copies agree once everything is delivered |
-| What happens at 15 MB | Warn at a measured 12 MB and refuse additions at a measured 15 MB with a message and an export. Recheck growth near each line after at least 64 KiB of update bytes. After a deletion while warning or full, timed recovery can measure sooner, two seconds after the last measure. Large edits, retained items and pending peer updates can carry the exact size beyond that tolerance. Refuse every local write at the measured 105% ceiling. | Deleting does not free space on your own copy until the script is reopened, and kept records still take space. Export is the way out. |
+| What happens at 15 MB | The pre-v9 editing guard measured and refused writes at 15 MB with a 105% ceiling. Storage v9 removes both limits for live editing and sync. | Deleted content stays in the encoded live state so historical snapshots can recover it. |
 | Two crossing tags | The second shows on its letters outside the first (E6) | Part of the second tag looks absent |
 | What counts as pending work for the notice | The person's own journal (E12); no client can observe a "last state both had" moment (E13). Under decision 19 an entry is cleared by the server's built-in "applied" status, which means applied in memory only, and not reliably: it is also sent when applying threw or the update waits on missing dependencies (plan, "Durability receipts"). An edit lost by a server stop after that status leaves no entry, so the notice cannot list it. Only a journal commit in `beforeSync`, as the plan requires, would make the status mean stored | Fewer false cards for someone who was idle. With kept records: journal 46 false banners of 325 and 26 misses of 238; ideal base 64 and 25 of 238; both miss 16 of 30 generated split-and-move losses; counting an edit stored on a hidden row as kept, false banners rise to 87 and 103 (E16) |
 | Words already shown in the row above when a beat is put back | As built: both show (E12) | The words appear twice; the person deletes one. After a double delete and double undo, a third copy |
@@ -1774,16 +1763,10 @@ Requirements from the outside review of this note, added to the build order (sec
 - **First loads** (decision 16): the [relay tests](../../tests/adapters/collab/native/relay.test.ts) pin one restart
   after the stock receive wait and the message after the second timed-out attempt. The speed figures and large
   offline return under stock timers in appendix I are from E13.
-- **Two writers past the size limit:** the [offline return test](../../src/test/shared-native-oversize-relay-app.test.mjs)
-  starts two copies from the same script. Each adds 8 MB of narration offline, and each fits within 15 MB.
-  The relay accepts the first return. For the next return it applies the upload to a temporary Yjs copy
-  before touching the live document, measures the merged encoding, and refuses the upload with a reason.
-  Incoming writes are ordered through application so two returns cannot both pass against the same earlier state.
-  The first writer, an observing peer and the stored relay snapshot retain the first copy.
-  Ordinary incremental updates keep the admission rule in section 8 and take only a constant-time lock when
-  uncontended. Empty replies skip the merge check. The extra encode, apply and encode pass is on nonempty
-  sync replies with new work, including the first upload of a new script.
-- The returning client holds the incoming copy until the upload is acknowledged. On refusal it stops sending
+- **Two writers with a combined head larger than a frame:** the [offline return test](../../src/test/shared-native-oversize-relay-app.test.mjs)
+  starts two copies from the same script, each with an 8 MB offline upload. Both uploads fit on the wire.
+  The relay applies them and stores the combined head. A witnessing peer and both writers read the same edits.
+- For compatibility with a pre-v9 relay, the returning client holds the incoming copy until the upload is acknowledged. On refusal it stops sending
   and reconnecting, keeps its local script open, and recommends exporting a fresh `.splitpage` project.
   The test reopens that export and shares it under the new project ID. The new peer receives the full local
   narration, with fresh Yjs history and an empty Undo stack. The export contains the script as held locally
