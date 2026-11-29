@@ -15,6 +15,7 @@ export interface SharedHistoryRichPart {
 export interface SharedHistoryCellDiff {
   readonly parts?: readonly SharedHistoryTextPart[];
   readonly richParts?: readonly SharedHistoryRichPart[];
+  readonly beforeRuns?: readonly Run[];
   readonly runs: readonly Run[];
   readonly formattingChanged: boolean;
   readonly changed: boolean;

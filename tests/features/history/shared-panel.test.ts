@@ -512,7 +512,8 @@ test("keyboard focus stays on the equivalent surviving inline link across compar
           visual: [
             { text: "One", marks: { href: "https://example.com/same" } },
             { text: " ", marks: {} },
-            { text: "Two", marks: { href: "https://example.com/same" } }
+            { text: "Two", marks: { href: "https://example.com/same" } },
+            { text: "!", marks: {} }
           ],
           narration: [{ text: "Keep", marks: { href: "https://example.com/keep" } }],
           fields: {}
@@ -576,6 +577,43 @@ test("keyboard focus stays on the equivalent surviving inline link across compar
   assert.equal(list.querySelector('a[href="https://example.com/gone"]'), null);
   assert.ok(list.contains(document.activeElement));
   assert.notEqual(document.activeElement, document.body);
+});
+
+test("rich before and after views label both cuts and restore focus only to selected content", async t => {
+  const href = "https://example.com/same";
+  const selected = [{ text: "After link", marks: { href } }];
+  const { panel, list, click } = setup({
+    list: async () => listed(otherVersion, version),
+    read: async () => ({ ...preview, outline: [{ beat: {
+      id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: ["A"] }, joined: null,
+      visual: selected, narration: [], fields: {}
+    } }] }),
+    compare: async () => ({
+      diff: { ...emptyDiff.diff, hasChanges: true, entries: [{
+        kind: "beat", id: "A", status: "changed", moved: false, imageRef: null,
+        visual: { beforeRuns: [{ text: "Before link", marks: { href } }], runs: selected, changed: true, formattingChanged: false },
+        narration: { runs: [], changed: false, formattingChanged: false },
+        pictureChanged: false, formattingChanged: false
+      }] },
+      loadPictures: async () => {}
+    })
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="new"]');
+  await settle();
+  click('[data-shared-history="changes"]');
+  list.querySelector<HTMLAnchorElement>("article a")?.focus();
+  await settle();
+  assert.deepEqual(Array.from(list.querySelectorAll("article strong"), label => label.textContent), ["Before", "After"]);
+  const [before, after] = list.querySelectorAll<HTMLAnchorElement>("article a");
+  assert.ok(before && after);
+  assert.equal(before.textContent, "Before link");
+  assert.equal(after.textContent, "After link");
+  assert.equal(document.activeElement, after);
+  before.focus();
+  click('[data-shared-history="changes"]');
+  assert.equal(document.activeElement, list.querySelector('[data-shared-history="changes"]'));
 });
 
 test("focus follows the second same-URL link when comparison splits both links into fragments", async t => {

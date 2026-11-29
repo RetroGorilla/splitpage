@@ -8,7 +8,8 @@ import type { TagName } from "../../../core/document/tags.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { defaultTagOf, normalizeCell } from "../../../core/text/runs.ts";
 import type { AtomRun, Run } from "../../../core/text/runs.ts";
-import { nativeBlockOf } from "./inline.ts";
+import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
+import type { NativeDeltaItem } from "./inline.ts";
 import { readNativeOnce } from "./reader.ts";
 import type { NativeOutlineEntry, NativeReadRow, NativeSpanPlace } from "./reader.ts";
 import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
@@ -366,14 +367,11 @@ function richTokensOf(units: readonly RichUnit[]): RichToken[] {
 
 function lcsOps(left: readonly string[], right: readonly string[]): { readonly kind: SharedHistoryRichPart["kind"]; readonly left: number; readonly right: number }[] {
   const n = left.length, m = right.length, width = m + 1;
-  // why: Atom matches break ties between text alignments and cannot displace stationary text.
-  const textWeight = Math.min(n, m) + 1;
   const table = new Int32Array((n + 1) * width);
   for (let i = n - 1; i >= 0; i--) {
-    const weight = left[i]?.startsWith("a:") ? 1 : textWeight;
     for (let j = m - 1; j >= 0; j--) {
       table[i * width + j] = left[i] === right[j]
-        ? (table[(i + 1) * width + j + 1] ?? 0) + weight
+        ? (table[(i + 1) * width + j + 1] ?? 0) + 1
         : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
     }
   }
@@ -410,26 +408,10 @@ function diffRichRuns(
   };
   for (let i = 0; i < start; i++) emitSame(left[i] as RichUnit, right[i] as RichUnit);
   const midLeft = left.slice(start, leftEnd), midRight = right.slice(start, rightEnd);
-  const leftText = midLeft.filter(unit => !unit.run.atom);
-  const rightText = midRight.filter(unit => !unit.run.atom);
   if (!midLeft.length) {
     pushRichRuns(parts, "added", midRight.map(unit => unit.run));
   } else if (!midRight.length) {
     pushRichRuns(parts, "removed", midLeft.map(unit => unit.run));
-  } else if (leftText.length && sameUnitSequence(leftText, rightText)) {
-    // why: Matching unchanged text first keeps a moved atom from displacing the characters it crossed.
-    let i = 0, j = 0;
-    while (i < midLeft.length || j < midRight.length) {
-      const fromLeft = i, fromRight = j;
-      while (midLeft[i]?.run.atom) i++;
-      while (midRight[j]?.run.atom) j++;
-      if (i !== fromLeft || j !== fromRight) {
-        const gap = diffRichRuns(midLeft.slice(fromLeft, i), midRight.slice(fromRight, j), beforeTagOf, afterTagOf);
-        for (const part of gap.richParts) pushRichRuns(parts, part.kind, part.runs);
-        formattingChanged ||= gap.formattingChanged;
-      }
-      if (i < midLeft.length) emitSame(midLeft[i++] as RichUnit, midRight[j++] as RichUnit);
-    }
   } else if (midLeft.length * midRight.length <= CHAR_DIFF_CELL_CAP) {
     for (const op of lcsOps(midLeft.map(u => u.key), midRight.map(u => u.key))) {
       if (op.kind === "same") emitSame(midLeft[op.left] as RichUnit, midRight[op.right] as RichUnit);
@@ -461,10 +443,79 @@ function diffRichRuns(
   return { richParts: finalizeRichParts(parts), formattingChanged };
 }
 
+function visualItemsWithIdentity(visuals: Y.Map<Y.Text>, members: readonly string[], units: readonly RichUnit[]) {
+  const items: NativeDeltaItem[] = [];
+  const embedIds = new Map<number, string>(), typesByMember = new Map<string, string>();
+  for (const member of members) {
+    const text = visuals.get(member);
+    if (!(text instanceof Y.Text)) return undefined;
+    const type = Y.createRelativePositionFromTypeIndex(text, text.length).type;
+    if (!type) return undefined;
+    typesByMember.set(member, type.client + ":" + type.clock);
+    const delta = text.toDelta() as NativeDeltaItem[];
+    if (items.length && delta.length) items.push({ insert: "\n" });
+    let offset = 0;
+    for (const item of delta) {
+      if (typeof item.insert !== "string") {
+        const id = Y.createRelativePositionFromTypeIndex(text, offset).item;
+        if (!id) return undefined;
+        embedIds.set(items.length, "a:" + id.client + ":" + id.clock);
+      }
+      items.push(item);
+      offset += nativeItemLength(item);
+    }
+  }
+  const visibleIds: string[] = [];
+  const decoded = nativeRunsOf(items, (index, width) => {
+    const id = embedIds.get(index);
+    if (width && id) visibleIds.push(id);
+  });
+  if (!sameUnitSequence(richUnitsOf(decoded), units) || visibleIds.length !== units.filter(unit => unit.run.atom).length) return undefined;
+  let next = 0;
+  return { typesByMember, units: units.map(unit => unit.run.atom ? { ...unit, key: visibleIds[next++] as string } : unit) };
+}
+
+function alignedVisualDiff(
+  left: readonly RichUnit[], right: readonly RichUnit[], beforeVisuals: Y.Map<Y.Text>, afterVisuals: Y.Map<Y.Text>,
+  beforeMembers: readonly string[], afterMembers: readonly string[],
+  beforeTagOf: (id: string) => TagName | null, afterTagOf: (id: string) => TagName | null
+) {
+  const before = visualItemsWithIdentity(beforeVisuals, beforeMembers, left);
+  const after = visualItemsWithIdentity(afterVisuals, afterMembers, right);
+  if (!before || !after) return undefined;
+  const commonMembers = beforeMembers.filter(id => after.typesByMember.has(id));
+  if (!commonMembers.length || commonMembers.some(id => before.typesByMember.get(id) !== after.typesByMember.get(id))) return undefined;
+  const afterAtoms = new Map<string, number>();
+  after.units.forEach((unit, index) => { if (unit.run.atom) afterAtoms.set(unit.key, index); });
+  const parts: { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[] = [];
+  let leftStart = 0, rightStart = 0, formattingChanged = false;
+  const appendDiff = (leftEnd: number, rightEnd: number) => {
+    const gap = diffRichRuns(before.units.slice(leftStart, leftEnd), after.units.slice(rightStart, rightEnd), beforeTagOf, afterTagOf);
+    for (const part of gap.richParts) pushRichRuns(parts, part.kind, part.runs);
+    formattingChanged ||= gap.formattingChanged;
+  };
+  // why: A retained embed anchors both cuts even when its surrounding text was independently replaced.
+  for (const [index, unit] of before.units.entries()) {
+    if (!unit.run.atom) continue;
+    const other = afterAtoms.get(unit.key);
+    if (other === undefined) continue;
+    const retained = after.units[other];
+    if (!retained || other < rightStart) return undefined;
+    appendDiff(index, other);
+    formattingChanged ||= toHtml([unit.run], { tagOf: beforeTagOf }) !== toHtml([retained.run], { tagOf: afterTagOf });
+    pushRichRuns(parts, "same", [retained.run]);
+    leftStart = index + 1;
+    rightStart = other + 1;
+  }
+  appendDiff(before.units.length, after.units.length);
+  return { richParts: finalizeRichParts(parts), formattingChanged };
+}
+
 function cellDiff(
   beforeRuns: readonly Run[], afterRuns: readonly Run[],
   beforeTagOf: (id: string) => TagName | null, afterTagOf: (id: string) => TagName | null,
-  alignedParts?: readonly SharedHistoryTextPart[]
+  alignedParts?: readonly SharedHistoryTextPart[],
+  alignAtoms?: (left: readonly RichUnit[], right: readonly RichUnit[]) => ReturnType<typeof alignedVisualDiff>
 ): SharedHistoryCellDiff {
   if (toHtml(beforeRuns, { tagOf: beforeTagOf }) === toHtml(afterRuns, { tagOf: afterTagOf })) {
     return { runs: afterRuns, formattingChanged: false, changed: false };
@@ -477,10 +528,12 @@ function cellDiff(
     const { richParts, formattingChanged } = alignedRichParts(beforeRuns, afterRuns, alignedParts, beforeTagOf, afterTagOf);
     return { parts: alignedParts, richParts, runs: afterRuns, formattingChanged, changed: true };
   }
-  const { richParts, formattingChanged } = diffRichRuns(left, right, beforeTagOf, afterTagOf);
   const beforePlain = plainText(beforeRuns), afterPlain = plainText(afterRuns);
   const parts = beforePlain !== afterPlain ? diffText(beforePlain, afterPlain) : undefined;
-  return { ...(parts ? { parts } : {}), richParts, runs: afterRuns, formattingChanged, changed: true };
+  const summary = { ...(parts ? { parts } : {}), runs: afterRuns, changed: true };
+  const rich = left.some(unit => unit.run.atom) || right.some(unit => unit.run.atom)
+    ? alignAtoms?.(left, right) : diffRichRuns(left, right, beforeTagOf, afterTagOf);
+  return rich ? { ...summary, ...rich } : { ...summary, beforeRuns, formattingChanged: false };
 }
 
 function alignedNarrationParts(
@@ -524,6 +577,7 @@ export function diffNativeSnapshots(
 ): { readonly diff: SharedHistoryDiff; readonly hashes: readonly string[] } {
   const before = projectCut(beforeDoc);
   const after = projectCut(afterDoc);
+  const beforeVisuals = declareNativeRoots(beforeDoc).visuals, afterVisuals = declareNativeRoots(afterDoc).visuals;
   const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? defaultTagOf(id);
   const afterTagOf = (id: string): TagName | null => after.tags[id] ?? defaultTagOf(id);
   const sourceSegments = paired ? declareNativeRoots(paired.source).segments : null;
@@ -603,7 +657,8 @@ export function diffNativeSnapshots(
             beforeRow.narration, afterRow.narration, beforeTagOf, afterTagOf,
             narrationHtmlChanged ? alignedNarrationParts(afterRow.id, beforeRow, afterRow, before, after, segmentDelta) : undefined
           );
-          const visual = cellDiff(beforeRow.visual, afterRow.visual, beforeTagOf, afterTagOf);
+          const visual = cellDiff(beforeRow.visual, afterRow.visual, beforeTagOf, afterTagOf, undefined,
+            (left, right) => alignedVisualDiff(left, right, beforeVisuals, afterVisuals, beforeRow.members, afterRow.members, beforeTagOf, afterTagOf));
           const pictureChanged = JSON.stringify(normalizeImageRef(beforeRow.fields.imageRef)) !==
             JSON.stringify(normalizeImageRef(afterRow.fields.imageRef));
           const status = narration.changed || visual.changed || pictureChanged ? "changed" : moved ? "moved" : "unchanged";

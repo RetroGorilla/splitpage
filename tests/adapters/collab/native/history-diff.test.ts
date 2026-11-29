@@ -6,6 +6,7 @@ import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/hist
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
+import type { Run } from "../../../../src/core/text/runs.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import type { SharedHistoryBeatDiff } from "../../../../src/application/collaboration/history-changes.ts";
 import { convertedScript } from "./helpers.ts";
@@ -618,3 +619,93 @@ for (const toStart of [true, false]) {
     ]);
   });
 }
+
+for (const reverse of [false, true]) {
+  for (const repeated of [false, true]) {
+    test(`independent surrounding edits retain the video ${repeated ? "with repeated text" : "between different letters"} (${reverse ? "reverse" : "forward"})`, () => {
+      const video = { atom: "video" as const, href: "https://example.com/clip", host: "example.com", text: "" as const, marks: {} };
+      const left = repeated ? "aa" : "a";
+      const right = repeated ? "bb" : "b";
+      const replacement = repeated ? "cc" : "c";
+      const size = left.length;
+      const diff = runCase(
+        session => {
+          const range = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 1);
+          assert.equal(range.kind, "anchored");
+          written(session.commands.replaceText(range.range, [
+            { text: reverse ? replacement : left, marks: {} }, video, { text: reverse ? left : right, marks: {} }
+          ]));
+        },
+        session => {
+          for (const [start, next] of [[0, reverse ? left : replacement], [size + 1, reverse ? right : left]] as const) {
+            const range = session.commands.anchorText({ beat: "A", cell: "visual" }, start, start + size);
+            assert.equal(range.kind, "anchored");
+            written(session.commands.replaceText(range.range, [{ text: next, marks: {} }]));
+          }
+        }
+      );
+      const visual = beatsOf(diff)[0]?.visual;
+      assert.ok(visual?.richParts);
+      assert.equal(visual.formattingChanged, false);
+      assert.deepEqual(visual.richParts.filter(part => part.kind === "same").flatMap(part => part.runs), [video]);
+      assert.deepEqual(visual.richParts.filter(part => part.kind !== "same").flatMap(part => part.runs).filter(run => run.atom), []);
+    });
+  }
+}
+
+for (const reverse of [false, true]) {
+  test(`moving a video independently alongside a repeated-letter edit (${reverse ? "reverse" : "forward"})`, () => {
+    const video = { atom: "video" as const, href: "https://example.com/clip", host: "example.com", text: "" as const, marks: {} };
+    const aa = { text: "aa", marks: {} }, bb = { text: "bb", marks: {} }, cc = { text: "cc", marks: {} };
+    const diff = runCase(
+      session => {
+        const initial = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 1);
+        assert.equal(initial.kind, "anchored");
+        written(session.commands.replaceText(initial.range, reverse ? [video, aa, cc] : [aa, video, bb]));
+      },
+      session => {
+        const from = reverse ? 0 : 2, to = reverse ? 2 : 0;
+        const oldAtom = session.commands.anchorText({ beat: "A", cell: "visual" }, from, from + 1);
+        assert.equal(oldAtom.kind, "anchored");
+        written(session.commands.replaceText(oldAtom.range, []));
+        const newAtom = session.commands.anchorText({ beat: "A", cell: "visual" }, to);
+        assert.equal(newAtom.kind, "anchored");
+        written(session.commands.replaceText(newAtom.range, [video]));
+        const tail = session.commands.anchorText({ beat: "A", cell: "visual" }, 3, 5);
+        assert.equal(tail.kind, "anchored");
+        written(session.commands.replaceText(tail.range, [reverse ? bb : cc]));
+      }
+    );
+    const visual = beatsOf(diff)[0]?.visual;
+    assert.ok(visual?.richParts);
+    for (const kind of ["added", "removed", "same"] as const) {
+      const runs: readonly Run[] = visual.richParts.filter(part => part.kind === kind).flatMap(part => part.runs);
+      if (kind === "same") assert.deepEqual(runs, [aa]);
+      else assert.deepEqual(runs.filter(run => !!run.atom), [video]);
+    }
+  });
+}
+
+test("independent visual text histories show both rich cuts without claiming an atom moved", () => {
+  const before = convertedScript(seedDoc, 3001), after = convertedScript(seedDoc, 3002);
+  const href = "https://example.com/clip", host = "example.com";
+  try {
+    for (const [script, first, last] of [[before, "a", "b"], [after, "c", "a"]] as const) {
+      const visual = script.roots.visuals.get("A");
+      assert.ok(visual);
+      visual.delete(0, 1);
+      visual.insert(0, first);
+      visual.insertEmbed(1, { video: href, host });
+      visual.insert(2, last);
+    }
+    const visual = beatsOf(diffNativeSnapshots(before.doc, after.doc).diff)[0]?.visual;
+    assert.equal(visual?.changed, true);
+    assert.equal(visual?.formattingChanged, false);
+    assert.equal(visual?.richParts, undefined);
+    assert.deepEqual(visual?.beforeRuns?.map(run => run.atom ?? run.text), ["a", "video", "b"]);
+    assert.deepEqual(visual?.runs.map(run => run.atom ?? run.text), ["c", "video", "a"]);
+  } finally {
+    before.doc.destroy();
+    after.doc.destroy();
+  }
+});

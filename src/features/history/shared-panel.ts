@@ -7,7 +7,7 @@ import type { TagName } from "../../core/document/tags.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { defaultTagOf } from "../../core/text/runs.ts";
+import { defaultTagOf, OBJ } from "../../core/text/runs.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 import { renderSharedHistoryGroups } from "./shared-groups.ts";
 
@@ -30,6 +30,10 @@ function renderRichParts(parts: readonly SharedHistoryRichPart[], tagOf: (id: st
 }
 
 function renderCellDiff(cell: SharedHistoryCellDiff, tagOf: (id: string) => TagName | null): string {
+  if (cell.beforeRuns) {
+    return '<div data-history-before><strong>Before</strong><div>' + toHtml(cell.beforeRuns, { tagOf }) + '</div></div>' +
+      '<div><strong data-history-label>After</strong><div>' + toHtml(cell.runs, { tagOf }) + '</div></div>';
+  }
   if (cell.richParts) return renderRichParts(cell.richParts, tagOf);
   return cell.parts ? renderTextParts(cell.parts) : toHtml(cell.runs, { tagOf });
 }
@@ -43,114 +47,27 @@ function renderBadges(badges: readonly { readonly kind: string; readonly label: 
 
 type PreviewFocusTarget =
   | { readonly kind: "button"; readonly action: string; readonly beatIndex: string | undefined }
-  | {
-    readonly kind: "link";
-    readonly href: string;
-    readonly text: string;
-    readonly isVideo: boolean;
-    readonly beatId: string | null;
-    readonly beatRow: string | null;
-    readonly cellLink: { readonly cellIndex: number; readonly offset: number; readonly uniqueInRow: boolean } | undefined;
-  };
+  | { readonly kind: "link"; readonly row: string; readonly cellIndex: number; readonly offset: number; readonly href: string }
+  | { readonly kind: "fallback" };
 
-function linkMatchesHref(link: HTMLAnchorElement, href: string, isVideo: boolean): boolean {
-  return (link.getAttribute("href") ?? "") === href && link.classList.contains("video-embed-card") === isVideo;
-}
-
-function linkMatchesExact(link: HTMLAnchorElement, href: string, isVideo: boolean, text: string): boolean {
-  return linkMatchesHref(link, href, isVideo) && (link.textContent ?? "") === text;
-}
-
-// why: Diff wrappers split anchors, but the selected cut's content gives each fragment its original position.
-function selectedLinkRanges(cell: Element) {
-  const ranges: { link: HTMLAnchorElement; from: number; to: number }[] = [];
-  let offset = 0;
+// why: Counting selected content makes a link fragment address the same offset as the intact anchor.
+function selectedCellContent(cell: Element) {
+  const links: { link: HTMLAnchorElement; from: number; to: number }[] = [];
+  let text = "";
   const visit = (node: Node) => {
-    if (node.nodeName === "DEL") return;
     if (node.nodeType === Node.TEXT_NODE) {
-      offset += node.textContent?.length ?? 0;
+      text += node.textContent ?? "";
       return;
     }
-    if (node.nodeName === "BR" || node.nodeName === "IMG") offset++;
-    const from = offset;
-    node.childNodes.forEach(visit);
-    if (node instanceof Element && node.matches("a[href]")) ranges.push({ link: node as HTMLAnchorElement, from, to: offset });
+    if (!(node instanceof Element) || node.matches("del, [data-history-before], [data-history-label]")) return;
+    const from = text.length;
+    if (node.matches("img, .video-embed-card, .who-anchor, .broll-key")) text += OBJ;
+    else if (node.nodeName === "BR") text += "\n";
+    else node.childNodes.forEach(visit);
+    if (node.matches("a[href]")) links.push({ link: node as HTMLAnchorElement, from, to: text.length });
   };
   visit(cell);
-  return ranges;
-}
-
-function rowArticles(list: HTMLElement, row: string | null): HTMLElement[] {
-  return Array.from(list.querySelectorAll<HTMLElement>('article[data-beat-row]:not([data-change="removed"])'))
-    .filter(article => article.dataset.beatRow === row);
-}
-
-function rowLinks(articles: readonly HTMLElement[], cellIndex: number): HTMLAnchorElement[] {
-  return articles.flatMap(article => {
-    const cell = article.querySelectorAll(":scope > div")[cellIndex];
-    return cell ? Array.from(cell.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(link => !link.closest("del")) : [];
-  });
-}
-
-function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
-  if (!list.contains(document.activeElement)) return null;
-  const activeElement = document.activeElement as Element | null;
-  const button = activeElement?.closest<HTMLButtonElement>("button[data-shared-history]");
-  if (button && button.dataset.sharedHistory) {
-    return { kind: "button", action: button.dataset.sharedHistory, beatIndex: button.dataset.beatIndex };
-  }
-  const link = activeElement?.closest<HTMLAnchorElement>("a[href]");
-  if (!link) return null;
-  const href = link.getAttribute("href") ?? "";
-  const text = link.textContent ?? "";
-  const isVideo = link.classList.contains("video-embed-card");
-  const article = link.closest<HTMLElement>("article");
-  const beatRow = article?.dataset.beatRow ?? null;
-  const cells = Array.from(article?.querySelectorAll(":scope > div") ?? []);
-  const cellIndex = cells.findIndex(cell => cell.contains(link));
-  const cell = cells[cellIndex];
-  const range = cell && article?.dataset.change !== "removed" && selectedLinkRanges(cell).find(span => span.link === link);
-  return {
-    kind: "link",
-    href,
-    text,
-    isVideo,
-    beatId: article?.dataset.beatId ?? null,
-    beatRow,
-    cellLink: range ? {
-      cellIndex,
-      offset: range.from,
-      uniqueInRow: rowLinks(rowArticles(list, beatRow), cellIndex).filter(item => linkMatchesExact(item, href, isVideo, text)).length === 1
-    } : undefined
-  };
-}
-
-function restorePreviewFocus(list: HTMLElement, saved: PreviewFocusTarget | null): void {
-  if (!saved) return;
-  if (saved.kind === "button") {
-    const button = saved.action === "put-back" && saved.beatIndex !== undefined
-      ? list.querySelector<HTMLButtonElement>('[data-shared-history="put-back"][data-beat-index="' + saved.beatIndex + '"]')
-      : list.querySelector<HTMLButtonElement>('[data-shared-history="' + saved.action + '"]');
-    (button ?? list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]') ?? list.querySelector<HTMLElement>("h3"))?.focus();
-    return;
-  }
-  const articles = rowArticles(list, saved.beatRow);
-  const sameBeat = articles.find(article => article.dataset.beatId === saved.beatId);
-  if (saved.cellLink) {
-    const { cellIndex, offset, uniqueInRow } = saved.cellLink;
-    const cell = sameBeat?.querySelectorAll(":scope > div")[cellIndex];
-    const match = cell && selectedLinkRanges(cell).find(({ link, from, to }) =>
-      from <= offset && offset < to && linkMatchesHref(link, saved.href, saved.isVideo));
-    if (match) { match.link.focus(); return; }
-    if (uniqueInRow) {
-      const exact = rowLinks(articles, cellIndex).filter(link => linkMatchesExact(link, saved.href, saved.isVideo, saved.text));
-      if (exact.length === 1) { exact[0]?.focus(); return; }
-    }
-  }
-  const fallbackControl = (saved.cellLink && sameBeat?.querySelector<HTMLButtonElement>('[data-shared-history="put-back"]'))
-    ?? list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]')
-    ?? list.querySelector<HTMLElement>("h3");
-  fallbackControl?.focus();
+  return { text, links };
 }
 
 export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTime: (time: Date) => string,
@@ -331,6 +248,69 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     }
   }
 
+  function focusCells(list: HTMLElement, row: string, cellIndex: number) {
+    const members = new Map<string, { offset: number; text: string }>();
+    let rowText = "";
+    for (const index of outlineByRow.get(row) ?? []) {
+      const entry = preview?.outline[index];
+      if (!entry || !("beat" in entry)) continue;
+      const runs = cellIndex === 0 ? entry.beat.visual : entry.beat.narration;
+      const text = runs.map(run => run.atom ? OBJ : run.text).join("");
+      if (text && rowText) rowText += cellIndex === 0 ? "\n" : entry.beat.joined?.glue ?? "";
+      members.set(entry.beat.id, { offset: rowText.length, text });
+      rowText += text;
+    }
+    return Array.from(list.querySelectorAll<HTMLElement>('article[data-beat-row]:not([data-change="removed"])')).flatMap(article => {
+      if (article.dataset.beatRow !== row) return [];
+      const cell = article.querySelectorAll("[data-history-cell]")[cellIndex];
+      const member = members.get(article.dataset.beatId ?? "");
+      if (!cell || !member) return [];
+      const content = selectedCellContent(cell);
+      const compared = article.hasAttribute("data-change");
+      // why: Recovered or transformed content can differ from the member projection, so its offsets cannot be reused.
+      if (content.text !== (compared ? rowText : member.text)) return [];
+      return [{ offset: compared ? 0 : member.offset, links: content.links }];
+    });
+  }
+
+  function capturePreviewFocus(list: HTMLElement): PreviewFocusTarget | null {
+    const active = document.activeElement;
+    if (!active || !list.contains(active)) return null;
+    const button = active.closest<HTMLButtonElement>("button[data-shared-history]");
+    if (button?.dataset.sharedHistory) {
+      return { kind: "button", action: button.dataset.sharedHistory, beatIndex: button.dataset.beatIndex };
+    }
+    const link = active.closest<HTMLAnchorElement>("a[href]");
+    if (!link) return null;
+    const article = link.closest<HTMLElement>("article");
+    const row = article?.dataset.beatRow;
+    const cellIndex = Array.from(article?.querySelectorAll("[data-history-cell]") ?? []).findIndex(cell => cell.contains(link));
+    if (row && cellIndex >= 0) {
+      for (const { offset, links } of focusCells(list, row, cellIndex)) {
+        const match = links.find(range => range.link === link);
+        if (match) return { kind: "link", row, cellIndex, offset: offset + match.from, href: link.getAttribute("href") ?? "" };
+      }
+    }
+    return { kind: "fallback" };
+  }
+
+  function restorePreviewFocus(list: HTMLElement, saved: PreviewFocusTarget | null): void {
+    if (!saved) return;
+    let target: HTMLElement | undefined | null;
+    if (saved.kind === "button") {
+      target = saved.action === "put-back" && saved.beatIndex !== undefined
+        ? list.querySelector<HTMLButtonElement>('[data-shared-history="put-back"][data-beat-index="' + saved.beatIndex + '"]')
+        : list.querySelector<HTMLButtonElement>('[data-shared-history="' + saved.action + '"]');
+    } else if (saved.kind === "link") {
+      for (const { offset, links } of focusCells(list, saved.row, saved.cellIndex)) {
+        const point = saved.offset - offset;
+        target = links.find(({ link, from, to }) => from <= point && point < to && link.getAttribute("href") === saved.href)?.link;
+        if (target) break;
+      }
+    }
+    (target ?? list.querySelector<HTMLButtonElement>('[data-shared-history="changes"]') ?? list.querySelector<HTMLElement>("h3"))?.focus();
+  }
+
   function renderPreview(focusHeading: boolean) {
     const list = listElement();
     if (!list || !preview || !openedVersion) return;
@@ -399,8 +379,9 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           (entry.moved ? ' data-moved="true"' : "") +
           (entry.formattingChanged ? ' data-format-changed="true"' : "") + ">" +
           renderBadges(badges) +
-          "<div>" + (entry.imageRef ? storedImageMarkup(entry.imageRef) : "") + renderCellDiff(entry.visual, tagOf) + "</div>" +
-          "<div>" + renderCellDiff(entry.narration, tagOf) + "</div>" +
+          "<div>" + (entry.imageRef ? storedImageMarkup(entry.imageRef) : "") +
+          '<div data-history-cell>' + renderCellDiff(entry.visual, tagOf) + "</div></div>" +
+          '<div data-history-cell>' + renderCellDiff(entry.narration, tagOf) + "</div>" +
           putBackIndices.map((index, order) => putBackButton(index, putBackIndices.length > 1
             ? "Put beat " + (order + 1) + " of " + putBackIndices.length + " back" : undefined)).join("") +
           "</article>";
@@ -411,7 +392,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
         const picture = normalizeImageRef(beat.fields.imageRef);
         return '<article data-beat-id="' + escapeHtml(beat.id) + '" data-beat-row="' + escapeHtml(beat.row) + '"><div>' +
           (picture ? storedImageMarkup(picture) : "") +
-          toHtml(beat.visual) + "</div><div>" + toHtml(beat.narration) + "</div>" +
+          '<div data-history-cell>' + toHtml(beat.visual) + '</div></div><div data-history-cell>' + toHtml(beat.narration) + "</div>" +
           putBackButton(index) + "</article>";
       }).join("");
     const savedFocus = focusHeading ? null : capturePreviewFocus(list);
