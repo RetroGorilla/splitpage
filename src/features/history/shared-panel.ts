@@ -519,7 +519,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const missing = opened.missingPictures();
     backdrop.innerHTML = '<div class="modal-panel" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="shared-restore-confirm-title" aria-describedby="shared-restore-confirm-summary">' +
       '<div class="modal-header"><h2 id="shared-restore-confirm-title">Restore this version for everyone?</h2></div>' +
-      '<div id="shared-restore-confirm-summary"><p>Restore ' + escapeHtml(label) + ' as the shared script for everyone. Version history will keep a Before restore copy.</p>' +
+      '<div id="shared-restore-confirm-summary"><p>Restore ' + escapeHtml(label) + ' as the shared script for everyone. Version history will keep a Before restore copy at the top for 7 days.</p>' +
       '<p>Undo and Redo will be cleared for everyone when this change syncs.</p>' +
       (missing ? '<p>' + (missing === 1 ? "One picture is unavailable" : missing + " pictures are unavailable") +
         ' on this device and may appear as placeholders until the image files are available.</p>' : "") +

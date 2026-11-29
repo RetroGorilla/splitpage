@@ -1217,8 +1217,9 @@ included (they're your files).
   connected. Open a version to read it, save a separate project, or put an
   individual beat back into the live script.
 - Where shared restore is enabled, the owner can open a version, choose
-  **Restore this version**, and confirm **Restore for everyone**. If a picture
-  file is unavailable, a placeholder appears until the picture can load.
+  **Restore this version**, and confirm **Restore for everyone**. Before the
+  first restore, everyone should update the desktop app or reload the browser
+  tab. If a picture file is unavailable, a placeholder appears until it can load.
 - A completed restore clears Undo and Redo when it syncs, including after
   reconnecting. Use **View Before restore** in the notice to open the script as
   it was just before the change. That version stays at the top of history for
