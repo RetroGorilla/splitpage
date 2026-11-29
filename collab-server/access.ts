@@ -224,7 +224,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     register(name: string, status: "pending" | "active"): void {
       register.run(name, status, 0);
     },
-    authenticate(name: string, token: string): AuthenticatedInvitation {
+    authenticate(name: string, token: string, markUsed = true): AuthenticatedInvitation {
       let result: AuthenticatedInvitation | undefined;
       let failure: { reason: string } | undefined;
       db.exec("BEGIN IMMEDIATE");
@@ -238,7 +238,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           else if (invitation.revoked) failure = { reason: String(invitation.revocation_reason ?? "invitation-revoked") };
           else if (invitation.kind === "link" && password.get(name)) failure = { reason: "password-changed" };
           else {
-            clearUntouched.run(name);
+            if (markUsed) clearUntouched.run(name);
             result = {
               id: String(invitation.id), role: invitation.role as InvitationRole,
               ...(typeof invitation.parent_link === "string" && { parentLinkId: invitation.parent_link })

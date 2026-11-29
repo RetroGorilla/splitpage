@@ -1,8 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { applyUpdate, decodeSnapshotV2, Doc, emptySnapshot, encodeSnapshotV2, equalSnapshots, snapshot } from "yjs";
+import type { Snapshot } from "yjs";
 
 const FORMAT = "yjs-v2+zstd";
+const RESTORE_PROMINENCE_MS = 7 * 86_400_000;
+type RestoreMarker = { targetSequence: number; targetName: string | null; restoredBy: string };
+
+function decodedCut(row: Record<string, unknown> | undefined): Snapshot | undefined {
+  try {
+    return row?.format === FORMAT ? decodeSnapshotV2(zstdDecompressSync(row.encoded_snapshot as Uint8Array)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function historyStorage(db: DatabaseSync) {
   const load = db.prepare("SELECT state FROM documents WHERE name = ?");
@@ -13,24 +24,40 @@ export function historyStorage(db: DatabaseSync) {
     ON CONFLICT(name) DO UPDATE SET state = excluded.state, version_generation = documents.version_generation + 1`);
   const insert = db.prepare(`INSERT INTO history_snapshots
     (script, sequence, created_at, format, encoded_snapshot, editors, kind) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  const list = db.prepare(`SELECT sequence, created_at, editors, kind,
+  const list = db.prepare(`SELECT cut.sequence, created_at, editors, cut.kind,
     (SELECT name FROM history_markers AS marker
       WHERE marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'named'
-      ORDER BY id DESC LIMIT 1) AS name
-    FROM history_snapshots AS cut WHERE script = ? ORDER BY created_at DESC, sequence DESC`);
+      ORDER BY id DESC LIMIT 1) AS name,
+    marker.name AS before_restore, marker.protected_until
+    FROM history_snapshots AS cut LEFT JOIN history_markers AS marker
+      ON marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'before-restore'
+    WHERE cut.script = ? ORDER BY created_at DESC, cut.sequence DESC`);
   const find = db.prepare("SELECT encoded_snapshot FROM history_snapshots WHERE script = ? AND sequence = ? AND format = ?");
   const exists = db.prepare("SELECT 1 FROM history_snapshots WHERE script = ? AND sequence = ?");
   const rename = db.prepare(`INSERT OR REPLACE INTO history_markers (id, script, sequence, kind, name)
     VALUES ((SELECT id FROM history_markers WHERE script = :script AND sequence = :sequence AND kind = 'named'),
       :script, :sequence, 'named', :name)`);
   const unname = db.prepare("DELETE FROM history_markers WHERE script = ? AND sequence = ? AND kind = 'named'");
+  const target = db.prepare(`SELECT (SELECT name FROM history_markers AS marker
+    WHERE marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'named') AS name
+    FROM history_snapshots AS cut WHERE cut.script = ? AND cut.sequence = ? AND cut.format = ?`);
+  const markRestore = db.prepare(`INSERT INTO history_markers (script, sequence, kind, name, protected_until)
+    VALUES (?, ?, 'before-restore', ?, ?)`);
+  const pack = (cut: Snapshot) => zstdCompressSync(encodeSnapshotV2(cut));
 
   return {
     list(script: string) {
+      const now = Date.now();
       return list.all(script).map(row => ({
         sequence: Number(row.sequence), createdAt: Number(row.created_at),
         editors: JSON.parse(String(row.editors)) as string[], kind: row.kind as "store" | "reconnect",
-        name: row.name as string | null
+        name: row.name as string | null,
+        ...(typeof row.before_restore === "string" && {
+          beforeRestore: {
+            ...JSON.parse(row.before_restore) as RestoreMarker,
+            prominent: Number(row.protected_until) > now
+          }
+        })
       }));
     },
     read(script: string, sequence: number): Uint8Array | undefined {
@@ -45,17 +72,42 @@ export function historyStorage(db: DatabaseSync) {
     load(script: string): Uint8Array | null {
       return (load.get(script)?.state as Uint8Array | undefined) ?? null;
     },
+    restoreTarget(script: string, sequence: number): { name: string | null } | undefined {
+      const row = target.get(script, sequence, FORMAT);
+      return row && { name: row.name as string | null };
+    },
+    commitRestore(
+      script: string, before: Snapshot, after: Snapshot, state: Uint8Array, marker: RestoreMarker,
+      editors: ReadonlySet<string> | undefined, reconnect: boolean
+    ): void {
+      const last = latest.get(script);
+      const lastCut = decodedCut(last);
+      const beforeBytes = lastCut && equalSnapshots(lastCut, before) ? null : pack(before);
+      const afterBytes = pack(after);
+      const now = Date.now();
+      let sequence = Number(last?.sequence ?? 0);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (!writeHead.run(state, script).changes) throw new Error("Restore head could not be stored.");
+        if (beforeBytes) {
+          insert.run(script, ++sequence, now, FORMAT, beforeBytes, JSON.stringify([...(editors ?? [])].sort()),
+            reconnect ? "reconnect" : "store");
+        }
+        markRestore.run(script, sequence, JSON.stringify(marker), now + RESTORE_PROMINENCE_MS);
+        insert.run(script, sequence + 1, now, FORMAT, afterBytes, JSON.stringify([marker.restoredBy]), "store");
+        db.exec("COMMIT");
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
+      }
+    },
     store(script: string, document: Doc, state: Uint8Array, editors: ReadonlySet<string> | undefined, reconnect: boolean): void {
       const current = snapshot(document);
       const last = latest.get(script);
       let previous: ReturnType<typeof snapshot> | undefined = emptySnapshot;
       let baseline: ReturnType<typeof snapshot> | undefined;
       if (last) {
-        try {
-          previous = last.format === FORMAT ? decodeSnapshotV2(zstdDecompressSync(last.encoded_snapshot as Uint8Array)) : undefined;
-        } catch {
-          previous = undefined;
-        }
+        previous = decodedCut(last);
       } else {
         const saved = load.get(script)?.state as Uint8Array | undefined;
         if (saved) {
@@ -67,14 +119,18 @@ export function historyStorage(db: DatabaseSync) {
           } finally { base.destroy(); }
         }
       }
-      const encoded = previous && equalSnapshots(current, previous) ? null : zstdCompressSync(encodeSnapshotV2(current));
+      const encoded = previous && equalSnapshots(current, previous) ? null : pack(current);
+      if (!encoded) {
+        const saved = load.get(script)?.state;
+        if (saved instanceof Uint8Array && Buffer.compare(saved, state) === 0) return;
+      }
       db.exec("BEGIN IMMEDIATE");
       try {
         if (writeHead.run(state, script).changes && encoded) {
           const now = Date.now();
           let sequence = Number(last?.sequence ?? 0) + 1;
           if (baseline) {
-            insert.run(script, sequence++, now, FORMAT, zstdCompressSync(encodeSnapshotV2(baseline)), "[]", "store");
+            insert.run(script, sequence++, now, FORMAT, pack(baseline), "[]", "store");
           }
           insert.run(script, sequence, now, FORMAT, encoded,
             JSON.stringify([...(editors ?? [])].sort()), reconnect ? "reconnect" : "store");
