@@ -7,8 +7,7 @@ appear in the app under **Help**. The format follows
 ## Unreleased
 
 ### Added
-- Where enabled, owners can restore an earlier version of a shared script
-  for everyone. Version history keeps a **Before restore** backup, and Undo and
+- Owners can restore an earlier version of a shared script for everyone. Version history keeps a **Before restore** backup, and Undo and
   Redo clear when the restore syncs.
 
 ## 0.5.1 — 2026-11-27

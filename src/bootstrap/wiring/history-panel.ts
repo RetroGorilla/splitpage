@@ -17,7 +17,6 @@ import { collaboration } from "./ports/collaboration.ts";
 import { retainedSharedHistory } from "./shared-history.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
-declare const SPLITPAGE_HISTORY_RESTORE_UI: boolean | undefined;
 
 const panel = owned<HistoryPanelControl>();
 export function historyPanelControls(): HistoryPanelControl {
@@ -37,7 +36,6 @@ export function mountHistoryPanelFeature(merge: Pick<SessionMergeOwner, "restore
       shared: typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI
         ? {
           active: () => collaboration.snapshot().active, current: retainedSharedHistory, onChange: collaboration.onChange,
-          restoreEnabled: () => typeof SPLITPAGE_HISTORY_RESTORE_UI !== "undefined" && SPLITPAGE_HISTORY_RESTORE_UI,
           restoredSequence: () => collaboration.snapshot().restoredSequence,
           dismissRestore: () => collaborationState().dismissRestore()
         }

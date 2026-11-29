@@ -24,7 +24,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function setup(fields: Partial<SharedHistorySource> = {}, enabled = true) {
+function setup(fields: Partial<SharedHistorySource> = {}) {
   document.body.innerHTML = '<section id="shared-restore-banner" hidden><button id="shared-restore-before">Before restore</button>' +
     '<button id="shared-restore-dismiss">Dismiss</button></section><section id="history-panel"><div id="history-list"></div></section>';
   const list = document.querySelector<HTMLElement>("#history-list");
@@ -44,7 +44,7 @@ function setup(fields: Partial<SharedHistorySource> = {}, enabled = true) {
   }
   const panel = createSharedHistoryPanel({
     active: () => true, current: () => current, onChange: listener => { changed = listener; return () => { changed = undefined; }; },
-    restoreEnabled: () => enabled, restoredSequence: () => before, dismissRestore: () => noteRestore(null)
+    restoredSequence: () => before, dismissRestore: () => noteRestore(null)
   }, time => time.toISOString(), noticeFake.notices.show, async () => {}, () => "Ada", sequence => { void panel.render(sequence); });
   list.addEventListener("click", event => { panel.click(event); });
   const click = (selector: string) => {
@@ -821,21 +821,20 @@ const beforeCut: SharedHistoryVersion = {
   beforeRestore: { prominent: true, targetSequence: 1, targetName: "First draft", restoredBy: "Ada" }
 };
 
-test("shared restore is withheld until enabled on a compatible relay and disabled for guests", async () => {
+test("shared restore is withheld on an incompatible relay and disabled for guests", async () => {
   const variant = [
-    { enabled: false, supported: true, owner: true },
-    { enabled: true, supported: false, owner: true },
-    { enabled: true, supported: true, owner: false }
+    { supported: false, owner: true },
+    { supported: true, owner: false }
   ];
-  for (const { enabled, supported, owner } of variant) {
+  for (const { supported, owner } of variant) {
     const { panel, list, click } = setup({
       list: async () => ({ cuts: [restoreCut], canName: owner, restoreSupported: supported })
-    }, enabled);
+    });
     await panel.render();
     click('[data-shared-version="1"]');
     await settle();
     const button = list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
-    if (enabled && supported) {
+    if (supported) {
       assert.ok(button?.disabled);
       assert.match(list.textContent ?? "", /Only the owner can restore for everyone/);
     } else assert.equal(button, null);
