@@ -51,6 +51,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       <button type="button" class="mi" data-sharing="password">Require a password</button>
       <button type="button" class="mi mi-switch" role="switch" aria-checked="false" data-sharing="naming" hidden><span class="mi-text">Editors can name versions</span><span class="mi-switch-track" aria-hidden="true"><span class="mi-switch-thumb"></span></span></button>
       <button type="button" class="mi" data-sharing="promote" hidden>Manage sharing on this computer</button>
+      <a class="mi" data-sharing="desktop-handoff" rel="noreferrer" hidden>Open in the desktop app</a>
       <p class="modal-hint" id="shared-local-edits" hidden>Edits kept on this device cannot sync with Viewer access. Use Save a copy… to keep them in a separate script.</p>
       <button type="button" class="mi" data-sharing="save">Save a copy…</button>
       <button type="button" class="mi" data-sharing="leave">Leave</button>
@@ -69,6 +70,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   const copyHint = part("#shared-copy-hint");
   const localEdits = part("#shared-local-edits");
   const stopHint = part("#shared-stop-hint");
+  const desktopHandoff = part('[data-sharing="desktop-handoff"]') as HTMLAnchorElement;
   const here = part("[data-here-now]");
   const hereSection = part('section[aria-labelledby="shared-here-title"]');
   hereSection.hidden = true;
@@ -212,6 +214,10 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     naming.setAttribute("aria-checked", String(!!membership?.editorsCanName));
     naming.disabled = busy || !online;
     button("promote").hidden = membership?.role !== "guest" || !promotionAvailable || !!snapshot.refusal;
+    const desktopHref = ports.desktopHandoff();
+    if (desktopHref) desktopHandoff.href = desktopHref;
+    else desktopHandoff.removeAttribute("href");
+    desktopHandoff.hidden = !desktopHref;
     copyHint.hidden = !owner || !!membership?.link;
     stopHint.hidden = !owner || online;
     button("copy").disabled = busy || !membership?.link || !!snapshot.refusal;

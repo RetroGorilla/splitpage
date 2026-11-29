@@ -92,9 +92,14 @@ mac:
   target:
     - dmg
   category: public.app-category.productivity
+  protocols: &releaseProtocols
+    - name: Open in Splitpage
+      schemes:
+        - splitpage
 
 linux:
   target:
     - AppImage
+  protocols: *releaseProtocols
 
 publish: null

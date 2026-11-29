@@ -375,6 +375,7 @@ export interface DesktopIpcContract {
   "splitpage:blob-missing": DesktopChannelCall<[readonly string[]], string[]>;
   "splitpage:print-to-pdf": DesktopChannelCall<[string], Uint8Array>;
   "splitpage:open-file": DesktopChannelCall<[DesktopWireFile], void>;
+  "splitpage:join-handoff": DesktopChannelCall<[deployment: string, script: string], void>;
   "splitpage:menu-command": DesktopChannelCall<[string], void>;
   "splitpage:restore-notice": DesktopChannelCall<[{ skipped: { name: string; reason: string }[] }], void>;
   "splitpage:reassign-doc-id": DesktopChannelCall<[{ toId: string; fromId: string; otherTitle: string }], void>;

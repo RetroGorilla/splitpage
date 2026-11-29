@@ -40,6 +40,26 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
   return { ...h, popover, button, connect, collaboration, management, receivePeers };
 }
 
+test("the Shared popover offers the browser's desktop handoff URL without a renderer referrer", t => {
+  const href = "splitpage://open?deployment=relay-1&script=script_2";
+  const h = setup(t, { desktopHandoff: () => href });
+  h.popover.open();
+  const link = h.document.querySelector<HTMLAnchorElement>('a[data-sharing="desktop-handoff"]');
+  assert.ok(link);
+  assert.equal(link.textContent, "Open in the desktop app");
+  assert.equal(link.hidden, false);
+  assert.equal(link.getAttribute("href"), href);
+  assert.equal(link.rel, "noreferrer");
+});
+
+test("the Shared popover hides the handoff when the app supplies no desktop URL", t => {
+  const h = setup(t);
+  h.popover.open();
+  const link = h.document.querySelector<HTMLAnchorElement>('a[data-sharing="desktop-handoff"]');
+  assert.ok(link?.hidden);
+  assert.equal(link.getAttribute("href"), null);
+});
+
 test("a guest sees no owner controls, and removal hides owner controls and describes the retained work", t => {
   let role: "guest" | "owner" = "guest";
   const h = setup(t, { membership: () => ({ role, link: null }) });

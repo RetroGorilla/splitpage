@@ -3424,6 +3424,152 @@ async function caseShareScript(target, fixturesDir) {
   }
 }
 
+function desktopHandoffLink(target, deployment, script) {
+  const devBuild = target.kind === "dev" || path.basename(target.exe) === "Splitpage 4.1 Dev Build.exe";
+  const scheme = devBuild ? "splitpage-dev" : "splitpage";
+  return `${scheme}://open?deployment=${deployment}&script=${script}`;
+}
+
+async function sendDesktopHandoff(app, uri) {
+  const second = await launchApp(app.target, { label: "handoff", userDataDir: app.userDataDir, fixtures: [uri], skipCdp: true });
+  if (await waitForExit(second.proc, 15000)) return;
+  killPid(second.proc.pid);
+  throw new Error("The handoff process did not exit after forwarding its argument.");
+}
+
+const emptyDesktopJoin = `document.querySelector('#join-script-link-label:not([hidden]) input')?.value === '' &&
+    document.querySelector('#join-script-modal [type=submit]')?.textContent === 'Check link' &&
+    document.querySelector('#join-script-status')?.textContent === ''`;
+
+async function resumeQueuedDesktopHandoffs(app, gate, second) {
+  await pollNode(() => app.getStdout().includes("[splitpage-test] waiting before restore"));
+  await sendDesktopHandoff(app, second);
+  await pollNode(() => app.getStdout().includes("[splitpage-test] queued handoff before restore"));
+  fs.writeFileSync(gate, "");
+  app.browserWsUrl = (await waitForCdpReady(app.port, 30000)).webSocketDebuggerUrl;
+  app.cdp = await connectTarget(await findPageTarget(app.port, 30000));
+}
+
+async function caseDesktopHandoffJoin(target) {
+  const tag = target.name + " desktop handoff: manual join";
+  if (!collaborationBuild(target).collabUi) return;
+  const uri = desktopHandoffLink(target, "unknown-deployment", "unknown-script");
+  const app = await launchApp(target, { label: "handoff-cold-start", fixtures: [uri] });
+  try {
+    await poll(app.cdp, emptyDesktopJoin);
+    record(tag + ": a cold launch opens the empty ordinary Join dialog from the app page",
+      await evalPage(app.cdp, "location.href.startsWith('splitpage://app/index.html?tab=')"));
+    await evalPage(app.cdp, `document.querySelector('#join-script-modal [data-dialog-cancel]').click();
+      window.__handoffFetches = 0;
+      const originalFetch = window.fetch;
+      window.fetch = (...args) => { ++window.__handoffFetches; return originalFetch(...args); };`);
+    await sendDesktopHandoff(app, `${uri}#token`);
+    record(tag + ": a fragment is refused without loading the URI or opening Join",
+      await evalPage(app.cdp, "!document.getElementById('join-script-modal') && location.host === 'app'"));
+    const otherScheme = uri.startsWith("splitpage-dev:") ? "splitpage" : "splitpage-dev";
+    await sendDesktopHandoff(app, uri.replace(/^[^:]+/, otherScheme));
+    record(tag + ": the other build's scheme never opens Join",
+      await evalPage(app.cdp, "!document.getElementById('join-script-modal') && location.host === 'app'"));
+    await sendDesktopHandoff(app, uri);
+    await poll(app.cdp, emptyDesktopJoin);
+    record(tag + ": a second launch opens Join without making an invitation request",
+      await evalPage(app.cdp, "window.__handoffFetches === 0"));
+    await evalPage(app.cdp, "document.querySelector('#join-script-modal [data-dialog-cancel]').click()");
+  } finally {
+    await teardown(app, tag);
+    rmrf(app.userDataDir);
+  }
+}
+
+async function caseQueuedUnknownHandoffs(target) {
+  if (!collaborationBuild(target).collabUi) return;
+  const tag = target.name + " desktop handoff: unknown startup queue";
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-handoff-"));
+  const gate = path.join(userDataDir, "resume-startup");
+  const first = desktopHandoffLink(target, "unknown-deployment", "script-a");
+  const second = desktopHandoffLink(target, "unknown-deployment", "script-b");
+  let app;
+  try {
+    app = await launchApp(target, { label: "unknown-handoffs-queued", userDataDir, fixtures: [first], skipCdp: true,
+      env: { SPLITPAGE_TEST_STARTUP_GATE: gate } });
+    await resumeQueuedDesktopHandoffs(app, gate, second);
+    await poll(app.cdp, emptyDesktopJoin);
+    const { windows } = await shell(app.cdp, "listTargets", {});
+    const win = windows[0];
+    const twoTabs = windows.length === 1 && win.tabs.length === 2;
+    record(tag + ": two unknown handoffs reserve two tabs", twoTabs);
+    if (!twoTabs) return;
+    for (const [index, tab] of win.tabs.entries()) {
+      const cdp = await connectTab(app, tab.tabId);
+      try {
+        await poll(cdp, emptyDesktopJoin);
+        record(tag + `: tab ${index + 1} opens an empty Join dialog`, true);
+      } finally { cdp.close(); }
+    }
+    const after = await shell(app.cdp, "listTargets", {});
+    record(tag + ": the second Join tab is active", after.windows[0]?.activeTabId === win.tabs[1].tabId);
+  } finally {
+    if (app) await teardown(app, tag, { expectExitCode: 0 });
+    rmrf(userDataDir);
+  }
+}
+
+async function caseQueuedDesktopHandoffs(target) {
+  if (!collaborationBuild(target).testRelay) return;
+  const tag = target.name + " desktop handoff: startup queue";
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-handoff-"));
+  const gate = path.join(userDataDir, "resume-startup");
+  const deployment = "handoff-queue";
+  const scripts = ["script-a", "script-b"].map(script => ({
+    deployment, script, relayUrl: "ws://127.0.0.1:1/", title: script.toUpperCase(), at: Date.now()
+  }));
+  let app;
+  try {
+    app = await launchApp(target, { label: "handoff-seed", userDataDir });
+    await waitForRows(app.cdp);
+    const { openNativeSession } = await import("../../src/adapters/collab/native/session.ts");
+    for (const { script, title, at } of scripts) {
+      const document = { schema: 2, title, docId: "d" + newHexId(), rev: 0, rows: [{ id: "R", audioText: title, visualText: "" }],
+        comments: [], people: [], productionTags: [], brollShots: [] };
+      const cells = text => text ? [{ text, marks: {} }] : [];
+      const session = openNativeSession({ kind: "document", document, conversion: { cells, creation: "seed", at: new Date(at).toISOString(), by: "writer" } },
+        { actor: "writer", sanitize: text => typeof text === "string" ? text : "" });
+      const bytes = Array.from(session.encodeState());
+      session.close();
+      const stored = await evalPage(app.cdp, `(async () => {
+        const invoke = window.splitpageDesktop.nativeReplica;
+        const name = ${JSON.stringify(`${deployment}/${script}`)};
+        const opened = await invoke(['open', name]);
+        if (opened.kind !== 'opened') return false;
+        const { lease } = opened;
+        try {
+          return (await invoke(['join', name, lease, ${JSON.stringify(crypto.randomBytes(32).toString("base64url"))}])).kind === 'stored' &&
+            (await invoke(['write', name, lease, 1, false, new Uint8Array(${JSON.stringify(bytes)})])).kind === 'stored';
+        } finally { await invoke(['close', name, lease]); }
+      })()`);
+      if (!stored) throw new Error("The retained fixture could not be written.");
+    }
+    await teardown(app, tag + " fixture quit", { expectExitCode: 0 });
+    app = undefined;
+    writeDesktopStateFile(userDataDir, { version: 2, windows: [], recents: [], sharedScripts: scripts });
+    const [first, second] = scripts.map(({ script }) => desktopHandoffLink(target, deployment, script));
+    app = await launchApp(target, { label: "handoff-queued", userDataDir, fixtures: [first], skipCdp: true,
+      env: { SPLITPAGE_TEST_STARTUP_GATE: gate } });
+    await resumeQueuedDesktopHandoffs(app, gate, second);
+    const win = await pollNode(async () => {
+      const state = await shell(app.cdp, "listTargets", {});
+      return state.windows.find(window => scripts.every(script => window.tabs.some(tab => tab.title === script.title)));
+    });
+    const opened = win.tabs.filter(tab => scripts.some(script => script.title === tab.title));
+    record(tag + ": cold and forwarded handoffs reopen both retained scripts in arrival order",
+      opened.map(tab => tab.title).join(",") === scripts.map(script => script.title).join(","));
+    record(tag + ": the last handoff is active", win.activeTabId === opened[1]?.tabId);
+  } finally {
+    if (app) await teardown(app, tag, { expectExitCode: 0 });
+    rmrf(userDataDir);
+  }
+}
+
 async function caseSharedTabRestore(target, fixturesDir) {
   const tag = target.name + " sharing a script: tab restore";
   if (!collaborationBuild(target).testRelay) return;
@@ -3486,6 +3632,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await poll(cdp, "document.querySelector('[data-share=copy]:not([hidden])')", 40_000);
     const link = new URL(await evalPage(cdp, "document.querySelector('#share-script-link input').value"));
     const name = "desktop-smoke/" + link.searchParams.get("join");
+    const handoff = desktopHandoffLink(target, "desktop-smoke", link.searchParams.get("join"));
     const replica = path.join(ownerProfile, "native-replicas", crypto.createHash("sha256").update(name).digest("hex"));
     const membership = path.join(replica, "membership");
     const heldMembership = membership + ".test-held";
@@ -3494,11 +3641,20 @@ async function caseSharedTabRestore(target, fixturesDir) {
       window.splitpageDesktop.launchIntent.type === 'open-file' && (await window.splitpageDesktop.sharedReference([]))?.reserved === true)()`));
 
     let sharedTabId = await tabIdOfTarget(cdp);
+    await evalPage(cdp, "document.getElementById('shared-pill').click()");
+    record(tag + ": the desktop Shared popover hides the browser handoff",
+      await evalPage(cdp, "document.querySelector('[data-sharing=desktop-handoff]')?.hidden === true"));
+    await evalPage(cdp, "document.querySelector('#shared-popover [data-sharing=close]').click()");
     const standaloneId = await shell(cdp, "createTab", {});
     standalone = await connectTab(app, standaloneId);
     await waitForRows(standalone);
     await evalPage(standalone, "window.__onboarding.autoShowDecided()");
     await evalPage(standalone, "document.querySelector('#onboarding-modal:not([hidden]) [data-onboard-action=skip]')?.click(); document.querySelector('[data-newtab-action=dismiss]')?.click()");
+    await sendDesktopHandoff(app, handoff);
+    await pollNode(async () => (await shell(standalone, "listTargets", {})).windows.some(win =>
+      win.activeTabId === sharedTabId && win.tabs.length === 2));
+    record(tag + ": a handoff focuses the existing retained tab without opening another tab", true);
+    await shell(standalone, "activateTab", { tabId: standaloneId });
     await evalPage(standalone, "document.querySelector('#btn-file').click(); document.querySelector('[data-submenu=recent]').click()");
     await poll(standalone, "document.querySelector('#menu-sub-recent button[data-shared] .recent-shared-badge')?.textContent === 'Shared'");
     record(tag + ": Open recent shows the Shared badge", true);
@@ -3553,16 +3709,31 @@ async function caseSharedTabRestore(target, fixturesDir) {
     cdp.close();
     const openedSource = await evalPage(standalone, openSource);
     const routed = await shell(standalone, "listTargets", {});
-    sharedTabId = routed.windows.find(win => win.tabs.some(tab => tab.tabId === standaloneId)).activeTabId;
+    const routedWindow = routed.windows.find(win => win.tabs.some(tab => tab.tabId === standaloneId));
+    sharedTabId = routedWindow.activeTabId;
     cdp = app.cdp = await connectTab(app, sharedTabId);
     await poll(cdp, `window.__sharedTest.read().app?.rows[0]?.audioText.includes(${JSON.stringify(closedText)})`);
     record(tag + ": opening the source file after closing opens the retained shared script", openedSource.where === "new-tab");
+    const closedId = sharedTabId;
+    await shell(standalone, "closeTab", { tabId: closedId });
+    await pollNode(async () => !(await shell(standalone, "listTargets", {})).windows.some(win => win.tabs.some(tab => tab.tabId === closedId)));
+    cdp.close();
+    await sendDesktopHandoff(app, handoff);
+    sharedTabId = await pollNode(async () => {
+      const win = (await shell(standalone, "listTargets", {})).windows.find(item => item.tabs.some(tab => tab.tabId === standaloneId));
+      return win?.tabs.length === routedWindow.tabs.length && win.activeTabId !== standaloneId && win.activeTabId !== closedId && win.activeTabId;
+    });
+    cdp = app.cdp = await connectTab(app, sharedTabId);
+    await poll(cdp, `window.__sharedTest.read().app?.rows[0]?.audioText.includes(${JSON.stringify(closedText)})`);
+    record(tag + ": a handoff reopens the closed retained script with its local edits",
+      await evalPage(cdp, "window.splitpageDesktop.launchIntent.type === 'open-shared' && !document.getElementById('join-script-modal')"));
+    await shell(standalone, "activateTab", { tabId: standaloneId });
     standalone.close();
     standalone = undefined;
     await fireEval(cdp, "window.splitpageDesktop.__testRequestQuit()", { awaitPromise: false });
     if (!await waitForExit(app.proc, 8000)) throw new Error("Quit did not finish: shared " + sharedTabId + ", standalone " + standaloneId + app.getStderr());
     await teardown(app, tag + " before online restore", { expectExitCode: 0 });
-    app = await launchApp(target, { label: "shared-online-restart", userDataDir: ownerProfile });
+    app = await launchApp(target, { label: "shared-online-restart", userDataDir: ownerProfile, fixtures: [handoff] });
     if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
       app.cdp.close();
       app.cdp = await connectTab(app, sharedTabId);
@@ -3575,6 +3746,8 @@ async function caseSharedTabRestore(target, fixturesDir) {
       throw new Error("Shared restore did not open: " + JSON.stringify(renderer) + "\n" + app.getStderr(), { cause: error });
     }
     record(tag + ": online restart restores the same shared tab", await tabIdOfTarget(app.cdp) === sharedTabId);
+    record(tag + ": the cold handoff makes the retained tab active",
+      (await shell(app.cdp, "listTargets", {})).windows.some(win => win.activeTabId === sharedTabId));
 
     relay.send("stop", () => {});
     if (!await waitForExit(relay, 5000)) throw new Error("The test relay did not stop.");
@@ -7232,6 +7405,9 @@ async function runTargetSuite(target, groupFilter) {
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
     ["second instance (relative path)", () => caseSecondInstanceRelativePath(target, fixturesDir)],
+    ["desktop handoff: manual join", () => caseDesktopHandoffJoin(target)],
+    ["desktop handoff: unknown startup queue", () => caseQueuedUnknownHandoffs(target)],
+    ["desktop handoff: startup queue", () => caseQueuedDesktopHandoffs(target), { windowsOnly: "Windows key store smoke" }],
     ["session restore", () => caseSessionRestore(target, fixturesDir)],
     ["update status", () => caseUpdateStatus(target), hookFree],
     ["update download", () => caseUpdateDownload(target), hookFree],

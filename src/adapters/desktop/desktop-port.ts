@@ -55,6 +55,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly onRestoreNotice: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:restore-notice">[0]>) => void;
   readonly onReassignDocId: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:reassign-doc-id">[0]>) => void;
   readonly onOpenFile: (cb: Listener<DesktopFileEntry>) => void;
+  readonly onJoinHandoff?: (cb: ((...ids: DesktopIpcReceiveArgs<"splitpage:join-handoff">) => void) | null) => void;
   readonly onMenuCommand: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:menu-command">[0]>) => void;
   readonly setDocumentState: (state: DesktopDocumentState) => void;
 

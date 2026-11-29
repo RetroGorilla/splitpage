@@ -30,6 +30,7 @@ import type { FileCopyWritten } from "../../application/collaboration/file-copy.
 import type { SharingOperation } from "../../features/collaboration/ports.ts";
 import { activateSharedHistory, createSharedHistory } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
+import { desktopHandoffHref } from "../../../shared/shared-script.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -50,6 +51,7 @@ interface RetainedSharingControls {
   readonly role: NativeMembershipRecord["role"];
   readonly localOnlyEdits: boolean;
   readonly link: string | null;
+  readonly desktopHandoff: string | null;
   readonly canManage: () => Promise<boolean>;
   readonly passwordRequired: boolean;
   readonly editorsCanName?: boolean;
@@ -524,6 +526,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           })
         : null;
       let stopHistory: (() => void) | undefined;
+      const desktopHandoff = !desktop && pictureOrigin === window.location.origin ? desktopHandoffHref(entry) : null;
       const controls = () => {
         const link = pictureOrigin && membership?.guestLinkToken ? new URL("/", pictureOrigin) : null;
         if (link) {
@@ -534,6 +537,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           role: membership?.role ?? "guest",
           localOnlyEdits: readOnly && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
           link: membership?.role === "owner" ? link?.href ?? null : null,
+          desktopHandoff,
           passwordRequired: membership?.linkPasswordRequired ?? false,
           ...(membership?.role === "owner" && membership.editorsCanName !== undefined && { editorsCanName: membership.editorsCanName }),
           recoveryPasswordRequired,

@@ -105,6 +105,7 @@ function loadMain(world) {
 
   const app = emitterOf({
     isPackaged: false,
+    getName: () => "Splitpage",
     getPath: () => userData,
     setPath: noop,
     getVersion: () => "9.9.9",

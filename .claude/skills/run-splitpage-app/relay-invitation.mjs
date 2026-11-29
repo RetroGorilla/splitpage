@@ -105,7 +105,7 @@ async function relayIngress(t, port, relayPort, { tls, incompatible, unreachable
   };
 }
 
-function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave }) {
+function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave, deployment, script }) {
   return [
     "open /invite.html", "viewport 320 640 mobile", "click #invite", summary,
     "eval window.$=selector=>document.querySelector(selector);window.fits=selector=>{const panel=$(selector),r=panel.getBoundingClientRect();return panel.checkVisibility()&&panel.clientWidth>0&&panel.scrollWidth<=panel.clientWidth+1&&r.left>=-1&&r.right<=innerWidth+1&&[...panel.querySelectorAll('button,input:not([type=radio]),.swatch')].filter(e=>e.checkVisibility()).every(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0&&b.left>=r.left&&b.right<=r.right})};true",
@@ -117,6 +117,8 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave }) {
     "wait $('#shared-popover').matches(':popover-open')",
     "expect fits('#shared-popover')&&$('#shared-popover').getBoundingClientRect().bottom<=innerHeight+1&&$('#shared-pill').getAttribute('aria-expanded')==='true'",
     "expect $('#shared-popover').getAttribute('aria-modal')==='true'&&$('#root').inert",
+    "expect $('[data-sharing=desktop-handoff]').checkVisibility()&&$('[data-sharing=desktop-handoff]').href===" +
+      JSON.stringify(`splitpage://open?deployment=${deployment}&script=${script}`),
     "key shift Tab",
     "expect document.activeElement===$('#shared-popover [data-sharing=leave]')",
     "key Tab",
@@ -341,7 +343,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   ];
   const refusal = variant === "deleted" ? "was deleted" : variant === "unsupported-version"
     ? "needs a newer version of Splitpage" : "reset or revoked";
-  const steps = pictureSteps ?? (variant === "phone" ? phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave })
+  const steps = pictureSteps ?? (variant === "phone" ? phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave, deployment, script })
     : variant === "restart" ? restartSteps : variant === "retry" ? retrySteps : [
     "open /invite.html",
     ...(accepted ? ["eval window.open(document.querySelector('#invite').href,'join-peer');true"] : []),
