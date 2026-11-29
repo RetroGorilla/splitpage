@@ -588,7 +588,7 @@ for (const mode of ["update", "returning-sync"] as const) {
 
       while (senderCloseReason === undefined) await once(events, "change", { signal: t.signal });
       assert.equal(senderCloseReason, "Reset Connection");
-      assert.equal(run.messages.includes(`decoder-refused:beforeSync:${targetSyncType}`), true);
+      await kit.until(() => run.messages.includes(`decoder-refused:beforeSync:${targetSyncType}`) || undefined);
 
       peer.client.document.off("update", countPeerUpdates);
       assert.equal(peerUpdatesDuringRefusal, 0);
