@@ -15,6 +15,74 @@ import { appendText, NAME, serverHarness, storedState, storedText } from "./serv
 
 const options = { actor: "writer", sanitize: (value: unknown) => typeof value === "string" ? value : "" };
 
+test("guests see the stored cuts and frozen versions for their script only", async t => {
+  const kit = serverHarness(t);
+  const seed = kit.seed();
+  const run = kit.launch();
+  const { scriptId, guest } = await run.createScriptWithCredentials(randomUUID(), seed);
+  assert.ok(guest);
+  const { id } = kit.seedLegacyVersion(scriptId, seed, 1, ["Ada"]);
+  const copy = kit.copy(await run.port(), { kind: "empty" }, scriptId, guest.token);
+  await kit.until(() => copy.text() === "word" || undefined);
+  appendText(copy.session, " edited", 4);
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+  using db = new DatabaseSync(join(kit.directory, DB_NAME));
+  db.prepare("UPDATE history_snapshots SET created_at = sequence + 1, editors = ?, kind = 'reconnect' WHERE script = ? AND sequence = 2")
+    .run('["Bea","Cam"]', scriptId);
+  db.prepare("UPDATE history_snapshots SET created_at = 2 WHERE script = ? AND sequence = 1").run(scriptId);
+  db.prepare("INSERT INTO history_markers (script, sequence, kind, name) VALUES (?, 2, 'named', 'Draft')").run(scriptId);
+  const url = `scripts/${scriptId}/history/v1`;
+  const list = await run.owner(url, {}, guest.token);
+  assert.equal(list.status, 200);
+  assert.deepEqual(await list.json(), { canName: false, cuts: [
+    { sequence: 2, createdAt: 3, editors: ["Bea", "Cam"], kind: "reconnect", name: "Draft" },
+    { sequence: 1, createdAt: 2, editors: [], kind: "store", name: null },
+    { id, createdAt: 1, editors: ["Ada"], kind: "legacy", name: null }
+  ] });
+  const cut = await run.owner(url + "/2", {}, guest.token);
+  assert.equal(cut.status, 200);
+  assert.ok(Y.equalSnapshots(Y.decodeSnapshotV2(new Uint8Array(await cut.arrayBuffer())), Y.snapshot(copy.session.ydoc)));
+  assert.equal((await run.owner(url + "/3", {}, guest.token)).status, 404);
+  assert.deepEqual(new Uint8Array(await (await run.owner(`scripts/${scriptId}/versions/${id}`, {}, guest.token)).arrayBuffer()), seed);
+  assert.equal((await run.owner(`scripts/${NAME}/history/v1`, {}, guest.token)).status, 403);
+  assert.equal((await run.owner(`scripts/${NAME}/history/v1/2`, {}, guest.token)).status, 403);
+  run.send(`revoke:${guest.id}`);
+  await kit.until(() => run.messages.includes("revoked") || undefined);
+  assert.equal((await run.owner(url, {}, guest.token)).status, 403);
+  assert.equal((await run.owner(url + "/2", {}, guest.token)).status, 403);
+});
+
+test("only the authenticated owner can name, rename and unname a cut", async t => {
+  const kit = serverHarness(t);
+  const seed = kit.seed();
+  const run = kit.launch();
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), seed);
+  assert.ok(owner && guest);
+  const copy = kit.copy(await run.port(), { kind: "empty" }, scriptId, owner.token);
+  await kit.until(() => copy.text() === "word" || undefined);
+  appendText(copy.session, " edited", 4);
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+  const url = `scripts/${scriptId}/history/v1`;
+  const name = (token: string, value: string | null, sequence = 2) => run.owner(url + `/${sequence}/name`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value)
+  }, token);
+  const list = async (token: string) => (await run.owner(url, {}, token)).json() as Promise<{
+    canName: boolean; cuts: [{ name: string | null }];
+  }>;
+  assert.equal((await list(owner.token)).canName, true);
+  assert.equal((await name(guest.token, "Guest draft")).status, 403);
+  assert.equal((await list(guest.token)).cuts[0].name, null);
+  assert.equal((await name(owner.token, "  Draft  ")).status, 204);
+  assert.equal((await list(guest.token)).cuts[0].name, "Draft");
+  assert.equal((await name(owner.token, "  ")).status, 400);
+  assert.equal((await name(owner.token, "Final", 3)).status, 404);
+  assert.equal((await name(owner.token, "Final")).status, 204);
+  assert.equal((await list(guest.token)).cuts[0].name, "Final");
+  assert.equal((await name(guest.token, null)).status, 403);
+  assert.equal((await name(owner.token, null)).status, 204);
+  assert.equal((await list(guest.token)).cuts[0].name, null);
+});
+
 function cutDocument(source: Y.Doc, marker: Y.Snapshot) {
   const cut = Y.createDocFromSnapshot(source, marker, new Y.Doc({ gc: false }));
   const session = openNativeSession({ kind: "state", state: Y.encodeStateAsUpdate(cut) }, options);

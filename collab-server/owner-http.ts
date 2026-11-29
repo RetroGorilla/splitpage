@@ -6,6 +6,7 @@ import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../sh
 import type { AbandonResult, InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import { RelayError } from "./config.ts";
 import { managementAuthorizer } from "./management-auth.ts";
+import { body, RequestError } from "./request-body.ts";
 
 type Commands = Pick<
   ReturnType<typeof scriptAccess>,
@@ -18,26 +19,6 @@ type Commands = Pick<
   revokeInvitation: (id: string) => boolean;
   deleteScript: (name: string) => boolean;
 };
-
-class RequestError extends Error {
-  readonly status: number;
-
-  constructor(status: number) {
-    super();
-    this.status = status;
-  }
-}
-
-async function body(request: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > limit) throw new RequestError(413);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
-}
 
 function checkState(bytes: Buffer, limit: number): void {
   const doc = new Doc();

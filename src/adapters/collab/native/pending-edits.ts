@@ -178,6 +178,17 @@ export function nativeBeatPlacements(reader: NativeScriptReader) {
   return { placements, headings };
 }
 
+export function nativeHistoryOutline(reader: NativeScriptReader) {
+  const { placements } = nativeBeatPlacements(reader);
+  return reader.outline().flatMap<{ heading: string } | { beat: NativeSavedBeat }>(entry => {
+    if (entry.kind === "heading") return [{ heading: entry.name }];
+    return (reader.row(entry.id)?.members ?? []).flatMap(id => {
+      const beat = reader.noticeBeat(id), placement = placements.get(id);
+      return beat && placement ? [{ beat: { ...beat, placement } }] : [];
+    });
+  });
+}
+
 export function openNativePendingEdits(reader: NativeScriptReader, saved?: NativePendingEditsData, onChange?: () => void) {
   const restored = deepFrozen(structuredClone(saved));
   let through = restored?.through ?? 0, checkpoint = restored?.checkpoint;

@@ -6,8 +6,9 @@ import { createSharedHistoryPanel } from "../../../src/features/history/shared-p
 import type { SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion } from "../../../src/features/history/ports.ts";
 import { fakeNotices } from "../fakes.ts";
 
-const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"] };
-const otherVersion: SharedHistoryVersion = { id: "new", at: 2, names: ["Bea"] };
+const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: "legacy", name: null };
+const otherVersion: SharedHistoryVersion = { id: "new", at: 2, names: ["Bea"], kind: "legacy", name: null };
+const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false });
 const preview: SharedHistoryPreview = {
   title: "Old version", outline: [], loadPictures: async () => {}, saveCopy: async () => true
 };
@@ -24,7 +25,8 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
   const source: SharedHistorySource = {
-    online: () => true, list: async () => [version], read: async () => preview, putBack: () => false, ...fields
+    online: () => true, list: async () => listed(version), read: async () => preview, putBack: () => false,
+    name: async () => {}, closePreview: () => {}, ...fields
   };
   let current = source;
   const panel = createSharedHistoryPanel({
@@ -45,7 +47,7 @@ test("a failed relay list explains how to retry and can be reopened", async t =>
   const { panel, list } = setup({
     async list() {
       if (fail) throw new Error("relay list failure");
-      return [version];
+      return listed(version);
     }
   });
   t.after(panel.dispose);
@@ -74,7 +76,7 @@ test("a failed version open focuses Back to versions and returns to the list", a
 });
 
 test("shared history restores focus to the chosen version and to the panel trigger", async t => {
-  const { panel, list, click } = setup({ list: async () => [version, otherVersion] });
+  const { panel, list, click } = setup({ list: async () => listed(otherVersion, version) });
   t.after(panel.dispose);
   const shell = list.parentElement;
   assert.ok(shell);
@@ -107,13 +109,13 @@ test("shared history restores focus to the chosen version and to the panel trigg
 });
 
 test("a late version list cannot replace the versions for a different script", async t => {
-  const held = deferred<readonly SharedHistoryVersion[]>();
+  const held = deferred<Awaited<ReturnType<SharedHistorySource["list"]>>>();
   const { panel, list, replace } = setup({ list: () => held.promise });
   t.after(panel.dispose);
   const rendering = panel.render();
-  replace({ list: async () => [otherVersion] });
+  replace({ list: async () => listed(otherVersion) });
   await panel.render();
-  held.resolve([version]);
+  held.resolve(listed(version));
   await rendering;
   assert.ok(list.querySelector('[data-shared-version="new"]'));
   assert.equal(list.querySelector('[data-shared-version="old"]'), null);
@@ -127,7 +129,7 @@ for (const result of ["success", "failure"]) {
     await panel.render();
     click('[data-shared-version="old"]');
     assert.equal(list.querySelector('[role="status"]')?.textContent, "Opening version…");
-    replace({ list: async () => [otherVersion] });
+    replace({ list: async () => listed(otherVersion) });
     if (result === "success") held.resolve(preview); else held.reject(new Error("late relay read failure"));
     await settle();
     assert.equal(list.querySelector('[role="status"]')?.textContent, "Opening version…");
@@ -137,3 +139,21 @@ for (const result of ["success", "failure"]) {
     assert.ok(list.querySelector('[data-shared-version="new"]'));
   });
 }
+
+test("a named cut remains visible among folded cuts and the named filter hides unnamed cuts", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { ...otherVersion, sequence: 3, kind: "store", name: "Review draft" },
+    { ...version, sequence: 2, kind: "reconnect", at: 2, name: null },
+    { ...version, id: "earlier", sequence: 1, kind: "store", name: null }
+  ];
+  const { panel, list, click } = setup({ list: async () => listed(...cuts) });
+  t.after(panel.dispose);
+  await panel.render();
+  assert.match(list.querySelector('[data-shared-version="new"]')?.textContent ?? "", /Review draft/);
+  assert.match(list.querySelector('[data-shared-version="old"]')?.textContent ?? "", /Synced after reconnect/);
+  const folded = list.querySelector('[data-shared-version="earlier"]')?.closest("details");
+  assert.ok(folded && !folded.open);
+  click('[data-shared-history="named"]');
+  assert.deepEqual(Array.from(list.querySelectorAll("[data-shared-version]"), button =>
+    button.getAttribute("data-shared-version")), ["new"]);
+});

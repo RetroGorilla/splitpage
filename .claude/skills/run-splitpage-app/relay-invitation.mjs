@@ -13,7 +13,7 @@ import { setTimeout as delayFor } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 import { promisify } from "node:util";
 import { build } from "../../../build.mjs";
-import { ORIGIN, serverHarness } from "../../../tests/adapters/collab/native/server-harness.ts";
+import { appendText, ORIGIN, serverHarness } from "../../../tests/adapters/collab/native/server-harness.ts";
 import { seedRelaySession } from "../../../tests/adapters/collab/native/relay-harness.ts";
 import { imageRecordOf } from "../../../src/core/document/media.ts";
 
@@ -128,12 +128,23 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave }) {
     "key Escape",
     "expect document.activeElement===$('#btn-file')",
     "click #btn-file", "click [data-file-action=history]",
-    "wait $('[data-shared-version]')",
+    "wait $('[data-shared-version=\"2\"] strong')?.textContent==='Review draft'",
     "wait $('#history-panel').getBoundingClientRect().right<=innerWidth+1",
     "expect !$('#history-panel').hasAttribute('aria-modal')",
     "expect fits('#history-panel .history-scroll')",
-    "click [data-shared-version]",
+    "expect !$('#history-list [data-cut]') && $('#history-list').textContent.includes('Older version')",
+    "click [data-shared-history=named]",
+    "expect document.querySelectorAll('[data-shared-version]').length===1",
+    "click [data-shared-history=named]",
+    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? ["shot shared-version-list"] : []),
+    'click [data-shared-version="2"]',
+    "wait $('[aria-label=\"Read-only version\"] article')?.textContent.includes('word updated')",
+    "expect window.__sharedTest.read().app.rows[0].audioText==='word updated'",
+    "click [data-shared-history=back]",
+    'click [data-shared-version="1"]',
     "wait $('[aria-label=\"Read-only version\"] article')?.textContent.includes('word')",
+    "expect !$('[aria-label=\"Read-only version\"] article').textContent.includes('updated') && window.__sharedTest.read().app.rows[0].audioText==='word updated'",
+    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? ["shot shared-version-preview"] : []),
     "expect fits('#history-panel .history-scroll')&&document.activeElement===$('.shared-history-preview h3')",
     "key Escape",
     "expect $('#history-panel').hidden&&document.activeElement===$('#btn-file')",
@@ -208,7 +219,20 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
     SPLITPAGE_PORT: String(relayPort), SPLITPAGE_ALLOWED_ORIGINS: [origin, ORIGIN].join(","),
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: shell, SPLITPAGE_TEST_REPORT_AUTH: "1"
   });
-  const script = await run.createScript(randomUUID(), state);
+  const { scriptId: script, owner } = await run.createScriptWithCredentials(randomUUID(), state);
+  if (variant === "accepted" || variant === "phone") kit.seedLegacyVersion(script, state, 1);
+  if (variant === "phone") {
+    assert.ok(owner);
+    const editor = kit.copy(relayPort, undefined, script, owner.token);
+    await kit.until(() => editor.text() === "word" || undefined);
+    appendText(editor.session, " updated", 4);
+    await kit.until(() => run.messages.includes(`stored:${script}`) || undefined);
+    const named = await run.owner(`scripts/${script}/history/v1/2/name`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify("Review draft")
+    }, owner.token);
+    assert.equal(named.status, 204);
+    editor.close();
+  }
   const invitation = await run.owner(`scripts/${script}/invitations`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -231,7 +255,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   const target = origin + "/?join=" + script;
   await writeFile(join(fixture, "invite.html"), `<!doctype html><title>Invitation fixture</title><a id="invite" href="${target}#${token}">Open invitation</a>`);
   const exactUrl = `location.href===${JSON.stringify(target)}`;
-  const seeded = 'window.__sharedTest?.read().app?.rows[0]?.audioText==="word"';
+  const seeded = 'window.__sharedTest?.read().app?.rows[0]?.audioText===' + JSON.stringify(variant === "phone" ? "word updated" : "word");
   const suite = join(kit.directory, "join.txt");
   const pictureUrl = index => origin + "/api/scripts/" + script + "/pictures/" + pictures[index].ref.sha256;
   const resources = index => `performance.getEntriesByName(${JSON.stringify(pictureUrl(index))})`;
@@ -288,7 +312,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
     "expect window.getCount===" + resources(2) + ".length"
   ] : null;
   const joinSteps = ["wait " + seeded, "wait window.__sharedTest.invitationConnected()",
-    "expect !document.querySelector('#join-script-modal')"];
+    "wait !document.querySelector('#join-script-modal')"];
   const restartSteps = [
     ...reenter, "wait document.querySelector('#join-script-status')?.textContent.startsWith('Loading script')",
     'eval "restart-initial-snapshot"', summary, name, confirmJoin, ...joinSteps
@@ -405,7 +429,8 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   let actionFailure;
   try {
     const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
-      "--root", fixture, "--shot-dir", kit.directory, "--log-console"], { timeout: 55_000, signal: t.signal });
+      "--root", fixture, "--shot-dir", process.env.SPLITPAGE_HISTORY_SHOTS || kit.directory, "--log-console"],
+    { timeout: 55_000, signal: t.signal });
     let updates = Promise.resolve();
     let seen = "";
     running.child.stdout.on("data", chunk => {
@@ -435,6 +460,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   if (variant === "restart") assert.equal(ingress?.attempts(), 3);
   if (variant === "pictures") assert.ok(run.messages.includes("picture-stream-started"));
   assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
+  t.diagnostic(result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
   assert.ok(run.messages.filter(message => message === "authentication-attempted").length >= (accepted ? 2 : variant === "deleted" ? 0 : 1));
 });
 

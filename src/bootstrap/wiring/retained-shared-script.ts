@@ -492,7 +492,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const history = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && entry.relayUrl && pictureOrigin
         ? createSharedHistory(pictureOrigin, entry.script, recoveryLifetime.signal, () => membership?.token ?? "",
           () => sessionCurrent() && !recoveryLifetime.signal.aborted && collaborationState().snapshot().relay.connected,
-          beat => backend.offlineReview?.putBack(beat) ?? false)
+          beat => backend.offlineReview?.putBack(beat) ?? false,
+          async signal => {
+            if (!liveRelay) throw new Error("Shared version history needs a connection.");
+            return liveRelay.readHistoryBase(signal);
+          })
         : null;
       let stopHistory: (() => void) | undefined;
       const controls = () => {

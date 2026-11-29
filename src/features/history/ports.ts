@@ -13,6 +13,9 @@ export interface SharedHistoryVersion {
   readonly id: string;
   readonly at: number;
   readonly names: readonly string[];
+  readonly kind: "store" | "reconnect" | "legacy";
+  readonly name: string | null;
+  readonly sequence?: number;
 }
 
 export interface SharedHistoryPreview {
@@ -24,8 +27,10 @@ export interface SharedHistoryPreview {
 
 export interface SharedHistorySource {
   readonly online: () => boolean;
-  readonly list: (signal: AbortSignal) => Promise<readonly SharedHistoryVersion[]>;
-  readonly read: (id: string, signal: AbortSignal) => Promise<SharedHistoryPreview>;
+  readonly list: (signal: AbortSignal) => Promise<{ readonly cuts: readonly SharedHistoryVersion[]; readonly canName: boolean }>;
+  readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
+  readonly name: (sequence: number, value: string | null, signal: AbortSignal) => Promise<void>;
+  readonly closePreview: () => void;
   readonly putBack: (beat: OfflineSavedBeat) => boolean;
 }
 

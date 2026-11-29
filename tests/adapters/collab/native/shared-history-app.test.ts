@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { Worker as Thread } from "node:worker_threads";
+import { historyWorkerJs } from "../../../../build.mjs";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { historyOwner } from "../../../../src/bootstrap/wiring/history.ts";
@@ -15,6 +17,7 @@ import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/share
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { createMemoryBackend, has, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
+import type { HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { seedSession } from "./local-store-fixture.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
@@ -33,7 +36,44 @@ function click(selector: string) {
 
 test("shared history reads relay versions, saves a separate file, and restores an old pictured beat on both copies", { timeout: 30_000 }, async t => {
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
+  const bundle = historyWorkerJs();
+  Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
+  let workersStarted = 0, workersClosed = 0;
+  let openedState: Extract<HistoryWorkerReply, { kind: "opened" }>["projection"]["state"] | undefined;
+  const threads = new Set<Thread>();
+  class VersionWorker {
+    onmessage?: (event: { data: unknown }) => void;
+    onerror?: (error: Error) => void;
+    readonly thread = new Thread(`
+      const { parentPort } = require("node:worker_threads");
+      globalThis.postMessage = data => parentPort.postMessage(data);
+      ${bundle}
+      parentPort.on("message", data => globalThis.onmessage({data}));
+    `, { eval: true });
+    constructor() {
+      workersStarted++;
+      threads.add(this.thread);
+      this.thread.on("message", (data: HistoryWorkerReply) => {
+        if (data.kind === "opened") openedState = data.projection.state;
+        this.onmessage?.({ data });
+      });
+      this.thread.on("error", (error: Error) => this.onerror?.(error));
+    }
+    postMessage(value: unknown) { this.thread.postMessage(value); }
+    terminate() {
+      workersClosed++;
+      void this.thread.terminate();
+    }
+  }
+  Reflect.set(globalThis, "Worker", VersionWorker);
+  t.after(async () => {
+    await Promise.all([...threads].map(thread => thread.terminate()));
+    Reflect.deleteProperty(globalThis, "Worker");
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
+  });
   await bootApp();
+  window.requestAnimationFrame = callback => Number(setTimeout(() => callback(performance.now()), 16));
+  window.cancelAnimationFrame = id => clearTimeout(id);
   window.Element.prototype.scrollBy = () => {};
   window.Element.prototype.scrollIntoView = () => {};
   Object.defineProperty(window.HTMLElement.prototype, "offsetParent", {
@@ -85,7 +125,9 @@ test("shared history reads relay versions, saves a separate file, and restores a
 
   const peer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
   await kit.until(() => peer.session.document().rows.length === 2 || undefined);
+  const initialCut = peer.session.document();
   assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
+  const editedCut = peer.session.document();
   await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
   kit.seedLegacyVersion(scriptId, peer.session.encodeState(), 2);
 
@@ -123,18 +165,46 @@ test("shared history reads relay versions, saves a separate file, and restores a
     await wait(() => collaborationState().snapshot().relay.connected);
     toggleFileMenu(true);
     click('#file-menu [data-file-action="history"]');
-    await wait(() => list.querySelectorAll("[data-shared-version]").length === 2);
+    await wait(() => list.querySelectorAll("[data-shared-version]").length === 4);
     assert.doesNotMatch(list.textContent ?? "", /Before sharing on this device/);
     assert.equal(document.getElementById("history-older")?.hidden, true);
     if (membership.role === "owner") {
+      click('[data-cut="2"]');
+      const name = list.querySelector<HTMLInputElement>(".shared-history-name input");
+      assert.ok(name);
+      name.value = "Picture review";
+      click('.shared-history-name button[type="submit"]');
+      await wait(() => list.querySelector('[data-shared-version="2"] strong')?.textContent === "Picture review");
       click("#history-close");
       assert.deepEqual(await hook.leave(), { ok: true });
+    } else {
+      assert.equal(list.querySelector("[data-cut]"), null);
+      assert.equal(list.querySelector('[data-shared-version="2"] strong')?.textContent, "Picture review");
     }
   }
 
+  assert.equal(workersStarted, 0);
   const live = currentDocument();
+  for (const [sequence, expected] of [["2", editedCut], ["1", initialCut]] as const) {
+    click(`[data-shared-version="${sequence}"]`);
+    await wait(() => !!list.querySelector(".shared-history-preview"));
+    assert.deepEqual(openedState, expected);
+    assert.deepEqual(Array.from(list.querySelectorAll("article > div:nth-child(2)"), row => row.textContent),
+      expected.rows.map(row => row.audioText));
+    assert.deepEqual(currentDocument(), live);
+    click('[data-shared-history="back"]');
+    await wait(() => list.querySelectorAll("[data-shared-version]").length === 4);
+  }
+  assert.equal(workersStarted, 1);
+  assert.equal(workersClosed, 0);
+  click("#history-close");
+  assert.equal(workersClosed, 1);
+  toggleFileMenu(true);
+  click('#file-menu [data-file-action="history"]');
+  await wait(() => list.querySelectorAll("[data-shared-version]").length === 4);
   click(`[data-shared-version="${oldId}"]`);
   await wait(() => !!list.querySelector(".shared-history-preview"));
+  assert.deepEqual(openedState, initialCut);
   assert.equal(list.querySelector(".shared-history-preview")?.getAttribute("contenteditable"), "false");
   assert.match(list.textContent ?? "", /Old pictured beat/);
   assert.deepEqual(currentDocument(), live);
@@ -175,6 +245,8 @@ test("shared history reads relay versions, saves a separate file, and restores a
   const relay = collaborationState().snapshot().relay;
   collaborationState().setRelay({ ...relay, connected: false });
   await wait(() => /You are offline\./.test(list.textContent ?? ""));
+  assert.equal(workersStarted, 2);
+  assert.equal(workersClosed, 2);
   assert.equal(list.querySelectorAll("[data-shared-version]").length, 0);
   click("#history-close");
   assert.deepEqual(await hook.leave(), { ok: true });

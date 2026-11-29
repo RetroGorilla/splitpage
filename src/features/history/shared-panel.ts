@@ -4,6 +4,7 @@ import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.t
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
+import { renderSharedHistoryGroups } from "./shared-groups.ts";
 
 const OFFLINE = "You are offline. Connect to see shared versions.";
 
@@ -17,6 +18,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   let endFocus: (() => void) | undefined;
   let restore: (() => void) | undefined;
   let versionId: string | undefined;
+  let canName = false, namedOnly = false;
 
   function listElement() { return document.getElementById("history-list"); }
   function visible() { return document.getElementById("history-panel")?.hidden === false; }
@@ -53,14 +55,17 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     if (returnFocus) restore?.();
     restore = undefined;
     versionId = undefined;
+    namedOnly = false;
     reset();
   }
 
   function reset() {
     request?.abort();
     request = undefined;
+    source?.closePreview();
     preview = undefined;
     versions = [];
+    canName = false;
     active = ports.active();
     source = ports.current();
     online = source?.online() ?? false;
@@ -98,7 +103,37 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     return isCurrentRequest(signal) && !!source?.online();
   }
 
-  async function render(returnTo?: string) {
+  function showList(returnTo?: string) {
+    const list = listElement();
+    if (!list) return;
+    const cuts = namedOnly ? versions.filter(version => version.name) : versions;
+    const time = (version: SharedHistoryVersion) => escapeHtml(formatTime(new Date(version.at)));
+    function card(version: SharedHistoryVersion) {
+      const id = escapeHtml(version.id);
+      const who = escapeHtml(version.names.join(" · ") || "Editors unnamed");
+      const kind = version.kind === "reconnect" ? "Synced after reconnect" : version.kind === "legacy" ? "Older version" : "";
+      return '<li class="history-card"><button type="button" class="btn-outline shared-history-version" data-shared-version="' +
+        id + '">' + (version.name ? '<strong>' + escapeHtml(version.name) + '</strong>' : "") +
+        '<time datetime="' + new Date(version.at).toISOString() + '">' + time(version) + '</time><span>' + who + '</span>' +
+        (kind ? '<span>' + kind + '</span>' : "") + '</button>' +
+        (canName && version.sequence !== undefined ? '<button type="button" class="btn-outline is-small" data-shared-history="name" data-cut="' +
+          id + '">' + (version.name ? "Rename version" : "Name version") + '</button>' : "") + '</li>';
+    }
+    list.innerHTML = '<button type="button" class="btn-outline is-small shared-history-filter" data-shared-history="named" aria-pressed="' +
+      namedOnly + '">Only show named versions</button>' + (cuts.length
+      ? namedOnly ? '<ol class="history-day-list shared-history-versions">' + cuts.map(card).join("") + '</ol>'
+        : renderSharedHistoryGroups(cuts, card, time)
+      : '<p class="history-empty" role="status">No named versions yet.</p>');
+    if (!returnTo) return;
+    const chosen = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-shared-version]"))
+      .find(button => button.dataset.sharedVersion === returnTo);
+    for (let element = chosen?.parentElement; element && element !== list; element = element.parentElement) {
+      if (element.tagName === "DETAILS") (element as HTMLDetailsElement).open = true;
+    }
+    (chosen ?? list.querySelector<HTMLButtonElement>('[data-shared-history="named"]'))?.focus();
+  }
+
+  async function render() {
     reset();
     if (!active) return;
     const subtitle = document.getElementById("history-subtitle");
@@ -113,20 +148,10 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     try {
       const listed = await source.list(signal);
       if (!current(signal)) return;
-      versions = listed;
-      const list = listElement();
-      if (!listed.length || !list) { message("No shared versions yet."); return; }
-      list.innerHTML = '<ol class="history-day-list shared-history-versions">' + listed.map(version => {
-        const when = new Date(version.at);
-        const who = version.names.join(" · ") || "Editors unnamed";
-        return '<li class="history-card"><button type="button" class="btn-outline shared-history-version" data-shared-version="' +
-          escapeHtml(version.id) + '"><time datetime="' + when.toISOString() + '">' + escapeHtml(formatTime(when)) +
-          '</time><span>' + escapeHtml(who) + '</span></button></li>';
-      }).join("") + '</ol>';
-      if (returnTo && document.activeElement === document.getElementById("history-close")) {
-        const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-shared-version]"));
-        (buttons.find(button => button.dataset.sharedVersion === returnTo) ?? buttons[0])?.focus();
-      }
+      versions = listed.cuts;
+      canName = listed.canName;
+      if (!versions.length) { message("No shared versions yet."); return; }
+      showList();
     } catch {
       if (isCurrentRequest(signal)) message(source?.online() ? "Could not load versions. Check your connection and reopen Version history." : OFFLINE);
     }
@@ -139,7 +164,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const signal = begin();
     message("Opening version…");
     try {
-      const opened = await from.read(version.id, signal);
+      const opened = await from.read(version, signal);
       if (!current(signal)) return;
       preview = opened;
       const list = listElement();
@@ -172,6 +197,47 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     }
   }
 
+  function editName(version: SharedHistoryVersion) {
+    const sequence = version.sequence;
+    const from = source;
+    if (!canName || sequence === undefined || !from) return;
+    showList(version.id);
+    const card = document.activeElement?.closest(".history-card");
+    if (!card) return;
+    const form = document.createElement("form");
+    form.className = "shared-history-name";
+    form.innerHTML = '<label>Version name<input type="text" maxlength="100" required></label>' +
+      '<button type="submit" class="btn-outline is-small">Save name</button>' +
+      (version.name ? '<button type="submit" value="remove" formnovalidate class="btn-outline is-small">Remove name</button>' : "") +
+      '<button type="button" class="btn-outline is-small" data-shared-history="cancel-name">Cancel</button>';
+    const field = form.querySelector("input");
+    if (!field) return;
+    field.value = version.name ?? "";
+    card.append(form);
+    field.select();
+    field.focus();
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!form.isConnected || field.disabled) return;
+      const name = (event.submitter as HTMLButtonElement | null)?.value === "remove" ? null : field.value.trim();
+      if (name === "") { field.focus(); return; }
+      const signal = begin();
+      const controls = form.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button");
+      for (const control of controls) control.disabled = true;
+      try {
+        await from.name(sequence, name, signal);
+        if (!current(signal)) return;
+        versions = versions.map(cut => cut.id === version.id ? { ...cut, name } : cut);
+        showList(version.id);
+      } catch {
+        if (current(signal)) notice("Could not save the version name. Try again.", "warn");
+      } finally {
+        for (const control of controls) control.disabled = false;
+        if (form.isConnected) field.focus();
+      }
+    });
+  }
+
   async function save(button: HTMLButtonElement, opened: SharedHistoryPreview, signal: AbortSignal) {
     if (button.getAttribute("aria-disabled") === "true") return;
     button.setAttribute("aria-disabled", "true");
@@ -187,10 +253,22 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   function click(event: MouseEvent): boolean {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button[data-shared-history], button[data-shared-version]");
     if (!button) return false;
-    const { sharedVersion, sharedHistory, beatIndex } = button.dataset;
-    const version = versions.find(entry => entry.id === sharedVersion);
-    if (version) void open(version);
-    if (sharedHistory === "back") void render(versionId);
+    if (listElement()?.querySelector(".shared-history-name input:disabled")) return true;
+    const { sharedVersion, sharedHistory, beatIndex, cut } = button.dataset;
+    const version = versions.find(entry => entry.id === (sharedVersion ?? cut));
+    if (sharedHistory === "name" && version) editName(version);
+    if (sharedVersion && version) void open(version);
+    if (sharedHistory === "back") {
+      request?.abort();
+      preview = undefined;
+      showList(versionId);
+    }
+    if (sharedHistory === "named") {
+      namedOnly = !namedOnly;
+      showList();
+      listElement()?.querySelector<HTMLButtonElement>('[data-shared-history="named"]')?.focus();
+    }
+    if (sharedHistory === "cancel-name") showList(button.closest(".history-card")?.querySelector<HTMLButtonElement>("[data-shared-version]")?.dataset.sharedVersion);
     const signal = request?.signal;
     if (!preview || !signal || !current(signal)) return true;
     if (sharedHistory === "save") void save(button, preview, signal);
