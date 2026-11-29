@@ -27,9 +27,12 @@ export interface SharedHistoryPreview {
 
 export interface SharedHistorySource {
   readonly online: () => boolean;
-  readonly list: (signal: AbortSignal) => Promise<{ readonly cuts: readonly SharedHistoryVersion[]; readonly canName: boolean }>;
+  readonly list: (signal: AbortSignal) => Promise<{
+    readonly cuts: readonly SharedHistoryVersion[]; readonly canName: boolean; readonly restoreSupported: boolean;
+  }>;
   readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
   readonly name: (sequence: number, value: string | null, signal: AbortSignal) => Promise<void>;
+  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<"restored" | "noop" | "contended">;
   readonly closePreview: () => void;
   readonly putBack: (beat: OfflineSavedBeat) => boolean;
 }

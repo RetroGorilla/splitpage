@@ -8,7 +8,7 @@ import { fakeNotices } from "../fakes.ts";
 
 const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: "legacy", name: null };
 const otherVersion: SharedHistoryVersion = { id: "new", at: 2, names: ["Bea"], kind: "legacy", name: null };
-const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false });
+const listed = (...cuts: SharedHistoryVersion[]) => ({ cuts, canName: false, restoreSupported: false });
 const preview: SharedHistoryPreview = {
   title: "Old version", outline: [], loadPictures: async () => {}, saveCopy: async () => true
 };
@@ -26,7 +26,7 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   assert.ok(list);
   const source: SharedHistorySource = {
     online: () => true, list: async () => listed(version), read: async () => preview, putBack: () => false,
-    name: async () => {}, closePreview: () => {}, ...fields
+    name: async () => {}, restore: async () => "noop", closePreview: () => {}, ...fields
   };
   let current = source;
   const panel = createSharedHistoryPanel({

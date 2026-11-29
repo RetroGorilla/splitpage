@@ -97,7 +97,8 @@ export function sharedHistoryHttp(origin: string, script: string, token: string)
       const result: { kind?: unknown } | null = await response.json();
       signal.throwIfAborted();
       const kind = result?.kind;
-      if (response.status === 409 ? kind === "stale" : kind === "noop" || kind === "restored") return kind;
+      if (response.status === 409 && kind === "stale") return kind;
+      if (response.status === 200 && (kind === "noop" || kind === "restored")) return kind;
       throw new Error("Invalid shared restore response.");
     }
   };

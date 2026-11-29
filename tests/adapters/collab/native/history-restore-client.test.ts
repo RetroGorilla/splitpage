@@ -4,13 +4,70 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { Worker as Thread } from "node:worker_threads";
 import * as Y from "yjs";
+import { historyWorkerJs } from "../../../../build.mjs";
+import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { sharedHistoryHttp, SharedRestoreHttpError } from "../../../../src/adapters/collab/native/version-http.ts";
+import { createSharedHistory } from "../../../../src/bootstrap/wiring/shared-history.ts";
+import { eventResult } from "./indexeddb-fixture.ts";
 import { anchor, seed, written } from "./restore-harness.ts";
 import { serverHarness, storedState } from "./server-harness.ts";
 
 const statusField = { kind: "beat", id: "A", field: "status" } as const;
+let workerBundle: string | undefined;
+
+function realHistoryWorker(t: TestContext) {
+  const bundle = workerBundle ??= historyWorkerJs();
+  t.mock.method(URL, "createObjectURL", () => "blob:history-test");
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  const threads = new Set<Thread>();
+  class BrowserWorker {
+    onmessage?: (event: { data: HistoryWorkerReply }) => void;
+    onerror?: () => void;
+    onmessageerror?: () => void;
+    readonly thread = new Thread(`
+      const { parentPort } = require("node:worker_threads");
+      globalThis.postMessage = (data, transfer) => parentPort.postMessage(data, transfer);
+      ${bundle}
+      parentPort.on("message", data => globalThis.onmessage({ data }));
+    `, { eval: true });
+    constructor() {
+      threads.add(this.thread);
+      this.thread.on("exit", () => threads.delete(this.thread));
+      this.thread.on("message", (data: HistoryWorkerReply) => this.onmessage?.({ data }));
+      this.thread.on("error", () => this.onerror?.());
+      this.thread.on("messageerror", () => this.onmessageerror?.());
+    }
+    postMessage(data: HistoryWorkerRequest, transfer: ArrayBuffer[]) { this.thread.postMessage(data, transfer); }
+    terminate() { void this.thread.terminate(); }
+  }
+  Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
+  Reflect.set(globalThis, "Worker", BrowserWorker);
+  t.after(async () => {
+    Reflect.deleteProperty(globalThis, "Worker");
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
+    await Promise.all([...threads].map(thread => thread.terminate()));
+  });
+}
+
+function observePosts(t: TestContext, afterPost?: () => never) {
+  const send = globalThis.fetch;
+  const posts: { path: string; status: number }[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL, init?: RequestInit) => {
+    const response = await send(url, init);
+    if (init?.method === "POST" && url.pathname.endsWith("/restore-with-reset")) {
+      posts.push({ path: url.pathname, status: response.status });
+      if (afterPost) {
+        await response.body?.cancel();
+        afterPost();
+      }
+    }
+    return response;
+  });
+  return posts;
+}
 
 async function setup(t: TestContext) {
   const kit = serverHarness(t);
@@ -35,6 +92,8 @@ async function setup(t: TestContext) {
     return prepareNativeHistoryRestore(await writer.relay.readHistoryBase(t.signal), marker);
   };
   return { kit, ownerHttp, guestHttp, writer, peer, original, waitForStores, prepare,
+    source: (lifetime: AbortSignal, readBase = writer.relay.readHistoryBase) =>
+      createSharedHistory(origin, scriptId, lifetime, () => owner.token, () => true, () => false, readBase),
     stored: () => storedState(kit.directory, scriptId),
     list: () => guestHttp.list(t.signal),
     readHistory: () => run.owner(`scripts/${scriptId}/history/v1`, {}, guest.token)
@@ -85,13 +144,105 @@ test("a relay that only accepts the earlier restore route cannot commit through 
   await once(server, "listening", { signal: t.signal });
   const address = server.address();
   assert.ok(address && typeof address === "object");
-  const client = sharedHistoryHttp(`http://127.0.0.1:${address.port}`, "script", "owner");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const source = createSharedHistory(origin, "script", t.signal, () => "owner", () => true, () => false,
+    async () => assert.fail("An older relay must be refused before loading a restore base."));
+  await assert.rejects(source.restore(1, "Owner", t.signal), { message: "This relay does not support shared version restore." });
+  assert.deepEqual(requests, [history]);
+  const client = sharedHistoryHttp(origin, "script", "owner");
   assert.deepEqual(await client.list(t.signal), { canName: true, restoreSupported: false, cuts: [] });
   await assert.rejects(client.restore(1, { expectedSnapshot: Uint8Array.of(1), update: null }, "Owner", t.signal),
     { message: "Invalid shared restore response." });
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   assert.equal(requests.includes(`${history}/1/restore`), false);
 });
+
+for (const ongoing of [false, true]) {
+  test(`confirmed restore ${ongoing ? "reports ongoing contention" : "retries a stale proposal and restores"}`, { timeout: 8_000 }, async t => {
+    const f = await setup(t);
+    realHistoryWorker(t);
+    const posts = observePosts(t);
+    let reads = 0;
+    const source = f.source(t.signal, async signal => {
+      const state = await f.writer.relay.readHistoryBase(signal);
+      if (++reads === 1 || ongoing) {
+        const status = reads % 2 === 1 ? "ready" : "shot";
+        written(f.peer.session.commands.setField(statusField, status));
+        await f.kit.until(() => f.writer.session.document().rows[0]?.status === status || undefined);
+      }
+      return state;
+    });
+    assert.equal(await source.restore(1, "Owner", t.signal), ongoing ? "contended" : "restored");
+    assert.ok(reads > 1);
+    assert.ok(posts.every(post => post.path.endsWith("/history/v1/1/restore-with-reset")));
+    const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
+    if (ongoing) {
+      assert.ok(posts.length > 1 && posts.every(post => post.status === 409));
+      assert.equal(cuts.some(cut => cut.beforeRestore), false);
+      assert.notEqual(f.peer.session.document().rows[0]?.status, "todo");
+    } else {
+      assert.equal(reads, 2);
+      assert.deepEqual(posts.map(post => post.status), [409, 200]);
+      assert.equal(cuts.filter(cut => cut.beforeRestore).length, 1);
+      await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
+      assert.deepEqual(f.peer.session.document(), f.original);
+    }
+  });
+}
+
+test("confirmed restore stops on a verified no-op", async t => {
+  const f = await setup(t);
+  realHistoryWorker(t);
+  const posts = observePosts(t);
+  const before = await f.list();
+  assert.equal(await f.source(t.signal).restore(2, "Owner", t.signal), "noop");
+  assert.deepEqual(posts.map(post => post.status), [200]);
+  assert.deepEqual(await f.list(), before);
+});
+
+test("confirmed restore does not retry a lost HTTP reply after the relay commits", async t => {
+  const f = await setup(t);
+  realHistoryWorker(t);
+  const lostReply = new TypeError("Lost reply after commit");
+  const posts = observePosts(t, () => { throw lostReply; });
+  await assert.rejects(f.source(t.signal).restore(1, "Owner", t.signal), error => error === lostReply);
+  await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
+  assert.deepEqual(posts.map(post => post.status), [200]);
+  const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
+  assert.equal(cuts.filter(cut => cut.beforeRestore).length, 1);
+});
+
+for (const cancellation of ["cancel the request", "close the preview", "leave the script"] as const) {
+  test(`confirmed restore stops a stale retry when asked to ${cancellation}`, async t => {
+    const f = await setup(t);
+    realHistoryWorker(t);
+    const posts = observePosts(t);
+    const entered = eventResult<undefined>();
+    const lifetime = new AbortController();
+    const caller = new AbortController();
+    let reads = 0;
+    const source = f.source(lifetime.signal, async signal => {
+      if (++reads === 2) {
+        entered.resolve(undefined);
+        await once(new EventTarget(), "unreachable", { signal });
+      }
+      const state = await f.writer.relay.readHistoryBase(signal);
+      written(f.peer.session.commands.setField(statusField, "ready"));
+      await f.kit.until(() => f.writer.session.document().rows[0]?.status === "ready" || undefined);
+      return state;
+    });
+    const restore = source.restore(1, "Owner", caller.signal);
+    const stopped = assert.rejects(restore, { name: "AbortError" });
+    await Promise.race([entered.promise, restore]);
+    if (cancellation === "cancel the request") {
+      await assert.rejects(source.restore(1, "Owner", t.signal), { message: "A shared version restore is already in progress." });
+      caller.abort();
+    } else if (cancellation === "close the preview") source.closePreview();
+    else lifetime.abort();
+    await stopped;
+    assert.deepEqual(posts.map(post => post.status), [409]);
+  });
+}
 
 test("a stale no-op is fenced after a delete-only edit and can be prepared again against a fresh head", async t => {
   const f = await setup(t);
