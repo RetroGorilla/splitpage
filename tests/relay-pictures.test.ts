@@ -332,6 +332,26 @@ function partialUpload(url: string, token: string) {
   return partial;
 }
 
+test("revoking access during an incomplete picture upload releases its staging slot", { timeout: 10_000 }, async t => {
+  await using f = await fixture({ SPLITPAGE_MAX_UPLOADS_IN_FLIGHT: "1" });
+  const active = partialUpload(f.url(), f.first.token);
+  const response = once(active, "response", { signal: t.signal });
+  try {
+    await waitForStagedBytes(f.pictures, 0, 12);
+    assert.equal((await f.put(png, hash(png), f.second.token, "image/png", "second")).status, 503);
+    assert.equal(f.relay.revokeInvitation(f.first.id), true);
+    active.write(png.subarray(12, 13));
+    const [rejected] = await response;
+    assert.equal(rejected.statusCode, 403);
+    rejected.resume();
+    assert.equal(active.writableEnded, false);
+    await assert.rejects(stat(join(f.pictures, "upload-0")), { code: "ENOENT" });
+    assert.equal((await f.put(png, hash(png), f.second.token, "image/png", "second")).status, 201);
+  } finally {
+    active.destroy();
+  }
+});
+
 test("an inactive staging slot is reclaimed after a transient cleanup failure", async (t) => {
   await using f = await fixture();
   const active = partialUpload(f.url(), f.first.token);

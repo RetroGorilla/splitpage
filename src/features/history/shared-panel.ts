@@ -414,7 +414,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const diffBeatIds = activeDiff
       ? new Set(activeDiff.entries.filter(entry => entry.kind === "beat").map(entry => entry.id))
       : undefined;
-    const putBackButton = (index: number, label = "Put this beat back") =>
+    const putBackButton = (index: number, label = "Put this beat back") => !source?.putBack ? "" :
       '<button type="button" class="btn-outline" data-shared-history="put-back" data-beat-index="' + index +
       '">' + label + "</button>";
     const beatsHtml = activeDiff
@@ -723,7 +723,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     if (sharedHistory === "put-back") {
       const entry = preview.outline[Number(beatIndex)];
       if (entry && "beat" in entry) {
-        if (source?.putBack(entry.beat)) notice("Put the beat back in the shared script.", "ok");
+        if (source?.putBack?.(entry.beat)) notice("Put the beat back in the shared script.", "ok");
         else notice("Could not put this beat back. Check that the shared script can be edited.", "warn");
       }
     }

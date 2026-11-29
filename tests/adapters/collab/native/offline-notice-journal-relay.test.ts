@@ -294,6 +294,33 @@ test("a read-only SyncStatus(0) refusal does not clear the pending journal entry
   assert.equal(relay.status().pendingChangeCount > 0, true);
 });
 
+test("a known viewer sends neither retained edits nor new local changes over its socket", { timeout: 20_000 }, async t => {
+  const state = seedTwoBeats();
+  const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
+  const bridge = kit.bridge();
+  const { signals } = kit;
+  const viewer = openNativeSession({ kind: "state", state }, JOURNAL_OPTIONS);
+  typeAt(viewer, 0, "retained ", "B");
+  const relay = openNativeRelay(viewer, {
+    url: await bridge.listen(), name: "relay-script", token: "test-token", readOnly: true, sessionOptions: JOURNAL_OPTIONS,
+    onEvent() { signals.notify(); }
+  });
+  t.after(() => relay.close());
+  viewer.subscribe(() => signals.notify());
+  const peer = kit.copy();
+  await signals.until(() => relay.status().firstSyncDone && peer.relay.status().firstSyncDone || undefined);
+
+  typeAt(viewer, 0, "local ", "B");
+  typeAt(peer.session, 0, "remote ", "C");
+  await signals.until(() => viewer.document().rows.some(row => row.audioText === "remote gamma") || undefined);
+  const connection = bridge.links[0];
+  assert.ok(connection);
+  assert.ok(!connection.sent.includes(messageYjsSyncStep2) && !connection.sent.includes(messageYjsUpdate));
+  assert.equal(peer.session.document().rows.find(row => row.id === "B")?.audioText, "beta");
+  assert.equal(viewer.document().rows.find(row => row.id === "B")?.audioText, "local retained beta");
+  assert.equal(relay.status().pendingChangeCount, 0);
+});
+
 test("relay session replacement preserves the pending edits journal without a local store", { timeout: 20_000 }, async t => {
   const state = seedTwoBeats();
   const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });

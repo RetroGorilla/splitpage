@@ -58,6 +58,21 @@ test("a guest sees no owner controls, and removal hides owner controls and descr
   assert.equal(h.button("leave").hidden, false);
 });
 
+test("a viewer sees read-only status and can save a copy without owner controls", t => {
+  let copies = 0;
+  const h = setup(t, {
+    membership: () => ({ role: "viewer", link: null }),
+    saveCopy: () => { copies++; }
+  });
+  h.popover.open();
+  assert.equal(h.document.querySelector("[data-connection]")?.textContent, "Viewer (read-only) · Offline");
+  h.connect();
+  assert.equal(h.document.querySelector("[data-connection]")?.textContent, "Viewer (read-only) · Connected");
+  assert.ok(["copy", "reset", "password", "stop", "naming", "promote"].every(action => h.button(action).hidden));
+  h.button("save").click();
+  assert.equal(copies, 1);
+});
+
 test("an owner without a link sees the reset hint and cannot stop sharing offline", t => {
   const h = setup(t, { membership: () => ({ role: "owner", link: null }) });
   h.popover.open();

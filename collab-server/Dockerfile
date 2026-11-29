@@ -18,6 +18,7 @@ RUN npm ci --omit=dev --ignore-scripts && install -d -o node -g node /data
 COPY collab-server/*.ts ./
 COPY shared/blob-policy.ts ../shared/blob-policy.ts
 COPY shared/collaboration-presence.ts ../shared/collaboration-presence.ts
+COPY shared/collaboration-roles.ts ../shared/collaboration-roles.ts
 COPY shared/collaboration-restore.ts ../shared/collaboration-restore.ts
 COPY shared/collaboration-transfer.ts ../shared/collaboration-transfer.ts
 COPY shared/link-password.ts ../shared/link-password.ts

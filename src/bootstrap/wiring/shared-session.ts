@@ -3,6 +3,7 @@ import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-ow
 import type { OfflineBeatReading, OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
 import { waitDuringLifetime } from "../startup/page-lifetime.ts";
 import type { CommandOutcome, DocumentStructureIntent } from "../../application/session/document-session.ts";
+import { VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import { createSessionCapabilities } from "../../application/session/capabilities.ts";
 import type { CapabilityPort, ReportPort, TimerPort } from "../../application/session/ports.ts";
 import { createSharedSession } from "../../application/session/shared-session.ts";
@@ -82,6 +83,7 @@ export interface SharedEditorBackend {
   readonly live: (on: boolean) => void;
   readonly dispose: (attempt: (step: () => void) => boolean) => void;
   readonly unsupportedCommands?: string;
+  readonly readOnly?: boolean;
   readonly nativeRecords?: NativeEditorRecords;
   readonly nativeFind?: FindNativeAccess;
   readonly offlineReview?: {
@@ -239,12 +241,15 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
     const admission = { admit: () => made.session ? made.session.admit() : { kind: "rejected" as const, reason: SHARED_SWITCHING } };
     // why: replacement listeners may already see the shared owner, so Ctrl+Z must reach its undo owner first
     made.stopRoute = routeSharedUndo(backend.undo(admission));
+    const denyEdit = () => ({ allowed: false as const, reason: VIEWER_READ_ONLY });
+    const common = backend.readOnly ? { edit: denyEdit, comment: denyEdit } : ports.common;
     made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {
       const shared = createSharedSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: { dirty: () => {}, draft: () => {}, save: () => {}, refresh: jobs => { if (alive) owner.refresh(jobs); } },
         capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
-        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {})
+        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
+        ...(backend.readOnly && { readOnlyReason: VIEWER_READ_ONLY })
       });
       const route = backend.structure;
       const session = route ? { ...shared,
@@ -253,7 +258,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       made.session = session;
       made.releaseSession = session.hold(SHARED_SWITCHING);
       return session;
-    }, createSessionCapabilities("shared", ports.common)));
+    }, createSessionCapabilities("shared", common)));
     if (!made.session) throw new Error("The shared session was not built");
     running = { ports, session: made.session, backend, kept, stopRoute: made.stopRoute, end: () => { alive = false; } };
     collaborationState().enter();

@@ -52,19 +52,22 @@ export class StateFirstProvider extends HocuspocusProvider {
   private readonly onStateRequest: () => void;
   private readonly checkPeerDelivery: () => boolean;
   private readonly confirmations: StateFirstConfirmationHooks | undefined;
+  private readonly readOnly: boolean;
 
   constructor(
     configuration: HocuspocusProviderConfiguration,
     onFirstReply: () => void,
     onStateRequest: () => void,
     checkPeerDelivery: () => boolean,
-    confirmations?: StateFirstConfirmationHooks
+    confirmations?: StateFirstConfirmationHooks,
+    readOnly = false
   ) {
     super(configuration);
     this.onFirstReply = onFirstReply;
     this.onStateRequest = onStateRequest;
     this.checkPeerDelivery = checkPeerDelivery;
     this.confirmations = confirmations;
+    this.readOnly = readOnly;
   }
 
   override attach() {
@@ -85,6 +88,8 @@ export class StateFirstProvider extends HocuspocusProvider {
   override send(...args: Parameters<HocuspocusProvider["send"]>) {
     const attached = this.isAttached;
     const encoder: unknown = args[1]?.encoder;
+    // why: a retained viewer copy may hold edits from a previous credential.
+    if (this.readOnly && encoder instanceof Encoder && outgoingSyncType(encoder) === messageYjsSyncStep2) return;
     if (this.duringReply && encoder instanceof Encoder) {
       const address = createEncoder();
       writeVarString(address, this.effectiveName);
@@ -98,7 +103,7 @@ export class StateFirstProvider extends HocuspocusProvider {
   }
 
   override documentUpdateHandler(update: Uint8Array, origin: unknown) {
-    if (origin === this) return;
+    if (origin === this || this.readOnly) return;
     if (this.sentState && this.configuration.websocketProvider.webSocket?.readyState === WebSocket.OPEN) {
       const attached = this.isAttached;
       super.documentUpdateHandler(update, origin);
