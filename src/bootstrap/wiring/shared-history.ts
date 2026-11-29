@@ -22,16 +22,21 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   token: () => string, online: SharedHistorySource["online"], putBack: SharedHistorySource["putBack"],
   readHistoryBase: (signal: AbortSignal) => Promise<Uint8Array>): SharedHistorySource {
   let worker: ReturnType<typeof startHistoryWorker> | undefined;
+  let workerBusy = false;
   function closePreview() {
     worker?.close();
     worker = undefined;
+    workerBusy = false;
   }
   lifetime.addEventListener("abort", closePreview, { once: true });
 
   function previewWorker() {
     if (worker) return worker;
     const started = startHistoryWorker(() => {
-      if (worker === started) worker = undefined;
+      if (worker === started) {
+        worker = undefined;
+        workerBusy = false;
+      }
     });
     return worker = started;
   }
@@ -53,7 +58,15 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
   async function runInWorker<Kind extends "opened" | "compared">(
     request: HistoryWorkerRequest, expected: Kind, active: AbortSignal
   ): Promise<Extract<HistoryWorkerReply, { kind: Kind }>> {
+    connection(active);
+    if (worker && workerBusy) closePreview();
     const opening = previewWorker();
+    workerBusy = true;
+    const cancel = () => {
+      if (worker === opening) closePreview();
+      else opening.close();
+    };
+    active.addEventListener("abort", cancel, { once: true });
     try {
       let result = await opening.request(request);
       if (result.kind === "need-base" && request.kind !== "legacy") {
@@ -67,6 +80,9 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
     } catch (error) {
       if (worker === opening) closePreview();
       throw error;
+    } finally {
+      active.removeEventListener("abort", cancel);
+      if (worker === opening) workerBusy = false;
     }
   }
 

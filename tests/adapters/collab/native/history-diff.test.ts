@@ -359,4 +359,111 @@ test("headings track additions, renames and removals alongside beats", () => {
     { kind: "removed", text: "One" },
     { kind: "added", text: "Two" }
   ]);
+
+  const removed = runCase(
+    session => { written(session.commands.createHeading(anchor(session, "B", 0), "H1", "Scene One")); },
+    session => { written(session.commands.removeHeading("H1")); }
+  );
+  assert.equal(removed.hasChanges, true);
+  assert.deepEqual(removed.entries.map(entry => [entry.kind, entry.id, entry.status, entry.moved]), [
+    ["beat", "A", "unchanged", false],
+    ["heading", "H1", "removed", false],
+    ["beat", "B", "unchanged", false],
+    ["beat", "C", "unchanged", false]
+  ]);
+});
+
+test("adjacent moves disambiguate the mover from its neighbor in both directions", () => {
+  const moveADown = runCase(null, session => {
+    written(session.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "C" }));
+    written(session.commands.typeText(anchor(session, "A", 5), " moved", {}));
+  });
+  const downBeats = beatsOf(moveADown);
+  assert.deepEqual(downBeats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["B", "unchanged", false],
+    ["A", "changed", true],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(downBeats[1]?.narration.parts, [
+    { kind: "same", text: "alpha" },
+    { kind: "added", text: " moved" }
+  ]);
+  assert.equal(downBeats[0]?.narration.changed, false);
+
+  const moveBUp = runCase(null, session => {
+    written(session.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: "A" }));
+    written(session.commands.typeText(anchor(session, "B", 5), " up", {}));
+  });
+  const upBeats = beatsOf(moveBUp);
+  assert.deepEqual(upBeats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["B", "changed", true],
+    ["A", "unchanged", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(upBeats[0]?.narration.parts, [
+    { kind: "same", text: "bravo" },
+    { kind: "added", text: " up" }
+  ]);
+  assert.equal(upBeats[1]?.narration.changed, false);
+});
+
+test("mixed rich content stays intact alongside inline edits", () => {
+  const png = Uint8Array.from(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
+  ));
+  const picture = imageRecordOf(png);
+  assert.ok(picture);
+  let tagId = "";
+  const diff = runCase(
+    session => {
+      written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat: "prop", name: "Red mug" } }));
+      tagId = session.document().productionTags[0]?.id ?? "";
+      assert.ok(tagId);
+      const visualRange = session.commands.anchorText({ beat: "A", cell: "visual" }, 0, 1);
+      assert.equal(visualRange.kind, "anchored");
+      written(session.commands.replaceText(visualRange.range, [
+        { atom: "image", ref: picture, text: "", marks: {} },
+        { text: " ", marks: {} },
+        { atom: "video", href: "https://example.com/clip", host: "example.com", text: "", marks: {} },
+        { text: "Bold", marks: { b: true } },
+        { text: " ", marks: {} },
+        { text: "Link", marks: { href: "https://example.com/doc" } },
+        { text: " ", marks: {} },
+        { text: "Mug", marks: { tag: tagId } }
+      ]));
+    },
+    session => {
+      const tail = session.commands.anchorText({ beat: "A", cell: "visual" }, 16);
+      assert.equal(tail.kind, "anchored");
+      written(session.commands.typeText(tail.range, " X", {}));
+    }
+  );
+  const beatA = beatsOf(diff)[0];
+  assert.ok(beatA);
+  assert.equal(beatA.visual.changed, true);
+  assert.ok(beatA.visual.richParts);
+  const sameRuns = beatA.visual.richParts.filter(part => part.kind === "same").flatMap(part => part.runs);
+  const addedRuns = beatA.visual.richParts.filter(part => part.kind === "added").flatMap(part => part.runs);
+  assert.ok(sameRuns.some(run => run.atom === "image" && run.ref.sha256 === picture.sha256));
+  assert.ok(sameRuns.some(run => run.atom === "video" && run.href === "https://example.com/clip"));
+  assert.ok(sameRuns.some(run => !run.atom && run.text === "Bold" && run.marks.b === true));
+  assert.ok(sameRuns.some(run => !run.atom && run.text === "Link" && run.marks.href === "https://example.com/doc"));
+  assert.ok(sameRuns.some(run => !run.atom && run.text === "Mug" && run.marks.tag === tagId));
+  assert.equal(addedRuns.map(run => run.text).join(""), " X");
+  assert.deepEqual(diff.tags?.[tagId], { cat: "prop", name: "Red mug" });
+
+  const richNarration = runCase(
+    session => {
+      written(session.commands.formatText(anchor(session, "A", 0, 5), { kind: "plain", mark: "b", on: true }));
+    },
+    session => {
+      written(session.commands.typeText(anchor(session, "A", 5), "!", {}));
+    }
+  );
+  const beatNarration = beatsOf(richNarration)[0]?.narration;
+  assert.ok(beatNarration?.richParts);
+  assert.deepEqual(beatNarration.richParts, [
+    { kind: "same", runs: [{ text: "alpha", marks: { b: true } }] },
+    { kind: "added", runs: [{ text: "!", marks: {} }] }
+  ]);
 });

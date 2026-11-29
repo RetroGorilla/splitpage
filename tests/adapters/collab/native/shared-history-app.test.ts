@@ -260,6 +260,10 @@ test("shared history reads relay versions, saves a separate file, and restores a
   assert.equal(saved.rows[1]?.id, "B");
   assert.match(saved.rows[1]?.visualImage ?? "", /^data:image\/png;/);
   assert.equal(currentDocument()?.docId, scriptDocId);
+  (oldBeat.querySelector("button") as HTMLButtonElement).click();
+  await wait(() => currentDocument()?.rows.length === 3 && peer.session.document().rows.length === 3);
+  sharedUndoRoute()?.replay?.("undo");
+  await wait(() => currentDocument()?.rows.length === 2 && peer.session.document().rows.length === 2);
   const liveBeforeCompareWithUndo = currentDocument();
   click('[data-shared-history="back"]');
   await wait(() => !!list.querySelector('[data-shared-version="2"]'));
@@ -269,6 +273,10 @@ test("shared history reads relay versions, saves a separate file, and restores a
   await wait(() => !!list.querySelector('article[data-change="removed"]'));
   assert.match(list.querySelector('article[data-change="removed"]')?.textContent ?? "", /Old pictured beat/);
   assert.deepEqual(currentDocument(), liveBeforeCompareWithUndo);
+  sharedUndoRoute()?.replay?.("redo");
+  await wait(() => currentDocument()?.rows.length === 3 && peer.session.document().rows.length === 3);
+  sharedUndoRoute()?.replay?.("undo");
+  await wait(() => currentDocument()?.rows.length === 2 && peer.session.document().rows.length === 2);
   sharedUndoRoute()?.replay?.("undo");
   await wait(() => currentDocument()?.rows.length === 1 && peer.session.document().rows.length === 1);
   assert.equal(currentDocument()?.rows[0]?.audioText, "Live beat updated");

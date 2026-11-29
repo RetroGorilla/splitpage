@@ -2,8 +2,10 @@ import * as Y from "yjs";
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
 import type {
   SharedHistoryBeatDiff, SharedHistoryCellDiff, SharedHistoryDiff, SharedHistoryDiffEntry,
-  SharedHistoryHeadingDiff, SharedHistoryTextPart
+  SharedHistoryHeadingDiff, SharedHistoryRichPart, SharedHistoryTextPart
 } from "../../../application/collaboration/history-changes.ts";
+import type { TagName } from "../../../core/document/tags.ts";
+import { normalizeCell, sameMarks } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf } from "./inline.ts";
 import { readNativeOnce } from "./reader.ts";
@@ -29,8 +31,26 @@ interface ProjectedCut {
   readonly outline: readonly NativeOutlineEntry[];
   readonly rows: ReadonlyMap<string, NativeReadRow>;
   readonly headings: ReadonlyMap<string, string>;
+  readonly ranks: ReadonlyMap<string, string>;
   readonly spans: ReadonlyMap<string, readonly NativeSpanPlace[]>;
+  readonly tags: Readonly<Record<string, TagName>>;
   readonly hashes: readonly string[];
+}
+
+interface RichUnit {
+  readonly key: string;
+  readonly run: Run;
+}
+
+interface RichToken {
+  readonly key: string;
+  readonly runs: readonly Run[];
+}
+
+interface LisNode {
+  readonly len: number;
+  readonly score: number;
+  readonly index: number;
 }
 
 const CHAR_DIFF_CELL_CAP = 10_000;
@@ -166,9 +186,15 @@ function projectCut(doc: Y.Doc): ProjectedCut {
   if (roots.meta.get("format") !== NATIVE_FORMAT_VERSION) throw new Error("Invalid shared version.");
   return readNativeOnce(roots, reader => {
     const outline = reader.outline();
+    const document = reader.document();
     const rows = new Map<string, NativeReadRow>();
     const headings = new Map<string, string>();
+    const ranks = new Map<string, string>();
     const spans = new Map<string, readonly NativeSpanPlace[]>();
+    for (const block of reader.rankedOrder()) {
+      if (block.kind === "heading") ranks.set("h:" + block.id, block.rank);
+      else if (block.head === block.id) ranks.set("r:" + block.id, block.rank);
+    }
     for (const entry of outline) {
       if (entry.kind === "heading") {
         headings.set(entry.id, entry.name);
@@ -180,12 +206,20 @@ function projectCut(doc: Y.Doc): ProjectedCut {
         spans.set(row.id, reader.narrationSpans(row.id));
       }
     }
+    const tags: Record<string, TagName> = {};
+    for (const tag of document.productionTags) {
+      if (tag && typeof tag.id === "string" && typeof tag.cat === "string" && typeof tag.name === "string") {
+        tags[tag.id] = { cat: tag.cat, name: tag.name };
+      }
+    }
     return {
-      title: reader.document().title,
+      title: document.title,
       outline,
       rows,
       headings,
+      ranks,
       spans,
+      tags,
       hashes: reader.pictureReferences().required
     };
   });
@@ -195,30 +229,212 @@ function entryKey(entry: NativeOutlineEntry): string {
   return (entry.kind === "heading" ? "h:" : "r:") + entry.id;
 }
 
-function unchangedOrderKeys(before: readonly string[], after: readonly string[]): Set<string> {
+function betterLis(candidate: LisNode, current: LisNode): boolean {
+  return candidate.len !== current.len ? candidate.len > current.len : candidate.score > current.score;
+}
+
+function unchangedOrderKeys(
+  before: readonly string[], after: readonly string[], unchangedRanks: ReadonlySet<string>
+): Set<string> {
   const positions = new Map<string, number>();
-  before.forEach((key, index) => positions.set(key, index));
-  const indices = after.map(key => positions.get(key) as number);
-  const tails: number[] = [];
-  const previous = new Int32Array(indices.length).fill(-1);
-  for (let i = 0; i < indices.length; i++) {
-    const value = indices[i] as number;
-    let low = 0, high = tails.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if ((indices[tails[mid] as number] as number) < value) low = mid + 1;
-      else high = mid;
+  before.forEach((key, index) => positions.set(key, index + 1));
+  const empty: LisNode = { len: 0, score: 0, index: -1 };
+  const tree: LisNode[] = Array.from({ length: before.length + 1 }, () => empty);
+  const previous = new Int32Array(after.length).fill(-1);
+  let best: LisNode = empty;
+  for (let i = 0; i < after.length; i++) {
+    const key = after[i] as string;
+    const pos = positions.get(key) as number;
+    let prior = empty;
+    for (let j = pos - 1; j > 0; j -= j & -j) {
+      const node = tree[j] as LisNode;
+      if (betterLis(node, prior)) prior = node;
     }
-    if (low > 0) previous[i] = tails[low - 1] as number;
-    tails[low] = i;
+    const next: LisNode = { len: prior.len + 1, score: prior.score + (unchangedRanks.has(key) ? 1 : 0), index: i };
+    previous[i] = prior.index;
+    if (betterLis(next, best)) best = next;
+    for (let j = pos; j < tree.length; j += j & -j) {
+      if (betterLis(next, tree[j] as LisNode)) tree[j] = next;
+    }
   }
   const kept = new Set<string>();
-  let cursor = tails.at(-1) ?? -1;
+  let cursor = best.index;
   while (cursor >= 0) {
     kept.add(after[cursor] as string);
     cursor = previous[cursor] ?? -1;
   }
   return kept;
+}
+
+function pushRichRuns(parts: { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[], kind: SharedHistoryRichPart["kind"], runs: readonly Run[]): void {
+  if (!runs.length) return;
+  const last = parts.at(-1);
+  if (last && last.kind === kind) last.runs.push(...runs);
+  else parts.push({ kind, runs: [...runs] });
+}
+
+function finalizeRichParts(parts: readonly { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[]): SharedHistoryRichPart[] {
+  return parts
+    .map(part => ({ kind: part.kind, runs: normalizeCell(part.runs) }))
+    .filter(part => part.runs.length > 0);
+}
+
+function sliceTextRuns(runs: readonly Run[], start: number, end: number): Run[] {
+  const out: Run[] = [];
+  let cursor = 0;
+  for (const run of runs) {
+    const next = cursor + run.text.length;
+    if (next > start && cursor < end) {
+      const slice = run.text.slice(Math.max(0, start - cursor), Math.min(run.text.length, end - cursor));
+      if (slice) out.push({ text: slice, marks: run.marks });
+    }
+    cursor = next;
+    if (cursor >= end) break;
+  }
+  return out;
+}
+
+function alignedRichParts(
+  beforeRuns: readonly Run[], afterRuns: readonly Run[], alignedParts: readonly SharedHistoryTextPart[]
+): { readonly richParts: readonly SharedHistoryRichPart[]; readonly formattingChanged: boolean } {
+  const parts: { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[] = [];
+  let beforeOffset = 0, afterOffset = 0, formattingChanged = false;
+  for (const part of alignedParts) {
+    const len = part.text.length;
+    if (part.kind === "same") {
+      const beforeSlice = normalizeCell(sliceTextRuns(beforeRuns, beforeOffset, beforeOffset + len));
+      const afterSlice = normalizeCell(sliceTextRuns(afterRuns, afterOffset, afterOffset + len));
+      if (JSON.stringify(beforeSlice) !== JSON.stringify(afterSlice)) formattingChanged = true;
+      pushRichRuns(parts, "same", afterSlice);
+      beforeOffset += len;
+      afterOffset += len;
+    } else if (part.kind === "added") {
+      pushRichRuns(parts, "added", sliceTextRuns(afterRuns, afterOffset, afterOffset + len));
+      afterOffset += len;
+    } else {
+      pushRichRuns(parts, "removed", sliceTextRuns(beforeRuns, beforeOffset, beforeOffset + len));
+      beforeOffset += len;
+    }
+  }
+  return { richParts: finalizeRichParts(parts), formattingChanged };
+}
+
+function richUnitsOf(runs: readonly Run[]): RichUnit[] {
+  const units: RichUnit[] = [];
+  for (const run of normalizeCell(runs)) {
+    if (run.atom) {
+      units.push({ key: "a:" + JSON.stringify(run), run });
+      continue;
+    }
+    for (const ch of Array.from(run.text)) {
+      units.push({ key: "c:" + ch, run: { text: ch, marks: run.marks } });
+    }
+  }
+  return units;
+}
+
+function richTokensOf(units: readonly RichUnit[]): RichToken[] {
+  const tokens: RichToken[] = [];
+  let text = "";
+  let runs: Run[] = [];
+  let space: boolean | null = null;
+  const flush = () => {
+    if (!runs.length) return;
+    tokens.push({ key: "w:" + text, runs: normalizeCell(runs) });
+    text = "";
+    runs = [];
+    space = null;
+  };
+  for (const unit of units) {
+    if (unit.run.atom) {
+      flush();
+      tokens.push({ key: unit.key, runs: [unit.run] });
+      continue;
+    }
+    const isSpace = /^\s$/.test(unit.run.text);
+    if (space !== null && space !== isSpace) flush();
+    space = isSpace;
+    text += unit.run.text;
+    runs.push(unit.run);
+  }
+  flush();
+  return tokens;
+}
+
+function lcsOps(left: readonly string[], right: readonly string[]): { readonly kind: SharedHistoryRichPart["kind"]; readonly left: number; readonly right: number }[] {
+  const n = left.length, m = right.length, width = m + 1;
+  const table = new Int32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      table[i * width + j] = left[i] === right[j]
+        ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+        : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+    }
+  }
+  const ops: { readonly kind: SharedHistoryRichPart["kind"]; readonly left: number; readonly right: number }[] = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (left[i] === right[j]) { ops.push({ kind: "same", left: i++, right: j++ }); }
+    else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) { ops.push({ kind: "removed", left: i++, right: -1 }); }
+    else { ops.push({ kind: "added", left: -1, right: j++ }); }
+  }
+  while (i < n) ops.push({ kind: "removed", left: i++, right: -1 });
+  while (j < m) ops.push({ kind: "added", left: -1, right: j++ });
+  return ops;
+}
+
+function diffRichRuns(beforeRuns: readonly Run[], afterRuns: readonly Run[]): {
+  readonly richParts: readonly SharedHistoryRichPart[];
+  readonly formattingChanged: boolean;
+} {
+  const left = richUnitsOf(beforeRuns), right = richUnitsOf(afterRuns);
+  let start = 0;
+  while (start < left.length && start < right.length && left[start]?.key === right[start]?.key) start++;
+  let leftEnd = left.length, rightEnd = right.length;
+  while (leftEnd > start && rightEnd > start && left[leftEnd - 1]?.key === right[rightEnd - 1]?.key) {
+    leftEnd--; rightEnd--;
+  }
+  const parts: { kind: SharedHistoryRichPart["kind"]; runs: Run[] }[] = [];
+  let formattingChanged = false;
+  const emitSame = (b: RichUnit, a: RichUnit) => {
+    if (!b.run.atom && !a.run.atom && !sameMarks(b.run.marks, a.run.marks)) formattingChanged = true;
+    pushRichRuns(parts, "same", [a.run]);
+  };
+  for (let i = 0; i < start; i++) emitSame(left[i] as RichUnit, right[i] as RichUnit);
+  const midLeft = left.slice(start, leftEnd), midRight = right.slice(start, rightEnd);
+  if (!midLeft.length) {
+    pushRichRuns(parts, "added", midRight.map(unit => unit.run));
+  } else if (!midRight.length) {
+    pushRichRuns(parts, "removed", midLeft.map(unit => unit.run));
+  } else if (midLeft.length * midRight.length <= CHAR_DIFF_CELL_CAP) {
+    for (const op of lcsOps(midLeft.map(u => u.key), midRight.map(u => u.key))) {
+      if (op.kind === "same") emitSame(midLeft[op.left] as RichUnit, midRight[op.right] as RichUnit);
+      else if (op.kind === "removed") pushRichRuns(parts, "removed", [(midLeft[op.left] as RichUnit).run]);
+      else pushRichRuns(parts, "added", [(midRight[op.right] as RichUnit).run]);
+    }
+  } else {
+    const tokensLeft = richTokensOf(midLeft), tokensRight = richTokensOf(midRight);
+    if (tokensLeft.length <= TOKEN_DIFF_CAP && tokensRight.length <= TOKEN_DIFF_CAP) {
+      for (const op of lcsOps(tokensLeft.map(t => t.key), tokensRight.map(t => t.key))) {
+        if (op.kind === "same") {
+          const bRuns = (tokensLeft[op.left] as RichToken).runs, aRuns = (tokensRight[op.right] as RichToken).runs;
+          if (JSON.stringify(bRuns) !== JSON.stringify(aRuns)) formattingChanged = true;
+          pushRichRuns(parts, "same", aRuns);
+        } else if (op.kind === "removed") {
+          pushRichRuns(parts, "removed", (tokensLeft[op.left] as RichToken).runs);
+        } else {
+          pushRichRuns(parts, "added", (tokensRight[op.right] as RichToken).runs);
+        }
+      }
+    } else {
+      pushRichRuns(parts, "removed", midLeft.map(unit => unit.run));
+      pushRichRuns(parts, "added", midRight.map(unit => unit.run));
+    }
+  }
+  for (let i = 0; i < left.length - leftEnd; i++) {
+    emitSame(left[leftEnd + i] as RichUnit, right[rightEnd + i] as RichUnit);
+  }
+  return { richParts: finalizeRichParts(parts), formattingChanged };
 }
 
 function cellDiff(
@@ -230,14 +446,16 @@ function cellDiff(
     return { runs: afterRuns, formattingChanged: false, changed: false };
   }
   if (alignedParts && alignedParts.some(part => part.kind !== "same")) {
-    return { parts: alignedParts, runs: afterRuns, formattingChanged: false, changed: true };
+    const { richParts, formattingChanged } = alignedRichParts(beforeRuns, afterRuns, alignedParts);
+    return { parts: alignedParts, richParts, runs: afterRuns, formattingChanged, changed: true };
   }
   const beforePlain = plainText(beforeRuns), afterPlain = plainText(afterRuns);
-  if (beforePlain !== afterPlain) {
-    return { parts: diffText(beforePlain, afterPlain), runs: afterRuns, formattingChanged: false, changed: true };
+  if (beforePlain === afterPlain && atomSignature(beforeRuns) === atomSignature(afterRuns)) {
+    return { runs: afterRuns, formattingChanged: true, changed: true };
   }
-  const formattingChanged = atomSignature(beforeRuns) === atomSignature(afterRuns);
-  return { runs: afterRuns, formattingChanged, changed: true };
+  const { richParts, formattingChanged } = diffRichRuns(beforeRuns, afterRuns);
+  const parts = beforePlain !== afterPlain ? diffText(beforePlain, afterPlain) : undefined;
+  return { ...(parts ? { parts } : {}), richParts, runs: afterRuns, formattingChanged, changed: true };
 }
 
 function alignedNarrationParts(
@@ -296,7 +514,12 @@ export function diffNativeSnapshots(
   const afterKeys = new Set(after.outline.map(entryKey));
   const survivingBefore = before.outline.map(entryKey).filter(key => afterKeys.has(key));
   const survivingAfter = after.outline.map(entryKey).filter(key => beforeKeys.has(key));
-  const keptOrder = unchangedOrderKeys(survivingBefore, survivingAfter);
+  const unchangedRanks = new Set<string>();
+  for (const key of survivingAfter) {
+    const beforeRank = before.ranks.get(key), afterRank = after.ranks.get(key);
+    if (beforeRank && beforeRank === afterRank) unchangedRanks.add(key);
+  }
+  const keptOrder = unchangedOrderKeys(survivingBefore, survivingAfter, unchangedRanks);
 
   const leadingRemoved: NativeOutlineEntry[] = [];
   const removedAfter = new Map<string, NativeOutlineEntry[]>();
@@ -366,5 +589,7 @@ export function diffNativeSnapshots(
     : { changed: true, text: after.title, parts: diffText(before.title, after.title) };
   const hasChanges = title.changed || entries.some(entry => entry.status !== "unchanged");
   const hashes = [...new Set([...after.hashes, ...before.hashes])];
-  return { diff: { hasChanges, title, entries }, hashes };
+  const mergedTags = { ...before.tags, ...after.tags };
+  const tags = Object.keys(mergedTags).length ? mergedTags : undefined;
+  return { diff: { hasChanges, title, entries, ...(tags ? { tags } : {}) }, hashes };
 }

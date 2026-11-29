@@ -143,7 +143,15 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave }) {
     "click [data-shared-history=changes]",
     "wait $('ins.diff-add')?.textContent===' updated'",
     "expect $('[data-shared-history=changes]').getAttribute('aria-pressed')==='true' && fits('#history-panel .history-scroll') && window.__sharedTest.read().app.rows[0].audioText==='word updated'",
-    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? ["shot shared-version-changes"] : []),
+    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? [
+      "eval document.documentElement.setAttribute('data-theme','light');true",
+      "wait getComputedStyle(document.body).backgroundColor!=='rgb(15, 14, 12)'",
+      "shot shared-version-changes",
+      "eval document.documentElement.setAttribute('data-theme','dark');true",
+      "wait getComputedStyle(document.body).backgroundColor==='rgb(15, 14, 12)'",
+      "shot shared-version-changes-dark",
+      "eval document.documentElement.removeAttribute('data-theme');true"
+    ] : []),
     "click [data-shared-history=changes]",
     "expect !$('ins.diff-add') && $('[data-shared-history=changes]').getAttribute('aria-pressed')==='false'",
     "click [data-shared-history=back]",

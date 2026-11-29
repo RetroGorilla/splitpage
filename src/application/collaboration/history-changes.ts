@@ -1,3 +1,4 @@
+import type { TagName } from "../../core/document/tags.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
 import type { Run } from "../../core/text/runs.ts";
 
@@ -6,8 +7,14 @@ export interface SharedHistoryTextPart {
   readonly text: string;
 }
 
+export interface SharedHistoryRichPart {
+  readonly kind: "same" | "added" | "removed";
+  readonly runs: readonly Run[];
+}
+
 export interface SharedHistoryCellDiff {
   readonly parts?: readonly SharedHistoryTextPart[];
+  readonly richParts?: readonly SharedHistoryRichPart[];
   readonly runs: readonly Run[];
   readonly formattingChanged: boolean;
   readonly changed: boolean;
@@ -48,4 +55,5 @@ export interface SharedHistoryDiff {
   readonly hasChanges: boolean;
   readonly title: SharedHistoryTitleDiff;
   readonly entries: readonly SharedHistoryDiffEntry[];
+  readonly tags?: Readonly<Record<string, TagName>>;
 }
