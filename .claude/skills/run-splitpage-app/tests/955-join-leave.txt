@@ -5,10 +5,11 @@ expect location.hash===''&&history.state===null
 expect document.querySelector('#join-script-modal')?.classList.contains('modal-backdrop')
 key Escape
 wait !document.querySelector('#join-script-modal')
-eval location.assign('http://127.0.0.1:'+location.port+'/?join=unreachable-check#'+crypto.randomUUID()+'1234567');true
-wait document.querySelector('#join-script-status')?.textContent.startsWith('Could not reach the relay.')
+eval location.assign('http://127.0.0.1:'+location.port+'/?join=not-a-relay#'+crypto.randomUUID()+'1234567');true
+wait document.querySelector('#join-script-status')?.textContent.startsWith('This invitation link is invalid.')
 expect location.hash===''&&!window.__sharedTest.invitationConnected()
-expect document.querySelector('#join-script-modal [type=submit]')?.textContent==='Try again'
+expect document.querySelector('#join-script-modal [type=submit]')?.hidden===true
+expect document.activeElement===document.querySelector('#join-script-modal [data-dialog-cancel]')
 click #join-script-modal [data-dialog-cancel]
 wait !document.querySelector('#join-script-modal')
 eval (async()=>{const shared=window.__sharedTest;await shared.enter();const state=shared.snapshot();await shared.leave();window.joined=await shared.enterRetained({deployment:'offline-leave',script:'offline-leave',invitation:{token:crypto.randomUUID(),state}});return true})()
