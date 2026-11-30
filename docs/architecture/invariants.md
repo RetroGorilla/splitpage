@@ -1,6 +1,6 @@
 # Invariant ledger
 
-This ledger holds the 62 invariants, `INV-01` to `INV-62`, under the numbers they had in `docs/HANDOFF.md` §5, which now points here. The behaviour tests of a rule absorbed into code stay. Update a row in the same PR that changes its tests, owner or class.
+This ledger keeps the original numbers from `docs/HANDOFF.md` §5 and assigns the next number to each new invariant. The behaviour tests of a rule absorbed into code stay. Update a row in the same PR that changes its tests, owner or class.
 
 Milestone numbers, replacement plans and “As built” entries record the completed refactor, not a future work queue. The rules and their explicit exceptions still apply. Current work is tracked in GitHub; [ROADMAP.md](../ROADMAP.md) links to it. An unresolved manual check or owner decision is not proved by a merged PR or release tag.
 
@@ -642,3 +642,10 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
   - Local browser `.claude/skills/run-splitpage-app/relay-invitation.mjs` (local-only, test build against local relay): real Chromium joins via `/?join=<id>#<token>`, scrubs fragment across back/forward/reload, retains no membership/invitation on rejected invite, and excludes the token from captured browser and relay logs.
   - `tests/adapters/collab/native/server-password.test.ts` and the local relay browser test cover first-use protection, per-script attempt limits, credential revocation, backups, re-entry after a password change and refusal after a link reset.
 - **Owner:** Shared editor wiring, the browser local store and the desktop main-process replica handler.
+
+### INV-63 — Server save status requires durable evidence
+
+- **Behaviour:** **Saved to server** covers only updates whose relay journal or head commit preceded the barrier confirmation. The relay must also positively confirm every picture those updates require.
+- **Boundary:** The client derives the claim for the current connection. It needs a written local copy and fresh relay evidence after reconnect. Older relays, pending barriers, storage refusals, quarantined scripts and missing or refused pictures withhold the claim. All save controls use the same decision (INV-20).
+- **Tests:** `tests/adapters/collab/native/server-stop.test.ts` covers journal recovery. `relay-durability.test.ts` covers receipt and picture evidence. `shared-save-status-app.test.ts` checks the rendered wording across all three surfaces with and without that evidence.
+- **Owner:** Relay journal and receipt barrier, native client relay and picture adapters, and the shared save status view.

@@ -6,6 +6,15 @@ import { mountLeaveDialog } from "../../../src/features/collaboration/leave.ts";
 import { mountShareDialog } from "../../../src/features/collaboration/mount.ts";
 import { mountPasswordDialog } from "../../../src/features/collaboration/password-dialog.ts";
 import { PERSON_COLORS } from "../../../src/core/document/person-colors.ts";
+import { createCollaborationState } from "../../../src/application/collaboration/state.ts";
+
+const confirmedRelay = { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true };
+
+function leaveCollaboration(serverSaved: boolean) {
+  const collaboration = createCollaborationState();
+  collaboration.enter({ relay: { ...confirmedRelay, serverSaved } });
+  return collaboration;
+}
 
 for (const [name, mount, first, last] of [
   ["Join", () => mountJoinDialog({
@@ -13,7 +22,7 @@ for (const [name, mount, first, last] of [
     identity: { myColor: () => "", setCommentAuthor() {}, setMyColor() {} },
     check: async () => ({ kind: "failed", reason: "bad-link" }), settled() {}
   }).dispose, "#join-script-link", "[type=submit]"],
-  ["Leave", () => mountLeaveDialog({ leave: async () => true, saveCopy: async () => true }).dispose,
+  ["Leave", () => mountLeaveDialog({ collaboration: leaveCollaboration(true), leave: async () => true, saveCopy: async () => true }).dispose,
     "[data-dialog-cancel]", "[data-leave-script]"],
   ["Share", () => mountShareDialog({
     address: async () => null, share: async () => ({ kind: "not-configured" }), copy: async () => {}, settings() {}
@@ -155,7 +164,7 @@ for (const [reason, message] of [
 test("Leave only disconnects after Save a copy first succeeds", async t => {
   const leave = t.mock.fn(async () => true);
   let saved = false;
-  t.after(mountLeaveDialog({ leave, saveCopy: async () => saved }).dispose);
+  t.after(mountLeaveDialog({ collaboration: leaveCollaboration(false), leave, saveCopy: async () => saved }).dispose);
   const button = document.querySelector<HTMLButtonElement>("[data-save-copy]");
   assert.ok(button);
   assert.equal(button.textContent, "Save a copy first…");
@@ -171,9 +180,64 @@ test("Leave only disconnects after Save a copy first succeeds", async t => {
   assert.equal(document.querySelector("#leave-script-modal"), null);
 });
 
+for (const serverSaved of [false, true]) test(`Leave warns only without a server confirmation and still allows departure (serverSaved=${serverSaved})`, async t => {
+  const leave = t.mock.fn(async () => true);
+  const saveCopy = t.mock.fn(async () => true);
+  const dialog = mountLeaveDialog({ collaboration: leaveCollaboration(serverSaved), leave, saveCopy });
+  t.after(dialog.dispose);
+  const warning = document.querySelector<HTMLElement>("#leave-script-warning");
+  assert.ok(warning);
+  assert.equal(warning.hidden, serverSaved);
+  assert.equal(warning.textContent, "Some of your work may only be on this device. Save a copy first to keep it.");
+  assert.equal(document.querySelector('[role="dialog"]')?.getAttribute("aria-describedby"), serverSaved ? null : "leave-script-warning");
+  assert.equal(document.querySelector("[data-save-copy]")?.textContent, "Save a copy first…");
+  const button = document.querySelector<HTMLButtonElement>("[data-leave-script]");
+  assert.ok(button);
+  assert.equal(button.disabled, false);
+  button.click();
+  await Promise.resolve();
+  assert.equal(leave.mock.callCount(), 1);
+  assert.equal(saveCopy.mock.callCount(), 0);
+  assert.equal(dialog.signal.aborted, true);
+});
+
+test("an open Leave dialog updates its warning until the user leaves", async t => {
+  const collaboration = leaveCollaboration(true);
+  const leave = t.mock.fn(async () => true);
+  const saveCopy = t.mock.fn(async () => true);
+  const dialog = mountLeaveDialog({ collaboration, leave, saveCopy });
+  t.after(dialog.dispose);
+  const panel = document.querySelector('#leave-script-modal [role="dialog"]');
+  const warning = document.querySelector<HTMLElement>("#leave-script-warning");
+  const button = document.querySelector<HTMLButtonElement>("[data-leave-script]");
+  assert.ok(panel && warning && button);
+  assert.equal(warning.hidden, true);
+
+  const disconnected = { connected: false, firstSyncDone: false, pendingChangeCount: 1, serverSaved: false };
+  collaboration.setRelay(disconnected);
+  assert.equal(warning.hidden, false);
+  assert.equal(panel.getAttribute("aria-describedby"), warning.id);
+  assert.equal(button.disabled, false);
+
+  collaboration.setRelay(confirmedRelay);
+  assert.equal(warning.hidden, true);
+  assert.equal(panel.hasAttribute("aria-describedby"), false);
+  collaboration.setRelay(disconnected);
+  assert.equal(warning.hidden, false);
+  button.click();
+  await Promise.resolve();
+  assert.equal(leave.mock.callCount(), 1);
+  assert.equal(saveCopy.mock.callCount(), 0);
+  assert.equal(dialog.signal.aborted, true);
+  assert.equal(warning.isConnected, false);
+
+  collaboration.setRelay(confirmedRelay);
+  assert.equal(warning.hidden, false);
+});
+
 test("cancelling the file-copy choice leaves the Leave dialog open without an error", async t => {
   const leave = t.mock.fn(async () => "cancelled" as const);
-  const dialog = mountLeaveDialog({ leave, saveCopy: async () => true });
+  const dialog = mountLeaveDialog({ collaboration: leaveCollaboration(true), leave, saveCopy: async () => true });
   t.after(dialog.dispose);
   const button = document.querySelector<HTMLButtonElement>("[data-leave-script]");
   assert.ok(button);

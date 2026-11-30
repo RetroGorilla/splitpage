@@ -189,10 +189,12 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot): SharedSaveSta
     });
   }
   return Object.freeze({
-    label: "Saved on this device",
+    label: snapshot.relay.serverSaved ? "Saved to server" : "Saved on this device",
     state: "ok",
     actionable: false,
-    title: "Written on this device and in step with the relay.",
+    title: snapshot.relay.serverSaved
+      ? "The server has stored this device’s edits and their pictures."
+      : "Written on this device and in step with the relay.",
     banner: null,
     bannerMessage: ""
   });

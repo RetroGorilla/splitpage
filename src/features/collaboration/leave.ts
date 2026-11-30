@@ -9,6 +9,9 @@ export function mountLeaveDialog(ports: LeaveDialogPorts) {
       <p class="modal-hint">${ports.owner
         ? "The script will stay shared. This computer will give up its owner controls and remove its local shared copy. You can save a separate project first."
         : "Leaving disconnects this device and removes its shared copy. You can save a separate project first."}</p>
+      <div aria-live="polite">
+        <p class="modal-hint" id="leave-script-warning" hidden>Some of your work may only be on this device. Save a copy first to keep it.</p>
+      </div>
       <p class="modal-hint" role="status"></p>
       <div class="modal-footer">
         <button type="button" class="btn" data-dialog-cancel>Cancel</button>
@@ -22,11 +25,24 @@ export function mountLeaveDialog(ports: LeaveDialogPorts) {
   const save = dialog.part("[data-save-copy]") as HTMLButtonElement;
   const leave = dialog.part("[data-leave-script]") as HTMLButtonElement;
   const status = dialog.part("[role=status]");
+  const panel = dialog.part('[role="dialog"]');
+  const warning = dialog.part("#leave-script-warning");
   const setBusy = (busy: boolean) => { cancel.disabled = save.disabled = leave.disabled = busy; };
+
+  function syncWarning(serverSaved: boolean) {
+    if (warning.hidden === serverSaved) return;
+    warning.hidden = serverSaved;
+    if (serverSaved) panel.removeAttribute("aria-describedby");
+    else panel.setAttribute("aria-describedby", warning.id);
+  }
+
+  syncWarning(ports.collaboration.snapshot().relay.serverSaved);
+  const unsubscribe = ports.collaboration.onChange(snapshot => syncWarning(snapshot.relay.serverSaved));
+  dialog.signal.addEventListener("abort", unsubscribe, { once: true });
 
   async function finish(saveFirst: boolean) {
     setBusy(true);
-    dialog.part('[role="dialog"]').focus();
+    panel.focus();
     try {
       if (saveFirst) {
         status.textContent = "Saving your copy…";

@@ -11,3 +11,15 @@ expect location.hash===''&&!window.__sharedTest.invitationConnected()
 expect document.querySelector('#join-script-modal [type=submit]')?.textContent==='Try again'
 click #join-script-modal [data-dialog-cancel]
 wait !document.querySelector('#join-script-modal')
+eval (async()=>{const shared=window.__sharedTest;await shared.enter();const state=shared.snapshot();await shared.leave();window.joined=await shared.enterRetained({deployment:'offline-leave',script:'offline-leave',invitation:{token:crypto.randomUUID(),state}});return true})()
+expect joined.ok
+wait document.querySelector('#btn-save')?.textContent==='Offline · saved on this device'
+click #btn-file
+click [data-file-action=leave-shared-script]
+wait document.querySelector('#leave-script-warning:not([hidden])')?.textContent.includes('Some of your work may only be on this device.')
+expect document.querySelector('#leave-script-modal [data-save-copy]')?.textContent==='Save a copy first…'
+expect !document.querySelector('#leave-script-modal [data-leave-script]').disabled
+wait getComputedStyle(document.querySelector('#leave-script-modal')).opacity==='1'
+shot 955-offline-leave-warning
+click #leave-script-modal [data-leave-script]
+wait !document.querySelector('#leave-script-modal')&&!document.querySelector('#btn-save')?.hasAttribute('data-shared')

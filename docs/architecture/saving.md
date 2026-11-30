@@ -33,6 +33,32 @@ Coverage includes `desktop/test/bundle-copy.test.mjs`, `bundle-move.test.mjs`,
 `tests/features/gallery/` and the save completion tests. Browser sessions cannot
 reopen stored local paths; project pictures remain embedded.
 
+## Shared scripts
+
+A shared script keeps a local replica and sends updates to the relay. The relay commits
+each admitted writable update to a SQLite write-ahead journal before applying it. The
+relay folds journal rows into the head on load. When storing or restoring a head, it
+trims only rows covered by that head in the same transaction. It keeps an unreplayable
+row and the uncovered suffix in quarantine, reports them in `/api/status`, and keeps
+the script open for editing while withholding durability receipts until recovery is verified.
+
+The relay announces durable receipts on writable connections that can provide them.
+The client uses a request-id barrier on that ordered connection to confirm that the
+updates it sent are covered by a committed journal or head. It also needs a successful
+upload or authenticated presence check for every required picture. It rechecks that
+evidence after reconnect. A refused upload, including a quota refusal, gives no evidence
+even after the transfer leaves the upload queue.
+
+The header save control, File menu and Writer bar use the same label. **Saved to server**
+means the local replica is written and this device's edits through the confirmed barrier,
+with their required pictures, survive a killed relay process or an operating-system
+crash on storage that honours sync. Other people's edits in flight, off-machine backups
+and power cuts are outside that guarantee. Older relays and sessions without a receipt
+keep the device save wording. The Leave dialog warns when the server has not confirmed
+the work and offers **Save a copy first…** alongside **Leave shared script**.
+
+See [INV-63](invariants.md#inv-63--server-save-status-requires-durable-evidence).
+
 ## Milestone foundation and subsequent updates
 
 The as-built description of the operation context, the document transitions, the save coordinator, the writers behind it and the restore policy, on `4.0-development` at `511dce0` (the merge of PR #569, the last code step of milestone 4). It covers milestone 4's PRs 4.6 (capture contract, #557), 4.8 (operation context and transition API, #555), 4.9 (save coordinator, #562), 4.11 (file writer, #568), 4.12 (import writeback and file-open adoption, #567), 4.13 (desktop handle, #570), 4.14 (hosted writer and transport, #564), 4.15 (server open, resume, pull and publish, #565), 4.16 (collaboration and authority, #566) and 4.18 (restore and adoption policy, #569), and says where 4.17 (draft stores), 4.19 (blob store) and 4.20 (continuations) touch saving. [Milestone 4](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestone-4.md) is the plan; this file says what the code does today. Where the two differ, a sentence says so, and "Known gaps and exceptions" collects what is left. Step 4.22 revised this file for the later lanes; the sections below that changed most are 3 (who calls the transitions), 5 (the writers), 7 (restore) and 8 (gaps). During the 4.1 work the server and collaboration features were removed: the hosted writer, the transport, server open, resume, pull and publish, the authority model and the restore policy are gone, and saving has two destinations, a file and an import. Import save-back was switched off on 2026-10-30: the import destination is still registered, but nothing in the app asks for it ([Deprecated: import save-back](#deprecated-import-save-back)).

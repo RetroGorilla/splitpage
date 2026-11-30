@@ -47,16 +47,17 @@ test("throwing collaboration listeners do not stop subsequent subscribers", () =
   assert.deepEqual(calls, ["first", "second:true"]);
 });
 
-test("server receipts publish independently of pending counts and keep the current save wording", () => {
+test("server receipts publish independently of pending counts and update the save wording", () => {
   const owner = createCollaborationState();
   const relay = { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false };
   owner.enter({ relay });
-  const before = sharedSaveStatus(owner.snapshot());
+  assert.equal(sharedSaveStatus(owner.snapshot()).label, "Saved on this device");
   const seen: boolean[] = [];
   owner.onChange(snapshot => seen.push(snapshot.relay.serverSaved));
   owner.setRelay({ ...relay, serverSaved: true });
-  assert.deepEqual(sharedSaveStatus(owner.snapshot()), before);
+  assert.equal(sharedSaveStatus(owner.snapshot()).label, "Saved to server");
   owner.setRelay({ ...relay, serverSaved: true, connected: false });
+  assert.equal(sharedSaveStatus(owner.snapshot()).label, "Offline · saved on this device");
   assert.deepEqual(seen, [true, false]);
 });
 
@@ -93,7 +94,7 @@ test("an interrupted first load pauses relay status and shows a connection banne
   assert.equal(owner.snapshot().connectionProblem, null);
 });
 
-test("sharedSaveStatus matches every row of the save status wording table and never claims saved to server", () => {
+test("sharedSaveStatus reserves the server claim for a confirmed local copy with no pending work", () => {
   const owner = createCollaborationState();
   owner.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
 
@@ -109,9 +110,19 @@ test("sharedSaveStatus matches every row of the save status wording table and ne
       banner: null
     },
     {
+      name: "saved to server",
+      setup: () => {
+        owner.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true } });
+      },
+      label: "Saved to server",
+      state: "ok",
+      actionable: false,
+      banner: null
+    },
+    {
       name: "saving on this device (local write pending)",
       setup: () => {
-        owner.enter({ localPending: true, relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
+        owner.enter({ localPending: true, relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true } });
       },
       label: "Saving on this device…",
       state: "busy",
@@ -155,7 +166,7 @@ test("sharedSaveStatus matches every row of the save status wording table and ne
       name: "uploading pictures",
       setup: () => {
         owner.enter({
-          relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false },
+          relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true },
           pictures: { checking: 0, uploading: 2, downloading: 0 }
         });
       },
@@ -232,7 +243,9 @@ test("sharedSaveStatus matches every row of the save status wording table and ne
     assert.equal(view.state, row.state, row.name);
     assert.equal(view.actionable, row.actionable, row.name);
     assert.equal(view.banner, row.banner, row.name);
-    assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.label), false, row.name + " label");
+    const claimsServerSave = FORBIDDEN_SERVER_CLAIM.test(view.label);
+    assert.equal(claimsServerSave, row.label === "Saved to server", row.name + " label");
+    if (claimsServerSave) assert.equal(owner.snapshot().relay.serverSaved, true);
     assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.title), false, row.name + " title");
     assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.bannerMessage), false, row.name + " banner");
   }

@@ -92,6 +92,7 @@ export interface JoinDialogPorts {
 
 export interface LeaveDialogPorts {
   readonly owner?: boolean;
+  readonly collaboration: CollaborationReads;
   readonly saveCopy: () => Promise<boolean>;
   readonly leave: () => Promise<boolean | "cancelled">;
 }
