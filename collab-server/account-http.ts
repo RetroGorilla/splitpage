@@ -103,6 +103,7 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
     try {
       response.setHeader("Vary", "Origin, Sec-Fetch-Site, Referer");
       const requestOrigin = origin ?? sameOriginRead;
+      if (recipient && operator) throw new RequestError(403);
       if (requestOrigin === undefined ? !operator : !origins.has(requestOrigin)) throw new RequestError(403);
       const allowed = method === "OPTIONS" ? browserMethod(path, parts) : undefined;
       if (method === "OPTIONS" && (!origin || !allowed || request.headers["access-control-request-method"] !== allowed)) {

@@ -301,6 +301,17 @@ test("the transfer routes answer cross-origin requests per route and only for al
       assert.equal(answer.headers.get("Access-Control-Allow-Origin"), null);
       assert.equal(answer.headers.get("Access-Control-Allow-Methods"), null);
     }
+    for (const method of route.allowed) {
+      const operatorPreflight = await f.run.owner(route.path, {
+        method: "OPTIONS", headers: { Origin: ORIGIN, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": "authorization" }
+      });
+      const operatorCall = await f.run.owner(route.path, { method, headers: { Origin: ORIGIN } });
+      for (const [kind, answer] of [["preflight", operatorPreflight], ["request", operatorCall]] as const) {
+        assert.equal(answer.headers.get("Access-Control-Allow-Origin"), null, `operator ${kind} ${method} ${route.path}`);
+        assert.equal(answer.headers.get("Access-Control-Allow-Methods"), null, `operator ${kind} ${method} ${route.path}`);
+        await answer.body?.cancel();
+      }
+    }
   }
   const fromPage = await f.call(`scripts/${scriptId}/transfer-offer`, owner.token);
   assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), ORIGIN);
