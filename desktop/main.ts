@@ -61,6 +61,7 @@ import type * as VideoEmbed from "../shared/video-embed.ts";
 import type * as BundleCopy from "./bundle-copy.ts";
 import type * as BundleJobs from "./bundle-jobs.ts";
 import type * as BundleExport from "./bundle-export.ts";
+import type * as HandoffRegistration from "./handoff-registration.ts";
 
 type NativeMainOptions<T> = { [K in keyof T]: T[K] | undefined };
 type NativeMainDialog = Omit<Electron.Dialog, keyof DesktopFileIpcDependencies["dialog"] | "showSaveDialogSync">
@@ -89,6 +90,8 @@ const fs: DesktopNativeFs = require("node:fs");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const crypto: typeof NodeCrypto = require("node:crypto");
 const { spawn }: { spawn: (command: string | null, args: readonly string[], options: NodeChildProcess.SpawnOptions) => NodeChildProcess.ChildProcess } = require("node:child_process");
+const { execFile }: Pick<typeof NodeChildProcess, "execFile"> = require("node:child_process");
+const { registerHandoffScheme }: { registerHandoffScheme: typeof HandoffRegistration.registerHandoffScheme } = require("./handoff-registration.ts");
 const { createDraftStore, MAX_BODY_BYTES }: { createDraftStore: typeof Drafts.createDraftStore; MAX_BODY_BYTES: typeof Drafts.MAX_BODY_BYTES } = require("./drafts.ts");
 const {
   filesToOpenFrom, pathKey, createFileRegistry, readFileEntry
@@ -2380,9 +2383,16 @@ async function waitForTestStartupGate(gate: string): Promise<void> {
 }
 
 app.whenReady().then(async () => {
-  if (COLLAB_UI && !TEST_MODE && process.platform === "win32") {
-    if (app.isPackaged) app.setAsDefaultProtocolClient(handoffScheme);
-    else app.setAsDefaultProtocolClient(handoffScheme, process.execPath, [__dirname]);
+  if (COLLAB_UI && !TEST_MODE) {
+    registerHandoffScheme({
+      platform: process.platform, app, scheme: handoffScheme, productName: app.getName(),
+      execPath: process.execPath, appDir: __dirname, env: process.env, home: app.getPath("home"),
+      writeFile(file, text) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, text, { mode: 0o644 });
+      },
+      runXdgMime(args) { execFile("xdg-mime", args, () => {}); }
+    });
   }
   nativeTheme.themeSource = themeChoice.read();
   desktopState.sweepTempFiles();

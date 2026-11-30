@@ -47,6 +47,7 @@ files:
   - tab-registry.ts
   - restore-notice.ts
   - unsaved-dialog.ts
+  - handoff-registration.ts
   - package.json
   - from: .stage/desktop-code
     to: .
