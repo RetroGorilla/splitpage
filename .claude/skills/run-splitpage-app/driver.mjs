@@ -8,6 +8,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { freezeAsked, frozenWrites, withFreezeFlag } from "./freeze-flag.mjs";
 import { guardAsked, guardedWrites, withGuardFlag } from "./guard-flag.mjs";
+import { browserEnv } from "./browser-env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -205,7 +206,9 @@ async function startBrowser() {
   }
   if (!opts.headed) args.unshift("--headless=new");
   args.push("about:blank");
-  browserProc = spawn(exe, args, { stdio: ["ignore", "ignore", opts.cdpProxy ? "pipe" : "ignore"], detached: false });
+  browserProc = spawn(exe, args, {
+    stdio: ["ignore", "ignore", opts.cdpProxy ? "pipe" : "ignore"], detached: false, env: browserEnv(process.env),
+  });
   browserProc.on("error", (e) => { throw new Error(`failed to launch ${exe}: ${e.message}`); });
   if (opts.cdpProxy) {
     const lines = createInterface({ input: browserProc.stderr });
