@@ -5,6 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appCss, cssInputs } from "../../tools/css-inputs.mjs";
 import { readBuiltCss, repoUrl } from "../../tools/css-colours.mjs";
+import { build } from "../../build.mjs";
+
+test("avatar styles are present only in collaboration builds", () => {
+  assert.equal(build(false, true).includes(".shared-avatar-jump {"), true);
+  assert.equal(build(false, false).includes(".shared-avatar-jump {"), false);
+});
 
 test("CSS aggregation preserves listed order, separators and single-file bytes", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "splitpage-css-"));

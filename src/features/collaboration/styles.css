@@ -3,6 +3,14 @@
   .offline-review-cell { margin-bottom: var(--space-8); min-height: 1.5em; }
   .offline-review-restore { margin-top: var(--space-8); }
   .shared-trigger > .tally-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
+  .shared-avatars:not([hidden]) { display: inline-flex; align-items: center; gap: 2px; }
+  .shared-avatar-jump {
+    display: grid; place-items: center; width: 24px; height: 28px; padding: 0;
+    border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer;
+  }
+  .shared-avatar-jump:hover:not(:disabled) { background: var(--hover); }
+  .shared-avatar-jump:focus-visible { outline: 2px solid var(--focus-ring); }
+  .shared-avatar-jump:disabled { opacity: 0.5; cursor: default; }
   .sharing-details {
     --sharing-top: 8px;
     --sharing-left: 8px;
@@ -75,7 +83,7 @@
       flex: none; height: 44px; padding-inline: var(--space-8);
       gap: var(--space-4); font-size: 12px;
     }
-    .shared-trigger .shared-avatars { display: none; }
+    .shared-avatars:not([hidden]) { display: none; }
     .modal-panel.sharing-details {
       inset: auto 0 0;
       width: 100%; max-height: min(86dvh, calc(100dvh - 8px));

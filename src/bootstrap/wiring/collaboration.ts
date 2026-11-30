@@ -191,16 +191,24 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
   const popover = mountSharedPopover({
     collaboration,
     presence,
+    document: documentReader,
     revealBeat(id, side) {
-      registry.invoke("reveal-row", "button", id);
+      const beat = '[data-id="' + cssAttr(id) + '"]';
       const writer = writerControls()?.writerFlowControl();
+      let target: HTMLElement | null;
       if (writer) {
-        writer.caret(id, 0);
-        return;
+        const visual = side === "visualText" ? document.querySelector<HTMLElement>(".wr-flow-visual-text" + beat) : null;
+        target = visual && !visual.closest("[hidden]") ? visual : document.querySelector<HTMLElement>("#writer-doc .wr-beat" + beat);
+      } else {
+        const row = document.querySelector<HTMLElement>("#rows .row" + beat);
+        target = row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]') ?? row;
+        if (!target) {
+          const scene = documentReader.numbering().beats[id]?.scene;
+          target = scene ? document.querySelector<HTMLElement>('#rows .section-header[data-section-id="' + cssAttr(scene.id ?? "") + '"]') : null;
+        }
       }
-      const row = document.querySelector('#rows .row[data-id="' + cssAttr(id) + '"]');
-      row?.scrollIntoView({ block: "center" });
-      row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]')?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center", behavior: "instant" });
+      return target;
     },
     membership: retainedSharingControls,
     desktopHandoff: () => retainedSharingControls()?.desktopHandoff ?? null,
