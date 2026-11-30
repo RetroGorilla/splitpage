@@ -9,7 +9,7 @@ type Principal = { readonly level: ScriptAccessLevel; readonly kind: ScriptCrede
 
 export function mayAccessScript(principal: Principal, action: string, editorsCanName = false, joinPolicy?: ScriptJoinPolicy): boolean {
   if (principal === "operator") return action === "operator:manage" || action === "owner:manage" || action === "sharing:manage";
-  if (principal === "hosting-account") return action === "script:create";
+  if (principal === "hosting-account") return action === "script:create" || action === "script:claim";
   const { level, kind } = principal;
   switch (action) {
     case "connect":
