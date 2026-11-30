@@ -4,6 +4,10 @@ export function scriptUsageKey(script: string): string {
   return createHash("sha256").update(script).digest("hex").slice(0, 16);
 }
 
+export function accountUsageKey(account: string): string {
+  return createHash("sha256").update("account:").update(account).digest("hex").slice(0, 16);
+}
+
 export interface RelayLatency {
   readonly count: number;
   readonly lastMs: number | null;

@@ -101,6 +101,24 @@ These commands are read-only.
 - `scripts` lists script IDs, their matching hashed keys in the reports, and
   available storage figures, including growth since the relay started.
 
+The inventory's `ownerUsage` groups pending and active scripts under `live`
+and deleted scripts with retained data or credentials under `deleted`.
+Scripts without an owner account appear under `unclaimed`. Owner keys are
+stable 16-character lowercase hexadecimal hashes. History includes snapshots
+and marker names. Legacy version payloads are reported separately. Picture
+bytes are attributed to each referencing script, including across accounts.
+Use the relay-wide picture total for physical volume use, where each file
+counts once.
+
+## Grant account hosting
+
+`accounts` lists account IDs, their current hosting grants, and the matching
+hashed keys from the inventory. Use
+`account-host <account-id> <max-scripts>` to allow creation with a
+nonnegative whole-number cap. Pending and active scripts count toward the
+cap. A cap of zero blocks new scripts. Lowering the cap or running
+`account-unhost <account-id>` leaves the account's existing scripts usable.
+
 ## Manage invitations
 
 Use the same owner command and environment to manage invitations.

@@ -97,7 +97,7 @@ test("exchanged credentials share their link's connection quota and churn cannot
   const recoveryPath = `scripts/${scriptId}/password-exchange`;
   const checkLink = passwordRequest(null);
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-  assert.equal(verifyDatabase(db), 15);
+  assert.equal(verifyDatabase(db), 16);
   const deviceId = db.prepare("SELECT id FROM invitations WHERE token_hash = ?");
   const revokedId = deviceId.get(createHash("sha256").update(revoked).digest())?.id;
   assert.equal(typeof revokedId, "string");
@@ -248,7 +248,7 @@ test("v5 data upgrades in place and password records survive verified backup and
   assert.equal((await run.owner(path + "/password-exchange", passwordRequest(null), guest.token)).status, 428);
   using source = new DatabaseSync(database, { readOnly: true });
   const keys = "SELECT script, salt, key FROM link_passwords";
-  assert.equal(verifyDatabase(source), 15);
+  assert.equal(verifyDatabase(source), 16);
   const record = source.prepare(keys).get();
   assert.ok(record?.salt instanceof Uint8Array && record.key instanceof Uint8Array);
   assert.equal(record.salt.byteLength, 32);
@@ -295,7 +295,7 @@ test("v6 password credentials retain their access and inherit the link quota on 
   const upgraded = kit.launch({ SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION: "1" });
   const port = await upgraded.port();
   using storage = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(storage), 15);
+  assert.equal(verifyDatabase(storage), 16);
   assert.equal(storage.prepare("SELECT parent_link FROM invitations WHERE kind = 'device' AND revoked = 0").get()?.parent_link, guest.id);
   assert.equal(storage.prepare("SELECT count(*) AS count FROM invitations WHERE kind = 'device'").get()?.count,
     MAX_DEVICE_CREDENTIALS_PER_SCRIPT);

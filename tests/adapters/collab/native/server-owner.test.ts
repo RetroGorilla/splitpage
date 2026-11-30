@@ -71,8 +71,12 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
     isPlainObject(parsed.capacity) &&
     hasExactKeys(parsed.capacity, ["scripts", "storage", "disk", "growth", "process", "transfer", "latency", "warnings"]) &&
     isPlainObject(parsed.inventory) &&
-    hasExactKeys(parsed.inventory, ["scripts", "headBytes", "pictureBytes", "orphanPictureBytes",
+    hasExactKeys(parsed.inventory, ["scripts", "ownerUsage", "headBytes", "pictureBytes", "orphanPictureBytes",
       "jointlyReclaimablePictureBytes", "unattributedHeadBytes", "reclaimableBytes", "pinnedBytes"]) &&
+    isPlainObject(parsed.inventory.ownerUsage) &&
+    hasExactKeys(parsed.inventory.ownerUsage, ["accounts", "unclaimed"]) &&
+    Array.isArray(parsed.inventory.ownerUsage.accounts) &&
+    parsed.inventory.ownerUsage.accounts.length === 0 &&
     Array.isArray(parsed.inventory.scripts) &&
     parsed.inventory.headBytes === parsed.headBytes &&
     parsed.inventory.pictureBytes === expected.pictureBytes &&
@@ -481,6 +485,7 @@ test("rotating the management secret across relay restart rejects the retired se
 test("rotation failure diagnostics redact secrets while preserving static payload checks and safe startup errors", { timeout: 25_000 }, async t => {
   const sentinel = randomBytes(32).toString("base64url");
   const unexpectedField = `unexpected-${randomBytes(8).toString("hex")}`;
+  const emptyOwnerUsage = { scriptCount: 0, headBytes: 0, historyBytes: 0, legacyBytes: 0, journalBytes: 0, quarantineBytes: 0, pictureBytes: 0 };
   const validStatus = {
     connections: { total: 0, authenticated: 0, documents: 0 },
     uploadsInFlight: 0,
@@ -494,7 +499,8 @@ test("rotation failure diagnostics redact secrets while preserving static payloa
     lastVersionFailure: null,
     lastBackupAt: null,
     updateQuarantine: [],
-    inventory: { scripts: [], headBytes: 128, pictureBytes: 42, orphanPictureBytes: 0,
+    inventory: { scripts: [], ownerUsage: { accounts: [], unclaimed: { live: emptyOwnerUsage, deleted: emptyOwnerUsage } },
+      headBytes: 128, pictureBytes: 42, orphanPictureBytes: 0,
       jointlyReclaimablePictureBytes: 0, unattributedHeadBytes: 0, reclaimableBytes: 0, pinnedBytes: 170 },
     capacity: { scripts: [], storage: {}, disk: null, growth: {}, process: {}, transfer: {}, latency: {}, warnings: [] }
   };
@@ -680,7 +686,7 @@ function seedLegacyDatabase(directory: string, version: 1 | 2 | 3 | 4, options: 
   assert.equal(verifyDatabase(db), version);
 }
 
-test("storage v4 upgrades all populated tables to v15 atomically", async t => {
+test("storage v4 upgrades all populated tables to v16 atomically", async t => {
   const kit = serverHarness(t);
   const state = kit.seed();
   const dir = join(kit.directory, "atomic-v4");
@@ -710,7 +716,7 @@ test("storage v4 upgrades all populated tables to v15 atomically", async t => {
   before.exec("DROP TABLE version_chunks");
   const run = kit.launch({ SPLITPAGE_DATA_DIR: dir }, new URL("./server-process.ts", import.meta.url));
   await run.port();
-  assert.equal(verifyDatabase(before), 15);
+  assert.equal(verifyDatabase(before), 16);
   assert.deepEqual(orderedRows(), expected);
   assert.deepEqual(before.prepare("SELECT DISTINCT editors_can_name FROM scripts").all().map(row => row.editors_can_name), [0]);
   assert.equal(before.prepare("SELECT kind FROM invitations WHERE id = 'guest-link'").get()?.kind, "link");
@@ -782,7 +788,7 @@ for (const version of [1, 2, 3] as const) {
     }
     assert.deepEqual(storedState(legacyDir, restored.scriptId), tempSession);
     const currentBackup = await backupRelay(env);
-    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 15]] as const) {
+    for (const [file, expectedVersion] of [[previousBackup, version], [currentBackup, 16]] as const) {
       using copy = new DatabaseSync(join(legacyDir, "backups", file, DB_NAME), { readOnly: true });
       assert.equal(verifyDatabase(copy), expectedVersion);
       if (expectedVersion >= 2) {
@@ -790,7 +796,7 @@ for (const version of [1, 2, 3] as const) {
       }
     }
     using live = new DatabaseSync(join(legacyDir, DB_NAME), { readOnly: true });
-    assert.equal(verifyDatabase(live), 15);
+    assert.equal(verifyDatabase(live), 16);
     assert.equal(live.prepare("SELECT count(*) AS count FROM script_pictures").get()?.count, version === 3 ? 1 : 0);
   });
 }

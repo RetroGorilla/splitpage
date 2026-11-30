@@ -1,8 +1,8 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { scriptUsageKey } from "./diagnostics.ts";
+import { accountUsageKey, scriptUsageKey } from "./diagnostics.ts";
 
-const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id> | purge (<script-id> | --older-than <days>) [--dry-run] | accounts | account-create <display-name> | account-enable <account-id> | account-disable <account-id> | account-enrolment <account-id> | account-devices <account-id> | account-revoke-device <account-id> <device-id>";
+const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id> | purge (<script-id> | --older-than <days>) [--dry-run] | accounts | account-create <display-name> | account-enable <account-id> | account-disable <account-id> | account-host <account-id> <max-scripts> | account-unhost <account-id> | account-enrolment <account-id> | account-devices <account-id> | account-revoke-device <account-id> <device-id>";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -35,6 +35,14 @@ export async function runOwnerCommand(
     path = "/api/accounts";
     method = command === "accounts" ? "GET" : "POST";
     if (command === "account-create") body = JSON.stringify({ displayName: rest[0] });
+  } else if (command === "account-host" || command === "account-unhost") {
+    const [id, cap] = rest;
+    const canHost = command === "account-host";
+    if (!validId(id) || rest.length !== (canHost ? 2 : 1) ||
+        (canHost && (!cap || !/^\d+$/.test(cap) || !Number.isSafeInteger(Number(cap))))) throw new Error(usage);
+    path = `/api/accounts/${id}/hosting`;
+    method = "PATCH";
+    body = JSON.stringify({ canHost, maxScripts: canHost ? Number(cap) : null });
   } else if (command === "account-enable" || command === "account-disable" || command === "account-enrolment" ||
       command === "account-devices" || command === "account-revoke-device") {
     const [id, device] = rest;
@@ -134,7 +142,14 @@ export async function runOwnerCommand(
     return;
   }
 
-  if (command === "accounts" || command.startsWith("account-")) {
+  if (command === "accounts") {
+    const result: unknown = await reply.json().catch(() => null);
+    if (!Array.isArray(result)) throw new Error("Relay did not return an account list.");
+    print(JSON.stringify(result.map((entry: { accountId?: unknown } | null) =>
+      typeof entry?.accountId === "string" ? { ...entry, key: accountUsageKey(entry.accountId) } : entry), null, 2));
+    return;
+  }
+  if (command.startsWith("account-")) {
     if (reply.status !== 204) print(JSON.stringify(await reply.json(), null, 2));
     return;
   }
