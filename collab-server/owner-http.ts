@@ -79,6 +79,10 @@ function parseIssuePayload(raw: Buffer): { role: InvitationRole; label: string }
   return { role, label: trimmed };
 }
 
+const BROWSER_OWNER_METHODS: Readonly<Record<string, readonly string[]>> = {
+  "": ["DELETE"], link: ["HEAD"], password: ["GET", "PUT"], permissions: ["GET", "PUT"], reset: ["POST"]
+};
+
 function bearerToken(request: IncomingMessage): string | null {
   return /^Bearer ([A-Za-z0-9_-]{1,512})$/.exec(request.headers.authorization ?? "")?.[1] ?? null;
 }
@@ -161,6 +165,24 @@ export function ownerRequests(secret: string | undefined, limit: number, command
     try {
       const method = request.method;
       const name = script?.[1];
+      const browserMethods = name ? BROWSER_OWNER_METHODS[script[2] ?? ""] : undefined;
+      if (browserMethods) {
+        const origin = request.headers.origin;
+        response.setHeader("Vary", "Origin");
+        const browser = origin !== undefined && origins.has(origin) && !authorize(request);
+        if (method === "OPTIONS") {
+          if (!browser || !browserMethods.includes(String(request.headers["access-control-request-method"]))) throw new RequestError(403);
+          response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Access-Control-Allow-Methods", browserMethods.join(", "));
+          response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+          reply(204);
+          return true;
+        }
+        if (browser && browserMethods.includes(method ?? "")) {
+          response.setHeader("Access-Control-Allow-Origin", origin);
+          if (script?.[2] === "link") response.setHeader("Access-Control-Expose-Headers", "Splitpage-Deployment");
+        }
+      }
       if (name && (script[2] === "password-exchange" || script[2] === "join-status" || script[2] === "sharing-people")) {
         const resource = script[2];
         const origin = request.headers.origin;

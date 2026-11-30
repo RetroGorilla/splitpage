@@ -64,9 +64,14 @@ async function browserFixture(t: TestContext) {
   const deletes: { id: string; status: number; bearer: string }[] = [];
   let replyGate: ReturnType<typeof gate> | undefined;
   let loseReply = false;
+  let failDelete = false;
   const request: typeof fetch = async (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set("Origin", ORIGIN);
+    if (init?.method === "DELETE" && failDelete) {
+      failDelete = false;
+      throw new TypeError("Abandon request lost");
+    }
     const response = await fetch(input, { ...init, headers });
     const url = new URL(String(input));
     if (init?.method === "POST" && url.pathname === "/api/scripts") {
@@ -142,7 +147,8 @@ async function browserFixture(t: TestContext) {
     relay, run, origin, factory, enrol, signIn, signOut, grant, posts, deletes, erased, journal, page, ports, replicaStore,
     scripts, statusOf, request,
     pauseReply() { const pending = replyGate = gate(); return pending; },
-    loseNextReply() { loseReply = true; }
+    loseNextReply() { loseReply = true; },
+    failNextAbandon() { failDelete = true; }
   };
 }
 
@@ -220,6 +226,76 @@ test("account and creation preflights allow only each endpoint's browser method 
   const quota = await create(account.token, ORIGIN);
   assert.equal(quota.status, 409);
   assert.deepEqual(await quota.json(), { reason: "script-limit" });
+});
+
+test("each owner route a browser owner calls answers preflight and the request for allowlisted origins only", async t => {
+  const f = await browserFixture(t);
+  const account = await f.enrol("Cross-origin owner");
+  assert.equal((await f.grant(account.accountId, true, 1)).status, 204);
+  const bytes = new Uint8Array(f.relay.seed());
+  const hosted = await fetch(`${f.origin}/api/scripts`, {
+    method: "POST", body: bytes, headers: { Authorization: `Bearer ${account.token}`, Origin: ORIGIN,
+      "Idempotency-Key": randomUUID(), "Splitpage-Content-SHA256": contentHash(bytes) }
+  });
+  assert.equal(hosted.status, 200);
+  const { scriptId, owner, guest } = await hosted.json() as { scriptId: string; owner: { token: string }; guest: { token: string } };
+  f.relay.redact(owner.token, guest.token);
+  const elsewhere = "https://elsewhere.example";
+  const call = (suffix: string, method: string, origin: string, token?: string, body?: unknown) =>
+    f.run.owner(`scripts/${scriptId}${suffix}`, {
+      method, headers: { Origin: origin, ...(body !== undefined && { "Content-Type": "application/json" }) },
+      ...(body !== undefined && { body: JSON.stringify(body) })
+    }, token);
+  const preflight = (suffix: string, method: string, origin: string) => fetch(`${f.origin}/api/scripts/${scriptId}${suffix}`, {
+    method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": method,
+      "Access-Control-Request-Headers": "authorization,content-type" }
+  });
+  const routes: { suffix: string; methods: string[]; method: string; token: string; body?: unknown; status: number }[] = [
+    { suffix: "/password", methods: ["GET", "PUT"], method: "GET", token: owner.token, status: 200 },
+    { suffix: "/password", methods: ["GET", "PUT"], method: "PUT", token: owner.token, body: { password: "Owner password" }, status: 204 },
+    { suffix: "/permissions", methods: ["GET", "PUT"], method: "GET", token: owner.token, status: 200 },
+    { suffix: "/permissions", methods: ["GET", "PUT"], method: "PUT", token: owner.token, body: { editorsCanName: true }, status: 204 },
+    { suffix: "/link", methods: ["HEAD"], method: "HEAD", token: guest.token, status: 428 },
+    { suffix: "/reset", methods: ["POST"], method: "POST", token: owner.token, status: 200 },
+    { suffix: "", methods: ["DELETE"], method: "DELETE", token: owner.token, status: 204 }
+  ];
+  for (const route of routes) {
+    const label = `${route.method} ${route.suffix || "/"}`;
+    const allowed = await preflight(route.suffix, route.method, ORIGIN);
+    assert.equal(allowed.status, 204, label);
+    assert.equal(allowed.headers.get("access-control-allow-origin"), ORIGIN, label);
+    assert.equal(allowed.headers.get("access-control-allow-methods"), route.methods.join(", "), label);
+    assert.equal(allowed.headers.get("access-control-allow-headers"), "Authorization, Content-Type", label);
+    for (const refused of [await preflight(route.suffix, route.method, elsewhere), await preflight(route.suffix, "PATCH", ORIGIN)]) {
+      assert.equal(refused.status, 403, label);
+      assert.equal(refused.headers.get("access-control-allow-origin"), null, label);
+    }
+    if (route.method === "GET" || route.method === "HEAD") {
+      const stranger = await call(route.suffix, route.method, elsewhere, route.token);
+      assert.equal(stranger.headers.get("access-control-allow-origin"), null, `${label} from a non-allowlisted origin`);
+    }
+    if (route.method === "GET") {
+      const operator = await call(route.suffix, route.method, ORIGIN);
+      assert.equal(operator.status, 200, `${label} with the management secret`);
+      assert.equal(operator.headers.get("access-control-allow-origin"), null, `${label} with the management secret`);
+    }
+    const browser = await call(route.suffix, route.method, ORIGIN, route.token, route.body);
+    assert.equal(browser.status, route.status, label);
+    assert.equal(browser.headers.get("access-control-allow-origin"), ORIGIN, label);
+    if (route.suffix === "/link") {
+      assert.equal(browser.headers.get("access-control-expose-headers"), "Splitpage-Deployment");
+      assert.equal(browser.headers.get("splitpage-deployment"), DEPLOYMENT);
+    }
+    if (route.suffix === "/reset") f.relay.redact(((await browser.json()) as { token: string }).token);
+  }
+  for (const method of ["GET", "POST"]) {
+    const response = await preflight("/invitations", method, ORIGIN);
+    assert.equal(response.headers.get("access-control-allow-origin"), null, `${method} /invitations stays operator only`);
+  }
+  for (const path of ["/api/scripts", "/api/purge", "/api/invitations/abc"]) {
+    const response = await fetch(`${f.origin}${path}`, { method: "OPTIONS", headers: { Origin: ORIGIN, "Access-Control-Request-Method": "GET" } });
+    assert.equal(response.headers.get("access-control-allow-origin"), null, `${path} stays operator only`);
+  }
 });
 
 test("a signed-in browser shares, stores only the owner credential and manages the script as owner", async t => {
@@ -365,13 +441,23 @@ test("a lost reply retries the same creation, and a reload before completion aba
   await stalled.reached;
   const [pending] = await f.journal.list() as { creationId: string; replica?: string }[];
   assert.ok(pending && !pending.replica);
+  const lostScript = f.posts.at(-1)?.scriptId;
+  f.failNextAbandon();
+  await f.page(navigator.locks).shares.recover();
+  assert.notEqual(await f.statusOf(lostScript), "deleted", "the abandon request was lost");
+  assert.equal(f.deletes.length, 0);
+  assert.deepEqual((await f.journal.list() as { abandoning?: true }[]).map(entry => entry.abandoning), [true],
+    "a failed abandon stays queued for a later start");
   const reloaded = f.page(navigator.locks);
   await reloaded.shares.recover();
-  assert.equal(await f.statusOf(f.posts.at(-1)?.scriptId), "deleted");
+  assert.equal(await f.statusOf(lostScript), "deleted");
   assert.deepEqual(f.deletes.map(entry => entry.status), [204]);
   assert.deepEqual(await f.journal.list(), []);
   stalled.open();
   await lost;
+  const next = f.page();
+  assert.ok(await next.refresh());
+  assert.equal((await next.share()).kind, "shared", "the abandoned script no longer holds one of the three hosting slots");
 
   await f.signOut();
   await f.journal.put("orphan", {

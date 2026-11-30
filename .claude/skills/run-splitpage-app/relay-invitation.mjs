@@ -1001,3 +1001,78 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
   for (const secret of [code, password, link.split("#")[1]]) assert.equal(logs.includes(secret), false, "captured logs must exclude credentials");
   t.diagnostic([host, guest].map(result => result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]).join("; "));
 });
+
+test("a browser owner on another origin shares and manages sharing through the relay", { timeout: 90_000 }, async t => {
+  const kit = serverHarness(t, 85_000);
+  const relayOrigin = "http://127.0.0.1:" + await freePort();
+  const appPort = await freePort();
+  const appOrigin = `http://localhost:${appPort}`;
+  const deployment = randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({ SPLITPAGE_PORT: new URL(relayOrigin).port, SPLITPAGE_ALLOWED_ORIGINS: appOrigin, SPLITPAGE_DEPLOYMENT_ID: deployment });
+  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Cross-origin owner" }) });
+  const { accountId } = await created.json();
+  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+  const { code } = await minted.json();
+  kit.redact(code);
+  const enrolled = await relay.owner("accounts/enrol", { method: "POST", headers: { Origin: appOrigin }, body: JSON.stringify({ code }) }, null);
+  assert.equal(enrolled.status, 201);
+  const account = await enrolled.json();
+  kit.redact(account.token);
+  assert.equal((await relay.owner(`accounts/${accountId}/hosting`, { method: "PATCH", body: JSON.stringify({ canHost: true, maxScripts: 2 }) })).status, 204);
+  const signIn = browserExpression(({ key, record, scope }) => new Promise((resolve, reject) => {
+    const open = indexedDB.open("splitpage-relay-accounts", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("credentials");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction("credentials", "readwrite");
+      transaction.objectStore("credentials").put(record, key);
+      transaction.oncomplete = () => {
+        open.result.close();
+        localStorage.setItem("splitpage-relay-account-scope", JSON.stringify(scope));
+        window.confirm = () => true;
+        document.dispatchEvent(new Event("visibilitychange"));
+        resolve(true);
+      };
+    };
+  }), { key: `${relayOrigin}/${deployment}`, record: account, scope: { address: relayOrigin, deployment } });
+  const shareItem = "document.querySelector('#file-menu [data-file-action=\"share-script\"]')";
+  const sharing = name => `document.querySelector('[data-sharing="${name}"]:not([hidden]):not(:disabled)')`;
+  const popoverStatus = "document.querySelector('.sharing-details > p[role=status]')?.textContent";
+  const suite = join(kit.directory, "cross-origin-owner.txt");
+  await writeFile(suite, [
+    "open /index.html", "wait document.querySelectorAll('#rows .row').length > 0",
+    "eval " + signIn,
+    `wait performance.getEntriesByType('resource').some(entry=>entry.name==='${relayOrigin}/api/accounts/${accountId}/hosting')`,
+    "eval document.getElementById('btn-file').click();true",
+    `wait ${shareItem}!==null && !${shareItem}.closest('.menu-group').hidden`,
+    "click #file-menu [data-file-action=\"share-script\"]",
+    "wait document.querySelector('[data-share=\"start\"]')&&!document.querySelector('[data-share=\"start\"]').hidden",
+    "click [data-share=\"start\"]", "wait document.getElementById('share-script-link')?.hidden===false",
+    "eval window.sharedLink=document.querySelector('#share-script-link input').value;true",
+    `expect window.sharedLink.startsWith('${relayOrigin}/?join=')`,
+    "click [data-share=\"close\"]", "wait document.getElementById('shared-pill')?.getAttribute('aria-label')?.endsWith('Connected')",
+    "click #shared-pill", "wait " + sharing("password"), "click [data-sharing=\"password\"]",
+    "wait document.querySelector('#link-password-modal input')",
+    "eval document.querySelector('#link-password-modal input').value='Owner password';true",
+    "click #link-password-modal [type=submit]", "wait !document.getElementById('link-password-modal')",
+    "click #shared-pill", "wait document.querySelector('[data-sharing=\"password\"]')?.textContent==='Change password…'",
+    "wait " + sharing("naming"), "click [data-sharing=\"naming\"]",
+    "wait document.querySelector('[data-sharing=\"naming\"]').getAttribute('aria-checked')==='true'",
+    "wait " + sharing("reset"), "click [data-sharing=\"reset\"]", `wait ${popoverStatus}==='Guest link reset.'`,
+    "wait " + sharing("stop"), "click [data-sharing=\"stop\"]",
+    `wait performance.getEntriesByType('resource').some(entry=>entry.name==='${relayOrigin}/api/scripts/'+new URL(window.sharedLink).searchParams.get('join'))`,
+    "quit"
+  ].join("\n"));
+  const result = await exec(process.execPath, [driver, "--script", suite, "--port", String(appPort), "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 70_000, signal: t.signal }).catch(error => error);
+  const logs = [result.stdout, result.stderr, relay.output(), relay.errors()].join("\n");
+  assert.ok(!result.code && !result.killed, logs);
+  assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
+  assert.doesNotMatch(result.stdout, /CORS/, "no request was blocked by the browser");
+  for (const secret of [code, account.token]) assert.equal(logs.includes(secret), false, "captured logs must exclude credentials");
+  using db = new DatabaseSync(join(kit.directory, "relay.sqlite"), { readOnly: true });
+  const rows = db.prepare("SELECT status, editors_can_name AS naming FROM scripts WHERE owner_account_id = ?").all(accountId);
+  assert.deepEqual(rows.map(row => ({ ...row })), [{ status: "deleted", naming: 1 }]);
+  t.diagnostic(result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
+});

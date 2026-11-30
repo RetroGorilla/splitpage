@@ -103,6 +103,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
   const unmountFileCopy = mountFileCopyBanner(sharedFileCopy);
   const stopCapability = watchShareCapability(window);
   let attempt: ReturnType<typeof createShareAttempt> | undefined;
+  let attemptRelay: unknown;
   let dispose: (() => void) | undefined;
   let browserHost: ShareHost | null = null;
   const unregister = registry.register(shareScriptAction({
@@ -113,6 +114,9 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
       const owner = desktop?.relayOwner;
       const capability = shareCapability();
       if (desktop ? !desktop.shareScript || !owner : !capability.available()) return;
+      const relayKey = desktop?.shareScript ?? "browser";
+      if (attemptRelay !== relayKey) attempt = undefined;
+      attemptRelay = relayKey;
       const workflow = attempt ??= createShareAttempt({
         relay: desktop?.shareScript ?? browserShares().relay(() => browserHost),
         identity: () => shareHostIdentity(browserHost),

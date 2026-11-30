@@ -3,6 +3,37 @@ wait document.querySelectorAll('#rows .row').length > 0
 click #btn-file
 expect !document.querySelector('#file-menu [data-file-action="share-script"]') || document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
 eval document.getElementById('btn-file').click()
+eval (async function(){var R='https://relay.example';window.relayGrant={canHost:false,maxScripts:null};window.relayCalls=[];var original=window.fetch;var T=function(c){return c.repeat(43)};window.fetch=function(input,init){var url=new URL(input instanceof Request?input.url:String(input),location.href);if(url.origin!==R)return original.apply(this,arguments);var method=(init&&init.method)||'GET';relayCalls.push(method+' '+url.pathname);var h={'Splitpage-Deployment':'suite-relay','Content-Type':'application/json'};var reply=function(status,data){return Promise.resolve(new Response(data===undefined?null:JSON.stringify(data),{status:status,headers:h}))};if(url.pathname==='/api/deployment')return reply(204);if(url.pathname==='/api/accounts/suite-account/hosting')return reply(200,relayGrant);if(method==='POST'&&url.pathname==='/api/scripts')return relayGrant.maxScripts?reply(200,{scriptId:'suite-script',owner:{token:T('o')},guest:{token:T('g')}}):reply(409,{reason:'script-limit'});return reply(404)};var open=indexedDB.open('splitpage-relay-accounts',1);open.onupgradeneeded=function(){open.result.createObjectStore('credentials')};await new Promise(function(resolve,reject){open.onsuccess=resolve;open.onerror=reject});var tx=open.result.transaction('credentials','readwrite');tx.objectStore('credentials').put({accountId:'suite-account',displayName:'Suite host',deviceId:'suite-device',token:'ad_'+T('d')},R+'/suite-relay');await new Promise(function(resolve){tx.oncomplete=resolve});open.result.close();localStorage.setItem('splitpage-relay-account-scope',JSON.stringify({address:R,deployment:'suite-relay'}));return true})()
+eval document.dispatchEvent(new Event('visibilitychange'));true
+wait relayCalls.includes('GET /api/accounts/suite-account/hosting')
+eval document.getElementById('btn-file').click();true
+expect !document.querySelector('#file-menu [data-file-action="share-script"]') || document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
+eval document.getElementById('btn-file').click();true
+eval window.relayGrant={canHost:true,maxScripts:0};relayCalls.length=0;document.dispatchEvent(new Event('visibilitychange'));true
+wait relayCalls.includes('GET /api/accounts/suite-account/hosting')
+eval document.getElementById('btn-file').click();true
+wait document.querySelector('#file-menu [data-file-action="share-script"]') && !document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
+click #file-menu [data-file-action="share-script"]
+wait !document.querySelector('[data-share="start"]').hidden
+click [data-share="start"]
+wait document.getElementById('share-script-status').textContent === 'This relay account has reached its limit of shared scripts.'
+expect document.querySelector('[data-share="start"]').hidden
+click [data-share="close"]
+eval window.relayGrant={canHost:true,maxScripts:5};true
+eval document.getElementById('btn-file').click();true
+click #file-menu [data-file-action="share-script"]
+wait !document.querySelector('[data-share="start"]').hidden
+click [data-share="start"]
+wait document.getElementById('share-script-status').textContent === 'Script shared. Pictures upload in the background.'
+expect document.querySelector('#share-script-link input').value === 'https://relay.example/?join=suite-script#' + 'g'.repeat(43)
+expect relayCalls.filter(call => call === 'POST /api/scripts').length === 2
+click [data-share="close"]
+wait document.getElementById('btn-save')?.hasAttribute('data-shared')
+click #btn-file
+click [data-file-action=leave-shared-script]
+wait document.querySelector('#leave-script-modal [data-leave-script]')
+click #leave-script-modal [data-leave-script]
+wait !document.querySelector('#leave-script-modal')&&!document.querySelector('#btn-save')?.hasAttribute('data-shared')
 eval (function(){window.D=window.__desktopTest;window.F=window.__splitpageFormats;window.B=D.makeFakeBackend();window.address=null;window.uploads=[];window.abandons=[];B.relayOwner={status:async()=>({address:window.address})};B.shareScript={create:(id)=>{uploads.push(id);return new Promise(resolve=>window.answerUpload=resolve);},abandon:async(id)=>{abandons.push(id);return true;}};D.setBackend(B);return true;})()
 click #btn-file
 expect document.querySelector('#fm-g-collaboration').textContent === 'Collaborate'
