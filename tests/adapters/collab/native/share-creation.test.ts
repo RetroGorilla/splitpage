@@ -10,12 +10,19 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { createDocFromSnapshot, decodeSnapshotV2 } from "yjs";
 import type { createRelayOwner as RelayOwner, createShareCreations as ShareCreations } from "../../../../desktop/relay-owner.ts";
 import type { createNativeReplicaFiles as ReplicaFiles } from "../../../../desktop/native-replica-files.ts";
 import { createShareAttempt } from "../../../../src/application/collaboration/share.ts";
 import type { ShareAttemptPorts } from "../../../../src/application/collaboration/share.ts";
+import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
+import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { createMemoryBackend, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { createOperations } from "../../../../src/application/session/operation.ts";
+import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
 import { sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { enterCreatedSharedScript } from "../../../../src/bootstrap/wiring/shared-entry.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
@@ -127,6 +134,9 @@ test("hosted creations serialize the last slot and recover lost responses at cap
   assert.equal((await f.create(id, account.token, "Different password")).status, 409);
   assert.equal((await f.create(id, account.token, "Share password", "a".repeat(64))).status, 409);
   assert.equal((await f.create("hash-mismatch", account.token, undefined, "a".repeat(64))).status, 422);
+  const beforeReduction = f.relay.copy(f.port, undefined, recovered.scriptId, recovered.owner.token);
+  await f.relay.until(() => (beforeReduction.relay.status().firstSyncDone && beforeReduction.text() === "word") || undefined);
+  beforeReduction.close();
   assert.equal((await f.grant(account.accountId, 0)).status, 204);
   const head = (token: string) => f.run.owner(`scripts/${recovered.scriptId}/link`, { method: "HEAD" }, token);
   assert.equal((await head(initial.owner.token)).status, 403);
@@ -137,8 +147,6 @@ test("hosted creations serialize the last slot and recover lost responses at cap
   assert.equal(used.status, 200);
   const usedPayload = await used.json() as CreatedScript;
   assert.equal(usedPayload.scriptId === recovered.scriptId && Object.keys(usedPayload).length === 1, true);
-  assert.equal((await f.setGrant(account.accountId, { canHost: false, maxScripts: null })).status, 204);
-  assert.equal((await f.create(id, account.token, "Share password")).status, 403);
   const exchanged = await f.run.owner(`scripts/${recovered.scriptId}/account-credential`, {
     method: "POST", headers: { Origin: ORIGIN }, body: "{}"
   }, account.token);
@@ -147,10 +155,32 @@ test("hosted creations serialize the last slot and recover lost responses at cap
   f.relay.redact(token);
   assert.equal(level === "owner" && token === recovered.owner.token, true);
   const copy = f.relay.copy(f.port, undefined, recovered.scriptId, token);
-  await f.relay.until(() => (copy.relay.status().firstSyncDone && copy.text() === "word") || undefined);
+  await f.relay.until(() => {
+    assert.equal(copy.events.some(event => event.kind === "authentication-failed"), false, "cap zero must allow reconnect");
+    return (copy.relay.status().firstSyncDone && copy.text() === "word") || undefined;
+  });
   appendText(copy.session, " after lowering the cap", 4);
-  await f.relay.until(() => storedText(f.relay.directory, recovered.scriptId) === "word after lowering the cap" || undefined);
+  const editedText = "word after lowering the cap";
+  await f.relay.until(() => storedText(f.relay.directory, recovered.scriptId) === editedText || undefined);
+  const history = sharedHistoryHttp(`http://127.0.0.1:${f.port}`, recovered.scriptId, token);
+  const { cuts } = await history.list(t.signal);
+  const latest = Math.max(0, ...cuts.flatMap(cut => cut.kind === "legacy" ? [] : [cut.sequence]));
+  assert.ok(latest > 0);
+  const marker = await history.read(latest, t.signal);
+  const snapshot = createDocFromSnapshot(copy.session.ydoc, decodeSnapshotV2(marker));
+  try {
+    await bootApp();
+    const state = readNativeOnce(declareNativeRoots(snapshot), reader => reader.document());
+    const exported = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(state)));
+    assert.equal(enterSharedDocument(exported).rows[0]?.audioText, editedText);
+  } finally {
+    closeApp();
+    snapshot.destroy();
+  }
   copy.close();
+  assert.equal((await f.setGrant(account.accountId, { canHost: false, maxScripts: null })).status, 204);
+  assert.equal((await f.create(id, account.token, "Share password")).status, 403);
+  assert.equal((await head(recovered.owner.token)).status, 204);
   assert.equal((await f.run.owner(`accounts/${account.accountId}/devices/${account.deviceId}`, { method: "DELETE" })).status, 204);
   assert.equal((await head(recovered.owner.token)).status, 403);
 });
