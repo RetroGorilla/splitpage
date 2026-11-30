@@ -217,8 +217,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     return true;
   }
 
-  function abandonCreation(id: string) {
-    const result = access.abandon(id);
+  function abandonCreation(id: string, creatorAccount?: () => string) {
+    const result = access.abandon(id, creatorAccount);
     if (result === "deleted") versions.reclaim();
     return result;
   }
@@ -227,6 +227,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const manage = ownerRequests(managementSecret, RELAY_MAX_PAYLOAD_BYTES, {
     findCreation: access.findCreation,
     create: access.create,
+    hostingDevice: accounts.hostingDevice,
     abandonCreation,
     listScripts: access.listScripts,
     issue: access.issue,

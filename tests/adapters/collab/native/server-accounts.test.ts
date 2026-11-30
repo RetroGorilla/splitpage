@@ -589,7 +589,7 @@ test("members exchange without a link grant, and downgrade and removal revoke li
     .get(scriptId, member.accountId)?.count, 0);
 });
 
-test("backup preserves membership but isolated restore expires pending requests and purge removes access records", { timeout: 20_000 }, async t => {
+test("backup preserves membership but isolated restore expires pending and approved requests and purge removes access records", { timeout: 20_000 }, async t => {
   const f = await fixture(t);
   const { scriptId, owner, guest } = await f.run.createScriptWithCredentials(randomUUID(), f.state, f.managementSecret);
   assert.ok(owner && guest);
@@ -603,13 +603,25 @@ test("backup preserves membership but isolated restore expires pending requests 
   assert.equal((await f.run.owner(path + "/password-exchange", {
     method: "POST", body: JSON.stringify({ password: null, requestToken, displayName: "Waiting" })
   }, guest.token)).status, 202);
+  const approvedToken = randomBytes(32).toString("base64url");
+  f.kit.redact(approvedToken);
+  assert.equal((await f.run.owner(path + "/password-exchange", {
+    method: "POST", body: JSON.stringify({ password: null, requestToken: approvedToken, displayName: "Approved" })
+  }, guest.token)).status, 202);
+  const people = await (await f.run.owner(path + "/sharing-people", {}, owner.token)).json() as SharingPeople;
+  const approved = people.requests.find(request => request.displayName === "Approved");
+  assert.ok(approved);
+  assert.equal((await f.run.owner(path + "/sharing-people", {
+    method: "PATCH", body: JSON.stringify(["request", approved.id, "editor"])
+  }, owner.token)).status, 200);
   const archive = join(f.kit.directory, "backups", await backupRelay({ SPLITPAGE_DATA_DIR: f.kit.directory }));
   const isolated = join(f.kit.directory, "isolated");
   await restoreRelay(archive, isolated);
   using restored = new DatabaseSync(join(isolated, DB_NAME));
-  assert.equal(verifyDatabase(restored), 15);
+  assert.equal(verifyDatabase(restored), 16);
   assert.equal(restored.prepare("SELECT access_level FROM script_members WHERE script_id = ?").get(scriptId)?.access_level, "editor");
-  assert.equal(restored.prepare("SELECT status FROM join_requests WHERE script_id = ?").get(scriptId)?.status, "expired");
+  assert.deepEqual(restored.prepare("SELECT status FROM join_requests WHERE script_id = ?").all(scriptId).map(row => row.status),
+    ["expired", "expired"]);
   assert.equal((await f.run.owner(path, { method: "DELETE" }, owner.token)).status, 204);
   assert.equal((await f.operator("purge", "POST", { script: scriptId, dryRun: false })).status, 200);
   using live = f.read();
@@ -619,7 +631,7 @@ test("backup preserves membership but isolated restore expires pending requests 
 });
 
 for (const version of [8, 9, 10, 11, 12, 13, 14]) {
-  test(`v${version} upgrades to v15 with link access and no required accounts`, t => {
+  test(`v${version} upgrades to v16 with link access and no required accounts`, t => {
     const kit = serverHarness(t);
     kit.seed();
     kit.provision(NAME);
@@ -636,7 +648,7 @@ for (const version of [8, 9, 10, 11, 12, 13, 14]) {
       assert.equal(verifyDatabase(old), version);
     }
     using current = openWriter(kit.directory, version);
-    assert.equal(verifyDatabase(current), 15);
+    assert.equal(verifyDatabase(current), 16);
     assert.equal(current.prepare("SELECT join_policy FROM scripts WHERE name = ?").get(NAME)?.join_policy, "link");
     for (const table of ["accounts", "script_members", "join_requests"]) {
       assert.equal(current.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count, 0);
@@ -658,6 +670,17 @@ test("operator CLI creates, lists and changes accounts and revokes a device", { 
   const accounts = () => cli<[{ displayName: string; status: string }]>("accounts");
   const devices = () => cli<[{ deviceId: string; revokedAt: number | null }]>("account-devices", accountId);
   assert.equal((await accounts())[0].displayName, "CLI account");
+  await assert.rejects(cli("account-host", accountId), /Usage/);
+  await assert.rejects(cli("account-host", accountId, "1.25"), /Usage/);
+  await cli("account-host", accountId, "0");
+  const withHosting = await cli<[{ key: string; canHost: boolean; maxScripts: number }]>("accounts");
+  assert.match(withHosting[0].key, /^[0-9a-f]{16}$/);
+  assert.equal(withHosting[0].canHost, true);
+  assert.equal(withHosting[0].maxScripts, 0);
+  await cli("account-unhost", accountId);
+  const withoutHosting = await cli<[{ canHost: boolean; maxScripts: null }]>("accounts");
+  assert.equal(withoutHosting[0].canHost, false);
+  assert.equal(withoutHosting[0].maxScripts, null);
   const { code, link } = await cli<{ code: string; link: string }>("account-enrolment", accountId);
   assert.equal(link, `https://relay.test/?enrol#${code}`);
   const device = await f.enrolled(code);

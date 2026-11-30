@@ -5,10 +5,11 @@ export type ScriptCredentialKind = "invitation" | "link" | "device";
 
 export const MEMBERSHIP_GRANT = "membership";
 
-type Principal = { readonly level: ScriptAccessLevel; readonly kind: ScriptCredentialKind } | "operator";
+type Principal = { readonly level: ScriptAccessLevel; readonly kind: ScriptCredentialKind } | "operator" | "hosting-account";
 
 export function mayAccessScript(principal: Principal, action: string, editorsCanName = false, joinPolicy?: ScriptJoinPolicy): boolean {
   if (principal === "operator") return action === "operator:manage" || action === "owner:manage" || action === "sharing:manage";
+  if (principal === "hosting-account") return action === "script:create";
   const { level, kind } = principal;
   switch (action) {
     case "connect":
@@ -33,7 +34,7 @@ export function mayAccessScript(principal: Principal, action: string, editorsCan
   }
 }
 
-export function joinRefusal(principal: Exclude<Principal, "operator">, policy: ScriptJoinPolicy, protectedLink: boolean,
+export function joinRefusal(principal: Exclude<Principal, string>, policy: ScriptJoinPolicy, protectedLink: boolean,
   member: boolean, approved: boolean, usesLink: boolean): "access-removed" | "awaiting-approval" | "password-changed" | null {
   if (principal.level === "owner" || member) return null;
   if (policy === "members") return "access-removed";

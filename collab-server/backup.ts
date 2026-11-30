@@ -133,6 +133,9 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
     : version >= 4
     ? "SELECT name, status, untouched FROM scripts ORDER BY name"
     : "SELECT name, status FROM scripts ORDER BY name");
+  if (version >= 16 && copy.prepare("PRAGMA foreign_key_check(scripts)").get()) {
+    throw new RelayError("Relay backup contains an orphaned script owner.");
+  }
   if (version >= 3) verifyRows(source, copy, "script pictures", "SELECT script, sha, bytes, mime FROM script_pictures ORDER BY script, sha");
   verifyRows(source, copy, "invitations", version >= 14
     ? "SELECT * FROM invitations ORDER BY id"
@@ -315,7 +318,9 @@ export async function restoreRelay(archive: string, target: string, copyDatabase
         const now = Date.now();
         copy.prepare("UPDATE account_devices SET revoked_at = ? WHERE revoked_at IS NULL").run(now);
         copy.prepare("UPDATE account_enrolments SET revoked_at = ? WHERE revoked_at IS NULL").run(now);
-        if (version >= 15) copy.prepare("UPDATE join_requests SET status = 'expired', resolved_at = ? WHERE status = 'pending'").run(now);
+        if (version >= 15) copy.prepare(`UPDATE join_requests
+          SET status = 'expired', resolved_at = ?, approved_invitation_id = NULL, approved_access_level = NULL
+          WHERE status IN ('pending', 'approved')`).run(now);
       }
       copy.exec("COMMIT");
     }

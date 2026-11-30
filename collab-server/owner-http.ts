@@ -4,7 +4,9 @@ import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
-import type { AbandonResult, InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
+import type { InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
+import type { relayAccounts } from "./accounts.ts";
+import { accountDeviceBearer } from "./account-http.ts";
 import { RelayError } from "./config.ts";
 import { mayAccessScript } from "./policy.ts";
 import { managementAuthorizer } from "./management-auth.ts";
@@ -17,7 +19,8 @@ type Commands = Pick<
   "joinPolicy" | "joinStatus" | "submitJoin" | "sharingPeople"
 > & {
   changeSharing: ReturnType<typeof scriptAccess>["changeSharing"];
-  abandonCreation: (id: string) => AbandonResult;
+  abandonCreation: ReturnType<typeof scriptAccess>["abandon"];
+  hostingDevice: ReturnType<typeof relayAccounts>["hostingDevice"];
   authenticate: (name: string, token: string) => unknown;
   resetGuests: (name: string) => IssuedInvitation | undefined;
   changePassword: (name: string, token: string | null, password: string | null) => Promise<boolean>;
@@ -312,6 +315,48 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         reply(commands.deleteScript(script[1]) ? 204 : 404);
         return true;
       }
+      const deviceToken = isManager ? undefined : accountDeviceBearer(request);
+      function requireDevice(token: string) {
+        const device = commands.hostingDevice(token);
+        if (!device) throw new RequestError(403);
+        return device;
+      }
+      if (method === "POST" && path === "/api/scripts") {
+        if (!isManager && !deviceToken) throw new RequestError(401);
+        const resolveCreator = deviceToken ? () => {
+          const device = requireDevice(deviceToken);
+          if (!device.canHost || device.maxScripts === null || !mayAccessScript("hosting-account", "script:create")) {
+            throw new RequestError(403);
+          }
+          return { ...device, token: deviceToken, maxScripts: device.maxScripts };
+        } : undefined;
+        const id = request.headers["idempotency-key"];
+        const hashHeader = request.headers["splitpage-content-sha256"];
+        if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
+            typeof hashHeader !== "string" || !isSha256Hex(hashHeader)) {
+          throw new RequestError(400);
+        }
+        const expectedHash = Buffer.from(hashHeader, "hex");
+        const existing = commands.findCreation(id, resolveCreator?.().accountId);
+        if (existing !== undefined && (existing.contentHash === null || Buffer.compare(existing.contentHash, expectedHash) !== 0)) {
+          throw new RequestError(409);
+        }
+        const { bytes, password } = await creationBody(request, limit);
+        if (!request.complete || response.destroyed) return true;
+        const actualHash = createHash("sha256").update(bytes).digest();
+        if (Buffer.compare(actualHash, expectedHash) !== 0) throw new RequestError(422);
+        if (existing === undefined) checkState(bytes);
+        const created = await commands.create(id, bytes, actualHash, password, resolveCreator);
+        if (deployment !== undefined) response.setHeader("Splitpage-Deployment", deployment);
+        reply(200, created);
+        return true;
+      }
+      if (creation?.[1] && method === "DELETE") {
+        if (!isManager && !deviceToken) throw new RequestError(401);
+        const outcome = commands.abandonCreation(creation[1], deviceToken ? () => requireDevice(deviceToken).accountId : undefined);
+        reply(outcome === "deleted" ? 204 : outcome === "not-found" ? 404 : 409);
+        return true;
+      }
       if (!isManager) throw new RequestError(401);
       if (path === "/api/purge" && method === "POST") {
         const { selection, dryRun } = await readPurgeBody(request);
@@ -322,28 +367,6 @@ export function ownerRequests(secret: string | undefined, limit: number, command
           if (!(error instanceof RelayError)) throw error;
           reply(409, { error: error.message });
         }
-        return true;
-      }
-      if (method === "POST" && path === "/api/scripts") {
-        const id = request.headers["idempotency-key"];
-        const hashHeader = request.headers["splitpage-content-sha256"];
-        if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
-            typeof hashHeader !== "string" || !isSha256Hex(hashHeader)) {
-          throw new RequestError(400);
-        }
-        const expectedHash = Buffer.from(hashHeader, "hex");
-        const existing = commands.findCreation(id);
-        if (existing !== undefined && (existing.contentHash === null || Buffer.compare(existing.contentHash, expectedHash) !== 0)) {
-          throw new RequestError(409);
-        }
-        const { bytes, password } = await creationBody(request, limit);
-        if (!request.complete || response.destroyed) return true;
-        const actualHash = createHash("sha256").update(bytes).digest();
-        if (Buffer.compare(actualHash, expectedHash) !== 0) throw new RequestError(422);
-        if (existing === undefined) checkState(bytes);
-        const created = await commands.create(id, bytes, actualHash, password);
-        if (deployment !== undefined) response.setHeader("Splitpage-Deployment", deployment);
-        reply(200, created);
         return true;
       }
       if (method === "GET" && path === "/api/scripts") {
@@ -359,9 +382,6 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         reply(200, list);
       } else if (invitation?.[1] && method === "DELETE") {
         reply(commands.revokeInvitation(invitation[1]) ? 204 : 404);
-      } else if (creation?.[1] && method === "DELETE") {
-        const outcome = commands.abandonCreation(creation[1]);
-        reply(outcome === "deleted" ? 204 : outcome === "not-found" ? 404 : 409);
       } else {
         reply(404);
       }

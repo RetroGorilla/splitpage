@@ -2,7 +2,7 @@ import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isSha256Hex } from "../shared/blob-policy.ts";
-import { scriptUsageKey } from "./diagnostics.ts";
+import { accountUsageKey, scriptUsageKey } from "./diagnostics.ts";
 
 interface ScriptStorageInventory {
   readonly key: string;
@@ -19,8 +19,22 @@ interface ScriptStorageInventory {
   readonly pinnedBytes: number;
 }
 
+function emptyUsage() {
+  return { scriptCount: 0, headBytes: 0, historyBytes: 0, legacyBytes: 0, journalBytes: 0, quarantineBytes: 0, pictureBytes: 0 };
+}
+
+function emptyOwnerUsage() {
+  return { live: emptyUsage(), deleted: emptyUsage() };
+}
+
+type StorageOwnerUsage = ReturnType<typeof emptyOwnerUsage>;
+
 export interface RelayStorageInventory {
   readonly scripts: readonly ScriptStorageInventory[];
+  readonly ownerUsage: {
+    readonly accounts: readonly (StorageOwnerUsage & { readonly key: string })[];
+    readonly unclaimed: StorageOwnerUsage;
+  };
   readonly headBytes: number;
   readonly pictureBytes: number;
   readonly orphanPictureBytes: number;
@@ -59,9 +73,10 @@ export function storageInventory(db: DatabaseSync, directory: string) {
       SELECT script, count(*) AS total, count(*) FILTER (WHERE kind <> 'device') AS invitations
       FROM invitations GROUP BY script
     )
-    SELECT s.name, s.status, coalesce(length(d.state), 0) AS head,
+    SELECT s.name, s.status, s.owner_account_id, coalesce(length(d.state), 0) AS head,
       (SELECT coalesce(sum(length(encoded_snapshot)), 0) FROM history_snapshots WHERE script = s.name)
-        + coalesce(markers.bytes, 0) + coalesce(legacy.bytes, 0) AS history,
+        + coalesce(markers.bytes, 0) AS history,
+      coalesce(legacy.bytes, 0) AS legacy,
       (SELECT coalesce(sum(length(payload)), 0) FROM update_journal WHERE script = s.name) AS journal,
       (SELECT coalesce(sum(length(payload)), 0) FROM update_quarantine WHERE script = s.name) AS quarantine,
       coalesce(credentials.invitations, 0) AS invitations,
@@ -117,29 +132,48 @@ export function storageInventory(db: DatabaseSync, directory: string) {
     let unattributedHeadBytes = headBytes;
     let reclaimableDataBytes = 0;
     let pinnedDataBytes = 0;
+    const byOwner = new Map<string, StorageOwnerUsage>();
+    const unclaimed = emptyOwnerUsage();
     const scripts = scriptData.all().map((row): ScriptStorageInventory => {
       const status = row.status as ScriptStorageInventory["status"];
       const headBytes = Number(row.head);
       const historyBytes = Number(row.history);
+      const legacyBytes = Number(row.legacy);
       const journalBytes = Number(row.journal);
       const quarantineBytes = Number(row.quarantine);
       const { bytes = 0, sharedBytes = 0 } = pictureUsage.get(String(row.name)) ?? {};
-      const dataBytes = headBytes + historyBytes + journalBytes + quarantineBytes;
+      const dataBytes = headBytes + historyBytes + legacyBytes + journalBytes + quarantineBytes;
       const reclaimableBytes = status === "deleted" ? dataBytes + bytes - sharedBytes : 0;
+      const credentialCount = Number(row.credentials);
+      if (status !== "deleted" || dataBytes + bytes + credentialCount > 0) {
+        const ownerId = typeof row.owner_account_id === "string" ? row.owner_account_id : null;
+        const owner = ownerId === null ? unclaimed : byOwner.get(ownerId) ?? emptyOwnerUsage();
+        if (ownerId !== null) byOwner.set(ownerId, owner);
+        const usage = status === "deleted" ? owner.deleted : owner.live;
+        usage.scriptCount++;
+        usage.headBytes += headBytes;
+        usage.historyBytes += historyBytes;
+        usage.legacyBytes += legacyBytes;
+        usage.journalBytes += journalBytes;
+        usage.quarantineBytes += quarantineBytes;
+        usage.pictureBytes += bytes;
+      }
       unattributedHeadBytes -= headBytes;
       if (status === "deleted") reclaimableDataBytes += dataBytes;
       else pinnedDataBytes += dataBytes;
       return {
-        key: scriptUsageKey(String(row.name)), status, headBytes, historyBytes, journalBytes, quarantineBytes,
+        key: scriptUsageKey(String(row.name)), status, headBytes, historyBytes: historyBytes + legacyBytes, journalBytes, quarantineBytes,
         pictureBytes: bytes, sharedPictureBytes: sharedBytes,
-        invitationCount: Number(row.invitations), credentialCount: Number(row.credentials),
+        invitationCount: Number(row.invitations), credentialCount,
         reclaimableBytes, pinnedBytes: dataBytes + bytes - reclaimableBytes
       };
     });
 
     const reclaimablePictures = reclaimablePictureBytes + orphanPictureBytes;
+    const accounts = Array.from(byOwner, ([id, usage]) => ({ key: accountUsageKey(id), ...usage }))
+      .sort((a, b) => a.key.localeCompare(b.key));
     return {
-      scripts, headBytes, pictureBytes, orphanPictureBytes, jointlyReclaimablePictureBytes, unattributedHeadBytes,
+      scripts, ownerUsage: { accounts, unclaimed }, headBytes, pictureBytes, orphanPictureBytes, jointlyReclaimablePictureBytes, unattributedHeadBytes,
       reclaimableBytes: reclaimableDataBytes + reclaimablePictures,
       pinnedBytes: pinnedDataBytes + unattributedHeadBytes + pictureBytes - reclaimablePictures
     };

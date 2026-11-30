@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 15;
+export const STORAGE_VERSION = 16;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -174,10 +174,14 @@ const JOIN_REQUESTS_SCHEMA = `CREATE TABLE join_requests (
 ) STRICT`;
 const CREATE_MEMBERSHIP = `${MEMBERS_SCHEMA}; ${JOIN_REQUESTS_SCHEMA};
   CREATE INDEX join_requests_by_script ON join_requests(script_id, expires_at)`;
-const CURRENT_SCHEMAS = {
+const V15_SCHEMAS = {
   ...V14_SCHEMAS, scripts: V15_SCRIPTS_SCHEMA, invitations: V15_INVITATIONS_SCHEMA, history_markers: V15_MARKERS_SCHEMA,
   script_members: MEMBERS_SCHEMA, join_requests: JOIN_REQUESTS_SCHEMA
 };
+const OWNER_ACCOUNT_ID = "owner_account_id TEXT REFERENCES accounts(id)";
+const V16_SCRIPTS_SCHEMA = V15_SCRIPTS_SCHEMA.replace(") STRICT", `, ${OWNER_ACCOUNT_ID}) STRICT`);
+const SCRIPT_OWNER_INDEX = "CREATE INDEX scripts_by_owner ON scripts(owner_account_id, status) WHERE owner_account_id IS NOT NULL";
+const CURRENT_SCHEMAS = { ...V15_SCHEMAS, scripts: V16_SCRIPTS_SCHEMA };
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -194,6 +198,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 12) return V12_SCHEMAS;
   if (version === 13) return V13_SCHEMAS;
   if (version === 14) return V14_SCHEMAS;
+  if (version === 15) return V15_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -228,7 +233,8 @@ export function verifyDatabase(db: DatabaseSync): number {
   const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
   const schemas = schemasFor(version);
   if (db.prepare("PRAGMA application_id").get()?.application_id !== APPLICATION_ID ||
-      !schemas ||
+      !schemas || (version >= 16 &&
+        db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'scripts_by_owner' AND type = 'index'").get()?.sql !== SCRIPT_OWNER_INDEX) ||
       Object.entries(schemas).some(([name, schema]) =>
         db.prepare("SELECT sql FROM sqlite_schema WHERE name = ? AND type = 'table'").get(name)?.sql !== schema)) {
     throw new RelayError("Relay database has an unrecognized identity or schema.");
@@ -285,12 +291,15 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
       if (version === 8 && backedUpVersion !== version) {
         throw new RelayError("Relay storage v8 must be backed up before upgrading.");
       }
+      if (version === 15 && backedUpVersion !== version) {
+        throw new RelayError("Relay storage v15 must be backed up before upgrading.");
+      }
     }
     db = new DatabaseSync(path, { timeout: 5000 });
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V15_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V15_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V16_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V15_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; ${SCRIPT_OWNER_INDEX}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -340,10 +349,11 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
           ALTER TABLE invitations ADD COLUMN ${ACCOUNT_DEVICE_ID};
           ALTER TABLE invitations ADD COLUMN ${ACCOUNT_GRANT};
           ${CREATE_ACCOUNTS}`);
-        db.exec(`ALTER TABLE scripts ADD COLUMN ${JOIN_POLICY};
+        if (version < 15) db.exec(`ALTER TABLE scripts ADD COLUMN ${JOIN_POLICY};
           ALTER TABLE invitations ADD COLUMN ${APPROVED_JOIN};
           ALTER TABLE history_markers ADD COLUMN ${NAMED_BY};
           ${CREATE_MEMBERSHIP}`);
+        if (version < 16) db.exec(`ALTER TABLE scripts ADD COLUMN ${OWNER_ACCOUNT_ID}; ${SCRIPT_OWNER_INDEX}`);
         db.exec(`PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");

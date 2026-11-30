@@ -13,6 +13,7 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
     FROM accounts ORDER BY created_at, id`);
   const accountStatus = db.prepare("SELECT status FROM accounts WHERE id = ?");
   const updateStatus = db.prepare("UPDATE accounts SET status = ?, disabled_at = ? WHERE id = ?");
+  const updateHosting = db.prepare("UPDATE accounts SET can_host = ?, max_scripts = ? WHERE id = ?");
   const insertCode = db.prepare(`INSERT INTO account_enrolments
     (id, account_id, code_hash, created_by_device_id, expires_at) VALUES (?, ?, ?, ?, ?)`);
   const pruneCodes = db.prepare(`DELETE FROM account_enrolments
@@ -24,7 +25,8 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
   const useEnrolment = db.prepare("UPDATE account_enrolments SET used_at = ? WHERE id = ?");
   const insertDevice = db.prepare(`INSERT INTO account_devices
     (id, account_id, token_hash, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`);
-  const findDevice = db.prepare(`SELECT d.id AS deviceId, a.id AS accountId, a.display_name AS displayName
+  const findDevice = db.prepare(`SELECT d.id AS deviceId, a.id AS accountId, a.display_name AS displayName,
+    a.can_host AS canHost, CASE WHEN a.max_scripts <= ${Number.MAX_SAFE_INTEGER} THEN a.max_scripts END AS maxScripts
     FROM account_devices d JOIN accounts a ON a.id = d.account_id
     WHERE d.token_hash = ? AND d.revoked_at IS NULL AND a.status = 'active'`);
   const listDevices = db.prepare(`SELECT id AS deviceId, label, created_at AS createdAt, last_seen_at AS lastSeenAt, revoked_at AS revokedAt
@@ -67,6 +69,14 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
 
   return {
     authenticate,
+    hostingDevice(token: string) {
+      const row = findDevice.get(tokenHash(token));
+      if (!row) return;
+      return {
+        accountId: String(row.accountId), deviceId: String(row.deviceId), displayName: String(row.displayName),
+        canHost: row.canHost === 1, maxScripts: typeof row.maxScripts === "number" ? row.maxScripts : null
+      };
+    },
     membership(token: string, script: string) {
       const account = findDevice.get(tokenHash(token));
       if (typeof account?.accountId !== "string") return;
@@ -78,6 +88,10 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
       return { accountId, displayName };
     },
     list: () => listAccounts.all().map(row => ({ ...row, canHost: row.canHost === 1 })),
+    setHosting(accountId: string, canHost: boolean, maxScripts: number | null) {
+      if (maxScripts === null ? canHost : !Number.isSafeInteger(maxScripts) || maxScripts < 0) return "invalid";
+      return updateHosting.run(canHost ? 1 : 0, maxScripts, accountId).changes ? "updated" : "not-found";
+    },
     setEnabled(accountId: string, enabled: boolean) {
       return transaction(() => {
         const now = Date.now();

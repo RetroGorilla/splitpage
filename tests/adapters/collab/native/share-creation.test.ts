@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { request } from "node:http";
+import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -19,7 +22,9 @@ import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/share
 import { enterSharedDocument } from "../../../../src/core/migrate.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
 import { seedRelaySession } from "./relay-harness.ts";
-import { appendText, contentHash, serverHarness, storedText } from "./server-harness.ts";
+import { appendText, contentHash, ORIGIN, serverHarness, storedText } from "./server-harness.ts";
+import type { CreatedScript } from "../../../../collab-server/access.ts";
+import { DB_NAME } from "../../../../collab-server/storage.ts";
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { seedReplica, STORE_OPTIONS } from "./local-store-fixture.ts";
 import * as passwordPolicy from "../../../../shared/link-password.ts";
@@ -30,6 +35,172 @@ const { createRelayOwner, createShareCreations }: {
   createRelayOwner: typeof RelayOwner; createShareCreations: typeof ShareCreations
 } = require("../../../../desktop/relay-owner.ts");
 const { createNativeReplicaFiles }: { createNativeReplicaFiles: typeof ReplicaFiles } = require("../../../../desktop/native-replica-files.ts");
+
+async function hostedFixture(t: TestContext) {
+  const relay = serverHarness(t);
+  const bytes = Buffer.from(relay.seed());
+  const run = relay.launch({ SPLITPAGE_DEPLOYMENT_ID: "local" });
+  const port = await run.port();
+  const json = (path: string, method: string, data: object, token?: string) =>
+    run.owner(path, { method, headers: { Origin: ORIGIN }, body: JSON.stringify(data) }, token);
+  async function enrol() {
+    const account = await json("accounts", "POST", { displayName: "Hosted scripts" });
+    assert.equal(account.status, 201);
+    const { accountId } = await account.json() as { accountId: string };
+    const mint = await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+    assert.equal(mint.status, 201);
+    const { code } = await mint.json() as { code: string };
+    relay.redact(code);
+    const response = await run.owner("accounts/enrol", {
+      method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ code })
+    }, null);
+    assert.equal(response.status, 201);
+    const { token, deviceId } = await response.json() as { token: string; deviceId: string };
+    relay.redact(token);
+    return { accountId, token, deviceId };
+  }
+  const setGrant = (accountId: string, grant: object, token?: string) => json(`accounts/${accountId}/hosting`, "PATCH", grant, token);
+  const grant = (accountId: string, maxScripts: number) => setGrant(accountId, { canHost: true, maxScripts });
+  const headers = (id: string, hash = contentHash(bytes)) => ({ "Idempotency-Key": id, "Splitpage-Content-SHA256": hash });
+  function create(id: string, token: string, password?: string, hash?: string, snapshot = bytes) {
+    const size = Buffer.alloc(2);
+    const encoded = Buffer.from(password ?? "");
+    size.writeUInt16BE(encoded.length);
+    return run.owner("scripts", {
+      method: "POST",
+      headers: { ...headers(id, hash), ...(password !== undefined && { "Content-Type": passwordPolicy.PASSWORD_SHARE_TYPE }) },
+      body: password === undefined ? snapshot : Buffer.concat([size, encoded, snapshot])
+    }, token);
+  }
+  async function created(response: Response) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Splitpage-Deployment"), "local");
+    const { scriptId, owner, guest, passwordRequired } = await response.json() as CreatedScript;
+    assert.equal(typeof scriptId, "string");
+    if (!owner || !guest) assert.fail("Hosted creation did not issue both credentials");
+    relay.redact(owner.token, guest.token);
+    return { scriptId, owner, guest, passwordRequired };
+  }
+  return { relay, run, port, bytes, enrol, setGrant, grant, headers, create, created };
+}
+
+test("host grants require operator authority and an explicit cap, including zero", async t => {
+  const f = await hostedFixture(t);
+  const account = await f.enrol();
+  const other = await f.enrol();
+  assert.equal((await f.create("no-grant", account.token)).status, 403);
+  for (const maxScripts of [undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal((await f.setGrant(account.accountId, { canHost: true, maxScripts })).status, 400);
+  }
+  assert.equal((await f.grant(account.accountId, 0)).status, 204);
+  assert.equal((await f.create("zero", account.token)).status, 409);
+  assert.equal((await f.grant(other.accountId, 1)).status, 204);
+  assert.equal((await f.setGrant(account.accountId, { canHost: true, maxScripts: 1 }, other.token)).status, 403);
+  {
+    using db = new DatabaseSync(join(f.relay.directory, DB_NAME));
+    db.prepare("INSERT INTO scripts (name, status, owner_account_id) VALUES ('pending-hosted', 'pending', ?)").run(other.accountId);
+  }
+  assert.equal((await f.create("counts-pending", other.token)).status, 409);
+  assert.equal((await f.run.owner("scripts", {}, other.token)).status, 401);
+  const operator = await f.run.createScriptWithCredentials("zero", f.bytes);
+  assert.ok(operator.owner && operator.guest);
+  assert.equal((await f.run.owner("purge", { method: "POST" }, other.token)).status, 401);
+  assert.equal((await f.run.owner(`scripts/${operator.scriptId}/invitations`, { method: "POST" }, other.token)).status, 401);
+});
+
+test("hosted creations serialize the last slot and recover lost responses at cap", async t => {
+  const f = await hostedFixture(t);
+  const account = await f.enrol();
+  assert.equal((await f.grant(account.accountId, 1)).status, 204);
+  const attempts = ["first", "second"];
+  const responses = await Promise.all(attempts.map(id => f.create(id, account.token, "Share password")));
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  const index = responses.findIndex(response => response.ok);
+  const id = attempts[index];
+  const successful = responses[index];
+  assert.ok(id && successful);
+  const initial = await f.created(successful);
+  const recovered = await f.created(await f.create(id, account.token, "Share password"));
+  assert.equal(recovered.scriptId, initial.scriptId);
+  assert.equal(recovered.passwordRequired, true);
+  assert.equal(recovered.owner.token !== initial.owner.token && recovered.guest.token !== initial.guest.token, true);
+  assert.equal((await f.create(id, account.token, "Different password")).status, 409);
+  assert.equal((await f.create(id, account.token, "Share password", "a".repeat(64))).status, 409);
+  assert.equal((await f.create("hash-mismatch", account.token, undefined, "a".repeat(64))).status, 422);
+  assert.equal((await f.grant(account.accountId, 0)).status, 204);
+  const head = (token: string) => f.run.owner(`scripts/${recovered.scriptId}/link`, { method: "HEAD" }, token);
+  assert.equal((await head(initial.owner.token)).status, 403);
+  assert.equal((await head(account.token)).status, 403);
+  assert.equal((await head(recovered.owner.token)).status, 204);
+  assert.equal((await head(recovered.guest.token)).status, 428);
+  const used = await f.create(id, account.token, "Share password");
+  assert.equal(used.status, 200);
+  const usedPayload = await used.json() as CreatedScript;
+  assert.equal(usedPayload.scriptId === recovered.scriptId && Object.keys(usedPayload).length === 1, true);
+  assert.equal((await f.setGrant(account.accountId, { canHost: false, maxScripts: null })).status, 204);
+  assert.equal((await f.create(id, account.token, "Share password")).status, 403);
+  const exchanged = await f.run.owner(`scripts/${recovered.scriptId}/account-credential`, {
+    method: "POST", headers: { Origin: ORIGIN }, body: "{}"
+  }, account.token);
+  assert.equal(exchanged.status, 201);
+  const { token, level } = await exchanged.json() as { token: string; level: string };
+  f.relay.redact(token);
+  assert.equal(level === "owner" && token === recovered.owner.token, true);
+  const copy = f.relay.copy(f.port, undefined, recovered.scriptId, token);
+  await f.relay.until(() => (copy.relay.status().firstSyncDone && copy.text() === "word") || undefined);
+  appendText(copy.session, " after lowering the cap", 4);
+  await f.relay.until(() => storedText(f.relay.directory, recovered.scriptId) === "word after lowering the cap" || undefined);
+  copy.close();
+  assert.equal((await f.run.owner(`accounts/${account.accountId}/devices/${account.deviceId}`, { method: "DELETE" })).status, 204);
+  assert.equal((await head(recovered.owner.token)).status, 403);
+});
+
+test("same-key retries and abandon stay in the authenticated creator's namespace", async t => {
+  const f = await hostedFixture(t);
+  const first = await f.enrol();
+  const second = await f.enrol();
+  for (const { accountId } of [first, second]) assert.equal((await f.grant(accountId, 1)).status, 204);
+  const id = "same-key";
+  const same = await Promise.all([f.create(id, first.token, "Password"), f.create(id, first.token, "Password")]);
+  const [a, retry] = await Promise.all(same.map(f.created));
+  assert.ok(a && retry);
+  assert.equal(a.scriptId, retry.scriptId);
+  assert.equal(a.owner.token !== retry.owner.token, true);
+  const abandon = (token?: string) => f.run.owner(`creations/${id}`, { method: "DELETE" }, token);
+  assert.equal((await abandon(second.token)).status, 404);
+  assert.equal((await abandon()).status, 404);
+  const b = await f.created(await f.create(id, second.token));
+  const operator = await f.run.createScriptWithCredentials(id, f.bytes);
+  assert.equal(new Set([a.scriptId, b.scriptId, operator.scriptId]).size, 3);
+  assert.equal((await abandon(second.token)).status, 204);
+  assert.equal((await abandon(first.token)).status, 204);
+  assert.equal((await f.create("replacement", first.token)).status, 200);
+  assert.equal((await f.run.owner(`scripts/${operator.scriptId}/link`, { method: "HEAD" }, operator.owner?.token)).status, 204);
+});
+
+test("revoking the creating device while the request body is incomplete prevents creation", async t => {
+  const f = await hostedFixture(t);
+  const account = await f.enrol();
+  assert.equal((await f.grant(account.accountId, 1)).status, 204);
+  const before = await (await f.run.owner("scripts")).json();
+  const upload = request(`http://127.0.0.1:${f.port}/api/scripts`, {
+    method: "POST", headers: { ...f.headers("revoked"), Authorization: `Bearer ${account.token}`,
+      Expect: "100-continue", "Content-Length": f.bytes.length }
+  });
+  try {
+    const continued = once(upload, "continue", { signal: t.signal });
+    upload.flushHeaders();
+    await continued;
+    upload.write(f.bytes.subarray(0, 1));
+    assert.equal((await f.run.owner(`accounts/${account.accountId}/devices/${account.deviceId}`, { method: "DELETE" })).status, 204);
+    const received = once(upload, "response", { signal: t.signal });
+    upload.end(f.bytes.subarray(1));
+    const [response] = await received;
+    response.resume();
+    assert.equal(response.statusCode, 403);
+    assert.deepEqual(await (await f.run.owner("scripts")).json(), before);
+  } finally { upload.destroy(); }
+});
 
 function deferred() {
   let resolve!: () => void;
