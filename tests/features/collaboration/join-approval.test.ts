@@ -5,6 +5,37 @@ import { mountJoinDialog } from "../../../src/features/collaboration/join.ts";
 import type { JoinDialogPorts } from "../../../src/features/collaboration/ports.ts";
 import { viewHarness } from "../view-harness.ts";
 
+test("the Join dialog lets a browser invitation retry a temporarily unreachable relay", async t => {
+  const { window, document } = viewHarness();
+  const previous = { window: globalThis.window, document: globalThis.document };
+  Object.assign(globalThis, { window, document });
+  let attempts = 0;
+  const dialog = mountJoinDialog({
+    identity: { myColor: () => "", setCommentAuthor: () => {}, setMyColor: () => {} },
+    editor: () => "Reader",
+    async check() {
+      if (++attempts === 1) return { kind: "failed", reason: "relay-unreachable" };
+      return { kind: "ready", title: "Script", beats: 1, pictures: 0, async join() { return null; } };
+    },
+    settled() {}
+  }, { kind: "browser", invitation: { script: "test", token: "link" } });
+  t.after(() => {
+    dialog.dispose();
+    Object.assign(globalThis, previous);
+    window.close();
+  });
+  await tick();
+  const submit = document.querySelector<HTMLButtonElement>("#join-script-modal [type=submit]");
+  assert.ok(submit);
+  assert.equal(submit.hidden, false);
+  assert.equal(submit.textContent, "Try again");
+  submit.click();
+  await tick();
+  assert.equal(attempts, 2);
+  assert.equal(submit.textContent, "Join script");
+  assert.equal(document.querySelector("#join-script-summary h3")?.textContent, "Script");
+});
+
 for (const approved of [true, false]) {
   test(approved ? "Join keeps the script hidden until approval" : "Join reports a decline without showing the script", async t => {
     const { window, document } = viewHarness();

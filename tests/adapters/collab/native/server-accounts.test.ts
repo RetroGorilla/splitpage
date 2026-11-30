@@ -436,6 +436,43 @@ test("an operator can configure a new script before its creation token is used w
   }
 });
 
+test("member exchange retries preserve saved Viewer access, including randomly issued credentials", async t => {
+  const { kit, run, port, device, read, createAccount, enrolled } = await fixture(t);
+  const owner = kit.invitation().token;
+  const account = await enrolled((await createAccount("Verified Viewer")).code);
+  const path = `scripts/${NAME}`;
+  assert.equal((await run.owner(path + "/sharing-people", {
+    method: "PATCH", body: JSON.stringify(["member", account.accountId, "viewer"])
+  }, owner)).status, 200);
+  async function exchange() {
+    const response = await device(path + "/account-credential", account.token, "POST", {});
+    assert.equal(response.status, 201);
+    const grant = await response.json() as { id: string; token: string; level: string };
+    kit.redact(grant.token);
+    return grant;
+  }
+  const initial = await exchange();
+  assert.equal(initial.level, "viewer");
+  const oldToken = randomBytes(32).toString("base64url");
+  kit.redact(oldToken);
+  using db = read(false);
+  db.prepare("UPDATE invitations SET token_hash = ? WHERE id = ?").run(tokenHash(oldToken), initial.id);
+
+  const saved = await exchange();
+  const live = await socketAuth(t, port, saved.token, NAME, true);
+  assert.equal(live.reason, "readonly");
+  const repeated = await Promise.all([exchange(), exchange()]);
+  assert.deepEqual(repeated, [saved, saved]);
+  for (const token of [oldToken, saved.token]) {
+    const history = await run.owner(path + "/history/v1", {}, token);
+    assert.equal(history.status, 200);
+    assert.equal((await history.json() as { accountDisplayName: string }).accountDisplayName, "Verified Viewer");
+  }
+  assert.equal(live.socket.readyState, WebSocket.OPEN);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM invitations WHERE account_id = ? AND script = ? AND revoked = 0")
+    .get(account.accountId, NAME)?.count, 2);
+});
+
 test("members exchange without a link grant, and downgrade and removal revoke live credentials and downloads", { timeout: 20_000 }, async t => {
   const { kit, state, run, port, device, read, createAccount, enrolled, managementSecret } = await fixture(t);
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state, managementSecret);

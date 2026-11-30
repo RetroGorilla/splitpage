@@ -95,6 +95,7 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
     let data: unknown;
     try {
       const identity = await request(origin + "/api/deployment", { ...init, method: "HEAD" });
+      if (identity.status >= 500) return { kind: "failed", reason: "unreachable" };
       const found = identity.headers.get("Splitpage-Deployment");
       if (!identity.ok || !found || !ID.test(found)) return { kind: "failed", reason: "refused" };
       if (op === "discover") return { kind: "relay", deployment: found };

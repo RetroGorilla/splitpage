@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import type { ScriptJoinPolicy, ShareableRole, SharingChange, SharingPeople } from "../shared/collaboration-sharing.ts";
@@ -52,6 +52,10 @@ export function tokenHash(token: string): Buffer {
   return createHash("sha256").update(token).digest();
 }
 
+function memberToken(deviceToken: string, id: string): string {
+  return createHmac("sha256", deviceToken).update("splitpage:script-membership:").update(id).digest("base64url");
+}
+
 function hashesMatch(stored: unknown, candidate: Uint8Array): boolean {
   return stored instanceof Uint8Array && Buffer.compare(stored, candidate) === 0;
 }
@@ -96,7 +100,11 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const register = db.prepare("INSERT INTO scripts (name, status, untouched) VALUES (?, ?, ?)");
   const issueRow = db.prepare(`INSERT INTO invitations (id, script, label, token_hash, role, creation_id, kind, parent_link, access_level, approved_join)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const replaceAccountCredential = db.prepare("DELETE FROM invitations WHERE account_id = ? AND account_device_id = ? AND script = ?");
+  const memberCredential = db.prepare(`SELECT id, token_hash FROM invitations
+    WHERE account_id = ? AND account_device_id = ? AND script = ? AND access_level = ?
+      AND account_grant = '${MEMBERSHIP_GRANT}' AND revoked = 0 ORDER BY rowid DESC LIMIT 1`);
+  const replaceAccountCredential = db.prepare(`DELETE FROM invitations
+    WHERE account_id = ? AND account_device_id = ? AND script = ? AND (? = 0 OR revoked = 1)`);
   const issueAccountCredential = db.prepare(`INSERT INTO invitations
     (id, script, label, token_hash, role, access_level, account_id, account_device_id, account_grant)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -351,7 +359,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         return true;
       });
     },
-    issueForAccount(name: string, proof: string | undefined, account: { accountId: string; deviceId: string; displayName: string }) {
+    issueForAccount(name: string, proof: string | undefined, deviceToken: string,
+      account: { accountId: string; deviceId: string; displayName: string }) {
       const script = state.get(name);
       if (script?.status !== "active") return;
       const { accountId, deviceId, displayName } = account;
@@ -366,9 +375,18 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         level = principal(grant).level;
         grantId = grant.id;
       }
+      const isMember = grantId === MEMBERSHIP_GRANT;
+      if (isMember) {
+        const existing = memberCredential.get(accountId, deviceId, name, level);
+        if (typeof existing?.id === "string") {
+          const token = memberToken(deviceToken, existing.id);
+          if (hashesMatch(existing.token_hash, tokenHash(token))) return { id: existing.id, token, level };
+        }
+      }
       const id = randomUUID();
-      const token = randomBytes(32).toString("base64url");
-      replaceAccountCredential.run(accountId, deviceId, name);
+      const token = isMember ? memberToken(deviceToken, id) : randomBytes(32).toString("base64url");
+      // why: a preview must preserve older randomly issued member credentials as well as repeatable ones.
+      replaceAccountCredential.run(accountId, deviceId, name, isMember ? 1 : 0);
       issueAccountCredential.run(id, name, displayName, tokenHash(token), level === "owner" ? "owner" : "guest",
         level, accountId, deviceId, grantId);
       clearUntouched.run(name);

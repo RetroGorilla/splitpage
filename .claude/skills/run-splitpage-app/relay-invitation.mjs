@@ -171,7 +171,16 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
     "expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer (read-only)')===" + isMember,
     "eval window.scope=" + JSON.stringify(deployment + "/" + scriptId) + ";true",
     "expect " + credential + ".then(grant=>grant.role===" + JSON.stringify(isMember ? "viewer" : "guest") + ")",
-    "expect " + credential + ".then(grant=>fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.json()).then(data=>data.accountDisplayName===" + (isMember ? "'Verified reader'" : "undefined") + ")"
+    "expect " + credential + ".then(grant=>fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.json()).then(data=>data.accountDisplayName===" + (isMember ? "'Verified reader'" : "undefined") + ")",
+    ...(isMember ? [
+      "open " + page, "click #invite",
+      "wait document.querySelector('#join-script-summary')?.hidden===false",
+      "expect document.querySelector('#join-script-modal [type=submit]').textContent==='Join script'",
+      "click #join-script-modal [data-dialog-cancel]",
+      "wait !document.querySelector('#join-script-modal')",
+      "eval window.scope=" + JSON.stringify(deployment + "/" + scriptId) + ";true",
+      "expect " + credential + ".then(grant=>grant.role==='viewer'&&fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.status===200)"
+    ] : [])
   ]);
   await writeFile(suite, [
     "open /member-enrol.html", "click #enrol", "wait document.getElementById('settings-modal')?.hidden===false",

@@ -150,6 +150,23 @@ test("proofless exchange distinguishes non-members from revoked devices and rela
   }
 });
 
+test("deployment identity server errors leave account exchange retryable", async () => {
+  for (const status of [500, 503]) {
+    const invoke = account.createRelayAccountClient({
+      read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {}
+    }, {
+      parse: URL.parse,
+      timeout: () => globalThis.AbortSignal.timeout(1000),
+      async request(url, init) {
+        assert.equal(String(url), address + "/api/deployment");
+        assert.equal(init.method, "HEAD");
+        return new globalThis.Response(null, { status });
+      }
+    });
+    assert.deepEqual(await invoke(address, deployment, ["exchange", "script"]), { kind: "failed", reason: "unreachable" });
+  }
+});
+
 test("desktop refuses the plaintext keystore before consuming a code", async t => {
   const { withoutKeyStore } = desktopStore(t);
   const { request, calls } = relay();
