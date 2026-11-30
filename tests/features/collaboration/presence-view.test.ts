@@ -86,6 +86,53 @@ test("the presence view samples while synced and keeps a marker on a replaced fi
   assert.equal(replacement.dataset.presenceDots, undefined);
 });
 
+test("focusing a top-bar person in the Writer keeps the published Writer position", t => {
+  const h = viewHarness();
+  const original = Object.getOwnPropertyDescriptors(globalThis);
+  Object.assign(globalThis, { window: h.window, document: h.document, CSS: { escape: cssAttr } });
+  t.after(() => {
+    for (const key of ["window", "document", "CSS"] as const) {
+      const descriptor = original[key];
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    h.window.close();
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  h.el("writer-doc").tabIndex = 0;
+  h.el("writer-doc").innerHTML = '<span class="wr-beat" data-id="r2" data-field="audioText">Narration</span>';
+  const avatars = h.document.createElement("span");
+  avatars.className = "shared-avatars";
+  const person = h.document.createElement("button");
+  person.className = "shared-avatar-jump";
+  avatars.append(person);
+  h.document.body.append(avatars);
+  const { collaboration, ports, published } = fakePresenceView();
+  const dispose = mountPresenceView(ports);
+  collaboration.enter();
+  collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
+  h.el("writer").hidden = false;
+  const writer = h.el("writer-doc");
+  writer.focus();
+  h.document.getSelection()?.collapse(writer.firstElementChild?.firstChild ?? null, 3);
+  h.document.dispatchEvent(new h.window.Event("selectionchange"));
+  t.mock.timers.tick(100);
+  assert.deepEqual(published.at(-1), { name: "Ada", color: "#80BDFB", view: "writer", beat: "r2", side: "audioText", caret: null });
+  const count = published.length;
+
+  person.focus();
+  assert.equal(h.document.activeElement, person);
+  t.mock.timers.tick(100);
+  assert.equal(published.length, count, "the visitor's Writer beat stays what other people see");
+
+  h.el("writer").hidden = true;
+  h.fire(h.document.body, "focusin");
+  t.mock.timers.tick(100);
+  assert.deepEqual(published.at(-1), { name: "Ada", color: "#80BDFB", view: "split", beat: null, side: null, caret: null },
+    "in Split the same focus publishes as before");
+  dispose();
+});
+
 test("the presence view sends the focused cell's selection as a caret, clamping one that leaves a Writer beat to that beat", t => {
   const h = viewHarness();
   const original = Object.getOwnPropertyDescriptors(globalThis);

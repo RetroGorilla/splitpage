@@ -3,6 +3,7 @@ import type { PresencePeer } from "../../application/collaboration/presence.ts";
 import { mountSharingPeople } from "./sharing-people.ts";
 import { mountPasswordDialog } from "./password-dialog.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
+import { writerFocusTarget } from "../common/writer-focus.ts";
 
 function avatar(person: PresencePeer): HTMLElement {
   const element = document.createElement("span");
@@ -139,6 +140,13 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     ], { id: "presence-jump", duration: 1100 });
   }
 
+  function avatarFallback(at: number): HTMLElement | null {
+    if (!document.querySelector("#writer:not([hidden])")) return pill;
+    const icons = Array.from(avatars.querySelectorAll<HTMLButtonElement>(".shared-avatar-jump:not(:disabled)"));
+    const after = icons.find(icon => Array.prototype.indexOf.call(avatars.children, icon) >= at);
+    return after ?? icons.at(-1) ?? writerFocusTarget(document);
+  }
+
   function syncPeople(online: boolean, beatsChanged = false): void {
     const peers = online ? ports.presence.peers() : undefined;
     if (lastPeers === peers && (!beatsChanged || !peers?.length)) return;
@@ -155,6 +163,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     const focused = here.contains(document.activeElement) ? document.activeElement : null;
     const active = document.activeElement;
     const focusedAvatar = active instanceof window.HTMLButtonElement && avatars.contains(active) ? active : null;
+    const focusedAt = focusedAvatar ? Array.prototype.indexOf.call(avatars.children, focusedAvatar) : -1;
     const shown = current.slice(0, 3);
     const topButtons: HTMLButtonElement[] = [];
     for (const [id, entry] of people) {
@@ -201,8 +210,8 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       syncPillLabel();
     }
     if (focusedAvatar) {
-      const next = focusedAvatar.isConnected && !focusedAvatar.disabled ? focusedAvatar : pill;
-      if (document.activeElement !== next) next.focus({ preventScroll: true });
+      const next = focusedAvatar.isConnected && !focusedAvatar.disabled ? focusedAvatar : avatarFallback(focusedAt);
+      if (next && document.activeElement !== next) next.focus({ preventScroll: true });
     }
     if (focused && (hidden || !focused.isConnected || focused.matches(":disabled")) && panel.matches(":popover-open")) {
       const next = here.querySelector<HTMLButtonElement>("button:not(:disabled)");

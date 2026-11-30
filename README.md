@@ -68,6 +68,13 @@ Coming in the next release (on `main` now):
   with **Show changes**, let editors name versions when the owner turns on
   **Editors can name versions**, and let the owner restore an earlier version
   for everyone (keeping a **Before restore** backup).
+- **Share from a browser:** A browser signed in to a relay account that the
+  relay operator allows to share can share a script and manage it as owner:
+  link password, version naming, link reset and stop sharing.
+- **Relay hosting grants:** Relay operators choose which accounts may share
+  scripts and cap how many each can share, see each account's usage in relay
+  status. An account with a grant can claim a script that was shared before
+  accounts existed.
 
 ### Running your own relay
 
