@@ -759,6 +759,11 @@ test("a hosting account claims a legacy script, retiring every legacy owner proo
 test("two hosting accounts racing to claim one legacy script leave exactly one owner", { timeout: 20_000 }, async t => {
   const f = await claimFixture(t);
   const accounts = [await f.host(1, "First"), await f.host(1, "Second")];
+  function devices() {
+    using db = f.read();
+    return new Map(db.prepare("SELECT id, last_seen_at FROM account_devices").all().map(row => [row.id, row.last_seen_at]));
+  }
+  const seenBefore = devices();
   const responses = await Promise.all(accounts.map(account => f.claim(account.token)));
   assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
   const index = responses.findIndex(response => response.ok);
@@ -766,6 +771,9 @@ test("two hosting accounts racing to claim one legacy script leave exactly one o
   assert.ok(winner && loser && won);
   const issued = await f.claimed(won);
   assert.equal(f.ownerOf(), winner.accountId);
+  const seenAfter = devices();
+  assert.equal(seenAfter.get(loser.deviceId), seenBefore.get(loser.deviceId));
+  assert.ok(Number(seenAfter.get(winner.deviceId)) > Number(seenBefore.get(winner.deviceId)));
   {
     using db = f.read();
     assert.equal(db.prepare("SELECT count(*) AS total FROM scripts WHERE owner_account_id = ?").get(loser.accountId)?.total, 0);
@@ -793,7 +801,8 @@ test("refused claims leave the legacy owner, its credentials and the hosting cou
     using db = f.read();
     return {
       scripts: db.prepare("SELECT name, owner_account_id, untouched FROM scripts ORDER BY name").all().map(row => ({ ...row })),
-      invitations: db.prepare("SELECT id, revoked, revocation_reason FROM invitations ORDER BY id").all().map(row => ({ ...row }))
+      invitations: db.prepare("SELECT id, revoked, revocation_reason FROM invitations ORDER BY id").all().map(row => ({ ...row })),
+      devices: db.prepare("SELECT id, last_seen_at, revoked_at FROM account_devices ORDER BY id").all().map(row => ({ ...row }))
     };
   }
   const before = snapshot();

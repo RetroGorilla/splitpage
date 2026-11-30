@@ -83,8 +83,9 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
       return transaction(() => {
         const device = hostingDevice(token);
         if (!device) return;
-        seen.run(Date.now(), device.deviceId);
-        return access.claimLegacy(script, proof, token, device);
+        const claimed = access.claimLegacy(script, proof, token, device);
+        if (typeof claimed === "object") seen.run(Date.now(), device.deviceId);
+        return claimed;
       });
     },
     membership(token: string, script: string) {
