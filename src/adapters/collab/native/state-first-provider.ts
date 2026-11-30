@@ -13,11 +13,14 @@ export interface StateFirstConfirmationHooks {
   readonly onLocalUpdate: () => void;
   readonly onSyncStatus: (applied: boolean) => void;
   readonly onSynced?: () => void;
+  readonly onPeerUpdate?: () => void;
+  readonly onDocumentClosed?: () => void;
 }
 
 type FrameHeader =
   | { readonly type: MessageType.Sync; readonly sync: number }
   | { readonly type: MessageType.SyncStatus; readonly applied: boolean }
+  | { readonly type: MessageType.CLOSE }
   | { readonly type: MessageType.Stateless; readonly restore: ReturnType<typeof readHistoryRestoreSignal> };
 
 function relayFrameHeader(data: ArrayBuffer): FrameHeader | undefined {
@@ -26,6 +29,7 @@ function relayFrameHeader(data: ArrayBuffer): FrameHeader | undefined {
   const type = readVarUint(decoder);
   if (type === MessageType.Sync) return { type, sync: readVarUint(decoder) };
   if (type === MessageType.SyncStatus) return { type, applied: readVarInt(decoder) === 1 };
+  if (type === MessageType.CLOSE) return { type };
   if (type === MessageType.Stateless) return { type, restore: readHistoryRestoreSignal(readVarString(decoder)) };
 }
 
@@ -177,8 +181,10 @@ export class StateFirstProvider extends HocuspocusProvider {
     } else {
       super.onMessage(event);
       if (frame?.type === MessageType.SyncStatus) this.confirmations?.onSyncStatus(frame.applied);
+      if (frame?.type === MessageType.CLOSE) this.confirmations?.onDocumentClosed?.();
     }
     const delivered = this.checkPeerDelivery();
+    if (sync === messageYjsUpdate && delivered) this.confirmations?.onPeerUpdate?.();
     if (sync === messageYjsUpdate && delivered && this.afterPeerUpdate) {
       const complete = this.afterPeerUpdate;
       this.afterPeerUpdate = undefined;

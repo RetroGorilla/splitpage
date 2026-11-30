@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
-import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
+import { createDecoder, readVarString, readVarUint, readVarUint8Array } from "lib0/decoding";
+import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { openWriter } from "../../../../collab-server/storage.ts";
@@ -15,6 +16,7 @@ import { sharedPictureHttp } from "../../../../src/adapters/collab/native/pictur
 import { startSharedPictures } from "../../../../src/adapters/collab/native/shared-pictures.ts";
 import { createBlobStore, createMemoryBlobBackend } from "../../../../src/adapters/storage/blob-store.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
+import { createCollaborationState } from "../../../../src/application/collaboration/state.ts";
 import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
@@ -43,6 +45,14 @@ function requestId(frame: Buffer, kind: string): string | undefined {
   }
 }
 
+function controlFrame(type: MessageType, write: (encoder: ReturnType<typeof createEncoder>) => void): Uint8Array {
+  const encoder = createEncoder();
+  writeVarString(encoder, NAME);
+  writeVarUint(encoder, type);
+  write(encoder);
+  return toUint8Array(encoder);
+}
+
 async function fixture(t: TestContext, prepare?: (directory: string) => void) {
   const kit = serverHarness(t);
   kit.seed();
@@ -54,20 +64,120 @@ async function fixture(t: TestContext, prepare?: (directory: string) => void) {
   const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, signals, ORIGIN);
   t.after(() => bridge.close());
   const url = await bridge.listen();
-  function copy(pictureEvidence?: NativeRelayOptions["pictureEvidence"]) {
+  function copy(pictureEvidence?: NativeRelayOptions["pictureEvidence"], onEvent?: NativeRelayOptions["onEvent"]) {
     const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
     const session = openNativeSession({ kind: "empty" }, sessionOptions);
     session.subscribe(() => signals.notify());
     const events: NativeRelayEvent[] = [];
     const relay = openNativeRelay(session, {
       url, name: NAME, token, sessionOptions, ...pictureEvidence && { pictureEvidence },
-      onEvent(event) { events.push(event); signals.notify(); }
+      onEvent(event) { events.push(event); onEvent?.(event); signals.notify(); }
     });
     t.after(relay.close);
     return { session, relay, events };
   }
   return { kit, run, port, token, signals, bridge, copy };
 }
+
+test("a document-level reset clears the adapter and collaboration owner receipt on the open socket", { timeout: 4000 }, async t => {
+  const { signals, bridge, copy } = await fixture(t);
+  const owner = createCollaborationState();
+  owner.enter();
+  const { relay } = copy(undefined, event => {
+    if (event.kind === "status") owner.setRelay(event.status);
+  });
+  await signals.until(() => owner.snapshot().relay.serverSaved || undefined);
+  const link = bridge.links[0];
+  assert.ok(link);
+  link.deliver(controlFrame(MessageType.CLOSE, encoder => writeVarString(encoder, "Reset Connection")));
+  await signals.until(() => !owner.snapshot().relay.serverSaved || undefined);
+  assert.equal(relay.status().serverSaved, false);
+  assert.equal(relay.status().connected, true);
+  assert.equal(owner.snapshot().relay.connected, true);
+  assert.equal(bridge.links.length, 1);
+  assert.equal(link.closed, false);
+});
+
+test("an unanswered barrier recovers when a peer supplies the missing predecessor", { timeout: 5000 }, async t => {
+  const { port, token, signals, bridge, copy } = await fixture(t);
+  const requests: string[] = [];
+  const receipts: string[] = [];
+  let dropNext = false;
+  let predecessor: Uint8Array | undefined;
+  bridge.configure = link => {
+    link.upload = (frame, forward) => {
+      if (dropNext && relayFrameType(frame) === messageYjsUpdate) {
+        dropNext = false;
+        const decoder = createDecoder(frame);
+        readVarString(decoder);
+        readVarUint(decoder);
+        readVarUint(decoder);
+        predecessor = readVarUint8Array(decoder);
+        link.deliver(controlFrame(MessageType.SyncStatus, encoder => writeVarUint(encoder, 1)));
+        return;
+      }
+      const id = requestId(frame, DURABILITY_BARRIER);
+      if (id) requests.push(id);
+      forward();
+    };
+    link.download = (frame, forward) => {
+      const id = requestId(frame, DURABLE_ACK);
+      if (id) receipts.push(id);
+      forward();
+    };
+  };
+  const { session, relay } = copy();
+  await signals.until(() => relay.status().serverSaved || undefined);
+  const text = session.ydoc.getText("receipt-predecessor");
+  dropNext = true;
+  text.insert(0, "first");
+  const missing = await signals.until(() => predecessor);
+  text.insert(5, " second");
+  const unanswered = await signals.until(() => requests[1]);
+  const peer = await journalProbe(t, port, token);
+  peer.barrier("before-predecessor");
+  await peer.load();
+  assert.equal(peer.confirmed("before-predecessor"), false);
+  assert.equal(receipts.includes(unanswered), false);
+  assert.equal(relay.status().serverSaved, false);
+  const revision = session.revision();
+  peer.update(missing);
+  await signals.until(() => relay.status().serverSaved || undefined);
+  await peer.load();
+  assert.equal(peer.doc.getText("receipt-predecessor").toString(), "first second");
+  assert.equal(session.revision(), revision);
+  assert.equal(bridge.links.length, 1);
+  assert.equal(requests.length, 3);
+  assert.equal(receipts.at(-1), requests.at(-1));
+});
+
+test("durable smoke traffic reaches the invitation limit before the deliberate rate-limit burst", { timeout: 8000 }, async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const port = await kit.launch({
+    SPLITPAGE_MAX_CONNECTIONS: "4",
+    SPLITPAGE_MAX_CONNECTIONS_PER_INVITATION: "2",
+    SPLITPAGE_MAX_MESSAGES_PER_SECOND: "8"
+  }).port();
+  const first = kit.copy(port);
+  const second = kit.copy(port);
+  const refusal = (copy: typeof first, reason: string) =>
+    copy.events.some(event => event.kind === "temporary-refusal" && event.reason === reason);
+  await kit.until(() => first.relay.status().serverSaved && second.relay.status().serverSaved || undefined);
+  const anchor = first.session.commands.anchorText({ beat: "R", cell: "narration" }, 4);
+  assert.equal(anchor.kind, "anchored");
+  assert.equal(first.session.commands.typeText(anchor.range, " container", {}).kind, "written");
+  await kit.until(() => first.relay.status().serverSaved || refusal(first, "rate-limited") || undefined);
+  assert.equal(refusal(first, "rate-limited"), false, "the ordinary edit and its receipt must fit the rate limit");
+  await kit.until(() => second.text() === "word container" || undefined);
+
+  const third = kit.copy(port);
+  await kit.until(() => refusal(third, "too-many-connections") || undefined);
+  third.close();
+
+  for (let index = 0; index < 12; index++) first.session.ydoc.getArray("smoke-burst").push([index]);
+  await kit.until(() => refusal(first, "rate-limited") || undefined);
+});
 
 test("reconnect covers saved, sent without receipt, and never-sent updates with a fresh barrier", { timeout: 15_000 }, async t => {
   const { kit, run, token, signals, bridge, copy } = await fixture(t);

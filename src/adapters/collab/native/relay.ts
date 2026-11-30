@@ -53,6 +53,7 @@ export interface NativeRelayOptions {
 const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
+const BARRIER_RETRY_DELAY_MS = 100;
 const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
 const TEMPORARY_REFUSALS = new Set([
   "too-many-connections",
@@ -126,6 +127,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     let sentGeneration = 0;
     let confirmedGeneration = -1;
     let requested: { requestId: string; generation: number } | undefined;
+    let barrierRetry: ReturnType<typeof setTimeout> | undefined;
 
     const readyForBarrier = () => durableAcks && !refusedWrite && syncedOnConnection &&
       !unsent && pendingSends.length === 0 && status.connected && status.firstSyncDone &&
@@ -145,9 +147,26 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       attached.sendStateless(JSON.stringify({ kind: DURABILITY_BARRIER, requestId }));
     }
 
+    function clearBarrier(): void {
+      if (barrierRetry !== undefined) {
+        clearTimeout(barrierRetry);
+        barrierRetry = undefined;
+      }
+      requested = undefined;
+    }
+
+    function retryAfterPeerSync(): void {
+      if (!requested || barrierRetry !== undefined || !readyForBarrier()) return;
+      // why: peer frames can resolve missing predecessors or arrive while the original receipt is still in flight.
+      barrierRetry = setTimeout(() => {
+        clearBarrier();
+        requestBarrier();
+      }, BARRIER_RETRY_DELAY_MS);
+    }
+
     function sent(): void {
       sentGeneration++;
-      requested = undefined;
+      clearBarrier();
       setServerSaved(false);
     }
 
@@ -158,7 +177,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       if (!reply || typeof reply !== "object" || !("kind" in reply) || reply.kind !== DURABLE_ACK ||
           !("requestId" in reply) || reply.requestId !== requested.requestId || requested.generation !== sentGeneration) return;
       confirmedGeneration = requested.generation;
-      requested = undefined;
+      clearBarrier();
       refreshPictures();
     }
 
@@ -219,12 +238,14 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         durableAcks = false;
         syncedOnConnection = false;
         unsent = false;
-        refusedWrite = false;
         sentGeneration = 0;
         confirmedGeneration = -1;
-        requested = undefined;
+        clearBarrier();
         // why: transport loss and permanent refusals must publish with their connection state in one transition.
         if (status.serverSaved) status = Object.freeze({ ...status, serverSaved: false });
+      },
+      onDocumentClosed() {
+        if (status.connected && !publicationStopped) updateStatus({ serverSaved: false });
       },
       onSyncReplySent() {
         unsent = false;
@@ -252,6 +273,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         const entry = pendingSends.shift();
         if (!applied) {
           refusedWrite = true;
+          clearBarrier();
           setServerSaved(false);
           return;
         }
@@ -272,14 +294,17 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         }
       },
       onSynced() {
+        if (syncedOnConnection) retryAfterPeerSync();
         syncedOnConnection = true;
         requestBarrier();
         if (journal) emit({ kind: "synced" });
-      }
+      },
+      onPeerUpdate: retryAfterPeerSync
     };
     const attached = new StateFirstProvider({
       url: providerUrl.href, name, token, document: target.ydoc, flushDelay: false,
       onOpen() {
+        refusedWrite = false;
         pictureEvidence?.reconnect();
         returning = hasDownloaded;
         reportedTemporaryClose = false;
@@ -345,6 +370,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         }
         if (payload === STORAGE_UNAVAILABLE) {
           refusedWrite = true;
+          clearBarrier();
           setServerSaved(false);
           emit({ kind: "temporary-refusal", reason: STORAGE_UNAVAILABLE });
           return;
