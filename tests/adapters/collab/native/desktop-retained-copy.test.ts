@@ -17,6 +17,8 @@ test("a guest record ignores stale owner password settings and retains both cred
   const record = { token: "device-token", guestLinkToken: "link-token", role: "guest" };
   assert.deepEqual(readNativeMembership({ ...record, linkPasswordRequired: true }), record);
   assert.deepEqual(readNativeMembership({ ...record, linkPasswordRequired: "true" }), record);
+  assert.deepEqual(readNativeMembership({ ...record, accountEditor: "true" }), record);
+  assert.deepEqual(readNativeMembership({ ...record, role: "viewer", accountEditor: true }), { ...record, role: "viewer" });
 });
 
 test("only an owner record keeps the editors-can-name setting, and only as a boolean", () => {
@@ -67,7 +69,8 @@ test("desktop keeps encrypted membership with its scoped replica across a restar
   assert.ok(replica.membership && replacement.membership);
   assert.deepEqual(await second.open(name, STORE_OPTIONS), { kind: "failed", reason: "locked" });
   assert.equal(await replacement.membership.token(), null);
-  await replica.membership.join(invitation);
+  const editor = { token: invitation, role: "guest", accountEditor: true } as const;
+  await replica.membership.join(editor);
   assert.equal((await replica.membership.token()) === invitation, true);
   seedReplica(replica.session, { A: "Offline first script" });
   seedReplica(replacement.session, { A: "Replacement script" });
@@ -84,6 +87,7 @@ test("desktop keeps encrypted membership with its scoped replica across a restar
   const offline = await restarted.open(name, STORE_OPTIONS);
   assert.equal(offline.kind, "opened");
   assert.equal((await offline.membership?.token()) === invitation, true);
+  assert.deepEqual(await offline.membership?.record(), editor);
   assert.deepEqual(offline.session.encodeState(), firstState);
   const removed = offline.discardOnClose?.();
   offline.session.close();

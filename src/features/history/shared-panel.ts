@@ -297,13 +297,15 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       const unconfirmed = checkRestore ? uncertain.get(from) : undefined;
       if (unconfirmed) {
         uncertain.delete(from);
-        const matches = versions.filter(cut => (cut.sequence ?? 0) > unconfirmed.latestBeforeSequence
-          && cut.beforeRestore?.targetSequence === unconfirmed.targetSequence
-          && cut.beforeRestore.restoredByYou === true);
+        const candidates = versions.filter(cut => (cut.sequence ?? 0) > unconfirmed.latestBeforeSequence
+          && cut.beforeRestore?.targetSequence === unconfirmed.targetSequence);
+        const matches = candidates.filter(cut => cut.beforeRestore?.restoredByYou === true);
         const match = matches.length === 1 ? matches[0] : undefined;
         const found = match ? "Found a new matching Before restore entry."
           : matches.length ? "Found multiple new matching Before restore entries."
-          : "No new matching Before restore entry found.";
+          : candidates.some(cut => cut.beforeRestore?.restoredByYou === undefined)
+            ? "Splitpage can’t tell who made the newest matching restore."
+            : "No new matching Before restore entry found.";
         if (match) namedOnly = false;
         showList(match?.id, found + " The outcome of this restore is still unconfirmed.");
         return;

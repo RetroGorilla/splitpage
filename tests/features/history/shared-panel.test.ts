@@ -931,7 +931,10 @@ for (const scenario of ["unchanged", "unrelated", "same display name", "no accou
       assert.match(marker?.textContent ?? "", /Before restore.*Ada restored/);
       assert.equal(document.activeElement, marker);
     } else {
-      assert.match(status?.textContent ?? "", /No new matching Before restore entry/);
+      const message = scenario === "no account identity"
+        ? /Splitpage can’t tell who made the newest matching restore/
+        : /No new matching Before restore entry/;
+      assert.match(status?.textContent ?? "", message);
       assert.equal(document.activeElement, status);
     }
   });

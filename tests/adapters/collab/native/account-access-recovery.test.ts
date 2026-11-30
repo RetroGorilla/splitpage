@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
+import { createBrowserRelayAccount } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
+import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
+import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
+import { eventResult } from "./indexeddb-fixture.ts";
+import { ORIGIN, serverHarness } from "./server-harness.ts";
+
+function hook() {
+  return (window as unknown as { __sharedTest: {
+    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
+    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
+  } }).__sharedTest;
+}
+
+async function finishStartup() {
+  const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
+  await localFilesOwner().tryResumeLastProject();
+}
+
+const ok = { ok: true };
+
+before(async () => {
+  Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
+  Reflect.set(globalThis, "SPLITPAGE_TEST_HOOKS", true);
+  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+  await bootApp();
+  await finishStartup();
+});
+
+after(() => {
+  Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
+  Reflect.deleteProperty(globalThis, "SPLITPAGE_TEST_HOOKS");
+  closeApp();
+});
+
+for (const outcome of ["denied", "busy", "offline", "viewer"] as const) {
+  test(`account access recovery handles ${outcome} without showing a removal while it checks`, { timeout: 15_000 }, async t => {
+    const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
+    t.after(async () => { await hook().leave(); });
+    async function waitFor(check: () => boolean | undefined, message: string) {
+      const signal = AbortSignal.any([t.signal, AbortSignal.timeout(4_000)]);
+      while (!check()) {
+        await delay(10, undefined, { signal })
+          .catch(() => assert.fail(`${message}: ${JSON.stringify(collaborationSnapshot())}`));
+      }
+    }
+    const kit = serverHarness(t, 10_000);
+    const deployment = `account-recovery-${outcome}`;
+    const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
+    const port = await run.port();
+    const origin = `http://127.0.0.1:${port}`;
+    const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
+    assert.ok(owner && guest);
+    const viewer = outcome === "viewer";
+    const created = await run.owner("accounts", { method: "POST", body: '{"displayName":"Test account"}' });
+    assert.equal(created.status, 201);
+    const { accountId } = await created.json() as { accountId: string };
+    const minted = await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+    assert.equal(minted.status, 201);
+    const { code } = await minted.json() as { code: string };
+    kit.redact(code);
+    const request = globalThis.fetch;
+    const signedIn = createBrowserRelayAccount({ request: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("Origin", ORIGIN);
+      return request(input, { ...init, headers });
+    } });
+    assert.equal((await signedIn(origin, deployment, ["enrol", code, "Browser"])).kind, "signed-in");
+    if (viewer) {
+      const response = await run.owner(`scripts/${scriptId}/sharing-people`, { method: "PATCH",
+        body: JSON.stringify(["member", accountId, "viewer"]) });
+      assert.equal(response.status, 200);
+    } else {
+      const response = await run.owner(`accounts/${accountId}/hosting`, { method: "PATCH", body: '{"canHost":true,"maxScripts":2}' });
+      assert.equal(response.status, 204);
+    }
+    const previous = await signedIn(origin, deployment, viewer ? ["exchange", scriptId] : ["claim", scriptId, owner.token]);
+    assert.equal(previous.kind, "credential");
+    kit.redact(previous.token);
+    const finishExchange = eventResult<undefined>();
+    let exchanges = 0;
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === `${origin}/api/scripts/${scriptId}/account-credential`) {
+        if (++exchanges === 1) await finishExchange.promise;
+        if (outcome === "denied" || viewer) return Response.json({ reason: "not-member" }, { status: 403 });
+        if (exchanges <= (outcome === "offline" ? 2 : 1)) return new Response(null, { status: 503 });
+        return Response.json({ id: guest.id, token: guest.token, level: "editor" }, { status: 201 });
+      }
+      return request(input, init);
+    });
+    const entry = { deployment, script: scriptId, relayUrl: `ws://127.0.0.1:${port}` };
+    assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { token: previous.token, accountLevel: viewer ? "viewer" : "owner" } }), ok);
+    await waitFor(() => collaborationSnapshot().relay.firstSyncDone, "The initial access did not sync");
+    assert.equal((await run.owner(`invitations/${previous.id}`, { method: "DELETE" })).status, 204);
+    await waitFor(() => exchanges > 0, "The access exchange did not start");
+    assert.equal(collaborationSnapshot().refusal, null);
+    assert.equal(collaborationSnapshot().relay.connected, false);
+    assert.equal(document.getElementById("collab-access-banner")?.hidden, true);
+    if (viewer) {
+      assert.equal(await retainedSharingControls()?.ownership?.install(owner.token, "owner"), "reopen");
+      assert.equal(document.getElementById("collab-access-banner")?.hidden, true);
+    }
+    finishExchange.resolve(undefined);
+    if (outcome === "denied") {
+      await waitFor(() => collaborationSnapshot().refusal === "access-removed", "The denial did not appear");
+      assert.equal(document.getElementById("collab-access-banner")?.hidden, false);
+    } else if (viewer) {
+      await rewireRunningApp({});
+      await finishStartup();
+      assert.deepEqual(await hook().enterRetained(entry), ok);
+      await waitFor(() => collaborationSnapshot().relay.firstSyncDone, "The new owner access did not sync");
+      assert.equal(retainedSharingControls()?.role, "owner");
+      assert.equal(document.getElementById("collab-access-banner")?.hidden, true);
+    } else {
+      if (outcome === "offline") {
+        await waitFor(() => collaborationSnapshot().passwordRecoveryCheck === "retryable", "The retry did not appear");
+        assert.equal(collaborationSnapshot().refusal, null);
+        document.getElementById("collab-access-retry")?.click();
+      }
+      await waitFor(() => retainedSharingControls()?.accountEditor && collaborationSnapshot().relay.firstSyncDone, "The editor access did not sync");
+      assert.equal(exchanges, outcome === "offline" ? 3 : 2);
+      assert.equal(collaborationSnapshot().refusal, null);
+      assert.equal(document.getElementById("collab-access-banner")?.hidden, true);
+      if (outcome === "busy") {
+        await rewireRunningApp({});
+        await finishStartup();
+        assert.deepEqual(await hook().enterRetained(entry), ok);
+        await waitFor(() => collaborationSnapshot().relay.firstSyncDone, "The retained editor access did not sync");
+        assert.equal(retainedSharingControls()?.accountEditor, true);
+        assert.match(document.getElementById("shared-pill")?.getAttribute("aria-label") ?? "", /Editor.*Connected/);
+      }
+    }
+    assert.deepEqual(await hook().leave(), ok);
+  });
+}

@@ -187,7 +187,7 @@ export function createRetainedPictureBinding(options: {
     confirmedOnRelay: (session: RetainedReplica["session"]) => pictures?.confirmedOnRelay(session) === true,
     retryStorage() { pictures?.retryStorage(); },
     finishPreparation() { pictures?.finishPreparation(); },
-    onRelayEvent(event: NativeRelayEvent, checkPasswordRecovery?: () => void) {
+    onRelayEvent(event: NativeRelayEvent, recoverAccess?: () => void) {
       if (!options.sessionCurrent()) return;
       if (event.kind === "status") {
         if (permanentlyStopped) return;
@@ -204,7 +204,7 @@ export function createRetainedPictureBinding(options: {
         const permanent = isPermanentCollaborationRefusal(event.reason);
         if (permanent) {
           permanentlyStopped = true;
-          if (checkPasswordRecovery) checkPasswordRecovery();
+          if (recoverAccess) recoverAccess();
           else collaborationState().setRefusal(event.reason);
         }
         detach();
@@ -355,7 +355,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           if (pictureProblem) return pictureProblem;
         }
         const role = readOnly ? "viewer" : entry.invitation.accountLevel === "owner" ? "owner" : "guest";
-        const invited: NativeMembershipRecord = { role, token, ...(guestLinkToken && { guestLinkToken }) };
+        const invited: NativeMembershipRecord = { role, token, ...(guestLinkToken && { guestLinkToken }),
+          ...(role === "guest" && entry.invitation.accountLevel === "editor" && { accountEditor: true as const }) };
         if (signal && membership.stageInvitation) {
           if (replica.restored && !replica.session.isStoredScript()) return SHARED_ENTER_FAILED;
           staged = await membership.stageInvitation(invited, record, signal);
@@ -426,25 +427,32 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let managementFinished: Promise<void> | undefined;
       let accountInstallation: Promise<"opened" | "reopen" | "unavailable"> | undefined;
       let accountRecovery = false;
-      let accountEditor = entry.invitation?.accountLevel === "editor";
+      let credentialForReopen: NativeMembershipRecord | undefined;
+      let retryAccessCheck: (() => void) | undefined;
+      let recoveryPasswordRequired: boolean | null = null;
       async function installAccount(token: string, level: "owner" | "editor") {
         await managementFinished;
-        const previous = membership, relay = liveRelay, stage = replica?.membership?.stageInvitation;
+        const previous = credentialForReopen ?? membership, relay = liveRelay, stage = replica?.membership?.stageInvitation;
         const signal = recoveryLifetime.signal;
         if (!previous || !relay || !stage || !sessionCurrent() || signal.aborted) return "unavailable" as const;
         const role = level === "owner" ? "owner" : "guest";
-        if (previous.role === role && previous.token === token) return "opened" as const;
-        const next: NativeMembershipRecord = { role, token, ...(role === "owner" && previous.role === "owner" &&
-          previous.guestLinkToken && { guestLinkToken: previous.guestLinkToken }) };
+        if (previous.role === role && previous.token === token) return credentialForReopen ? "reopen" as const : "opened" as const;
+        const next: NativeMembershipRecord = role === "owner" && previous.role === "owner"
+          ? { ...previous, token }
+          : { role, token, ...(level === "editor" && { accountEditor: true as const }) };
         const staged = await stage(next, previous, signal);
         if (signal.aborted || !sessionCurrent()) {
           await staged.rollback();
           return "unavailable" as const;
         }
         staged.commit();
-        if (readOnly) return "reopen" as const;
+        retryAccessCheck = undefined;
+        if (readOnly) {
+          credentialForReopen = next;
+          collaborationState().clearRefusal();
+          return "reopen" as const;
+        }
         membership = next;
-        accountEditor = level === "editor";
         collaborationState().clearRefusal();
         pictureBinding?.replaceToken(relay.session(), token);
         relay.reconnectWithToken(token);
@@ -457,8 +465,37 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         try { return await next; }
         finally { if (accountInstallation === next) accountInstallation = undefined; }
       }
-      let retryPasswordCheck: (() => void) | undefined;
-      let recoveryPasswordRequired: boolean | null = null;
+      function markRelayOffline() {
+        const owner = collaborationState();
+        owner.setRelay({ ...owner.snapshot().relay, connected: false, firstSyncDone: false, serverSaved: false });
+      }
+
+      async function checkAccountAccess(origin: string, previous: NativeMembershipRecord) {
+        const current = () => sessionCurrent() && !recoveryLifetime.signal.aborted && membership === previous && !credentialForReopen;
+        if (accountRecovery || !current()) return;
+        const owner = collaborationState();
+        markRelayOffline();
+        accountRecovery = true;
+        const account = accountClient?.();
+        const exchange = () => account?.(origin, entry.deployment, ["exchange", entry.script]);
+        try {
+          let result = await exchange();
+          if (result?.kind === "failed" && result.reason === "unreachable" && current()) result = await exchange();
+          if (!current()) return;
+          if (result?.kind === "failed" && (result.reason === "unreachable" || result.reason === "storage")) {
+            owner.setPasswordRecoveryCheck("retryable");
+            return;
+          }
+          if (result?.kind === "credential" && result.level !== "viewer" && result.token !== previous.token &&
+            await installAccountCredential(result.token, result.level) !== "unavailable") return;
+          if (current()) {
+            retryAccessCheck = undefined;
+            owner.setRefusal("access-removed");
+          }
+        } catch {
+          if (current()) owner.setPasswordRecoveryCheck("retryable");
+        } finally { accountRecovery = false; }
+      }
       const connect = () => {
         if (entry.relayUrl && pictureBinding) {
           pictureBinding.bindCopy(replica);
@@ -490,18 +527,12 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               if (event.kind === "session-replaced" && sessionCurrent()) collaborationState().dismissOfflineClashes();
               const previous = membership;
               const origin = pictureOrigin;
-              if (accountClient && event.kind === "authentication-failed" && event.reason === "access-removed" && origin && previous && !accountRecovery) {
-                accountRecovery = true;
-                pictureBinding.onRelayEvent(event);
-                void (async () => {
-                  try {
-                    const result = await accountClient()?.(origin, entry.deployment, ["exchange", entry.script]);
-                    if (result?.kind === "credential" && result.level !== "viewer" && result.token !== previous.token && membership === previous) {
-                      await installAccountCredential(result.token, result.level);
-                    }
-                  } catch { }
-                  finally { accountRecovery = false; }
-                })();
+              if (accountClient && event.kind === "authentication-failed" && event.reason === "access-removed" && origin && previous) {
+                pictureBinding.onRelayEvent(event, () => {
+                  if (credentialForReopen) return markRelayOffline();
+                  retryAccessCheck = () => { void checkAccountAccess(origin, previous); };
+                  retryAccessCheck();
+                });
                 return;
               }
               if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI
@@ -521,13 +552,13 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                     owner.setPasswordRecoveryCheck("retryable");
                     return;
                   }
-                  retryPasswordCheck = undefined;
+                  retryAccessCheck = undefined;
                   recoveryPasswordRequired = outcome.kind === "eligible" ? outcome.passwordRequired : null;
                   owner.setRefusal(outcome.kind === "denied" ? "access-removed"
                     : event.reason === "password-changed" ? "password-changed" : "device-credential-expired");
                 };
-                retryPasswordCheck = () => { void check(); };
-                pictureBinding.onRelayEvent(event, retryPasswordCheck);
+                retryAccessCheck = () => { void check(); };
+                pictureBinding.onRelayEvent(event, retryAccessCheck);
                 return;
               }
               pictureBinding.onRelayEvent(event);
@@ -610,16 +641,16 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         }
         return {
           role: membership?.role ?? "guest",
-          accountEditor,
+          accountEditor: membership?.accountEditor === true,
           localOnlyEdits: readOnly && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
           link: membership?.role === "owner" ? link?.href ?? null : null,
           desktopHandoff,
           passwordRequired: membership?.linkPasswordRequired ?? false,
           ...(membership?.role === "owner" && membership.editorsCanName !== undefined && { editorsCanName: membership.editorsCanName }),
           recoveryPasswordRequired,
-          retryPasswordCheck() { retryPasswordCheck?.(); },
+          retryPasswordCheck() { retryAccessCheck?.(); },
           async canManage() {
-            if (!manage || !pictureOrigin || membership?.role !== "guest" || accountEditor) return false;
+            if (!manage || !pictureOrigin || membership?.role !== "guest" || membership.accountEditor) return false;
             const settings = await sharing?.status?.();
             return sessionCurrent() && !!settings?.address
               && new URL(settings.address).origin === pictureOrigin;

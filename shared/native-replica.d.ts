@@ -4,6 +4,7 @@ import type { SharedFileRequest, SharedFileResult } from "./shared-file-copy.d.t
 export interface NativeMembershipRecord {
   readonly token: string;
   readonly role: "owner" | "guest" | "viewer";
+  readonly accountEditor?: true;
   readonly guestLinkToken?: string;
   readonly linkPasswordRequired?: boolean;
   readonly editorsCanName?: boolean;
