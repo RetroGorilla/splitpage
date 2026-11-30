@@ -22,6 +22,10 @@ appear in the app under **Help**. The format follows
   points you to the desktop app or a web link.
 - Relay owners can use the read-only storage inventory in relay status or
   the `inventory` command to see per-script storage and reclaimable bytes.
+- Relay operators can use `purge` to remove the contents of deleted scripts
+  from live storage and `--dry-run` to preview what would be removed.
+  Automatic purge is off by default. Existing backups keep their copies
+  until they rotate out or the operator removes them.
 
 ### Changed
 - Shared scripts no longer have a fixed 15 MB size limit. A single transfer

@@ -1272,6 +1272,14 @@ scripts have no end-to-end encryption.
 - **Shared ▸ Stop sharing** is for the owner and requires a connection.
   It ends sharing for everyone. Your local work stays on this device.
 
+### Purge deleted scripts
+
+Relay operators can use `purge` to permanently remove the contents of
+deleted scripts from live storage. Add `--dry-run` to preview what would be
+removed. Automatic purge is off by default. Existing backups keep their
+copies until they rotate out or the operator removes them.
+[Purge commands in the relay setup guide](https://github.com/RetroGorilla/splitpage/blob/main/docs/collaboration/relay-setup.md#purge-deleted-scripts).
+
 ## Installing and updating
 
 - **Desktop app**: download `SplitpageDesktopSetup-<version>-x64.exe` (or
