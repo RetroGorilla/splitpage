@@ -8,15 +8,14 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import type { SharingChange, SharingPeople } from "../../../../shared/collaboration-sharing.ts";
-import { MessageType } from "@hocuspocus/provider";
-import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
-import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { WebSocket } from "ws";
 import { tokenHash } from "../../../../collab-server/access.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
-import { appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness, storedText } from "./server-harness.ts";
+import {
+  appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness, socketAuth, storedText
+} from "./server-harness.ts";
 
 interface Enrolled {
   accountId: string;
@@ -66,26 +65,6 @@ async function fixture(t: TestContext, withOperator = true) {
     return issued;
   }
   return { kit, state, run, port, read, operator, device, createAccount, enrol, enrolled, exchangeRequest, exchange, secondary, managementSecret };
-}
-
-async function socketAuth(t: TestContext, port: number, token: string, script = NAME, roles = false) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=1${roles ? "&roles=1" : ""}`, { origin: ORIGIN });
-  t.after(() => socket.terminate());
-  await once(socket, "open", { signal: t.signal });
-  const encoder = createEncoder();
-  writeVarString(encoder, script);
-  writeVarUint(encoder, MessageType.Auth);
-  writeVarUint(encoder, 0);
-  writeVarString(encoder, token);
-  const received = once(socket, "message", { signal: t.signal });
-  socket.send(toUint8Array(encoder));
-  const [message] = await received;
-  const decoder = createDecoder(message as Buffer);
-  assert.equal(readVarString(decoder), script);
-  assert.equal(readVarUint(decoder), MessageType.Auth);
-  const result = readVarUint(decoder);
-  const reason = readVarString(decoder);
-  return { socket, result, reason };
 }
 
 test("a relay with no operator secret or accounts still syncs existing invitations", { timeout: 20_000 }, async t => {
@@ -618,7 +597,7 @@ test("backup preserves membership but isolated restore expires pending and appro
   const isolated = join(f.kit.directory, "isolated");
   await restoreRelay(archive, isolated);
   using restored = new DatabaseSync(join(isolated, DB_NAME));
-  assert.equal(verifyDatabase(restored), 16);
+  assert.equal(verifyDatabase(restored), 17);
   assert.equal(restored.prepare("SELECT access_level FROM script_members WHERE script_id = ?").get(scriptId)?.access_level, "editor");
   assert.deepEqual(restored.prepare("SELECT status FROM join_requests WHERE script_id = ?").all(scriptId).map(row => row.status),
     ["expired", "expired"]);
@@ -631,7 +610,7 @@ test("backup preserves membership but isolated restore expires pending and appro
 });
 
 for (const version of [8, 9, 10, 11, 12, 13, 14]) {
-  test(`v${version} upgrades to v16 with link access and no required accounts`, t => {
+  test(`v${version} upgrades to v17 with link access and no required accounts`, t => {
     const kit = serverHarness(t);
     kit.seed();
     kit.provision(NAME);
@@ -648,7 +627,7 @@ for (const version of [8, 9, 10, 11, 12, 13, 14]) {
       assert.equal(verifyDatabase(old), version);
     }
     using current = openWriter(kit.directory, version);
-    assert.equal(verifyDatabase(current), 16);
+    assert.equal(verifyDatabase(current), 17);
     assert.equal(current.prepare("SELECT join_policy FROM scripts WHERE name = ?").get(NAME)?.join_policy, "link");
     for (const table of ["accounts", "script_members", "join_requests"]) {
       assert.equal(current.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count, 0);

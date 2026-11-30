@@ -2,11 +2,16 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { tokenHash } from "./access.ts";
 import type { scriptAccess } from "./access.ts";
+import { ownershipTransfers } from "./transfer.ts";
 
 const ENROLMENT_MS = 10 * 60 * 1000;
 const MAX_ACTIVE_ENROLMENTS = 8;
 
-export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel" | "claimLegacy">) {
+export function relayAccounts(
+  db: DatabaseSync,
+  access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel" | "claimLegacy" | "manages" | "hasHostingSlot">,
+  transfers: Pick<ReturnType<typeof ownershipTransfers>, "received" | "accept" | "decline"> = ownershipTransfers(db, access)
+) {
   const insertAccount = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
   const listAccounts = db.prepare(`SELECT id AS accountId, display_name AS displayName, status,
     can_host AS canHost, max_scripts AS maxScripts, created_at AS createdAt, disabled_at AS disabledAt
@@ -86,6 +91,25 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
         const claimed = access.claimLegacy(script, proof, token, device);
         if (typeof claimed === "object") seen.run(Date.now(), device.deviceId);
         return claimed;
+      });
+    },
+    transferOffers(token: string, accountId: string) {
+      const device = authenticate(token);
+      return device?.accountId === accountId ? transfers.received(accountId) : undefined;
+    },
+    acceptTransfer(token: string, accountId: string, offerId: string) {
+      return transaction(() => {
+        const device = hostingDevice(token);
+        if (device?.accountId !== accountId) return;
+        const accepted = transfers.accept(offerId, token, device);
+        if (typeof accepted === "object") seen.run(Date.now(), device.deviceId);
+        return accepted;
+      });
+    },
+    declineTransfer(token: string, accountId: string, offerId: string) {
+      return transaction(() => {
+        const device = authenticate(token);
+        return device?.accountId === accountId ? transfers.decline(offerId, accountId) : undefined;
       });
     },
     membership(token: string, script: string) {

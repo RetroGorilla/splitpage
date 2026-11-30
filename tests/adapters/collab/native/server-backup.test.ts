@@ -42,7 +42,7 @@ test("a v15 relay backs up before migrating and preserves operator creation repl
   {
     using upgraded = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
     using fresh = openWriter(join(kit.directory, "fresh"));
-    assert.equal(verifyDatabase(upgraded), 16);
+    assert.equal(verifyDatabase(upgraded), 17);
     assert.deepEqual(schema(upgraded), schema(fresh));
     assert.equal(upgraded.prepare("SELECT owner_account_id FROM scripts WHERE name = ?").get(scriptId)?.owner_account_id, null);
   }
@@ -87,7 +87,7 @@ test("backup and isolated restore preserve hosted ownership while revoking crede
   const isolated = join(kit.directory, "isolated-hosted");
   await restoreRelay(archive, isolated);
   using restored = openWriter(isolated);
-  assert.equal(verifyDatabase(restored), 16);
+  assert.equal(verifyDatabase(restored), 17);
   assert.equal(scriptAccess(restored).membershipLevel(scriptId, ownerId), "owner");
   assert.equal(restored.prepare("SELECT count(*) AS total FROM invitations WHERE revoked = 0").get()?.total, 0);
   assert.equal(restored.prepare("SELECT count(*) AS total FROM account_devices WHERE revoked_at IS NULL").get()?.total, 0);

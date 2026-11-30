@@ -5,6 +5,7 @@ import { body, RequestError } from "./request-body.ts";
 
 const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)))?$/;
 const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership|claim)$/;
+const TRANSFER_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})\/transfer-offers(?:\/([A-Za-z0-9_-]{1,64})\/(accept|decline))?$/;
 const CREATION_PATH = /^\/api\/creations\/[A-Za-z0-9_-]{1,128}$/;
 const DEVICE_BEARER = /^Bearer (ad_[A-Za-z0-9_-]{43})$/;
 const CODE = /^ae_[A-Za-z0-9_-]{43}$/;
@@ -17,6 +18,8 @@ export function accountDeviceBearer(request: IncomingMessage): string | undefine
 
 function browserMethod(path: string, parts: readonly (string | undefined)[]): string | undefined {
   const [accountId, resource, deviceId, rotation, hosting] = parts;
+  const transfer = TRANSFER_PATH.exec(path);
+  if (transfer) return transfer[3] ? "POST" : "GET";
   if (SCRIPT_PATH.test(path) || path === "/api/accounts/enrol") return "POST";
   if (!accountId) return;
   if (hosting) return "GET";
@@ -87,11 +90,12 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
     const account = ACCOUNT_PATH.exec(path);
     const parts = account?.slice(1) ?? [];
     const [accountId, resource, deviceId, rotation, hosting] = parts;
+    const [, recipient, offerId, decision] = TRANSFER_PATH.exec(path) ?? [];
     const method = request.method;
-    if (!script && path !== "/api/accounts" && !account) return false;
+    if (!script && path !== "/api/accounts" && !account && !recipient) return false;
     const reply = (status: number, data?: unknown) => { respond(request, response, status, data); };
     const origin = request.headers.origin;
-    const browserRead = method === "GET" && ((resource === "devices" && !deviceId) || !!hosting);
+    const browserRead = method === "GET" && ((resource === "devices" && !deviceId) || !!hosting || (!!recipient && !offerId));
     // why: same-origin browser GET requests omit Origin and send only the origin in Referer.
     const sameOriginRead = browserRead && request.headers["sec-fetch-site"] === "same-origin"
       ? URL.parse(request.headers.referer ?? "")?.origin : undefined;
@@ -99,6 +103,7 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
     try {
       response.setHeader("Vary", "Origin, Sec-Fetch-Site, Referer");
       const requestOrigin = origin ?? sameOriginRead;
+      if (recipient && operator) throw new RequestError(403);
       if (requestOrigin === undefined ? !operator : !origins.has(requestOrigin)) throw new RequestError(403);
       const allowed = method === "OPTIONS" ? browserMethod(path, parts) : undefined;
       if (method === "OPTIONS" && (!origin || !allowed || request.headers["access-control-request-method"] !== allowed)) {
@@ -112,6 +117,25 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         return true;
       }
       const token = accountDeviceBearer(request);
+      if (recipient) {
+        if (method !== (offerId ? "POST" : "GET")) throw new RequestError(405);
+        if (!token) throw new RequestError(403);
+        if (!offerId) {
+          const offers = accounts.transferOffers(token, recipient);
+          if (!offers) throw new RequestError(403);
+          reply(200, offers);
+          return true;
+        }
+        const outcome = decision === "accept"
+          ? accounts.acceptTransfer(token, recipient, offerId) : accounts.declineTransfer(token, recipient, offerId);
+        if (outcome === undefined) throw new RequestError(accounts.authenticate(token)?.accountId === recipient ? 404 : 403);
+        if (typeof outcome === "object") {
+          closeRemovedAccess();
+          reply(201, outcome);
+        } else if (outcome === "declined" && decision === "decline") reply(204);
+        else reply(outcome === "not-hosting" || outcome === "hosting-limit" ? 403 : 409, { reason: outcome });
+        return true;
+      }
       if (script && method === "POST") {
         if (!token) throw new RequestError(403);
         if (scriptResource === "membership") {

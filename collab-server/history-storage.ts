@@ -7,7 +7,16 @@ import type { updateJournal } from "./update-journal.ts";
 
 const FORMAT = "yjs-v2+zstd";
 const RESTORE_PROMINENCE_MS = 7 * 86_400_000;
-type RestoreMarker = { targetSequence: number; targetName: string | null; restoredBy: string };
+type RestoreMarker = { targetSequence: number; targetName: string | null; restoredBy: string; restoredByAccount?: string };
+
+export interface RestoreActor {
+  readonly name: string;
+  readonly accountId?: string;
+}
+
+function publicMarker({ restoredByAccount, ...marker }: RestoreMarker, prominent: boolean, viewerAccount?: string) {
+  return { ...marker, prominent, ...(viewerAccount !== undefined && { restoredByYou: restoredByAccount === viewerAccount }) };
+}
 
 function decodedCut(row: Record<string, unknown> | undefined): Snapshot | undefined {
   try {
@@ -54,7 +63,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
   const pack = (cut: Snapshot) => zstdCompressSync(encodeSnapshotV2(cut));
 
   return {
-    list(script: string) {
+    list(script: string, viewerAccount?: string) {
       const now = Date.now();
       return list.all(script).map(row => ({
         sequence: Number(row.sequence), createdAt: Number(row.created_at),
@@ -62,10 +71,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         name: row.name as string | null,
         ...(typeof row.named_by === "string" && { namedBy: row.named_by }),
         ...(typeof row.before_restore === "string" && {
-          beforeRestore: {
-            ...JSON.parse(row.before_restore) as RestoreMarker,
-            prominent: Number(row.protected_until) > now
-          }
+          beforeRestore: publicMarker(JSON.parse(row.before_restore) as RestoreMarker, Number(row.protected_until) > now, viewerAccount)
         })
       }));
     },

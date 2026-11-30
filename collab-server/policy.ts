@@ -5,12 +5,20 @@ export type ScriptCredentialKind = "invitation" | "link" | "device";
 
 export const MEMBERSHIP_GRANT = "membership";
 
-type Principal = { readonly level: ScriptAccessLevel; readonly kind: ScriptCredentialKind } | "operator" | "hosting-account";
+type Principal = {
+  readonly level: ScriptAccessLevel; readonly kind: ScriptCredentialKind; readonly accountBound?: boolean;
+} | "operator" | "hosting-account";
 
-export function mayAccessScript(principal: Principal, action: string, editorsCanName = false, joinPolicy?: ScriptJoinPolicy): boolean {
+export interface ScriptSwitches {
+  readonly editorsCanName?: boolean;
+  readonly editorsCanRestore?: boolean;
+  readonly joinPolicy?: ScriptJoinPolicy;
+}
+
+export function mayAccessScript(principal: Principal, action: string, switches: ScriptSwitches = {}): boolean {
   if (principal === "operator") return action === "operator:manage" || action === "owner:manage" || action === "sharing:manage";
-  if (principal === "hosting-account") return action === "script:create" || action === "script:claim";
-  const { level, kind } = principal;
+  if (principal === "hosting-account") return action === "script:create" || action === "script:claim" || action === "script:accept-transfer";
+  const { level, kind, accountBound } = principal;
   switch (action) {
     case "connect":
     case "history:read":
@@ -20,15 +28,16 @@ export function mayAccessScript(principal: Principal, action: string, editorsCan
     case "pictures:upload":
       return level === "owner" || level === "editor";
     case "history:name":
-      return level === "owner" || (level === "editor" && editorsCanName);
+      return level === "owner" || (level === "editor" && !!switches.editorsCanName);
     case "history:restore":
+      return level === "owner" || (level === "editor" && accountBound === true && !!switches.editorsCanRestore);
     case "owner:manage":
     case "sharing:manage":
       return level === "owner";
     case "password:exchange":
       return level === "editor" && kind === "link";
     case "approval:request":
-      return joinPolicy === "approval" && level === "editor" && kind === "link";
+      return switches.joinPolicy === "approval" && level === "editor" && kind === "link";
     default:
       return false;
   }

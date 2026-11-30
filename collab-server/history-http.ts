@@ -5,7 +5,7 @@ import { zstdDecompress } from "node:zlib";
 import { decodeSnapshotV2, encodeSnapshotV2 } from "yjs";
 import type { Snapshot } from "yjs";
 import type { scriptAccess } from "./access.ts";
-import type { historyStorage } from "./history-storage.ts";
+import type { historyStorage, RestoreActor } from "./history-storage.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import { body, RequestError } from "./request-body.ts";
 import type { versionStorage } from "./version-storage.ts";
@@ -25,7 +25,7 @@ export function historyRequests(
   restore: {
     readonly maxPayload: number;
     readonly commit: (
-      script: string, target: number, expected: Snapshot, update: Uint8Array, restoredBy: string, authorize: () => void
+      script: string, target: number, expected: Snapshot, update: Uint8Array, authorize: () => RestoreActor
     ) => Promise<"stale" | "noop" | "restored">;
   }
 ) {
@@ -65,7 +65,7 @@ export function historyRequests(
       const script = decodeURIComponent(encodedScript);
       if (!rawSequence) {
         const cuts = [
-          ...history.list(script),
+          ...history.list(script, credential.accountId),
           ...legacy.list(script).map(({ id, createdAt, names }) => ({ id, createdAt, editors: names, kind: "legacy", name: null }))
         ].sort((a, b) => b.createdAt - a.createdAt);
         response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
@@ -82,18 +82,21 @@ export function historyRequests(
         authorize();
         let length: number;
         let expected: Snapshot;
-        let restoredBy: string;
+        let claimed: string | undefined;
         try {
           length = raw.readUInt32BE();
           if (!length || length > raw.length - 4) throw new RequestError(400);
           const snapshot = raw.subarray(4, 4 + length);
           expected = decodeSnapshotV2(snapshot);
           if (Buffer.compare(snapshot, encodeSnapshotV2(expected)) !== 0) throw new RequestError(400);
-          restoredBy = credential.displayName ?? (presenceName(decodeURIComponent(String(request.headers["splitpage-restored-by"] ?? ""))) || "Owner");
+          if (credential.accountId === undefined) {
+            claimed = presenceName(decodeURIComponent(String(request.headers["splitpage-restored-by"] ?? ""))) || "Owner";
+          }
         } catch { throw new RequestError(400); }
-        const kind = await restore.commit(script, sequence, expected, raw.subarray(4 + length), restoredBy, () => {
+        const kind = await restore.commit(script, sequence, expected, raw.subarray(4 + length), () => {
           if (stopping()) throw new RequestError(503);
-          authorize();
+          const { accountId, displayName } = authorize();
+          return accountId === undefined ? { name: claimed ?? "Owner" } : { name: displayName ?? "Owner", accountId };
         });
         response.writeHead(kind === "stale" ? 409 : 200, { "Content-Type": "application/json" }).end(JSON.stringify({ kind }));
         return;

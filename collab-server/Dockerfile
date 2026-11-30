@@ -19,6 +19,7 @@ COPY collab-server/*.ts ./
 COPY shared/blob-policy.ts ../shared/blob-policy.ts
 COPY shared/collaboration-durability.ts ../shared/collaboration-durability.ts
 COPY shared/collaboration-presence.ts ../shared/collaboration-presence.ts
+COPY shared/collaboration-ownership.ts ../shared/collaboration-ownership.ts
 COPY shared/collaboration-sharing.ts ../shared/collaboration-sharing.ts
 COPY shared/collaboration-roles.ts ../shared/collaboration-roles.ts
 COPY shared/collaboration-restore.ts ../shared/collaboration-restore.ts

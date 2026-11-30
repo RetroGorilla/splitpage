@@ -477,7 +477,7 @@ test("editors name versions only while the owner allows it, and restore stays wi
   await sharedCut(kit, run, scriptId, owner.token);
   const naming = namingRequests(run, scriptId);
 
-  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: false });
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: false, editorsCanRestore: false });
   assert.deepEqual(await naming.list(owner.token), { canName: true, canRestore: true, name: null });
   assert.deepEqual(await naming.list(guest.token), { canName: false, canRestore: false, name: null });
   assert.equal((await naming.name(guest.token, "Guest draft")).status, 403);
@@ -489,10 +489,10 @@ test("editors name versions only while the owner allows it, and restore stays wi
   for (const invalid of ["true", "null", "[]", "{}", '{"editorsCanName":"yes"}', '{"editorsCanName":true,"other":1}', "{"]) {
     assert.equal((await naming.allow(invalid, owner.token)).status, 400, invalid);
   }
-  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: false });
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: false, editorsCanRestore: false });
 
   assert.equal((await naming.allow({ editorsCanName: true }, owner.token)).status, 204);
-  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: true });
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: true, editorsCanRestore: false });
   assert.deepEqual(await naming.list(guest.token), { canName: true, canRestore: false, name: "Owner draft" });
   assert.equal((await naming.name(guest.token, "Guest draft")).status, 204);
   assert.equal((await naming.list(owner.token)).name, "Guest draft");
@@ -556,7 +556,7 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.equal((await run.owner(`invitations/${second.id}`, { method: "DELETE" })).status, 204);
   assert.equal((await naming.read(second.token)).status, 403);
   assert.equal((await naming.allow({ editorsCanName: false }, second.token)).status, 403);
-  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: true });
+  assert.deepEqual(await (await naming.read(owner.token)).json(), { editorsCanName: true, editorsCanRestore: false });
 
   const allowedThroughout = await slowName(run, scriptId, guest.token, "Kept", async () => {});
   assert.deepEqual(allowedThroughout, { answeredEarly: false, status: 204 });
@@ -591,7 +591,7 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.equal(fromOperator.headers.get("Access-Control-Allow-Origin"), null);
 });
 
-test("a v9 relay upgrades to v16 with naming off, and backup and isolated restore keep the switch", async t => {
+test("a v9 relay upgrades to v17 with naming off, and backup and isolated restore keep the switch", async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -614,7 +614,7 @@ test("a v9 relay upgrades to v16 with naming off, and backup and isolated restor
     assert.equal(verifyDatabase(archived), 9);
   }
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 16);
+  assert.equal(verifyDatabase(live), 17);
   const policy = "SELECT name, editors_can_name FROM scripts ORDER BY name";
   assert.ok(live.prepare(policy).all().every(row => row.editors_can_name === 0));
   const naming = namingRequests(upgraded, scriptId);
@@ -626,7 +626,7 @@ test("a v9 relay upgrades to v16 with naming off, and backup and isolated restor
   await restoreRelay(archive, target);
   {
     using restoredDb = new DatabaseSync(join(target, DB_NAME));
-    assert.equal(verifyDatabase(restoredDb), 16);
+    assert.equal(verifyDatabase(restoredDb), 17);
     assert.deepEqual(restoredDb.prepare(policy).all(), live.prepare(policy).all());
     using source = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
     restoredDb.prepare("UPDATE scripts SET editors_can_name = 0 WHERE name = ?").run(scriptId);

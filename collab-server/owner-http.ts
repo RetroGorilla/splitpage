@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
+import { readPermissionsChange } from "../shared/collaboration-ownership.ts";
 import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
@@ -13,6 +14,7 @@ import { mayAccessScript } from "./policy.ts";
 import { managementAuthorizer } from "./management-auth.ts";
 import type { purgeDeletedScripts, PurgeSelection } from "./purge.ts";
 import { body, RequestError } from "./request-body.ts";
+import type { ownershipTransfers } from "./transfer.ts";
 
 type Commands = Pick<
   ReturnType<typeof scriptAccess>,
@@ -25,8 +27,11 @@ type Commands = Pick<
   authenticate: (name: string, token: string) => unknown;
   resetGuests: (name: string) => IssuedInvitation | undefined;
   changePassword: (name: string, token: string | null, password: string | null) => Promise<boolean>;
-  editorsCanName: (name: string) => boolean;
-  setEditorsCanName: (name: string, token: string | null, allowed: boolean) => boolean;
+  permissions: ReturnType<typeof scriptAccess>["permissions"];
+  setPermissions: ReturnType<typeof scriptAccess>["setPermissions"];
+  transferOffer: ReturnType<typeof ownershipTransfers>["outgoing"];
+  offerTransfer: ReturnType<typeof ownershipTransfers>["create"];
+  cancelTransfer: ReturnType<typeof ownershipTransfers>["cancel"];
   revokeInvitation: (id: string) => boolean;
   deleteScript: (name: string) => boolean;
   purge: ReturnType<typeof purgeDeletedScripts>;
@@ -80,7 +85,8 @@ function parseIssuePayload(raw: Buffer): { role: InvitationRole; label: string }
 }
 
 const BROWSER_OWNER_METHODS: Readonly<Record<string, readonly string[]>> = {
-  "": ["DELETE"], link: ["HEAD"], password: ["GET", "PUT"], permissions: ["GET", "PUT"], reset: ["POST"]
+  "": ["DELETE"], link: ["HEAD"], password: ["GET", "PUT"], permissions: ["GET", "PUT"], reset: ["POST"],
+  "transfer-offer": ["GET", "PUT", "DELETE"]
 };
 
 function bearerToken(request: IncomingMessage): string | null {
@@ -103,15 +109,17 @@ async function readPasswordBody(request: IncomingMessage) {
   return { value, applicant: { token: requestToken, displayName: displayName.trim() } };
 }
 
-async function readPermissionsBody(request: IncomingMessage): Promise<boolean> {
+async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   const raw = await body(request, 2048);
-  let payload: unknown;
-  try { payload = JSON.parse(raw.toString("utf8")); }
+  try { return JSON.parse(raw.toString("utf8")); }
   catch { throw new RequestError(400); }
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new RequestError(400);
-  const record = payload as Record<string, unknown>;
-  if (Object.keys(record).length !== 1 || typeof record.editorsCanName !== "boolean") throw new RequestError(400);
-  return record.editorsCanName;
+}
+
+function transferRecipient(payload: unknown): string {
+  const accountId = payload && typeof payload === "object" && !Array.isArray(payload) && Object.keys(payload).length === 1
+    ? (payload as Record<string, unknown>).accountId : undefined;
+  if (typeof accountId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(accountId)) throw new RequestError(400);
+  return accountId;
 }
 
 async function creationBody(request: IncomingMessage, limit: number): Promise<{ bytes: Buffer; password?: string }> {
@@ -153,7 +161,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
   }
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const path = request.url?.split("?")[0] ?? "";
-    const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange|permissions|sharing-people|join-status))?$/.exec(path);
+    const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange|permissions|sharing-people|join-status|transfer-offer))?$/.exec(path);
     const invitation = /^\/api\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     const creation = /^\/api\/creations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     if (path !== "/api/scripts" && path !== "/api/purge" && !script && !invitation && !creation) return false;
@@ -287,11 +295,29 @@ export function ownerRequests(secret: string | undefined, limit: number, command
       }
       if (name && script[2] === "permissions" && (method === "GET" || method === "PUT")) {
         const token = ownerToken(name);
-        if (method === "GET") reply(200, { editorsCanName: commands.editorsCanName(name) });
+        if (method === "GET") reply(200, commands.permissions(name));
         else {
-          const allowed = await readPermissionsBody(request);
+          const change = readPermissionsChange(await readJsonBody(request));
           if (!request.complete || response.destroyed) return true;
-          reply(commands.setEditorsCanName(name, token, allowed) ? 204 : 409);
+          if (!change) throw new RequestError(400);
+          reply(commands.setPermissions(name, token, change) ? 204 : 409);
+        }
+        return true;
+      }
+      if (name && script[2] === "transfer-offer") {
+        if (method !== "GET" && method !== "PUT" && method !== "DELETE") throw new RequestError(405);
+        const token = ownerToken(name);
+        if (method === "GET") reply(200, { offer: commands.transferOffer(name) });
+        else if (method === "DELETE") {
+          const cancelled = commands.cancelTransfer(name, token);
+          reply(cancelled === "cancelled" ? 204 : cancelled === "none" ? 404 : cancelled === "forbidden" ? 403 : 409);
+        } else {
+          const recipient = transferRecipient(await readJsonBody(request));
+          if (!request.complete || response.destroyed) return true;
+          const offer = commands.offerTransfer(name, token, recipient);
+          if (typeof offer === "object") reply(201, { offer });
+          else if (offer === "forbidden") throw new RequestError(403);
+          else reply(409, offer === "inactive" ? undefined : { reason: offer });
         }
         return true;
       }
