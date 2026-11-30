@@ -6621,7 +6621,9 @@ async function caseTabOpenedDuringCloseCheck(target, fixturesDir, how) {
   try {
     app = await launchApp(target, {
       label: "tab-opened-during-check-" + how.replace(/\W+/g, "-"), userDataDir, fixtures: [aPath], dialogs: ["confirm", "confirm"],
-      env: { SPLITPAGE_TEST_CLOSE_STAT_DELAY_MS: "3000", SPLITPAGE_TEST_DRAFT_WRITE_DELAY_MS: "1100" }
+      // why: The file check gives up after 1 s, so the copy write keeps the check open; past the 1.5 s flush budget
+      // the copy counts as not kept and the original tab is asked about twice (#1488).
+      env: { SPLITPAGE_TEST_CLOSE_STAT_DELAY_MS: "3000", SPLITPAGE_TEST_DRAFT_WRITE_DELAY_MS: "700" }
     });
     await waitForRows(app.cdp, 20000);
     held = await tabsHolding(app, [marker], 20000);
@@ -6639,7 +6641,10 @@ async function caseTabOpenedDuringCloseCheck(target, fixturesDir, how) {
     const edited = await editLastCell(cdpC, markerC);
     const dirtyC = await pollShellState(cdpA, (l) => l.windows.some((w) => w.tabs.some((t) => t.tabId === tabCId && t.dirty)), 4000).catch(() => null);
     const took = Date.now() - started;
-    record(tag + ": a new tab gets an unsaved edit while the check still runs", !!edited && !!dirtyC && took < 1800 && app.proc.exitCode === null, "took " + took + " ms");
+    const askedBeforeEdit = questionsAsked(app);
+    const checkStillBeforeC = askedBeforeEdit.every((ids) => Array.isArray(ids) && !ids.includes(tabCId));
+    record(tag + ": a new tab gets an unsaved edit while the check still runs", !!edited && !!dirtyC && took < 1800 && checkStillBeforeC &&
+      app.proc.exitCode === null, "took " + took + " ms, questions so far " + JSON.stringify(askedBeforeEdit));
 
     const exited = await waitForExit(app.proc, 30000);
     const exitedCleanly = exited === true && app.proc.exitCode === 0;
