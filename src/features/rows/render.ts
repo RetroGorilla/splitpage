@@ -22,7 +22,7 @@ import { exposeTestHook } from "../common/test-hooks.ts";
 import { writerCaretBeat, writerFocusTarget } from "../common/writer-focus.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
-import { slotPoster } from "../common/gallery.ts";
+import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
 import { rowMotionKey, withRowMotion } from "./row-motion.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { idMap } from "../../core/document/id-map.ts";
@@ -311,16 +311,23 @@ function galleryLinkHtml(row: Row, slotIdx: number, l: VideoLink): string {
   const key = escapeHtml(videoLinkKey(l));
   const label = escapeHtml(videoLinkLabel(l));
   const full = escapeHtml(l.href ? l.href : l.name);
+  const remove = '<button type="button" class="scene-gallery-link-remove" data-action="gallery-link-remove" data-id="' + row.id +
+    '" data-slot="' + slotIdx + '" data-key="' + key + '" title="Take this link off" aria-label="Take ' + label + ' off">×</button>';
+  if (!l.href && ports.sharedMedia.active()) {
+    const file = escapeHtml(localFileLabel(l));
+    const content = ports.sharedMedia.desktop()
+      ? '<button type="button" class="scene-gallery-link is-file" data-action="gallery-link" data-id="' + row.id +
+        '" data-slot="' + slotIdx + '" data-key="' + key + '" title="Locate or open this file">' + file + '</button>'
+      : '<span>' + file + LOCAL_FILE_BROWSER_GUIDANCE + '</span>';
+    return '<div class="scene-gallery-line is-local-file">' + content + remove + '</div>';
+  }
   const attrs = ' data-action="gallery-link" data-id="' + row.id + '" data-slot="' + slotIdx + '" data-key="' + key + '" title="' + full + '"';
   const href = l.href ? safeHref(l.href) : null;
   const link = href
     ? '<a class="scene-gallery-link" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer"' + attrs + '>' + label + '</a>'
     : '<button type="button" class="scene-gallery-link is-file"' + attrs + '>' + label + '</button>';
   const icon = isOtherFileLink(l) ? '<svg class="scene-gallery-file-icon" aria-hidden="true"><use href="#i-file"/></svg>' : '';
-  return '<div class="scene-gallery-line"><span class="scene-gallery-host">' + icon + escapeHtml(ports.video.hostLabel(l)) + '</span>' + link +
-    '<button type="button" class="scene-gallery-link-remove" data-action="gallery-link-remove" data-id="' + row.id +
-      '" data-slot="' + slotIdx + '" data-key="' + key + '" title="Take this link off" aria-label="Take ' + label + ' off">×</button>' +
-    '</div>';
+  return '<div class="scene-gallery-line"><span class="scene-gallery-host">' + icon + escapeHtml(ports.video.hostLabel(l)) + '</span>' + link + remove + '</div>';
 }
 
 export function galleryVideoLinks(slots: readonly Slot[]): { slot: number; link: VideoLink }[] {

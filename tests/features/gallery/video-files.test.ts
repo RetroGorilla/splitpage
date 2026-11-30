@@ -21,6 +21,7 @@ function setup(overrides: Partial<VideoFilePorts> = {}) {
     notices: notices.notices,
     desktop: { ...NO_BUNDLES, grant: () => null, opens: () => false, open: async () => null, openPath: async () => null },
     externalLinks: { available: () => false, open: (href) => { external.push(href); } },
+    openShared: () => false,
     ...overrides
   };
   return { document, notices, external, doc, ports, owner: mountVideoFiles(ports) };

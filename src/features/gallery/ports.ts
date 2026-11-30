@@ -16,6 +16,7 @@ import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import type { DocumentPlace } from "../../application/location/document-place.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
+import type { SharedMediaLink, SharedMediaOperation, SharedMediaResult } from "../../../shared/shared-media.d.ts";
 
 interface GalleryPictureStore extends Pick<PictureStore, "intern"> {
   readonly store: (picture: ImageRef) => ImageRef | Promise<ImageRef | null>;
@@ -68,6 +69,10 @@ export interface GalleryOverlayPorts {
   readonly render: GallerySlotRender;
   readonly video: GalleryVideo;
   readonly sessionVideos: SessionVideos;
+  readonly sharedMedia: {
+    readonly active: () => boolean;
+    readonly request: () => ((operation: SharedMediaOperation, links: readonly SharedMediaLink[]) => Promise<SharedMediaResult>) | null;
+  };
   readonly desktop: DesktopPresence["running"];
 }
 

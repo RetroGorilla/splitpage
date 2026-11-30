@@ -25,6 +25,7 @@ function fixture(withBeat = false) {
       productionReaders: { cellOf: () => [], tagsInField: () => [], cueNamesInField: () => [], brollInField: () => [], brollPropsInField: () => [], wordCount: () => 0, whoInField: () => ({ names: [], pairs: [] }) }
     },
     video: { card: () => document.createElement("a"), hostLabel: () => "File" },
+    sharedMedia: { active: () => false, desktop: () => false },
     editing: {
       cells: () => ({ edit: () => null, sync: () => {} }),
       selection: () => selection, paint: () => paint, undo: () => createUndoGuard()

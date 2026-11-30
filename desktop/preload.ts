@@ -268,6 +268,9 @@ if (location.origin === "splitpage://app") {
     },
 
     nativeReplica: (...args: DesktopIpcArgs<"splitpage:native-replica">) => invoke("splitpage:native-replica", ...args),
+    ...(SPLITPAGE_COLLAB_UI && channelDirections.has("splitpage:shared-media") && {
+      sharedMedia: (...args: DesktopIpcArgs<"splitpage:shared-media">) => invoke("splitpage:shared-media", ...args)
+    }),
 
     getSessionInfo() {
       return invoke("splitpage:get-session-info");

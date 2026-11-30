@@ -24,6 +24,7 @@ import { currentHome, locationStarted } from "./location-owner.ts";
 import { place } from "./ports/location.ts";
 import { capabilities as portCapabilities } from "./ports/capabilities.ts";
 import { nativeEditorRecords } from "./shared-session.ts";
+import { sharedMedia } from "./ports/shared-media.ts";
 
 const galleryPictures: GalleryPorts["pictures"] = {
   ensureBytes: portPictures.ensureBytes,
@@ -80,6 +81,7 @@ export function mountGalleryOverlayFeature(): GalleryOverlayMount {
         hostLabel: videoHostLabel
       },
       sessionVideos: { has: videoFiles.has, url: videoFiles.url },
+      sharedMedia,
       desktop: presence.running
     };
     return mountOverlay(ports);

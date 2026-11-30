@@ -244,7 +244,7 @@ function createShellIpc({
     });
   }
 
-  return { registerShellIpc };
+  return { registerShellIpc, openFound };
 }
 
 export type { createShellIpc };

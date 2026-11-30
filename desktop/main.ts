@@ -48,6 +48,9 @@ import type { readNativeMembership as ReadNativeMembership } from "../shared/nat
 import type * as LinkPassword from "../shared/link-password.ts";
 import type * as Transfer from "../shared/collaboration-transfer.ts";
 import type { createNativeReplicaIpc as CreateNativeReplicaIpc } from "./native-replica-ipc.ts";
+import type { createSharedMedia as CreateSharedMedia } from "./shared-media.ts";
+import type { SharedMediaResult } from "../shared/shared-media.d.ts";
+import type * as VideoPaths from "../shared/video-path.ts";
 import type * as PrintPdf from "./print-pdf.ts";
 import type * as HistoryPolicy from "../shared/history-policy.ts";
 import type * as HistoryStore from "../shared/history-store.ts";
@@ -2167,7 +2170,7 @@ const { registerFileIpc } = createFileIpc({
   ...(fileCopies && { reservedCopyPath: fileCopies.reserved })
 });
 
-const { registerShellIpc } = createShellIpc({
+const { registerShellIpc, openFound } = createShellIpc({
   tabOf, launchIntentFor, draftStore: () => draftStore, draftsIsHeld, hadPriorSession,
   shell, nativeTheme, themeChoice, videoFileGrants, ATTACHABLE_FILE: videoEmbed.ATTACHABLE_FILE,
   openableVideoPath: videoEmbed.openableVideoPath, bundleJobs,
@@ -2179,6 +2182,46 @@ const { registerShellIpc } = createShellIpc({
 
 const { createNativeReplicaIpc }: { createNativeReplicaIpc: typeof CreateNativeReplicaIpc } = require("./native-replica-ipc.ts");
 let handleReplica: ReturnType<typeof createNativeReplicaIpc> | undefined;
+const sharedMediaForDevice = COLLAB_UI ? (() => {
+  const { createSharedMedia }: { createSharedMedia: typeof CreateSharedMedia } = require("./shared-media.ts");
+  const videoPaths: typeof VideoPaths = require(path.join(SHARED_ROOT, "video-path.ts"));
+  const media = createSharedMedia(videoPaths);
+  return async (event: DesktopIpcEvent, key: string, op: DesktopIpcArgs<"splitpage:shared-media">[1], raw: unknown): Promise<SharedMediaResult> => {
+    const attached = () => {
+      const tab = tabOf(event);
+      return !!tab?.sharedAttached && tab.source.kind === "shared" && sharedScriptKey(tab.source) === key;
+    };
+    if (!media.validate(op, raw) || !attached()) return { outcome: "failed" };
+    try {
+      return await handleReplica?.media(event.sender, key, op === "locate" || op === "folder", attached,
+        access => media.run(access, {
+          async pick(folder, defaultPath) {
+            const answer = TEST_MODE ? consumeTestDialogAnswer() : undefined;
+            if (answer !== undefined) return typeof answer === "string" ? answer : undefined;
+            const options: Electron.OpenDialogOptions = {
+              title: folder ? "Choose project media folder" : "Locate file", ...(defaultPath && { defaultPath }),
+              properties: [folder ? "openDirectory" : "openFile"]
+            };
+            const result = await dialog.showOpenDialog(dialogParentFor(event), options);
+            return result.canceled ? undefined : result.filePaths[0];
+          },
+          async confirm(message, detail) {
+            const answer = TEST_MODE ? consumeTestDialogAnswer() : undefined;
+            if (answer !== undefined) return answer === "link-media";
+            const options: Electron.MessageBoxOptions = {
+              type: "warning", title: "Splitpage", message, detail, buttons: ["Link", "Cancel"],
+              defaultId: 1, cancelId: 1, noLink: true
+            };
+            const parent = dialogParentFor(event);
+            const result = await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options));
+            return result.response === 0;
+          },
+          open: file => openFound({ ok: true, path: file })
+        }, op, raw)) ?? { outcome: "failed" };
+    } catch { return { outcome: "failed" }; }
+  };
+})() : undefined;
+
 function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
   manage?: Parameters<ReturnType<typeof createNativeReplicaIpc>>[2]): Promise<NativeReplicaReply> {
   if (!Array.isArray(request) || typeof request[1] !== "string" || !request[1].includes("/")) {
@@ -2270,6 +2313,7 @@ const { registerDocumentIpc } = createDocumentIpc({
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
+  ...(sharedMediaForDevice && { sharedMediaForDevice }),
   ...(fileCopies && { canAttachFile(tab: DesktopMainTab, absPath: string) {
     if (!fileCopies.reserved(absPath)) return true;
     const copy = fileCopies.forPath(absPath);

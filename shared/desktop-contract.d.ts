@@ -1,4 +1,5 @@
 import type { NativeReplicaReply, NativeReplicaRequest } from "./native-replica.d.ts";
+import type { SharedMediaLink, SharedMediaOperation, SharedMediaResult } from "./shared-media.d.ts";
 
 export interface DesktopWireFile {
   id: string;
@@ -398,6 +399,7 @@ export interface DesktopIpcContract {
   "splitpage:test-dup-loser": DesktopChannelCall<[{ docId?: unknown; homeKey?: unknown; seq?: unknown }, { docId?: unknown; homeKey?: unknown; seq?: unknown }], "a" | "b" | null>;
   "splitpage:test-shell": DesktopChannelCall<[string, DesktopWireTestShellArgs | null], DesktopWireTestShellResult>;
   "splitpage:native-replica": DesktopChannelCall<[NativeReplicaRequest], NativeReplicaReply>;
+  "splitpage:shared-media": DesktopChannelCall<[string, SharedMediaOperation, readonly SharedMediaLink[]], SharedMediaResult>;
 }
 
 export type DesktopIpcArgs<C extends keyof DesktopIpcContract> = DesktopIpcContract[C]["args"];

@@ -32,6 +32,10 @@ interface Renderer {
 }
 type Replica = Awaited<ReturnType<ReturnType<typeof createNativeReplicaFiles>["open"]>>;
 
+interface LocalMediaAccess extends Pick<Replica, "readMedia" | "writeMedia"> {
+  readonly active: () => boolean;
+}
+
 interface Lease {
   readonly owner: Renderer;
   readonly id: string;
@@ -39,6 +43,7 @@ interface Lease {
   done: Promise<unknown>;
   forgotten?: boolean;
   managing?: boolean;
+  choosingMedia?: boolean;
   close?: Promise<void>;
   detach?: () => void;
 }
@@ -229,8 +234,29 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
     }).catch(failure);
   }
 
-  return handle;
+  async function media<T>(owner: Renderer, name: string, picking: boolean, attached: () => boolean,
+    work: (access: LocalMediaAccess) => Promise<T>): Promise<T | null> {
+    const lease = leases.get(name);
+    if (!lease || lease.owner !== owner || (picking && lease.choosingMedia)) return null;
+    const active = () => !lease.close && !lease.forgotten && !owner.isDestroyed() && attached();
+    if (!active()) return null;
+    if (picking) lease.choosingMedia = true;
+    try {
+      return await work({
+        active,
+        readMedia: () => enqueue(lease, replica => active() ? replica.readMedia() : Promise.resolve(null)),
+        writeMedia: bytes => enqueue(lease, replica => {
+          if (!active()) throw new Error("The shared script has closed.");
+          return replica.writeMedia(bytes);
+        })
+      });
+    } finally {
+      if (picking) lease.choosingMedia = false;
+    }
+  }
+
+  return Object.assign(handle, { media });
 }
 
-export type { createNativeReplicaIpc };
+export type { createNativeReplicaIpc, LocalMediaAccess };
 module.exports = { createNativeReplicaIpc };

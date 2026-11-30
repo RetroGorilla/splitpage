@@ -19,10 +19,11 @@ function createDocumentIpc({
   tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
-  pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent, canAttachFile
+  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile
 }: DesktopDocumentIpcDependencies) {
   function registerDocumentIpc({ ipcHandle, ipcOn }: Parameters<DesktopRegisterIpcGroup>[0]) {
     ipcHandle("splitpage:native-replica", (event, request) => nativeReplicaForDevice(event.sender, request));
+    if (sharedMediaForDevice) ipcHandle("splitpage:shared-media", sharedMediaForDevice);
     ipcOn("splitpage:set-document-state", (event, docState) => {
       const tab = tabOf(event);
       if (!tab) return;
