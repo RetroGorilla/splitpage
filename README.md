@@ -46,8 +46,7 @@ Share a script from the desktop app (**File ▸ Share this script…**) through 
 relay you run yourself, configured in **Settings ▸ Collaboration**. Sharing
 uploads a copy and gives you an invitation link (with an optional password) that
 collaborators can open directly in a browser or paste into **File ▸ Join a
-shared script…** in the desktop app. Read-only Viewer invitations are also
-supported.
+shared script…** in the desktop app.
 
 - **Live presence:** **Shared** shows who is connected and where they are on
   the rundown; coloured carets and selections show where co-writers are editing
@@ -58,10 +57,17 @@ supported.
   you reconnect, and **Review changes** lets you put overlapping offline beats
   back.
 - **Shared version history:** Browse versions kept by the relay with edit-author
-  names, compare changes against the previous version with **Show changes**,
-  and let editors name versions when the owner turns on **Editors can name
-  versions**. When the relay supports it, the owner can restore an earlier
-  version for everyone (keeping a **Before restore** backup).
+  names, open an earlier version to read it, save it as a separate script, or
+  put one beat back.
+
+Coming in the next release (on `main` now):
+
+- **Viewer invitations:** Open a shared script with a read-only Viewer
+  invitation to read it, preview its version history, or save a separate copy.
+- **Shared version history extras:** Compare a version against the previous one
+  with **Show changes**, let editors name versions when the owner turns on
+  **Editors can name versions**, and let the owner restore an earlier version
+  for everyone (keeping a **Before restore** backup).
 
 ### Running your own relay
 
