@@ -164,16 +164,18 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     if (encoded === null || !nativeRecordId(beat)) return refuseRecord("value");
     const text = script.roots.visuals.get(beat);
     if (!(text instanceof Y.Text) || !script.reader.beatBoundary(beat)) return RECORD_UNCHANGED;
-    const items = script.reader.visualItems(beat), view = nativeCellView(items), lines = brollMarkerLines(view.runs), claims = script.reader.brollClaims();
+    const items = script.reader.visualItems(beat), view = nativeCellView(items), claims = script.reader.brollClaims();
+    const restoredKey = (id: string) => claims.has(id);
+    const lines = brollMarkerLines(view.runs, restoredKey);
     if (!lines.length) return RECORD_UNCHANGED;
     const candidates = brollNameJoins(view.runs, (id, name) => {
       const claim = claims.get(id);
       return !id || claim?.state === "unnamed" || claim?.state === "named" && claim.name === name;
-    }, true);
+    }, true, restoredKey);
     const joins = new Map([...candidates].filter(([, { from, to }]) =>
       nativeStoredOffset(view, to) - nativeStoredOffset(view, from) === to - from));
     if (!joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
-    const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
+    const found = brollInCell(inlineBrollNames(view.runs, joins), undefined, restoredKey), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), root = script.roots.shots, order = slots(root, true);
     if (!order) return refuseRecord("stored");

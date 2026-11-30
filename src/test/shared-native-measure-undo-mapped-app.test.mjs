@@ -861,8 +861,15 @@ for (const order of ["forward", "reverse", "duplicate"]) {
       const entries = currentBrollRecords().brollEntries();
       assert.equal(entries.length, 1);
       assert.equal(entries[0].id, app.brollShots[0].id);
-      if (afterUndo) assert.equal(cell("r1", "visualText").textContent.replace(/\u200b/g, ""), "B-roll:B-roll: Desk");
-      else assert.equal(entries[0].name, "Desk");
+      if (afterUndo) {
+        assert.equal(cell("r1", "visualText").textContent.replace(/\u200b/g, ""), "B-roll:B-roll: Desk");
+        const saved = parseSplitpageFile(buildSplitpageCopy(captureExportDocument()));
+        const savedNames = saved.brollShots.map(({ id, name }) => [id, name]);
+        const reopened = migrateRows(saved);
+        const name = app.rows[0].visualText.startsWith("B-roll:") ? "Desk" : "B-roll: Desk";
+        assert.deepEqual([savedNames, reopened.brollShots.map(({ id, name }) => [id, name])],
+          [[[app.brollShots[0].id, name]], [[app.brollShots[0].id, name]]], reopened.rows[0].visualText);
+      } else assert.equal(entries[0].name, "Desk");
       assert.equal(cell("r1", "visualText").querySelectorAll(".broll-key").length, 1);
       return app.brollShots[0];
     };
