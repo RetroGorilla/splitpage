@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { scriptUsageKey } from "../../../../collab-server/diagnostics.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
+import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { serverHarness } from "./server-harness.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
@@ -42,7 +43,7 @@ test("owner CLI lists scripts, issues owner, editor and viewer invitations, rese
     };
 
     const scriptsOut = await execCli([REMOTE, "scripts"]);
-    const scripts = JSON.parse(scriptsOut) as { id: string; status: string; untouched: boolean; usage?: Record<string, number> }[];
+    const scripts = JSON.parse(scriptsOut) as { id: string; key: string; status: string; untouched: boolean; usage?: Record<string, number> }[];
     assert.equal(scripts.some(entry => entry.id === created.scriptId && entry.status === "active" && entry.untouched === true), true);
     const usage = scripts.find(entry => entry.id === created.scriptId)?.usage;
     assert.deepEqual(Object.keys(usage ?? {}).sort(),
@@ -52,12 +53,24 @@ test("owner CLI lists scripts, issues owner, editor and viewer invitations, rese
     assert.equal(scriptsOut.includes(secret), false);
 
     const statusOut = await execCli([REMOTE, "status"]);
-    const report = JSON.parse(statusOut) as { capacity: { scripts: { key: string }[]; transfer: { maxPayloadBytes: number }; warnings: string[] } };
+    const report = JSON.parse(statusOut) as RelayStatusSnapshot;
     assert.ok(report.capacity.scripts.some(entry => entry.key === scriptUsageKey(created.scriptId)));
     assert.equal(statusOut.includes(created.scriptId), false);
     assert.equal(report.capacity.transfer.maxPayloadBytes, RELAY_MAX_PAYLOAD_BYTES);
     assert.deepEqual(report.capacity.warnings.filter(warning => warning === "transfer"), []);
     assert.equal(statusOut.includes(secret), false);
+
+    const inventoryOut = await execCli([REMOTE, "inventory"]);
+    assert.deepEqual(JSON.parse(inventoryOut), report.inventory);
+    const key = scripts.find(entry => entry.id === created.scriptId)?.key;
+    const inventory = report.inventory.scripts.find(entry => entry.key === key);
+    assert.equal(inventory?.status, "active");
+    assert.equal(inventory?.headBytes, state.length);
+    assert.equal(inventory?.credentialCount, 2);
+    assert.equal(inventory?.reclaimableBytes, 0);
+    for (const privateValue of [created.scriptId, secret, created.owner.token, created.guest.token]) {
+      assert.equal(inventoryOut.includes(privateValue), false);
+    }
 
     const guestLink = await execCli([REMOTE, "issue", created.scriptId, "guest", "Clip Editor"]);
     const parsedGuestUrl = new URL(guestLink);
@@ -169,6 +182,7 @@ test("owner CLI enforces https origin, secret presence, valid role and argument 
   for (const badArgs of [
     ["http://relay.example.test", "scripts"],
     [REMOTE, "scripts", "extra"],
+    [REMOTE, "inventory", "extra"],
     [REMOTE, "issue", "script-1", "LabelWithoutRole"],
     [REMOTE, "issue", "script-1", "admin", "BadRole"],
     [REMOTE, "issue", "script-1", "guest", "   "],
@@ -187,6 +201,12 @@ test("owner CLI enforces https origin, secret presence, valid role and argument 
       fetch: async () => new Response(null, { status: 401 })
     }),
     /Relay refused the command \(HTTP 401\)\./
+  );
+  await assert.rejects(
+    runOwnerCommand([REMOTE, "inventory"], { SPLITPAGE_MANAGEMENT_SECRET: secret }, {
+      fetch: async () => Response.json({ capacity: {} })
+    }),
+    /Relay did not return a storage inventory\./
   );
 });
 

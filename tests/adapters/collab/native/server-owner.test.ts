@@ -65,10 +65,19 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
   const valid = isPlainObject(parsed) &&
     hasExactKeys(parsed, [
       "connections", "uploadsInFlight", "storedBytes", "pictureBytes", "lastStorageFailure",
-      "versionBytes", "lastVersionFailure", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes", "updateQuarantine", "capacity"
+      "versionBytes", "lastVersionFailure", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes", "updateQuarantine",
+      "inventory", "capacity"
     ]) &&
     isPlainObject(parsed.capacity) &&
     hasExactKeys(parsed.capacity, ["scripts", "storage", "disk", "growth", "process", "transfer", "latency", "warnings"]) &&
+    isPlainObject(parsed.inventory) &&
+    hasExactKeys(parsed.inventory, ["scripts", "headBytes", "pictureBytes", "orphanPictureBytes",
+      "jointlyReclaimablePictureBytes", "unattributedHeadBytes", "reclaimableBytes", "pinnedBytes"]) &&
+    Array.isArray(parsed.inventory.scripts) &&
+    parsed.inventory.headBytes === parsed.headBytes &&
+    parsed.inventory.pictureBytes === expected.pictureBytes &&
+    parsed.inventory.reclaimableBytes === 0 &&
+    isNonNegativeInteger(parsed.inventory.pinnedBytes) &&
     isPlainObject(parsed.connections) &&
     hasExactKeys(parsed.connections, ["total", "authenticated", "documents"]) &&
     isNonNegativeInteger(parsed.connections.total) &&
@@ -485,9 +494,12 @@ test("rotation failure diagnostics redact secrets while preserving static payloa
     lastVersionFailure: null,
     lastBackupAt: null,
     updateQuarantine: [],
+    inventory: { scripts: [], headBytes: 128, pictureBytes: 42, orphanPictureBytes: 0,
+      jointlyReclaimablePictureBytes: 0, unattributedHeadBytes: 0, reclaimableBytes: 0, pinnedBytes: 170 },
     capacity: { scripts: [], storage: {}, disk: null, growth: {}, process: {}, transfer: {}, latency: {}, warnings: [] }
   };
   const expectedInvite: ExpectedInvitationEntry = { id: "invite-1", label: "Editor", role: "guest", state: "active" };
+  assertStatusPayload(JSON.stringify(validStatus), { pictureBytes: 42, uploadsInFlight: 0 }, [sentinel]);
 
   const failureCases: readonly { readonly run: () => void; readonly expectedMessage: string; readonly hidden: readonly string[] }[] = [
     {

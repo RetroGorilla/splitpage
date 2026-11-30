@@ -1,12 +1,13 @@
-import { lstatSync, readdirSync, statfsSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statfsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { isSha256Hex } from "../shared/blob-policy.ts";
 import { backupGrowthBytes, lastBackupTime } from "./backup.ts";
 import { scriptUsageKey } from "./diagnostics.ts";
 import type { RelayDiagnosticsSnapshot, RelayLatency, RelayTransferRecord } from "./diagnostics.ts";
 import { managementAuthorizer } from "./management-auth.ts";
+import { storageInventory, storedPictureSizes } from "./storage-inventory.ts";
+import type { RelayStorageInventory } from "./storage-inventory.ts";
 import { DB_NAME } from "./storage.ts";
 
 const VOLUME_WARNING_RATIO = 0.7;
@@ -67,6 +68,7 @@ export interface RelayStatusSnapshot {
   readonly lastStorageFailure: StorageFailureRecord | null;
   readonly lastBackupAt: string | null;
   readonly updateQuarantine: readonly { readonly key: string; readonly rows: number; readonly bytes: number }[];
+  readonly inventory: RelayStorageInventory;
   readonly capacity: RelayCapacity;
 }
 
@@ -98,30 +100,9 @@ function treeBytes(path: string, depth = 3): number {
   return total;
 }
 
-function measurePictureBytes(directory: string): number {
-  const pictures = join(directory, "pictures");
-  let entries;
-  try {
-    entries = readdirSync(pictures, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw error;
-  }
-  let total = 0;
-  for (const entry of entries) {
-    if (!entry.isFile() || !isSha256Hex(entry.name)) continue;
-    try {
-      total += statSync(join(pictures, entry.name)).size;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  return total;
-}
-
 export function statusRequests(secret: string | undefined, db: DatabaseSync, directory: string, sources: RelayStatusSources) {
   const authorize = managementAuthorizer(secret);
-  const storedBytes = db.prepare("SELECT coalesce(sum(length(state)), 0) AS bytes FROM documents");
+  const inventoryReport = storageInventory(db, directory);
   const snapshotBytes = db.prepare("SELECT coalesce(sum(length(encoded_snapshot)), 0) AS bytes FROM history_snapshots");
   const quarantined = db.prepare(`SELECT script, count(*) AS rows, sum(length(payload)) AS bytes
     FROM update_quarantine WHERE verified_at IS NULL GROUP BY script ORDER BY script`);
@@ -150,7 +131,8 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
     }));
   }
   const storedTotal = (row: ReturnType<typeof usageRows>[number]) => row.liveBytes + row.historyBytes + row.legacyBytes;
-  const baseline = { at: now(), bytes: storage(measurePictureBytes(directory)).totalBytes };
+  const startPictureBytes = Array.from(storedPictureSizes(directory).values()).reduce((sum, bytes) => sum + bytes, 0);
+  const baseline = { at: now(), bytes: storage(startPictureBytes).totalBytes };
   const startBytes = new Map(usageRows().map(row => [row.key, storedTotal(row)]));
 
   function capacity(pictureBytes: number): RelayCapacity {
@@ -201,8 +183,8 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
       return true;
     }
     try {
-      const headBytes = Number(storedBytes.get()?.bytes ?? 0);
-      const pictureBytes = measurePictureBytes(directory);
+      const inventory = inventoryReport();
+      const { headBytes, pictureBytes } = inventory;
       const snapshot: RelayStatusSnapshot = {
         connections: {
           total: sources.totalConnections(),
@@ -222,6 +204,7 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
         updateQuarantine: quarantined.all().map(row => ({
           key: scriptUsageKey(String(row.script)), rows: Number(row.rows), bytes: Number(row.bytes)
         })),
+        inventory,
         capacity: capacity(pictureBytes)
       };
       response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(snapshot));
