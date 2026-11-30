@@ -274,9 +274,13 @@ expect JSON.stringify(tags(cell(6))) == ["vfx:gaffer tape smoke","prop:gaffer ta
 
 # --- brackets are unchanged -----------------------------------------------
 caret #rows .row:nth-of-type(8) .visual-cell .cell-editable
-press  [cup] {hall} ~haze~ <boom pole>
-wait cell(7).querySelectorAll('.tag-anchor').length == 4
-expect JSON.stringify(tags(cell(7))) == ["prop:cup","location:hall","vfx:haze","gear:boom pole"]
+press  [cup] {hall} ^Ann^ ~haze~ |rain| <boom pole>
+wait cell(7).querySelectorAll('.tag-anchor').length == 6
+expect JSON.stringify(tags(cell(7))) == ["prop:cup","location:hall","cast:Ann","vfx:haze","sound:rain","gear:boom pole"]
+expect F.state().productionTags.filter(function (t) { return (t.cat === 'cast' && t.name === 'Ann') || (t.cat === 'sound' && t.name === 'rain'); }).length == 2
+press  a ^ b | c
+expect cell(7).querySelectorAll('.tag-anchor').length == 6
+expect st(7).endsWith('</span> a ^ b | c')
 expect kw() == 0
 
 # --- an item already tracked keeps its spelling; the words keep theirs ------

@@ -83,12 +83,16 @@ export function tagIconCss() {
 }
 
 
-const TAG_SHORTCUTS: TagShortcut[] = [
+const TAG_SHORTCUTS: readonly TagShortcut[] = [
   { open: "[", close: "]", cat: "prop" },
   { open: "{", close: "}", cat: "location" },
+  { open: "^", close: "^", cat: "cast" },
   { open: "~", close: "~", cat: "vfx" },
+  { open: "|", close: "|", cat: "sound" },
   { open: "<", close: ">", cat: "gear" }
 ];
+const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
+const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
 
 function hasShortcutChar(s: string) {
   for (let i = 0; i < s.length; i++) {
@@ -201,11 +205,7 @@ const AUTO_TAG_MAX_LEN = 60;
 
 export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | null }, cellEl: Element) {
   if (e.inputType !== "insertText" || !e.data) return;
-  const typed = e.data.charAt(e.data.length - 1);
-  let rule: TagShortcut | null = null;
-  for (let i = 0; i < TAG_SHORTCUTS.length; i++) {
-    if ((TAG_SHORTCUTS[i] as TagShortcut).close === typed) { rule = (TAG_SHORTCUTS[i] as TagShortcut); break; }
-  }
+  const rule = TAG_SHORTCUT_BY_CLOSE.get(e.data.charAt(e.data.length - 1));
   if (!rule) return;
   const sel = (window.getSelection() as Selection);
   if (!sel.rangeCount || !sel.isCollapsed) return;
@@ -222,7 +222,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
 
-  tagTextRange(cellEl, node, openAt, offset, trimmed, (rule as TagShortcut).cat, trimmed);
+  tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
   announceTagged();
 }
 
@@ -281,12 +281,14 @@ export function updateTagGhost(cellEl: Element) {
   if (node.nodeType !== 3 || !cellEl.contains(node)) return;
   if (isInsideProtectedTagOrLink(node.parentNode as Element | null)) return;
 
-  let rule: TagShortcut | null = null, openAt = -1;
-  TAG_SHORTCUTS.forEach(function (r) {
-    const at = node.data.lastIndexOf(r.open, offset - 1);
-    if (at > openAt) { openAt = at; rule = r; }
-  });
-  if (!rule || openAt === -1) return;
+  let rule: TagShortcut | undefined, openAt = offset - 1;
+  // why: an opener further back than the longest name can never offer a completion
+  const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
+  for (; openAt >= stop; openAt--) {
+    rule = TAG_SHORTCUT_BY_OPEN.get(node.data.charAt(openAt));
+    if (rule) break;
+  }
+  if (!rule) return;
   const phrase = node.data.slice(openAt + 1, offset);
   if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
 

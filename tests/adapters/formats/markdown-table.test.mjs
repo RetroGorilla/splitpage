@@ -75,6 +75,22 @@ test("an escaped pipe stays inside its cell", () => {
   assert.equal(out[0].statusText, "shot");
 });
 
+test("the Cast and Music/SFX wrap symbols in an imported table stay plain text in their cells", () => {
+  const text = ["| Visual | Audio |", "| --- | --- |", "| \\|rain\\| on ^Maya^ | a \\| b ^ c |"].join("\n");
+  assert.equal(detectTwoColumnFormat(text), "table");
+  const out = parseImportRows(text, "twocolumn");
+  assert.deepEqual(cells(out), [["|rain| on ^Maya^", "a | b ^ c"]]);
+  assert.ok(!out.some((r) => /tag-anchor/.test(r.visualText + r.audioText)));
+});
+
+test("cells holding | and ^ read back from both Markdown exports as the same text", () => {
+  loadTestDocument(migrateRows({ schema: 2, title: "Pipes", rows: [{ id: "r1", visualText: "|rain| on ^Maya^", audioText: "a | b ^ c", status: "todo" }] }));
+  const doc = exportDocumentOf(currentDocument());
+  for (const md of [toMarkdownTableDoc(doc, { export: true }), toMarkdownTableDoc(doc)]) {
+    assert.deepEqual(cells(parseImportRows(md, "twocolumn")), [["|rain| on ^Maya^", "a | b ^ c"]], md);
+  }
+});
+
 test("a separator row is never data, however it is written", () => {
   const out = parseMarkdownTable([
     "| Visual | Audio |",

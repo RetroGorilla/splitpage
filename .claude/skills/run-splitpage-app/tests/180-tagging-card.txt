@@ -61,11 +61,23 @@ expect getComputedStyle(document.getElementById('tagging-help-title')).fontWeigh
 expect document.querySelectorAll('#tagging-help-fullguide a').length == 1
 
 # --- the example tags: every category, drawn as the script draws it ------------
-# (2026-09-28: the brackets' four, then a name and a colon for all six)
-expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tag-sample'), function(s){ return s.getAttribute('data-tag-cat'); }).sort().join(',') == cast,gear,gear,location,location,prop,prop,sound,vfx,vfx
+expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tag-sample'), function(s){ return s.getAttribute('data-tag-cat'); }).sort().join(',') == cast,gear,location,prop,sound,vfx,vfx,vfx
 expect document.querySelector('#tagging-help kbd') && /VFX: glow/.test(document.getElementById('tagging-help').textContent)
-expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tagging-help-words code'), function(c){ return c.textContent; }).join(' ') === 'Prop: Location: Loc: Cast: VFX: Gear: SFX: Music:'
-expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tagging-help-words .tag-sample'), function(s){ return s.getAttribute('data-tag-cat'); }).join(',') === 'prop,location,cast,vfx,gear,sound'
+expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tagging-help-table tbody th .tag-sample'), function(s){ return s.getAttribute('data-tag-cat'); }).join(',') === 'prop,location,cast,vfx,sound,gear'
+expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tagging-help-table tbody td:nth-child(2) code'), function(c){ return c.textContent; }).join(' ') === '[text] {text} ^text^ ~text~ |text| <text>'
+expect Array.prototype.map.call(document.querySelectorAll('#tagging-help .tagging-help-table tbody td:nth-child(3) code'), function(c){ return c.textContent; }).join(' ') === 'Prop: Location: Loc: Cast: VFX: SFX: Music: Gear:'
+expect Array.prototype.every.call(document.querySelectorAll('#tagging-help .tagging-help-table tbody tr'), function(tr){ var a = tr.children[0].getBoundingClientRect(), b = tr.children[2].getBoundingClientRect(); return Math.abs(a.top - b.top) < 1 && a.height < 40; })
+expect !document.documentElement.hasAttribute('data-tag-icons') && Array.prototype.every.call(document.querySelectorAll('#tagging-help .tagging-help-table .tag-sample'), function(s){ return getComputedStyle(s, '::before').content !== 'none'; })
+expect getComputedStyle(document.querySelector('#tagging-help .tagging-help-examples .tag-sample'), '::before').content == none
+expect (function(){ var b = document.querySelector('#tagging-help .tagging-help-body'); return b.scrollHeight <= b.clientHeight + 1 && window.__rect().top >= 52; })()
+expect !document.querySelector('#tagging-help .tagging-help-more').open
+expect !document.querySelector('#tagging-help .tagging-help-keys').checkVisibility()
+jsclick #tagging-help .tagging-help-more summary
+expect document.querySelector('#tagging-help .tagging-help-more').open && /Ctrl\s*Enter/.test(document.querySelector('#tagging-help .tagging-help-keys').textContent)
+expect document.querySelector('#tagging-help .tagging-help-keys').checkVisibility() && document.querySelector('#tagging-help .tagging-help-keys').getBoundingClientRect().height > 0
+shot 180-card-more-open
+jsclick #tagging-help .tagging-help-more summary
+expect !document.querySelector('#tagging-help .tagging-help-more').open
 expect document.querySelectorAll('#tagging-help .tag-anchor').length == 0
 expect document.querySelectorAll('#tagging-help [data-tag-name]').length == 0
 eval window.__sameAsScript = function(){ return ['prop','location','vfx','gear','cast','sound'].every(function(cat){ var a = getComputedStyle(document.querySelector('#rows .tag-anchor[data-tag-cat="' + cat + '"]')); var s = getComputedStyle(document.querySelector('#tagging-help .tag-sample[data-tag-cat="' + cat + '"]')); return a.backgroundColor === s.backgroundColor && a.boxShadow === s.boxShadow && a.borderTopLeftRadius === s.borderTopLeftRadius; }); }; window.__distinct = function(){ var seen = {}; document.querySelectorAll('#tagging-help .tag-sample').forEach(function(s){ seen[getComputedStyle(s).boxShadow] = 1; }); return Object.keys(seen).length; }; true
@@ -78,14 +90,14 @@ shot 180-card-light
 # --- the chips are not tags: page count, badge, breakdown, find, exports, click --
 expect document.querySelectorAll('.tag-anchor').length === window.__tagsBefore
 expect document.getElementById('production-badge').textContent === window.__badgeBefore
-expect F.buildMarkdown(F.state()).indexOf('gaffer tape') === -1
-expect F.buildMarkdown(F.state()).indexOf('rain ambience') === -1
+expect F.buildMarkdown(F.state()).indexOf('lens flare') === -1
+expect F.buildMarkdown(F.state()).indexOf('glow') === -1
 expect F.buildMarkdown(F.state()).indexOf('Kettle') !== -1
 click #tagging-help .tag-sample[data-tag-cat="prop"]
 sleep 300
 expect document.getElementById('production-panel').hidden == true
 expect window.__card().hidden == false
-eval (function(){ document.querySelector('#file-menu [data-file-action="find"]').click(); var f = document.getElementById('find-input'); f.value = 'gaffer'; f.dispatchEvent(new Event('input', {bubbles:true})); return true; })()
+eval (function(){ document.querySelector('#file-menu [data-file-action="find"]').click(); var f = document.getElementById('find-input'); f.value = 'lens flare'; f.dispatchEvent(new Event('input', {bubbles:true})); return true; })()
 sleep 300
 expect document.getElementById('find-count').textContent == No matches
 eval (function(){ var f = document.getElementById('find-input'); f.value = 'Shot 12:'; f.dispatchEvent(new Event('input', {bubbles:true})); return true; })()
@@ -98,7 +110,7 @@ jsclick #production-modes [data-group="cat"]
 sleep 500
 expect document.getElementById('production-panel').hidden == false
 expect document.querySelectorAll('#production-list .tag-entity').length == 6
-expect document.querySelector('#production-list').textContent.indexOf('gaffer tape') === -1
+expect document.querySelector('#production-list').textContent.indexOf('lens flare') === -1
 
 # --- it moves left of an open side panel, and back ------------------------------
 expect window.__rect().right <= document.getElementById('production-panel').getBoundingClientRect().left - 16

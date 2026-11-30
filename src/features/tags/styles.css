@@ -26,6 +26,7 @@
   .audio-cue.flash { animation: cmt-flash var(--dur-flash) var(--ease-standard); }
 
   :root[data-tag-icons] .tag-sample::before,
+  .tagging-help-table .tag-sample::before,
   :root[data-tag-icons] .tag-anchor::before {
     content: "\2060";
     padding-left: 0.85em;

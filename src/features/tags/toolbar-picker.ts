@@ -3,7 +3,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 
 const SYNTAX: Readonly<Record<string, string>> = {
-  prop: "[]", location: "{}", cast: "cast: ⇥", vfx: "~~", sound: "sfx: ⇥", gear: "<>"
+  prop: "[]", location: "{}", cast: "^^", vfx: "~~", sound: "||", gear: "<>"
 };
 
 export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) => void, cancel: (restore: boolean) => void,

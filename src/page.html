@@ -377,36 +377,35 @@
     <button type="button" class="modal-close" id="tagging-help-dismiss" aria-label="Close the tagging reference" title="Close"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
   </div>
   <div class="tagging-help-body">
-    <h3 class="tagging-help-label">Type brackets round the words</h3>
-    <ul class="tagging-help-list">
-      <li class="tagging-help-row"><code>[gaffer tape]</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="prop">gaffer tape</span><span class="tagging-help-cat">Prop</span></li>
-      <li class="tagging-help-row"><code>{kitchen}</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="location">kitchen</span><span class="tagging-help-cat">Location</span></li>
-      <li class="tagging-help-row"><code>~lens flare~</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="vfx">lens flare</span><span class="tagging-help-cat">VFX</span></li>
-      <li class="tagging-help-row"><code>&lt;tripod&gt;</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="gear">tripod</span><span class="tagging-help-cat">Gear</span></li>
-    </ul>
-    <p class="tagging-help-note">The tag is made the moment you type the closing bracket.</p>
-    <h3 class="tagging-help-label">Or type its name and a colon, then <kbd>Tab</kbd></h3>
-    <p class="tagging-help-note tagging-help-example">In the Visual column: <code>VFX: glow</code> <kbd>Tab</kbd> tags <em>glow</em> as VFX.</p>
-    <ul class="tagging-help-list tagging-help-words">
-      <li class="tagging-help-row"><code>Prop:</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="prop">gaffer tape</span><span class="tagging-help-cat">Prop</span></li>
-      <li class="tagging-help-row"><span><code>Location:</code> <code>Loc:</code></span><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="location">kitchen</span><span class="tagging-help-cat">Location</span></li>
-      <li class="tagging-help-row"><code>Cast:</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="cast">Maya</span><span class="tagging-help-cat">Cast</span></li>
-      <li class="tagging-help-row"><code>VFX:</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="vfx">glow</span><span class="tagging-help-cat">VFX</span></li>
-      <li class="tagging-help-row"><code>Gear:</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="gear">tripod</span><span class="tagging-help-cat">Gear</span></li>
-      <li class="tagging-help-row"><span><code>SFX:</code> <code>Music:</code></span><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="sound">rain ambience</span><span class="tagging-help-cat">Music/SFX</span></li>
-    </ul>
-    <p class="tagging-help-note">Any capitals work. <kbd>Esc</kbd> cancels, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> after <kbd>Tab</kbd> undoes just the tag and leaves the plain text.</p>
-    <h3 class="tagging-help-label">Or select the words and press Tag</h3>
-    <ul class="tagging-help-list">
-      <li class="tagging-help-row"><span class="tagging-help-how">Select + Tag</span><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tagging-help-cat">any category, in either column</span></li>
-    </ul>
-    <h3 class="tagging-help-label">Keys</h3>
-    <ul class="tagging-help-list tagging-help-keys">
-      <li class="tagging-help-row"><span class="tagging-help-caps"><kbd>Tab</kbd></span><span>completes a tag you've already used, in its own category</span></li>
-      <li class="tagging-help-row"><span class="tagging-help-caps"><kbd>Ctrl</kbd><kbd>Enter</kbd></span><span>starts the next beat and jumps into it</span></li>
-      <li class="tagging-help-row"><span class="tagging-help-caps"><kbd>Ctrl</kbd><kbd>F</kbd></span><span>find and replace across the whole script</span></li>
-    </ul>
-    <p class="tagging-help-note">Click a tag in the script, or its card in <strong>Production</strong>, to say who's responsible and keep notes, links or file paths against it.</p>
+    <p class="tagging-help-lead">Wrap words in either column, or in <strong>Visual</strong> type a prefix and <kbd>Tab</kbd>. In <strong>either column</strong>, select words and press <strong>Tag</strong> for any category.</p>
+    <table class="tagging-help-table">
+      <thead>
+        <tr><th scope="col">Category</th><th scope="col">Wrap (instant)</th><th scope="col">Prefix + <kbd>Tab</kbd></th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row"><span class="tag-sample" data-tag-cat="prop">Prop</span></th><td><code>[text]</code></td><td><code>Prop:</code></td></tr>
+        <tr><th scope="row"><span class="tag-sample" data-tag-cat="location">Location</span></th><td><code>{text}</code></td><td><span class="tagging-help-codes"><code>Location:</code><code>Loc:</code></span></td></tr>
+        <tr><th scope="row"><span class="tag-sample" data-tag-cat="cast">Cast</span></th><td><code>^text^</code></td><td><code>Cast:</code></td></tr>
+        <tr><th scope="row"><span class="tag-sample" data-tag-cat="vfx">VFX</span></th><td><code>~text~</code></td><td><code>VFX:</code></td></tr>
+        <tr><th scope="row"><span class="tag-sample" data-tag-cat="sound">Music/SFX</span></th><td><code>|text|</code></td><td><span class="tagging-help-codes"><code>SFX:</code><code>Music:</code></span></td></tr>
+        <tr><th scope="row"><span class="tag-sample" data-tag-cat="gear">Gear</span></th><td><code>&lt;text&gt;</code></td><td><code>Gear:</code></td></tr>
+      </tbody>
+    </table>
+    <div class="tagging-help-examples">
+      <p class="tagging-help-example"><span class="tagging-help-demo"><code>~lens flare~</code><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="vfx">lens flare</span></span><span class="tagging-help-meta">The tag is made the moment you type the closing symbol.</span></p>
+      <p class="tagging-help-example"><span class="tagging-help-demo"><code>VFX: glow</code><kbd>Tab</kbd><span class="tagging-help-arrow" aria-hidden="true">→</span><span class="tag-sample" data-tag-cat="vfx">glow</span></span><span class="tagging-help-meta">Any capitals work · <kbd>Esc</kbd> cancels · <kbd>Ctrl</kbd>+<kbd>Z</kbd> after <kbd>Tab</kbd> undoes just the tag</span></p>
+    </div>
+    <div class="tagging-help-tips">
+      <div class="tagging-help-tip"><h3 class="tagging-help-tip-title"><kbd>Tab</kbd> Reuse a tag</h3><p>Completes a tag you've already used, in its own category.</p></div>
+      <div class="tagging-help-tip"><h3 class="tagging-help-tip-title">Production details</h3><p>Click a tag in the script, or its card in <strong>Production</strong>, to say who's responsible and keep notes, links or file paths against it.</p></div>
+    </div>
+    <details class="tagging-help-more">
+      <summary><svg class="tagging-help-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>Other script shortcuts</summary>
+      <ul class="tagging-help-keys">
+        <li><span class="tagging-help-caps"><kbd>Ctrl</kbd><kbd>Enter</kbd></span><span>starts the next beat and jumps into it</span></li>
+        <li><span class="tagging-help-caps"><kbd>Ctrl</kbd><kbd>F</kbd></span><span>find and replace across the whole script</span></li>
+      </ul>
+    </details>
   </div>
   <div class="tagging-help-foot">
     <span class="tagging-help-sub">File ▸ Help ▸ Tagging reference brings this back</span>
