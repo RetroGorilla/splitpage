@@ -9,6 +9,9 @@ import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import { harness } from "../session-fakes.ts";
+import type { HarnessHooks } from "../session-fakes.ts";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeStandaloneGallery } from "../../features/fakes.ts";
 
 const STAMP = "2026-10-22T12:00:00.000Z";
@@ -56,8 +59,8 @@ function script(): Record<string, unknown> {
   };
 }
 
-function rig(opts: { failing?: boolean; nowIso?: () => string } = {}): Rig {
-  const h = harness();
+function rig(opts: { failing?: boolean; nowIso?: () => string; entry?: HarnessHooks["entry"] } = {}): Rig {
+  const h = harness(undefined, opts.entry ? { entry: opts.entry } : {});
   h.session.adopt(script());
   h.log.length = 0;
   h.published.length = 0;
@@ -172,6 +175,23 @@ test("a sync does nothing for a detached cell, during an undo replay, on a stale
   assert.deepEqual(r.calls, []);
   assert.equal(r.h.session.generation(), 0);
   assert.equal(fieldOf(r, "r1", "audioText"), "Every morning.");
+});
+
+test("leaving a cell stores what was typed, but nothing when only the stored markup differs from the model's form", () => {
+  const r = rig({ entry: raw => {
+    const doc = migrateRows(raw, fakeMigration().ports);
+    return { ...doc, rows: doc.rows.map(row => row.id === "r1" ? { ...row, audioText: "a&b" } : row) };
+  } });
+  assert.equal(fieldOf(r, "r1", "audioText"), "a&b", "the script loads with markup the model would write differently");
+  r.editing.leave(cell("r1", "audioText", "a&b"));
+  assert.equal(fieldOf(r, "r1", "audioText"), "a&b", "the stored bytes stay");
+  assert.equal(r.h.session.generation(), 0);
+  assert.deepEqual(r.calls, ["page.html", "painted"]);
+  r.editing.leave(cell("r1", "audioText", "a&bc"));
+  assert.equal(fieldOf(r, "r1", "audioText"), "a&amp;bc");
+  assert.equal(r.h.session.generation(), 1);
+  r.editing.sync(cell("r1", "audioText", "a&b"));
+  assert.equal(fieldOf(r, "r1", "audioText"), "a&amp;b", "a sync still stores the model's form");
 });
 
 test("a sync whose command fails throws the failure", () => {

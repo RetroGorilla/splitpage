@@ -6,7 +6,7 @@ import {
 import { removeEmptyHeading as emptyHeadingEdit } from "../../core/flow/remove-empty-heading.ts";
 import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowPos, FlowRange, FlowRow } from "../../core/flow/flow.ts";
 import { typingMarks } from "../../core/text/edits.ts";
-import { toHtml } from "../../core/text/html.ts";
+import { storesSameText, toHtml } from "../../core/text/html.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { editorKeys, resolveSelection, takeSnapshot } from "../../core/text/selection.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
@@ -555,13 +555,16 @@ export function createSurface(ports: SurfacePorts): Surface {
     return found;
   }
 
-  function syncBeatEl(el: HTMLElement, typed = false): void {
+  function syncBeatEl(el: HTMLElement, typed = false, leaving = false): void {
     if (ports.editingBlocked()) return;
     const rowId = el.getAttribute("data-id");
     if (!rowId) return;
     const stored = ports.storedHtml(el.innerHTML.replace(ZWSP_ALL, ""));
     const runs = ports.decode(stored);
-    ports.syncBeat(rowId, runs);
+    // why: leaving a beat with nothing typed stores nothing, even if its markup is not yet the model's form
+    if (!leaving || !storesSameText(ports.doc().rows.find(row => row.id === rowId)?.audioText, runs, ports.flow.cells)) {
+      ports.syncBeat(rowId, runs);
+    }
     rendered.set(el, beatHtml(runs));
     const doc = ports.doc();
     const index = doc.rows.findIndex(row => row.id === rowId);
@@ -1086,7 +1089,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         beat.classList.remove("is-current");
         const before = selection();
         ports.leaveBeat?.(beat);
-        syncBeatEl(beat);
+        syncBeatEl(beat, false, true);
         if (before && document.activeElement === root) {
           const after = selection();
           if (!after || comparePos(ports.doc(), before.anchor, after.anchor) !== 0 ||

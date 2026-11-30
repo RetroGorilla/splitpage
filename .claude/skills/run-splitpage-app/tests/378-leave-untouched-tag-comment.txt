@@ -1,0 +1,35 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writerFlowTest; window.TAGGED = 'Pour the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Ca<span class="cmt-anchor" data-cmt="c1">mer</span>a</span> slowly'; return F.openFile(new File([JSON.stringify({schema:2,title:'Leave untouched',paragraphsDecided:true,rows:[{id:'a',audioText:TAGGED,visualText:'Wide',updatedAt:'2020-01-01T00:00:00.000Z'},{id:'b',audioText:'Other words',visualText:'Close',updatedAt:'2020-01-01T00:00:00.000Z'}],comments:[{id:'c1',rowId:'a',field:'audioText',author:'Tester',body:'Check the camera',quotedText:'mer',createdAt:'2026-11-04T12:00:00.000Z'}]})],'leave-untouched.splitpage')); })()
+wait F.state().title === 'Leave untouched'
+eval (function(){ window.status0 = document.getElementById('save-status').textContent; window.same = function(){ var r = F.state().rows[0]; return r.audioText === TAGGED && r.updatedAt === '2020-01-01T00:00:00.000Z' && document.getElementById('save-status').textContent === status0; }; window.cell = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"] .audio-cell .cell-editable'); }; return status0; })()
+expect same()
+eval (function(){ var el = cell('a'); el.focus(); var r = document.createRange(); r.setStart(el.firstChild, 3); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return document.activeElement === el; })()
+click #rows .row[data-id="b"] .audio-cell .cell-editable
+expect document.activeElement === cell('b')
+expect same()
+expect cell('a').querySelector('.cmt-anchor[data-cmt="c1"]') !== null
+click #btn-comments
+wait !document.getElementById('comments-panel').hidden && document.querySelector('.comment-card[data-id="c1"]') !== null
+expect document.querySelector('.comment-card[data-id="c1"] .comment-quote').classList.contains('orphaned') === false
+eval (function(){ document.querySelector('.comment-card[data-id="c1"] .comment-loc').click(); return true; })()
+wait cell('a').querySelector('.cmt-anchor[data-cmt="c1"]').classList.contains('flash')
+expect same()
+click #rows .row[data-id="b"] .audio-cell .cell-editable
+expect same()
+click #btn-write
+wait W.on()
+eval (function(){ W.place({anchor:{kind:'beat',rowId:'a',offset:12},head:{kind:'beat',rowId:'a',offset:12}}); W.place({anchor:{kind:'beat',rowId:'b',offset:2},head:{kind:'beat',rowId:'b',offset:2}}); return true; })()
+expect W.selection().head.rowId === 'b'
+expect same()
+expect document.querySelector('#writer-doc .wr-beat[data-id="a"] .cmt-anchor[data-cmt="c1"]') !== null
+eval (function(){ document.querySelector('.comment-card[data-id="c1"] .comment-loc').click(); return true; })()
+expect W.selection().head.rowId === 'a'
+expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]').classList.contains('flash')
+eval (function(){ W.place({anchor:{kind:'beat',rowId:'b',offset:1},head:{kind:'beat',rowId:'b',offset:1}}); return true; })()
+expect same()
+expect W.check().length === 0
+eval (function(){ W.place({anchor:{kind:'beat',rowId:'a',offset:3},head:{kind:'beat',rowId:'a',offset:3}}); document.getElementById('wr-close').click(); return true; })()
+wait !W.on()
+expect same()
+expect cell('a').querySelector('.cmt-anchor[data-cmt="c1"]') !== null
