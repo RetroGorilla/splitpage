@@ -1,91 +1,28 @@
 import { tagCategory } from "../../core/production/looks.ts";
-import type { TagCategoryLook } from "../../core/production/looks.ts";
-import { isBlankTagName } from "../../core/production/tags.ts";
 import { domToPos, posToDom } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { isInsideProtectedTagOrLink as isInsideTagOrLink } from "../common/dom.ts";
-import { cappedName, escapeHtml } from "../../core/document/text-policy.ts";
 import { deleteRange, insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { FORMAT_MARKS, namedTagId, projection, tagStack, withTagStack } from "../../core/text/runs.ts";
-import { registryCompletion, registryCompletionOf, registryEntryOf } from "../../core/production/records.ts";
-import type { RegistryCompletion } from "../../core/production/records.ts";
+import { namedTagId, projection, tagStack, withTagStack } from "../../core/text/runs.ts";
+import { registryEntryOf } from "../../core/production/records.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { PlainTagMount, PlainTagPorts, TagCaretRefusal } from "./ports.ts";
 import { showToolbarTagPicker } from "./toolbar-picker.ts";
 import { createTagOccurrenceEditor } from "./occurrence-editor.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
+import { hintEl, hintPlaceAt, writeHint } from "./plain-tag-hint.ts";
+import { applyPlainTag, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
+import { createTagDraft } from "./tag-draft.ts";
 
-export const PLAIN_TAG_KEYWORDS: Record<string, TagCategoryId> = {
-  prop: "prop",
-  location: "location",
-  loc: "location",
-  cast: "cast",
-  vfx: "vfx",
-  gear: "gear",
-  sfx: "sound",
-  music: "sound"
-};
-
-const KEYWORD_AT_END_RE = /(prop|location|loc|cast|vfx|gear|sfx|music):$/i;
-const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
-const ZWSP = String.fromCharCode(0x200B);
-const ZWSP_RE = new RegExp(ZWSP, "g");
-const NBSP = String.fromCharCode(0xA0);
-const NAME_MAX = 80;
-
-export function matchPlainTagKeyword(before: unknown) {
-  const s = String(before == null ? "" : before);
-  const m = KEYWORD_AT_END_RE.exec(s);
-  if (!m) return null;
-  const start = s.length - m[0].length;
-  if (start > 0 && WORD_CHAR_RE.test(s.charAt(start - 1))) return null;
-  const cat = PLAIN_TAG_KEYWORDS[(m[1] as string).toLowerCase()];
-  if (!cat) return null;
-  return { cat: cat, keyword: m[0], length: m[0].length };
-}
-
-export function plainTagPhrase(typed: unknown) {
-  const s = String(typed == null ? "" : typed).replace(ZWSP_RE, "");
-  const text = s.trim();
-  if (isBlankTagName(text)) return null;
-  const lead = s.length - s.replace(/^\s+/, "").length;
-  const trail = s.length - s.replace(/\s+$/, "").length;
-  const name = cappedName(text.replace(/\s+/g, " "), NAME_MAX);
-  return { lead: lead, text: text, trail: trail, name: name };
-}
-
-export function applyPlainTag(cell: readonly Run[], from: number, to: number, cat: string, name?: string) {
-  const words = projection(cell).slice(from, to);
-  const colon = words.indexOf(":");
-  if (colon === -1) return null;
-  const kw = matchPlainTagKeyword(words.slice(0, colon + 1));
-  if (!kw || kw.length !== colon + 1 || kw.cat !== cat) return null;
-  const p = plainTagPhrase(words.slice(colon + 1));
-  if (!p) return null;
-  const tagName = name || p.name;
-  const start = from + colon + 1 + p.lead;
-  const end = to - p.trail;
-  let out = setMark(cell, start, end, "tag", namedTagId(cat, tagName));
-  out = deleteRange(out, from, start);
-  const at = from + p.text.length;
-  const after = projection(out).slice(at);
-  if (p.trail && after.length === p.trail && after.indexOf(" ") !== -1) {
-    out = replaceText(out, at, at + p.trail, after.replace(/ /g, NBSP));
-  }
-  return { cell: out, caret: at + p.trail, name: tagName, cat: cat };
-}
-
-interface OpenPlainTag {
+interface PlainTagState {
   cellEl: Element;
   span: HTMLSpanElement;
   tail: Text;
   cat: TagCategoryId;
   keyword: string;
   silent: SilentTag | null;
-  suggestion: RegistryCompletion | null;
-  dismissed: string | null;
 }
 
 interface SilentTag {
@@ -96,7 +33,16 @@ interface SilentTag {
 }
 
 let ports: PlainTagPorts | null = null;
-let open: OpenPlainTag | null = null;
+const draft = createTagDraft<PlainTagState>({
+  candidates: () => ports?.document.current() ?? null,
+  resetDismissalOnChange: true,
+  onEnd: (open, reason) => {
+    clearPaint();
+    if (open && reason === "cancel") unwrap(open);
+  }
+});
+type OpenPlainTag = NonNullable<ReturnType<typeof draft.current>>;
+const keywordText = () => tagPorts().text;
 let occurrence: ReturnType<typeof createTagOccurrenceEditor> | null = null;
 const HL_PREFIX = "splitpage-open-tag-";
 
@@ -225,10 +171,8 @@ function openSilentTag(saved: TagCaretSnapshot, cat: TagCategoryId, keyword: str
   caret.collapse(true);
   sel.removeAllRanges();
   sel.addRange(caret);
-  open = { cellEl: cellEl, span: span, tail: tail, cat: cat, keyword: keyword,
-    silent: { marks: saved.marks, wrappers: wrappers, pending: true, initialHtml: toHtml(current) },
-    suggestion: null, dismissed: null };
-  paint(open);
+  paint(draft.start({ cellEl: cellEl, span: span, tail: tail, cat: cat, keyword: keyword,
+    silent: { marks: saved.marks, wrappers: wrappers, pending: true, initialHtml: toHtml(current) } }));
 }
 
 function labelSelection(cellEl: Element, cell: readonly Run[], from: number, to: number, id: string): Run[] {
@@ -285,8 +229,6 @@ function highlightApiOk() {
   return !!(window.CSS && CSS.highlights && window.Highlight);
 }
 
-function hintEl() { return document.getElementById("tag-open-hint"); }
-
 function ghostEl() { return document.getElementById("tag-open-ghost"); }
 
 function starterEl() { return document.getElementById("tag-open-starter"); }
@@ -303,24 +245,17 @@ function typedInOpen(o: OpenPlainTag, caret: Range): string {
   return range.toString().replace(ZWSP_RE, "");
 }
 
-function suggestionFor(o: OpenPlainTag, typed: string): RegistryCompletion | null {
-  if (o.dismissed !== null) {
-    if (o.dismissed === typed) return null;
-    o.dismissed = null;
-  }
-  return ports ? registryCompletion(ports.document.current(), o.cat, typed) : null;
-}
-
 function dismissSuggestion(): boolean {
-  const o = open;
+  const o = draft.current();
   const caret = caretRange();
   if (!o || !o.suggestion || !caret || !stillThere(o)) return false;
-  o.dismissed = typedInOpen(o, caret);
+  draft.dismiss(o, typedInOpen(o, caret));
   paint(o);
   return true;
 }
 
 export function plainTagOpen(cellEl?: Element | null) {
+  const open = draft.current();
   if (!open || !stillThere(open)) return false;
   return !cellEl || open.cellEl === cellEl;
 }
@@ -341,7 +276,7 @@ function caretInOpen(o: OpenPlainTag) {
 }
 
 function notePlainTagInput(cellEl: Element): void {
-  const o = open;
+  const o = draft.current();
   if (!o || o.cellEl !== cellEl || !o.silent?.pending || !stillThere(o)) return;
   const html = tagPorts().text.storedHtmlFromDom(cellEl.innerHTML.replace(ZWSP_RE, ""));
   if (toHtml(tagPorts().text.fromHtml(html)) === o.silent.initialHtml) return;
@@ -350,13 +285,13 @@ function notePlainTagInput(cellEl: Element): void {
 }
 
 function restorePlainTag(cellEl: Element): (() => void) | null {
-  const o = open;
+  const o = draft.current();
   if (!o || o.cellEl !== cellEl || !stillThere(o) || caretInOpen(o) === null) return null;
   const from = domToPos(cellEl, o.span, 0);
   if (from === null) return null;
   const width = o.silent ? 0 : o.keyword.length;
   return function () {
-    if (open !== o) return;
+    if (draft.current() !== o) return;
     const sel = cellSelection(cellEl);
     const cell = tagPorts().text.fromHtml(tagPorts().text.storedHtmlFromDom(cellEl.innerHTML));
     const start = from + width;
@@ -425,8 +360,7 @@ function paint(o: OpenPlainTag) {
   const starter = starterEl();
   const starterRect = starter && caret && !typed.trim() ? caret.getClientRects()[0] : undefined;
   const starterFont = starterRect ? window.getComputedStyle(o.cellEl).font : "";
-  const suggestion = caret && !completedInnerTag(o, caret) ? suggestionFor(o, typed) : null;
-  o.suggestion = suggestion;
+  const suggestion = draft.update(o, caret && !completedInnerTag(o, caret) ? typed : null);
   const el = hintEl();
   const ghost = ghostEl();
   if (el) writeHint(el, o.cat, suggestion ? suggestion.name : "");
@@ -454,38 +388,6 @@ function paint(o: OpenPlainTag) {
   ghost.classList.add("is-visible");
 }
 
-function writeHint(el: HTMLElement, catId: TagCategoryId, name: string) {
-  const cat = tagCategory(catId) as TagCategoryLook;
-  if (el.getAttribute("data-cat") !== catId || el.getAttribute("data-name") !== name) {
-    el.setAttribute("data-cat", catId);
-    el.setAttribute("data-name", name);
-    el.innerHTML = '<span class="tag-cat-dot" data-tag-cat="' + cat.id + '" style="--dot: ' + cat.color + '"></span>' +
-      (name ? '<b>' + escapeHtml(cat.label) + ':</b><span>' + escapeHtml(name) + '</span>'
-        : '<b>' + escapeHtml(cat.label) + '</b><span class="tag-suggest-cat">tag</span>') + '<kbd>Tab</kbd>';
-  }
-  el.classList.add("is-visible");
-}
-
-export function showPlainTagHint(cell: Element, start: number, cat: TagCategoryId, name: string): void {
-  const el = hintEl();
-  if (!el) return;
-  writeHint(el, cat, name);
-  const point = posToDom(cell, start), at = document.createRange();
-  at.setStart(point.node, point.offset);
-  const place = hintPlaceAt(cell, el, at);
-  el.style.left = place.left + "px";
-  el.style.top = place.top + "px";
-}
-
-export function updatePlainTagHint(cat: TagCategoryId, name: string): void {
-  const el = hintEl();
-  if (el) writeHint(el, cat, name);
-}
-
-export function hidePlainTagHint(): void {
-  hintEl()?.classList.remove("is-visible");
-}
-
 function hintPlace(o: OpenPlainTag, el: HTMLElement) {
   const at = document.createRange();
   at.setStartAfter(o.span);
@@ -493,16 +395,7 @@ function hintPlace(o: OpenPlainTag, el: HTMLElement) {
   return hintPlaceAt(o.cellEl, el, at);
 }
 
-function hintPlaceAt(cell: Element, el: HTMLElement, at: Range) {
-  const w = el.offsetWidth, h = el.offsetHeight;
-  const cellRect = cell.getBoundingClientRect();
-  const rect = at.getClientRects()[0] || cellRect;
-  let top = cellRect.bottom + 6;
-  if (top + h > window.innerHeight - 8) top = Math.max(8, cellRect.top - h - 6);
-  return { left: Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - w - 8)), top: top };
-}
-
-function dropSilent(o: OpenPlainTag, silent: SilentTag) {
+function dropSilent(o: PlainTagState, silent: SilentTag) {
   const cellEl = o.cellEl;
   const sel = cellEl.isConnected ? cellSelection(cellEl) : null;
   if (o.tail.isConnected && o.tail.data.charAt(0) === ZWSP) o.tail.deleteData(0, 1);
@@ -511,7 +404,7 @@ function dropSilent(o: OpenPlainTag, silent: SilentTag) {
   cellEl.normalize();
   if (sel && document.activeElement === cellEl) setCellSelection(cellEl, sel.from, sel.to);
 }
-function unwrap(o: OpenPlainTag) {
+function unwrap(o: PlainTagState) {
   if (!o.span.isConnected) return;
   if (o.silent) { dropSilent(o, o.silent); return; }
   const sel = o.cellEl.isConnected ? cellSelection(o.cellEl) : null;
@@ -526,30 +419,27 @@ function unwrap(o: OpenPlainTag) {
 }
 
 export function cancelPlainTag() {
-  const o = open;
-  open = null;
-  clearPaint();
-  if (o) unwrap(o);
+  draft.end();
 }
 
 export function refreshPlainTag() {
   occurrence?.refresh();
-  const o = open;
+  const o = draft.current();
   if (!o) return;
-  if (!stillThere(o)) { open = null; clearPaint(); return; }
+  if (!stillThere(o)) { draft.end("detach"); return; }
   const at = caretInOpen(o);
   if (at === null) { cancelPlainTag(); return; }
   paint(o);
 }
 
 function cancelOnBackspace(): boolean {
-  const silent = !!open?.silent;
+  const silent = !!draft.current()?.silent;
   cancelPlainTag();
   return silent;
 }
 
 function plainTagEmptyAtCaret() {
-  const o = open;
+  const o = draft.current();
   if (!o || !stillThere(o)) return false;
   const at = caretInOpen(o);
   return at === 1;
@@ -559,8 +449,8 @@ export function maybeOpenPlainTag(e: { inputType?: string; data?: string | null 
   if (e.inputType !== "insertText" || !e.data || e.data.charAt(e.data.length - 1) !== ":") return;
   if (cellEl.getAttribute("data-field") !== "visualText" || !cellEl.closest("#rows, .wr-flow-visual-box")) return;
   if (plainTagOpen()) return;
-  if (open) { open = null; clearPaint(); }
-  const at = plainTagKeywordAtCaret(cellEl);
+  if (draft.current()) draft.end("detach");
+  const at = plainTagKeywordAtCaret(cellEl, keywordText);
   if (!at) return;
   const { node, offset, kwStart, kw } = at;
   const sel = window.getSelection() as Selection;
@@ -578,34 +468,7 @@ export function maybeOpenPlainTag(e: { inputType?: string; data?: string | null 
   r.collapse(true);
   sel.removeAllRanges();
   sel.addRange(r);
-  open = { cellEl: cellEl, span: span, tail: rest, cat: kw.cat, keyword: kwNode.data, silent: null, suggestion: null, dismissed: null };
-  paint(open);
-}
-
-export function plainTagKeywordAtCaret(cellEl: Element) {
-  const sel = window.getSelection() as Selection;
-  if (!sel.rangeCount || !sel.isCollapsed) return null;
-  const range = sel.getRangeAt(0);
-  const node = range.startContainer as Text;
-  const offset = range.startOffset;
-  if (node.nodeType !== 3 || !cellEl.contains(node)) return null;
-  if (isInsideTagOrLink(node.parentElement)) return null;
-
-  const raw = node.data.slice(0, offset);
-  const tail = KEYWORD_AT_END_RE.exec(raw);
-  if (!tail) return null;
-  const kwStart = offset - tail[0].length;
-  let before = raw.slice(0, kwStart).replace(ZWSP_RE, "");
-  if (!before) before = charBeforeNode(cellEl, node);
-  const kw = matchPlainTagKeyword(before + tail[0]);
-  return kw ? { node, offset, kwStart, kw } : null;
-}
-
-function charBeforeNode(cellEl: Element, node: Node) {
-  const pos = domToPos(cellEl, node, 0);
-  if (!pos) return "";
-  const html = tagPorts().text.storedHtmlFromDom(cellEl.innerHTML.replace(ZWSP_RE, ""));
-  return projection(tagPorts().text.fromHtml(html)).charAt(pos - 1);
+  paint(draft.start({ cellEl: cellEl, span: span, tail: rest, cat: kw.cat, keyword: kwNode.data, silent: null }));
 }
 
 const plainTaggedListeners: (() => void)[] = [];
@@ -618,27 +481,6 @@ function onPlainTagged(listener: () => void) {
   };
 }
 
-function plainTagBoundaryMarks(marks: Marks, nested = false) {
-  const visual: readonly string[] = FORMAT_MARKS;
-  return JSON.stringify(Object.keys(marks).filter(name => !visual.includes(name) && (!nested || (name !== "tag" && name !== "innerTags"))).sort()
-    .map(name => [name, marks[name as keyof Marks]]));
-}
-
-export function existingPlainTagEnd(cell: readonly Run[], from: number, nested = false) {
-  const boundary = plainTagBoundaryMarks(marksAt(cell, from), nested);
-  let pos = 0;
-  for (const run of cell) {
-    const end = pos + (run.atom ? 1 : run.text.length);
-    if (end <= from) { pos = end; continue; }
-    if (run.atom || (!nested && run.marks.tag) || run.marks.href) return Math.max(from, pos);
-    if (plainTagBoundaryMarks(run.marks, nested) !== boundary) return Math.max(from, pos);
-    const lineEnd = run.text.indexOf("\n", Math.max(0, from - pos));
-    if (lineEnd !== -1) return pos + lineEnd;
-    pos = end;
-  }
-  return pos;
-}
-
 function completedInnerTag(o: OpenPlainTag, caret: Range): boolean {
   const range = document.createRange();
   range.setStartAfter(o.span);
@@ -647,8 +489,8 @@ function completedInnerTag(o: OpenPlainTag, caret: Range): boolean {
 }
 
 export function closePlainTag() {
-  const o = open;
-  if (!o || !stillThere(o)) { open = null; clearPaint(); return false; }
+  const o = draft.current();
+  if (!o || !stillThere(o)) { draft.end("detach"); return false; }
   const at = caretInOpen(o);
   const start = domToPos(o.cellEl, o.span, o.span.childNodes.length);
   let to = at === null || start === null ? null : start + at - 1;
@@ -668,14 +510,18 @@ export function closePlainTag() {
   if (!phrase) { cancelPlainTag(); return true; }
   const baseDepth = start === null ? 0 : tagStack(marksAt(current, start)).length;
   const nested = start !== null && to !== null && sliceCell(current, start, to).some(run => tagStack(run.marks).length > baseDepth);
-  const shown = nested ? null : o.suggestion;
-  const accepted = shown ? registryCompletionOf(tagPorts().document.current(), o.cat, typed, shown.name) : null;
-  // why: the shown record is gone or no longer matches; show what is there now
-  if (shown && !accepted) { paint(o); return true; }
-  open = null;
-  clearPaint();
-  const entry = accepted ? null : registryEntryOf(tagPorts().document.current(), o.cat, phrase.name);
-  const name = accepted || (entry ? entry.name : phrase.name);
+  draft.accept(o, {
+    typed,
+    fallbackName: phrase.name,
+    shown: nested ? null : o.suggestion,
+    readRegistry: () => tagPorts().document.current(),
+    refreshStale: () => paint(o),
+    commit: (name, accepted) => commitPlainTag(o, to, typed, phrase.lead, name, accepted)
+  });
+  return true;
+}
+
+function commitPlainTag(o: OpenPlainTag, to: number | null, typed: string, lead: number, name: string, accepted: string | null) {
   const done = tagPorts().cells.edit(o.cellEl, function (cell) {
     const from = domToPos(o.cellEl, o.silent ? o.span : o.span.firstChild as Node, 0);
     if (from === null || to === null) return null;
@@ -685,15 +531,14 @@ export function closePlainTag() {
       ? insertText(cell, from, o.keyword, written ? typingMarks(cell, from + 1) : o.silent.marks)
       : cell;
     const end = o.silent ? to + o.keyword.length : to;
-    const typedFrom = from + o.keyword.length + phrase.lead;
+    const typedFrom = from + o.keyword.length + lead;
     const filled = accepted ? replaceText(base, typedFrom, end, accepted) : base;
     const res = applyPlainTag(filled, from, accepted ? typedFrom + accepted.length : end, o.cat, name);
     if (!res) return null;
     return { cell: res.cell, sel: { from: res.caret, to: res.caret }, records: { tags: [{ cat: o.cat, name: res.name }] } };
   });
-  if (!done) { unwrap(o); return true; }
+  if (!done) { unwrap(o); return; }
   plainTaggedListeners.slice().forEach(function (listener) { listener(); });
-  return true;
 }
 
 export function startPlainTags(given: PlainTagPorts): PlainTagMount {
