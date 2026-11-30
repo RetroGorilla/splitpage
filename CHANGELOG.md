@@ -4,52 +4,120 @@ What changed for a person using Splitpage, newest first. The same entries
 appear in the app under **Help**. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
-## Unreleased
+## 0.6.0 — 2026-11-30
+
+This release adds relay accounts with Owner, Editor and Viewer roles, sharing
+from the browser, restoring a version for everyone, and confirmation that your
+shared work is saved on the server. Relay operators: the relay upgrades its
+storage on first start and an older relay cannot open it afterwards; see
+**For relay operators** below.
 
 ### Added
-- Owners can restore an earlier version of a shared script for everyone when
-  the relay supports restore. Version history keeps a **Before restore**
-  backup, and Undo and Redo clear when the restore syncs.
-- Owners can turn on **Editors can name versions** in **Shared** to let
-  editors name and rename shared versions. The switch is off by default.
+- A shared script shows **Saved to server** in the header, the File menu and
+  Writer once the relay confirms your latest changes and their pictures.
+  Until then it shows **Saved on this device**. If you leave before the relay
+  confirms your changes, **Leave** warns you and offers **Save a copy first…**.
+- Sign in to a relay account. The relay operator creates the account and gives
+  you an enrolment link or code. In **Settings ▸ Collaboration**, under
+  **Relay account**, enter the relay address and the code and choose **Enrol
+  this device**. Each device gets its own access, which the operator can
+  revoke.
+- Shared scripts have Owner, Editor and Viewer roles. In **Shared ▸ Sharing &
+  people**, the owner chooses who may join: **Link** (anyone with the
+  invitation link), **Approval** (the owner approves each new device) or
+  **Members only** (accounts the owner has added). The owner can add accounts
+  as Editors or Viewers, change their role or remove them, and approve or
+  decline requests to join.
 - Open a shared script with a Viewer invitation to read it, preview its
   version history or save a separate copy.
-- Use **Open in the desktop app** from a shared script in the browser.
-  Splitpage opens the script if it is already on this device or asks for the
-  original invitation.
-- In a shared script, use **Locate…** or **Choose media folder…** to reconnect
-  local files in the desktop app. The browser shows the file's details and
-  points you to the desktop app or a web link.
-- Relay owners can use the read-only storage inventory in relay status or
-  the `inventory` command to see per-script storage and reclaimable bytes.
-- Relay operators can use `purge` to remove the contents of deleted scripts
-  from live storage and `--dry-run` to preview what would be removed.
-  Automatic purge is off by default. Existing backups keep their copies
-  until they rotate out or the operator removes them.
-- Relay operators can grant accounts a hosted-script cap with `account-host`,
-  remove it with `account-unhost`, and see storage usage by owner in relay
-  status.
-- A relay account with hosting permission can claim a script shared before
-  accounts existed by presenting its owner credential. The old owner
-  credentials stop working and guest links keep working.
 - A browser signed in to a relay account that the relay operator allows to
   host can share a script, with the same link password, version naming, link
   reset and stop sharing controls as the desktop app.
-- Relay: an owner can offer a shared script to another account, which
-  accepts it to become the owner while the former owner stays on as an
-  editor. Owners can also let editors with an account restore earlier
-  versions.
-- Shared scripts can change owners from **Sharing & people**, and an owner
-  can claim a script shared before accounts there. The previous owner stays
-  on as an Editor, and an owner can let signed-in Editors restore versions
-  independently of version naming.
+- Hand a shared script to another relay account from **Sharing & people**. The
+  other person has 7 days to accept. The previous owner stays on as an Editor.
+- If you shared a script before accounts existed, use **Claim ownership** in
+  **Sharing & people** to move it to your relay account. Owner access on other
+  devices stops working; guest links keep working.
+- Version history keeps a version for each change the relay stores. Unnamed
+  versions are grouped by activity, day and week, and **Only show named
+  versions** hides the rest. The owner can name, rename or remove a version's
+  name.
+- **Show changes** in Version history compares the selected version with the
+  one before it: added, removed and moved beats, text changes, formatting and
+  pictures.
+- The owner can restore an earlier version of a shared script for everyone.
+  Version history keeps a **Before restore** backup, and Undo and Redo clear
+  when the restore syncs. On an older relay the button does not appear.
+- Owners can turn on **Editors can name versions** in **Sharing & people** to
+  let Editors name and rename versions. The switch is off by default.
+- Owners can turn on **Editors can restore versions** to let Editors who use
+  their relay account restore a version for everyone. It is off by default
+  and separate from version naming.
+- Use **Open in the desktop app** from a shared script in the browser. The
+  desktop app opens the script if it is already on this device. Otherwise, if
+  this device's relay account has access, it joins with that account in one
+  step; if not, it asks for the original invitation.
+- On Linux, a Splitpage AppImage now registers itself for **Open in the
+  desktop app** links when it starts.
+- Click a co-writer's icon beside **Shared** to jump to their beat, which is
+  briefly outlined. In Writer, the icons show at the right of the top bar.
+- In a shared script, use **Locate…** or **Choose media folder…** to reconnect
+  local files in the desktop app. Locations are kept on this device. The
+  browser shows the file's details and points you to the desktop app or a web
+  link.
+- Help and the relay setup guide now say who can read a shared script:
+  whoever runs the relay, any tunnel provider in front of it, and anyone with
+  a relay backup that isn't encrypted. Shared scripts have no end-to-end
+  encryption.
 
 ### Changed
 - Shared scripts no longer have a fixed 15 MB size limit. A single transfer
   can carry up to 32 MiB on a fast enough connection. If a change is too
-  large to send, Splitpage tells you and keeps your local work. The relay
-  owner's `status` and `scripts` commands report storage and growth, and
-  `status` also reports transfer sizes.
+  large to send, Splitpage tells you and keeps your local work.
+- A B-roll label and its shot name stay on one line when you leave a Visual
+  edit, in shared scripts and saved copies. Older files open with the shot
+  name on the label line, keeping the shot's notes and comments.
+
+### Fixed
+- Joining a shared script from an invitation link no longer opens the setup
+  wizard, and the join dialog's name and colour fields have room.
+- In a shared script, Undo after editing a Production card that someone else
+  had just deleted takes back that edit and keeps the card. Tagging a word as
+  a Prop in Split's **Visual** column also works beside a B-roll line two
+  people closed at the same time.
+- Deleting a comment removes its highlight from every part of the text it
+  covered, including parts overlapped by another comment or split into
+  another beat.
+- Draft recovery no longer loses a comment's note or reply when the file and
+  the draft both edited the same thread. The other side's text is kept as a
+  reply in that thread.
+- Moving the caret away from a beat you haven't edited no longer marks the
+  script as changed or adds an undo step when a comment sits inside a tag.
+
+### For relay operators
+- The relay upgrades its storage to version 17 the first time the new
+  version starts. Before upgrading, it makes a verified backup under
+  `backups` in the data directory. If that backup fails, the relay does not
+  start. An older relay cannot open the upgraded storage; to go back, restore
+  the backup taken before the upgrade. The relay setup guide has the steps
+  under **Upgrade the relay**.
+- The relay keeps a journal of committed edits, so shared scripts recover
+  them after a relay crash. `status` reports updates still waiting for
+  verified recovery.
+- Create relay accounts and enrolment codes with `account-create` and
+  `account-enrolment`, list and revoke a device with `account-devices` and
+  `account-revoke-device`, and turn an account off with `account-disable`.
+- Grant an account a hosted-script cap with `account-host`, remove it with
+  `account-unhost`, and see storage by owner in `status`.
+- `status` and `scripts` report storage and growth, and `status` also reports
+  transfer sizes. The read-only `inventory` command shows per-script storage
+  and reclaimable bytes.
+- Use `purge` to remove the contents of deleted scripts from live storage and
+  `--dry-run` to preview what would be removed. Automatic purge is off by
+  default. Existing backups keep their copies until they rotate out or you
+  remove them.
+- `issue <script-id> viewer <label>` issues a read-only Viewer invitation.
+  Viewers need this version of the app or later.
 
 ## 0.5.1 — 2026-11-27
 

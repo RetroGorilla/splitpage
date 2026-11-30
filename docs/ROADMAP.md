@@ -1,10 +1,10 @@
 # Roadmap
 
-Release 0.5.1 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
+Release 0.6.0 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
 
 ## Current release
 
-Splitpage **0.5.1**, dated **2026-11-27** ([v0.5.1](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.1)), brings production tags, sound cues and B-roll to shared scripts. Collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) on the same day. The release before that was [0.4.3](https://github.com/RetroGorilla/splitpage/releases/tag/v0.4.3) on 2026-11-09.
+Splitpage **0.6.0**, dated **2026-11-30** ([v0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0)), adds relay accounts with Owner, Editor and Viewer roles, sharing from the browser, ownership transfer, restoring a shared version for everyone and **Saved to server** confirmation. Its relay upgrades storage to version 17 on first start, after a verified backup. The previous release was [0.5.1](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.1) on 2026-11-27; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) the same day.
 
 The old plans used “3.x”, “4.0” and “4.1” as milestone names. See the remote tags and [releases](https://github.com/RetroGorilla/splitpage/releases) for shipped versions.
 
@@ -64,12 +64,13 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 | Shared scripts: production tags in Visual (toolbar and typed), `SFX:` / `Music:` sound cues in Audio and Writer, and typed `B-roll:` shots in Visual. Undo in a shared script keeps Production entries. | #1810, #1811, #1812; [native layer note](collaboration/native-adapter-design.md) |
 | Shared typing no longer stops after a space in Audio or Visual; peers' carets leave a deleted beat. | #1808, #1809 |
 
-## Merged since 0.5.1
+## Ships in 0.6.0
 
 | Work | Evidence |
 | --- | --- |
-| Shared version restore is available in release builds with a compatible relay. The owner can restore an earlier version for everyone, with a **Before restore** backup in version history. | #1823, #1825 |
-| Owners can let editors name and rename versions with a per-script switch, off by default. Restore remains owner-only. | #1827 |
+| Shared version history keeps a version per changed relay store as Yjs snapshots. The owner names versions; unnamed ones fold into activity, day and week groups. **Show changes** compares a version with the previous one. Beat edit stamps are recorded to the minute. | #1815, #1818, #1819, #1820, #1822 |
+| Shared version restore is available in release builds with a compatible relay. The owner can restore an earlier version for everyone, with a **Before restore** backup in version history. | #1821, #1823, #1825 |
+| Owners can let editors name and rename versions with a per-script switch, off by default. | #1827 |
 | Shared scripts can grow past the former 15 MB limit. A single transfer can carry up to 32 MiB on a fast enough connection. Relay status reports storage, growth and transfer usage, and the script list includes per-script usage. | #1828 |
 | Relay operators can issue read-only Viewer invitations. Clients joining as Viewers must advertise Viewer support. Viewers can preview version history and save a separate copy. | #1830 |
 | On Windows, **Open in the desktop app** focuses or reopens a shared script already on the device, or opens Join for the original invitation. | #1831 |
@@ -77,13 +78,23 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 | **Locate…** and **Choose media folder…** reconnect local files on each desktop device. Browser captions show file details and point to the desktop app or a web link. | #1833 |
 | Read-only storage inventory reports per-script storage and reclaimable bytes in relay status and the owner command. | #1834 |
 | Relay operators can purge deleted scripts by script ID or age, with a `--dry-run` preview. Automatic purge is off by default. Backups keep their copies until they rotate out or the operator removes them. | #1836 |
-| The PowerShell browser harness serves numeric loopback invitation URLs. The Rundown lens browser suite resets the hover before its sweep. | #1826, #1829 |
+| Shared scripts show **Saved to server** once the relay confirms the current edits and their pictures. **Leave** warns before confirmation and offers **Save a copy first…**. | #1835, #1838 |
+| Optional relay accounts with one-time device enrolment and revocable per-device credentials. | #1840 |
+| Owner, Editor and Viewer membership, the Link, Approval and Members only join policies, and join approval in **Sharing & people**. | #1842 |
+| Relay operators grant accounts a hosted-script cap and see storage by owner. A signed-in browser account with a grant can share a script. An account can claim a script shared before accounts. | #1847, #1853, #1852 |
+| Ownership transfer offers, and the owner switch that lets account Editors restore versions. The relay storage is version 17. | #1858, #1859 |
+| **Open in the desktop app** joins through the device's relay account when it has access, and a Linux AppImage registers the link at startup. | #1866, #1863 |
+| Presence icons beside **Shared** jump to a co-writer's beat; Writer shows them in its top bar. | #1846, #1855 |
+| B-roll labels and shot names stay on one line, including older files. Shared tag edits stay undoable beside a deleted card or folded B-roll. The join dialog no longer opens the setup wizard. | #1845, #1816, #1814 |
+| Deleting a comment removes every span of its mark; draft recovery keeps both sides of a competing comment edit; leaving an untouched beat with a comment inside a tag stores nothing. | #1865, #1864, #1867 |
+| Help, the relay setup guide and the README cover relay trust, accounts, hosting grants, browser sharing, legacy claims, ownership transfer and the storage upgrade. | #1837, #1843, #1857, #1860 |
+| Test and tooling fixes: PowerShell harness loopback invitations, Rundown lens sweep and glide timing, locale-independent clock suite, Leave Cancel coverage, the non-relay join check, the close-check smoke, shared media Open smoke, the Windows test-browser proxy, and typed tag completion moved into the tags feature. | #1826, #1829, #1854, #1848, #1849, #1850, #1851, #1841, #1856, #1844 |
 
 ## Parked and manual checks
 
 [#1177](https://github.com/RetroGorilla/splitpage/issues/1177) (Follow My Voice responsiveness) and the [review-mode-later issues](https://github.com/RetroGorilla/splitpage/issues?q=is%3Aissue%20state%3Aopen%20label%3Areview-mode-later) are parked. Review mode remains removed.
 
-[COLLABORATION-PLAN.md](COLLABORATION-PLAN.md) is the plan of record for collaboration, Yjs on a self-hosted relay, except where the [native layer note](collaboration/native-adapter-design.md) and the Stage 4 and 5 decisions it records supersede it. Accounts, hosting other people's scripts and sharing from the browser app are outside the first version.
+[COLLABORATION-PLAN.md](COLLABORATION-PLAN.md) is the plan of record for collaboration, Yjs on a self-hosted relay, except where the [native layer note](collaboration/native-adapter-design.md) and the Stage 4 and 5 decisions it records supersede it. Relay accounts, hosting grants and sharing from the browser app shipped in 0.6.0.
 
 The [Windows checklist](WINDOWS-CHECKS.md) and the physical microphone check were waived for 0.5.0.
 
