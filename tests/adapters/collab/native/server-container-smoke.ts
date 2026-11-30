@@ -115,7 +115,7 @@ async function main(): Promise<void> {
       "SPLITPAGE_BACKUP_KEEP=2",
       "SPLITPAGE_MAX_CONNECTIONS=4",
       "SPLITPAGE_MAX_CONNECTIONS_PER_INVITATION=2",
-      "SPLITPAGE_MAX_MESSAGES_PER_SECOND=6",
+      "SPLITPAGE_MAX_MESSAGES_PER_SECOND=8",
       "SPLITPAGE_MAX_UPLOADS_IN_FLIGHT=2"
     ].join("\n") + "\n", { mode: 0o600 });
 
@@ -270,14 +270,16 @@ async function main(): Promise<void> {
     const first = openCopy(wsUrlA, scriptId, firstInvite.token);
     const second = openCopy(wsUrlA, scriptId, firstInvite.token);
     await waitFor("two peers synced", () => (
-      first.relay.status().firstSyncDone && second.relay.status().firstSyncDone &&
+      first.relay.status().serverSaved && second.relay.status().serverSaved &&
       first.text() === "word" && second.text() === "word"
     ) || undefined);
 
     const anchor = first.session.commands.anchorText({ beat: "R", cell: "narration" }, 4);
     assert.equal(anchor.kind, "anchored");
     assert.equal(first.session.commands.typeText(anchor.range, " container", {}).kind, "written");
-    await waitFor("peer received edit", () => second.text() === "word container" || undefined);
+    await waitFor("peer received edit and relay confirmed durability", () => (
+      second.text() === "word container" && first.relay.status().serverSaved
+    ) || undefined);
 
     const third = openCopy(wsUrlA, scriptId, firstInvite.token);
     const perInviteRefusal = await waitFor("per-invitation refusal", () =>

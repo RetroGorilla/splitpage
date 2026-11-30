@@ -108,7 +108,7 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
 
     const cases: { run: () => void; label: string; state: string; actionable: boolean }[] = [
       {
-        run: () => h.collab.enter({ localPending: true, relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } }),
+        run: () => h.collab.enter({ localPending: true, relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } }),
         label: "Saving on this device…", state: "busy", actionable: false
       },
       {
@@ -116,12 +116,12 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
         label: "Saved on this device", state: "ok", actionable: false
       },
       {
-        run: () => h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2 }),
+        run: () => h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2, serverSaved: false }),
         label: "Saved on this device · syncing", state: "pending", actionable: false
       },
       {
         run: () => {
-          h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+          h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
           h.collab.setPictures({ checking: 0, uploading: 1, downloading: 0 });
         },
         label: "Saved on this device · uploading pictures", state: "pending", actionable: false
@@ -129,7 +129,7 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
       {
         run: () => {
           h.collab.setPictures({ checking: 0, uploading: 0, downloading: 0 });
-          h.collab.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
+          h.collab.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
         },
         label: "Offline · saved on this device", state: "warn", actionable: false
       },
@@ -146,7 +146,7 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
       },
       {
         run: () => {
-          h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } });
+          h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
           h.collab.setRefusal("access-removed");
         },
         label: "Access removed · local work kept", state: "warn", actionable: true
@@ -190,7 +190,7 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
     const sizeBanner = h.el("collab-size-banner");
     const wrStatus = h.el("writer-collab-status");
 
-    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } });
+    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
 
     writer.hidden = false;
     h.banners.sync();
@@ -220,7 +220,7 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
     assert.deepEqual(h.actions, ["exportCopy", "leave"]);
 
     h.actions.length = 0;
-    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } });
+    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
     assert.equal(accessBanner.hidden, true);
     h.collab.setMergeTooLarge(MERGE_TOO_LARGE_MESSAGE);
     assert.equal(sizeBanner.hidden, false);
@@ -236,7 +236,7 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
     assert.equal(h.el("root").contains(sizeBanner), true);
 
     h.actions.length = 0;
-    h.collab.enter({ relay: { connected: true, firstSyncDone: false, pendingChangeCount: 0 } });
+    h.collab.enter({ relay: { connected: true, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false } });
     assert.equal(accessBanner.hidden, true);
     h.collab.setConnectionProblem(FIRST_LOAD_INTERRUPTED_MESSAGE);
     assert.equal(accessBanner.hidden, false);
@@ -267,15 +267,15 @@ test("entering shared mode hides any stale standalone save-error banner and deri
     saveErrorBanner.hidden = false;
     h.el("save-error-text").textContent = "Stale standalone failure";
 
-    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 1 } });
+    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 1, serverSaved: false } });
     assert.equal(saveErrorBanner.hidden, true);
     assert.equal(btn.textContent, "Saved on this device · syncing");
 
     let mutations = 0;
     const origSetAttribute = btn.setAttribute.bind(btn);
     btn.setAttribute = (...args: [string, string]) => { mutations++; origSetAttribute(...args); };
-    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2 });
-    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 3 });
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2, serverSaved: false });
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 3, serverSaved: false });
     assert.equal(mutations, 0);
   } finally {
     h.cleanup();

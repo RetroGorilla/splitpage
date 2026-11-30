@@ -12,6 +12,7 @@ import type { PresencePeer, PresenceProfile } from "../../../application/collabo
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
+import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
 
@@ -19,6 +20,7 @@ export interface NativeRelayStatus {
   readonly connected: boolean;
   readonly firstSyncDone: boolean;
   readonly pendingChangeCount: number;
+  readonly serverSaved: boolean;
 }
 
 export type NativeRelayEvent =
@@ -42,22 +44,28 @@ export interface NativeRelayOptions {
   readonly reopen?: (failed: Session) => Promise<Session>;
   readonly now?: () => number;
   readonly onPresence?: (peers: readonly PresencePeer[]) => void;
+  readonly pictureEvidence?: {
+    readonly reconnect: () => void;
+    readonly confirmed: (session: Session) => boolean;
+  };
 }
 
 const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
+const BARRIER_RETRY_DELAY_MS = 100;
 const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
 const TEMPORARY_REFUSALS = new Set([
   "too-many-connections",
   "rate-limited"
 ]);
 
-export function openNativeRelay(session: Session, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence, now = () => performance.now() }: NativeRelayOptions) {
+export function openNativeRelay(session: Session, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
+  pictureEvidence, now = () => performance.now() }: NativeRelayOptions) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
   const replica = nativeStoreSession(session);
   if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
-  const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
+  const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
   let current = session, status = initialStatus;
   let closing = false;
   let publicationStopped = false;
@@ -73,6 +81,8 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   let stopSettled: (() => void) | undefined;
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;
+  let lastRequestId = 0;
+  let refreshPictures = () => {};
   let releaseGate: () => void = () => {};
   let presenceProfile: PresenceProfile | undefined;
   let sendPresence: ((profile: PresenceProfile) => void) | undefined;
@@ -94,6 +104,10 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     emit({ kind: "status", status });
   }
 
+  function setServerSaved(serverSaved: boolean): void {
+    if (status.serverSaved !== serverSaved) updateStatus({ serverSaved });
+  }
+
   function attach(target: Session): StateFirstProvider {
     let restarts = 0;
     let downloadStarted: number | null = null;
@@ -106,6 +120,72 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       | { readonly kind: "update"; readonly through: number };
     const pendingSends: PendingSend[] = [];
     const journal = readOnly ? undefined : target.pendingEdits;
+    let durableAcks = false;
+    let syncedOnConnection = false;
+    let unsent = false;
+    let refusedWrite = false;
+    let sentGeneration = 0;
+    let confirmedGeneration = -1;
+    let firstRequestId: number | undefined;
+    let barrierRetry: ReturnType<typeof setTimeout> | undefined;
+
+    const readyForBarrier = () => durableAcks && !refusedWrite && syncedOnConnection &&
+      !unsent && pendingSends.length === 0 && status.connected && status.firstSyncDone &&
+      !publicationStopped && !closing && !target.isClosingOrClosed();
+
+    refreshPictures = () => {
+      const covered = readyForBarrier() && attached.socketOpen() && confirmedGeneration === sentGeneration;
+      setServerSaved(covered && (pictureEvidence
+        ? pictureEvidence.confirmed(target)
+        : target.pictureReferences().required.length === 0));
+    };
+
+    function requestBarrier(retry = false): void {
+      if (!readyForBarrier() || !attached.socketOpen() || confirmedGeneration === sentGeneration ||
+          (!retry && firstRequestId !== undefined)) return;
+      const requestId = ++lastRequestId;
+      // why: IDs are contiguous within a generation, so overlapping retries need no per-request storage.
+      firstRequestId ??= requestId;
+      attached.sendStateless(JSON.stringify({ kind: DURABILITY_BARRIER, requestId: String(requestId) }));
+    }
+
+    function clearBarrier(): void {
+      if (barrierRetry !== undefined) {
+        clearTimeout(barrierRetry);
+        barrierRetry = undefined;
+      }
+      firstRequestId = undefined;
+    }
+
+    function retryAfterPeerSync(): void {
+      if (firstRequestId === undefined || barrierRetry !== undefined || !readyForBarrier()) return;
+      // why: peer frames can resolve missing predecessors or arrive while the original receipt is still in flight.
+      barrierRetry = setTimeout(() => {
+        barrierRetry = undefined;
+        requestBarrier(true);
+      }, BARRIER_RETRY_DELAY_MS);
+    }
+
+    function sent(): void {
+      sentGeneration++;
+      clearBarrier();
+      setServerSaved(false);
+    }
+
+    function receiveReceipt(payload: string): void {
+      if (firstRequestId === undefined || !readyForBarrier()) return;
+      let reply: unknown;
+      try { reply = JSON.parse(payload); } catch { return; }
+      if (!reply || typeof reply !== "object" || !("kind" in reply) || reply.kind !== DURABLE_ACK ||
+          !("requestId" in reply) || typeof reply.requestId !== "string") return;
+      const requestId = Number(reply.requestId);
+      if (!Number.isSafeInteger(requestId) || String(requestId) !== reply.requestId ||
+          requestId < firstRequestId || requestId > lastRequestId) return;
+      confirmedGeneration = sentGeneration;
+      clearBarrier();
+      refreshPictures();
+    }
+
     let offlineThrough = journal?.hasPending() ? journal.through() : 0;
     let maxBlockedConfirmation = 0;
     releaseGate = () => {
@@ -147,7 +227,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       stopSettled = undefined;
       attached.configuration.websocketProvider.disconnect();
       attached.destroy();
-      status = Object.freeze({ ...status, connected: false, firstSyncDone: false });
+      status = Object.freeze({ ...status, connected: false, firstSyncDone: false, serverSaved: false });
     }
     function restoreApplied(beforeSequence: number): void {
       if (beforeSequence <= seenRestore) return;
@@ -157,27 +237,53 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         emit({ kind: "restored", beforeSequence });
       });
     }
-    const confirmations = journal ? {
+    const confirmations = {
       onReset() {
         pendingSends.length = 0;
+        durableAcks = false;
+        syncedOnConnection = false;
+        unsent = false;
+        sentGeneration = 0;
+        confirmedGeneration = -1;
+        clearBarrier();
+        // why: transport loss and permanent refusals must publish with their connection state in one transition.
+        if (status.serverSaved) status = Object.freeze({ ...status, serverSaved: false });
+      },
+      onDocumentClosed() {
+        if (status.connected && !publicationStopped) updateStatus({ serverSaved: false });
       },
       onSyncReplySent() {
-        if (journal.hasPending()) offlineThrough = Math.max(offlineThrough, journal.through());
+        unsent = false;
+        sent();
+        if (journal?.hasPending()) offlineThrough = Math.max(offlineThrough, journal.through());
         pendingSends.push({ kind: "reconnect" });
       },
       onConnectedUpdateSent() {
-        if (target.inCommand()) {
+        unsent = false;
+        sent();
+        if (journal && target.inCommand()) {
           pendingSends.push({ kind: "pending-update", beforeThrough: journal.through() });
-        } else if (journal.hasPending()) {
+        } else if (journal?.hasPending()) {
           journal.confirmationPoint();
           pendingSends.push({ kind: "update", through: journal.through() });
         } else {
           pendingSends.push({ kind: "noop" });
         }
       },
+      onLocalUpdate() {
+        unsent = true;
+        setServerSaved(false);
+      },
       onSyncStatus(applied: boolean) {
         const entry = pendingSends.shift();
-        if (!applied || !entry || entry.kind !== "update") return;
+        if (!applied) {
+          refusedWrite = true;
+          clearBarrier();
+          setServerSaved(false);
+          return;
+        }
+        requestBarrier();
+        if (!journal || entry?.kind !== "update") return;
         if (offlineThrough > 0) {
           if (journal.hasPendingThrough(offlineThrough)) {
             maxBlockedConfirmation = Math.max(maxBlockedConfirmation, entry.through);
@@ -193,12 +299,18 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         }
       },
       onSynced() {
-        emit({ kind: "synced" });
-      }
-    } : undefined;
+        if (syncedOnConnection) retryAfterPeerSync();
+        syncedOnConnection = true;
+        requestBarrier();
+        if (journal) emit({ kind: "synced" });
+      },
+      onPeerUpdate: retryAfterPeerSync
+    };
     const attached = new StateFirstProvider({
-      url: providerUrl.href, name, token, document: target.ydoc,
+      url: providerUrl.href, name, token, document: target.ydoc, flushDelay: false,
       onOpen() {
+        refusedWrite = false;
+        pictureEvidence?.reconnect();
         returning = hasDownloaded;
         reportedTemporaryClose = false;
       },
@@ -208,7 +320,8 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         if (connected === status.connected) return;
         updateStatus(connected
           ? { connected, pendingChangeCount: readOnly ? 0 : Math.max(1, status.pendingChangeCount) }
-          : { connected });
+          : { connected, serverSaved: false });
+        if (connected) requestBarrier();
         if (!connected) {
           const started = downloadStarted;
           downloadStarted = null;
@@ -226,7 +339,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         if (publicationStopped) return;
         if (TEMPORARY_REFUSALS.has(reason)) {
           reportedTemporaryClose = true;
-          updateStatus({ connected: false });
+          updateStatus({ connected: false, serverSaved: false });
           attached.configuration.websocketProvider.webSocket?.close();
           emit({ kind: "temporary-refusal", reason });
           return;
@@ -248,13 +361,26 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         }
         if (TEMPORARY_REFUSALS.has(event.reason) && !reportedTemporaryClose) {
           reportedTemporaryClose = true;
-          updateStatus({ connected: false });
+          updateStatus({ connected: false, serverSaved: false });
           attached.configuration.websocketProvider.webSocket?.close();
           emit({ kind: "temporary-refusal", reason: event.reason });
         }
       },
       onStateless({ payload }) {
         if (publicationStopped) return;
+        if (payload === DURABLE_ACKS) {
+          durableAcks = !readOnly;
+          requestBarrier();
+          return;
+        }
+        if (payload === STORAGE_UNAVAILABLE) {
+          refusedWrite = true;
+          clearBarrier();
+          setServerSaved(false);
+          emit({ kind: "temporary-refusal", reason: STORAGE_UNAVAILABLE });
+          return;
+        }
+        if (payload[0] === "{") receiveReceipt(payload);
         if (payload === HISTORY_RESTORE_DOWNLOAD) {
           attached.awaitRestoreDownload();
           return;
@@ -296,18 +422,22 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   }
 
   function sessionChanged(change: NativeSessionChange): void {
+    if (change.kind === "changed") {
+      refreshPictures();
+      return;
+    }
     if (change.kind !== "closed") return;
     stopSettled?.();
     stopSettled = undefined;
     if (!publicationStopped) provider.destroy();
     if (closing || change.reason === "requested") {
-      if (publicationStopped) status = Object.freeze({ ...status, connected: false });
-      else updateStatus({ connected: false });
+      if (publicationStopped) status = Object.freeze({ ...status, connected: false, serverSaved: false });
+      else updateStatus({ connected: false, serverSaved: false });
       return;
     }
     if (reopen) {
-      if (publicationStopped) status = Object.freeze({ ...status, connected: false });
-      else updateStatus({ connected: false });
+      if (publicationStopped) status = Object.freeze({ ...status, connected: false, serverSaved: false });
+      else updateStatus({ connected: false, serverSaved: false });
       void reopenStored(current, reopen);
     } else {
       const savedJournal = current.pendingEdits?.data();
@@ -363,6 +493,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     session: () => current,
     status: () => status,
     releaseOfflineGate: () => releaseGate(),
+    refreshPictures: () => refreshPictures(),
     reconnectWithToken,
     publishPresence,
     readHistoryBase: (signal?: AbortSignal) => readInvitationSnapshot(relayUrl.href, name, token, signal),

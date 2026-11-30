@@ -12,9 +12,10 @@ export function loadSharedExportPictures(hashes: readonly string[]) {
 }
 
 export function bindSharedPictures(copy: Copy, origin: string, script: string, token: string, cancel?: AbortSignal, stallMs = 30_000,
-  available?: () => void, readOnly = false) {
+  available?: () => void, readOnly = false, evidenceChanged?: () => void) {
   const session = copy.session;
   let required: readonly string[] = [];
+  let scannedRevision = -1;
   let changed: (() => void) | undefined;
   let scheduled: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -32,6 +33,7 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
   const pictures = startSharedPictures(sharedPictureHttp(origin, script, token), blobStore, () => {
     if (typeof document !== "undefined") repaintSharedPictures();
     changed?.();
+    evidenceChanged?.();
   }, progress, available, readOnly);
 
   function scan() {
@@ -39,8 +41,10 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
     scheduled = undefined;
     const references = session.pictureReferences();
     required = references.required;
+    scannedRevision = session.revision();
     pictures.track(references.tracked);
     changed?.();
+    evidenceChanged?.();
   }
 
   const unsubscribe = session.subscribe(event => {
@@ -67,6 +71,8 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
 
   return {
     reconnect: pictures.reconnect,
+    confirmedOnRelay: (target: Copy["session"]) => target === session &&
+      scannedRevision === session.revision() && pictures.confirmedOnRelay(required),
     counts: pictures.counts,
     subscribeCounts: pictures.subscribeCounts,
     storageError: pictures.storageError,

@@ -35,7 +35,7 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
     assert.ok(control, action);
     return control;
   };
-  const connect = () => collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+  const connect = () => collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   collaboration.enter();
   return { ...h, popover, button, connect, collaboration, management, receivePeers };
 }
@@ -69,7 +69,7 @@ test("a guest sees no owner controls, and removal hides owner controls and descr
   assert.ok(ownerControls.every(action => h.button(action).hidden));
   assert.equal(h.button("save").textContent, "Save a copy…");
   role = "owner";
-  h.collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 1 });
+  h.collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 1, serverSaved: false });
   assert.ok(ownerControls.every(action => !h.button(action).hidden));
   h.collaboration.setRefusal("script-deleted");
   assert.ok(ownerControls.every(action => h.button(action).hidden));
@@ -216,7 +216,7 @@ test("the naming switch is an owner control that follows the relay setting and t
   await settle();
   assert.equal(naming.getAttribute("aria-checked"), "false");
   assert.equal(status?.textContent, "Could not change who can name versions.");
-  h.collaboration.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0 });
+  h.collaboration.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
   assert.equal(naming.disabled, true);
   const before = requests.length;
   h.fire(naming, "click");

@@ -208,7 +208,8 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
     if (sharedSession()) await hook().leave();
   });
 
-  await waitUntil(() => connected && el("btn-save").textContent === "Saved on this device", t.signal);
+  await waitUntil(() => connected && collaborationState().snapshot().relay.serverSaved
+    && el("btn-save").textContent === "Saved on this device", t.signal);
   writerControls()?.openWriter();
   assert.equal(el("writer").hidden, false);
 
@@ -221,6 +222,7 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
   run.send("revoke:" + kit.invitation().id);
   await waitUntil(() => el("btn-save").textContent === "Access removed · local work kept", t.signal);
   assert.equal(seenLabels.every(label => !label.startsWith("Offline") && !label.startsWith("Saved")), true, JSON.stringify(seenLabels));
+  assert.equal(collaborationState().snapshot().relay.serverSaved, false);
   assert.deepEqual(collaborationState().snapshot().pictures, { checking: 0, uploading: 0, downloading: 0 });
   assert.equal(el("btn-save").getAttribute("data-state"), "warn");
   assert.equal(el("btn-save").getAttribute("data-actionable"), "true");
@@ -421,7 +423,7 @@ test("session-replaced rebinds picture session so subsequent pictures keep uploa
     return realFetch(input, init);
   });
 
-  collaborationState().enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } });
+  collaborationState().enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
   const { createRetainedPictureBinding } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
   let active = true;
   const binding = createRetainedPictureBinding({
@@ -444,7 +446,7 @@ test("session-replaced rebinds picture session so subsequent pictures keep uploa
 
   firstSession.close();
   binding.onRelayEvent({ kind: "session-replaced", session: secondSession, undoHistory: "fresh" });
-  binding.onRelayEvent({ kind: "status", status: { connected: true, firstSyncDone: true, pendingChangeCount: 0 } });
+  binding.onRelayEvent({ kind: "status", status: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
 
   const picture = intern(png);
   assert.ok(picture);
