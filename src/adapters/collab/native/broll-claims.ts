@@ -41,6 +41,7 @@ export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: numb
 
 interface Claim {
   readonly source: string;
+  readonly name: string;
   readonly state: "removed" | "unnamed" | "named";
 }
 
@@ -53,8 +54,9 @@ export function nativeBrollClaims(root: NativeRoots["shots"]): ReadonlyMap<strin
     if (!(record instanceof Y.Map)) continue;
     const source = record.get(NATIVE_BROLL_SOURCE);
     if (typeof source !== "string" || !source) continue;
-    const name = decodeNativeValue(record.get(NAME))?.value;
-    claims.set(id, { source, state: record.get("removed") === true ? "removed" : typeof name === "string" && name ? "named" : "unnamed" });
+    const storedName = decodeNativeValue(record.get(NAME))?.value;
+    const name = typeof storedName === "string" ? storedName : "";
+    claims.set(id, { source, name, state: record.get("removed") === true ? "removed" : name ? "named" : "unnamed" });
   }
   return claims;
 }

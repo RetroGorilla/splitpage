@@ -30,7 +30,7 @@ import {
 } from "./document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
 import { scenesInOrder, writeScenes } from "./document/scenes.ts";
-import { applyBrollRecords, brollCutRenames, planBrollRecords } from "./production/broll.ts";
+import { applyBrollRecords, brollCutRenames, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
 import type { BrollShot, LineShotIds } from "./production/broll.ts";
 import type { ProductionReaders, ProductionRow } from "./production/ports.ts";
 import { TAG_FIELDS, collectTagsFromRows, cueCutRenames, missingRegistryTags, retagMarks } from "./production/tags.ts";
@@ -361,6 +361,15 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   });
   s.brollShots = (s.brollShots as Bag[]).filter(function (b) { return b.name; });
   const readers = ports.readers;
+  // why: an older copy's saved shot name identifies the continuation without mistaking other prose for a shot.
+  const scriptShotNames = new Map((s.brollShots as BrollShot[]).filter(shot => shot.origin === "script").map(shot => [shot.id, shot.name]));
+  if (scriptShotNames.size) for (const row of (s as ValidatedDocument).rows) {
+    const html = row.visualText;
+    if (!html?.includes("data-broll-id=") || !html.includes("<br>")) continue;
+    const cell = readers.cellOf(html);
+    const joins = brollNameJoins(cell, (id, name) => scriptShotNames.get(id) === name, true);
+    if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
+  }
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };
   applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, readers, shotIds, function (html) {
     return toPlainText(readers.cellOf(html || ""));

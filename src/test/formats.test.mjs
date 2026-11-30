@@ -3,6 +3,7 @@ import "./_dom.mjs";
 import "./_preferences-started.mjs";
 import "./_export-services-started.mjs";
 import "./_project-file-services-started.mjs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -163,6 +164,22 @@ test(".splitpage round-trips the whole document, byte for byte", () => {
   assert.equal(back.rows[0].status, "shot");
   assert.ok(back.rows[0].audioText.includes('data-tag-name="gaffer tape"'));
   assert.ok(back.rows[0].audioText.includes('data-cmt="ctest1"'));
+});
+
+test("an older shared copy moves a saved shot name inline and keeps all shots on re-save", () => {
+  const fixture = readFileSync(new URL("./fixtures/split-broll-older.splitpage", import.meta.url), "utf8");
+  const original = parseSplitpageFile(fixture);
+  const opened = migrateRows(structuredClone(original));
+  const saved = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(opened)));
+  const reopened = migrateRows(structuredClone(saved));
+  const inline = original.rows[0].visualText.replace(" <br><br><strong>Desk</strong>", " <strong>Desk</strong><br>");
+  const shots = original.brollShots.map(({ id, name, desc = "", notes = "", status = "unshot", origin }) =>
+    [id, name, desc, notes, status, origin]);
+  for (const copy of [opened, saved, reopened]) {
+    assert.deepEqual(copy.brollShots.map(({ id, name, desc, notes, status, origin }) =>
+      [id, name, desc, notes, status, origin]), shots);
+    assert.equal(copy.rows[0].visualText, inline);
+  }
 });
 
 test("a .splitpage file that carries serverDocId opens and saves as before, the field kept and the content unchanged", () => {

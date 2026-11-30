@@ -20,6 +20,7 @@ import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { buildSplitpageCopy } from "../adapters/formats/project-file.ts";
+import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
@@ -722,7 +723,7 @@ for (const id of ["S1", "bs-visual-1-2-3-4-0"]) test(`entering sharing preserves
   assert.equal(hook.read().app.rows[0].visualText, visualText);
 });
 
-test("Split: naming a previously empty B-roll key on the following line makes an editable shared shot", async t => {
+for (const blank of ["", "<br>"]) test(`Split: a shared shot name moves inline ${blank ? "across a blank line" : "from the next line"}`, async t => {
   await enter(t, [["r1", "Hello", ""], ["r2", "World"]]);
   const visual = () => cell("r1", "visualText");
   visual().focus();
@@ -735,14 +736,56 @@ test("Split: naming a previously empty B-roll key on the following line makes an
   visual().focus();
   setCellSelection(visual(), 2);
   assert.equal(input(visual(), "insertLineBreak"), true);
+  if (blank) assert.equal(input(visual(), "insertLineBreak"), true);
   assert.equal(input(visual(), "insertText", "Desk"), true);
   cell("r2").focus();
+  await new Promise(setImmediate);
+  assert.deepEqual(hook.read().app.brollShots.map(shot => [shot.id, shot.name]), [[id, "Desk"]]);
+  const split = `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> <br>${blank}Desk<br>`;
+  written(hook.nativePeer.step("undo"));
+  await new Promise(setImmediate);
+  assert.equal(hook.read().app.rows[0].visualText, split);
+  assert.deepEqual(hook.read().app.brollShots, []);
+  written(hook.nativePeer.step("redo"));
   await new Promise(setImmediate);
   assert.deepEqual(hook.read().app.brollShots.map(shot => [shot.id, shot.name]), [[id, "Desk"]]);
   written(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [id], fields: { notes: "Wide angle" } }));
   await new Promise(setImmediate);
   assert.deepEqual(hook.read().app, hook.read().peer);
-  assert.equal(JSON.parse(buildSplitpageCopy(captureExportDocument())).brollShots[0].notes, "Wide angle");
+  const saved = buildSplitpageCopy(captureExportDocument());
+  const stored = parseSplitpageFile(saved), reopened = migrateRows(structuredClone(stored));
+  assert.equal(stored.brollShots[0].notes, "Wide angle");
+  hook.nativePeer.seedReader();
+  const reloaded = openCopy(t, hook.snapshot()).document();
+  const expected = `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> Desk<br>${blank}`;
+  assert.deepEqual({
+    editor: visual().innerHTML.replace(/\u200b/g, ""),
+    joined: hook.nativePeer.readLateReader().rows[0].visualText,
+    reloaded: reloaded.rows[0].visualText,
+    saved: stored.rows[0].visualText,
+    reopened: reopened.rows[0].visualText,
+    shots: reopened.brollShots.map(shot => [shot.id, shot.name, shot.notes])
+  }, { editor: expected, joined: expected, reloaded: expected, saved: expected, reopened: expected,
+    shots: [[id, "Desk", "Wide angle"]] });
+});
+
+test("Split: a stored shared shot with a split line keeps its name and joins on close", async t => {
+  await enter(t, [["r1", "Hello", "Desk"], ["r2", "World"]]);
+  const visual = cell("r1", "visualText");
+  visual.focus();
+  setCellSelection(visual, 0);
+  assert.equal(input(visual, "insertText", "B-roll: "), true);
+  cell("r2").focus();
+  await new Promise(setImmediate);
+  const inline = hook.read().app.rows[0].visualText;
+  written(hook.nativePeer.type("r1", 2, "\n", "visualText"));
+  await new Promise(setImmediate);
+  assert.match(hook.read().app.rows[0].visualText, /<br>Desk$/);
+  assert.deepEqual(currentBrollRecords().brollEntries().map(shot => [shot.name, shot.desc]), [["Desk", ""]]);
+  written(hook.nativePeer.closeBroll("r1"));
+  await new Promise(setImmediate);
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.read().app.rows[0].visualText, inline);
 });
 
 test("ordinary edits beside a B-roll chip do not rescan the rendered cell for folds", () => {

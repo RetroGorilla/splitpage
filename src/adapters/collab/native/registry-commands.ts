@@ -5,8 +5,10 @@ import { isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, 
 import { cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
 import { PERSON_NAME_MAX } from "../../../core/production/records.ts";
-import { brollInCell, brollMarkerLines, brollSeedLocation, brollSeedRef } from "../../../core/production/broll.ts";
-import { NATIVE_BROLL_GAP, nativeCellView, nativeStoredOffset } from "./inline.ts";
+import { brollInCell, brollMarkerLines, brollNameJoins, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
+import type { BrollNameJoin } from "../../../core/production/broll.ts";
+import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset } from "./inline.ts";
+import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
@@ -131,6 +133,28 @@ function appendShot(writes: Write[], root: Root, id: string, fields: Fields, ran
   append(writes, root, id, ordinary, rank, props as BrollProp[]);
 }
 
+function moveNativeBlankLines(text: Y.Text, items: readonly NativeDeltaItem[], from: number, to: number, after: number): void {
+  let offset = 0;
+  for (const item of items) {
+    const start = offset;
+    offset += nativeItemLength(item);
+    if (start >= to) break;
+    if (offset <= from || typeof item.insert !== "string") continue;
+    const part = item.insert.slice(Math.max(0, from - start), to - start);
+    text.insert(after, part, item.attributes ?? {});
+    after += part.length;
+  }
+}
+
+function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[], view: NativeCellView,
+  { from, to, blankEnd, after }: BrollNameJoin): number {
+  const start = nativeStoredOffset(view, from), end = nativeStoredOffset(view, to);
+  if (blankEnd > from + 1) moveNativeBlankLines(text, items, nativeStoredOffset(view, from + 1),
+    nativeStoredOffset(view, blankEnd), nativeStoredOffset(view, after));
+  text.delete(start, end - start);
+  return start;
+}
+
 export function closeNativeBroll(script: NativeScript, beat: string, stamp?: NativeEditStamp): NativeRecordOutcome {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
@@ -141,8 +165,15 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     const text = script.roots.visuals.get(beat);
     if (!(text instanceof Y.Text) || !script.reader.beatBoundary(beat)) return RECORD_UNCHANGED;
     const items = script.reader.visualItems(beat), view = nativeCellView(items), lines = brollMarkerLines(view.runs), claims = script.reader.brollClaims();
-    if (!lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
-    const found = brollInCell(view.runs), rows = script.reader.rows();
+    if (!lines.length) return RECORD_UNCHANGED;
+    const candidates = brollNameJoins(view.runs, (id, name) => {
+      const claim = claims.get(id);
+      return !id || claim?.state === "unnamed" || claim?.state === "named" && claim.name === name;
+    }, true);
+    const joins = new Map([...candidates].filter(([, { from, to }]) =>
+      nativeStoredOffset(view, to) - nativeStoredOffset(view, from) === to - from));
+    if (!joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
+    const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), root = script.roots.shots, order = slots(root, true);
     if (!order) return refuseRecord("stored");
@@ -151,12 +182,17 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
       const shot = found[ordinal], source = view.text.slice(line.start, line.end);
+      const join = joins.get(line.start);
       if (marker.key) {
         if (claims.get(marker.id)?.state === "unnamed" && shot?.name) {
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
           if (!planFields(writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
         }
+        if (join) splices.push(() => {
+          const from = deleteNativeBrollBreak(text, items, view, join);
+          if (join.space) text.insert(from, " ", {});
+        });
         continue;
       }
       const match = BROLL_MARKER_RE.exec(source);
@@ -177,6 +213,7 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
         audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
       writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
       splices.push(() => {
+        if (join) deleteNativeBrollBreak(text, items, view, join);
         if (match[0] === match[0].trimEnd()) text.insert(until, " ", { [NATIVE_BROLL_GAP]: id });
         if (!priorMarker) writeNativeBrollMarker(script.doc, text, until - 1, markerSource);
         text.insertEmbed(from, { k: id, label: (match[1] ?? "") + (match[2] ?? ""), [NATIVE_BROLL_SOURCE]: markerSource }, {});

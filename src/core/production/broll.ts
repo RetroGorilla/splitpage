@@ -4,7 +4,6 @@ import {
   BROLL_PROP_NAME_MAX,
   BROLL_STATUS_IDS,
   BROLL_TEXT_MAX,
-  brollCloseSource,
   brollPropKey,
   brollStatusId,
   normalizeBrollProps
@@ -18,8 +17,8 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../text/edits.ts";
-import { tagNameOf, tagStack } from "../text/runs.ts";
+import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
+import { projection, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -131,6 +130,8 @@ type BrollPropsChange = { at: number; props: BrollProp[] };
 
 type BrollDraft = { id: string; name: string; desc: string[] };
 
+export type BrollNameJoin = { from: number; to: number; after: number; blankEnd: number; space: boolean };
+
 function lastLine(lines: BrollLine[]): BrollLine {
   return lines[lines.length - 1] as BrollLine;
 }
@@ -175,11 +176,13 @@ function brollLineMarker(items: BrollLineItem[]): BrollMarker | null {
     if (it.atom && carriesOnlyComments(it.marks)) return { id: it.atom.id || "", key: it, rest: items.slice(i + 1) };
     break;
   }
-  const restored = items.findIndex(item => item.atom && brollCloseSource(item.atom.id));
+  const restored = items.findIndex(item => item.atom);
   if (restored > 0) {
     const key = items[restored] as BrollLineItem;
     const prefix = brollLineText(items.slice(0, restored));
-    if (BROLL_MARKER_RE.exec(prefix)?.[0] === prefix) return { id: key.atom?.id ?? "", key, rest: items.slice(restored + 1) };
+    if (BROLL_MARKER_RE.exec(prefix)?.[0] === prefix && BROLL_MARKER_RE.exec(key.text)?.[0] === key.text) {
+      return { id: key.atom?.id ?? "", key, rest: items.slice(restored + 1) };
+    }
   }
   const m = BROLL_MARKER_RE.exec(brollLineText(items));
   return m ? { id: "", key: null, rest: null, strip: m[0].length } : null;
@@ -189,7 +192,44 @@ function brollMarkerText(line: BrollLine, marker: BrollMarker): string {
   return marker.rest ? brollLineText(marker.rest) : brollLineText(line.items).slice(marker.strip);
 }
 
-export function brollInCell(cell: readonly Run[]): BrollItem[] {
+export function brollNameJoins(cell: readonly Run[], accept: (id: string, name: string) => boolean,
+  acrossBlankLines = false): ReadonlyMap<number, BrollNameJoin> {
+  const lines = brollCellLines(cell), joins = new Map<number, BrollNameJoin>();
+  let text: string | undefined;
+  for (const [index, line] of lines.entries()) {
+    const marker = brollLineMarker(line.items);
+    if (!marker || brollMarkerText(line, marker).trim()) continue;
+    text ??= projection(cell);
+    const labelEnd = marker.key ? marker.key.pos + 1 : line.start + (marker.strip ?? 0);
+    if (text.slice(labelEnd, line.end).trim()) continue;
+    let at = index + 1;
+    let next = lines[at];
+    while (acrossBlankLines && next && !text.slice(next.start, next.end).trim()) next = lines[++at];
+    if (!next || brollLineMarker(next.items)) continue;
+    const name = cappedName(brollLineText(next.items), BROLL_NAME_MAX);
+    if (!name || !accept(marker.id, name)) continue;
+    const nextText = text.slice(next.start, next.end);
+    const to = next.start + nextText.length - nextText.trimStart().length;
+    const from = line.end;
+    const space = !!text.charAt(from - 1).trim();
+    joins.set(line.start, { from, to, after: next.end, blankEnd: next.start, space });
+  }
+  return joins;
+}
+
+export function inlineBrollNames(cell: readonly Run[], joins: ReadonlyMap<number, BrollNameJoin>): readonly Run[] {
+  for (const { from, to, after, blankEnd, space } of [...joins.values()].reverse()) {
+    if (blankEnd > from + 1) {
+      const blanks = sliceCell(cell, from + 1, blankEnd);
+      cell = [...sliceCell(cell, 0, after), ...blanks, ...sliceCell(cell, after)];
+    }
+    cell = deleteRange(cell, from, to);
+    if (space) cell = insertText(cell, from, " ", {});
+  }
+  return cell;
+}
+
+export function brollInCell(cell: readonly Run[], storedName?: (id: string) => string | undefined): BrollItem[] {
   const out: BrollDraft[] = [];
   let open: BrollDraft | null = null;
   brollCellLines(cell).forEach(function (line) {
@@ -202,11 +242,12 @@ export function brollInCell(cell: readonly Run[]): BrollItem[] {
     if (open) open.desc.push(brollLineText(line.items));
   });
   return out.map(function (item) {
-    if (!item.name && brollCloseSource(item.id)) {
-      const named = item.desc.findIndex(line => !!line.trim());
-      if (named !== -1) {
-        item.name = cappedName(item.desc[named] ?? "", BROLL_NAME_MAX);
-        item.desc.splice(named, 1);
+    const savedName = !item.name && item.id ? storedName?.(item.id) : undefined;
+    if (savedName) {
+      const first = item.desc.findIndex(line => !!line.trim());
+      if (first !== -1 && cappedName(item.desc[first] ?? "", BROLL_NAME_MAX) === savedName) {
+        item.name = savedName;
+        item.desc.splice(first, 1);
       }
     }
     return { id: item.id, name: item.name, desc: cappedLongText(item.desc.join("\n").replace(/\s+$/, ""), BROLL_TEXT_MAX) };
@@ -249,12 +290,16 @@ export function brollMarkerLines(cell: readonly Run[]): BrollMarkerLine[] {
   return out;
 }
 
-export function collectBrollFromRows(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders): BrollFound[] {
+export function collectBrollFromRows(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders,
+  storedName?: (id: string) => string | undefined): BrollFound[] {
   const out: BrollFound[] = [];
   const seen: Record<string, boolean> = Object.create(null);
   (rows || []).forEach(function (row, rowIndex) {
     const props = readers.brollPropsInField(row.visualText);
-    readers.brollInField(row.visualText).forEach(function (found, ordinal) {
+    const lines = readers.brollInField(row.visualText);
+    const resolved = storedName && lines.some(line => !line.name && line.id && storedName(line.id))
+      ? brollInCell(readers.cellOf(row.visualText ?? ""), storedName) : lines;
+    resolved.forEach(function (found, ordinal) {
       const id = found.id && !seen[found.id] ? found.id : "";
       if (id) seen[id] = true;
       out.push({
@@ -445,11 +490,14 @@ export function brollEntries(
   keepLine?: (id: string) => boolean
 ): BrollEntry[] {
   const shots = state.brollShots;
-  const lines = collectBrollFromRows(state.rows, readers);
+  const byId = shotIndexById(shots);
+  const lines = collectBrollFromRows(state.rows, readers, keepLine ? id => {
+    const record = shots[byId[id] ?? -1];
+    return record?.origin === "script" ? record.name : undefined;
+  } : undefined);
   const live = keepLine ? lines.filter(({ id }) => keepLine(id)) : lines;
   const claimed: Record<string, boolean> = Object.create(null);
   const held = brollHeldIds(live);
-  const byId = shotIndexById(shots);
   const entries: BrollEntry[] = [];
 
   live.forEach(function (found) {

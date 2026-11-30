@@ -6,6 +6,9 @@ import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-o
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
+import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
+import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
+import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -73,4 +76,32 @@ for (const row of ROWS) test(`standalone leave: ${row.name}`, () => {
   const left = read(), after = undoOwner().sizes();
   undoOwner().undo(); undoOwner().flush();
   assert.deepEqual({ left, entries: after.undo - before.undo, undone: read() }, { left: row.left, entries: 1, undone: row.undone });
+});
+
+test("standalone leave: a name below an empty key moves inline and survives save and reopen", () => {
+  adoptReplacement(migrateRows({ title: "Standalone B-roll", paragraphsDecided: true, rows: [
+    { id: "r1", audioText: "Pour the coffee" }, { id: "r2", audioText: "Other" }
+  ] }));
+  const other = cellOf("audioText", "r2"), visual = () => cellOf("visualText");
+  type(visual(), 0, "B-roll: ");
+  other.focus();
+  visual().focus();
+  const point = posToDom(visual(), 2);
+  document.getSelection().setBaseAndExtent(point.node, point.offset, point.node, point.offset);
+  const event = new window.InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
+  assert.equal(visual().dispatchEvent(event), true);
+  document.getSelection().getRangeAt(0).insertNode(document.createElement("br"));
+  visual().dispatchEvent(new window.InputEvent("input", { inputType: "insertLineBreak", bubbles: true }));
+  type(visual(), 3, "Desk");
+  other.focus();
+  const stored = parseSplitpageFile(buildSplitpageFile(captureExportDocument()));
+  const reopened = migrateRows(structuredClone(stored));
+  const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk";
+  assert.deepEqual({
+    editor: currentDocument().rows[0].visualText,
+    saved: stored.rows[0].visualText,
+    reopened: reopened.rows[0].visualText,
+    names: reopened.brollShots.map(shot => shot.name)
+  }, { editor: expected, saved: expected, reopened: expected, names: ["Desk"] });
 });
