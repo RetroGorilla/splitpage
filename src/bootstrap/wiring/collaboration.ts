@@ -57,6 +57,7 @@ function openLeave() {
   const context = captureOperation();
   leaveDialog = mountLeaveDialog({
     owner: retainedSharingControls()?.role === "owner",
+    serverSaved: collaboration.snapshot().relay.serverSaved,
     async saveCopy() {
       if (!stillOwns(context)) return false;
       const files = localFileMenuControls();

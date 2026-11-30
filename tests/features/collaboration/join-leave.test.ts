@@ -13,7 +13,7 @@ for (const [name, mount, first, last] of [
     identity: { myColor: () => "", setCommentAuthor() {}, setMyColor() {} },
     check: async () => ({ kind: "failed", reason: "bad-link" }), settled() {}
   }).dispose, "#join-script-link", "[type=submit]"],
-  ["Leave", () => mountLeaveDialog({ leave: async () => true, saveCopy: async () => true }).dispose,
+  ["Leave", () => mountLeaveDialog({ serverSaved: true, leave: async () => true, saveCopy: async () => true }).dispose,
     "[data-dialog-cancel]", "[data-leave-script]"],
   ["Share", () => mountShareDialog({
     address: async () => null, share: async () => ({ kind: "not-configured" }), copy: async () => {}, settings() {}
@@ -155,7 +155,7 @@ for (const [reason, message] of [
 test("Leave only disconnects after Save a copy first succeeds", async t => {
   const leave = t.mock.fn(async () => true);
   let saved = false;
-  t.after(mountLeaveDialog({ leave, saveCopy: async () => saved }).dispose);
+  t.after(mountLeaveDialog({ serverSaved: false, leave, saveCopy: async () => saved }).dispose);
   const button = document.querySelector<HTMLButtonElement>("[data-save-copy]");
   assert.ok(button);
   assert.equal(button.textContent, "Save a copy first…");
@@ -171,9 +171,28 @@ test("Leave only disconnects after Save a copy first succeeds", async t => {
   assert.equal(document.querySelector("#leave-script-modal"), null);
 });
 
+for (const serverSaved of [false, true]) test(`Leave warns only without a server confirmation and still allows departure (serverSaved=${serverSaved})`, async t => {
+  const leave = t.mock.fn(async () => true);
+  const saveCopy = t.mock.fn(async () => true);
+  const dialog = mountLeaveDialog({ serverSaved, leave, saveCopy });
+  t.after(dialog.dispose);
+  const warning = document.querySelector("#leave-script-warning");
+  assert.equal(warning?.textContent, serverSaved ? undefined : "Some of your work may only be on this device. Save a copy first to keep it.");
+  assert.equal(document.querySelector('[role="dialog"]')?.getAttribute("aria-describedby"), serverSaved ? null : "leave-script-warning");
+  assert.equal(document.querySelector("[data-save-copy]")?.textContent, "Save a copy first…");
+  const button = document.querySelector<HTMLButtonElement>("[data-leave-script]");
+  assert.ok(button);
+  assert.equal(button.disabled, false);
+  button.click();
+  await Promise.resolve();
+  assert.equal(leave.mock.callCount(), 1);
+  assert.equal(saveCopy.mock.callCount(), 0);
+  assert.equal(dialog.signal.aborted, true);
+});
+
 test("cancelling the file-copy choice leaves the Leave dialog open without an error", async t => {
   const leave = t.mock.fn(async () => "cancelled" as const);
-  const dialog = mountLeaveDialog({ leave, saveCopy: async () => true });
+  const dialog = mountLeaveDialog({ serverSaved: true, leave, saveCopy: async () => true });
   t.after(dialog.dispose);
   const button = document.querySelector<HTMLButtonElement>("[data-leave-script]");
   assert.ok(button);

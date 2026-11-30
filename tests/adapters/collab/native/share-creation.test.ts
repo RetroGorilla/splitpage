@@ -192,7 +192,7 @@ test("sharing uploads pictures from the original in the background and clears th
     assert.equal((await f.share()).kind, "shared");
     await waitForStatus("Saved on this device · uploading pictures", "pending");
     releasePut.resolve();
-    await waitForStatus("Saved on this device", "ok");
+    await waitForStatus("Saved to server", "ok");
     const created = f.creates[0];
     assert.ok(created?.guest);
     const response = await realFetch(f.address + "/api/scripts/" + created.scriptId + "/pictures/" + picture.sha256, {

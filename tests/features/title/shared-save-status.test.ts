@@ -116,6 +116,10 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
         label: "Saved on this device", state: "ok", actionable: false
       },
       {
+        run: () => h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true }),
+        label: "Saved to server", state: "ok", actionable: false
+      },
+      {
         run: () => h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2, serverSaved: false }),
         label: "Saved on this device · syncing", state: "pending", actionable: false
       },
@@ -168,7 +172,9 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
       assert.equal(wrBtn.getAttribute("data-state"), c.state);
       assert.equal(wrBtn.getAttribute("data-actionable"), String(c.actionable));
       assert.equal(wrBtn.disabled, !c.actionable);
-      assert.equal(FORBIDDEN_SERVER_CLAIM.test(btn.textContent ?? ""), false);
+      const claimsServerSave = FORBIDDEN_SERVER_CLAIM.test(btn.textContent ?? "");
+      assert.equal(claimsServerSave, c.label === "Saved to server");
+      if (claimsServerSave) assert.equal(h.collab.snapshot().relay.serverSaved, true);
       assert.equal(FORBIDDEN_SERVER_CLAIM.test(btn.title), false);
     }
 

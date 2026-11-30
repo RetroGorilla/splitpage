@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { MessageType } from "@hocuspocus/provider";
 import { IDBObjectStore } from "fake-indexeddb";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
+import { openWriter } from "../../../../collab-server/storage.ts";
+import { DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
 import { createMemoryBackend, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
@@ -19,7 +23,8 @@ import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/share
 import { writerControls } from "../../../../src/bootstrap/wiring/writer.ts";
 import { REPLICAS, seedSession, typeAt, type OpenReplica } from "./local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
-import { NAME, serverHarness } from "./server-harness.ts";
+import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 
 const png = Uint8Array.from(Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
@@ -53,6 +58,25 @@ function capture() {
   return { connect, replica() { assert.ok(replica); return replica; } };
 }
 
+function observeStateless(t: TestContext, receive: (payload: string, forward: () => void) => void) {
+  const onMessage = StateFirstProvider.prototype.onMessage;
+  t.mock.method(StateFirstProvider.prototype, "onMessage", function (this: StateFirstProvider, event: MessageEvent) {
+    const frame = createDecoder(new Uint8Array(event.data as ArrayBuffer));
+    readVarString(frame);
+    if (readVarUint(frame) === MessageType.Stateless) {
+      receive(readVarString(frame), () => onMessage.call(this, event));
+    } else {
+      onMessage.call(this, event);
+    }
+  });
+}
+
+function assertSaveLabels(label: string) {
+  assert.equal(el("btn-save").textContent, label);
+  assert.equal(el("writer-collab-status").querySelector(".writer-collab-label")?.textContent, label);
+  assert.equal(el("fm-card-meta").textContent, label + " · Shared script");
+}
+
 before(async () => {
   await bootApp();
   window.Element.prototype.scrollBy = () => {};
@@ -65,7 +89,7 @@ after(async () => {
   closeApp();
 });
 
-test("relay join renders Saved on this device, File menu hides file-only controls, and picture upload status appears and clears", { timeout: 20_000 }, async t => {
+test("relay join renders Saved to server on all surfaces, withholds it during picture upload, and hides file-only controls", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
   kit.seed();
   const run = kit.launch();
@@ -94,18 +118,21 @@ test("relay join renders Saved on this device, File menu hides file-only control
   assert.deepEqual(result, { ok: true });
   t.after(async () => {
     putFinish.resolve(new Response(null, { status: 201 }));
+    writerControls()?.closeWriter();
     if (sharedSession()) await hook().leave();
   });
 
-  await waitUntil(() => connected && el("btn-save").textContent === "Saved on this device", t.signal);
+  await waitUntil(() => connected && el("btn-save").textContent === "Saved to server", t.signal);
   assert.equal(el("btn-save").getAttribute("data-state"), "ok");
   assert.equal((el("btn-save") as HTMLButtonElement).disabled, true);
 
+  writerControls()?.openWriter();
+  assert.equal(el("writer").hidden, false);
   toggleFileMenu(true);
   assert.equal(el("menu-autosave").hidden, true);
   const createBundle = document.querySelector<HTMLElement>('#file-menu [data-file-action="create-bundle"]');
   assert.equal(createBundle?.hidden, true);
-  assert.equal(el("fm-card-meta").textContent, "Saved on this device · Shared script");
+  assertSaveLabels("Saved to server");
 
   const picture = intern(png);
   assert.ok(picture);
@@ -119,13 +146,142 @@ test("relay join renders Saved on this device, File menu hides file-only control
   await putStarted.promise;
   await waitUntil(() => el("btn-save").textContent === "Saved on this device · uploading pictures", t.signal);
   assert.equal(el("btn-save").getAttribute("data-state"), "pending");
-  assert.equal(el("fm-card-meta").textContent, "Saved on this device · uploading pictures · Shared script");
+  assertSaveLabels("Saved on this device · uploading pictures");
 
   putFinish.resolve(new Response(null, { status: 201 }));
-  await waitUntil(() => el("btn-save").textContent === "Saved on this device", t.signal);
+  await waitUntil(() => el("btn-save").textContent === "Saved to server", t.signal);
   assert.equal(el("btn-save").getAttribute("data-state"), "ok");
-  assert.equal(el("fm-card-meta").textContent, "Saved on this device · Shared script");
+  assertSaveLabels("Saved to server");
 
+  toggleFileMenu(false);
+  writerControls()?.closeWriter();
+  assert.deepEqual(await hook().leave(), { ok: true });
+});
+
+for (const cause of ["old relay", "quarantined script", "pending barrier", "storage-unavailable"] as const) {
+  test(`the app uses device-only wording with ${cause}`, { timeout: 20_000 }, async t => {
+    const kit = serverHarness(t);
+    const state = kit.seed();
+    kit.provision(NAME);
+    using db = openWriter(kit.directory);
+    if (cause === "quarantined script") {
+      db.prepare("INSERT INTO update_quarantine VALUES (?, 1, ?, 1, NULL, 0, 'uncovered', 2, NULL)")
+        .run(NAME, Uint8Array.of(0, 0));
+    }
+    let releaseReceipt: (() => void) | undefined;
+    let refused = false;
+    let announced = false;
+    observeStateless(t, (payload, forward) => {
+      if (payload === DURABLE_ACKS) {
+        announced = true;
+        if (cause === "old relay") return;
+      }
+      if (cause === "pending barrier" && payload.includes(JSON.stringify(DURABLE_ACK))) {
+        releaseReceipt = forward;
+        return;
+      }
+      forward();
+      if (payload === STORAGE_UNAVAILABLE) refused = true;
+    });
+    const port = await kit.launch().port();
+    assert.deepEqual(await hook().enterRetained({
+      deployment: "status-" + cause.replaceAll(" ", "-"), script: NAME, relayUrl: "ws://127.0.0.1:" + port,
+      invitation: { token: kit.invitation().token, state }
+    }), { ok: true });
+    t.after(async () => {
+      toggleFileMenu(false);
+      if (sharedSession()) await hook().leave();
+    });
+    toggleFileMenu(true);
+
+    if (cause === "storage-unavailable") {
+      await waitUntil(() => el("btn-save").textContent === "Saved to server", t.signal);
+      db.exec("CREATE TRIGGER refuse_receipt BEFORE INSERT ON update_journal BEGIN SELECT RAISE(ABORT, 'receipt test'); END");
+      const title = el("doc-title") as HTMLInputElement;
+      title.focus();
+      title.setSelectionRange(0, 0);
+      assert.equal(title.dispatchEvent(new window.InputEvent("beforeinput", {
+        bubbles: true, cancelable: true, inputType: "insertText", data: "Edit under failed journal write"
+      })), false);
+      await waitUntil(() => refused, t.signal);
+    } else if (cause === "pending barrier") {
+      await waitUntil(() => releaseReceipt !== undefined, t.signal);
+    }
+    const deviceLabel = cause === "storage-unavailable" ? "Saved on this device · syncing" : "Saved on this device";
+    await waitUntil(() => el("btn-save").textContent === deviceLabel, t.signal);
+    assertSaveLabels(deviceLabel);
+    assert.equal(collaborationState().snapshot().relay.serverSaved, false);
+    assert.equal(announced, cause !== "quarantined script");
+
+    if (releaseReceipt) {
+      releaseReceipt();
+      await waitUntil(() => el("btn-save").textContent === "Saved to server", t.signal);
+      assertSaveLabels("Saved to server");
+    }
+    toggleFileMenu(false);
+    assert.deepEqual(await hook().leave(), { ok: true });
+  });
+}
+
+test("a real picture quota refusal withholds the server label before and after reconnect", { timeout: 20_000 }, async t => {
+  const kit = serverHarness(t);
+  const state = kit.seed();
+  kit.provision(NAME);
+  {
+    using db = openWriter(kit.directory);
+    db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)")
+      .run(NAME, "0".repeat(64), 200 * 1024 * 1024, "image/png");
+  }
+  const port = await kit.launch().port();
+  const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, new RelaySignals(t.signal), ORIGIN);
+  t.after(() => bridge.close());
+  const relayUrl = await bridge.listen();
+  const bridgeOrigin = new URL(relayUrl).host;
+  let receipts = 0;
+  observeStateless(t, (payload, forward) => {
+    forward();
+    if (payload.includes(JSON.stringify(DURABLE_ACK))) receipts++;
+  });
+  const uploads: number[] = [];
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await realFetch(String(input).replace(`http://${bridgeOrigin}/`, `http://127.0.0.1:${port}/`), init);
+    if (init?.method === "PUT") uploads.push(response.status);
+    return response;
+  });
+  assert.deepEqual(await hook().enterRetained({
+    deployment: "status-picture-quota", script: NAME, relayUrl, invitation: { token: kit.invitation().token, state }
+  }), { ok: true });
+  t.after(async () => {
+    toggleFileMenu(false);
+    if (sharedSession()) await hook().leave();
+  });
+  toggleFileMenu(true);
+  await waitUntil(() => el("btn-save").textContent === "Saved to server", t.signal);
+  const seen: string[] = [];
+  t.after(collaborationState().onChange(snapshot => { if (snapshot.active) seen.push(sharedSaveStatus(snapshot).label); }));
+  const beforeEdit = receipts;
+  const picture = intern(png);
+  assert.ok(picture);
+  assert.deepEqual(await persist([picture.sha256]), []);
+  const row = currentDocument()?.rows[0];
+  assert.ok(row);
+  const { nativeEditorRecords } = await import("../../../../src/bootstrap/wiring/shared-session.ts");
+  assert.equal(nativeEditorRecords()?.gallery(row.id, "Picture added", r => {
+    addGalleryPicture(r, picture, "pixel.png");
+    return true;
+  }).changed, true);
+
+  await waitUntil(() => uploads.length === 1 && receipts > beforeEdit && el("btn-save").textContent === "Saved on this device", t.signal);
+  assertSaveLabels("Saved on this device");
+  const beforeReconnect = receipts;
+  bridge.links[0]?.cut();
+  await waitUntil(() => el("btn-save").textContent === "Offline · saved on this device", t.signal);
+  assertSaveLabels("Offline · saved on this device");
+  await waitUntil(() => uploads.length === 2 && receipts > beforeReconnect && el("btn-save").textContent === "Saved on this device", t.signal);
+  assertSaveLabels("Saved on this device");
+  assert.deepEqual(uploads, [413, 413]);
+  assert.equal(seen.includes("Saved to server"), false, JSON.stringify(seen));
   toggleFileMenu(false);
   assert.deepEqual(await hook().leave(), { ok: true });
 });
@@ -209,7 +365,7 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
   });
 
   await waitUntil(() => connected && collaborationState().snapshot().relay.serverSaved
-    && el("btn-save").textContent === "Saved on this device", t.signal);
+    && el("btn-save").textContent === "Saved to server", t.signal);
   writerControls()?.openWriter();
   assert.equal(el("writer").hidden, false);
 
@@ -283,7 +439,7 @@ test("merge over 15 MB limit via relay onStateless never shows offline or saved,
     if (sharedSession()) await hook().leave();
   });
 
-  await waitUntil(() => connected && el("btn-save").textContent === "Saved on this device", t.signal);
+  await waitUntil(() => connected && el("btn-save").textContent === "Saved to server", t.signal);
   const picture = intern(png);
   assert.ok(picture);
   assert.deepEqual(await persist([picture.sha256]), []);
@@ -353,7 +509,7 @@ test("picture persist failure shows Could not save on this device, opens banner,
     if (sharedSession()) await hook().leave();
   });
 
-  await waitUntil(() => connected && el("btn-save").textContent === "Saved on this device", t.signal);
+  await waitUntil(() => connected && el("btn-save").textContent === "Saved to server", t.signal);
   const picture = intern(png);
   assert.ok(picture);
   const { nativeEditorRecords } = await import("../../../../src/bootstrap/wiring/shared-session.ts");
@@ -367,7 +523,7 @@ test("picture persist failure shows Could not save on this device, opens banner,
   failBlobPersist = false;
   putFinish.resolve(new Response(null, { status: 201 }));
   el("save-error-retry").click();
-  await waitUntil(() => el("save-error-banner").hidden && el("btn-save").textContent === "Saved on this device", t.signal);
+  await waitUntil(() => el("save-error-banner").hidden && el("btn-save").textContent === "Saved to server", t.signal);
   assert.deepEqual(await hook().leave(), { ok: true });
 });
 

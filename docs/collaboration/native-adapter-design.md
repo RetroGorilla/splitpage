@@ -228,7 +228,7 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | --- | --- | --- |
 | Empty Writer | An empty shared script in Writer shows a first-beat input (`.empty-script-input`) for typing and IME composition, placing the narration caret after the first committed text. On app stop, an unfinished composition in that field is discarded and the empty script lands as an unsaved standalone copy. | [Native hook app tests](../../src/test/shared-native-hook-mapped-app.test.mjs), [native app stop test](../../src/test/shared-native-routes-lifecycle-app.test.mjs) |
 | Script title | Shared title edits write the title text without changing `titleOrigin` (local file-naming metadata). | [Shared editor fixes app tests](../../src/test/shared-native-editor-fixes-app.test.mjs) |
-| Saving | `#btn-save` reports the copy on this device and the relay's progress, such as `Saved on this device · syncing` or `Offline · saved on this device`. It never claims the relay stored the change. Autosave and **Create bundle…** are hidden. | [Shared save status tests](../../tests/features/title/shared-save-status.test.ts) |
+| Saving | The header, File menu and Writer use the same status. **Saved to server** requires a written local copy, a confirmed durability barrier and positive relay evidence for every required picture. Other states use the device wording, such as **Saved on this device · syncing** or **Offline · saved on this device**. Autosave and **Create bundle…** are hidden. | [Shared save status tests](../../tests/features/title/shared-save-status.test.ts), [Shared scripts](../architecture/saving.md#shared-scripts) |
 | The original file | On the desktop that shared a saved file, the shared script writes itself into that file one way, after edits settle and on close. The file is never read back. Leave and Stop sharing first need a checked write or a choice. Other devices keep no file copy. | [File copy departure tests](../../tests/adapters/collab/native/file-copy-departure-app.test.ts), [the desktop file copy](#the-desktop-file-copy-stage-4-part-8) |
 | Version history | The History panel lists versions kept by the relay, not this device's snapshots, and needs a connection. A version opens read-only. **Save a copy…** makes a standalone file with a new `docId`, and **Put this beat back** adds a fresh beat as one undo step. Restoring a whole version for everyone is not available. A version names the people who edited since the previous version, by the names they typed. The source file's own versions appear only when it is opened as an ordinary document. | [Shared history app tests](../../tests/adapters/collab/native/shared-history-app.test.ts) |
 | Joined row removal | A joined row keeps its member beats. The row's Remove acts on its visible head. | [#1682](https://github.com/RetroGorilla/splitpage/pull/1682) |
@@ -906,6 +906,7 @@ Decided by the owner: rows 1 to 13 on 2026-11-18; row 4's new form and rows 14 t
 | 17 | The offline notice flags a production tag lost through someone's unseen delete and undo | The person returning is told; one who stayed online is not | Owner, E12, E16 |
 | 18 | A marker whose record or visual cell is missing is not a row: its narration reads into the row above, and nothing is written (rule (g), E17's option R) | Section 10 | Owner, E17 |
 | 19 | On 2026-11-20 the owner reviewed the [six-row stop table](#server-stop-results-and-backup-runbook) and kept stock snapshot storage for the first version. The update journal and durability receipts are deferred. With default settings about 12 seconds of edits can be waiting on a healthy host, plus encoding and commit time | Clean stops kept the edit in 6 of 6 runs. Returning copies restored uncommitted edits in 2 of 2 kill cases. The edits were lost in both cases where every copy was gone. The first version makes no "saved to server" claim | Owner, E13, slice 7d |
+| 19 superseded | On 2026-11-29 the owner approved a relay write-ahead journal, request-id barrier and **Saved to server** only with positive evidence for every required picture. The provider sends updates without a flush delay. Quarantined scripts remain editable, report the preserved bad row and uncovered suffix in `/api/status`, and withhold receipts until recovery is verified. | The label covers this device's edits through the confirmed barrier. Older relays keep the device wording. | Owner, durability decisions 1, 2, 2b and 3 |
 
 **The guide for same-spot, same-moment conflicts** (owner): it is enough if they merge without losing data about
 nine times in ten; a guide, not a hard rule, and stricter where a defect must never happen (section 6).
@@ -1260,8 +1261,10 @@ someone else changed or removed. "Put it back" makes a fresh beat from what the 
 - **Seen and unseen** edits to visual text, visual tags, status and fields still leave identical evidence (4 of 4
   pairs, E16), hence decision 12's possible clash.
 - **Tags** (decision 17): E16's sweep lost 6 of 28 unseen tags and flagged all 6.
-- **Journal clearing:** an entry clears on the server's "applied" status, which under decision 19's storage means
-  applied in memory, not stored. An edit a server stop then loses is not listed (appendix I).
+- **Journal clearing:** the offline notice still uses the provider's "applied" status for online entries and checks
+  pending entries for clashes on reconnect before clearing them. The status can arrive even if an apply fails or an
+  update waits on a dependency. **Saved to server** requires separate evidence from the durability barrier and the
+  relay's picture confirmations ([Shared scripts](../architecture/saving.md#shared-scripts)).
 - **Who is told:** only the returning person. Someone online sees a removed row they edited go with no message;
   their edits return if the remover undoes, and a tag lost that way goes untold (E16; appendix I).
 
@@ -1411,7 +1414,8 @@ The owner chose option A on 2026-11-20.
 
 The older plan's [Server storage](../COLLABORATION-PLAN.md#server-storage) and [Durability receipts](../COLLABORATION-PLAN.md#durability-receipts) require a committed update journal before a durable receipt. Its update supersedes that first-version choice. After reviewing the [server-stop results](#server-stop-results-and-backup-runbook), the owner confirmed [decision 19](#decisions-made) on 2026-11-20. The first version uses stock snapshots and makes no "saved to server" claim.
 
-On `main`, the relay stores SQLite snapshots. The provider's applied acknowledgement carries no durability receipt.
+At that decision, the relay stored SQLite snapshots. The provider's applied acknowledgement carried no durability
+receipt. The superseding decision is recorded in the [decision table](#decisions-made).
 
 - **A.** Keep snapshots if the server-stop results are acceptable to the owner. Recent edits can be missing from the server after a stop, and a person gets no receipt that they were saved there.
 - **B.** Require the journal and durable receipts before others use the layer. A person can tell which edits were committed to server storage before a server process stop.

@@ -101,6 +101,10 @@ test("File menu shows the shared card status and hides Autosave and Create bundl
     assert.equal(h.el("fm-card-name").textContent, "Pilot Episode");
     assert.equal(h.el("fm-card-meta").textContent, "Saved on this device · Shared script");
 
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true });
+    h.menu.refreshOpenFileMenu();
+    assert.equal(h.el("fm-card-meta").textContent, "Saved to server · Shared script");
+
     h.collab.setPictures({ checking: 0, uploading: 1, downloading: 0 });
     h.menu.refreshOpenFileMenu();
     assert.equal(h.el("fm-card-meta").textContent, "Saved on this device · uploading pictures · Shared script");
