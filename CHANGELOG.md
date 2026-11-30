@@ -35,6 +35,14 @@ appear in the app under **Help**. The format follows
 - A browser signed in to a relay account that the relay operator allows to
   host can share a script, with the same link password, version naming, link
   reset and stop sharing controls as the desktop app.
+- Relay: an owner can offer a shared script to another account, which
+  accepts it to become the owner while the former owner stays on as an
+  editor. Owners can also let editors with an account restore earlier
+  versions.
+- Shared scripts can change owners from **Sharing & people**, and an owner
+  can claim a script shared before accounts there. The previous owner stays
+  on as an Editor, and an owner can let signed-in Editors restore versions
+  independently of version naming.
 
 ### Changed
 - Shared scripts no longer have a fixed 15 MB size limit. A single transfer
