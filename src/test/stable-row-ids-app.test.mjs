@@ -583,6 +583,37 @@ for (const ancestor of ["missing", "without the thread"]) {
   });
 }
 
+test("#1132 review: a later disk edit of a recovered reply cannot hide the draft text on replay", async () => {
+  const disk = markedSource();
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.comments[0].replies[0].body = "Original draft edit";
+  disk.comments[0].replies[0].body = "Disk edit";
+  const first = await recover(disk, base, mine);
+  const saved = JSON.parse(buildSplitpageFile(exportDocumentOf(first.doc)));
+  const recovered = saved.comments[0].replies.find(r => r.body === "Original draft edit");
+  assert.ok(recovered && recovered.id !== "r1");
+  recovered.body = "Later disk edit to recovered reply";
+  const { doc } = await recover(saved, base, mine);
+  assertOneAnchoredThread(doc, ["Disk edit", "Later disk edit to recovered reply", "Original draft edit"]);
+  const again = await recover(saved, base, mine);
+  assert.deepEqual(again.doc.comments, doc.comments);
+});
+
+test("#1132 review: equal draft text in two different replies is kept for each reply", async () => {
+  const disk = markedSource();
+  disk.comments[0].replies.push({ id: "r2", body: "Second reply", author: "Cy", createdAt: "2026-11-01T10:00:00.000Z" });
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.comments[0].replies.forEach(r => { r.body = "OK"; });
+  disk.comments[0].replies[0].body = "Disk one";
+  disk.comments[0].replies[1].body = "Disk two";
+  const { outcome, doc } = await recover(disk, base, mine);
+  assert.equal(outcome, "merged");
+  assertOneAnchoredThread(doc, ["Disk one", "Disk two", "OK", "OK"]);
+  assert.deepEqual(doc.comments[0].replies.filter(r => r.body === "OK").map(r => [r.author, r.createdAt]).sort(), [
+    ["Bo", "2026-11-01T09:00:00.000Z"], ["Cy", "2026-11-01T10:00:00.000Z"]
+  ]);
+});
+
 test("#1132: replies added on both sides still join one thread", async () => {
   const disk = { ...raw(), rows: [{ id: "scene", audioText: quoted("Script.") }], comments: [
     { id: "thread", rowId: "scene", anchorId: "quote", field: "audioText", body: "Note", replies: [{ id: "reply", body: "Original reply" }] }

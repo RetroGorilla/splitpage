@@ -5,25 +5,28 @@ import { mergeComments } from "../../core/merge/rows.ts";
 
 function droppedText(base: DocumentComment | undefined, mine: DocumentComment, disk: DocumentComment): DocumentReply[] {
   const merged = mergeComments(null, { rows: [], comments: [mine] }, { rows: [], comments: [disk] })[0];
-  const kept = new Set([merged?.body, ...(merged?.replies || []).map(reply => reply.body)]);
-  const taken = new Set([...(mine.replies || []), ...(disk.replies || [])].map(reply => reply.id));
+  const replies = new Map((merged?.replies || []).map(reply => [reply.id, reply.body]));
   const baseReplies = new Map((base?.replies || []).map(reply => [reply.id, reply]));
   const extra: DocumentReply[] = [];
   function keep(origin: string, reply: DocumentReply): void {
-    const id = "rp-recovery-" + sha256Hex(JSON.stringify([mine.id, origin, reply.body])).slice(0, 24);
-    if (kept.has(reply.body) || taken.has(id)) return;
-    kept.add(reply.body);
-    taken.add(id);
-    extra.push({ ...reply, id });
+    const wanted = "rp-recovery-" + sha256Hex(JSON.stringify([mine.id, origin, reply.author ?? null, reply.body])).slice(0, 24);
+    for (let id = wanted, suffix = 0; ; id = wanted + "-" + (++suffix)) {
+      if (!replies.has(id)) {
+        replies.set(id, reply.body);
+        extra.push({ ...reply, id });
+        return;
+      }
+      if (replies.get(id) === reply.body) return;
+    }
   }
   for (const side of [mine, disk]) {
-    if (!base || side.body !== base.body) {
+    if ((!base || side.body !== base.body) && side.body !== merged?.body) {
       keep("note", { id: "", body: side.body, author: side.author, createdAt: side.updatedAt || side.createdAt || null });
     }
   }
   for (const side of [mine, disk]) {
     for (const reply of side.replies || []) {
-      if (reply.body !== baseReplies.get(reply.id)?.body) keep("reply\u0000" + reply.id, reply);
+      if (reply.body !== baseReplies.get(reply.id)?.body && reply.body !== replies.get(reply.id)) keep("reply\u0000" + reply.id, reply);
     }
   }
   return extra;
