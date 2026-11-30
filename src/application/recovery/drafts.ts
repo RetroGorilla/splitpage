@@ -1,4 +1,5 @@
 import { NO_DESTINATION } from "../transitions/ports.ts";
+import { separateCompetingThreads } from "./competing-threads.ts";
 import { prepareIdentityReplacement } from "./identity-replacement.ts";
 import { createCaptureSchedule } from "./capture-schedule.ts";
 import { cloneState } from "../../core/document/clone.ts";
@@ -516,7 +517,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       return "applied";
     }
 
-    const prepared = prepareIdentityReplacement(base, mine, disk, live().entry.cell);
+    const prepared = prepareIdentityReplacement(base, separateCompetingThreads(base, mine, disk), disk, live().entry.cell);
     const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
       recovery: true,
       awaitUndoPoint: true,
