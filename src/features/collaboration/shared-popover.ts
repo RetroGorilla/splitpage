@@ -9,7 +9,6 @@ function avatar(person: PresencePeer): HTMLElement {
   element.style.setProperty("--size", "18px");
   element.style.setProperty("--presence", person.color);
   element.setAttribute("aria-hidden", "true");
-  element.title = person.name;
   element.textContent = person.name.trim().split(/\s+/u).slice(0, 2)
     .map(word => Array.from(word)[0]).join("").toUpperCase();
   return element;
@@ -119,7 +118,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   }
 
   function jump(person: PresencePeer | undefined): void {
-    if (!person?.beat || !person.side) return;
+    if (!person?.beat || !person.side || !ports.document.numbering().beats[person.beat]) return;
     close();
     const target = ports.revealBeat(person.beat, person.side);
     if (!target) return;
@@ -130,9 +129,9 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     ], { id: "presence-jump", duration: 1100 });
   }
 
-  function syncPeople(online: boolean): void {
+  function syncPeople(online: boolean, beatsChanged = false): void {
     const peers = online ? ports.presence.peers() : undefined;
-    if (lastPeers === peers) return;
+    if (lastPeers === peers && (!beatsChanged || !peers?.length)) return;
     const previous = lastPeers ?? [];
     lastPeers = peers;
     const hidden = !online;
@@ -142,6 +141,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     }
     if (hereSection.hidden !== hidden) hereSection.hidden = hidden;
     const current = peers ?? [];
+    const beats = current.length ? ports.document.numbering().beats : null;
     const focused = here.contains(document.activeElement) ? document.activeElement : null;
     const active = document.activeElement;
     const focusedAvatar = active instanceof window.HTMLButtonElement && avatars.contains(active) ? active : null;
@@ -161,6 +161,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
         const top = document.createElement("button");
         top.type = "button";
         top.className = "shared-avatar-jump";
+        top.onmousedown = event => { if (event.button === 0) event.preventDefault(); };
         top.onclick = button.onclick = () => jump(people.get(person.clientId)?.person);
         entry = { button, top, person };
         people.set(person.clientId, entry);
@@ -168,17 +169,17 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       }
       if (entry.person.name !== person.name || entry.person.color !== person.color || !entry.button.firstChild) {
         entry.button.replaceChildren(avatar(person), person.name);
-        const icon = avatar(person);
-        icon.removeAttribute("title");
-        entry.top.replaceChildren(icon);
+        entry.top.replaceChildren(avatar(person));
       }
       entry.person = person;
-      const disabled = !person.beat || !person.side;
+      const disabled = !person.beat || !person.side || !beats?.[person.beat];
       if (entry.button.disabled !== disabled) entry.button.disabled = entry.top.disabled = disabled;
       const label = disabled ? person.name + " · No beat selected" : "Jump to " + person.name;
       if (entry.top.title !== label) {
-        entry.top.title = label;
-        entry.top.setAttribute("aria-label", label);
+        for (const control of [entry.top, entry.button]) {
+          control.title = label;
+          control.setAttribute("aria-label", label);
+        }
       }
       if (topButtons.length < shown.length) topButtons.push(entry.top);
     }
@@ -365,9 +366,13 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     void run(() => ports.manage("stop"), "Could not stop sharing. Check the relay connection and try again.");
   };
   const unsubscribe = ports.collaboration.onChange(sync);
-  const unsubscribePeople = ports.presence.onChange(() => {
+  function syncOnlinePeople(beatsChanged = false): void {
     const { active, relay, refusal, mergeTooLarge } = ports.collaboration.snapshot();
-    syncPeople(active && relay.connected && relay.firstSyncDone && !refusal && !mergeTooLarge);
+    syncPeople(active && relay.connected && relay.firstSyncDone && !refusal && !mergeTooLarge, beatsChanged);
+  }
+  const unsubscribePeople = ports.presence.onChange(syncOnlinePeople);
+  const unsubscribeBeats = ports.document.onChange(({ changes }) => {
+    if (changes.whole || changes.rowsRemoved.length || changes.rowsInserted.length) syncOnlinePeople(true);
   });
   sync();
   return {
@@ -376,6 +381,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       disposed = true;
       unsubscribe();
       unsubscribePeople();
+      unsubscribeBeats();
       window.removeEventListener("resize", resize);
       passwordDialog?.dispose();
       jumpHighlight?.cancel();

@@ -191,28 +191,23 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
   const popover = mountSharedPopover({
     collaboration,
     presence,
+    document: documentReader,
     revealBeat(id, side) {
-      registry.invoke("reveal-row", "button", id);
       const beat = '[data-id="' + cssAttr(id) + '"]';
       const writer = writerControls()?.writerFlowControl();
+      let target: HTMLElement | null;
       if (writer) {
-        if (side === "visualText") {
-          const visual = document.querySelector<HTMLElement>(".wr-flow-visual-text" + beat);
-          if (visual && !visual.closest("[hidden]")) {
-            visual.focus({ preventScroll: true });
-            return visual;
-          }
+        const visual = side === "visualText" ? document.querySelector<HTMLElement>(".wr-flow-visual-text" + beat) : null;
+        target = visual && !visual.closest("[hidden]") ? visual : document.querySelector<HTMLElement>("#writer-doc .wr-beat" + beat);
+      } else {
+        const row = document.querySelector<HTMLElement>("#rows .row" + beat);
+        target = row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]') ?? row;
+        if (!target) {
+          const scene = documentReader.numbering().beats[id]?.scene;
+          target = scene ? document.querySelector<HTMLElement>('#rows .section-header[data-section-id="' + cssAttr(scene.id ?? "") + '"]') : null;
         }
-        const narration = document.querySelector<HTMLElement>("#writer-doc .wr-beat" + beat);
-        writer.caret(id, 0);
-        narration?.scrollIntoView({ block: "center", behavior: "instant" });
-        return narration;
       }
-      const row = document.querySelector<HTMLElement>("#rows .row" + beat);
-      const cell = row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]');
-      const target = cell ?? row;
       target?.scrollIntoView({ block: "center", behavior: "instant" });
-      cell?.focus({ preventScroll: true });
       return target;
     },
     membership: retainedSharingControls,

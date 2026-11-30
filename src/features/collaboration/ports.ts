@@ -49,6 +49,7 @@ export type SharingOperation =
 export interface SharedPopoverPorts {
   readonly collaboration: CollaborationReads;
   readonly presence: PresenceReads;
+  readonly document: Pick<DocumentReader, "numbering" | "onChange">;
   readonly revealBeat: (id: string, side: "audioText" | "visualText") => HTMLElement | null;
   readonly membership: () => {
     readonly localOnlyEdits?: boolean;

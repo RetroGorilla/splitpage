@@ -92,6 +92,7 @@ export function fakeSharedPopover(overrides: Partial<SharedPopoverPorts> = {}) {
   const management: Parameters<SharedPopoverPorts["manage"]>[] = [];
   const ports: SharedPopoverPorts = {
     presence,
+    document: fakeDocument().document,
     revealBeat: () => null,
     collaboration,
     membership: () => null,

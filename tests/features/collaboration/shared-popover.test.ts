@@ -4,6 +4,9 @@ import type { TestContext } from "node:test";
 import { mountSharedPopover } from "../../../src/features/collaboration/shared-popover.ts";
 import type { SharedPopoverPorts } from "../../../src/features/collaboration/ports.ts";
 import type { PresencePeer } from "../../../src/application/collaboration/presence.ts";
+import { changeSet } from "../../../src/application/session/change-set.ts";
+import type { SessionListener } from "../../../src/application/session/document-session.ts";
+import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { fakeSharedPopover } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
@@ -27,7 +30,10 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
   });
   h.window.HTMLElement.prototype.showPopover = function () { open.add(this); this.style.display = "block"; };
   h.window.HTMLElement.prototype.hidePopover = function () { open.delete(this); this.style.display = ""; };
-  const { collaboration, ports, management, receivePeers } = fakeSharedPopover(overrides);
+  const { collaboration, ports, management, receivePeers } = fakeSharedPopover({
+    document: { numbering: () => deriveDocumentNumbering({ rows: [{ id: "a" }, { id: "b" }] }), onChange: () => () => {} },
+    ...overrides
+  });
   const popover = mountSharedPopover(ports);
   t.after(() => { popover.dispose(); Object.assign(realm, saved); h.window.close(); });
   const button = (action: string): HTMLButtonElement => {
@@ -330,6 +336,39 @@ test("the top bar and Here now jump to the latest position, and Shared still ope
   assert.equal(h.document.activeElement, h.el("shared-pill"));
   initial.click();
   assert.equal(jumps.length, 2);
+});
+
+test("deleting a peer's beat disables both jump buttons before the next presence update", t => {
+  let rows = [{ id: "a" }];
+  let changed: SessionListener = () => {};
+  const jumps: string[] = [];
+  const h = setup(t, {
+    document: {
+      numbering: () => deriveDocumentNumbering({ rows }),
+      onChange(listener: SessionListener) { changed = listener; return () => { changed = () => {}; }; }
+    },
+    revealBeat(id) { jumps.push(id); return null; }
+  });
+  h.connect();
+  h.receivePeers([{ clientId: 1, name: "Guest", color: "#80BDFB", view: "split", beat: "a", side: "audioText", caret: null }]);
+  h.popover.open();
+  const top = h.document.querySelector<HTMLButtonElement>(".shared-avatar-jump");
+  const listed = h.document.querySelector<HTMLButtonElement>("[data-here-now] button");
+  assert.ok(top && listed);
+  assert.equal(top.disabled, false);
+  assert.equal(listed.disabled, false);
+  rows = [];
+  changed({ kind: "remote", epoch: 0, generation: 1, changes: changeSet({ rowsRemoved: ["a"] }) });
+  for (const button of [top, listed]) {
+    assert.equal(button.disabled, true);
+    assert.equal(button.title, "Guest · No beat selected");
+    button.click();
+  }
+  assert.deepEqual(jumps, []);
+  rows = [{ id: "a" }];
+  changed({ kind: "replay", epoch: 0, generation: 2, changes: changeSet({ rowsInserted: ["a"] }) });
+  assert.equal(top.disabled, false);
+  assert.equal(listed.disabled, false);
 });
 
 test("the Shared popover wraps Tab only on phones, keeps focus when a peer leaves and returns it on Escape", t => {
