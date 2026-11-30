@@ -151,7 +151,38 @@ A successful claim makes the account the script's owner and returns an owner
 credential for the claiming device. Every owner credential without an account
 stops working and its connections close. Guest links keep working. A refused
 claim changes nothing. Once a script has an owner account, `issue` refuses
-`owner`. The app has no control for claiming yet; the claim is a relay request.
+`owner`. In the app, the owner makes this request with **Claim ownership** in
+**Sharing & people**.
+
+## Transfer ownership
+
+The owner of a script with an owner account can offer it to another active
+account on the relay. The recipient accepts or declines from any device
+enrolled in their account. The app does this in **Sharing & people**.
+
+- A script has at most one pending offer. A new offer replaces it.
+- An offer expires 7 days after it is made.
+- Accepting needs a hosting grant for the recipient with a free slot under
+  its cap, checked when they accept. Without one, the relay refuses and the
+  offer stays pending until it expires. Grant hosting or raise the cap with
+  `account-host` if the recipient needs it.
+- On acceptance, the recipient becomes the owner and the former owner becomes
+  an Editor member. Owner credentials and both accounts' existing credentials
+  for that script stop working, and their connections close. Guest and viewer
+  links keep working. The former owner's app gets an Editor credential through
+  its account.
+- Deleting a script withdraws its pending offer.
+
+The owner command has no transfer command. With the management secret as the
+bearer, `/api/scripts/<script-id>/transfer-offer` reads the script's latest
+offer (`GET`), makes one (`PUT` with `{"accountId":"<account-id>"}`) or
+cancels the pending one (`DELETE`).
+
+The owner can let account Editors restore versions with **Editors can restore
+versions**. It is off by default and separate from version naming. Only
+Editors whose credential comes from their account may restore; invitation
+links and link passwords never can. A restore by an account credential is
+recorded under the account's display name.
 
 ## Manage invitations
 
@@ -211,6 +242,13 @@ Scripts deleted before the storage upgrade start their retention period at the
 upgrade. Existing backups and off-machine archives keep their copies until they
 rotate out or are removed separately.
 
+## Upgrade the relay
+
+Storage version 17 adds ownership offers and the restore switch. When a relay
+starts on storage from an earlier version, it first makes a verified backup
+under `backups` in the data directory, then upgrades the storage. If the
+backup fails, the relay does not start.
+
 ## Back up and rehearse a restore
 
 1. While the relay is running, run
@@ -227,7 +265,8 @@ rotate out or are removed separately.
    `node restore-command.ts <backup-directory> <new-data-directory>` in that
    container. The destination must be a new directory with an existing writable
    parent. Make the archive readable by the account running the image.
-   The command verifies the restored data and revokes all invitations.
+   The command verifies the restored data and revokes all invitations. It
+   also cancels pending ownership offers; offers already decided are kept.
 4. Start a separate relay with `SPLITPAGE_DATA_DIR` pointing at the restored
    directory. Use a private test origin and a distinct deployment ID for the
    drill. List scripts, issue a fresh invitation and confirm from a separate

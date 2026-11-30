@@ -1234,8 +1234,9 @@ scripts have no end-to-end encryption.
   script…** appears. It stays hidden while the relay can't be reached.
 - As in the desktop app, sharing uploads a copy and gives you the invitation
   link. You are the owner in this browser. In **Shared**, you can copy or
-  reset the guest link, add, change or remove its password, turn **Editors can
-  name versions** on or off, and **Stop sharing**.
+  reset the guest link, add, change or remove its password, and **Stop
+  sharing**. The switches for what Editors may do are under **Sharing &
+  people** in the same panel.
 - If you reload or close the tab before sharing finishes, the half-made share
   is removed from the relay the next time Splitpage opens in this browser
   signed in to the same account. Your script stays as it was. Share it again.
@@ -1248,6 +1249,84 @@ scripts have no end-to-end encryption.
 - “The relay account changed during upload. Open Share again to share with the
   current account.” means someone signed out or switched accounts in this
   browser while the script was uploading. The upload is discarded.
+
+### Owning a shared script
+
+Each shared script has one owner. The ownership controls are in **Shared**,
+under **Sharing & people**: open that section to see them. Choose **Refresh**
+to load the latest state. Your account ID is in **Settings ▸ Collaboration**,
+under **Relay account**, next to **Account ID**.
+
+**Claim a script shared before accounts.** A script shared before relay
+accounts existed has no owner account. If you are its owner and this device
+is signed in to a relay account that the relay operator allows to share,
+**Sharing & people** shows **Claim ownership**.
+
+- Choose **Claim ownership**. “This script now belongs to your account.”
+  confirms it. The script counts toward your account's limit of shared
+  scripts.
+- Other devices that used the old owner access lose it. Guest links keep
+  working.
+- “This script already belongs to an account.” means someone has claimed it
+  already. The refusals about hosting and the limit are the same as for
+  accepting an offer, below.
+
+**Hand a script to someone else.** The other person needs an account on the
+same relay.
+
+- Ask them for their account ID. In **Sharing & people**, under
+  **Ownership**, enter it and choose **Offer ownership**. “Ownership offered.”
+  confirms it.
+- The other person has 7 days to accept. Until then, the offer shows who it is
+  from and to and the date to accept by. You stay the owner, and nothing
+  changes for anyone else.
+- A script has one offer at a time. A new offer replaces the pending one
+  after you confirm “Replace the pending ownership offer?”. **Cancel offer**
+  withdraws it.
+- “Claim ownership before making an offer.” means the script was shared
+  before accounts. Claim it first.
+- “Enter someone else’s account ID.” means you entered your own.
+- “No account has that ID. Check it and try again.” means the relay has no
+  active account with that ID.
+
+**Accept or decline an offer.** Open **File ▸ Sharing & people…** on a
+device signed in to your relay account. This works while you have a local
+script open, too. **Ownership offers for you** lists each offer with the
+script, who it is from and the date to accept by.
+
+- Choose **Accept ownership** or **Decline**.
+- If the script is open when you accept, “You now own this script.” appears
+  and the owner controls follow. If no shared script is open, Splitpage opens
+  it. If another shared script is open, it stays open and you see “You
+  accepted ownership. Open the script from this offer when you’re ready.” Use
+  **Open script** on the offer when you are.
+- If you have the script open as a Viewer, you see “You now own this script.
+  Reopen it to use owner controls.” and the notice “Your access changed.
+  Reopen this script to use it.” Close the script and open it again. The same
+  notice appears when a Viewer is given more access in another way, such as
+  being made an Editor.
+- “Your account can’t host shared scripts. Ask the relay operator to allow
+  it.” or “Your account has reached its limit of shared scripts.” means the
+  relay can't give you the script yet. The offer stays open, so you can
+  accept it before it expires once the operator allows it or you stop sharing
+  another script.
+- “Sign in to this relay to see ownership offers.” means this device isn't
+  signed in to an account on the relay.
+
+**After a handover.** The previous owner stays on as an Editor and can keep
+writing. Their Splitpage reconnects by itself, and **Shared** shows **Editor
+· Connected**. Owner access from before the handover stops working. Guest and
+Viewer links keep working.
+
+**What an offer's status means.**
+
+- “This offer was accepted.” or “This offer was declined.”: the recipient
+  decided.
+- “The owner cancelled this offer.”: the owner withdrew it.
+- “The owner made a different offer.”: a newer offer replaced it.
+- “This offer expired. Ask the owner to send a new one.”: the 7 days passed.
+- “This offer is no longer available.”: the script was deleted, changed
+  owner another way, or its relay was restored from a backup.
 
 ### Local files in shared scripts
 
@@ -1273,9 +1352,9 @@ scripts have no end-to-end encryption.
   connected. Open a version to read it or save a separate project. Owners and
   editors can also put an individual beat back into the live script.
 - When the relay supports it, the owner can turn on **Editors can name
-  versions** in **Shared**. The switch is off by default for each script.
-  Once it is on, editors can use **Name version** or **Rename version** in
-  **Version history**.
+  versions** in **Shared**, under **Sharing & people**. The switch is off by
+  default for each script. Once it is on, editors can use **Name version** or
+  **Rename version** in **Version history**.
 - On a relay that supports restore, the owner can open a version, choose
   **Restore this version**, and confirm **Restore for everyone**. Before the
   first restore, everyone should update the desktop app or reload the browser
@@ -1286,6 +1365,16 @@ scripts have no end-to-end encryption.
   it was just before the change. That version stays at the top of history for
   seven days, then appears by date. If Splitpage cannot confirm the restore,
   check Version history for a new **Before restore** entry before trying again.
+  “Splitpage can’t tell who made the newest matching restore.” means a
+  matching entry exists but Splitpage can't tell whether you made it.
+- When the relay supports it, the owner can also turn on **Editors can restore
+  versions** under **Sharing & people**. It is off by default for each script
+  and works separately from **Editors can name versions**. It applies only to
+  Editors who use the script through their relay account, not to people who
+  joined from the invitation link or with its password. A restore by one of
+  these Editors appears in Version history under their account name.
+- Anyone who may not restore sees **Restore this version** greyed out with
+  “You don’t have permission to restore for everyone.”
 
 ### Keep a copy or leave
 

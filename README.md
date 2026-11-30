@@ -75,6 +75,12 @@ Coming in the next release (on `main` now):
   scripts and cap how many each can share, see each account's usage in relay
   status. An account with a grant can claim a script that was shared before
   accounts existed.
+- **Ownership transfer:** In **Sharing & people**, claim a script shared
+  before accounts, or offer a script to another relay account. The recipient
+  has 7 days to accept, and the previous owner stays on as an Editor.
+- **Editors can restore versions:** The owner can let Editors who use their
+  relay account restore an earlier version for everyone, separately from
+  version naming.
 
 ### Running your own relay
 
