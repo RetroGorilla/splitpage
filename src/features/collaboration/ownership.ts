@@ -55,8 +55,8 @@ export function mountOwnership(host: HTMLElement, submit: (action: OwnershipActi
     <section data-ownership-incoming hidden>
       <h3>Ownership offers for you</h3><div data-ownership-offers></div>
     </section>`;
-  function control<ElementType extends HTMLElement = HTMLElement>(selector: string): ElementType {
-    const element = host.querySelector<ElementType>(selector);
+  function control(selector: string): HTMLElement {
+    const element = host.querySelector<HTMLElement>(selector);
     if (!element) throw new Error("Missing ownership control " + selector);
     return element;
   }
@@ -65,7 +65,7 @@ export function mountOwnership(host: HTMLElement, submit: (action: OwnershipActi
   const claim = control("[data-ownership-claim]");
   const outgoing = control("[data-ownership-outgoing]");
   const send = control("[data-ownership-offer]");
-  const account = control<HTMLInputElement>("[data-ownership-account]");
+  const account = control("[data-ownership-account]") as HTMLInputElement;
   const incoming = control("[data-ownership-incoming]");
   const offers = control("[data-ownership-offers]");
   let current: SharingOwnershipView | null = null;

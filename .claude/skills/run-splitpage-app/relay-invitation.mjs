@@ -56,18 +56,24 @@ test("two signed-in browsers claim and transfer ownership, then use the editor r
   const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seed());
   kit.redact(owner.token, guest.token);
   const phases = new Set();
+  const waiting = new Map();
   const probe = createHttpServer((request, response) => {
     response.setHeader("Access-Control-Allow-Origin", origin);
     const key = request.url;
-    if (request.method === "POST") phases.add(key);
-    response.writeHead(phases.has(key) ? 204 : 404).end();
+    if (request.method === "POST") {
+      phases.add(key);
+      for (const pending of waiting.get(key) ?? []) pending.writeHead(204).end();
+      waiting.delete(key);
+    }
+    if (phases.has(key)) response.writeHead(204).end();
+    else waiting.set(key, [...(waiting.get(key) ?? []), response]);
   });
   probe.listen(0, "127.0.0.1");
   await once(probe, "listening");
   t.after(() => new Promise(resolve => { probe.close(resolve); probe.closeAllConnections(); }));
   const phase = key => `http://127.0.0.1:${probe.address().port}/${key}`;
   const mark = key => `expect fetch('${phase(key)}',{method:'POST'}).then(reply=>reply.status===204)`;
-  const waitFor = key => `wait fetch('${phase(key)}').then(reply=>reply.status===204)`;
+  const waitFor = key => `expect fetch('${phase(key)}',{signal:AbortSignal.timeout(12000)}).then(reply=>reply.status===204)`;
   const query = selector => `document.querySelector(${JSON.stringify(selector)})`;
   const enabled = selector => query(`${selector}:not([hidden]):not(:disabled)`);
   const panel = "[data-sharing-people]";
@@ -96,7 +102,6 @@ test("two signed-in browsers claim and transfer ownership, then use the editor r
     `expect ${query("[data-ownership-outgoing]")}.textContent.includes('From First Host') && ${query("[data-ownership-outgoing]")}.textContent.includes('to Second Host')`,
     mark("offered"),
     `wait ${query("#shared-pill")}.getAttribute('aria-label').includes('Editor')`,
-    `eval ${query("#shared-pill")}.getAttribute('aria-label')`,
     `expect samePage && ${query("[data-sharing=stop]")}.hidden && ${query("[data-sharing-members]")}.hidden`,
     "click [data-sharing=close]",
     `click ${row}`, "key End", "press x", `wait ${word}==='wordx'`,
@@ -114,7 +119,6 @@ test("two signed-in browsers claim and transfer ownership, then use the editor r
     ...recipient.commands, waitFor("offered"),
     "click #btn-file", "click [data-file-action=sharing-and-people]",
     `wait ${enabled("[data-ownership-decision=accept]")}`,
-    `eval JSON.stringify({open:${query(`${panel} details`)}.open,status:${status}.textContent,offers:performance.getEntriesByType('resource').filter(entry=>entry.name.endsWith('/transfer-offers')).map(entry=>entry.responseStatus)})`,
     `expect ${query("[data-ownership-offers]")}.textContent.includes(${JSON.stringify("Script ID " + scriptId)})`,
     `expect ${query("[data-ownership-offers]")}.textContent.includes('From First Host') && ${query("[data-ownership-offers]")}.textContent.includes('to Second Host')`,
     "eval (()=>{const original=fetch;window.fetch=async(url,init)=>{const response=await original(url,init);if(init?.method==='POST'&&String(url).endsWith('/accept')&&response.status===201){window.replayedAcceptance=true;await response.body.cancel();return Response.json({reason:'accepted'},{status:409})}return response};return true})()",

@@ -122,8 +122,8 @@ const ownershipOffer: TransferOffer = {
   to: { accountId: "recipient", displayName: "<Sam>" }, createdAt: 1, expiresAt: 2, status: "pending"
 };
 
-function requiredControl<ElementType extends HTMLElement = HTMLElement>(host: ParentNode, selector: string): ElementType {
-  const element = host.querySelector<ElementType>(selector);
+function requiredControl(host: ParentNode, selector: string): HTMLElement {
+  const element = host.querySelector<HTMLElement>(selector);
   assert.ok(element, selector);
   return element;
 }
@@ -154,11 +154,11 @@ test("Sharing & people claims legacy ownership, offers it, and cancels the pendi
   });
   h.connect();
   h.popover.open();
-  const details = requiredControl<HTMLDetailsElement>(h.document, "[data-sharing-people] details");
+  const details = requiredControl(h.document, "[data-sharing-people] details") as HTMLDetailsElement;
   details.open = true;
   details.dispatchEvent(new h.window.Event("toggle"));
   await tick();
-  const button = (selector: string) => requiredControl<HTMLButtonElement>(details, selector);
+  const button = (selector: string) => requiredControl(details, selector);
   const status = () => details.querySelector("[role=status]")?.textContent;
   const restore = button("[data-restore-permission]");
   const naming = h.button("naming");
@@ -182,7 +182,7 @@ test("Sharing & people claims legacy ownership, offers it, and cancels the pendi
   const send = button("[data-ownership-send]");
   send.click();
   assert.equal(status(), "Enter the recipient’s account ID.");
-  const recipient = requiredControl<HTMLInputElement>(details, "[data-ownership-account]");
+  const recipient = requiredControl(details, "[data-ownership-account]") as HTMLInputElement;
   recipient.value = "recipient";
   send.click();
   await tick();
@@ -219,7 +219,7 @@ test("signed-in recipients see ownership offers without a shared script and can 
   h.collaboration.leave();
   h.popover.open();
   await tick();
-  const details = requiredControl<HTMLDetailsElement>(h.document, "[data-sharing-people] details");
+  const details = requiredControl(h.document, "[data-sharing-people] details") as HTMLDetailsElement;
   assert.equal(details.open, true);
   assert.equal(h.document.querySelector("#shared-pill"), null);
   const row = (id: string) => requiredControl(details, `[data-ownership-entry=${id}]`);

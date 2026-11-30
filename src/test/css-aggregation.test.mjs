@@ -7,14 +7,16 @@ import { appCss, cssInputs } from "../../tools/css-inputs.mjs";
 import { readBuiltCss, repoUrl } from "../../tools/css-colours.mjs";
 import { build } from "../../build.mjs";
 
-test("avatar styles are present only in collaboration builds", () => {
+test("avatar and ownership styles are present only in collaboration builds", () => {
   const shared = build(false, true);
   const local = build(false, false);
-  for (const rule of [".shared-avatar-jump {", ".writer-flow-open .topbar .toolbar:has(> .shared-avatars:not([hidden]))"]) {
+  for (const rule of [".shared-avatar-jump {", ".writer-flow-open .topbar .toolbar:has(> .shared-avatars:not([hidden]))",
+    ".sharing-details [data-ownership] > section"]) {
     assert.equal(shared.includes(rule), true, rule);
     assert.equal(local.includes(rule), false, rule);
   }
   assert.equal(local.includes("shared-avatars"), false);
+  assert.equal(local.includes("data-restore-permission"), false);
 });
 
 test("CSS aggregation preserves listed order, separators and single-file bytes", (t) => {

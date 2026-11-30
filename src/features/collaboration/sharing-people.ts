@@ -85,7 +85,7 @@ export function mountSharingPeople(host: HTMLElement, { people: request, ownersh
       }
       const result = owner ? await request(change) : null;
       if (attempt !== generation) return;
-      current = result;
+      current = owner ? result : null;
       if (current) {
         render(current);
         if (change) feedback = "Sharing updated.";
@@ -96,12 +96,12 @@ export function mountSharingPeople(host: HTMLElement, { people: request, ownersh
       }
       const data = await ownership.read(current);
       if (attempt !== generation) return;
-      ownershipView.render(data);
+      ownershipView.render(owner ? data : { ...data, owner: null });
       status.textContent = feedback || (!owner && !data.incoming ? data.signedOut
         ? "Sign in to this relay to see ownership offers." : "Could not load ownership offers. Refresh and try again." : "");
     } catch {
       if (attempt !== generation) return;
-      if (current) render(current);
+      if (owner && current) render(current);
       status.textContent = feedback || (change?.[0] === "request" ? "Could not decide this request. Refresh to check whether another owner has decided it."
         : change ? "Could not update sharing. Check the account ID or refresh and try again." : "Could not load sharing.");
     } finally {
@@ -155,7 +155,11 @@ export function mountSharingPeople(host: HTMLElement, { people: request, ownersh
       host.hidden = !visible;
       if (owner !== managing) {
         owner = managing;
-        if (!owner) ownerFields.hidden = true;
+        if (!owner) {
+          ownerFields.hidden = true;
+          current = null;
+          ownershipView.render(null);
+        }
         if (visible && details.open && !fields.disabled) void update();
       }
     },
