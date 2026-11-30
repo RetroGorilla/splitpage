@@ -1,5 +1,7 @@
 import { reportFailure, restrictLibraryLogs } from "../../../../collab-server/logging.ts";
 import { startRelay } from "../../../../collab-server/relay.ts";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 
@@ -31,6 +33,13 @@ let crashPoint: string | undefined;
 let holdAfterCommit = false;
 let releaseCommit: (() => void) | undefined;
 let writer: DatabaseSync | undefined;
+let failedPicturePath: string | null = null;
+const remove = fs.rmSync;
+fs.rmSync = (path, options) => {
+  if (path === failedPicturePath) throw new Error("Picture unlink refused by test fixture.");
+  return remove(path, options);
+};
+syncBuiltinESMExports();
 const originalExec = DatabaseSync.prototype.exec;
 DatabaseSync.prototype.exec = function (sql) {
   if (sql === "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL") captureWriter(this);
@@ -44,6 +53,11 @@ function captureWriter(db: DatabaseSync): void {
   writer = db;
 }
 process.on("message", message => {
+  if (typeof message === "object" && message !== null && "failPictureUnlink" in message &&
+      (typeof message.failPictureUnlink === "string" || message.failPictureUnlink === null)) {
+    failedPicturePath = message.failPictureUnlink;
+    process.send?.(failedPicturePath === null ? "picture-unlink-restored" : "picture-unlink-armed");
+  }
   if (message === "fill-disk" && writer) {
     const pageCount = Number(writer.prepare("PRAGMA page_count").get()?.page_count);
     writer.exec(`PRAGMA max_page_count = ${pageCount}`);

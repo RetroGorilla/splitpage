@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { scriptUsageKey } from "./diagnostics.ts";
 
-const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
+const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id> | purge (<script-id> | --older-than <days>) [--dry-run]";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -34,6 +34,22 @@ export async function runOwnerCommand(
     if (rest.length !== 0) throw new Error(usage);
     path = command === "scripts" ? "/api/scripts" : "/api/status";
     method = "GET";
+  } else if (command === "purge") {
+    const args = rest.filter(option => option !== "--dry-run");
+    const dryRun = args.length !== rest.length;
+    const [id, days] = args;
+    if (rest.length - args.length > 1) throw new Error(usage);
+    if (args.length === 1 && validId(id) && id !== "--older-than") {
+      body = JSON.stringify({ script: id, dryRun });
+    } else if (args.length === 2 && id === "--older-than" && days && /^\d+$/.test(days) &&
+        Number.isSafeInteger(Number(days))) {
+      body = JSON.stringify({ olderThanDays: Number(days), dryRun });
+    } else {
+      throw new Error(usage);
+    }
+    path = "/api/purge";
+    method = "POST";
+    headers["Content-Type"] = "application/json";
   } else if (command === "issue") {
     const [id, role, label, ...extra] = rest;
     if (!validId(id) || (role !== "owner" && role !== "guest" && role !== "viewer") || !label?.trim() || extra.length) throw new Error(usage);
@@ -71,10 +87,28 @@ export async function runOwnerCommand(
       ...init, headers,
       redirect: "error", signal: AbortSignal.timeout(30_000)
     }).catch(() => { throw new Error("Could not contact the relay."); });
-    if (!response.ok) throw new Error(`Relay refused the command (HTTP ${response.status}).`);
+    if (!response.ok) {
+      if (command === "purge" && response.status === 409) {
+        const result: unknown = await response.json().catch(() => null);
+        if (result && typeof result === "object" && "error" in result && typeof result.error === "string") {
+          throw new Error(result.error);
+        }
+      }
+      throw new Error(`Relay refused the command (HTTP ${response.status}).`);
+    }
     return response;
   }
   const reply = await request(path, { method, body });
+
+  if (command === "purge") {
+    const result: unknown = await reply.json().catch(() => null);
+    if (!result || typeof result !== "object" || !("scripts" in result) || !Array.isArray(result.scripts) ||
+        !("reclaimableBytes" in result) || typeof result.reclaimableBytes !== "number") {
+      throw new Error("Relay did not return a purge report.");
+    }
+    print(JSON.stringify(result, null, 2));
+    return;
+  }
 
   if (command === "status" || command === "inventory") {
     const result: unknown = await reply.json().catch(() => null);

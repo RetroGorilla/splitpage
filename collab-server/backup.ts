@@ -48,12 +48,18 @@ export function lastBackupTime(directory: string): string | null {
   return typeof completedAt === "string" && ISO_TIMESTAMP.test(completedAt) ? completedAt : null;
 }
 
-function claimBackup(lock: DatabaseSync): void {
+export class BackupLockBusy extends RelayError {}
+
+export function openBackupLock(directory: string, timeout = 1000): DatabaseSync {
+  return new DatabaseSync(join(directory, BACKUP_LOCK_NAME), { timeout });
+}
+
+export function claimBackupLock(lock: DatabaseSync): void {
   try {
     lock.exec("BEGIN EXCLUSIVE");
   } catch (error) {
     if ((error as { errcode?: number }).errcode === 5) {
-      throw new RelayError("A relay backup is already running. Retry once it finishes.");
+      throw new BackupLockBusy("A relay backup is already running or picture cleanup holds the backup lock. Retry once it finishes.");
     }
     throw error;
   }
@@ -120,7 +126,9 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
   verifyRows(source, copy, "documents", version >= 5
     ? "SELECT name, state, version_generation FROM documents ORDER BY name"
     : "SELECT name, state FROM documents ORDER BY name");
-  verifyRows(source, copy, "scripts", version >= 10
+  verifyRows(source, copy, "scripts", version >= 13
+    ? "SELECT name, status, untouched, editors_can_name, deleted_at FROM scripts ORDER BY name"
+    : version >= 10
     ? "SELECT name, status, untouched, editors_can_name FROM scripts ORDER BY name"
     : version >= 4
     ? "SELECT name, status, untouched FROM scripts ORDER BY name"
@@ -210,8 +218,8 @@ export async function backupRelay(
   const keep = retentionCount(env);
   const destination = join(directory, "backups");
   using source = new DatabaseSync(join(directory, DB_NAME), { readOnly: true, timeout: 5000 });
-  using ownership = new DatabaseSync(join(directory, BACKUP_LOCK_NAME), { timeout: 1000 });
-  claimBackup(ownership);
+  using ownership = openBackupLock(directory);
+  claimBackupLock(ownership);
   source.exec("BEGIN");
   const version = verifyDatabase(source);
   mkdirSync(destination, { recursive: true, mode: 0o700 });

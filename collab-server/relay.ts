@@ -30,6 +30,7 @@ import {
 } from "./limits.ts";
 import { ownerRequests } from "./owner-http.ts";
 import { pictureApi } from "./pictures.ts";
+import { purgeDeletedScripts } from "./purge.ts";
 import { RequestError } from "./request-body.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
@@ -43,6 +44,7 @@ import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal }
 import { RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-transfer.ts";
 
 const VERSION_READ_LIMIT = 4;
+const PURGE_INTERVAL_MS = 86_400_000;
 const OVERSIZED_FRAME = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
 const STOP_SIGNALS = ["SIGINT", "SIGQUIT", "SIGTERM"] as const;
 
@@ -76,7 +78,8 @@ function barrierRequest(payload: string): { requestId: string; update?: string }
 export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", extensions: Extension[] = []) {
   const {
     directory, deployment, port, origins, debounce, maxDebounce, managementSecret,
-    maxConnections, maxConnectionsPerInvitation, maxConnectionsPerGuestInvitation, maxMessagesPerSecond, maxUploadsInFlight
+    maxConnections, maxConnectionsPerInvitation, maxConnectionsPerGuestInvitation, maxMessagesPerSecond, maxUploadsInFlight,
+    purgeDeletedAfterDays
   } = relayConfig(env);
   const limits = createRelayLimits({
     maxConnections,
@@ -91,6 +94,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let versions: ReturnType<typeof versionStorage>;
   let history: ReturnType<typeof historyStorage>;
   let journal: ReturnType<typeof updateJournal>;
+  let purge: ReturnType<typeof purgeDeletedScripts>;
   try {
     const previousVersion = storedDatabaseVersion(directory);
     if (previousVersion !== undefined && previousVersion < STORAGE_VERSION) await backupRelay(env);
@@ -101,21 +105,32 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     journal = updateJournal(db);
     history = historyStorage(db, journal);
     versions.reclaim();
+    purge = purgeDeletedScripts(db, directory);
   } catch (error) {
     db?.close();
     lock.close();
     throw error;
   }
   let shutdown: NodeJS.Timeout | undefined;
+  let purgeTimer: NodeJS.Timeout | undefined;
   let stopping = false;
   let lastStorageFailure: StorageFailureRecord | null = null;
   const diagnostics = relayDiagnostics();
+  function autoPurge(): void {
+    if (stopping) return;
+    try {
+      purge({ olderThanDays: purgeDeletedAfterDays }, false);
+    } catch {
+      writeSync(2, "Relay could not purge expired deleted scripts. The next scheduled run will retry.\n");
+    }
+  }
   function beginShutdown(): void {
     stopping = true;
     shutdown ??= setTimeout(() => failShutdown("Relay shutdown timed out. Some edits may not have been stored."), 15_000);
   }
   function closeStorage(): void {
     clearTimeout(shutdown);
+    clearInterval(purgeTimer);
     for (const signal of STOP_SIGNALS) process.removeListener(signal, beginShutdown);
     db?.close();
     lock.close();
@@ -218,7 +233,11 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     setEditorsCanName: access.setEditorsCanName,
     resetGuests,
     revokeInvitation,
-    deleteScript
+    deleteScript,
+    purge(selection, dryRun) {
+      if (stopping) throw new RequestError(503);
+      return purge(selection, dryRun);
+    }
   }, deployment, origins);
   const status = statusRequests(managementSecret, db, directory, {
     totalConnections: () => limits.totalSockets(),
@@ -538,6 +557,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       relay.listen(),
       once(relay.httpServer, "error", { signal: listening.signal }).then(() => { throw new Error(); })
     ]);
+    if (purgeDeletedAfterDays > 0) {
+      autoPurge();
+      purgeTimer = setInterval(autoPurge, PURGE_INTERVAL_MS).unref();
+    }
     const destroy = relay.destroy.bind(relay);
     return Object.assign(relay, {
       destroy() {

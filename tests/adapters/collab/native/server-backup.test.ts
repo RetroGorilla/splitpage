@@ -268,7 +268,7 @@ test("backup verification rejects changed or missing access records without expo
   verifyCopy(source, copy);
 
   for (const [sql, args, message] of [
-    ["UPDATE scripts SET status = 'deleted' WHERE name = ?", [NAME], "scripts differ"],
+    ["UPDATE scripts SET status = 'deleted', deleted_at = 1 WHERE name = ?", [NAME], "scripts differ"],
     ["UPDATE scripts SET untouched = 1 WHERE name = ?", [NAME], "scripts differ"],
     ["INSERT INTO scripts (name, status) VALUES (?, 'pending')", ["extra-script"], "scripts differ"],
     ["UPDATE invitations SET revoked = 1 WHERE id = ?", [id], "invitations differ"],
@@ -352,7 +352,7 @@ test("online backup copies the preflight snapshot even when a second connection 
   using writer = openWriter(kit.directory);
   writer.exec("INSERT INTO documents (name, state) VALUES ('one', X'01'), ('two', X'02')");
   const name = await backupRelay({ SPLITPAGE_DATA_DIR: kit.directory }, async (source, path) => {
-    writer.exec("BEGIN; UPDATE documents SET state = X'03'; UPDATE scripts SET status = 'deleted'; UPDATE invitations SET revoked = 1; COMMIT");
+    writer.exec("BEGIN; UPDATE documents SET state = X'03'; UPDATE scripts SET status = 'deleted', deleted_at = 1; UPDATE invitations SET revoked = 1; COMMIT");
     return backup(source, path);
   });
   assert.deepEqual(writer.prepare("SELECT hex(state) AS state FROM documents ORDER BY name").all().map(row => row.state), ["03", "03"]);

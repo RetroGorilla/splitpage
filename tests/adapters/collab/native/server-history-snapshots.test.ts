@@ -249,7 +249,7 @@ test("opening a v8 relay first backs up the v8 tables and keeps the published li
   const preUpgrade = v8Head.document();
   {
     using v8 = new DatabaseSync(path);
-    v8.exec(`DROP TABLE update_journal; DROP TABLE update_quarantine;
+    v8.exec(`ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine;
       DROP TABLE IF EXISTS history_markers; DROP TABLE IF EXISTS history_snapshots;
       ALTER TABLE invitations DROP COLUMN access_level;
       ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 8`);
@@ -263,7 +263,7 @@ test("opening a v8 relay first backs up the v8 tables and keeps the published li
   const run = kit.launch({}, new URL("./server-process.ts", import.meta.url));
   const copy = kit.copy(await run.port());
   using db = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(db), 12);
+  assert.equal(verifyDatabase(db), 13);
   const [archive, ...others] = readdirSync(join(kit.directory, "backups"));
   assert.ok(archive);
   assert.deepEqual(others, []);
@@ -292,7 +292,7 @@ test("opening a v8 relay first backs up the v8 tables and keeps the published li
   const target = join(kit.directory, "restored");
   await restoreRelay(backup, target);
   using restored = new DatabaseSync(join(target, DB_NAME));
-  assert.equal(verifyDatabase(restored), 12);
+  assert.equal(verifyDatabase(restored), 13);
   for (const table of ["history_snapshots", "history_markers"]) {
     assert.deepEqual(restored.prepare(`SELECT * FROM ${table}`).all(), db.prepare(`SELECT * FROM ${table}`).all());
   }

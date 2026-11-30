@@ -52,7 +52,7 @@ test("storage inventory deduplicates pictures, keeps pending data pinned and rec
       using db = new DatabaseSync(dbPath);
       const access = scriptAccess(db);
       access.register(pending, "pending");
-      const register = db.prepare("INSERT INTO scripts (name, status) VALUES (?, 'deleted')");
+      const register = db.prepare("INSERT INTO scripts (name, status, deleted_at) VALUES (?, 'deleted', 1)");
       register.run(deleted);
       register.run(otherDeleted);
       const save = db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)");

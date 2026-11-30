@@ -463,7 +463,7 @@ test("permanent refusals stop reconnecting without destroying the local session"
   let activeToken: string;
   {
     using db = openWriter(kit.directory);
-    db.exec("INSERT INTO scripts (name, status) VALUES ('deleted-script', 'deleted')");
+    db.exec("INSERT INTO scripts (name, status, deleted_at) VALUES ('deleted-script', 'deleted', 1)");
     activeToken = scriptAccess(db).issue(NAME, "live", "owner").token;
   }
   const run = kit.launch();

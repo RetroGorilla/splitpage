@@ -159,7 +159,7 @@ test("old clients can sync as owner or editor, and a viewer's live and reconnect
   assert.equal(fresh.session.ydoc.getText("viewer-probe").toString(), "");
 });
 
-test("a v10 relay upgrades its grants and a v12 backup and isolated restore keep the viewer grant", { timeout: 20_000 }, async t => {
+test("a v10 relay upgrades its grants and a v13 backup and isolated restore keep the viewer grant", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner, guest } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -172,14 +172,14 @@ test("a v10 relay upgrades its grants and a v12 backup and isolated restore keep
   const path = join(kit.directory, DB_NAME);
   {
     using v10 = new DatabaseSync(path);
-    v10.exec("DROP TABLE update_journal; DROP TABLE update_quarantine; ALTER TABLE invitations DROP COLUMN access_level; PRAGMA user_version = 10");
+    v10.exec("ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine; ALTER TABLE invitations DROP COLUMN access_level; PRAGMA user_version = 10");
     assert.equal(verifyDatabase(v10), 10);
   }
   const upgraded = kit.launch({}, new URL("./server-process.ts", import.meta.url));
   await upgraded.port();
   const levels = "SELECT role, access_level FROM invitations WHERE script = ? ORDER BY id";
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 12);
+  assert.equal(verifyDatabase(live), 13);
   assert.equal(live.prepare("SELECT access_level FROM invitations WHERE id = ?").get(owner.id)?.access_level, "owner");
   assert.equal(live.prepare("SELECT access_level FROM invitations WHERE id = ?").get(guest.id)?.access_level, "editor");
   const listing = await upgraded.owner(script + "/history/v1", {}, guest.token);
@@ -196,7 +196,7 @@ test("a v10 relay upgrades its grants and a v12 backup and isolated restore keep
   await restoreRelay(archive, target);
   assert.equal(storedText(target, scriptId), "word");
   using restored = new DatabaseSync(join(target, DB_NAME));
-  assert.equal(verifyDatabase(restored), 12);
+  assert.equal(verifyDatabase(restored), 13);
   assert.deepEqual(restored.prepare(levels).all(scriptId), live.prepare(levels).all(scriptId));
   assert.equal(restored.prepare("SELECT revoked FROM invitations WHERE id = ?").get(viewer.id)?.revoked, 1);
   using saved = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });

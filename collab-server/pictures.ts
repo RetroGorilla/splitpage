@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, createReadStream, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -7,7 +7,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { imageDims, isSha256Hex, sniffImageMime } from "../shared/blob-policy.ts";
 import type { scriptAccess } from "./access.ts";
+import { BackupLockBusy, claimBackupLock, openBackupLock } from "./backup.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
+import { orphanPicturePaths, removePictureFiles } from "./picture-cleanup.ts";
 import { RequestError } from "./request-body.ts";
 
 const PICTURE_BYTES = 16 * 1024 * 1024;
@@ -17,6 +19,16 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 
 function respond(response: ServerResponse, status: number): void {
   if (!response.destroyed) response.writeHead(status).end();
+}
+
+function sweepOrphanPictures(directory: string, pictures: string, isReferenced: (sha: string) => boolean): void {
+  try {
+    using lock = openBackupLock(directory, 0);
+    claimBackupLock(lock);
+    removePictureFiles(orphanPicturePaths(pictures, isReferenced, true));
+  } catch (error) {
+    if (!(error instanceof BackupLockBusy)) throw error;
+  }
 }
 
 export function pictureApi(
@@ -32,14 +44,11 @@ export function pictureApi(
   const total = db.prepare("SELECT coalesce(sum(bytes), 0) AS bytes FROM script_pictures WHERE script = ?");
   const referenced = db.prepare("SELECT 1 FROM script_pictures WHERE sha = ? LIMIT 1");
   const record = db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)");
-  for (const entry of readdirSync(pictures, { withFileTypes: true })) {
-    if (entry.isFile() && (/^upload-\d+$/.test(entry.name) || (isSha256Hex(entry.name) && !referenced.get(entry.name)))) {
-      rmSync(join(pictures, entry.name));
-    }
-  }
-  const slots = Array.from({ length: maxUploads }, (_, index) => ({
-    path: join(pictures, "upload-" + index), active: false, needsCleanup: false
-  }));
+  sweepOrphanPictures(directory, pictures, sha => referenced.get(sha) !== undefined);
+  const slots = Array.from({ length: maxUploads }, (_, index) => {
+    const path = join(pictures, "upload-" + index);
+    return { path, active: false, needsCleanup: statSync(path, { throwIfNoEntry: false }) !== undefined };
+  });
   const uploads = new Map<IncomingMessage, Promise<void>>();
   let closed = false;
 
