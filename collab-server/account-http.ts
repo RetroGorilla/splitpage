@@ -45,10 +45,14 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
       response.end(data === undefined ? undefined : JSON.stringify(data));
     }
     const origin = request.headers.origin;
+    // why: same-origin browser GET requests omit Origin and send only the origin in Referer.
+    const sameOriginRead = method === "GET" && resource === "devices" && !deviceId && request.headers["sec-fetch-site"] === "same-origin"
+      ? URL.parse(request.headers.referer ?? "")?.origin : undefined;
     const operator = managementAllowed(request);
     try {
-      response.setHeader("Vary", "Origin");
-      if (origin === undefined ? !operator : !origins.has(origin)) throw new RequestError(403);
+      response.setHeader("Vary", "Origin, Sec-Fetch-Site, Referer");
+      const requestOrigin = origin ?? sameOriginRead;
+      if (requestOrigin === undefined ? !operator : !origins.has(requestOrigin)) throw new RequestError(403);
       if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
       if (method === "OPTIONS") {
         if (!origin) throw new RequestError(403);
@@ -93,12 +97,14 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         if (resource === "enrolments" && !deviceId && method === "POST") {
           const issued = accounts.mintEnrolment(accountId, device?.deviceId ?? null);
           if (!issued) throw new RequestError(404);
+          if (issued === "limit") throw new RequestError(429);
           reply(201, issued);
         } else if (resource === "devices" && !deviceId && method === "GET") {
           const devices = accounts.devices(accountId);
           if (!devices) throw new RequestError(404);
           reply(200, devices);
-        } else if (resource === "devices" && deviceId && rotation && device && method === "POST") {
+        } else if (resource === "devices" && deviceId && rotation && method === "POST") {
+          if (device?.deviceId !== deviceId) throw new RequestError(403);
           const rotated = accounts.rotate(accountId, deviceId);
           if (!rotated) throw new RequestError(404);
           closeRemovedAccess();

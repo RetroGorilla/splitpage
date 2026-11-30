@@ -1,4 +1,4 @@
-import type { RelayAccountIdentity, RelayAccountOperation, RelayAccountReply } from "./relay-account-contract.d.ts";
+import type { RelayAccountDevice, RelayAccountIdentity, RelayAccountOperation, RelayAccountReply } from "./relay-account-contract.d.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const SCRIPT_TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
@@ -30,22 +30,35 @@ export function readStoredRelayAccount(value: unknown): StoredRelayAccount {
 function validOperation(value: unknown): value is RelayAccountOperation {
   if (!Array.isArray(value)) return false;
   const [op, first, second] = value;
-  if (op === "status" || op === "sign-out" || op === "add-device") return value.length === 1;
+  if (op === "discover" || op === "status" || op === "sign-out" || op === "add-device" || op === "list-devices") return value.length === 1;
   if (value.length !== 3 || typeof first !== "string" || typeof second !== "string") return false;
   if (op === "enrol") return ENROLMENT.test(first) && !!second.trim() && second.length <= 80;
   return op === "exchange" && ID.test(first) && SCRIPT_TOKEN.test(second);
 }
 
-type ParseOrigin = (address: string) => { origin: string; protocol: string; hostname: string } | null;
+type AccountOrigin = { readonly origin: string; readonly protocol: string; readonly hostname: string };
+type ParseOrigin = (address: string) => AccountOrigin | null;
 
-function originFor(address: unknown, allowLoopback: boolean, parse: ParseOrigin): string | undefined {
+function originFor(address: unknown, parse: ParseOrigin, allowHttp?: (url: AccountOrigin) => boolean): string | undefined {
   if (typeof address !== "string" || address.length > 2048 || !/^https?:\/\/[^\s/?#\\@]+\/?$/i.test(address)) return;
   const url = parse(address);
-  if (url?.protocol === "https:" || (allowLoopback && url?.hostname === "127.0.0.1")) return url.origin;
+  if (url?.protocol === "https:" || (url?.protocol === "http:" && allowHttp?.(url))) return url.origin;
 }
 
 function signedIn({ accountId, displayName, deviceId }: RelayAccountIdentity): RelayAccountReply {
   return { kind: "signed-in", accountId, displayName, deviceId };
+}
+
+function readDevices(data: unknown): RelayAccountDevice[] | null {
+  if (!Array.isArray(data)) return null;
+  const devices: RelayAccountDevice[] = [];
+  for (const entry of data) {
+    const { deviceId, label, revokedAt } = fields(entry);
+    if (typeof deviceId !== "string" || !ID.test(deviceId) || typeof label !== "string" || label.length > 80 ||
+        (revokedAt !== null && typeof revokedAt !== "number")) return null;
+    devices.push({ deviceId, label, revokedAt });
+  }
+  return devices;
 }
 
 export function createRelayAccountClient(storage: RelayAccountStorage, options: {
@@ -53,7 +66,7 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
   readonly parse: ParseOrigin;
   readonly timeout: () => AbortSignal;
   readonly origin?: string;
-  readonly allowLoopback?: boolean;
+  readonly allowHttp?: (url: AccountOrigin) => boolean;
   readonly locks?: Pick<LockManager, "request">;
 }) {
   const { request } = options;
@@ -67,12 +80,12 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
         await storage.erase(key);
         return { kind: "signed-out" };
       }
-      account = await storage.read(key);
+      account = op === "discover" ? null : await storage.read(key);
     } catch {
       return { kind: "failed", reason: "storage" };
     }
     if (op === "status") return account ? signedIn(account) : { kind: "signed-out" };
-    if (op !== "enrol" && !account) return { kind: "signed-out" };
+    if (op !== "enrol" && op !== "discover" && !account) return { kind: "signed-out" };
 
     const headers: Record<string, string> = options.origin ? { Origin: options.origin } : {};
     const init = { headers, redirect: "error", credentials: "omit", cache: "no-store",
@@ -80,17 +93,22 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
     let data: unknown;
     try {
       const identity = await request(origin + "/api/deployment", { ...init, method: "HEAD" });
-      if (!identity.ok || identity.headers.get("Splitpage-Deployment") !== deployment) return { kind: "failed", reason: "refused" };
+      const found = identity.headers.get("Splitpage-Deployment");
+      if (!identity.ok || !found || !ID.test(found)) return { kind: "failed", reason: "refused" };
+      if (op === "discover") return { kind: "relay", deployment: found };
+      if (found !== deployment) return { kind: "failed", reason: "refused" };
       const path = op === "enrol" ? "/api/accounts/enrol" : op === "exchange" ? `/api/scripts/${first}/account-credential` :
-        `/api/accounts/${account?.accountId}/enrolments`;
+        `/api/accounts/${account?.accountId}/${op === "list-devices" ? "devices" : "enrolments"}`;
       const body = op === "enrol" ? JSON.stringify({ code: first, label: second }) :
         op === "exchange" ? JSON.stringify({ proof: second }) : null;
-      const response = await request(origin + path, { ...init, method: "POST", body, headers: {
+      const response = await request(origin + path, { ...init,
+        ...(op === "list-devices" ? { method: "GET", referrerPolicy: "strict-origin" } : { method: "POST" }),
+        body, headers: {
         ...headers,
         ...(op !== "enrol" && account && { Authorization: `Bearer ${account.token}` }),
         ...(body && { "Content-Type": "application/json" })
       } });
-      if (!response.ok) return { kind: "failed", reason: "refused" };
+      if (!response.ok) return { kind: "failed", reason: op === "add-device" && response.status === 429 ? "enrolment-limit" : "refused" };
       data = await response.json().catch(() => null);
     } catch {
       return { kind: "failed", reason: "unreachable" };
@@ -103,6 +121,10 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       catch { return { kind: "failed", reason: "storage" }; }
       return signedIn(enrolled);
     }
+    if (op === "list-devices") {
+      const devices = readDevices(data);
+      return devices ? { kind: "devices", devices } : { kind: "failed", reason: "refused" };
+    }
     const { code, expiresAt, id, token, level } = fields(data);
     if (op === "add-device" && typeof code === "string" && ENROLMENT.test(code) && typeof expiresAt === "number") {
       return { kind: "enrolment", code, expiresAt };
@@ -113,8 +135,9 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
   }
 
   return async (address: unknown, deployment: unknown, operation: unknown): Promise<RelayAccountReply> => {
-    const origin = originFor(address, options.allowLoopback ?? false, options.parse);
-    if (!origin || typeof deployment !== "string" || !ID.test(deployment) || !validOperation(operation)) {
+    const origin = originFor(address, options.parse, options.allowHttp);
+    if (!origin || !validOperation(operation) || typeof deployment !== "string" ||
+        (operation[0] === "discover" ? deployment !== "" : !ID.test(deployment))) {
       return { kind: "failed", reason: "invalid" };
     }
     const key = `${origin}/${deployment}`;

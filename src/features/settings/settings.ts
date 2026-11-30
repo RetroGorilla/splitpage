@@ -9,11 +9,13 @@ import { exposeTestHook } from "../common/test-hooks.ts";
 import { microphoneChoices } from "../../application/microphones.ts";
 import type { MicrophoneList } from "../../application/microphones.ts";
 import { createRelaySettings } from "./relay-settings.ts";
+import { createAccountSettings } from "./account-settings.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 let ports: SettingsPorts | null = null;
 let relaySettings: ReturnType<typeof createRelaySettings> | null = null;
+let accountSettings: ReturnType<typeof createAccountSettings> | null = null;
 const listeners: (() => void)[] = [];
 
 function listen(target: EventTarget, type: string, handler: EventListener) {
@@ -157,8 +159,8 @@ function bodyHtml() {
       '</div>' +
       '<p class="settings-hint">Signs your edits and comments.</p>' +
       (ports as SettingsPorts).identity.swatchesHtml(name, "settings-person-color", "settings-label")) +
-    (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && relaySettings
-      ? section("Collaboration", relaySettings.body()) : "") +
+    (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && (relaySettings || accountSettings)
+      ? section("Collaboration", (relaySettings?.body() ?? "") + (accountSettings?.body() ?? "")) : "") +
     section("Help & tips",
       '<div class="settings-actions">' +
         '<button type="button" class="btn-outline" data-settings-action="tagging-help">Show the tagging reference</button>' +
@@ -196,6 +198,9 @@ function ensureModal() {
 
 function typedFields(): Record<string, (key: string | null | undefined) => boolean> {
   return {
+    "settings-account-address": key => key === "relayAccount",
+    "settings-account-code": () => false,
+    "settings-account-label": () => false,
     "settings-name": function (key) { return key === "commentAuthor"; },
     "settings-default-wpm": function (key) { return key === "defaultWpm"; }
   };
@@ -227,6 +232,9 @@ function renderSettings(changedKey?: string | null) {
     again = (bodyEl as HTMLElement).querySelector<HTMLElement>('input[name="' + parts[0] + '"][value="' + parts[1] + '"]');
   } else if (focusedId) {
     again = document.getElementById(focusedId);
+    if (focusedId.startsWith("settings-account-") && (!again || (again instanceof HTMLInputElement && again.disabled))) {
+      again = document.getElementById("settings-account-enrol");
+    }
   }
   if (again) { try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); } }
 }
@@ -241,6 +249,7 @@ export function openSettings(opts?: unknown) {
   loadMicrophones();
   m.hidden = false;
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI) void relaySettings?.run("refresh");
+  if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI) accountSettings?.opened();
   const wanted = (opts as { focus?: string }).focus ? document.getElementById((opts as { focus: string }).focus) : null;
   const first = wanted || m.querySelector<HTMLElement>('input[name="settings-theme"]:checked') || m.querySelector<HTMLElement>("input, button");
   if (first) first.focus();
@@ -254,6 +263,14 @@ export function closeSettings() {
   const m = modal();
   if (!m || m.hidden) return;
   m.hidden = true;
+  if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && accountSettings) {
+    accountSettings.closed();
+    for (const id of ["settings-account-code", "settings-account-issued"]) {
+      const input = document.getElementById(id);
+      if (input instanceof HTMLInputElement) input.value = "";
+    }
+    renderSettings();
+  }
   let back = settingsReturnFocus;
   settingsReturnFocus = null;
   if (back && back.closest && back.closest("#file-menu")) back = document.getElementById("btn-file");
@@ -336,6 +353,24 @@ function runAction(action: string | null) {
 }
 
 function wireModal(m: HTMLElement) {
+  if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI) {
+    function runAccount(action: string) {
+      const input = (id: string) => m.querySelector<HTMLInputElement>("#settings-account-" + id);
+      const code = input("code");
+      const fields = { address: input("address")?.value.trim() ?? "", code: code?.value.trim() ?? "", label: input("label")?.value ?? "" };
+      if (action === "enrol" && code) code.value = "";
+      void accountSettings?.run(action, fields);
+    }
+    listen(m, "submit", e => {
+      if (!(e.target instanceof HTMLFormElement) || e.target.id !== "settings-account-form") return;
+      e.preventDefault();
+      runAccount("enrol");
+    });
+    listen(m, "click", e => {
+      const action = (e.target as Element).closest<HTMLButtonElement>("button[data-account-action]")?.dataset.accountAction;
+      if (action) runAccount(action);
+    });
+  }
   listen(m, "change", function (e) { if (e.target && (e.target as Element).closest(".settings-body")) applyChange(e.target as HTMLInputElement); });
   listen(m, "input", function (e) { if (e.target) applyInput(e.target as HTMLInputElement); });
   listen(m, "keydown", function (e) {
@@ -377,6 +412,11 @@ export function startSettings(given: SettingsPorts) {
     });
     listen(window, "focus", () => { if (settingsOpen()) void relaySettings?.run("refresh"); });
   }
+  if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && given.relayAccount) {
+    accountSettings = createAccountSettings(given.relayAccount, () => {
+      if (ports === given && settingsOpen()) renderSettings("relayAccount");
+    });
+  }
   const unhear = (ports as SettingsPorts).elsewhere(onPrefChanged);
   const unsubscribe = (ports as SettingsPorts).changes.onChange(function (change) {
     onPrefChanged(change.name);
@@ -404,6 +444,7 @@ export function startSettings(given: SettingsPorts) {
       settingsReturnFocus = null;
       microphoneList = { options: [], named: false };
       relaySettings = null;
+      accountSettings = null;
       ports = null;
     }
   };

@@ -52,10 +52,17 @@ export function historyWorkerJs() {
   }).outputFiles[0].text;
 }
 
-const scrubInvitationFragment = `let splitpageInvitation = null;
+const scrubInvitationFragment = `let splitpageInvitation = null, splitpageEnrolment = null;
 {
   const url = new URL(location.href);
-  if (url.searchParams.has("join") && url.href.includes("#")) {
+  if (url.searchParams.has("enrol")) {
+    const code = url.hash.slice(1);
+    const valid = !url.searchParams.has("join") && url.searchParams.getAll("enrol").length === 1;
+    url.hash = "";
+    url.searchParams.delete("enrol");
+    history.replaceState(history.state, "", url.href);
+    if (valid && /^ae_[A-Za-z0-9_-]{43}$/.test(code)) splitpageEnrolment = { address: url.origin, code };
+  } else if (url.searchParams.has("join") && url.href.includes("#")) {
     splitpageInvitation = false;
     const [script, extra] = url.searchParams.getAll("join");
     const token = url.hash.slice(1);

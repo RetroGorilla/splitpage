@@ -14,12 +14,13 @@ import { owned } from "../../features/routing/owned.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { preferences } from "./preferences-owner.ts";
 import { arrivedByInvitation } from "./collaboration-join.ts";
+import { arrivedByEnrolment } from "./settings.ts";
 import { browserScriptsOnThisDevice } from "./ports/shared-scripts.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 const sharedScripts: OnboardingPorts["sharedScripts"] = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI
-  ? { invited: arrivedByInvitation, onThisDevice: async () => (await browserScriptsOnThisDevice()).length > 0 }
+  ? { invited: () => arrivedByInvitation() || arrivedByEnrolment(), onThisDevice: async () => (await browserScriptsOnThisDevice()).length > 0 }
   : { invited: () => false, onThisDevice: async () => false };
 
 const onboarding = owned<OnboardingMount>();

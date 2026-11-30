@@ -4,6 +4,7 @@ import { tokenHash } from "./access.ts";
 import type { scriptAccess } from "./access.ts";
 
 const ENROLMENT_MS = 10 * 60 * 1000;
+const MAX_ACTIVE_ENROLMENTS = 8;
 
 export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount">) {
   const insertAccount = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
@@ -14,6 +15,9 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
   const updateStatus = db.prepare("UPDATE accounts SET status = ?, disabled_at = ? WHERE id = ?");
   const insertCode = db.prepare(`INSERT INTO account_enrolments
     (id, account_id, code_hash, created_by_device_id, expires_at) VALUES (?, ?, ?, ?, ?)`);
+  const pruneCodes = db.prepare(`DELETE FROM account_enrolments
+    WHERE account_id = ? AND (expires_at <= ? OR used_at IS NOT NULL OR revoked_at IS NOT NULL)`);
+  const activeCodes = db.prepare("SELECT count(*) AS total FROM account_enrolments WHERE account_id = ?");
   const findEnrolment = db.prepare(`SELECT e.id, a.id AS accountId, a.display_name AS displayName
     FROM account_enrolments e JOIN accounts a ON a.id = e.account_id
     WHERE e.code_hash = ? AND e.used_at IS NULL AND e.revoked_at IS NULL AND e.expires_at > ? AND a.status = 'active'`);
@@ -81,11 +85,16 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
       });
     },
     mintEnrolment(accountId: string, deviceId: string | null) {
-      if (accountStatus.get(accountId)?.status !== "active") return;
-      const code = "ae_" + randomBytes(32).toString("base64url");
-      const expiresAt = Date.now() + ENROLMENT_MS;
-      insertCode.run(randomUUID(), accountId, tokenHash(code), deviceId, expiresAt);
-      return { code, expiresAt };
+      return transaction(() => {
+        if (accountStatus.get(accountId)?.status !== "active") return;
+        const now = Date.now();
+        pruneCodes.run(accountId, now);
+        if (Number(activeCodes.get(accountId)?.total) >= MAX_ACTIVE_ENROLMENTS) return "limit" as const;
+        const code = "ae_" + randomBytes(32).toString("base64url");
+        const expiresAt = now + ENROLMENT_MS;
+        insertCode.run(randomUUID(), accountId, tokenHash(code), deviceId, expiresAt);
+        return { code, expiresAt };
+      });
     },
     enrol(code: string, label: string) {
       return transaction(() => {

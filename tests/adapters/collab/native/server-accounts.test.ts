@@ -175,6 +175,45 @@ test("script credentials require a same-script proof and preserve its grant thro
   assert.deepEqual([stale.result, stale.reason], [1, "access-removed"]);
 });
 
+test("a device cannot rotate a sibling device's bearer", { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const account = await f.createAccount();
+  const first = await f.enrolled(account.code);
+  const { code } = await (await f.device(`${account.path}/enrolments`, first.token, "POST")).json() as { code: string };
+  const second = await f.enrolled(code, "Sibling");
+  const path = `${account.path}/devices/${second.deviceId}/rotate`;
+  const denied = await f.device(path, first.token, "POST");
+  assert.equal(denied.status, 403);
+  assert.equal(await denied.text(), "");
+  assert.equal((await f.exchange(second.token)).level, "owner");
+  assert.equal((await f.device(path, second.token, "POST")).status, 200);
+  assert.equal((await f.exchangeRequest(second.token)).status, 403);
+});
+
+test("minting caps live enrolments and prunes spent, expired and revoked rows per account", { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const account = await f.createAccount();
+  const other = await f.createAccount("Other");
+  const mint = () => f.operator(`${account.path}/enrolments`, "POST");
+  const attempts = await Promise.all(Array.from({ length: 9 }, mint));
+  assert.equal(attempts.filter(response => response.status === 201).length, 7);
+  assert.equal(attempts.filter(response => response.status === 429).length, 2);
+  const issued = await Promise.all(attempts.filter(response => response.ok).map(response => response.json() as Promise<{ code: string }>));
+  const [expires, revoked] = issued;
+  assert.ok(expires && revoked);
+  await f.enrolled(account.code);
+  using db = f.read(false);
+  const total = db.prepare("SELECT count(*) AS total FROM account_enrolments WHERE account_id = ?");
+  const exists = db.prepare("SELECT 1 FROM account_enrolments WHERE code_hash = ?");
+  assert.equal(total.get(account.accountId)?.total, 8);
+  db.prepare("UPDATE account_enrolments SET expires_at = 1 WHERE code_hash = ?").run(tokenHash(expires.code));
+  db.prepare("UPDATE account_enrolments SET revoked_at = 1 WHERE code_hash = ?").run(tokenHash(revoked.code));
+  assert.equal((await mint()).status, 201);
+  assert.equal(total.get(account.accountId)?.total, 6);
+  for (const code of [account.code, expires.code, revoked.code]) assert.equal(exists.get(tokenHash(code)), undefined);
+  assert.ok(exists.get(tokenHash(other.code)));
+});
+
 test("a password change retires account grants derived from the link and password exchanges", { timeout: 20_000 }, async t => {
   const f = await fixture(t);
   const account = await f.createAccount();
@@ -250,7 +289,9 @@ test("backup verifies the account rows and isolated restore revokes credentials 
   const account = await f.createAccount();
   const device = await f.enrolled(account.code);
   const issued = await f.exchange(device.token);
+  const { code: consumed } = await (await f.device(`${account.path}/enrolments`, device.token, "POST")).json() as { code: string };
   const { code } = await (await f.device(`${account.path}/enrolments`, device.token, "POST")).json() as { code: string };
+  await f.enrolled(consumed, "Second");
   const bundle = await backupRelay({ SPLITPAGE_DATA_DIR: f.kit.directory });
   const archive = join(f.kit.directory, "backups", bundle);
   const restored = join(f.kit.directory, "isolated");
@@ -270,7 +311,7 @@ test("backup verifies the account rows and isolated restore revokes credentials 
   assert.equal(isolated.prepare("SELECT status FROM accounts WHERE id = ?").get(account.accountId)?.status, "active");
   for (const table of ["account_devices", "account_enrolments"]) {
     assert.equal(isolated.prepare(`SELECT count(*) AS total FROM ${table} WHERE revoked_at IS NULL`).get()?.total, 0);
-    assert.equal(source.prepare(`SELECT count(*) AS total FROM ${table} WHERE revoked_at IS NULL`).get()?.total, table === "account_devices" ? 1 : 2);
+    assert.equal(source.prepare(`SELECT count(*) AS total FROM ${table} WHERE revoked_at IS NULL`).get()?.total, 2);
   }
   assert.equal(isolated.prepare("SELECT revoked FROM invitations WHERE id = ?").get(issued.id)?.revoked, 1);
   assert.equal((await f.enrol(code, "Still valid on the live relay")).status, 201);
@@ -290,7 +331,8 @@ test("operator CLI creates, lists and changes accounts and revokes a device", { 
   const accounts = () => cli<[{ displayName: string; status: string }]>("accounts");
   const devices = () => cli<[{ deviceId: string; revokedAt: number | null }]>("account-devices", accountId);
   assert.equal((await accounts())[0].displayName, "CLI account");
-  const { code } = await cli<{ code: string }>("account-enrolment", accountId);
+  const { code, link } = await cli<{ code: string; link: string }>("account-enrolment", accountId);
+  assert.equal(link, `https://relay.test/?enrol#${code}`);
   const device = await f.enrolled(code);
   assert.equal((await devices())[0].deviceId, device.deviceId);
   await cli("account-disable", accountId);

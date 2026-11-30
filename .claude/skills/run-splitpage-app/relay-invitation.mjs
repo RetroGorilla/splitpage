@@ -20,6 +20,58 @@ import { imageRecordOf } from "../../../src/core/document/media.ts";
 const exec = promisify(execFile);
 const driver = fileURLToPath(new URL("./driver.mjs", import.meta.url));
 
+test("browser enrolment strips the link fragment before confirmation and stores only the enrolled account", { timeout: 45_000 }, async t => {
+  const kit = serverHarness(t, 40_000);
+  const origin = "http://127.0.0.1:" + await freePort();
+  const deployment = randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({
+    SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
+    SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
+  });
+  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Browser account" }) });
+  assert.equal(created.status, 201);
+  const { accountId } = await created.json();
+  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+  assert.equal(minted.status, 201);
+  const { code } = await minted.json();
+  await writeFile(join(kit.directory, "account-link.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Open enrolment</a>`);
+  const signedIn = "document.querySelector('#settings-account-name')?.textContent==='Signed in as Browser account'";
+  const settings = ["click #btn-file", "click #file-menu [data-file-action=settings]", "wait " + signedIn];
+  const suite = join(kit.directory, "account-enrolment.txt");
+  await writeFile(suite, [
+    "open /account-link.html", "click #enrol",
+    "wait document.getElementById('settings-modal')?.hidden===false",
+    "expect location.href===" + JSON.stringify(origin + "/"),
+    "expect document.activeElement.id==='settings-account-enrol'",
+    "expect document.querySelector('#settings-account-code').value===''",
+    "expect indexedDB.databases().then(items=>!items.some(item=>item.name==='splitpage-relay-accounts'))",
+    "click #settings-account-enrol", "wait " + signedIn,
+    "wait document.querySelector('#settings-account-name+ul')?.textContent.includes('Browser (this device)')",
+    "expect indexedDB.databases().then(items=>items.some(item=>item.name==='splitpage-relay-accounts'))",
+    "eval history.back();true", "wait location.pathname==='/account-link.html'",
+    "eval history.forward();true", "wait location.href===" + JSON.stringify(origin + "/") + "&&document.getElementById('btn-file')",
+    "eval if(document.getElementById('settings-modal')?.hidden===false)document.querySelector('#settings-modal [data-settings-action=close]').click();true",
+    ...settings,
+    "wait document.querySelector('[data-account-action=add-device]:not([aria-disabled=true])')",
+    "click [data-account-action=add-device]",
+    "wait /^ae_[A-Za-z0-9_-]{43}$/.test(document.querySelector('#settings-account-issued')?.value)",
+    "key Escape", "wait document.getElementById('settings-modal')?.hidden===true", ...settings,
+    "expect !document.querySelector('#settings-account-issued')",
+    "wait document.querySelector('[data-account-action=sign-out]:not([aria-disabled=true])')",
+    "click [data-account-action=sign-out]",
+    "wait !document.querySelector('#settings-account-name')",
+    "expect document.querySelector('#settings-account-form').parentElement.textContent.includes('Signed out on this device.')",
+    "quit"
+  ].join("\n"));
+  const result = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 35_000, signal: t.signal }).catch(error => error);
+  const logs = [result.stdout, result.stderr, relay.output(), relay.errors()].join("\n");
+  assert.equal(logs.includes(code), false, "captured logs must exclude the enrolment code");
+  assert.ok(!result.code && !result.killed, logs);
+  assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
+});
+
 async function freePort() {
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");

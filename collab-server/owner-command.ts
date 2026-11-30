@@ -122,6 +122,18 @@ export async function runOwnerCommand(
   }
   const reply = await request(path, { method, body });
 
+  if (command === "account-enrolment") {
+    const result: unknown = await reply.json().catch(() => null);
+    if (!result || typeof result !== "object" || !("code" in result) || typeof result.code !== "string" ||
+        !/^ae_[A-Za-z0-9_-]{43}$/.test(result.code) || !("expiresAt" in result) || typeof result.expiresAt !== "number") {
+      throw new Error("Relay did not return an enrolment code.");
+    }
+    const link = new URL("/?enrol", relay);
+    link.hash = result.code;
+    print(JSON.stringify({ code: result.code, expiresAt: result.expiresAt, link: link.href }, null, 2));
+    return;
+  }
+
   if (command === "accounts" || command.startsWith("account-")) {
     if (reply.status !== 204) print(JSON.stringify(await reply.json(), null, 2));
     return;

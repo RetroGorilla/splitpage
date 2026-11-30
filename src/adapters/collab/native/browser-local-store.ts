@@ -15,6 +15,7 @@ const INVITATIONS = "invitations";
 const JOURNALS = "journals";
 const CATALOGUE = "shared-script-catalogue";
 const OPEN_TIMEOUT_MS = 2000;
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 interface BrowserLocalStorePorts {
   readonly indexedDB?: IDBFactory;
   readonly locks?: Pick<LockManager, "request">;
@@ -85,7 +86,6 @@ export function createBrowserRelayAccount(ports: {
   indexedDB?: IDBFactory;
   locks?: Pick<LockManager, "request">;
   request?: typeof fetch;
-  allowLoopback?: boolean;
 } = {}) {
   const factory = ports.indexedDB ?? globalThis.indexedDB;
   async function access<T>(mode: "readonly" | "readwrite", action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -108,7 +108,10 @@ export function createBrowserRelayAccount(ports: {
     }
   }, {
     parse: URL.parse, timeout: () => AbortSignal.timeout(15_000), request: ports.request ?? fetch,
-    locks: ports.locks ?? globalThis.navigator?.locks, allowLoopback: ports.allowLoopback ?? false
+    locks: ports.locks ?? globalThis.navigator?.locks,
+    ...(typeof SPLITPAGE_TEST_HOOKS !== "undefined" && SPLITPAGE_TEST_HOOKS && {
+      allowHttp: (url: { readonly hostname: string }) => url.hostname === "127.0.0.1"
+    })
   });
 }
 

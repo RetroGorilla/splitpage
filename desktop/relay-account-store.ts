@@ -47,7 +47,10 @@ function createDesktopRelayAccount(userData: string, keyStore: {
       fs.rmSync(pathFor(key), { force: true });
       fs.rmSync(pathFor(key) + ".new", { force: true });
     }
-  }, { origin, allowLoopback, request, parse: URL.parse, timeout: () => AbortSignal.timeout(15_000) });
+  }, {
+    origin, request, parse: URL.parse, timeout: () => AbortSignal.timeout(15_000),
+    allowHttp: url => allowLoopback && url.hostname === "127.0.0.1"
+  });
 }
 
 export type { createDesktopRelayAccount };

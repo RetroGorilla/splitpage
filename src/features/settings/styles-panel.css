@@ -21,7 +21,8 @@
 .settings-seg { max-width: 360px; }
 .settings-inline-control { display: inline-flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
 .settings-inline-control input[type="number"],
-.settings-inline-control input[type="text"] {
+.settings-inline-control input[type="text"],
+.settings-relay-account input {
   height: 32px;
   box-sizing: border-box;
   font-family: var(--font-body);
@@ -34,8 +35,13 @@
 }
 .settings-inline-control input[type="number"] { width: 80px; }
 .settings-inline-control input[type="text"] { width: 220px; max-width: 100%; }
+.settings-relay-account, #settings-account-form { display: grid; gap: var(--space-12); }
+.settings-relay-account { overflow-wrap: anywhere; }
+.settings-relay-account p, .settings-relay-account ul { margin: 0; }
+.settings-relay-account input { min-width: 0; max-width: 100%; }
+.settings-relay-account input[readonly] { width: min(100%, 44ch); }
 .settings-hint strong { color: var(--text); font-weight: 600; }
-.settings-inline-control input:focus { outline: none; border-color: var(--visual); box-shadow: 0 0 0 1px var(--visual); }
+.settings-inline-control input:focus, .settings-relay-account input:focus { outline: none; border-color: var(--visual); box-shadow: 0 0 0 1px var(--visual); }
 .settings-inline-control input[type="range"] { width: 160px; accent-color: var(--visual); }
 .settings-unit { font-size: 12.5px; color: var(--text-dim); }
 .settings-value { min-width: 48px; font-family: var(--font-display); font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
@@ -71,7 +77,7 @@
 @media (max-width: 760px) {
   .modal-panel.settings-panel { max-height: calc(100vh - 20px); }
   .settings-body { margin: 0 -14px; padding: 0 var(--space-14) var(--space-4); }
-  .settings-inline-control input[type="text"], .settings-inline-control input[type="number"] { font-size: 16px; }
+  .settings-inline-control input[type="text"], .settings-inline-control input[type="number"], .settings-relay-account input { font-size: 16px; }
   .settings-inline-control input[type="range"] { width: 130px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -10,10 +10,12 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Readable } from "node:stream";
 import { createZstdDecompress, zstdCompressSync } from "node:zlib";
+import { scriptAccess } from "../../../../collab-server/access.ts";
+import { relayAccounts } from "../../../../collab-server/accounts.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { DB_NAME, verifyDatabase } from "../../../../collab-server/storage.ts";
+import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { versionRequests } from "../../../../collab-server/version-http.ts";
 import type { versionStorage } from "../../../../collab-server/version-storage.ts";
 import { appendText, NAME, ORIGIN, removeAccountSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
@@ -91,7 +93,8 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
     authenticate: () => {
       authentications += 1;
       return { id: "fixture", role: "guest", level: "editor", kind: "link" };
-    }
+    },
+    refusal: () => null
   }, new Set([ORIGIN]), { readLimit: 1, stopping: () => stopping });
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/full")) {
@@ -137,6 +140,58 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
   assert.equal(authentications, before);
 });
 
+test("disabling the account after the first version chunk aborts the download and frees its slot", { timeout: 20_000 }, async t => {
+  const kit = serverHarness(t);
+  using db = openWriter(kit.directory);
+  const access = scriptAccess(db);
+  const accounts = relayAccounts(db, access);
+  access.register(NAME, "active");
+  const proof = access.issue(NAME, "Editor", "guest").token;
+  const { accountId } = accounts.create("Reader");
+  const code = accounts.mintEnrolment(accountId, null);
+  assert.ok(code && code !== "limit");
+  const device = accounts.enrol(code.code, "Desk");
+  assert.ok(device);
+  const issued = accounts.exchange(device.token, NAME, proof);
+  assert.ok(issued);
+  const bytes = Buffer.alloc(4 * 1024 * 1024);
+  const version = { compressed: zstdCompressSync(bytes), hash: createHash("sha256").update(bytes).digest() };
+  const handle = versionRequests({ list: () => [], read: () => version }, access, new Set([ORIGIN]), {
+    readLimit: 1, stopping: () => false
+  });
+  let written = 0;
+  const server = createServer((request, response) => {
+    if (request.headers.authorization === `Bearer ${issued.token}`) {
+      const write = response.write.bind(response);
+      t.mock.method(response, "write", (chunk: Buffer) => {
+        const first = written === 0;
+        written += chunk.byteLength;
+        const accepted = write(chunk);
+        if (first) accounts.setEnabled(accountId, false);
+        return accepted;
+      });
+    }
+    void handle(request, response);
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}/version`;
+  await assert.rejects(async () => {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${issued.token}` }, signal: t.signal });
+    await response.arrayBuffer();
+  });
+  assert.ok(written > 0 && written < bytes.byteLength);
+  const other = await fetch(url, { headers: { Authorization: `Bearer ${proof}` }, signal: t.signal });
+  assert.equal(other.status, 200);
+  assert.equal((await other.arrayBuffer()).byteLength, bytes.byteLength);
+});
+
 test("a reader that disconnects during legacy verification stops the expansion and frees its read slot", { timeout: 60_000 }, async t => {
   const frame = zstdCompressSync(Buffer.alloc(64 * 1024 * 1024));
   const huge = { compressed: Buffer.concat(Array<Buffer>(32).fill(frame)), hash: createHash("sha256").update("unverified").digest() };
@@ -149,7 +204,8 @@ test("a reader that disconnects during legacy verification stops the expansion a
   const fullExpansionMs = performance.now() - uncancelled;
   assert.equal(expanded, 32 * 64 * 1024 * 1024);
   const handle = versionRequests({ list: () => [], read: (_script, id) => id === "huge" ? huge : small },
-    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }) }, new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
+    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }), refusal: () => null },
+    new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
   let hugeSettled: number | undefined;
   const server = createServer((req, res) => {
     const reading = handle(req, res);
