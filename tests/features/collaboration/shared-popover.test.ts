@@ -9,7 +9,9 @@ import type { PresencePeer } from "../../../src/application/collaboration/presen
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import type { SessionListener } from "../../../src/application/session/document-session.ts";
 import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
-import { fakeSharedPopover } from "../fakes.ts";
+import { mountPresenceView } from "../../../src/features/collaboration/presence.ts";
+import { cssAttr } from "../../../src/features/common/dom.ts";
+import { fakePresenceView, fakeSharedPopover } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
 function deferred<T>() {
@@ -45,7 +47,7 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
   };
   const connect = () => collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   collaboration.enter();
-  return { ...h, popover, button, connect, collaboration, management, receivePeers };
+  return { ...h, popover, button, connect, collaboration, presence: ports.presence, management, receivePeers };
 }
 
 test("Sharing & people sends policy, member role and approval changes using the displayed choices", async t => {
@@ -392,6 +394,54 @@ test("the top bar and Here now jump to the latest position, and Shared still ope
   assert.equal(h.document.activeElement, h.el("shared-pill"));
   initial.click();
   assert.equal(jumps.length, 2);
+});
+
+test("in the Writer a focused person icon that goes hands focus to the nearest icon, then to the Writer, and presence keeps sampling", t => {
+  const h = setup(t);
+  const realm = globalThis as unknown as Record<string, unknown>;
+  const savedCss = realm.CSS;
+  realm.CSS = { escape: cssAttr };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  h.el("writer").hidden = false;
+  const writer = h.el("writer-doc");
+  writer.classList.add("is-flow");
+  writer.tabIndex = 0;
+  writer.innerHTML = '<span class="wr-beat" data-id="a" data-field="audioText">First</span><span class="wr-beat" data-id="b" data-field="audioText">Second</span>';
+  const { ports: view, published } = fakePresenceView({ collaboration: h.collaboration, presence: h.presence });
+  const stop = mountPresenceView(view);
+  t.after(() => { stop(); realm.CSS = savedCss; });
+  h.connect();
+  const person = (clientId: number, name: string, beat: string | null): PresencePeer =>
+    ({ clientId, name, color: "#80BDFB", view: "split", beat, side: beat ? "audioText" : null, caret: null });
+  h.receivePeers([person(1, "Ada Gray", "a"), person(2, "Bo Lee", "b"), person(3, "Cy Park", "a")]);
+  const [first, second, third] = h.document.querySelectorAll<HTMLButtonElement>(".shared-avatar-jump");
+  const [beatA, beatB] = writer.children;
+  assert.ok(first && second && third && beatA && beatB);
+  writer.focus();
+  h.document.getSelection()?.collapse(beatA.firstChild, 2);
+  h.document.dispatchEvent(new h.window.Event("selectionchange"));
+  t.mock.timers.tick(100);
+  const onA = { name: "Ada", color: "#80BDFB", view: "writer", beat: "a", side: "audioText", caret: null };
+  assert.deepEqual(published.at(-1), onA);
+
+  second.focus();
+  h.receivePeers([person(1, "Ada Gray", "a"), person(3, "Cy Park", "a")]);
+  assert.equal(h.document.activeElement, third, "the next icon takes focus when the focused person leaves");
+  h.receivePeers([person(1, "Ada Gray", "a"), person(3, "Cy Park", null)]);
+  assert.equal(h.document.activeElement, first, "the previous icon takes focus when the focused one is disabled");
+  t.mock.timers.tick(100);
+  assert.deepEqual(published.at(-1), onA, "other people still see the Writer beat while an icon has focus");
+
+  const count = published.length;
+  h.receivePeers([person(3, "Cy Park", null)]);
+  assert.equal(h.document.activeElement, writer, "with no icon to jump to, focus returns to the Writer");
+  t.mock.timers.tick(100);
+  assert.equal(published.length, count + 1, "presence samples again at once");
+  assert.equal(published.at(-1)?.view, "writer");
+  h.document.getSelection()?.collapse(beatB.firstChild, 1);
+  h.document.dispatchEvent(new h.window.Event("selectionchange"));
+  t.mock.timers.tick(100);
+  assert.deepEqual(published.at(-1), { ...onA, beat: "b" }, "and follows the caret again");
 });
 
 test("deleting a peer's beat disables both jump buttons before the next presence update", t => {
