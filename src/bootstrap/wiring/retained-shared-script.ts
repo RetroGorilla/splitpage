@@ -462,7 +462,14 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       async function installAccountCredential(token: string, level: "owner" | "editor") {
         const next = Promise.resolve(accountInstallation).catch(() => {}).then(() => installAccount(token, level));
         accountInstallation = next;
-        try { return await next; }
+        try {
+          const result = await next;
+          if (result === "reopen" && !recoveryLifetime.signal.aborted) {
+            const notice = notices.show("Your access changed. Reopen this script to use it.", "", true);
+            recoveryLifetime.signal.addEventListener("abort", notice.dismiss, { once: true });
+          }
+          return result;
+        }
         finally { if (accountInstallation === next) accountInstallation = undefined; }
       }
       function markRelayOffline() {
