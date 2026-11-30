@@ -11,6 +11,10 @@ sleep 400
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){window.F=window.__splitpageFormats;localStorage.removeItem('splitpage-clock');return true;})()
 eval window.__sys = function(d){return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(d);}
+eval window.__h12 = function(d){return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(d);}
+eval window.__periods = [0,14].map(function(h){return new Intl.DateTimeFormat(undefined,{hour:'numeric',hourCycle:'h12'}).formatToParts(new Date(2026,0,1,h)).find(function(p){return p.type==='dayPeriod';}).value;})
+eval window.__hasPeriod = function(s){return window.__periods.some(function(p){return s.indexOf(p) !== -1;});}
+eval window.__clock12 = function(s,before,after){return window.__periods.some(function(p){return new RegExp((before||'') + '\\d{1,2}:\\d{2}\\s?' + p.replace(/\./g,'\\.') + (after||'')).test(s);});}
 eval window.__status = function(){return document.getElementById('btn-save').getAttribute('data-status');}
 eval window.__tip = function(){return document.getElementById('save-status').title;}
 eval (function(){window.__realNow = window.__realNow || Date.now;var d=new Date();d.setHours(12,0,30,0);window.__pinOff = d.getTime() - window.__realNow();window.__setClock = function(extra){Date.now = function(){return window.__realNow() + window.__pinOff + extra;};return true;};return window.__setClock(0);})()
@@ -41,8 +45,10 @@ wait window.__settingsTest.isOpen()
 click #settings-modal input[name="settings-clock"][value="12"]
 expect localStorage.getItem('splitpage-clock') === '12'
 expect window.__status() === 'All changes saved'
-expect /^Last saved to clock\.md at \d{1,2}:\d{2}\s?[AP]M\.$/.test(window.__tip())
-expect /[AP]M/.test(document.getElementById('settings-clock-example').textContent)
+expect window.__tip() === 'Last saved to clock.md at ' + window.__h12(new Date(window.__savedAt)) + '.'
+expect window.__clock12(window.__tip(), '^Last saved to clock\\.md at ', '\\.$')
+expect document.getElementById('settings-clock-example').textContent === window.__h12(new Date(2026,0,1,14,52)) + ' · ' + window.__h12(new Date(2026,0,1,9,5))
+expect window.__hasPeriod(document.getElementById('settings-clock-example').textContent)
 shot 133-settings-clock-12
 
 # --- 24-hour ---------------------------------------------------------------
@@ -103,10 +109,11 @@ eval window.__ht = function(){var t=document.querySelector('#history-panel .hist
 expect window.__ht().text === window.__sys(window.__ht().at)
 eval localStorage.setItem('splitpage-clock','12')
 eval document.dispatchEvent(new CustomEvent('splitpage:pref',{detail:{key:'splitpage-clock',value:'12'}}))
-wait /^\d{1,2}:\d{2}\s?[AP]M$/.test(window.__ht().text)
+wait window.__clock12(window.__ht().text, '^', '$')
+expect window.__ht().text === window.__h12(window.__ht().at)
 expect window.__ht().wide === true
 # the whole label reads the same
-expect /at \d{1,2}:\d{2}\s?[AP]M/.test(document.querySelector('#history-panel .history-facts dd').textContent)
+expect window.__clock12(document.querySelector('#history-panel .history-facts dd').textContent, 'at ')
 shot 133-history-12
 eval localStorage.setItem('splitpage-clock','24')
 eval document.dispatchEvent(new CustomEvent('splitpage:pref',{detail:{key:'splitpage-clock',value:'24'}}))
@@ -119,9 +126,9 @@ eval (function(){var r=F.state().rows[0];r.updatedBy='Sam';r.updatedAt=new Date(
 jsclick #btn-comments
 wait document.querySelector('#comments-list time[title]')
 expect /\d{2}:\d{2}$/.test(document.querySelector('#rows .row-meta').textContent.trim())
-expect /[AP]M/.test(document.querySelector('#comments-list time[title]').getAttribute('title')) === false
+expect window.__hasPeriod(document.querySelector('#comments-list time[title]').getAttribute('title')) === false
 eval localStorage.setItem('splitpage-clock','12')
 eval document.dispatchEvent(new CustomEvent('splitpage:pref',{detail:{key:'splitpage-clock',value:'12'}}))
-expect /[AP]M$/.test(document.querySelector('#rows .row-meta').textContent.trim())
-expect /\d:\d{2}\s?[AP]M/.test(document.querySelector('#comments-list time[title]').getAttribute('title'))
+expect window.__clock12(document.querySelector('#rows .row-meta').textContent.trim(), '', '$')
+expect window.__clock12(document.querySelector('#comments-list time[title]').getAttribute('title'))
 eval localStorage.removeItem('splitpage-clock')
