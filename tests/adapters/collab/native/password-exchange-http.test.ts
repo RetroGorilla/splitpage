@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { ownerRequests } from "../../../../collab-server/owner-http.ts";
+import { purgeDeletedScripts } from "../../../../collab-server/purge.ts";
 import { MAX_DEVICE_CREDENTIALS_PER_SCRIPT, openWriter } from "../../../../collab-server/storage.ts";
 
 test("password exchange reports device capacity with its own retry interval and reason", async t => {
@@ -28,7 +29,8 @@ test("password exchange reports device capacity with its own retry interval and 
   const handle = ownerRequests(undefined, 1024, {
     ...access,
     abandonCreation: access.abandon,
-    revokeInvitation: access.revoke
+    revokeInvitation: access.revoke,
+    purge: purgeDeletedScripts(db, directory)
   }, undefined, new Set([origin]));
   const server = createServer((request, response) => { void handle(request, response); });
   server.listen(0, "127.0.0.1");

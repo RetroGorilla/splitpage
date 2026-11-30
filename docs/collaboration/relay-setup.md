@@ -62,6 +62,7 @@ relay address must use HTTPS.
 | `SPLITPAGE_MAX_MESSAGES_PER_SECOND` | `60` | WebSocket message rate limit per connection. |
 | `SPLITPAGE_MAX_UPLOADS_IN_FLIGHT` | `4` | Concurrent picture uploads. Range 1–4. |
 | `SPLITPAGE_BACKUP_KEEP` | `7` | Number of recent verified backups to retain locally. |
+| `SPLITPAGE_PURGE_DELETED_AFTER_DAYS` | `0` (off) | A positive whole number opts in to purging scripts deleted more than that many days ago, at startup and daily. |
 
 ## Manage invitations
 
@@ -84,8 +85,8 @@ transfer reaches 75% of the relay’s one-transfer limit. `scripts` lists script
 with the stored bytes of each, and `list` lists a script’s invitations. `issue` creates
 an invitation. Use `owner` as its role to issue an owner credential. `reset`
 revokes existing guest links and issues a new one. `revoke` takes the invitation
-ID from `list`. `delete <script-id>` stops sharing and deletes that script from
-the relay. The output of `issue` and `reset` grants access. Share it privately
+ID from `list`. `delete <script-id>` stops sharing and marks the script for
+possible later purge. The output of `issue` and `reset` grants access. Share it privately
 with the intended recipient.
 
 Revoking a guest device stops that device credential from working. Anyone with the
@@ -103,6 +104,24 @@ when the guest submits the password.
 You can update the app before updating the relay. Until the relay is updated,
 guests who hit the device limit see the generic “Too many password attempts”
 message.
+
+## Purge deleted scripts
+
+```sh
+node owner-command.ts https://relay.example.com purge example-script --dry-run
+node owner-command.ts https://relay.example.com purge --older-than 30 --dry-run
+```
+
+Remove `--dry-run` to apply the purge. The report lists the selected script IDs
+and the bytes of document heads, history payloads and marker names, updates,
+and picture files that the purge can reclaim. SQLite can reuse the freed space
+within its database file. Pictures shared by several selected scripts count
+once, and any picture still referenced by a script outside the selection is kept.
+
+The relay keeps a tombstone for each deleted script, so its ID cannot be reused.
+Scripts deleted before the storage upgrade start their retention period at the
+upgrade. Existing backups and off-machine archives keep their copies until they
+rotate out or are removed separately.
 
 ## Back up and rehearse a restore
 

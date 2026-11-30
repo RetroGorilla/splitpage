@@ -7,6 +7,7 @@ import type { AbandonResult, InvitationRole, IssuedInvitation, scriptAccess } fr
 import { RelayError } from "./config.ts";
 import { mayAccessScript } from "./policy.ts";
 import { managementAuthorizer } from "./management-auth.ts";
+import type { purgeDeletedScripts, PurgeSelection } from "./purge.ts";
 import { body, RequestError } from "./request-body.ts";
 
 type Commands = Pick<
@@ -21,7 +22,23 @@ type Commands = Pick<
   setEditorsCanName: (name: string, token: string | null, allowed: boolean) => boolean;
   revokeInvitation: (id: string) => boolean;
   deleteScript: (name: string) => boolean;
+  purge: ReturnType<typeof purgeDeletedScripts>;
 };
+
+async function readPurgeBody(request: IncomingMessage): Promise<{ selection: PurgeSelection; dryRun: boolean }> {
+  const raw = await body(request, 2048);
+  let payload: unknown;
+  try { payload = JSON.parse(raw.toString("utf8")); }
+  catch { throw new RequestError(400); }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new RequestError(400);
+  const { script, olderThanDays, dryRun } = payload as Record<string, unknown>;
+  if (Object.keys(payload).length !== 2 || typeof dryRun !== "boolean") throw new RequestError(400);
+  if (typeof script === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(script)) return { selection: { script }, dryRun };
+  if (typeof olderThanDays === "number" && Number.isSafeInteger(olderThanDays) && olderThanDays >= 0) {
+    return { selection: { olderThanDays }, dryRun };
+  }
+  throw new RequestError(400);
+}
 
 function checkState(bytes: Buffer): void {
   const doc = new Doc();
@@ -122,7 +139,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
     const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange|permissions))?$/.exec(path);
     const invitation = /^\/api\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     const creation = /^\/api\/creations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
-    if (path !== "/api/scripts" && !script && !invitation && !creation) return false;
+    if (path !== "/api/scripts" && path !== "/api/purge" && !script && !invitation && !creation) return false;
     function reply(status: number, data?: unknown): void {
       if (!request.complete) response.setHeader("Connection", "close");
       response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -243,6 +260,17 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         return true;
       }
       if (!isManager) throw new RequestError(401);
+      if (path === "/api/purge" && method === "POST") {
+        const { selection, dryRun } = await readPurgeBody(request);
+        if (!request.complete || response.destroyed) return true;
+        try {
+          reply(200, commands.purge(selection, dryRun));
+        } catch (error) {
+          if (!(error instanceof RelayError)) throw error;
+          reply(409, { error: error.message });
+        }
+        return true;
+      }
       if (method === "POST" && path === "/api/scripts") {
         const id = request.headers["idempotency-key"];
         const hashHeader = request.headers["splitpage-content-sha256"];

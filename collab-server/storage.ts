@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 12;
+export const STORAGE_VERSION = 13;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -93,7 +93,10 @@ const UPDATE_QUARANTINE_SCHEMA = `CREATE TABLE update_quarantine (${UPDATE_COLUM
   PRIMARY KEY (script, seq)
 ) STRICT`;
 const CREATE_UPDATE_JOURNAL = UPDATE_JOURNAL_SCHEMA + "; " + UPDATE_QUARANTINE_SCHEMA;
-const CURRENT_SCHEMAS = { ...V11_SCHEMAS, update_journal: UPDATE_JOURNAL_SCHEMA, update_quarantine: UPDATE_QUARANTINE_SCHEMA };
+const V12_SCHEMAS = { ...V11_SCHEMAS, update_journal: UPDATE_JOURNAL_SCHEMA, update_quarantine: UPDATE_QUARANTINE_SCHEMA };
+const DELETED_AT = "deleted_at INTEGER";
+const V13_SCRIPTS_SCHEMA = V10_SCRIPTS_SCHEMA.replace(") STRICT", `, ${DELETED_AT}) STRICT`);
+const CURRENT_SCHEMAS = { ...V12_SCHEMAS, scripts: V13_SCRIPTS_SCHEMA };
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -107,6 +110,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 9) return V9_SCHEMAS;
   if (version === 10) return V10_SCHEMAS;
   if (version === 11) return V11_SCHEMAS;
+  if (version === 12) return V12_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -200,7 +204,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V10_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V11_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; ${CREATE_UPDATE_JOURNAL}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V13_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V11_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; ${CREATE_UPDATE_JOURNAL}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -241,7 +245,10 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
         if (version < 10) db.exec(`ALTER TABLE scripts ADD COLUMN ${EDITORS_CAN_NAME}`);
         if (version < 11) db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCESS_LEVEL};
           UPDATE invitations SET access_level = 'owner' WHERE role = 'owner'`);
-        db.exec(`${CREATE_UPDATE_JOURNAL}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+        if (version < 12) db.exec(CREATE_UPDATE_JOURNAL);
+        db.exec(`ALTER TABLE scripts ADD COLUMN ${DELETED_AT}`);
+        db.prepare("UPDATE scripts SET deleted_at = ? WHERE status = 'deleted'").run(Date.now());
+        db.exec(`PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;

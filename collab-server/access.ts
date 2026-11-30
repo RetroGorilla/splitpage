@@ -86,8 +86,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const clearUntouched = db.prepare("UPDATE scripts SET untouched = 0 WHERE name = ? AND untouched = 1");
   const namingPolicy = db.prepare("SELECT editors_can_name FROM scripts WHERE name = ?");
   const writeNamingPolicy = db.prepare("UPDATE scripts SET editors_can_name = ? WHERE name = ?");
-  const remove = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0 WHERE name = ?");
-  const removeUntouched = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0 WHERE name = ? AND status = 'active' AND untouched = 1");
+  const remove = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0, deleted_at = ? WHERE name = ? AND status <> 'deleted'");
+  const removeUntouched = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0, deleted_at = ? WHERE name = ? AND status = 'active' AND untouched = 1");
   const removeDocument = db.prepare("DELETE FROM documents WHERE name = ?");
   const retireVersions = db.prepare("UPDATE versions SET status = 'retired' WHERE script = ? AND status <> 'retired'");
   const creation = db.prepare(`SELECT c.script, c.content_hash, s.status, s.untouched
@@ -212,7 +212,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         } else if (row.status !== "active" || row.untouched !== 1) {
           outcome = "refused";
         } else {
-          removeUntouched.run(row.script);
+          removeUntouched.run(Date.now(), row.script);
           erasePassword.run(row.script);
           revokeAll.run(row.script);
           removeDocument.run(row.script);
@@ -431,11 +431,12 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     deleteScript(name: string): boolean {
       db.exec("BEGIN IMMEDIATE");
       try {
-        const deleted = remove.run(name).changes !== 0;
-        if (deleted) {
+        const changed = remove.run(Date.now(), name).changes !== 0;
+        if (changed) {
           erasePassword.run(name);
           retireVersions.run(name);
         }
+        const deleted = changed || state.get(name)?.status === "deleted";
         db.exec("COMMIT");
         return deleted;
       } catch (error) {

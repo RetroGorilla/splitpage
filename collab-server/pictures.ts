@@ -7,6 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { imageDims, isSha256Hex, sniffImageMime } from "../shared/blob-policy.ts";
 import type { scriptAccess } from "./access.ts";
+import { claimBackupLock, openBackupLock } from "./backup.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import { RequestError } from "./request-body.ts";
 
@@ -17,6 +18,16 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 
 function respond(response: ServerResponse, status: number): void {
   if (!response.destroyed) response.writeHead(status).end();
+}
+
+function sweepOrphanPictures(directory: string, pictures: string, isReferenced: (sha: string) => boolean): void {
+  using lock = openBackupLock(directory);
+  claimBackupLock(lock);
+  for (const entry of readdirSync(pictures, { withFileTypes: true })) {
+    if (entry.isFile() && (/^upload-\d+$/.test(entry.name) || (isSha256Hex(entry.name) && !isReferenced(entry.name)))) {
+      rmSync(join(pictures, entry.name));
+    }
+  }
 }
 
 export function pictureApi(
@@ -32,11 +43,7 @@ export function pictureApi(
   const total = db.prepare("SELECT coalesce(sum(bytes), 0) AS bytes FROM script_pictures WHERE script = ?");
   const referenced = db.prepare("SELECT 1 FROM script_pictures WHERE sha = ? LIMIT 1");
   const record = db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)");
-  for (const entry of readdirSync(pictures, { withFileTypes: true })) {
-    if (entry.isFile() && (/^upload-\d+$/.test(entry.name) || (isSha256Hex(entry.name) && !referenced.get(entry.name)))) {
-      rmSync(join(pictures, entry.name));
-    }
-  }
+  sweepOrphanPictures(directory, pictures, sha => referenced.get(sha) !== undefined);
   const slots = Array.from({ length: maxUploads }, (_, index) => ({
     path: join(pictures, "upload-" + index), active: false, needsCleanup: false
   }));
