@@ -366,7 +366,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
       "expect document.querySelector('#fm-card-meta')?.textContent==='Saved to server · Shared script'",
       "click [data-file-action=leave-shared-script]",
       "wait document.querySelector('#leave-script-modal')",
-      "expect !document.querySelector('#leave-script-warning')",
+      "expect document.querySelector('#leave-script-warning')?.hidden===true",
       "click #leave-script-modal [data-dialog-cancel]",
       "click #wr-close",
       "click #btn-file", "click [data-file-action=history]",
