@@ -30,6 +30,10 @@ shot 134-settings-light
 key Escape
 expect T.isOpen() === false
 expect document.activeElement.id === 'btn-file'
+# its contents keep their place while the panel slides in, so a click then lands where it was aimed
+expect (function(){var m=document.getElementById('settings-modal'),p=m.querySelector('.modal-panel'),b=document.getElementById('settings-body');getComputedStyle(p).transform;m.getAnimations({subtree:true}).forEach(function(a){a.finish();});getComputedStyle(m).display;T.open();var moving=getComputedStyle(p).transform!=='none',w=b.clientWidth,h=b.scrollHeight;p.getAnimations().forEach(function(a){a.finish();});var out='moving '+moving+', width '+(b.clientWidth===w?'same':w+' to '+b.clientWidth)+', height '+(b.scrollHeight===h?'same':h+' to '+b.scrollHeight);T.close();m.getAnimations({subtree:true}).forEach(function(a){a.finish();});return out;})() == moving true, width same, height same
+expect T.isOpen() === false
+expect document.activeElement.id === 'btn-file'
 
 # --- Ctrl K "Settings" ------------------------------------------------------
 caret #rows .row .audio-cell .cell-editable
