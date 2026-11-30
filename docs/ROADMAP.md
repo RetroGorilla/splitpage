@@ -68,7 +68,16 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 
 | Work | Evidence |
 | --- | --- |
-| Shared version restore: the owner restores an earlier version for everyone, with a **Before restore** backup in version history. Release builds include it. | #1823, #1825 |
+| Shared version restore is available in release builds with a compatible relay. The owner can restore an earlier version for everyone, with a **Before restore** backup in version history. | #1823, #1825 |
+| Owners can let editors name and rename versions with a per-script switch, off by default. Restore remains owner-only. | #1827 |
+| Shared scripts can grow past the former 15 MB limit. A single transfer can carry up to 32 MiB on a fast enough connection. Relay status reports storage, growth and transfer usage, and the script list includes per-script usage. | #1828 |
+| Relay operators can issue read-only Viewer invitations. Clients joining as Viewers must advertise Viewer support. Viewers can preview version history and save a separate copy. | #1830 |
+| On Windows, **Open in the desktop app** focuses or reopens a shared script already on the device, or opens Join for the original invitation. | #1831 |
+| The relay journals committed edits for crash recovery and reports updates awaiting verified recovery in private status. The relay adds support for durable receipts and upgrades storage to version 12 after backing it up. | #1832 |
+| **Locate…** and **Choose media folder…** reconnect local files on each desktop device. Browser captions show file details and point to the desktop app or a web link. | #1833 |
+| Read-only storage inventory reports per-script storage and reclaimable bytes in relay status and the owner command. | #1834 |
+| Relay operators can purge deleted scripts by script ID or age, with a `--dry-run` preview. Automatic purge is off by default. Backups keep their copies until they rotate out or the operator removes them. | #1836 |
+| The PowerShell browser harness serves numeric loopback invitation URLs. The Rundown lens browser suite resets the hover before its sweep. | #1826, #1829 |
 
 ## Parked and manual checks
 

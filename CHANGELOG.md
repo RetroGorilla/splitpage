@@ -7,9 +7,32 @@ appear in the app under **Help**. The format follows
 ## Unreleased
 
 ### Added
-- Where enabled, owners can restore an earlier version of a shared script
-  for everyone. Version history keeps a **Before restore** backup, and Undo and
-  Redo clear when the restore syncs.
+- Owners can restore an earlier version of a shared script for everyone when
+  the relay supports restore. Version history keeps a **Before restore**
+  backup, and Undo and Redo clear when the restore syncs.
+- Owners can turn on **Editors can name versions** in **Shared** to let
+  editors name and rename shared versions. The switch is off by default.
+- Open a shared script with a Viewer invitation to read it, preview its
+  version history or save a separate copy.
+- Use **Open in the desktop app** from a shared script in the browser.
+  Splitpage opens the script if it is already on this device or asks for the
+  original invitation.
+- In a shared script, use **Locate…** or **Choose media folder…** to reconnect
+  local files in the desktop app. The browser shows the file's details and
+  points you to the desktop app or a web link.
+- Relay owners can use the read-only storage inventory in relay status or
+  the `inventory` command to see per-script storage and reclaimable bytes.
+- Relay operators can use `purge` to remove the contents of deleted scripts
+  from live storage and `--dry-run` to preview what would be removed.
+  Automatic purge is off by default. Existing backups keep their copies
+  until they rotate out or the operator removes them.
+
+### Changed
+- Shared scripts no longer have a fixed 15 MB size limit. A single transfer
+  can carry up to 32 MiB on a fast enough connection. If a change is too
+  large to send, Splitpage tells you and keeps your local work. The relay
+  owner's `status` and `scripts` commands report storage and growth, and
+  `status` also reports transfer sizes.
 
 ## 0.5.1 — 2026-11-27
 

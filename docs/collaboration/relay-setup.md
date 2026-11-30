@@ -1,5 +1,12 @@
 # Set up a Splitpage relay
 
+## Who can read hosted scripts
+
+Whoever runs the relay can read the scripts stored on it. Any tunnel provider
+in front of the relay can read scripts as they pass through the tunnel.
+Shared scripts have no end-to-end encryption. Relay backups are readable
+unless you encrypt them.
+
 ## Build and run
 
 From the Splitpage checkout, build the image with Docker.
@@ -64,7 +71,7 @@ relay address must use HTTPS.
 | `SPLITPAGE_BACKUP_KEEP` | `7` | Number of recent verified backups to retain locally. |
 | `SPLITPAGE_PURGE_DELETED_AFTER_DAYS` | `0` (off) | A positive whole number opts in to purging scripts deleted more than that many days ago, at startup and daily. |
 
-## Manage invitations
+## Inspect relay storage
 
 Run the owner command from the `collab-server` directory with Node 24.22.1
 and `SPLITPAGE_MANAGEMENT_SECRET` in its environment. The command takes the
@@ -72,22 +79,47 @@ HTTPS origin.
 
 ```sh
 node owner-command.ts https://relay.example.com status
+node owner-command.ts https://relay.example.com inventory
 node owner-command.ts https://relay.example.com scripts
+```
+
+These commands are read-only.
+
+- `status` prints the management-only `/api/status` report. It includes
+  storage, disk use, growth, memory, transfer sizes and the storage inventory.
+  It warns when the volume is at least 70% full, under 30 days of space remain,
+  or a transfer or live script reaches 75% of the relay’s 32 MiB
+  single-transfer limit. Slower connections can run out of time on smaller
+  transfers.
+- `inventory` prints just the storage inventory. It shows stored payloads and
+  picture bytes by script, plus how many bytes are reclaimable. The relay-wide
+  estimate includes orphaned picture files and counts a picture shared only
+  by deleted scripts once. For each deleted script, the estimate includes its
+  payload bytes and any picture files exclusive to it. Pictures still used
+  by active or pending scripts stay in use. On-disk database, write-ahead log
+  and backup sizes are reported separately under capacity in `status`.
+- `scripts` lists script IDs, their matching hashed keys in the reports, and
+  available storage figures, including growth since the relay started.
+
+## Manage invitations
+
+Use the same owner command and environment to manage invitations.
+
+```sh
 node owner-command.ts https://relay.example.com list example-script
 node owner-command.ts https://relay.example.com issue example-script guest "Example invitation"
+node owner-command.ts https://relay.example.com issue example-script viewer "Read-only invitation"
 node owner-command.ts https://relay.example.com reset example-script
 node owner-command.ts https://relay.example.com revoke example-invitation
 ```
 
-`status` prints storage, disk, growth, memory and transfer measurements, with
-warnings when the volume is 70% full, under 30 days of space remain, or a
-transfer reaches 75% of the relay’s one-transfer limit. `scripts` lists scripts
-with the stored bytes of each, and `list` lists a script’s invitations. `issue` creates
-an invitation. Use `owner` as its role to issue an owner credential. `reset`
-revokes existing guest links and issues a new one. `revoke` takes the invitation
-ID from `list`. `delete <script-id>` stops sharing and marks the script for
-possible later purge. The output of `issue` and `reset` grants access. Share it privately
-with the intended recipient.
+`list` lists a script’s invitations. Use `issue` with `guest` for an editor
+link, `viewer` for a read-only link or `owner` for an owner credential. Viewer
+links require an app version that supports Viewer access. `reset` revokes
+existing guest links and issues a new one. `revoke` takes the invitation ID
+from `list`. `delete <script-id>` stops sharing and marks the script for
+possible later purge. The output of `issue` and `reset` grants access.
+Share it privately with the intended recipient.
 
 Revoking a guest device stops that device credential from working. Anyone with the
 active guest link and password can join again. To withdraw guest access, use
