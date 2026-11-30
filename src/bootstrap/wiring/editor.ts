@@ -658,7 +658,7 @@ const editorFocusPorts: EditorFocusPorts = {
     if (nativeEditorActive()) return;
     const clean = sanitizeHtml(cellEl.innerHTML);
     if (clean !== storedHtmlFromDom(cellEl.innerHTML)) cellEl.innerHTML = clean;
-    cellEditing().sync(cellEl);
+    cellEditing().leave(cellEl);
     if (!undoGuard().applying()) anchorBrollInLeftCell(cellEl);
   },
   typeAtMarks: function (cellEl, data) {

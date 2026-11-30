@@ -1,5 +1,5 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
-import { toHtml } from "../../core/text/html.ts";
+import { storesSameText, toHtml } from "../../core/text/html.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { cellRuns, cellTextCommand } from "../commands/cell-text.ts";
 import type { CellRecords } from "../commands/cell-text.ts";
@@ -79,6 +79,7 @@ export interface CellEditing<E, Html = never> {
   readonly close: (cell: E, html: string | Html, sel: CellRange | null | undefined) => E;
   readonly edit: (cell: E, change: CellEdit) => E | null;
   readonly sync: (cell: E) => void;
+  readonly leave: (cell: E) => void;
   readonly editGallery: (rowId: string, message: string, edit: GalleryEdit) => RecordCommandRun;
   readonly moveRow: (rowId: string, targetId: string, after: boolean) => void;
 }
@@ -103,14 +104,22 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     ports.shown(function () { syncShown(cell); });
   }
 
-  function syncShown(cell: E): void {
+  function leave(cell: E): void {
+    ports.shown(function () { syncShown(cell, true); });
+  }
+
+  function syncShown(cell: E, leaving = false): void {
     if (!page.attached(cell) || ports.undo.applying() || ports.stale()) return;
     const at = page.address(cell);
     const idx = rowIndexOf(ports.document(), at.rowId);
     if (idx === -1) return;
     const rowId = at.rowId as string;
     const field = at.field as string;
-    took(ports.wholeFieldText.commit(rowId, field, ports.decode.withMedia(page.html(cell))));
+    const runs = ports.decode.withMedia(page.html(cell));
+    // why: leaving a cell with nothing typed stores nothing, even if its markup is not yet the model's form
+    if (!leaving || !isTextField(field) || !storesSameText(ports.document()?.rows[idx]?.[field], runs, ports.decode.withMedia)) {
+      took(ports.wholeFieldText.commit(rowId, field, runs));
+    }
     const doc = ports.document();
     if (doc) ports.painted(cell, field, doc.rows[idx] as ShownRow);
   }
@@ -173,5 +182,5 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     took(ports.run(moveBeatCommand(rowId, targetId, !!after)));
   }
 
-  return { open, close, edit, sync, editGallery, moveRow };
+  return { open, close, edit, sync, leave, editGallery, moveRow };
 }

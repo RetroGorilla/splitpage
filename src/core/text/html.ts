@@ -33,6 +33,12 @@ export function matchesLegacyAttributeAngles(stored: unknown, canonical: string)
   return stored === mapAttributeValues(canonical, value => value.replaceAll("&lt;", "<").replaceAll("&gt;", ">"));
 }
 
+export function storesSameText(stored: unknown, shown: CellInput, decode: (html: string) => CellInput): boolean {
+  if (typeof stored !== "string") return false;
+  const html = toHtml(shown);
+  return html === stored || html === toHtml(decode(stored));
+}
+
 const FORMAT_TAG: Record<FormatMark, string> = { hl: "mark", b: "strong", i: "em", u: "u", s: "s" };
 
 const OUTSIDE_DIRECTION: Where = { dir: false };

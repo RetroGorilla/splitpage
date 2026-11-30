@@ -140,7 +140,7 @@ export function mountWriterRuntimeFeature() {
               currentWhoList()?.cancel();
               if (currentPlainTags()?.isOpen(cell)) currentPlainTags()?.close();
               cell.innerHTML = text.sanitizeHtml(cell.innerHTML);
-              writerEditing.cells().sync(cell);
+              writerEditing.cells().leave(cell);
               anchorBrollInLeftCell(cell);
               hideTagGhost();
             },
@@ -238,7 +238,7 @@ export function mountWriterRuntimeFeature() {
               if (paintGuard().painting() || undoGuard().applying() || screenIsStale()) return;
               const clean = text.sanitizeHtml(beat.innerHTML);
               if (clean !== text.storedHtmlFromDom(beat.innerHTML)) beat.innerHTML = clean;
-              writerEditing.cells().sync(beat);
+              writerEditing.cells().leave(beat);
               anchorBrollInLeftCell(beat);
             },
             newCommentId: () => randomIds.id("c"),
