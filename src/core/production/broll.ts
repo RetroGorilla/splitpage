@@ -17,8 +17,8 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
-import { projection, tagNameOf, tagStack } from "../text/runs.ts";
+import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
+import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -223,12 +223,14 @@ export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boo
 
 export function inlineBrollNames(cell: readonly Run[], joins: ReadonlyMap<number, BrollNameJoin>): readonly Run[] {
   for (const { from, to, after, blankEnd, space } of [...joins.values()].reverse()) {
+    const breakComments = commentIds(sliceCell(cell, from, from + 1));
     if (blankEnd > from + 1) {
       const blanks = sliceCell(cell, from + 1, blankEnd);
       cell = [...sliceCell(cell, 0, after), ...blanks, ...sliceCell(cell, after)];
     }
     cell = deleteRange(cell, from, to);
-    if (space) cell = insertText(cell, from, " ", {});
+    if (space) cell = insertText(cell, from, " ", { cmt: breakComments });
+    else for (const id of breakComments) cell = addComment(cell, from, from + 1, id);
   }
   return cell;
 }

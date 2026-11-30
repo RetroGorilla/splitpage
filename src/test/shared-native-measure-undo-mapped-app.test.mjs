@@ -819,27 +819,29 @@ test("concurrent closes of one shared shot converge without hiding typed text th
   exchange(editor, peer);
   exchange(peer, editor);
   const shot = seed.document().brollShots[0];
-  function check() {
+  function check(split) {
     const visualText = editor.document().rows[0].visualText;
     assert.ok(visualText.includes("Desk side"));
     assert.match(visualText, /Film at dawn$/);
     const late = openCopy(t, editor.encodeState());
     for (const copy of [editor, peer, late]) {
       const delta = copy.ydoc.getMap("visuals").get("r1").toDelta();
-      const raw = nativeCellView(delta).runs;
+      const view = nativeCellView(delta);
+      const raw = view.runs;
       assert.equal(copy.document().rows[0].visualText, visualText);
       assert.equal(visualText, toHtml(raw));
+      assert.equal(view.text.split("Desk side")[0].includes("\n"), split);
       assert.ok(raw.some(run => !run.atom && run.marks.b && run.text.includes("\n")));
       assert.deepEqual(copy.document().brollShots.map(({ id, name }) => [id, name]), [[shot.id, "Desk"]]);
     }
   }
-  check();
+  check(false);
   written(editor.commands.undo());
   exchange(editor, peer);
-  check();
+  check(true);
   written(editor.commands.redo());
   exchange(editor, peer);
-  check();
+  check(false);
 });
 
 test("ordinary edits beside a B-roll chip do not rescan the rendered cell for folds", () => {

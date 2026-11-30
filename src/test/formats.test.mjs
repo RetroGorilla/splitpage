@@ -216,6 +216,18 @@ test("migration keeps a comment anchor that covers only the indentation of a B-r
   assert.deepEqual(twice.comments.map(comment => [comment.id, comment.rowId, comment.anchorId]), [["comment1", "r1", "comment1"]]);
 });
 
+for (const space of ["", " "]) test(`migration keeps a comment on the B-roll line break ${space ? "with a separator present" : "when inserting a separator"}`, () => {
+  const key = '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span>';
+  const anchor = text => `<span class="cmt-anchor" data-cmt="comment1">${text}</span>`;
+  const source = { schema: 2, title: "Commented shot", rows: [{ id: "r1", visualText: key + space + anchor("<br>") + "Desk" }],
+    brollShots: [{ id: "shot1", name: "Desk", origin: "script" }],
+    comments: [{ id: "comment1", rowId: "r1", anchorId: "comment1", field: "visualText", body: "Keep this angle" }] };
+  const once = migrateRows(source), twice = migrateRows(structuredClone(once));
+  const expected = space ? key + space + anchor("D") + "esk" : key + anchor(" ") + "Desk";
+  assert.equal(twice.rows[0].visualText, expected);
+  assert.deepEqual(twice.comments.map(comment => [comment.id, comment.rowId, comment.anchorId]), [["comment1", "r1", "comment1"]]);
+});
+
 test("a .splitpage file that carries serverDocId opens and saves as before, the field kept and the content unchanged", () => {
   const s = fixture();
   const file = JSON.stringify(Object.assign(JSON.parse(buildSplitpageFile(exportDocumentOf(s))), { serverDocId: "srv-doc-7" }));
