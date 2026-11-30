@@ -21,5 +21,11 @@ expect document.querySelector('#leave-script-modal [data-save-copy]')?.textConte
 expect !document.querySelector('#leave-script-modal [data-leave-script]').disabled
 wait getComputedStyle(document.querySelector('#leave-script-modal')).opacity==='1'
 shot 955-offline-leave-warning
+click #leave-script-modal [data-dialog-cancel]
+wait !document.querySelector('#leave-script-modal')
+expect document.querySelector('#btn-save')?.hasAttribute('data-shared')&&document.querySelector('#btn-save')?.textContent==='Offline · saved on this device'
+click #btn-file
+click [data-file-action=leave-shared-script]
+wait document.querySelector('#leave-script-warning:not([hidden])')?.textContent.includes('Some of your work may only be on this device.')
 click #leave-script-modal [data-leave-script]
 wait !document.querySelector('#leave-script-modal')&&!document.querySelector('#btn-save')?.hasAttribute('data-shared')
