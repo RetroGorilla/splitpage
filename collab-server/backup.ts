@@ -162,6 +162,12 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
       throw new RelayError("Relay backup contains an orphaned membership record.");
     }
   }
+  if (version >= 17) {
+    verifyRows(source, copy, "transfer offers", "SELECT * FROM transfer_offers ORDER BY id");
+    if (copy.prepare("PRAGMA foreign_key_check(transfer_offers)").get()) {
+      throw new RelayError("Relay backup contains an orphaned transfer offer.");
+    }
+  }
   if (version >= 6) verifyRows(source, copy, "link passwords", "SELECT script, salt, key FROM link_passwords ORDER BY script");
   if (version >= 8) {
     verifyRows(source, copy, "pending version editors", "SELECT script, name, generation FROM version_editors ORDER BY script, name");
@@ -321,6 +327,9 @@ export async function restoreRelay(archive: string, target: string, copyDatabase
         if (version >= 15) copy.prepare(`UPDATE join_requests
           SET status = 'expired', resolved_at = ?, approved_invitation_id = NULL, approved_access_level = NULL
           WHERE status IN ('pending', 'approved')`).run(now);
+        if (version >= 17) {
+          copy.prepare("UPDATE transfer_offers SET status = 'revoked', resolved_at = ? WHERE status = 'pending'").run(now);
+        }
       }
       copy.exec("COMMIT");
     }

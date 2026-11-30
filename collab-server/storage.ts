@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 16;
+export const STORAGE_VERSION = 17;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -181,7 +181,26 @@ const V15_SCHEMAS = {
 const OWNER_ACCOUNT_ID = "owner_account_id TEXT REFERENCES accounts(id)";
 const V16_SCRIPTS_SCHEMA = V15_SCRIPTS_SCHEMA.replace(") STRICT", `, ${OWNER_ACCOUNT_ID}) STRICT`);
 const SCRIPT_OWNER_INDEX = "CREATE INDEX scripts_by_owner ON scripts(owner_account_id, status) WHERE owner_account_id IS NOT NULL";
-const CURRENT_SCHEMAS = { ...V15_SCHEMAS, scripts: V16_SCRIPTS_SCHEMA };
+const V16_SCHEMAS = { ...V15_SCHEMAS, scripts: V16_SCRIPTS_SCHEMA };
+const EDITORS_CAN_RESTORE = "editors_can_restore INTEGER NOT NULL DEFAULT 0 CHECK (editors_can_restore IN (0, 1))";
+const V17_SCRIPTS_SCHEMA = V16_SCRIPTS_SCHEMA.replace(") STRICT", `, ${EDITORS_CAN_RESTORE}) STRICT`);
+const TRANSFER_OFFERS_SCHEMA = `CREATE TABLE transfer_offers (
+  id TEXT PRIMARY KEY NOT NULL,
+  script_id TEXT NOT NULL REFERENCES scripts(name),
+  from_account_id TEXT NOT NULL REFERENCES accounts(id),
+  to_account_id TEXT NOT NULL REFERENCES accounts(id),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled', 'replaced', 'expired', 'revoked')),
+  resolved_at INTEGER,
+  CHECK (from_account_id <> to_account_id),
+  CHECK (expires_at > created_at),
+  CHECK ((status = 'pending') = (resolved_at IS NULL))
+) STRICT`;
+const TRANSFER_OFFER_INDEX = "CREATE UNIQUE INDEX transfer_offers_pending ON transfer_offers(script_id) WHERE status = 'pending'";
+const CREATE_TRANSFER_OFFERS = `${TRANSFER_OFFERS_SCHEMA}; ${TRANSFER_OFFER_INDEX}`;
+const CURRENT_SCHEMAS = { ...V16_SCHEMAS, scripts: V17_SCRIPTS_SCHEMA, transfer_offers: TRANSFER_OFFERS_SCHEMA };
+const BACKUP_BEFORE_UPGRADE = new Set([8, 15, 16]);
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -199,6 +218,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 13) return V13_SCHEMAS;
   if (version === 14) return V14_SCHEMAS;
   if (version === 15) return V15_SCHEMAS;
+  if (version === 16) return V16_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -232,9 +252,10 @@ export function claimWriter(directory: string): DatabaseSync {
 export function verifyDatabase(db: DatabaseSync): number {
   const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
   const schemas = schemasFor(version);
+  const index = (name: string) => db.prepare("SELECT sql FROM sqlite_schema WHERE name = ? AND type = 'index'").get(name)?.sql;
   if (db.prepare("PRAGMA application_id").get()?.application_id !== APPLICATION_ID ||
-      !schemas || (version >= 16 &&
-        db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'scripts_by_owner' AND type = 'index'").get()?.sql !== SCRIPT_OWNER_INDEX) ||
+      !schemas || (version >= 16 && index("scripts_by_owner") !== SCRIPT_OWNER_INDEX) ||
+      (version >= 17 && index("transfer_offers_pending") !== TRANSFER_OFFER_INDEX) ||
       Object.entries(schemas).some(([name, schema]) =>
         db.prepare("SELECT sql FROM sqlite_schema WHERE name = ? AND type = 'table'").get(name)?.sql !== schema)) {
     throw new RelayError("Relay database has an unrecognized identity or schema.");
@@ -288,18 +309,15 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
     if (!created) {
       using existing = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
       version = verifyDatabase(existing);
-      if (version === 8 && backedUpVersion !== version) {
-        throw new RelayError("Relay storage v8 must be backed up before upgrading.");
-      }
-      if (version === 15 && backedUpVersion !== version) {
-        throw new RelayError("Relay storage v15 must be backed up before upgrading.");
+      if (BACKUP_BEFORE_UPGRADE.has(version) && backedUpVersion !== version) {
+        throw new RelayError(`Relay storage v${version} must be backed up before upgrading.`);
       }
     }
     db = new DatabaseSync(path, { timeout: 5000 });
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V16_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V15_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; ${SCRIPT_OWNER_INDEX}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V17_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V15_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; ${SCRIPT_OWNER_INDEX}; ${CREATE_TRANSFER_OFFERS}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -354,6 +372,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
           ALTER TABLE history_markers ADD COLUMN ${NAMED_BY};
           ${CREATE_MEMBERSHIP}`);
         if (version < 16) db.exec(`ALTER TABLE scripts ADD COLUMN ${OWNER_ACCOUNT_ID}; ${SCRIPT_OWNER_INDEX}`);
+        if (version < 17) db.exec(`ALTER TABLE scripts ADD COLUMN ${EDITORS_CAN_RESTORE}; ${CREATE_TRANSFER_OFFERS}`);
         db.exec(`PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");

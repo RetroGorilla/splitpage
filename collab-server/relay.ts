@@ -16,6 +16,7 @@ import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
 import { relayDiagnostics } from "./diagnostics.ts";
 import { historyStorage } from "./history-storage.ts";
+import type { RestoreActor } from "./history-storage.ts";
 import { historyRequests } from "./history-http.ts";
 import {
   createRelayLimits,
@@ -37,6 +38,7 @@ import { RequestError } from "./request-body.ts";
 import { statusRequests } from "./status.ts";
 import type { StorageFailureRecord } from "./status.ts";
 import { claimWriter, openWriter, STORAGE_VERSION, storedDatabaseVersion } from "./storage.ts";
+import { ownershipTransfers } from "./transfer.ts";
 import { containsUpdate, encodeJournalHead, hasPendingUpdates, pendingHeadUpdate, updateJournal } from "./update-journal.ts";
 import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
@@ -100,12 +102,14 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let history: ReturnType<typeof historyStorage>;
   let journal: ReturnType<typeof updateJournal>;
   let purge: ReturnType<typeof purgeDeletedScripts>;
+  let transfers: ReturnType<typeof ownershipTransfers>;
   try {
     const previousVersion = storedDatabaseVersion(directory);
     if (previousVersion !== undefined && previousVersion < STORAGE_VERSION) await backupRelay(env);
     db = openWriter(directory, previousVersion);
     access = scriptAccess(db, limits.hasConnectedInvitation);
-    accounts = relayAccounts(db, access);
+    transfers = ownershipTransfers(db, access);
+    accounts = relayAccounts(db, access, transfers);
     pictures = pictureApi(db, directory, access, origins, maxUploadsInFlight);
     versions = versionStorage(db);
     journal = updateJournal(db);
@@ -252,8 +256,11 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       if (changed) closeRemovedAccess();
       return changed;
     },
-    editorsCanName: access.editorsCanName,
-    setEditorsCanName: access.setEditorsCanName,
+    permissions: access.permissions,
+    setPermissions: access.setPermissions,
+    transferOffer: transfers.outgoing,
+    offerTransfer: transfers.create,
+    cancelTransfer: transfers.cancel,
     resetGuests,
     revokeInvitation,
     deleteScript,
@@ -292,7 +299,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     connection: Connection; done: Promise<void>; release: () => void; returning: boolean; seq: number;
   }>();
   async function commitRestore(
-    script: string, target: number, expected: Y.Snapshot, update: Uint8Array, restoredBy: string, authorize: () => void
+    script: string, target: number, expected: Y.Snapshot, update: Uint8Array, authorize: () => RestoreActor
   ) {
     authorize();
     const instance = relay.hocuspocus;
@@ -307,7 +314,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     document.addDirectConnection();
     try {
       for (let active = writes.get(document); active; active = writes.get(document)) await active.done;
-      authorize();
+      const actor = authorize();
       const before = Y.snapshot(document);
       if (!Y.equalSnapshots(before, expected)) return "stale";
       const cut = history.restoreTarget(script, target);
@@ -328,7 +335,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         let beforeSequence: number;
         try {
           beforeSequence = history.commitRestore(script, before, after, encodeJournalHead(candidate, after, pendingHeads.get(document)), {
-            targetSequence: target, targetName: cut.name, restoredBy
+            targetSequence: target, targetName: cut.name, restoredBy: actor.name,
+            ...(actor.accountId !== undefined && { restoredByAccount: actor.accountId })
           }, editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0);
         } catch (error) {
           lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };

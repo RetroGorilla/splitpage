@@ -10,6 +10,7 @@ import { scriptAccess } from "../../../../collab-server/access.ts";
 import { ownerRequests } from "../../../../collab-server/owner-http.ts";
 import { purgeDeletedScripts } from "../../../../collab-server/purge.ts";
 import { MAX_DEVICE_CREDENTIALS_PER_SCRIPT, openWriter } from "../../../../collab-server/storage.ts";
+import { ownershipTransfers } from "../../../../collab-server/transfer.ts";
 
 test("password exchange reports device capacity with its own retry interval and reason", async t => {
   const directory = mkdtempSync(join(tmpdir(), "splitpage-password-http-"));
@@ -26,8 +27,12 @@ test("password exchange reports device capacity with its own retry interval and 
     const result = await access.exchange(scriptId, guest.token, password, stored);
     assert.equal(result.kind, "exchanged");
   }
+  const transfers = ownershipTransfers(db, access);
   const handle = ownerRequests(undefined, 1024, {
     ...access,
+    transferOffer: transfers.outgoing,
+    offerTransfer: transfers.create,
+    cancelTransfer: transfers.cancel,
     hostingDevice: () => undefined,
     abandonCreation: access.abandon,
     revokeInvitation: access.revoke,

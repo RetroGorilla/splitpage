@@ -9,6 +9,9 @@ import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { zstdCompressSync } from "node:zlib";
+import { MessageType } from "@hocuspocus/provider";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
+import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { WebSocket } from "ws";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import type { CreatedScript, InvitationRole, IssuedInvitation } from "../../../../collab-server/access.ts";
@@ -23,7 +26,12 @@ import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
 export const ORIGIN = "splitpage://app";
+export function removeTransferSchema(db: DatabaseSync): void {
+  db.exec("DROP TABLE transfer_offers; ALTER TABLE scripts DROP COLUMN editors_can_restore");
+}
+
 export function removeHostingSchema(db: DatabaseSync): void {
+  removeTransferSchema(db);
   db.exec("DROP INDEX scripts_by_owner; ALTER TABLE scripts DROP COLUMN owner_account_id");
 }
 
@@ -42,6 +50,26 @@ export function removeAccountSchema(db: DatabaseSync): void {
     DROP TABLE account_enrolments;
     DROP TABLE account_devices;
     DROP TABLE accounts`);
+}
+
+export async function socketAuth(t: TestContext, port: number, token: string, script = NAME, roles = false) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=1${roles ? "&roles=1" : ""}`, { origin: ORIGIN });
+  t.after(() => socket.terminate());
+  await once(socket, "open", { signal: t.signal });
+  const encoder = createEncoder();
+  writeVarString(encoder, script);
+  writeVarUint(encoder, MessageType.Auth);
+  writeVarUint(encoder, 0);
+  writeVarString(encoder, token);
+  const received = once(socket, "message", { signal: t.signal });
+  socket.send(toUint8Array(encoder));
+  const [message] = await received;
+  const decoder = createDecoder(message as Buffer);
+  assert.equal(readVarString(decoder), script);
+  assert.equal(readVarUint(decoder), MessageType.Auth);
+  const result = readVarUint(decoder);
+  const reason = readVarString(decoder);
+  return { socket, result, reason };
 }
 
 const OPTIONS = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };

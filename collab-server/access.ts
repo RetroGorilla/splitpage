@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import type { ScriptPermissions } from "../shared/collaboration-ownership.ts";
 import type { ScriptJoinPolicy, ShareableRole, SharingChange, SharingPeople } from "../shared/collaboration-sharing.ts";
 import { joinRefusal, mayAccessScript, MEMBERSHIP_GRANT } from "./policy.ts";
 import { RelayError } from "./config.ts";
@@ -43,6 +44,7 @@ export interface AuthenticatedInvitation {
   readonly role: InvitationRole;
   readonly parentLinkId?: string;
   readonly accountBound?: true;
+  readonly accountId?: string;
   readonly displayName?: string;
   readonly level: ScriptAccessLevel;
   readonly kind: ScriptCredentialKind;
@@ -68,7 +70,8 @@ function hashesMatch(stored: unknown, candidate: Uint8Array): boolean {
   return stored instanceof Uint8Array && Buffer.compare(stored, candidate) === 0;
 }
 
-export function hostingCreator(device: HostingDevice, token: string, action: "script:create" | "script:claim"): HostingCreator | undefined {
+export function hostingCreator(device: HostingDevice, token: string,
+  action: "script:create" | "script:claim" | "script:accept-transfer"): HostingCreator | undefined {
   if (!device.canHost || device.maxScripts === null || !mayAccessScript("hosting-account", action)) return;
   return { accountId: device.accountId, deviceId: device.deviceId, displayName: device.displayName, token, maxScripts: device.maxScripts };
 }
@@ -156,8 +159,11 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const retireLegacyOwners = db.prepare(`UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
     WHERE script = ?1 AND revoked = 0 AND (id IN (${legacyOwners}) OR parent_link IN (${legacyOwners})
       OR account_grant IN (${legacyOwners}))`);
-  const namingPolicy = db.prepare("SELECT editors_can_name FROM scripts WHERE name = ?");
-  const writeNamingPolicy = db.prepare("UPDATE scripts SET editors_can_name = ? WHERE name = ?");
+  const switches = db.prepare("SELECT editors_can_name, editors_can_restore FROM scripts WHERE name = ?");
+  const writeSwitches = db.prepare(`UPDATE scripts SET editors_can_name = coalesce(?, editors_can_name),
+    editors_can_restore = coalesce(?, editors_can_restore) WHERE name = ?`);
+  const revokeOffers = db.prepare(`UPDATE transfer_offers SET status = 'revoked', resolved_at = ?
+    WHERE script_id = ? AND status = 'pending'`);
   const remove = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0, deleted_at = ? WHERE name = ? AND status <> 'deleted'");
   const removeUntouched = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0, deleted_at = ? WHERE name = ? AND status = 'active' AND untouched = 1");
   const removeDocument = db.prepare("DELETE FROM documents WHERE name = ?");
@@ -277,8 +283,13 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       ? String(invitation.id) : null;
   }
 
+  function permissions(name: string): ScriptPermissions {
+    const row = switches.get(name);
+    return { editorsCanName: row?.editors_can_name === 1, editorsCanRestore: row?.editors_can_restore === 1 };
+  }
+
   function can(name: string, invitation: AuthenticatedInvitation, action: string): boolean {
-    return mayAccessScript(invitation, action, action === "history:name" && namingPolicy.get(name)?.editors_can_name === 1);
+    return mayAccessScript(invitation, action, action === "history:name" || action === "history:restore" ? permissions(name) : {});
   }
 
   function canManage(invitation: ReturnType<typeof match.get>, action = "owner:manage"): boolean {
@@ -301,7 +312,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
 
   function requestJoin(name: string, token: string, applicant: { token: string; displayName: string }) {
     const parent = activeLinkId(name, token);
-    if (!parent || !mayAccessScript({ kind: "link", level: "editor" }, "approval:request", false, joinPolicy(name))) {
+    if (!parent || !mayAccessScript({ kind: "link", level: "editor" }, "approval:request", { joinPolicy: joinPolicy(name) })) {
       return { kind: "invalid-link" } as const;
     }
     const hash = tokenHash(applicant.token);
@@ -523,6 +534,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         if (!row || typeof row.script !== "string") return "not-found";
         if (row.status !== "active" || row.untouched !== 1 || row.owner_account_id !== (accountId ?? null)) return "refused";
         removeUntouched.run(Date.now(), row.script);
+        revokeOffers.run(Date.now(), row.script);
         erasePassword.run(row.script);
         revokeAll.run(row.script);
         removeDocument.run(row.script);
@@ -578,7 +590,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             const authenticated: AuthenticatedInvitation = {
               ...credential, id: String(invitation.id), role: credential.level === "editor" ? "guest" : credential.level,
               ...(typeof invitation.parent_link === "string" && { parentLinkId: invitation.parent_link }),
-              ...(typeof invitation.account_id === "string" && { accountBound: true }),
+              ...(typeof invitation.account_id === "string" && { accountBound: true, accountId: invitation.account_id }),
               ...(typeof invitation.display_name === "string" && { displayName: invitation.display_name })
             };
             if (can(name, authenticated, action)) {
@@ -688,26 +700,24 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         throw error;
       }
     },
-    editorsCanName(name: string): boolean {
-      return namingPolicy.get(name)?.editors_can_name === 1;
-    },
-    setEditorsCanName(name: string, token: string | null, allowed: boolean): boolean {
-      db.exec("BEGIN IMMEDIATE");
-      try {
+    permissions,
+    setPermissions(name: string, token: string | null, change: Partial<ScriptPermissions>): boolean {
+      return transaction(() => {
         const invitation = token === null ? null : match.get(tokenHash(token), name);
         const permitted = state.get(name)?.status === "active"
           && (token === null ? mayAccessScript("operator", "owner:manage") : canManage(invitation ?? undefined));
         if (permitted) {
-          writeNamingPolicy.run(allowed ? 1 : 0, name);
+          const flag = (value: boolean | undefined) => value === undefined ? null : value ? 1 : 0;
+          writeSwitches.run(flag(change.editorsCanName), flag(change.editorsCanRestore), name);
           clearUntouched.run(name);
         }
-        db.exec("COMMIT");
         return permitted;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
+      });
     },
+    manages(name: string, token: string | null): boolean {
+      return token === null ? mayAccessScript("operator", "owner:manage") : canManage(match.get(tokenHash(token), name));
+    },
+    hasHostingSlot,
     issue(name: string, label: string, role: InvitationRole): IssuedInvitation {
       let issued: IssuedInvitation | undefined;
       let inactive = false;
@@ -766,6 +776,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         const changed = remove.run(Date.now(), name).changes !== 0;
         if (changed) {
           expireRequests.run(Date.now(), name);
+          revokeOffers.run(Date.now(), name);
           erasePassword.run(name);
           retireVersions.run(name);
         }
