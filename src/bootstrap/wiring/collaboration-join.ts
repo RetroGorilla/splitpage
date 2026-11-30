@@ -21,6 +21,7 @@ import { isSharedScriptId, readSharedScriptIdentity } from "../../../shared/shar
 import type { SharedScriptIdentity } from "../../../shared/shared-script.ts";
 import { readJoinDeployment } from "../../../shared/join-http.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
+import type { SharedSwitchOutcome } from "./shared-session.ts";
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import { rememberedAccountScope } from "./share-capability.ts";
 import type { ShareHostScope } from "../../application/collaboration/share-host.ts";
@@ -58,16 +59,23 @@ export async function checkAccountHandoff({ deployment, script }: SharedScriptId
   invoke: RelayAccountInvoke | undefined): Promise<AccountHandoffCheck> {
   const origin = accountOrigin(deployment, scope);
   if (!origin || !invoke) return { kind: "failed", reason: "no-account" };
-  const member = await invoke(origin, deployment, ["membership", script]);
+  let member: Awaited<ReturnType<RelayAccountInvoke>>;
+  try { member = await invoke(origin, deployment, ["membership", script]); }
+  catch { return { kind: "failed", reason: "account-refused" }; }
   if (member.kind === "member") return { kind: "member", origin, level: member.level };
   if (member.kind === "signed-out") return { kind: "failed", reason: "no-account" };
   if (member.kind === "not-member") return { kind: "failed", reason: "not-member" };
   return { kind: "failed", reason: member.kind === "failed" && member.reason === "unreachable" ? "relay-unreachable" : "account-refused" };
 }
 
-async function enterSharedScript(target: { deployment: string; script: string; relayUrl: string }, connected: (value: boolean) => void,
+type SharedTarget = { readonly deployment: string; readonly script: string; readonly relayUrl: string };
+type EnterShared = (entry: RetainedSharedScript, signal: AbortSignal) => Promise<SharedSwitchOutcome | undefined>;
+
+const enterThroughSharedEntry: EnterShared = async (entry, signal) => sharedEntry()?.enter(entry, signal);
+
+async function enterSharedScript(target: SharedTarget, connected: (value: boolean) => void,
   cancel: AbortSignal, progress: (remaining: number) => void,
-  prepare: () => Promise<NonNullable<RetainedSharedScript["invitation"]> | string>) {
+  prepare: () => Promise<NonNullable<RetainedSharedScript["invitation"]> | string>, enter: EnterShared = enterThroughSharedEntry) {
   const opening = captureDocumentOpeningLifetime();
   const joining = AbortSignal.any([opening.signal, cancel]);
   try { await waitDuringLifetime(opening.settled, joining); }
@@ -77,7 +85,7 @@ async function enterSharedScript(target: { deployment: string; script: string; r
   if (typeof invitation === "string") return invitation;
   const publish = holdDesktopDocumentPublication();
   try {
-    const outcome = await sharedEntry()?.enter({ ...target, invitation, onRelayConnected: connected, onPictureProgress: progress }, joining);
+    const outcome = await enter({ ...target, invitation, onRelayConnected: connected, onPictureProgress: progress }, joining);
     if (!outcome?.ok) return outcome?.reason ?? "opening-pending";
     newTabControls()?.closeNewTabPage();
     announceCollaboration(document, "Joined the shared script.");
@@ -85,15 +93,17 @@ async function enterSharedScript(target: { deployment: string; script: string; r
   } finally { publish(); }
 }
 
-function accountPreview(invoke: RelayAccountInvoke, origin: string, target: { deployment: string; script: string; relayUrl: string },
-  level: AccountLevel, connected: (value: boolean) => void): JoinPreview {
+export function accountPreview(invoke: RelayAccountInvoke, origin: string, target: SharedTarget,
+  level: AccountLevel, connected: (value: boolean) => void, enter: EnterShared = enterThroughSharedEntry): JoinPreview {
   return {
     kind: "ready", title: "Shared script", role: level,
     join: (cancel, progress) => enterSharedScript(target, connected, cancel, progress, async () => {
-      const granted = await invoke(origin, target.deployment, ["exchange", target.script]);
+      let granted: Awaited<ReturnType<RelayAccountInvoke>>;
+      try { granted = await invoke(origin, target.deployment, ["exchange", target.script]); }
+      catch { return "account-refused"; }
       if (granted.kind === "credential") return { token: granted.token, accountLevel: granted.level };
       return granted.kind === "failed" && granted.reason === "unreachable" ? "relay-unreachable" : "account-refused";
-    })
+    }, enter)
   };
 }
 

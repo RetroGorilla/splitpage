@@ -2,7 +2,8 @@ import "../../src/test/_dom.mjs";
 import "../../src/test/_location-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkAccountHandoff, startInvitationEntry } from "../../src/bootstrap/wiring/collaboration-join.ts";
+import { accountPreview, checkAccountHandoff, startInvitationEntry } from "../../src/bootstrap/wiring/collaboration-join.ts";
+import type { RetainedSharedScript } from "../../src/bootstrap/wiring/retained-shared-script.ts";
 import { rememberAccountScope } from "../../src/bootstrap/wiring/share-capability.ts";
 import { liveDocumentPort } from "../../src/bootstrap/wiring/session-owner.ts";
 import { startTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
@@ -34,13 +35,15 @@ function countFetches(t: test.TestContext) {
   return () => count;
 }
 
-function handoffWorld(t: test.TestContext, replies: Partial<Record<RelayAccountOperation[0], RelayAccountReply>>) {
+function handoffWorld(t: test.TestContext, replies: Partial<Record<RelayAccountOperation[0], RelayAccountReply>>,
+  rejects?: RelayAccountOperation[0]) {
   const calls: Call[] = [];
   let deliver: ((deployment: string, script: string) => void) | null = null;
   const port: DesktopTestPort = {
     onJoinHandoff(cb) { deliver = cb; },
     relayAccount: async (address, deployment, operation) => {
       calls.push([address, deployment, operation]);
+      if (operation[0] === rejects) throw new Error("The account channel closed.");
       const reply: RelayAccountReply = replies[operation[0]] ?? { kind: "failed", reason: "refused" };
       return reply;
     },
@@ -179,6 +182,40 @@ test("a handoff joins without a click when the writer already has a name", async
   assert.deepEqual(world.calls[1], [RELAY, ids.deployment, ["exchange", ids.script]]);
   await until(() => linkField()?.hidden === false);
   assert.equal(status(), "Could not verify your relay account. Paste an invitation link to join.");
+});
+
+test("the exchanged credential and access level reach the shared entry, without the account token", async t => {
+  handoffWorld(t, {});
+  const calls: Call[] = [];
+  const token = "t".repeat(43);
+  const invoke = async (...call: Call): Promise<RelayAccountReply> => {
+    calls.push(call);
+    return { kind: "credential", id: "member-1", token, level: "owner" };
+  };
+  const entered: { entry: RetainedSharedScript; signal: AbortSignal }[] = [];
+  const target = { deployment: ids.deployment, script: ids.script, relayUrl: "wss://relay.example/" };
+  const preview = accountPreview(invoke, RELAY, target, "owner", () => {}, async (entry, signal) => {
+    entered.push({ entry, signal });
+    return { ok: true };
+  });
+  assert.equal(await preview.join(new AbortController().signal, () => {}), null);
+  assert.deepEqual(calls, [[RELAY, ids.deployment, ["exchange", ids.script]]]);
+  assert.equal(entered.length, 1);
+  const entry = entered[0]?.entry;
+  assert.ok(entry);
+  assert.deepEqual({ deployment: entry.deployment, script: entry.script, relayUrl: entry.relayUrl }, target);
+  assert.deepEqual(entry.invitation, { token, accountLevel: "owner" });
+});
+
+test("an exchange that rejects ends in the empty Join screen with a notice", async t => {
+  rememberAccountScope({ address: RELAY, deployment: ids.deployment });
+  const world = handoffWorld(t, { membership: { kind: "member", level: "editor" } }, "exchange");
+  chromePreferences.setCommentAuthor("Writer");
+  world.handoff();
+  await until(() => linkField()?.hidden === false);
+  assert.equal(status(), "Could not verify your relay account. Paste an invitation link to join.");
+  assert.equal(submit()?.disabled, false);
+  assert.equal(submit()?.textContent, "Check link");
 });
 
 for (const [reply, notice] of [
