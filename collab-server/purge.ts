@@ -9,9 +9,9 @@ import { orphanPicturePaths, removePictureFiles } from "./picture-cleanup.ts";
 const DAY_MS = 86_400_000;
 const PURGE_TABLES = [
   "history_markers", "history_snapshots", "update_journal", "update_quarantine", "version_editors",
-  "versions", "script_pictures", "invitations", "link_passwords", "documents"
+  "versions", "script_pictures", "script_members", "join_requests", "invitations", "link_passwords", "documents"
 ] as const;
-const tableKey = (table: typeof PURGE_TABLES[number]) => table === "documents" ? "name" : "script";
+const tableKey = (table: typeof PURGE_TABLES[number]) => table === "documents" ? "name" : table === "script_members" || table === "join_requests" ? "script_id" : "script";
 
 export type PurgeSelection = { script: string } | { olderThanDays: number };
 

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { get } from "node:http";
+import type { IncomingMessage } from "node:http";
 import { once } from "node:events";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import type { SharingChange, SharingPeople } from "../../../../shared/collaboration-sharing.ts";
 import { MessageType } from "@hocuspocus/provider";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
@@ -12,8 +15,8 @@ import { WebSocket } from "ws";
 import { tokenHash } from "../../../../collab-server/access.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
-import { DB_NAME } from "../../../../collab-server/storage.ts";
-import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
+import { appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness } from "./server-harness.ts";
 
 interface Enrolled {
   accountId: string;
@@ -24,7 +27,7 @@ interface Enrolled {
 
 async function fixture(t: TestContext, withOperator = true) {
   const kit = serverHarness(t);
-  kit.seed();
+  const state = kit.seed();
   const secondary = kit.provision("viewer-script", kit.directory, "viewer");
   const managementSecret = withOperator ? randomBytes(32).toString("base64url") : "";
   const run = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: managementSecret });
@@ -62,7 +65,7 @@ async function fixture(t: TestContext, withOperator = true) {
     kit.redact(issued.token);
     return issued;
   }
-  return { kit, run, port, read, operator, device, createAccount, enrol, enrolled, exchangeRequest, exchange, secondary, managementSecret };
+  return { kit, state, run, port, read, operator, device, createAccount, enrol, enrolled, exchangeRequest, exchange, secondary, managementSecret };
 }
 
 async function socketAuth(t: TestContext, port: number, token: string, script = NAME, roles = false) {
@@ -316,6 +319,330 @@ test("backup verifies the account rows and isolated restore revokes credentials 
   assert.equal(isolated.prepare("SELECT revoked FROM invitations WHERE id = ?").get(issued.id)?.revoked, 1);
   assert.equal((await f.enrol(code, "Still valid on the live relay")).status, 201);
 });
+
+test("approval grants nothing until an owner approves one device, with bounded and idempotent requests", { timeout: 20_000 }, async t => {
+  const { kit, state, run, port, read, managementSecret } = await fixture(t);
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state, managementSecret, "secret");
+  assert.ok(owner && guest);
+  const path = `scripts/${scriptId}`;
+  const edit = (change: SharingChange, token = owner.token) =>
+    run.owner(path + "/sharing-people", { method: "PATCH", body: JSON.stringify(change) }, token);
+  assert.equal((await edit(["policy", "approval"], guest.token)).status, 403);
+  assert.equal((await edit(["policy", "approval"])).status, 200);
+  const picture = Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex");
+  const picturePath = path + "/pictures/" + contentHash(picture);
+  assert.equal((await run.owner(picturePath, { method: "PUT", headers: { "Content-Type": "image/png" }, body: picture }, owner.token)).status, 201);
+  const linkRefused = await socketAuth(t, port, guest.token, scriptId, true);
+  assert.equal(linkRefused.result, 1);
+  assert.equal(linkRefused.reason, "awaiting-approval");
+  const guestToken = guest.token;
+  function applicant(displayName: string) {
+    const token = randomBytes(32).toString("base64url");
+    kit.redact(token);
+    return { token, submit: (password: string | null = "secret") => run.owner(path + "/password-exchange", {
+      method: "POST", body: JSON.stringify({ password, requestToken: token, displayName })
+    }, guestToken) };
+  }
+  const first = applicant("First"), second = applicant("Second");
+  assert.equal((await first.submit(null)).status, 428);
+  assert.equal((await first.submit("wrong")).status, 401);
+  for (const response of await Promise.all([first.submit(), second.submit(), first.submit()])) {
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), { status: "awaiting-approval" });
+  }
+  const list = await (await run.owner(path + "/sharing-people", {}, owner.token)).json() as SharingPeople;
+  assert.equal(list.policy, "approval");
+  assert.deepEqual(list.requests.map(request => request.displayName).sort(), ["First", "Second"]);
+  const firstId = list.requests.find(request => request.displayName === "First")?.id;
+  const secondId = list.requests.find(request => request.displayName === "Second")?.id;
+  assert.ok(firstId && secondId);
+  for (const token of [guest.token, first.token, second.token]) {
+    for (const resource of [path + "/history/v1", path + "/versions", picturePath]) {
+      const response = await run.owner(resource, {}, token);
+      assert.equal(response.status, 403);
+      assert.equal((await response.arrayBuffer()).byteLength, 0);
+    }
+  }
+  assert.equal((await socketAuth(t, port, first.token, scriptId, true)).reason, "awaiting-approval");
+  assert.equal((await run.owner(path + "/join-status", {}, first.token)).status, 202);
+  const approvals = await Promise.all([edit(["request", firstId, "viewer"]), edit(["request", firstId, "viewer"])]);
+  assert.deepEqual(approvals.map(response => response.status), [200, 200]);
+  assert.equal((await edit(["request", secondId, null])).status, 200);
+  assert.equal((await edit(["request", secondId, null])).status, 200);
+  assert.equal((await edit(["request", secondId, "editor"])).status, 409);
+  assert.equal((await edit(["request", firstId, null])).status, 409);
+  assert.equal((await edit(["request", firstId, "editor"])).status, 409);
+  assert.deepEqual(await (await first.submit()).json(), { status: "approved" });
+  assert.deepEqual(await (await run.owner(path + "/join-status", {}, first.token)).json(), { status: "approved" });
+  assert.deepEqual(await (await run.owner(path + "/join-status", {}, second.token)).json(), { status: "declined" });
+  assert.equal((await socketAuth(t, port, first.token, scriptId, true)).reason, "readonly");
+  assert.equal((await socketAuth(t, port, second.token, scriptId, true)).result, 1);
+  assert.equal((await run.owner(picturePath, {}, first.token)).status, 200);
+  assert.equal((await run.owner(picturePath, {}, second.token)).status, 403);
+  using db = read();
+  assert.equal(db.prepare("SELECT count(*) AS count FROM invitations WHERE script = ? AND kind = 'device'").get(scriptId)?.count, 1);
+  for (let i = 0; i < 32; i++) assert.equal((await applicant("Queued").submit()).status, 202);
+  assert.equal((await applicant("Overflow").submit()).status, 429);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM invitations WHERE script = ? AND kind = 'device'").get(scriptId)?.count, 1);
+});
+
+test("concurrent different approval decisions report one success and preserve the winning role", async t => {
+  const { kit, state, run, read, managementSecret } = await fixture(t);
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state, managementSecret);
+  assert.ok(owner && guest);
+  const path = `scripts/${scriptId}`;
+  const edit = (change: SharingChange) =>
+    run.owner(path + "/sharing-people", { method: "PATCH", body: JSON.stringify(change) }, owner.token);
+  assert.equal((await edit(["policy", "approval"])).status, 200);
+  for (const competingRole of [null, "viewer"] as const) {
+    const requestToken = randomBytes(32).toString("base64url");
+    kit.redact(requestToken);
+    assert.equal((await run.owner(path + "/password-exchange", {
+      method: "POST", body: JSON.stringify({ password: null, requestToken, displayName: "Waiting" })
+    }, guest.token)).status, 202);
+    const list = await (await run.owner(path + "/sharing-people", {}, owner.token)).json() as SharingPeople;
+    const id = list.requests[0]?.id;
+    assert.ok(id);
+    const decisions = ["editor", competingRole] as const;
+    const responses = await Promise.all(decisions.map(role => edit(["request", id, role])));
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+    const succeeded = responses[0]?.ok ? 0 : 1;
+    const winner = decisions[succeeded];
+    using db = read(false);
+    const stored = db.prepare("SELECT status, approved_access_level, approved_invitation_id FROM join_requests WHERE id = ?").get(id);
+    assert.equal(stored?.status, winner === null ? "declined" : "approved");
+    assert.equal(stored?.approved_access_level, winner);
+    if (typeof stored?.approved_invitation_id === "string") {
+      db.prepare("DELETE FROM invitations WHERE id = ?").run(stored.approved_invitation_id);
+    }
+    assert.equal((await edit(["request", id, winner])).status, 200);
+    assert.equal((await edit(["request", id, decisions[1 - succeeded] ?? null])).status, 409);
+  }
+});
+
+test("an operator can configure a new script before its creation token is used without risking delayed abandon", async t => {
+  const { state, run, operator, createAccount, read, managementSecret } = await fixture(t);
+  const { accountId } = await createAccount();
+  const changes: SharingChange[] = [["policy", "approval"], ["member", accountId, "viewer"]];
+  for (const change of changes) {
+    const creation = randomUUID();
+    const { scriptId } = await run.createScriptWithCredentials(creation, state, managementSecret);
+    using db = read();
+    const script = db.prepare("SELECT status, untouched FROM scripts WHERE name = ?");
+    assert.equal(script.get(scriptId)?.untouched, 1);
+    assert.equal((await operator(`scripts/${scriptId}/sharing-people`, "PATCH", change)).status, 200);
+    assert.equal((await operator(`creations/${creation}`, "DELETE")).status, 409);
+    assert.deepEqual({ ...script.get(scriptId) }, { status: "active", untouched: 0 });
+  }
+});
+
+test("membership previews leave invitation and device rows unchanged", async t => {
+  const { run, state, device, read, createAccount, enrolled, managementSecret } = await fixture(t);
+  const account = await enrolled((await createAccount("Verified Viewer")).code);
+  const scripts = await Promise.all([1, 2].map(() =>
+    run.createScriptWithCredentials(randomUUID(), state, managementSecret)));
+  for (const { scriptId, owner } of scripts) {
+    assert.ok(owner);
+    assert.equal((await run.owner(`scripts/${scriptId}/sharing-people`, {
+      method: "PATCH", body: JSON.stringify(["member", account.accountId, "viewer"])
+    }, owner.token)).status, 200);
+  }
+  using db = read();
+  const rows = () => ({
+    grants: db.prepare("SELECT * FROM invitations WHERE account_id = ? ORDER BY id").all(account.accountId),
+    device: db.prepare("SELECT * FROM account_devices WHERE id = ?").get(account.deviceId)
+  });
+  const preview = (script: string) => device(`scripts/${script}/account-membership`, account.token, "POST");
+  const script = scripts[0]?.scriptId;
+  const other = scripts[1]?.scriptId;
+  assert.ok(script && other);
+  const before = rows();
+  const first = await preview(script);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { level: "viewer" });
+  assert.deepEqual(rows(), before);
+  const joined = await device(`scripts/${script}/account-credential`, account.token, "POST", {});
+  assert.equal(joined.status, 201);
+  const saved = rows();
+  assert.equal(saved.grants.length, 1);
+  for (const id of [script, other]) {
+    assert.equal((await preview(id)).status, 200);
+    assert.deepEqual(rows(), saved);
+  }
+  const revoked = await device(`accounts/${account.accountId}/devices/${account.deviceId}`, account.token, "DELETE");
+  assert.equal(revoked.status, 204);
+  const denied = await preview(script);
+  assert.equal(denied.status, 403);
+  assert.equal(await denied.text(), "");
+});
+
+test("member exchange retries preserve saved Viewer access, including randomly issued credentials", async t => {
+  const { kit, run, port, device, read, createAccount, enrolled } = await fixture(t);
+  const owner = kit.invitation().token;
+  const account = await enrolled((await createAccount("Verified Viewer")).code);
+  const path = `scripts/${NAME}`;
+  assert.equal((await run.owner(path + "/sharing-people", {
+    method: "PATCH", body: JSON.stringify(["member", account.accountId, "viewer"])
+  }, owner)).status, 200);
+  async function exchange() {
+    const response = await device(path + "/account-credential", account.token, "POST", {});
+    assert.equal(response.status, 201);
+    const grant = await response.json() as { id: string; token: string; level: string };
+    kit.redact(grant.token);
+    return grant;
+  }
+  const initial = await exchange();
+  assert.equal(initial.level, "viewer");
+  const oldToken = randomBytes(32).toString("base64url");
+  kit.redact(oldToken);
+  using db = read(false);
+  db.prepare("UPDATE invitations SET token_hash = ? WHERE id = ?").run(tokenHash(oldToken), initial.id);
+
+  const saved = await exchange();
+  const live = await socketAuth(t, port, saved.token, NAME, true);
+  assert.equal(live.reason, "readonly");
+  const repeated = await Promise.all([exchange(), exchange()]);
+  assert.deepEqual(repeated, [saved, saved]);
+  for (const token of [oldToken, saved.token]) {
+    const history = await run.owner(path + "/history/v1", {}, token);
+    assert.equal(history.status, 200);
+    assert.equal((await history.json() as { accountDisplayName: string }).accountDisplayName, "Verified Viewer");
+  }
+  assert.equal(live.socket.readyState, WebSocket.OPEN);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM invitations WHERE account_id = ? AND script = ? AND revoked = 0")
+    .get(account.accountId, NAME)?.count, 2);
+});
+
+test("members exchange without a link grant, and downgrade and removal revoke live credentials and downloads", { timeout: 20_000 }, async t => {
+  const { kit, state, run, port, device, read, createAccount, enrolled, managementSecret } = await fixture(t);
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state, managementSecret);
+  assert.ok(owner && guest);
+  const path = `scripts/${scriptId}`;
+  const edit = (change: SharingChange) => run.owner(path + "/sharing-people", { method: "PATCH", body: JSON.stringify(change) }, owner.token);
+  assert.equal((await edit(["policy", "members"])).status, 200);
+  const account = await createAccount("Verified Riley");
+  const member = await enrolled(account.code);
+  const stranger = await enrolled((await createAccount("Other")).code);
+  const exchange = (token: string, proof?: string) => device(path + "/account-credential", token, "POST", { proof });
+  assert.equal((await socketAuth(t, port, guest.token, scriptId, true)).reason, "members-only");
+  assert.equal((await exchange(stranger.token, guest.token)).status, 403);
+  const nonMember = await exchange(member.token);
+  assert.equal(nonMember.status, 403);
+  assert.deepEqual(await nonMember.json(), { reason: "not-member" });
+  assert.equal((await edit(["member", member.accountId, "editor"])).status, 200);
+  const credentials = await exchange(member.token);
+  assert.equal(credentials.status, 201);
+  const editor = await credentials.json() as { token: string; level: string };
+  assert.equal(editor.level, "editor");
+  const copy = kit.copy(port, undefined, scriptId, editor.token);
+  await kit.until(() => copy.relay.status().firstSyncDone || undefined);
+  appendText(copy.session, " member edit", 4);
+  await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
+  const history = await (await run.owner(path + "/history/v1", {}, editor.token)).json() as {
+    accountDisplayName: string; cuts: { sequence: number; editors: string[] }[]
+  };
+  assert.equal(history.accountDisplayName, "Verified Riley");
+  assert.ok(history.cuts.some(cut => cut.editors.includes("Verified Riley")));
+  assert.equal(history.cuts.some(cut => cut.editors.includes("writer")), false);
+  assert.equal((await run.owner(path + "/permissions", { method: "PUT", body: '{"editorsCanName":true}' }, owner.token)).status, 204);
+  assert.equal((await run.owner(path + "/history/v1/1/name", { method: "PUT", body: '"Draft"' }, editor.token)).status, 204);
+  const cuts = await (await run.owner(path + "/history/v1", {}, owner.token)).json() as {
+    cuts: { name: string; namedBy?: string }[]
+  };
+  assert.equal(cuts.cuts.find(cut => cut.name === "Draft")?.namedBy, "Verified Riley");
+  assert.equal((await run.owner(path + "/reset", { method: "POST" }, owner.token)).status, 200);
+  const closedEditor = await socketAuth(t, port, editor.token, scriptId, true);
+  assert.equal(closedEditor.reason, "read-write");
+  const downgrade = once(closedEditor.socket, "close", { signal: t.signal });
+  assert.equal((await edit(["member", member.accountId, "viewer"])).status, 200);
+  assert.equal((await downgrade)[0], 4403);
+  assert.equal((await exchange(stranger.token)).status, 403);
+  const viewer = await (await exchange(member.token)).json() as { token: string; level: string };
+  kit.redact(viewer.token);
+  assert.equal(viewer.level, "viewer");
+  const admitted = await socketAuth(t, port, viewer.token, scriptId, true);
+  assert.equal(admitted.reason, "readonly");
+  const payload = Buffer.alloc(15 * 1024 * 1024);
+  Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex").copy(payload);
+  const picturePath = path + "/pictures/" + contentHash(payload);
+  assert.equal((await run.owner(picturePath, { method: "PUT", headers: { "Content-Type": "image/png" }, body: payload }, owner.token)).status, 201);
+  const streaming = await new Promise<IncomingMessage>((resolve, reject) => {
+    get(`http://127.0.0.1:${port}/api/${picturePath}`, { headers: { Authorization: "Bearer " + viewer.token } }, resolve)
+      .once("error", reject);
+  });
+  t.after(() => streaming.destroy());
+  assert.equal(streaming.statusCode, 200);
+  if (!streaming.readableLength) await once(streaming, "readable", { signal: t.signal });
+  assert.ok(streaming.read(1024));
+  const socketClosed = once(admitted.socket, "close", { signal: t.signal });
+  assert.equal((await edit(["member", member.accountId, null])).status, 200);
+  assert.equal((await socketClosed)[0], 4403);
+  let delivered = 1024;
+  await assert.rejects(async () => {
+    for await (const chunk of streaming) delivered += (chunk as Buffer).byteLength;
+  });
+  assert.ok(delivered < payload.byteLength);
+  assert.equal((await exchange(member.token)).status, 403);
+  assert.equal((await run.owner(picturePath, {}, viewer.token)).status, 403);
+  using db = read();
+  assert.equal(db.prepare("SELECT count(*) AS count FROM invitations WHERE script = ? AND account_id = ? AND revoked = 0")
+    .get(scriptId, member.accountId)?.count, 0);
+});
+
+test("backup preserves membership but isolated restore expires pending requests and purge removes access records", { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const { scriptId, owner, guest } = await f.run.createScriptWithCredentials(randomUUID(), f.state, f.managementSecret);
+  assert.ok(owner && guest);
+  const path = `scripts/${scriptId}`;
+  const account = await f.createAccount();
+  for (const change of [["member", account.accountId, "editor"], ["policy", "approval"]]) {
+    assert.equal((await f.run.owner(path + "/sharing-people", { method: "PATCH", body: JSON.stringify(change) }, owner.token)).status, 200);
+  }
+  const requestToken = randomBytes(32).toString("base64url");
+  f.kit.redact(requestToken);
+  assert.equal((await f.run.owner(path + "/password-exchange", {
+    method: "POST", body: JSON.stringify({ password: null, requestToken, displayName: "Waiting" })
+  }, guest.token)).status, 202);
+  const archive = join(f.kit.directory, "backups", await backupRelay({ SPLITPAGE_DATA_DIR: f.kit.directory }));
+  const isolated = join(f.kit.directory, "isolated");
+  await restoreRelay(archive, isolated);
+  using restored = new DatabaseSync(join(isolated, DB_NAME));
+  assert.equal(verifyDatabase(restored), 15);
+  assert.equal(restored.prepare("SELECT access_level FROM script_members WHERE script_id = ?").get(scriptId)?.access_level, "editor");
+  assert.equal(restored.prepare("SELECT status FROM join_requests WHERE script_id = ?").get(scriptId)?.status, "expired");
+  assert.equal((await f.run.owner(path, { method: "DELETE" }, owner.token)).status, 204);
+  assert.equal((await f.operator("purge", "POST", { script: scriptId, dryRun: false })).status, 200);
+  using live = f.read();
+  for (const table of ["script_members", "join_requests"]) {
+    assert.equal(live.prepare(`SELECT count(*) AS count FROM ${table} WHERE script_id = ?`).get(scriptId)?.count, 0);
+  }
+});
+
+for (const version of [8, 9, 10, 11, 12, 13, 14]) {
+  test(`v${version} upgrades to v15 with link access and no required accounts`, t => {
+    const kit = serverHarness(t);
+    kit.seed();
+    kit.provision(NAME);
+    {
+      using old = new DatabaseSync(join(kit.directory, DB_NAME));
+      if (version === 14) removeMembershipSchema(old);
+      else removeAccountSchema(old);
+      if (version < 13) old.exec("ALTER TABLE scripts DROP COLUMN deleted_at");
+      if (version < 12) old.exec("DROP TABLE update_journal; DROP TABLE update_quarantine");
+      if (version < 11) old.exec("ALTER TABLE invitations DROP COLUMN access_level");
+      if (version < 10) old.exec("ALTER TABLE scripts DROP COLUMN editors_can_name");
+      if (version < 9) old.exec("DROP TABLE history_markers; DROP TABLE history_snapshots");
+      old.exec(`PRAGMA user_version=${version}`);
+      assert.equal(verifyDatabase(old), version);
+    }
+    using current = openWriter(kit.directory, version);
+    assert.equal(verifyDatabase(current), 15);
+    assert.equal(current.prepare("SELECT join_policy FROM scripts WHERE name = ?").get(NAME)?.join_policy, "link");
+    for (const table of ["accounts", "script_members", "join_requests"]) {
+      assert.equal(current.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count, 0);
+    }
+  });
+}
 
 test("operator CLI creates, lists and changes accounts and revokes a device", { timeout: 20_000 }, async t => {
   const f = await fixture(t);

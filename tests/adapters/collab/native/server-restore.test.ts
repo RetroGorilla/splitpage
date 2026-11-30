@@ -9,7 +9,7 @@ import { DB_NAME } from "../../../../collab-server/storage.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
 import { open, seed, written } from "./restore-harness.ts";
-import { serverHarness } from "./server-harness.ts";
+import { ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
 
 const statusField = { kind: "beat", id: "A", field: "status" } as const;
@@ -122,6 +122,25 @@ test("owner restore reaches connected and reopened copies, keeps hidden Producti
   const fresh = f.kit.copy(await f.kit.launch().port(), { kind: "empty" }, f.scriptId, f.guest.token);
   await f.kit.until(() => fresh.text() === "alpha" || undefined);
   assert.deepEqual(fresh.session.document(), f.original);
+});
+
+test("an account-backed owner stamps the verified name into the restore marker", async t => {
+  const f = await setup(t);
+  const request = (path: string, method: string, data?: object, token?: string) =>
+    f.run.owner(path, { method, headers: { Origin: ORIGIN }, ...(data && { body: JSON.stringify(data) }) }, token);
+  const { accountId } = await (await request("accounts", "POST", { displayName: "Verified Owner" })).json() as { accountId: string };
+  const { code } = await (await request(`accounts/${accountId}/enrolments`, "POST")).json() as { code: string };
+  f.kit.redact(code);
+  const device = await (await request("accounts/enrol", "POST", { code }, "")).json() as { token: string };
+  f.kit.redact(device.token);
+  const issued = await request(`scripts/${f.scriptId}/account-credential`, "POST", { proof: f.owner.token }, device.token);
+  assert.equal(issued.status, 201);
+  const { token } = await issued.json() as { token: string };
+  f.kit.redact(token);
+  const response = await f.commit({ token });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { kind: "restored" });
+  assert.equal((await f.list()).cuts.find(cut => cut.beforeRestore)?.beforeRestore?.restoredBy, "Verified Owner");
 });
 
 test("guest and revoked owner credentials cannot commit a restore", async t => {

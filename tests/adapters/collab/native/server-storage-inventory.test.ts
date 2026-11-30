@@ -70,8 +70,8 @@ test("storage inventory deduplicates pictures, keeps pending data pinned and rec
         .run("private-revoked-invitation", deleted, label, randomBytes(32));
 
       db.prepare("INSERT INTO history_snapshots VALUES (?, 1, 1, 'test', ?, '[]', 'store')").run(deleted, snapshot);
-      db.prepare("INSERT INTO history_markers VALUES (1, ?, 1, 'named', ?, NULL)").run(deleted, marker);
-      db.prepare("INSERT INTO history_markers VALUES (2, ?, 1, 'before-restore', ?, 1)").run(deleted, restoreMarker);
+      db.prepare("INSERT INTO history_markers (id, script, sequence, kind, name, protected_until) VALUES (1, ?, 1, 'named', ?, NULL)").run(deleted, marker);
+      db.prepare("INSERT INTO history_markers (id, script, sequence, kind, name, protected_until) VALUES (2, ?, 1, 'before-restore', ?, 1)").run(deleted, restoreMarker);
       db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(deleted, Buffer.alloc(3));
       const quarantine = db.prepare("INSERT INTO update_quarantine VALUES (?, ?, ?, 1, NULL, 0, 'uncovered', 2, ?)");
       quarantine.run(deleted, 2, Buffer.alloc(5), null);

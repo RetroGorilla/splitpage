@@ -31,15 +31,18 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
     (SELECT name FROM history_markers AS marker
       WHERE marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'named'
       ORDER BY id DESC LIMIT 1) AS name,
+    (SELECT named_by FROM history_markers AS marker
+      WHERE marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'named'
+      ORDER BY id DESC LIMIT 1) AS named_by,
     marker.name AS before_restore, marker.protected_until
     FROM history_snapshots AS cut LEFT JOIN history_markers AS marker
       ON marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'before-restore'
     WHERE cut.script = ? ORDER BY created_at DESC, cut.sequence DESC`);
   const find = db.prepare("SELECT encoded_snapshot FROM history_snapshots WHERE script = ? AND sequence = ? AND format = ?");
   const exists = db.prepare("SELECT 1 FROM history_snapshots WHERE script = ? AND sequence = ?");
-  const rename = db.prepare(`INSERT OR REPLACE INTO history_markers (id, script, sequence, kind, name)
+  const rename = db.prepare(`INSERT OR REPLACE INTO history_markers (id, script, sequence, kind, name, named_by)
     VALUES ((SELECT id FROM history_markers WHERE script = :script AND sequence = :sequence AND kind = 'named'),
-      :script, :sequence, 'named', :name)`);
+      :script, :sequence, 'named', :name, :namedBy)`);
   const unname = db.prepare("DELETE FROM history_markers WHERE script = ? AND sequence = ? AND kind = 'named'");
   const target = db.prepare(`SELECT (SELECT name FROM history_markers AS marker
     WHERE marker.script = cut.script AND marker.sequence = cut.sequence AND marker.kind = 'named') AS name
@@ -57,6 +60,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         sequence: Number(row.sequence), createdAt: Number(row.created_at),
         editors: JSON.parse(String(row.editors)) as string[], kind: row.kind as "store" | "reconnect",
         name: row.name as string | null,
+        ...(typeof row.named_by === "string" && { namedBy: row.named_by }),
         ...(typeof row.before_restore === "string" && {
           beforeRestore: {
             ...JSON.parse(row.before_restore) as RestoreMarker,
@@ -68,10 +72,10 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
     read(script: string, sequence: number): Uint8Array | undefined {
       return find.get(script, sequence, FORMAT)?.encoded_snapshot as Uint8Array | undefined;
     },
-    name(script: string, sequence: number, name: string | null): boolean {
+    name(script: string, sequence: number, name: string | null, namedBy?: string): boolean {
       if (!exists.get(script, sequence)) return false;
       if (name === null) unname.run(script, sequence);
-      else rename.run({ script, sequence, name });
+      else rename.run({ script, sequence, name, namedBy: namedBy ?? null });
       return true;
     },
     load: loadHead,

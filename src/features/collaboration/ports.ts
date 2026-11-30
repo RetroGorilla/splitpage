@@ -1,3 +1,4 @@
+import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { CollaborationReads, CollaborationState } from "../../application/collaboration/state.ts";
 import type { FileCopyReads } from "../../application/collaboration/file-copy.ts";
@@ -43,6 +44,8 @@ export interface ShareDialogPorts {
   readonly settings: () => void;
 }
 
+export type JoinApprovalSubmission = { readonly token: string; readonly displayName: string; readonly waiting: () => void };
+
 export type SharingOperation =
   "promote" | "reset" | "stop" | "check-link" | "check-naming" | "set-password" | "remove-password" | "allow-naming" | "forbid-naming";
 
@@ -57,6 +60,7 @@ export interface SharedPopoverPorts {
   readonly desktopHandoff: () => string | null;
   readonly canManage: () => Promise<boolean>;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
+  readonly people: (change?: SharingChange) => Promise<SharingPeople | null>;
   readonly saveCopy: () => void;
   readonly copy: (link: string) => Promise<void>;
   readonly leave: () => Promise<void>;
@@ -73,18 +77,19 @@ export interface ShareActionPorts {
 export type JoinRequest = { readonly kind: "paste"; readonly link: string } |
   { readonly kind: "browser"; readonly invitation: { readonly script: string; readonly token: string } | false };
 
-export interface JoinPreview {
+export type JoinPreview = {
   readonly kind: "ready";
   readonly title: string;
-  readonly beats: number;
-  readonly pictures: number;
   readonly join: (signal: AbortSignal, progress: (remaining: number) => void) => Promise<string | null>;
-}
+} & (
+  { readonly role: "owner" | "editor" | "viewer" } |
+  { readonly beats: number; readonly pictures: number }
+);
 
 export interface JoinDialogPorts {
   readonly identity: Pick<Preferences, "myColor" | "setCommentAuthor" | "setMyColor">;
   readonly editor: () => string;
-  readonly check: (request: JoinRequest, signal: AbortSignal, password?: string) => Promise<
+  readonly check: (request: JoinRequest, signal: AbortSignal, password?: string, approval?: JoinApprovalSubmission) => Promise<
     JoinPreview | { readonly kind: "failed"; readonly reason: string } | { readonly kind: "focused" }
   >;
   readonly settled: () => void;

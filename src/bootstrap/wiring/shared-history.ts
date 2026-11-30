@@ -162,12 +162,12 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       try {
         const active = connection(AbortSignal.any([signal, pending.signal]));
         const http = sharedHistoryHttp(origin, script, token());
-        const { canRestore, restoreSupported, cuts } = await http.list(active);
+        const { canRestore, restoreSupported, cuts, accountDisplayName } = await http.list(active);
         active.throwIfAborted();
         if (!restoreSupported) throw new Error("This relay does not support shared version restore.");
         if (!canRestore) throw new Error("Only the owner can restore for everyone.");
         const marker = await http.read(sequence, connection(active));
-        const author = presenceName(restoredBy) || "Owner";
+        const author = accountDisplayName ?? (presenceName(restoredBy) || "Owner");
         const result = await retryRestore(http, sequence, marker, author, connection(active));
         if (result !== "unknown") return result;
         const latestBeforeSequence = cuts.reduce((latest, cut) =>

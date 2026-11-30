@@ -18,6 +18,7 @@ function failure(reply: RelayAccountReply) {
     invalid: "Enter a valid relay address and enrolment code or link.",
     storage: "This device could not access its account storage.",
     unreachable: "Could not reach the relay.",
+    revoked: "This device’s relay credential was refused or revoked. Enrol this device again.",
     refused: "The relay refused the request. Check the address, sign-in or enrolment code.",
     "enrolment-limit": "This account already has eight active enrolment codes. Try again after one is used or expires."
   }[reply.reason];
@@ -45,7 +46,10 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     if (!identity) return;
     const listed = await send(target, ["list-devices"]);
     if (listed.kind === "devices") devices = listed.devices;
-    else message = "Could not load the devices for this account.";
+    else {
+      if (listed.kind === "failed" && listed.reason === "revoked") identity = null;
+      message = failure(listed);
+    }
   }
 
   async function run(action: string, fields?: { address: string; code: string; label: string }) {
@@ -83,7 +87,13 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
       } else if (scope && action === "add-device") {
         const reply = await send(scope, ["add-device"]);
         if (reply.kind === "enrolment") { if (open) issued = reply.code; }
-        else message = failure(reply);
+        else {
+          if (reply.kind === "failed" && reply.reason === "revoked") {
+            identity = null;
+            devices = [];
+          }
+          message = failure(reply);
+        }
       }
     } catch {
       message = "Could not complete the relay account request.";
@@ -98,7 +108,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     const pendingAction = busy ? ' aria-disabled="true"' : "";
     const detail = identity ? '<p id="settings-account-name">Signed in as ' + escapeHtml(identity.displayName) + '</p><ul>' +
       devices.map(device => '<li>' + escapeHtml(device.label) + (device.deviceId === identity?.deviceId ? " (this device)" : "") +
-        (device.revokedAt === null ? "" : " (revoked)") + '</li>').join("") + '</ul>' +
+        (device.revokedAt === null ? "" : " (revoked)") + '</li>').join("") + '</ul><p class="settings-hint">Account ID ' + escapeHtml(identity.accountId) + '</p>' +
       '<div class="settings-actions"><button id="settings-account-add-device" type="button" class="btn-outline" data-account-action="add-device"' + pendingAction + '>Add a device</button>' +
       '<button id="settings-account-sign-out" type="button" class="btn-outline" data-account-action="sign-out"' + pendingAction + '>Sign out</button></div>' :
       (scope ? '<p>Signed out on this device.</p>' : "");

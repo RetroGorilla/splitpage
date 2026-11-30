@@ -191,12 +191,15 @@ export function pictureApi(
           response.setHeader("Content-Type", String(picture.mime));
           response.setHeader("Content-Length", Number(picture.bytes));
           const name = script;
-          await pipeline(createReadStream(join(pictures, sha)), async function* (source: AsyncIterable<Buffer>) {
-            for await (const chunk of source) {
-              if (access.refusal(invitation, "pictures:read", name)) throw new Error("Picture access removed.");
-              yield chunk;
-            }
-          }, response);
+          const unwatch = access.watchTransfer(invitation, "pictures:read", () => response.destroy());
+          try {
+            await pipeline(createReadStream(join(pictures, sha)), async function* (source: AsyncIterable<Buffer>) {
+              for await (const chunk of source) {
+                if (access.refusal(invitation, "pictures:read", name)) throw new Error("Picture access removed.");
+                yield chunk;
+              }
+            }, response);
+          } finally { unwatch(); }
         }
       }
     } catch (error) {

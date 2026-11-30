@@ -25,7 +25,7 @@ async function verifiedLength(compressed: Buffer, hash: Uint8Array, signal: Abor
 
 export function versionRequests(
   versions: Pick<ReturnType<typeof versionStorage>, "list" | "read">,
-  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "refusal">,
+  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "refusal" | "watchTransfer">,
   origins: ReadonlySet<string>,
   { readLimit, stopping }: { readLimit: number; stopping: () => boolean }
 ) {
@@ -81,6 +81,10 @@ export function versionRequests(
     const reading = new AbortController();
     const abandon = () => { if (!response.writableFinished) reading.abort(); };
     response.once("close", abandon);
+    const unwatch = id === undefined ? undefined : access.watchTransfer(invitation, "history:read", () => {
+      reading.abort();
+      response.destroy();
+    });
     try {
       if (id === undefined) {
         const body = JSON.stringify(versions.list(script));
@@ -114,6 +118,7 @@ export function versionRequests(
         else response.destroy();
       }
     } finally {
+      unwatch?.();
       response.off("close", abandon);
       if (id !== undefined) reads -= 1;
     }

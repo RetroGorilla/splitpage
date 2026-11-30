@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
+import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
 import type { AbandonResult, InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
@@ -12,8 +13,10 @@ import { body, RequestError } from "./request-body.ts";
 
 type Commands = Pick<
   ReturnType<typeof scriptAccess>,
-  "findCreation" | "create" | "listScripts" | "issue" | "list" | "authorizeOwner" | "activeLink" | "hasPassword" | "readPassword" | "exchange"
+  "findCreation" | "create" | "listScripts" | "issue" | "list" | "authorizeOwner" | "activeLink" | "hasPassword" | "readPassword" | "exchange" |
+  "joinPolicy" | "joinStatus" | "submitJoin" | "sharingPeople"
 > & {
+  changeSharing: ReturnType<typeof scriptAccess>["changeSharing"];
   abandonCreation: (id: string) => AbandonResult;
   authenticate: (name: string, token: string) => unknown;
   resetGuests: (name: string) => IssuedInvitation | undefined;
@@ -76,14 +79,20 @@ function bearerToken(request: IncomingMessage): string | null {
   return /^Bearer ([A-Za-z0-9_-]{1,512})$/.exec(request.headers.authorization ?? "")?.[1] ?? null;
 }
 
-async function readPasswordBody(request: IncomingMessage): Promise<string | null> {
+async function readPasswordBody(request: IncomingMessage) {
   const raw = await body(request, 2048);
-  let payload: { password?: unknown } | null;
+  let payload: { password?: unknown; requestToken?: unknown; displayName?: unknown } | null;
   try { payload = JSON.parse(raw.toString("utf8")) as typeof payload; }
   catch { throw new RequestError(400); }
   const value = payload?.password;
   if (value !== null && !validLinkPassword(value)) throw new RequestError(400);
-  return value;
+  const { requestToken, displayName } = payload ?? {};
+  if (requestToken === undefined && displayName === undefined) return { value };
+  if (typeof requestToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(requestToken) ||
+      typeof displayName !== "string" || !displayName.trim() || displayName.length > 80 || [...displayName].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
+    throw new RequestError(400);
+  }
+  return { value, applicant: { token: requestToken, displayName: displayName.trim() } };
 }
 
 async function readPermissionsBody(request: IncomingMessage): Promise<boolean> {
@@ -136,7 +145,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
   }
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const path = request.url?.split("?")[0] ?? "";
-    const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange|permissions))?$/.exec(path);
+    const script = /^\/api\/scripts\/([a-zA-Z0-9_-]{1,128})(?:\/(invitations|reset|link|password|password-exchange|permissions|sharing-people|join-status))?$/.exec(path);
     const invitation = /^\/api\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     const creation = /^\/api\/creations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     if (path !== "/api/scripts" && path !== "/api/purge" && !script && !invitation && !creation) return false;
@@ -148,27 +157,47 @@ export function ownerRequests(secret: string | undefined, limit: number, command
     try {
       const method = request.method;
       const name = script?.[1];
-      if (name && script[2] === "password-exchange") {
+      if (name && (script[2] === "password-exchange" || script[2] === "join-status" || script[2] === "sharing-people")) {
+        const resource = script[2];
         const origin = request.headers.origin;
         response.setHeader("Vary", "Origin");
         if (origin !== undefined && !origins.has(origin)) throw new RequestError(403);
         if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
         if (method === "OPTIONS") {
-          if (!origin || request.headers["access-control-request-method"] !== "POST") throw new RequestError(403);
-          response.setHeader("Access-Control-Allow-Methods", "POST");
+          const allowed = resource === "sharing-people" ? ["GET", "PATCH"] : [resource === "join-status" ? "GET" : "POST"];
+          if (!origin || !allowed.includes(String(request.headers["access-control-request-method"]))) throw new RequestError(403);
+          response.setHeader("Access-Control-Allow-Methods", allowed.join(", "));
           response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
           reply(204);
           return true;
         }
+      }
+      if (name && script[2] === "join-status") {
+        if (method !== "GET") throw new RequestError(405);
+        const token = bearerToken(request);
+        if (!token) throw new RequestError(403);
+        const status = commands.joinStatus(name, token);
+        reply(status === "awaiting-approval" ? 202 : 200, { status });
+        return true;
+      }
+      if (name && script[2] === "password-exchange") {
         if (method !== "POST") throw new RequestError(405);
         const token = bearerToken(request);
         if (!token || !commands.activeLink(name, token)) throw new RequestError(403);
-        const value = await readPasswordBody(request);
+        const { value, applicant } = await readPasswordBody(request);
         if (!request.complete || response.destroyed) return true;
         if (!commands.activeLink(name, token)) throw new RequestError(403);
+        const policy = commands.joinPolicy(name);
+        if (policy === "members" || (applicant && policy !== "approval")) throw new RequestError(403);
         const stored = commands.readPassword(name);
         const attempt = stored && value !== null ? attemptWindow(name) : undefined;
-        if (!stored) reply(200, { token });
+        if (policy === "approval" && !applicant) reply(409, { reason: "awaiting-approval" });
+        else if (!stored && applicant) {
+          const result = commands.submitJoin(name, token, applicant);
+          if (result.kind === "requested") reply(202, { status: result.status });
+          else reply(result.kind === "request-limit" ? 429 : 403, { reason: result.kind });
+        }
+        else if (!stored) reply(200, { token });
         else if (value === null) reply(428);
         else if (exchangesInFlight >= 8 || (attempt && attempt.failures >= 5)) {
           response.setHeader("Retry-After", "60");
@@ -176,10 +205,13 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         } else {
           exchangesInFlight += 1;
           try {
-            const result = await commands.exchange(name, token, value, stored);
+            const result = await commands.exchange(name, token, value, stored, applicant);
             if (result.kind === "exchanged") reply(200, { token: result.token });
+            else if (result.kind === "requested") reply(202, { status: result.status });
+            else if (result.kind === "approval-required") reply(409, { reason: "awaiting-approval" });
+            else if (result.kind === "request-limit") reply(429, { reason: result.kind });
             else if (result.kind === "wrong-password") {
-              if (attempt) attempt.failures += 1;
+                  if (attempt) attempt.failures += 1;
               reply(401);
             } else if (result.kind === "device-limit") {
               response.setHeader("Retry-After", "5");
@@ -192,7 +224,13 @@ export function ownerRequests(secret: string | undefined, limit: number, command
       if (script?.[1] && script[2] === "link" && method === "HEAD") {
         if (deployment !== undefined) response.setHeader("Splitpage-Deployment", deployment);
         const token = bearerToken(request) ?? "";
-        if (commands.hasPassword(script[1]) && commands.activeLink(script[1], token)) throw new RequestError(428);
+        if (commands.activeLink(script[1], token)) {
+          if (commands.hasPassword(script[1])) throw new RequestError(428);
+          if (commands.joinPolicy(script[1]) !== "link") {
+            reply(202);
+            return true;
+          }
+        }
         try { commands.authenticate(script[1], token); }
         catch { throw new RequestError(403); }
         reply(204);
@@ -206,6 +244,21 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         const check = commands.authorizeOwner(scriptName, token, false);
         if (check !== "allowed") throw new RequestError(check === "unknown" ? 401 : check === "inactive" ? 409 : 403);
         return token;
+      }
+      if (name && script[2] === "sharing-people") {
+        if (method !== "GET" && method !== "PATCH") throw new RequestError(405);
+        const token = ownerToken(name);
+        if (method === "GET") reply(200, commands.sharingPeople(name));
+        else {
+          const raw = await body(request, 2048);
+          if (!request.complete || response.destroyed) return true;
+          let change: unknown;
+          try { change = JSON.parse(raw.toString("utf8")); } catch { throw new RequestError(400); }
+          if (!isSharingChange(change)) throw new RequestError(400);
+          if (!commands.changeSharing(name, token, change)) throw new RequestError(409);
+          reply(200, commands.sharingPeople(name));
+        }
+        return true;
       }
       if (name && script[2] === "permissions" && (method === "GET" || method === "PUT")) {
         const token = ownerToken(name);
@@ -221,7 +274,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         const token = ownerToken(name);
         if (method === "GET") reply(200, { required: commands.hasPassword(name) });
         else {
-          const value = await readPasswordBody(request);
+          const { value } = await readPasswordBody(request);
           if (!request.complete || response.destroyed) return true;
           const changed = await commands.changePassword(name, token, value);
           if (changed) attempts.delete(name);

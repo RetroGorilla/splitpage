@@ -65,7 +65,8 @@ export function storageInventory(db: DatabaseSync, directory: string) {
       (SELECT coalesce(sum(length(payload)), 0) FROM update_journal WHERE script = s.name) AS journal,
       (SELECT coalesce(sum(length(payload)), 0) FROM update_quarantine WHERE script = s.name) AS quarantine,
       coalesce(credentials.invitations, 0) AS invitations,
-      coalesce(credentials.total, 0) + (password.script IS NOT NULL) AS credentials
+      coalesce(credentials.total, 0) + (password.script IS NOT NULL) +
+        (SELECT count(*) FROM join_requests WHERE script_id = s.name AND status = 'pending' AND expires_at > unixepoch() * 1000) AS credentials
     FROM scripts AS s
     LEFT JOIN documents AS d ON d.name = s.name
     LEFT JOIN markers ON markers.script = s.name
