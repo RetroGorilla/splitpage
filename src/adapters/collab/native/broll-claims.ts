@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { NATIVE_BROLL_GAP, nativeItemLength } from "./inline.ts";
+import { NATIVE_BROLL_GAP } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
@@ -75,7 +75,6 @@ interface NativeBrollHidden {
 export interface NativeBrollCellLayout {
   readonly objects: readonly StoredEmbed[];
   readonly embeds: readonly StoredEmbed[];
-  readonly repeatedGap: boolean;
   claimFold?: { readonly claims: Claims; readonly hidden: NativeBrollHidden };
 }
 
@@ -101,65 +100,28 @@ const NO_EMBEDS: readonly StoredEmbed[] = Object.freeze([]);
 
 export function readNativeBrollLayout(items: readonly NativeDeltaItem[], previous?: NativeBrollCellLayout): NativeBrollCellLayout {
   const prior = previous?.objects ?? NO_EMBEDS;
-  let count = 0, changed: StoredEmbed[] | undefined, previousGap: unknown, repeatedGap = false;
-  for (const { insert, attributes } of items) {
-    const gap = typeof insert === "string" ? attributes?.[NATIVE_BROLL_GAP] : undefined;
-    if (typeof insert === "string") {
-      repeatedGap ||= typeof gap === "string" && (gap === previousGap || insert.length > 1) && !insert.trim();
-      previousGap = gap;
-      continue;
-    }
-    previousGap = undefined;
+  let count = 0, changed: StoredEmbed[] | undefined;
+  for (const { insert } of items) {
+    if (typeof insert === "string") continue;
     if (!changed && prior[count] !== insert) changed = prior.slice(0, count);
     changed?.push(insert);
     count++;
   }
-  if (previous && !changed && count === prior.length && repeatedGap === previous.repeatedGap) return previous;
+  if (previous && !changed && count === prior.length) return previous;
   const objects = changed ?? (count ? prior.slice(0, count) : NO_EMBEDS);
   const embeds = objects.length ? objects.filter(embed => typeof embed[NATIVE_BROLL_SOURCE] === "string" &&
     typeof embed.k === "string" && typeof embed.label === "string") : NO_EMBEDS;
-  return { objects, embeds, repeatedGap };
+  return { objects, embeds };
 }
 
-export function projectNativeBrollCell(text: Y.Text, items: readonly NativeDeltaItem[], claims: Claims,
-  layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
-  if (!layout.embeds.length) return items;
-  if (layout.embeds.length > 1 && layout.claimFold?.claims !== claims) {
-    layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
-  }
-  const hidden = layout.claimFold?.hidden;
-  if (!hidden?.embeds.size && !layout.repeatedGap) return items;
-  let offset = 0, priorGap: unknown, author: number | undefined;
-  const projected: NativeDeltaItem[] = [];
-  for (const item of items) {
-    const start = offset;
-    offset += nativeItemLength(item);
+export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
+  if (layout.embeds.length < 2) return items;
+  if (layout.claimFold?.claims !== claims) layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
+  const { embeds, gaps } = layout.claimFold.hidden;
+  if (!embeds.size) return items;
+  return items.map(item => {
     const gap = item.attributes?.[NATIVE_BROLL_GAP];
-    if (typeof item.insert === "string" && typeof gap === "string" && hidden?.gaps.has(gap)) {
-      projected.push({ ...item, brollFolded: true });
-      continue;
-    }
-    if (!layout.repeatedGap || typeof item.insert !== "string" || typeof gap !== "string" || !claims.has(gap) || item.insert.trim()) {
-      priorGap = undefined;
-      projected.push(typeof item.insert !== "string" && hidden?.embeds.has(item.insert) ? { ...item, brollFolded: true } : item);
-      continue;
-    }
-    // why: concurrent closes insert the same generated whitespace under one shot's gap mark.
-    const client = (at: number) => Y.createRelativePositionFromTypeIndex(text, start + at).item?.client;
-    const first = client(0);
-    if (gap !== priorGap) author = first;
-    priorGap = gap;
-    let part = 0, folded = first !== author;
-    for (let at = 1; at < item.insert.length; at++) {
-      const next = client(at) !== author;
-      if (next === folded) continue;
-      const run = { ...item, insert: item.insert.slice(part, at) };
-      projected.push(folded ? { ...run, brollFolded: true } : run);
-      part = at;
-      folded = next;
-    }
-    const run = part ? { ...item, insert: item.insert.slice(part) } : item;
-    projected.push(folded ? { ...run, brollFolded: true } : run);
-  }
-  return projected;
+    const folded = typeof item.insert === "string" ? typeof gap === "string" && gaps.has(gap) : embeds.has(item.insert);
+    return folded ? { ...item, brollFolded: true } : item;
+  });
 }

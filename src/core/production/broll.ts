@@ -128,7 +128,7 @@ type BrollAnchoring = { cell: readonly Run[]; anchored: number };
 
 type BrollPropsChange = { at: number; props: BrollProp[] };
 
-type BrollDraft = { id: string; name: string; desc: string[] };
+type BrollDraft = { id: string; name: string; desc: string[]; continuationHasKey?: boolean };
 
 export type BrollNameJoin = { from: number; to: number; after: number; blankEnd: number; space: boolean };
 
@@ -207,7 +207,7 @@ export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boo
     let at = index + 1;
     let next = lines[at];
     while (next && !text.slice(next.start, next.end).trim()) next = lines[++at];
-    if (!next || brollLineMarker(next.items, restoredKey)) continue;
+    if (!next || next.items.some(item => item.atom) || brollLineMarker(next.items, restoredKey)) continue;
     const name = cappedName(brollLineText(next.items), BROLL_NAME_MAX);
     if (!name) continue;
     const nextText = text.slice(next.start, next.end);
@@ -244,11 +244,17 @@ export function brollInCell(cell: readonly Run[], storedName?: (id: string) => s
       out.push(open);
       return;
     }
-    if (open) open.desc.push(brollLineText(line.items));
+    if (open) {
+      const text = brollLineText(line.items);
+      if (storedName && !open.name && open.continuationHasKey === undefined && text.trim()) {
+        open.continuationHasKey = line.items.some(item => item.atom);
+      }
+      open.desc.push(text);
+    }
   });
   return out.map(function (item) {
     const savedName = !item.name && item.id ? storedName?.(item.id) : undefined;
-    if (savedName) {
+    if (savedName && !item.continuationHasKey) {
       const first = item.desc.findIndex(line => !!line.trim());
       if (first !== -1) {
         item.name = cappedName(item.desc[first] ?? "", BROLL_NAME_MAX);

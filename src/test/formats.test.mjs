@@ -195,6 +195,16 @@ for (const [tail, name] of [["<br>Desk side", "Desk side"], ["", "Desk"]]) {
   });
 }
 
+test("migration keeps a shot name when its following line includes another protected B-roll label", () => {
+  const key = id => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
+  const visualText = key("shot1") + "<br>Cut to " + key("shot2") + " boats";
+  const source = { schema: 2, title: "Pasted shot", rows: [{ id: "r1", visualText }],
+    brollShots: [{ id: "shot1", name: "Harbour", notes: "Wide angle", origin: "script" }] };
+  const migrated = migrateRows(source);
+  assert.equal(migrated.rows[0].visualText, visualText);
+  assert.deepEqual(migrated.brollShots.map(({ id, name, notes }) => [id, name, notes]), [["shot1", "Harbour", "Wide angle"]]);
+});
+
 test("migration keeps a comment anchor that covers only the indentation of a B-roll continuation", () => {
   const key = '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span>';
   const anchor = '<span class="cmt-anchor" data-cmt="comment1"> </span>';

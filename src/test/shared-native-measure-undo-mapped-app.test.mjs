@@ -11,6 +11,7 @@ import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { nativeCellView } from "../adapters/collab/native/inline.ts";
+import { toHtml } from "../core/text/html.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
@@ -43,11 +44,11 @@ const newBeat = "new beat";
 const rowsOf = rows => rows.map(([id, audioText, visualText = ""]) => ({ id, audioText, visualText }));
 const beatName = (id, originalIds) => originalIds && !originalIds.has(id) ? newBeat : id;
 const snapshot = (doc, originalIds) => doc.rows.map(({ id, audioText }) => [beatName(id, originalIds), audioText]);
-const docOf = rows => migrateRows({ title: "Shared script", paragraphsDecided: true, rows: rowsOf(rows) });
+const docOf = (rows, schema) => migrateRows({ schema, title: "Shared script", paragraphsDecided: true, rows: rowsOf(rows) });
 const refused = [["This is not available in a shared session yet.", "warn"]];
 
-function source(t, rows = seed) {
-  const doc = docOf(rows);
+function source(t, rows = seed, schema) {
+  const doc = docOf(rows, schema);
   const native = openNativeSession({ kind: "document", document: doc, conversion: {
     cells: scriptCellOf, creation: doc.docId, at: "2026-11-20", by: "Writer"
   } }, { actor: "Writer", sanitize: sanitizeHtml });
@@ -769,14 +770,18 @@ for (const blank of ["", "<br>"]) test(`Split: a shared shot name moves inline $
     shots: [[id, "Desk", "Wide angle"]] });
 });
 
-test("Split: a stored shared shot with a split line keeps its name and joins on close", async t => {
-  await enter(t, [["r1", "Hello", "Desk"], ["r2", "World"]]);
-  const visual = cell("r1", "visualText");
-  visual.focus();
-  setCellSelection(visual, 0);
-  assert.equal(input(visual, "insertText", "B-roll: "), true);
-  cell("r2").focus();
-  await new Promise(setImmediate);
+for (const imported of [false, true]) test(`Split: a ${imported ? "file-imported" : "shared"} keyed shot joins on Visual blur`, async t => {
+  const importedKey = '<span class="broll-key" data-broll-id="desk-shot" contenteditable="false">B-roll:</span> Desk';
+  const rows = [["r1", "Hello", imported ? importedKey : "Desk"], ["r2", "World"]];
+  await enter(t, rows, imported ? source(t, rows, 2).encodeState() : undefined);
+  if (!imported) {
+    const visual = cell("r1", "visualText");
+    visual.focus();
+    setCellSelection(visual, 0);
+    assert.equal(input(visual, "insertText", "B-roll: "), true);
+    cell("r2").focus();
+    await new Promise(setImmediate);
+  }
   const inline = hook.read().app.rows[0].visualText;
   written(hook.nativePeer.type("r1", 2, "\n", "visualText"));
   await new Promise(setImmediate);
@@ -789,7 +794,7 @@ test("Split: a stored shared shot with a split line keeps its name and joins on 
   assert.equal(hook.read().app.rows[0].visualText, inline);
 });
 
-test("concurrent closes of one shared shot keep a single separator and blank line through Undo and Redo", t => {
+test("concurrent closes of one shared shot converge without hiding typed text through Undo and Redo", t => {
   const seed = source(t, [["r1", "Hello", "Desk<br>Film at dawn"]]);
   const reference = { beat: "r1", cell: "visual" };
   const start = seed.commands.anchorText(reference, 0);
@@ -802,25 +807,36 @@ test("concurrent closes of one shared shot keep a single separator and blank lin
   const before = seed.encodeState();
   const editor = openCopy(t, before), peer = openCopy(t, before);
   const exchange = (from, to) => assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
+  const extra = peer.commands.anchorText(reference, 2);
+  assert.equal(extra.kind, "anchored");
+  written(peer.commands.typeText(extra.range, "\n", { b: true }));
+  const note = peer.commands.anchorText(reference, 4, 8);
+  assert.equal(note.kind, "anchored");
+  written(peer.commands.typeText(note.range, "Desk side", {}));
+  peer.endTypingGroup();
   written(editor.commands.closeBroll("r1"));
   written(peer.commands.closeBroll("r1"));
   exchange(editor, peer);
   exchange(peer, editor);
   const shot = seed.document().brollShots[0];
-  const expected = `<span class="broll-key" data-broll-id="${shot.id}" contenteditable="false">B-roll:</span> Desk<br><br>Film at dawn`;
-  function check(visualText = expected) {
+  function check() {
+    const visualText = editor.document().rows[0].visualText;
+    assert.ok(visualText.includes("Desk side"));
+    assert.match(visualText, /Film at dawn$/);
     const late = openCopy(t, editor.encodeState());
     for (const copy of [editor, peer, late]) {
+      const delta = copy.ydoc.getMap("visuals").get("r1").toDelta();
+      const raw = nativeCellView(delta).runs;
       assert.equal(copy.document().rows[0].visualText, visualText);
+      assert.equal(visualText, toHtml(raw));
+      assert.ok(raw.some(run => !run.atom && run.marks.b && run.text.includes("\n")));
       assert.deepEqual(copy.document().brollShots.map(({ id, name }) => [id, name]), [[shot.id, "Desk"]]);
     }
   }
   check();
   written(editor.commands.undo());
   exchange(editor, peer);
-  const undone = editor.document().rows[0].visualText;
-  assert.match(undone, /<\/span><br><br> Desk<br><br>Film at dawn$/);
-  check(undone);
+  check();
   written(editor.commands.redo());
   exchange(editor, peer);
   check();

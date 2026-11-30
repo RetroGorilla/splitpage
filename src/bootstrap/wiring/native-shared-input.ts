@@ -1968,7 +1968,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const wrap = cell.closest(".field-wrap");
     const visual = beat && field === "visualText" && cell.closest("#rows") ? scriptCellOf(cell.innerHTML) : null;
     const closeBroll = visual && (brollMarkerLines(visual).some(({ marker }) => !marker.key || native.brollClaimState(marker.id) === "unnamed")
-      || brollNameJoins(visual, id => native.brollClaimState(id) === "named").size > 0);
+      || brollNameJoins(visual, () => true).size > 0);
     function finishBroll(): void {
       if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;
       try {

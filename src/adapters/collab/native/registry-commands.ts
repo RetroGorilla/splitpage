@@ -133,7 +133,7 @@ function appendShot(writes: Write[], root: Root, id: string, fields: Fields, ran
   append(writes, root, id, ordinary, rank, props as BrollProp[]);
 }
 
-function moveNativeBlankLines(text: Y.Text, items: readonly NativeDeltaItem[], from: number, to: number, after: number, id: string): void {
+function moveNativeBlankLines(text: Y.Text, items: readonly NativeDeltaItem[], from: number, to: number, after: number): void {
   let offset = 0;
   for (const item of items) {
     const start = offset;
@@ -141,16 +141,16 @@ function moveNativeBlankLines(text: Y.Text, items: readonly NativeDeltaItem[], f
     if (start >= to) break;
     if (offset <= from || typeof item.insert !== "string") continue;
     const part = item.insert.slice(Math.max(0, from - start), to - start);
-    text.insert(after, part, { ...item.attributes, [NATIVE_BROLL_GAP]: id });
+    text.insert(after, part, item.attributes ?? {});
     after += part.length;
   }
 }
 
-function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[], view: NativeCellView, id: string,
+function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[], view: NativeCellView,
   { from, to, blankEnd, after }: BrollNameJoin): number {
   const start = nativeStoredOffset(view, from), end = nativeStoredOffset(view, to);
   if (blankEnd > from + 1) moveNativeBlankLines(text, items, nativeStoredOffset(view, from + 1),
-    nativeStoredOffset(view, blankEnd), nativeStoredOffset(view, after), id);
+    nativeStoredOffset(view, blankEnd), nativeStoredOffset(view, after));
   text.delete(start, end - start);
   return start;
 }
@@ -168,16 +168,22 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     const restoredKey = (id: string) => claims.has(id);
     const lines = brollMarkerLines(view.runs, restoredKey);
     if (!lines.length) return RECORD_UNCHANGED;
+    const root = script.roots.shots;
     const candidates = brollNameJoins(view.runs, id => {
+      if (!id) return true;
       const claim = claims.get(id);
-      return !id || !!claim && claim.state !== "removed";
+      if (claim) return claim.state !== "removed";
+      const record = target(root, id);
+      if (!(record instanceof Y.Map) || stored(record, "origin") !== "script") return false;
+      const name = stored(record, "name");
+      return typeof name === "string" && !!name;
     }, restoredKey);
     const joins = new Map([...candidates].filter(([, { from, to }]) =>
       nativeStoredOffset(view, to) - nativeStoredOffset(view, from) === to - from));
     if (!joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
     const found = brollInCell(inlineBrollNames(view.runs, joins), undefined, restoredKey), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
-    const row = rows.find(row => row.id === beat), root = script.roots.shots, order = slots(root, true);
+    const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [];
@@ -192,8 +198,8 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
           if (!planFields(writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
         }
         if (join) splices.push(() => {
-          const from = deleteNativeBrollBreak(text, items, view, marker.id, join);
-          if (join.space) text.insert(from, " ", { [NATIVE_BROLL_GAP]: marker.id });
+          const from = deleteNativeBrollBreak(text, items, view, join);
+          if (join.space) text.insert(from, " ", {});
         });
         continue;
       }
@@ -215,7 +221,7 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
         audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
       writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
       splices.push(() => {
-        if (join) deleteNativeBrollBreak(text, items, view, id, join);
+        if (join) deleteNativeBrollBreak(text, items, view, join);
         if (match[0] === match[0].trimEnd()) text.insert(until, " ", { [NATIVE_BROLL_GAP]: id });
         if (!priorMarker) writeNativeBrollMarker(script.doc, text, until - 1, markerSource);
         text.insertEmbed(from, { k: id, label: (match[1] ?? "") + (match[2] ?? ""), [NATIVE_BROLL_SOURCE]: markerSource }, {});
