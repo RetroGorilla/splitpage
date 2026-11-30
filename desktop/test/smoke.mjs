@@ -3207,12 +3207,24 @@ async function caseShareScript(target, fixturesDir) {
     await evalPage(guestPage, "document.querySelector('#rows button[data-action=gallery-link][data-key=\"f:take.mp4:4\"]').click()");
     await poll(guestPage, "document.querySelectorAll('[data-gact=media-locate]').length === 2");
     await evalPage(guestPage, "document.querySelector('[data-gact=media-folder]').click()");
-    await poll(guestPage, "document.querySelectorAll('[data-gact=media-open]').length === 2");
-    await evalPage(guestPage, "document.querySelector('[data-gact=media-open]').click()");
+    const clipOpen = '[data-gact=media-open][data-key="f:take.mp4:4"]';
+    const clipLocate = '[data-gact=media-locate][data-key="f:take.mp4:4"]';
+    await poll(guestPage, `(() => {
+      const button = document.querySelector(${JSON.stringify(clipOpen)});
+      if (!button || document.querySelectorAll('[data-gact=media-open]').length !== 2) return false;
+      button.dataset.smokeOpened = 'true';
+      button.click();
+      return true;
+    })()`);
     await poll(guestPage, `window.splitpageDesktop.__testShell('videoFileOpens', null).then(files => files.includes(${JSON.stringify(fs.realpathSync(clip))}))`);
+    // why: The shell records Open before the gallery refreshes. The file must still exist during that refresh.
+    const refreshedClipOpen = JSON.stringify(clipOpen + ":not([data-smoke-opened])");
+    await poll(guestPage, `!!document.querySelector(${refreshedClipOpen})`);
     fs.renameSync(clip, path.join(mediaFolder, "moved.mp4"));
-    await evalPage(guestPage, "document.querySelector('[data-gact=media-open]').click()");
-    await poll(guestPage, "document.querySelectorAll('[data-gact=media-open]').length === 1 && document.querySelector('[data-gact=media-locate]').textContent === 'Locate…'");
+    await evalPage(guestPage, `document.querySelector(${refreshedClipOpen}).click()`);
+    await poll(guestPage, "document.getElementById('toast-host').textContent.includes('This file is no longer where it was.')");
+    await poll(guestPage, `document.querySelectorAll('[data-gact=media-open]').length === 1 &&
+      document.querySelector(${JSON.stringify(clipLocate)})?.textContent === 'Locate…'`);
     await evalPage(guestPage, "document.querySelector('#gallery-close').click()");
     record(tag + ": the chosen folder relinks both files and a moved file falls back to Locate", true);
     record(tag + ": app-data export excludes the credential, shared catalogue and local copy", await evalPage(guestPage,
