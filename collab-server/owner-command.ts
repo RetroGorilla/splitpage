@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { scriptUsageKey } from "./diagnostics.ts";
 
-const usage = "Usage: node owner-command.ts <https-origin> status | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
+const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id>";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -30,9 +30,9 @@ export async function runOwnerCommand(
   let issuedRole: "owner" | "guest" | "viewer" | undefined;
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` };
 
-  if (command === "scripts" || command === "status") {
+  if (command === "scripts" || command === "status" || command === "inventory") {
     if (rest.length !== 0) throw new Error(usage);
-    path = command === "status" ? "/api/status" : "/api/scripts";
+    path = command === "scripts" ? "/api/scripts" : "/api/status";
     method = "GET";
   } else if (command === "issue") {
     const [id, role, label, ...extra] = rest;
@@ -76,10 +76,13 @@ export async function runOwnerCommand(
   }
   const reply = await request(path, { method, body });
 
-  if (command === "status") {
+  if (command === "status" || command === "inventory") {
     const result: unknown = await reply.json().catch(() => null);
     if (!result || typeof result !== "object" || !("capacity" in result)) throw new Error("Relay did not return a status report.");
-    print(JSON.stringify(result, null, 2));
+    if (command === "inventory" && (!("inventory" in result) || !result.inventory || typeof result.inventory !== "object")) {
+      throw new Error("Relay did not return a storage inventory.");
+    }
+    print(JSON.stringify(command === "inventory" && "inventory" in result ? result.inventory : result, null, 2));
     return;
   }
   if (command === "scripts") {
@@ -91,11 +94,13 @@ export async function runOwnerCommand(
     const usage = new Map<unknown, unknown>(Array.isArray(listed)
       ? listed.map((entry: { key?: unknown } | null) => [entry?.key, entry]) : []);
     print(JSON.stringify(result.map((entry: { id?: unknown }) => {
-      const found = typeof entry?.id === "string" ? usage.get(scriptUsageKey(entry.id)) : undefined;
-      if (!found || typeof found !== "object") return entry;
+      if (typeof entry?.id !== "string") return entry;
+      const key = scriptUsageKey(entry.id);
+      const found = usage.get(key);
+      if (!found || typeof found !== "object") return { ...entry, key };
       const bytes: Record<string, unknown> = { ...found };
       delete bytes.key;
-      return { ...entry, usage: bytes };
+      return { ...entry, key, usage: bytes };
     }), null, 2));
     return;
   }
