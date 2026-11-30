@@ -11,6 +11,11 @@ click #shared-pill
 expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer (read-only)')
 expect !document.querySelector('[data-sharing="save"]').disabled && document.querySelector('[data-sharing="copy"]').hidden
 click #shared-popover [data-sharing="close"]
+click #btn-file
+click [data-file-action=history]
+wait document.querySelector('#history-list')?.textContent.includes('You are offline.')
+expect !document.querySelector('[data-shared-history=restore]')
+click #history-close
 eval window.before=JSON.stringify(S.read().app);document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();true
 press x
 jsclick #rows .row[data-id="r1"] [data-action="cycle-status"]

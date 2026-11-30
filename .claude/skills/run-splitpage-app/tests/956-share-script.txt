@@ -34,6 +34,17 @@ click [data-file-action=leave-shared-script]
 wait document.querySelector('#leave-script-modal [data-leave-script]')
 click #leave-script-modal [data-leave-script]
 wait !document.querySelector('#leave-script-modal')&&!document.querySelector('#btn-save')?.hasAttribute('data-shared')
+eval (()=>{const previous=window.fetch;window.receivedOffer={id:'incoming',scriptId:'other-script',from:{accountId:'sender',displayName:'Sam'},to:{accountId:'suite-account',displayName:'Suite host'},createdAt:Date.now(),expiresAt:Date.now()+86400000,status:'pending'};window.fetch=(input,init)=>{const path=new URL(String(input),location.href).pathname;if(path==='/api/accounts/suite-account/transfer-offers')return Promise.resolve(Response.json([receivedOffer]));if(path.endsWith('/incoming/decline')){receivedOffer.status='declined';return Promise.resolve(new Response(null,{status:204}))}return previous(input,init)};return true})()
+click #btn-file
+click [data-file-action=sharing-and-people]
+wait document.querySelector('[data-ownership-decision=accept]:not(:disabled)')
+expect document.querySelector('[data-ownership-entry=incoming]').textContent.includes('Script ID other-script')
+expect document.querySelector('[data-ownership-entry=incoming]').textContent.includes('From Sam (sender) to Suite host (suite-account)')
+expect document.querySelector('[data-sharing-members]').hidden && document.querySelector('[data-restore-permission]').hidden
+click [data-ownership-decision=decline]
+wait document.querySelector('[data-ownership-entry=incoming]').textContent.includes('This offer was declined.')
+expect !document.querySelector('[data-ownership-decision=accept]')
+click [data-sharing=close]
 eval (function(){window.D=window.__desktopTest;window.F=window.__splitpageFormats;window.B=D.makeFakeBackend();window.address=null;window.uploads=[];window.abandons=[];B.relayOwner={status:async()=>({address:window.address})};B.shareScript={create:(id)=>{uploads.push(id);return new Promise(resolve=>window.answerUpload=resolve);},abandon:async(id)=>{abandons.push(id);return true;}};D.setBackend(B);return true;})()
 click #btn-file
 expect document.querySelector('#fm-g-collaboration').textContent === 'Collaborate'

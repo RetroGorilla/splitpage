@@ -1,4 +1,5 @@
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
+import type { TransferOffer, TransferRefusal } from "../../../shared/collaboration-ownership.ts";
 import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { CollaborationReads, CollaborationState } from "../../application/collaboration/state.ts";
 import type { FileCopyReads } from "../../application/collaboration/file-copy.ts";
@@ -49,6 +50,35 @@ export type JoinApprovalSubmission = { readonly token: string; readonly displayN
 export type SharingOperation =
   "promote" | "reset" | "stop" | "check-link" | "check-naming" | "set-password" | "remove-password" | "allow-naming" | "forbid-naming";
 
+export type OwnershipAction =
+  | readonly ["claim"]
+  | readonly ["cancel"]
+  | readonly ["offer", accountId: string]
+  | readonly ["restore-permission", allowed: boolean]
+  | readonly ["accept" | "decline" | "open", offer: TransferOffer];
+
+export interface SharingOwnershipView {
+  readonly script: { readonly id: string; readonly title: string } | null;
+  readonly owner: {
+    readonly canClaim: boolean;
+    readonly canOffer: boolean;
+    readonly editorsCanRestore: boolean | null;
+    readonly outgoing: TransferOffer | null;
+  } | null;
+  readonly incoming: readonly TransferOffer[] | null;
+  readonly signedOut?: boolean;
+}
+
+export type OwnershipActionResult = "claimed" | "offered" | "cancelled" | "no-offer" | "declined" |
+  "opened" | "reopen" | "accepted" | "permission-updated" |
+  { readonly reason: TransferRefusal | "claimed" | "unavailable" };
+
+export interface SharingOwnershipPorts {
+  readonly accountScopeAvailable: () => boolean;
+  readonly read: (people: SharingPeople | null) => Promise<SharingOwnershipView>;
+  readonly change: (action: OwnershipAction) => Promise<OwnershipActionResult>;
+}
+
 export interface SharedPopoverPorts {
   readonly collaboration: CollaborationReads;
   readonly presence: PresenceReads;
@@ -56,12 +86,14 @@ export interface SharedPopoverPorts {
   readonly revealBeat: (id: string, side: "audioText" | "visualText") => HTMLElement | null;
   readonly membership: () => {
     readonly localOnlyEdits?: boolean;
+    readonly accountEditor?: boolean;
     readonly role: "guest" | "owner" | "viewer"; readonly link: string | null; readonly passwordRequired?: boolean; readonly editorsCanName?: boolean;
   } | null;
   readonly desktopHandoff: () => string | null;
   readonly canManage: () => Promise<boolean>;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
   readonly people: (change?: SharingChange) => Promise<SharingPeople | null>;
+  readonly ownership: SharingOwnershipPorts;
   readonly saveCopy: () => void;
   readonly copy: (link: string) => Promise<void>;
   readonly leave: () => Promise<void>;

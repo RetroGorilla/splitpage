@@ -838,7 +838,7 @@ test("shared restore is withheld on an incompatible relay and disabled for guest
     const button = list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
     if (supported) {
       assert.ok(button?.disabled);
-      assert.match(list.textContent ?? "", /Only the owner can restore for everyone/);
+      assert.match(list.textContent ?? "", /You don’t have permission to restore for everyone/);
     } else assert.equal(button, null);
     panel.dispose();
   }
@@ -849,7 +849,8 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
     ["noop", "The shared script already matches this version."],
     ["too-large", "This restore is too large to send to the relay. You can still put back individual beats."],
     ["contended", "Someone is still typing. Ask them to pause and try again."],
-    ["restore-limit", "This shared script has reached its restore limit. You can still save the version as a separate copy."]
+    ["restore-limit", "This shared script has reached its restore limit. You can still save the version as a separate copy."],
+    ["forbidden", "You don’t have permission to restore for everyone."]
   ] as const) {
     const response = deferred<typeof outcome>();
     const requests: [number, string][] = [];
@@ -889,14 +890,15 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
   }
 });
 
-for (const scenario of ["unchanged", "unrelated", "matching"] as const) {
+for (const scenario of ["unchanged", "unrelated", "same display name", "no account identity", "matching"] as const) {
   test(`checking an unknown restore identifies only new matching history (${scenario})`, async t => {
     let lists = 0;
     let restores = 0;
     const later = {
       ...beforeCut, id: "4", sequence: 4, at: 4,
       beforeRestore: { ...beforeCut.beforeRestore, prominent: true, restoredBy: "Ada",
-        targetName: null, targetSequence: scenario === "matching" ? 1 : 3 }
+        targetName: null, targetSequence: scenario === "unrelated" ? 3 : 1,
+        ...(scenario !== "no account identity" && { restoredByYou: scenario !== "same display name" }) }
     };
     const { panel, click, list, notices } = setup({
       list: async () => ({
@@ -905,7 +907,7 @@ for (const scenario of ["unchanged", "unrelated", "matching"] as const) {
       }),
       restore: async () => {
         restores++;
-        return { kind: "unknown", targetSequence: 1, latestBeforeSequence: 2, restoredBy: "Ada" };
+        return { kind: "unknown", targetSequence: 1, latestBeforeSequence: 2 };
       }
     });
     t.after(panel.dispose);

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
+import type { TransferOffer } from "../../../shared/collaboration-ownership.ts";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { mountSharedPopover } from "../../../src/features/collaboration/shared-popover.ts";
-import type { SharedPopoverPorts } from "../../../src/features/collaboration/ports.ts";
+import type { OwnershipAction, SharedPopoverPorts } from "../../../src/features/collaboration/ports.ts";
 import type { PresencePeer } from "../../../src/application/collaboration/presence.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import type { SessionListener } from "../../../src/application/session/document-session.ts";
@@ -112,6 +113,137 @@ test("the Shared popover offers the browser's desktop handoff URL without a rend
   assert.equal(link.hidden, false);
   assert.equal(link.getAttribute("href"), href);
   assert.equal(link.rel, "noreferrer");
+});
+
+const ownershipOffer: TransferOffer = {
+  id: "offer", scriptId: "script", from: { accountId: "sender", displayName: "<Sam>" },
+  to: { accountId: "recipient", displayName: "<Sam>" }, createdAt: 1, expiresAt: 2, status: "pending"
+};
+
+function requiredControl<ElementType extends HTMLElement = HTMLElement>(host: ParentNode, selector: string): ElementType {
+  const element = host.querySelector<ElementType>(selector);
+  assert.ok(element, selector);
+  return element;
+}
+
+test("Sharing & people claims legacy ownership, offers it, and cancels the pending transfer", async t => {
+  let claimed = false, allowRestore = false, allowNaming = false;
+  let outgoing: TransferOffer | null = null;
+  const actions: OwnershipAction[] = [];
+  const h = setup(t, {
+    membership: () => ({ role: "owner", link: null, editorsCanName: allowNaming }),
+    manage: async operation => { if (operation === "allow-naming") allowNaming = true; },
+    people: async () => ({ policy: "link", requests: [], members: claimed ? [{ ...ownershipOffer.from, level: "owner" }] : [] }),
+    confirm: () => false,
+    ownership: {
+      accountScopeAvailable: () => true,
+      read: async () => ({ script: { id: "script", title: "Working script" }, incoming: [], owner: {
+        canClaim: !claimed, canOffer: claimed, editorsCanRestore: allowRestore, outgoing
+      } }),
+      async change(action) {
+        actions.push(action);
+        if (action[0] === "claim") { claimed = true; return "claimed"; }
+        if (action[0] === "offer") { outgoing = ownershipOffer; return "offered"; }
+        if (action[0] === "cancel") { outgoing = { ...ownershipOffer, status: "cancelled" }; return "cancelled"; }
+        if (action[0] === "restore-permission") { allowRestore = action[1]; return "permission-updated"; }
+        throw new Error("Unexpected action.");
+      }
+    }
+  });
+  h.connect();
+  h.popover.open();
+  const details = requiredControl<HTMLDetailsElement>(h.document, "[data-sharing-people] details");
+  details.open = true;
+  details.dispatchEvent(new h.window.Event("toggle"));
+  await tick();
+  const button = (selector: string) => requiredControl<HTMLButtonElement>(details, selector);
+  const status = () => details.querySelector("[role=status]")?.textContent;
+  const restore = button("[data-restore-permission]");
+  const naming = h.button("naming");
+  const claim = button("[data-ownership-claim]");
+  assert.equal(naming.getAttribute("aria-checked"), "false");
+  assert.equal(restore.getAttribute("aria-checked"), "false");
+  naming.click();
+  await tick();
+  assert.equal(naming.getAttribute("aria-checked"), "true");
+  assert.equal(restore.getAttribute("aria-checked"), "false");
+  restore.click();
+  await tick();
+  assert.equal(restore.getAttribute("aria-checked"), "true");
+  assert.equal(naming.getAttribute("aria-checked"), "true");
+  assert.equal(claim.hidden, false);
+  claim.click();
+  await tick();
+  assert.equal(claim.hidden, true);
+  assert.equal(status(), "This script now belongs to your account.");
+
+  const send = button("[data-ownership-send]");
+  send.click();
+  assert.equal(status(), "Enter the recipient’s account ID.");
+  const recipient = requiredControl<HTMLInputElement>(details, "[data-ownership-account]");
+  recipient.value = "recipient";
+  send.click();
+  await tick();
+  assert.equal(status(), "Ownership offered.");
+  assert.match(details.querySelector("[data-ownership-outgoing]")?.textContent ?? "", /Working script \(script\).*<Sam> \(sender\) to <Sam> \(recipient\)/);
+  recipient.value = "different";
+  send.click();
+  button("[data-ownership-cancel]").click();
+  await tick();
+  assert.equal(status(), "Ownership offer cancelled.");
+  assert.equal(details.querySelector("[data-ownership-cancel]"), null);
+  assert.deepEqual(actions, [["restore-permission", true], ["claim"], ["offer", "recipient"], ["cancel"]]);
+});
+
+test("signed-in recipients see ownership offers without a shared script and can decline or accept", async t => {
+  const actions: OwnershipAction[] = [];
+  let refused = "not-hosting" as "not-hosting" | "hosting-limit" | "accepted";
+  const pending = { ...ownershipOffer, id: "pending" };
+  const offers: TransferOffer[] = [pending, ...(["expired", "replaced", "cancelled", "revoked", "accepted", "declined"] as const)
+    .map(status => ({ ...ownershipOffer, id: status, status }))];
+  const h = setup(t, {
+    people: async () => { throw new Error("should not ask for owner controls"); },
+    ownership: {
+      accountScopeAvailable: () => true,
+      read: async () => ({ script: null, owner: null, incoming: offers }),
+      async change(action) {
+        actions.push(action);
+        if (action[0] === "accept" && refused !== "accepted") return { reason: refused };
+        if (action[0] === "accept") { offers[0] = { ...pending, status: "accepted" }; return "opened"; }
+        return "declined";
+      }
+    }
+  });
+  h.collaboration.leave();
+  h.popover.open();
+  await tick();
+  const details = requiredControl<HTMLDetailsElement>(h.document, "[data-sharing-people] details");
+  assert.equal(details.open, true);
+  assert.equal(h.document.querySelector("#shared-pill"), null);
+  const row = (id: string) => requiredControl(details, `[data-ownership-entry=${id}]`);
+  assert.match(row("pending").textContent ?? "", /Script ID script.*<Sam> \(sender\) to <Sam> \(recipient\)/);
+  for (const [state, message] of [["expired", "offer expired"], ["replaced", "made a different offer"],
+    ["cancelled", "cancelled this offer"], ["revoked", "no longer available"], ["accepted", "was accepted"], ["declined", "was declined"]] as const) {
+    assert.ok(row(state).textContent?.includes(message));
+    assert.equal(row(state).querySelector('[data-ownership-decision="accept"]'), null);
+  }
+  const click = (id: string, decision: string) => requiredControl(row(id), `[data-ownership-decision=${decision}]`).click();
+  const status = () => details.querySelector("[role=status]")?.textContent;
+  click("pending", "decline");
+  await tick();
+  assert.equal(status(), "Ownership offer declined.");
+  click("pending", "accept");
+  await tick();
+  assert.match(status() ?? "", /can’t host shared scripts/);
+  refused = "hosting-limit";
+  click("pending", "accept");
+  await tick();
+  assert.match(status() ?? "", /reached its limit of shared scripts/);
+  refused = "accepted";
+  click("pending", "accept");
+  await tick();
+  assert.equal(status(), "You now own this script.");
+  assert.deepEqual(actions, [["decline", pending], ["accept", pending], ["accept", pending], ["accept", pending]]);
 });
 
 test("the Shared popover hides the handoff when the app supplies no desktop URL", t => {

@@ -39,17 +39,19 @@ import { sharedFileCopy } from "./shared-file-copy.ts";
 import { announceCollaboration, mountCollaborationAnnouncements } from "../../features/collaboration/announcements.ts";
 import { shareHostIdentity } from "../../application/collaboration/share-host.ts";
 import type { ShareHost } from "../../application/collaboration/share-host.ts";
-import { browserShares, shareCapability, watchShareCapability } from "./share-capability.ts";
+import { browserShares, rememberedAccountScope, shareCapability, watchShareCapability } from "./share-capability.ts";
+import { sharingOwnershipPorts } from "./sharing-ownership.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 const canJoin = () => !!desktopPort() && !sharedSession();
 const canShare = () => shareCapability().available() && !sharedSession();
+const hasSharingDetails = () => sharedSession() || !!rememberedAccountScope();
 
 export const collaborationMenuItems = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? () => [
   { ...SHARE_SCRIPT_COMMAND, group: "Collaborate", available: canShare },
   { ...JOIN_SCRIPT_COMMAND, group: "Collaborate", available: canJoin },
-  { ...SHARING_COMMAND, group: "Collaborate", available: sharedSession },
+  { ...SHARING_COMMAND, group: "Collaborate", available: hasSharingDetails },
   { ...LEAVE_SCRIPT_COMMAND, group: "Collaborate", available: sharedSession }
 ] : () => [];
 
@@ -235,6 +237,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
     desktopHandoff: () => retainedSharingControls()?.desktopHandoff ?? null,
     canManage: () => retainedSharingControls()?.canManage() ?? Promise.resolve(false),
     people: change => retainedSharingControls()?.people(change) ?? Promise.resolve(null),
+    ownership: sharingOwnershipPorts(),
     async manage(operation, password) {
       const controls = retainedSharingControls();
       if (!controls) throw new Error("The shared script is unavailable.");
@@ -248,7 +251,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
     open: () => { registry.invoke(SHARING_COMMAND.id, "button"); },
     confirm: message => window.confirm(message)
   });
-  const unregisterSharing = registry.register(sharingDetailsAction({ screen, visible: sharedSession, open: popover.open }));
+  const unregisterSharing = registry.register(sharingDetailsAction({ screen, visible: hasSharingDetails, open: popover.open }));
   const unregisterJoin = registry.register(joinScriptAction({ screen, visible: canJoin, open: openDesktopJoin }));
   const unregisterLeave = registry.register(leaveScriptAction({ screen, visible: sharedSession, open: () => { if (!openLeave()) void sharedEntry()?.leave(); } }));
   return () => {

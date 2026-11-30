@@ -175,8 +175,23 @@ test("a guest who may name is still refused restore before the client sends one"
     { canName: true, canRestore: false, restoreSupported: true, cuts: [] });
   const source = createSharedHistory(origin, "script", t.signal, () => "guest", () => true, () => false,
     async () => assert.fail("A guest must be refused before loading a restore base."));
-  await assert.rejects(source.restore(1, "Guest", t.signal), { message: "Only the owner can restore for everyone." });
+  assert.equal(await source.restore(1, "Guest", t.signal), "forbidden");
   assert.deepEqual(requests, [history, history]);
+});
+
+test("the history client preserves relay account identity independently of the displayed restore name", async t => {
+  const cuts = [true, false, undefined].map((restoredByYou, index) => ({
+    kind: "store", sequence: index + 2, createdAt: 1000, name: null, editors: [],
+    beforeRestore: { restoredBy: "Same Name", prominent: true, targetName: null, targetSequence: 1, restoredByYou }
+  }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ cuts, canName: false, canRestore: true, restoreProtocol: HISTORY_RESTORE_PROTOCOL }));
+  const listed = await sharedHistoryHttp("https://relay.example", "script", "editor").list(t.signal);
+  assert.equal(listed.canName, false);
+  assert.equal(listed.canRestore, true);
+  const markers = listed.cuts.flatMap(cut => cut.kind !== "legacy" && cut.beforeRestore ? [cut.beforeRestore] : []);
+  assert.deepEqual(markers.map(marker => marker.restoredBy), ["Same Name", "Same Name", "Same Name"]);
+  assert.deepEqual(markers.map(marker => marker.restoredByYou), [true, false, undefined]);
+  assert.equal(Object.hasOwn(markers[2] ?? {}, "restoredByYou"), false);
 });
 
 for (const ongoing of [false, true]) {
@@ -245,7 +260,7 @@ test("expiry while a retry POST is awaiting its reply leaves the outcome unconfi
     return state;
   });
   assert.deepEqual(await source.restore(1, "Owner", t.signal), {
-    kind: "unknown", targetSequence: 1, latestBeforeSequence: 0, restoredBy: "Owner"
+    kind: "unknown", targetSequence: 1, latestBeforeSequence: 0
   });
   assert.deepEqual(statuses, [409, 200]);
   const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
@@ -276,7 +291,7 @@ test("confirmed restore does not retry a lost HTTP reply after the relay commits
   const lostReply = new TypeError("Lost reply after commit");
   const posts = observePosts(t, () => { throw lostReply; });
   assert.deepEqual(await f.source(t.signal).restore(1, author, t.signal), {
-    kind: "unknown", targetSequence: 1, latestBeforeSequence: knownBackup.sequence, restoredBy: author
+    kind: "unknown", targetSequence: 1, latestBeforeSequence: knownBackup.sequence
   });
   await f.kit.until(() => f.peer.session.document().rows[0]?.status === "todo" || undefined);
   assert.deepEqual(posts.map(post => post.status), [200]);

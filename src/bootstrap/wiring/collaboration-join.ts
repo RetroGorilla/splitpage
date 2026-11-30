@@ -1,6 +1,5 @@
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
 import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
-import { createBrowserRelayAccount } from "../../adapters/collab/native/browser-local-store.ts";
 import { exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -21,6 +20,7 @@ import { relayUrlAllowed } from "./relay-address.ts";
 import { isSharedScriptId } from "../../../shared/shared-script.ts";
 import { readJoinDeployment } from "../../../shared/join-http.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
+import { relayAccountsPort } from "./ports/relay-accounts.ts";
 
 declare let splitpageInvitation: { readonly script: string; readonly token: string } | false | null;
 
@@ -69,7 +69,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
         const endpoint = new URL("/", origin);
         endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
         const relayUrl = endpoint.href;
-        const invoke = desktop ? desktop.relayAccount : createBrowserRelayAccount();
+        const invoke = relayAccountsPort();
         const member = !approval && password === undefined ? await invoke?.(origin, deployment, ["membership", script]) : undefined;
         signal.throwIfAborted();
 
@@ -99,7 +99,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
             kind: "ready", title: "Shared script", role: member.level,
             join: (cancel, progress) => join(cancel, progress, async () => {
               const granted = await invoke(origin, deployment, ["exchange", script]);
-              if (granted.kind === "credential") return { token: granted.token };
+              if (granted.kind === "credential") return { token: granted.token, accountLevel: granted.level };
               return granted.kind === "failed" && granted.reason === "unreachable" ? "relay-unreachable" : "account-refused";
             })
           };

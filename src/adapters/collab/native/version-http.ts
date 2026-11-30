@@ -86,7 +86,7 @@ export function sharedHistoryHttp(origin: string, script: string, token: string,
       const canRestore = typeof result.canRestore === "boolean" ? result.canRestore : result.canName;
       const cuts = result.cuts.map((entry: {
         id?: unknown; sequence?: unknown; createdAt?: unknown; editors?: unknown; kind?: unknown; name?: unknown; namedBy?: unknown;
-        beforeRestore?: { prominent?: unknown; targetSequence?: unknown; targetName?: unknown; restoredBy?: unknown };
+        beforeRestore?: { prominent?: unknown; targetSequence?: unknown; targetName?: unknown; restoredBy?: unknown; restoredByYou?: unknown };
       }) => {
         if (!entry || typeof entry.createdAt !== "number" || !Number.isFinite(new Date(entry.createdAt).getTime()) ||
             !Array.isArray(entry.editors) || !entry.editors.every(name => typeof name === "string") ||
@@ -102,7 +102,8 @@ export function sharedHistoryHttp(origin: string, script: string, token: string,
           const beforeRestore = typeof marker?.prominent === "boolean" && typeof marker.restoredBy === "string"
             && typeof marker.targetSequence === "number" && Number.isSafeInteger(marker.targetSequence)
             && marker.targetSequence > 0 && (typeof marker.targetName === "string" || marker.targetName === null)
-            ? { prominent: marker.prominent, targetSequence: marker.targetSequence, restoredBy: marker.restoredBy, targetName: marker.targetName } : undefined;
+            ? { prominent: marker.prominent, targetSequence: marker.targetSequence, restoredBy: marker.restoredBy, targetName: marker.targetName,
+              ...(typeof marker.restoredByYou === "boolean" && { restoredByYou: marker.restoredByYou }) } : undefined;
           return { ...common, id: String(sequence), sequence, kind, ...(beforeRestore && { beforeRestore }),
             ...(typeof entry.namedBy === "string" && { namedBy: entry.namedBy }) } as const;
         }

@@ -94,7 +94,8 @@ test("a release stage following a test stage keeps collaboration and removes the
   assert.ok(leakedCollaboration(enabledPreload).includes("splitpage:relay-owner-share-create"));
   assert.ok(leakedCollaboration(enabledPreload).includes("splitpage:relay-owner-sharing"));
   assert.match(enabledPreload, /splitpage:relay-owner-resume/);
-  for (const marker of ["shared-pill", "shared-popover", "sharing-and-people", "leave-shared-script"]) {
+  for (const marker of ["shared-pill", "shared-popover", "sharing-and-people", "leave-shared-script",
+    "data-ownership", "data-restore-permission", "Editors can restore versions", "Ownership offers for you"]) {
     assert.ok(leakedCollaboration(enabledHtml).includes(marker), marker);
   }
   for (const marker of ["file-copy-banner", "file-copy-status", "file-copy-write", "file-copy-stop", "file-copy-choice", "Incomplete copy ("]) {

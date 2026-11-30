@@ -138,7 +138,7 @@ export function createBrowserRelayAccount(ports: {
       await access("readwrite", store => store.delete(key));
     }
   }, {
-    parse: URL.parse, timeout: () => AbortSignal.timeout(15_000), request: ports.request ?? fetch,
+    parse: URL.parse, timeout: () => AbortSignal.timeout(15_000), request: ports.request ?? ((...args) => fetch(...args)),
     locks: ports.locks ?? globalThis.navigator?.locks,
     ...(typeof SPLITPAGE_TEST_HOOKS !== "undefined" && SPLITPAGE_TEST_HOOKS && {
       allowHttp: (url: { readonly hostname: string }) => url.hostname === "127.0.0.1"
