@@ -30,7 +30,14 @@ const MESSAGES: Readonly<Record<string, string>> = {
   locked: "This shared script is already open in another tab."
 };
 
-export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" }>) {
+const ACCOUNT_NOTICES: Readonly<Record<string, string>> = {
+  "no-account": "",
+  "not-member": "Your relay account has no access to this script. Paste an invitation link to join.",
+  "relay-unreachable": "Could not reach the relay to check your account. Paste an invitation link to join.",
+  "account-refused": "Could not verify your relay account. Paste an invitation link to join."
+};
+
+export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" | "account" }>) {
   const dialog = mountCollaborationDialog("join-script-modal", `
     <form class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="join-script-title">
       <div class="modal-header"><h2 id="join-script-title">${JOIN_SCRIPT_COMMAND.label}</h2></div>
@@ -80,6 +87,19 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     ports.settled();
   };
 
+  function askForLink(accountReason: string): void {
+    invitation = undefined;
+    approval = undefined;
+    preview = undefined;
+    needsApproval = false;
+    summary.hidden = identity.hidden = passwordLabel.hidden = true;
+    status.textContent = ACCOUNT_NOTICES[accountReason] ?? "Could not join with your relay account. Paste an invitation link to join.";
+    submit.hidden = false;
+    submit.textContent = "Check link";
+    linkLabel.hidden = false;
+    link.focus();
+  }
+
   function askForPassword(reason: string): void {
     passwordLabel.hidden = false;
     submit.hidden = false;
@@ -94,7 +114,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     link.value = "";
     password.value = "";
     linkLabel.hidden = true;
-    status.textContent = needsApproval ? "Sending your request…" : "Loading script…";
+    status.textContent = needsApproval ? "Sending your request…" : invite.kind === "account" ? "Checking your relay account…" : "Loading script…";
     cancel.focus();
     const result = await ports.check(invite, signal, value, approval && {
       ...approval,
@@ -108,6 +128,10 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     if (signal.aborted) return;
     if (result.kind === "focused") { dispose(); return; }
     setBusy(false);
+    if (result.kind === "failed" && invite.kind === "account") {
+      askForLink(result.reason);
+      return;
+    }
     if (result.kind === "failed") {
       if (result.reason === "relay-unreachable") {
         if (value !== undefined) askForPassword(result.reason);
@@ -167,6 +191,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     submit.hidden = false;
     submit.textContent = "Join script";
     (identity.hidden ? submit : name).focus();
+    if (invite.kind === "account" && identity.hidden) void join(result);
   }
 
   async function join(ready: JoinPreview) {
@@ -195,6 +220,10 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
       return;
     }
     setBusy(false);
+    if (invitation?.kind === "account" && (reason === "account-refused" || reason === "relay-unreachable")) {
+      askForLink(reason);
+      return;
+    }
     if (reason === "password-changed") {
       preview = undefined;
       summary.hidden = identity.hidden = true;
