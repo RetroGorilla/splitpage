@@ -6,7 +6,7 @@ import type { scriptAccess } from "./access.ts";
 const ENROLMENT_MS = 10 * 60 * 1000;
 const MAX_ACTIVE_ENROLMENTS = 8;
 
-export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel">) {
+export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel" | "claimLegacy">) {
   const insertAccount = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
   const listAccounts = db.prepare(`SELECT id AS accountId, display_name AS displayName, status,
     can_host AS canHost, max_scripts AS maxScripts, created_at AS createdAt, disabled_at AS disabledAt
@@ -67,15 +67,25 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
     revokeDeviceScripts.run(accountId, deviceId);
   }
 
+  function hostingDevice(token: string) {
+    const row = findDevice.get(tokenHash(token));
+    if (!row) return;
+    return {
+      accountId: String(row.accountId), deviceId: String(row.deviceId), displayName: String(row.displayName),
+      canHost: row.canHost === 1, maxScripts: typeof row.maxScripts === "number" ? row.maxScripts : null
+    };
+  }
+
   return {
     authenticate,
-    hostingDevice(token: string) {
-      const row = findDevice.get(tokenHash(token));
-      if (!row) return;
-      return {
-        accountId: String(row.accountId), deviceId: String(row.deviceId), displayName: String(row.displayName),
-        canHost: row.canHost === 1, maxScripts: typeof row.maxScripts === "number" ? row.maxScripts : null
-      };
+    hostingDevice,
+    claim(token: string, script: string, proof: string) {
+      return transaction(() => {
+        const device = hostingDevice(token);
+        if (!device) return;
+        seen.run(Date.now(), device.deviceId);
+        return access.claimLegacy(script, proof, token, device);
+      });
     },
     membership(token: string, script: string) {
       const account = findDevice.get(tokenHash(token));

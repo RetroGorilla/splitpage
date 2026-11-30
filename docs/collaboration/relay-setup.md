@@ -119,6 +119,16 @@ nonnegative whole-number cap. Pending and active scripts count toward the
 cap. A cap of zero blocks new scripts. Lowering the cap or running
 `account-unhost <account-id>` leaves the account's existing scripts usable.
 
+An account can claim a script that has no owner account by posting
+`{"proof":"<owner-credential>"}` with a device bearer to
+`/api/scripts/<script-id>/account-claim`. The claim needs an active owner
+credential for that script, a hosting grant and a free slot under the cap.
+A successful claim makes the account the script's owner and returns an owner
+credential for the claiming device. Every owner credential without an account
+stops working and its connections close. Guest links keep working. A refused
+claim changes nothing. Once a script has an owner account, `issue` refuses
+`owner`.
+
 ## Manage invitations
 
 Use the same owner command and environment to manage invitations.

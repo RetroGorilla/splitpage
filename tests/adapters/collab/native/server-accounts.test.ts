@@ -16,7 +16,7 @@ import { tokenHash } from "../../../../collab-server/access.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
-import { appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness } from "./server-harness.ts";
+import { appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness, storedText } from "./server-harness.ts";
 
 interface Enrolled {
   accountId: string;
@@ -655,6 +655,186 @@ for (const version of [8, 9, 10, 11, 12, 13, 14]) {
     }
   });
 }
+
+async function claimFixture(t: TestContext) {
+  const f = await fixture(t);
+  const claim = (token: string, proof = f.kit.invitation().token, script = NAME) =>
+    f.device(`scripts/${script}/account-claim`, token, "POST", { proof });
+  async function claimed(response: Response) {
+    assert.equal(response.status, 201);
+    const issued = await response.json() as { id: string; token: string; level: string };
+    f.kit.redact(issued.token);
+    assert.equal(issued.level, "owner");
+    return issued;
+  }
+  async function host(maxScripts: number | null, displayName?: string) {
+    const account = await f.createAccount(displayName);
+    if (maxScripts !== null) {
+      assert.equal((await f.operator(`${account.path}/hosting`, "PATCH", { canHost: true, maxScripts })).status, 204);
+    }
+    return { ...account, ...(await f.enrolled(account.code)) };
+  }
+  const hostedCreate = (token: string, id = randomUUID()) => f.run.owner("scripts", {
+    method: "POST", headers: { "Idempotency-Key": id, "Splitpage-Content-SHA256": contentHash(f.state) }, body: Buffer.from(f.state)
+  }, token);
+  const head = (token: string, script = NAME) => f.run.owner(`scripts/${script}/link`, { method: "HEAD" }, token);
+  function ownerOf(script = NAME) {
+    using db = f.read();
+    return db.prepare("SELECT owner_account_id FROM scripts WHERE name = ?").get(script)?.owner_account_id;
+  }
+  async function issue(role: "owner" | "guest" | "viewer", label: string) {
+    const response = await f.operator(`scripts/${NAME}/invitations`, "POST", { role, label });
+    assert.equal(response.status, 201);
+    const issued = await response.json() as { id: string; token: string };
+    f.kit.redact(issued.token);
+    return issued;
+  }
+  return { ...f, claim, claimed, host, hostedCreate, head, ownerOf, issue };
+}
+
+test("a hosting account claims a legacy script, retiring every legacy owner proof and keeping guest links", { timeout: 20_000 }, async t => {
+  const f = await claimFixture(t);
+  const legacy = f.kit.invitation();
+  const sibling = await f.issue("owner", "Laptop");
+  const reset = await f.operator(`scripts/${NAME}/reset`, "POST");
+  assert.equal(reset.status, 200);
+  const guest = await reset.json() as { id: string; token: string };
+  f.kit.redact(guest.token);
+  const helper = await f.host(null, "Helper");
+  const child = await f.exchange(helper.token, legacy.token);
+  const owner = await f.host(1, "Claimant");
+  const childSocket = await socketAuth(t, f.port, child.token);
+  assert.deepEqual([childSocket.result, childSocket.reason], [2, "read-write"]);
+  const legacyCopy = f.kit.copy(f.port, undefined, NAME, legacy.token);
+  const guestCopy = f.kit.copy(f.port, undefined, NAME, guest.token);
+  await f.kit.until(() => (legacyCopy.relay.status().firstSyncDone && guestCopy.relay.status().firstSyncDone) || undefined);
+  const childClosed = once(childSocket.socket, "close", { signal: t.signal });
+  assert.equal((await f.claim(owner.token, "x".repeat(42))).status, 400);
+  const issued = await f.claimed(await f.claim(owner.token));
+  assert.equal((await childClosed)[0], 4403);
+  const removed = await f.kit.until(() => legacyCopy.events.find(event => event.kind === "authentication-failed"));
+  assert.equal(removed.reason, "access-removed");
+  for (const token of [legacy.token, sibling.token, child.token]) assert.equal((await f.head(token)).status, 403);
+  assert.equal((await f.head(guest.token)).status, 204);
+  assert.equal(f.ownerOf(), owner.accountId);
+  {
+    using db = f.read();
+    const rows = db.prepare("SELECT id, revoked, account_grant FROM invitations WHERE script = ? AND id IN (?, ?, ?, ?, ?)")
+      .all(NAME, legacy.id, sibling.id, child.id, guest.id, issued.id).map(row => ({ ...row }));
+    assert.deepEqual(new Map(rows.map(row => [row.id, [row.revoked, row.account_grant]])), new Map([
+      [legacy.id, [1, null]], [sibling.id, [1, null]], [child.id, [1, legacy.id]], [guest.id, [0, null]], [issued.id, [0, "owner-account"]]
+    ]));
+    assert.equal(db.prepare("SELECT untouched FROM scripts WHERE name = ?").get(NAME)?.untouched, 0);
+  }
+
+  const allowed = await socketAuth(t, f.port, issued.token);
+  assert.deepEqual([allowed.result, allowed.reason], [2, "read-write"]);
+  assert.equal((await f.run.owner(`scripts/${NAME}/permissions`, {}, issued.token)).status, 200);
+  const copy = f.kit.copy(f.port, undefined, NAME, issued.token);
+  await f.kit.until(() => copy.relay.status().firstSyncDone || undefined);
+  appendText(copy.session, " claimed", 4);
+  await f.kit.until(() => (guestCopy.text() === "word claimed" && storedText(f.kit.directory) === "word claimed") || undefined);
+  assert.equal(guestCopy.events.some(event => event.kind === "authentication-failed"), false);
+  assert.equal((await f.operator(`scripts/${NAME}/invitations`, "POST", { role: "owner", label: "Again" })).status, 409);
+  const extraGuest = await f.issue("guest", "Second guest");
+  assert.equal((await f.head(extraGuest.token)).status, 204);
+
+  const retry = await f.claimed(await f.claim(owner.token));
+  assert.deepEqual(retry, issued);
+  const recovered = await f.device(`scripts/${NAME}/account-credential`, owner.token, "POST", {});
+  assert.equal(recovered.status, 201);
+  assert.deepEqual(await recovered.json(), issued);
+  const { code } = await (await f.device(`${owner.path}/enrolments`, owner.token, "POST")).json() as { code: string };
+  f.kit.redact(code);
+  const laptop = await f.enrolled(code, "Laptop");
+  assert.equal((await f.device(`scripts/${NAME}/account-credential`, laptop.token, "POST", {})).status, 201);
+  const rival = await f.host(1, "Rival");
+  const conflict = await f.claim(rival.token, sibling.token);
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { reason: "claimed" });
+  assert.equal((await f.hostedCreate(owner.token)).status, 409);
+  assert.equal(f.ownerOf(), owner.accountId);
+});
+
+test("two hosting accounts racing to claim one legacy script leave exactly one owner", { timeout: 20_000 }, async t => {
+  const f = await claimFixture(t);
+  const accounts = [await f.host(1, "First"), await f.host(1, "Second")];
+  const responses = await Promise.all(accounts.map(account => f.claim(account.token)));
+  assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+  const index = responses.findIndex(response => response.ok);
+  const winner = accounts[index], loser = accounts[1 - index], won = responses[index];
+  assert.ok(winner && loser && won);
+  const issued = await f.claimed(won);
+  assert.equal(f.ownerOf(), winner.accountId);
+  {
+    using db = f.read();
+    assert.equal(db.prepare("SELECT count(*) AS total FROM scripts WHERE owner_account_id = ?").get(loser.accountId)?.total, 0);
+    assert.equal(db.prepare("SELECT count(*) AS total FROM invitations WHERE account_id = ?").get(loser.accountId)?.total, 0);
+  }
+  assert.equal((await f.claim(loser.token)).status, 409);
+  assert.deepEqual(await f.claimed(await f.claim(winner.token)), issued);
+  assert.equal((await f.hostedCreate(loser.token)).status, 200);
+});
+
+test("refused claims leave the legacy owner, its credentials and the hosting count unchanged", { timeout: 20_000 }, async t => {
+  const f = await claimFixture(t);
+  const legacy = f.kit.invitation();
+  const viewer = await f.issue("viewer", "Viewer");
+  const other = await f.run.createScriptWithCredentials(randomUUID(), f.state, f.managementSecret);
+  assert.ok(other.owner);
+  const none = await f.host(null, "No grant");
+  const zero = await f.host(0, "Zero");
+  const full = await f.host(1, "Full");
+  assert.equal((await f.hostedCreate(full.token)).status, 200);
+  const revoked = await f.host(1, "Revoked");
+  assert.equal((await f.operator(`${revoked.path}/devices/${revoked.deviceId}`, "DELETE")).status, 204);
+  const eligible = await f.host(1, "Eligible");
+  function snapshot() {
+    using db = f.read();
+    return {
+      scripts: db.prepare("SELECT name, owner_account_id, untouched FROM scripts ORDER BY name").all().map(row => ({ ...row })),
+      invitations: db.prepare("SELECT id, revoked, revocation_reason FROM invitations ORDER BY id").all().map(row => ({ ...row }))
+    };
+  }
+  const before = snapshot();
+  const refusal = async (response: Response, status: number, reason?: string) => {
+    assert.equal(response.status, status);
+    assert.deepEqual(reason === undefined ? await response.text() : await response.json(), reason === undefined ? "" : { reason });
+  };
+  await refusal(await f.claim(none.token), 403, "not-hosting");
+  await refusal(await f.claim(zero.token), 403, "hosting-limit");
+  await refusal(await f.claim(full.token), 403, "hosting-limit");
+  await refusal(await f.claim(revoked.token), 403);
+  await refusal(await f.claim(eligible.token, other.owner.token), 403);
+  await refusal(await f.claim(eligible.token, legacy.token, other.scriptId), 403);
+  await refusal(await f.claim(eligible.token, viewer.token), 403);
+  await refusal(await f.claim(eligible.token, f.secondary.token), 403);
+  await refusal(await f.claim(eligible.token, randomBytes(32).toString("base64url")), 403);
+  await refusal(await f.claim(legacy.token), 403);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(f.ownerOf(), null);
+  const admitted = await socketAuth(t, f.port, legacy.token);
+  assert.deepEqual([admitted.result, admitted.reason], [2, "read-write"]);
+  assert.equal((await f.head(other.owner.token, other.scriptId)).status, 204);
+  await f.claimed(await f.claim(eligible.token));
+  assert.equal(f.ownerOf(), eligible.accountId);
+});
+
+test("claiming an operator-created script ends creation replay and abandon", { timeout: 20_000 }, async t => {
+  const f = await claimFixture(t);
+  const id = randomUUID();
+  const created = await f.run.createScriptWithCredentials(id, f.state, f.managementSecret);
+  assert.ok(created.owner && created.guest);
+  const owner = await f.host(1);
+  await f.claimed(await f.claim(owner.token, created.owner.token, created.scriptId));
+  assert.equal(f.ownerOf(created.scriptId), owner.accountId);
+  assert.deepEqual(await f.run.createScriptWithCredentials(id, f.state, f.managementSecret), { scriptId: created.scriptId });
+  assert.equal((await f.operator(`creations/${id}`, "DELETE")).status, 409);
+  assert.equal((await f.head(created.owner.token, created.scriptId)).status, 403);
+  assert.equal((await f.head(created.guest.token, created.scriptId)).status, 204);
+  using db = f.read();
+  assert.equal(db.prepare("SELECT status FROM scripts WHERE name = ?").get(created.scriptId)?.status, "active");
+});
 
 test("operator CLI creates, lists and changes accounts and revokes a device", { timeout: 20_000 }, async t => {
   const f = await fixture(t);
