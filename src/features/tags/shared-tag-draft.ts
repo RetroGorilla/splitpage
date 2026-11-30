@@ -1,3 +1,4 @@
+import type { DocumentView } from "../../application/session/document-session.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { registryCompletion } from "../../core/production/records.ts";
 import { projection } from "../../core/text/runs.ts";
@@ -5,11 +6,11 @@ import { domToPos, posToDom, readSelection } from "../common/cell-dom.ts";
 import { cellSelection } from "../common/cell-selection.ts";
 import { hidePlainTagHint, showPlainTagHint, updatePlainTagHint } from "./plain-tag-hint.ts";
 import { existingPlainTagEnd, matchPlainTagKeyword, plainTagKeywordAtCaret, plainTagPhrase, ZWSP_RE } from "./plain-tag-text.ts";
-import type { SharedTagDraftDocument, SharedTagDraftPorts } from "./ports.ts";
+import type { SharedTagDraftPorts } from "./ports.ts";
 import { createTagDraft } from "./tag-draft.ts";
 
-function candidatesFor(doc: SharedTagDraftDocument, cat: TagCategoryId) {
-  return { productionTags: doc.productionTags.filter(tag => tag?.cat === cat) };
+function candidatesFor(doc: Pick<DocumentView, "productionTags"> | null, cat: TagCategoryId) {
+  return { productionTags: doc?.productionTags.filter(tag => tag?.cat === cat) ?? [] };
 }
 
 export function startSharedTagDraft<Anchor, Before>(ports: SharedTagDraftPorts<Anchor, Before>) {
@@ -130,29 +131,27 @@ export function startSharedTagDraft<Anchor, Before>(ports: SharedTagDraftPorts<A
     refresh(opened.beat);
   }
 
-  function beforePeerPaint(active: Element | null) {
-    const opened = draft.current();
-    if (!opened) return null;
-    return (doc: SharedTagDraftDocument) => {
-      if (draft.current() !== opened) return;
-      const { beat } = opened;
-      const cell = surface.cell(beat), html = doc.rows.find(row => row.id === beat)?.visualText;
-      const selection = opened.peerSelection.take();
-      if (!cell || !selection || !cell.closest("#rows") || active !== opened.cell ||
-        !surface.mayRestore(opened.cell, cell)) { draft.end(); return; }
-      const repainted = cell !== opened.cell;
-      if (repainted) surface.place(cell, beat, selection.anchor, selection.head, false);
-      const proposal = selection.anchor === selection.head && typeof html === "string" && proposalAt(cell, selection.head, html);
-      if (!proposal) { draft.end(); return; }
-      opened.candidates = candidatesFor(doc, opened.cat);
-      if (repainted || opened.start !== proposal.start) {
-        opened.cell = cell;
-        opened.start = proposal.start;
-        showPlainTagHint(cell, proposal.from, opened.cat, opened.suggestion?.name ?? "");
-      }
-      refresh(beat);
-    };
+  function restorePeerPaint(opened: NonNullable<ReturnType<typeof draft.current>>, active: Element | null,
+    doc: Pick<DocumentView, "rows" | "productionTags">): void {
+    if (draft.current() !== opened) return;
+    const { beat } = opened;
+    const cell = surface.cell(beat), html = doc.rows.find(row => row.id === beat)?.visualText;
+    const selection = opened.peerSelection.take();
+    if (!cell || !selection || !cell.closest("#rows") || active !== opened.cell ||
+      !surface.mayRestore(opened.cell, cell)) { draft.end(); return; }
+    const repainted = cell !== opened.cell;
+    if (repainted) surface.place(cell, beat, selection.anchor, selection.head, false);
+    const proposal = selection.anchor === selection.head && typeof html === "string" && proposalAt(cell, selection.head, html);
+    if (!proposal) { draft.end(); return; }
+    opened.candidates = candidatesFor(doc, opened.cat);
+    if (repainted || opened.start !== proposal.start) {
+      opened.cell = cell;
+      opened.start = proposal.start;
+      showPlainTagHint(cell, proposal.from, opened.cat, opened.suggestion?.name ?? "");
+    }
+    refresh(beat);
   }
 
-  return { start, refresh, accept, acceptHint, dismiss, beforePeerPaint, cancel: () => draft.end(), isOpen: () => !!draft.current() };
+  return { start, refresh, accept, acceptHint, dismiss, capturePeerDraft: draft.current, restorePeerPaint,
+    cancel: () => draft.end(), isOpen: () => !!draft.current() };
 }

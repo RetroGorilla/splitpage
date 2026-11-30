@@ -48,7 +48,7 @@ export interface TagDraftPorts<T> {
 }
 
 export interface SharedTagDraftPorts<Anchor, Before> {
-  readonly document: { readonly current: () => SharedTagDraftDocument };
+  readonly document: Pick<DocumentReader, "current">;
   readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom" | "scriptCellOf">;
   readonly surface: {
     readonly cell: (beat: string) => HTMLElement | null;
@@ -66,10 +66,6 @@ export interface SharedTagDraftPorts<Anchor, Before> {
     cat: TagCategoryId; name: string; words: string; prefix: string; completion: string | null;
   }, landing: number, before: Before) => void;
 }
-
-export type SharedTagDraftDocument = NonNullable<Parameters<typeof registryCompletion>[0]> & {
-  readonly rows: readonly Pick<DocumentRow, "id" | "visualText">[];
-};
 
 export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "elsewhere";
 

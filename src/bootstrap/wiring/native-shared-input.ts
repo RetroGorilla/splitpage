@@ -8,6 +8,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
+import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollMarkerLines } from "../../core/production/broll.ts";
 import { beatPos, enterAt, HEADING_MARKER, headingPos, startsParagraph } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
@@ -281,7 +282,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   let stopWriterPaint: (() => void) | null = null;
   let tagPicker: { readonly cell: HTMLElement; readonly close: () => void; readonly reopen: (focused: string | null) => void } | null = null;
   const typedTag = startSharedTagDraft<NativeTextRange, NativeUndoSelectionInput>({
-    document: { current: native.document },
+    document: { current: () => enterSharedDocument(native.document()) },
     text: textServices,
     surface: visualTextSurface,
     anchorKeyword: (beat, from, to) => {
@@ -1311,14 +1312,14 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   }
 
   function beforePeerTagPaint() {
-    const picker = tagPicker, active = document.activeElement;
-    const restoreDraft = typedTag.beforePeerPaint(active);
-    if (!picker && !restoreDraft) return null;
+    const picker = tagPicker, opened = typedTag.capturePeerDraft();
+    if (!picker && !opened) return null;
+    const active = document.activeElement;
     const focusedCategory = active?.closest(".tag-toolbar-picker") && picker?.cell.closest(".field-wrap")?.contains(active)
       ? active.getAttribute("data-tag-cat") : null;
     return (doc: ReturnType<typeof native.document>) => {
       if (picker && tagPicker === picker && !picker.cell.isConnected) picker.reopen(focusedCategory);
-      restoreDraft?.(doc);
+      if (opened) typedTag.restorePeerPaint(opened, active, doc);
     };
   }
 
