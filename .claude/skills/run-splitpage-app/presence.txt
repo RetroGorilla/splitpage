@@ -205,7 +205,45 @@ wait near(Q(window,joinedBeat,'audioText'),0)
 eval P.document.querySelector('#writer-doc').dispatchEvent(new P.KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));true
 wait !Q(window,joinedBeat,'audioText') && Q(window,'r1','audioText').textContent.endsWith(' Joined')
 wait near(Q(window,'r1','audioText'),joinAt) && spans().length===0
+click #btn-write
+wait window.__writerFlowTest.on()
+eval window.wdoc=document.querySelector('#writer-doc');wdoc.focus();getSelection().collapse(...pt(wbeat(window,'r1'),2));window.pIcon=top0();window.carets=win=>[...win.document.querySelectorAll('body > .presence-carets .presence-caret')];true
+wait carets(P).length===1
+eval window.caretOf=(win,client)=>win.document.querySelector('body > .presence-carets .presence-caret[data-client="'+client+'"]')?.getAttribute('style')??null;window.localClient=carets(P)[0].dataset.client;true
+eval window.R=window.open('/?presence-peer=2','presence-third','width=640,height=480');!!R
+wait R.__sharedTest && R.document.querySelector('#rows .row')
+eval localStorage.setItem('splitpage-comment-author','Third Editor');enter(R,'third')
+wait R.document.querySelector('[data-connection]')?.textContent === 'Connected'
+eval Q(R,'r1','audioText').focus();true
+wait document.querySelectorAll('.shared-avatar-jump').length===2 && [...document.querySelectorAll('.shared-avatar-jump')].every(b=>!b.disabled)
+eval window.rIcon=[...document.querySelectorAll('.shared-avatar-jump')].find(b=>b!==pIcon);rIcon.focus();window.leaveSel=writerSelection();window.beforeLeave=caretOf(P,localClient);document.activeElement===rIcon && !!beforeLeave
+sleep 450
+expect caretOf(P,localClient)===beforeLeave
+eval R.__sharedTest.leave().then(result=>result.ok)
+wait document.querySelectorAll('.shared-avatar-jump').length===1
+expect document.activeElement===pIcon && !pIcon.disabled && writerSelection().every((point,index)=>point===leaveSel[index])
+sleep 450
+expect caretOf(P,localClient)===beforeLeave
+key Enter
+expect document.activeElement===pIcon && wbeat(window,'r1').getAnimations().some(a=>a.id==='presence-jump')
+eval wdoc.focus();getSelection().collapse(...pt(wbeat(window,'r1'),4));true
+wait caretOf(P,localClient) && caretOf(P,localClient)!==beforeLeave
+eval window.S=window.open('/?presence-peer=3','presence-fourth','width=640,height=480');!!S
+wait S.__sharedTest && S.document.querySelector('#rows .row')
+eval enter(S,'fourth')
+wait S.document.querySelector('[data-connection]')?.textContent === 'Connected'
+eval S.document.activeElement?.blur();true
+wait document.querySelectorAll('.shared-avatar-jump').length===2 && !pIcon.disabled && document.querySelectorAll('.shared-avatar-jump:disabled').length===1
+wait caretOf(S,localClient)
+eval pIcon.focus();window.leaveSel=writerSelection();window.beforeLeave=caretOf(S,localClient);document.activeElement===pIcon && !!beforeLeave
 eval P.__sharedTest.leave().then(result=>result.ok)
+wait document.querySelectorAll('.shared-avatar-jump').length===1 && document.querySelector('.shared-avatar-jump').disabled
+expect document.activeElement===wdoc && writerSelection().every((point,index)=>point===leaveSel[index])
+sleep 450
+expect caretOf(S,localClient)===beforeLeave
+eval getSelection().collapse(...pt(wbeat(window,'r1'),6));true
+wait caretOf(S,localClient) && caretOf(S,localClient)!==beforeLeave
+eval S.__sharedTest.leave().then(result=>result.ok)
 wait !document.querySelector('.shared-avatar-jump') && !dot(rd('r1'))
 wait !mark()
 expect !P.document.querySelector('#shared-pill')
