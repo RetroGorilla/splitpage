@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 13;
+export const STORAGE_VERSION = 14;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -96,7 +96,51 @@ const CREATE_UPDATE_JOURNAL = UPDATE_JOURNAL_SCHEMA + "; " + UPDATE_QUARANTINE_S
 const V12_SCHEMAS = { ...V11_SCHEMAS, update_journal: UPDATE_JOURNAL_SCHEMA, update_quarantine: UPDATE_QUARANTINE_SCHEMA };
 const DELETED_AT = "deleted_at INTEGER";
 const V13_SCRIPTS_SCHEMA = V10_SCRIPTS_SCHEMA.replace(") STRICT", `, ${DELETED_AT}) STRICT`);
-const CURRENT_SCHEMAS = { ...V12_SCHEMAS, scripts: V13_SCRIPTS_SCHEMA };
+const V13_SCHEMAS = { ...V12_SCHEMAS, scripts: V13_SCRIPTS_SCHEMA };
+const ACCOUNTS_SCHEMA = `CREATE TABLE accounts (
+  id TEXT PRIMARY KEY NOT NULL,
+  display_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  can_host INTEGER NOT NULL DEFAULT 0 CHECK (can_host IN (0, 1)),
+  max_scripts INTEGER CHECK (max_scripts >= 0),
+  created_at INTEGER NOT NULL,
+  disabled_at INTEGER
+) STRICT`;
+const ACCOUNT_DEVICES_SCHEMA = `CREATE TABLE account_devices (
+  id TEXT PRIMARY KEY NOT NULL,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  token_hash BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+  label TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  last_seen_at INTEGER,
+  UNIQUE (account_id, id)
+) STRICT`;
+const ACCOUNT_ENROLMENTS_SCHEMA = `CREATE TABLE account_enrolments (
+  id TEXT PRIMARY KEY NOT NULL,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  code_hash BLOB NOT NULL UNIQUE CHECK (length(code_hash) = 32),
+  created_by_device_id TEXT,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  revoked_at INTEGER,
+  FOREIGN KEY (account_id, created_by_device_id) REFERENCES account_devices(account_id, id)
+) STRICT`;
+const ACCOUNT_ID = "account_id TEXT REFERENCES accounts(id)";
+const ACCOUNT_DEVICE_ID = "account_device_id TEXT REFERENCES account_devices(id)";
+const ACCOUNT_GRANT = `account_grant TEXT CHECK (
+  (account_id IS NULL AND account_device_id IS NULL AND account_grant IS NULL) OR
+  (account_id IS NOT NULL AND account_device_id IS NOT NULL AND account_grant IS NOT NULL)
+)`;
+const V14_INVITATIONS_SCHEMA = V11_INVITATIONS_SCHEMA.replace(") STRICT", `, ${ACCOUNT_ID}, ${ACCOUNT_DEVICE_ID}, ${ACCOUNT_GRANT}) STRICT`);
+const CREATE_ACCOUNTS = `${ACCOUNTS_SCHEMA}; ${ACCOUNT_DEVICES_SCHEMA}; ${ACCOUNT_ENROLMENTS_SCHEMA};
+  CREATE INDEX account_enrolments_by_account ON account_enrolments(account_id);
+  CREATE INDEX account_invitations ON invitations(account_id, account_device_id, script) WHERE account_id IS NOT NULL;
+  CREATE INDEX account_grants ON invitations(account_grant) WHERE account_grant IS NOT NULL`;
+const CURRENT_SCHEMAS = {
+  ...V13_SCHEMAS, invitations: V14_INVITATIONS_SCHEMA,
+  accounts: ACCOUNTS_SCHEMA, account_devices: ACCOUNT_DEVICES_SCHEMA, account_enrolments: ACCOUNT_ENROLMENTS_SCHEMA
+};
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -111,6 +155,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 10) return V10_SCHEMAS;
   if (version === 11) return V11_SCHEMAS;
   if (version === 12) return V12_SCHEMAS;
+  if (version === 13) return V13_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -207,7 +252,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V13_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V11_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; ${CREATE_UPDATE_JOURNAL}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V13_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V14_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -249,8 +294,14 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
         if (version < 11) db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCESS_LEVEL};
           UPDATE invitations SET access_level = 'owner' WHERE role = 'owner'`);
         if (version < 12) db.exec(CREATE_UPDATE_JOURNAL);
-        db.exec(`ALTER TABLE scripts ADD COLUMN ${DELETED_AT}`);
-        db.prepare("UPDATE scripts SET deleted_at = ? WHERE status = 'deleted'").run(Date.now());
+        if (version < 13) {
+          db.exec(`ALTER TABLE scripts ADD COLUMN ${DELETED_AT}`);
+          db.prepare("UPDATE scripts SET deleted_at = ? WHERE status = 'deleted'").run(Date.now());
+        }
+        db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCOUNT_ID};
+          ALTER TABLE invitations ADD COLUMN ${ACCOUNT_DEVICE_ID};
+          ALTER TABLE invitations ADD COLUMN ${ACCOUNT_GRANT};
+          ${CREATE_ACCOUNTS}`);
         db.exec(`PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");

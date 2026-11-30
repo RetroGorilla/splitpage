@@ -2948,6 +2948,81 @@ async function caseRelayOwnerSetup(target) {
   }
 }
 
+async function caseRelayAccountEnrolment(target) {
+  if (!collaborationBuild(target).testRelay) return;
+  const tag = target.name + " relay account enrolment";
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-account-"));
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-account-relay-"));
+  const secret = crypto.randomBytes(32).toString("base64url");
+  const relay = fork(fileURLToPath(new URL("../../tests/adapters/collab/native/server-process.ts", import.meta.url)), {
+    env: {
+      ...process.env, SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
+      SPLITPAGE_DEPLOYMENT_ID: "desktop-accounts", SPLITPAGE_MANAGEMENT_SECRET: secret
+    },
+    stdio: ["ignore", "ignore", "ignore", "ipc"]
+  });
+  let app;
+  let code;
+  const openSettings = "document.getElementById('btn-file').click(); document.getElementById('menu-settings').click()";
+  const enrolled = "document.querySelector('#settings-account-name')?.textContent==='Signed in as Desktop account'";
+  try {
+    const [port] = await once(relay, "message", { signal: AbortSignal.timeout(10000) });
+    if (!Number.isInteger(port)) throw new Error("The account relay did not report its port.");
+    const address = "http://127.0.0.1:" + port;
+    const manage = (pathname, payload) => fetch(address + "/api/" + pathname, {
+      method: "POST", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
+      body: payload ? JSON.stringify(payload) : null
+    });
+    const created = await manage("accounts", { displayName: "Desktop account" });
+    if (!created.ok) throw new Error("Could not create the fixture account.");
+    const { accountId } = await created.json();
+    const issued = await manage(`accounts/${accountId}/enrolments`);
+    if (!issued.ok) throw new Error("Could not mint the fixture enrolment.");
+    ({ code } = await issued.json());
+    app = await launchApp(target, { label: "relay-account-enrolment", userDataDir });
+    await waitForRows(app.cdp);
+    await evalPage(app.cdp, openSettings);
+    await poll(app.cdp, "document.getElementById('settings-account-code') !== null");
+    try {
+      await evalPage(app.cdp, `document.getElementById('settings-account-code').value=${JSON.stringify(address + "/?enrol#" + code)};true`);
+    } catch {
+      throw new Error("Could not paste the enrolment link.");
+    }
+    await evalPage(app.cdp, "document.getElementById('settings-account-enrol').click()");
+    await poll(app.cdp, enrolled);
+    await poll(app.cdp, "document.querySelector('#settings-account-name+ul')?.textContent.includes('Desktop (this device)')");
+    record(tag + ": a pasted link enrols and lists the current device", true);
+    record(tag + ": the enrolment field clears after submission", await evalPage(app.cdp, "document.getElementById('settings-account-code').value === ''"));
+    const stores = fs.readdirSync(path.join(userDataDir, "relay-accounts"));
+    record(tag + ": enrolment writes one encrypted account file", stores.length === 1 && stores[0].endsWith(".enc"));
+    await evalPage(app.cdp, "document.querySelector('[data-account-action=add-device]').click()");
+    await poll(app.cdp, "/^ae_[A-Za-z0-9_-]{43}$/.test(document.getElementById('settings-account-issued')?.value)");
+    record(tag + ": the enrolled device can mint an add-device code", true);
+    await teardown(app, tag + " before relaunch", { expectExitCode: 0 });
+    app = await launchApp(target, { label: "relay-account-relaunch", userDataDir });
+    await waitForRows(app.cdp);
+    await evalPage(app.cdp, openSettings);
+    await poll(app.cdp, enrolled);
+    record(tag + ": the account is available after relaunch", true);
+    await evalPage(app.cdp, "document.querySelector('[data-account-action=sign-out]').click()");
+    await poll(app.cdp, "document.getElementById('settings-account-form')?.parentElement.textContent.includes('Signed out on this device.')");
+    record(tag + ": sign-out erases the encrypted account file", fs.readdirSync(path.join(userDataDir, "relay-accounts")).length === 0);
+  } finally {
+    if (app) {
+      await teardown(app, tag, { expectExitCode: 0 });
+      const logs = app.getStdout() + app.getStderr();
+      record(tag + ": logs exclude the enrolment code", !code || !logs.includes(code));
+    }
+    if (relay.connected) relay.send("stop", () => {});
+    if (!await waitForExit(relay, 5000)) {
+      relay.kill();
+      await waitForExit(relay, 5000);
+    }
+    rmrf(userDataDir);
+    rmrf(data);
+  }
+}
+
 async function caseShareScript(target, fixturesDir) {
   const tag = target.name + " sharing a script";
   if (!collaborationBuild(target).testRelay) return;
@@ -7521,6 +7596,7 @@ async function runTargetSuite(target, groupFilter) {
     ["close check: a tab edited during a quit's copy wait is asked about again (#532)", () => caseTabEditedDuringCloseCheck(target, fixturesDir, "quit")],
     ["native replica OS key store", () => caseNativeReplicaKeyStore(target), { hookFree, windowsOnly: "Windows key store smoke" }],
     ["relay owner setup", () => caseRelayOwnerSetup(target), { hookFree, windowsOnly: "Windows key store smoke" }],
+    ["relay account enrolment", () => caseRelayAccountEnrolment(target), { hookFree, windowsOnly: "Windows key store smoke" }],
     ["sharing a script", () => caseShareScript(target, fixturesDir), { windowsOnly: "Windows key store smoke" }],
     ["sharing a script: tab restore", () => caseSharedTabRestore(target, fixturesDir), { windowsOnly: "Windows key store smoke" }],
     ["draft: power-cut mid-write keeps the first generation", () => caseDraftCrashMidWrite(target)],

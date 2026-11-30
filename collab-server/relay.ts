@@ -10,6 +10,8 @@ import { scriptAccess } from "./access.ts";
 import { COLLABORATION_ROLES_QUERY } from "../shared/collaboration-roles.ts";
 import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
+import { accountRequests } from "./account-http.ts";
+import { relayAccounts } from "./accounts.ts";
 import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
 import { relayDiagnostics } from "./diagnostics.ts";
@@ -91,6 +93,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   let db: ReturnType<typeof openWriter> | undefined;
   let pictures: ReturnType<typeof pictureApi>;
   let access: ReturnType<typeof scriptAccess>;
+  let accounts: ReturnType<typeof relayAccounts>;
   let versions: ReturnType<typeof versionStorage>;
   let history: ReturnType<typeof historyStorage>;
   let journal: ReturnType<typeof updateJournal>;
@@ -100,6 +103,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     if (previousVersion !== undefined && previousVersion < STORAGE_VERSION) await backupRelay(env);
     db = openWriter(directory, previousVersion);
     access = scriptAccess(db, limits.hasConnectedInvitation);
+    accounts = relayAccounts(db, access);
     pictures = pictureApi(db, directory, access, origins, maxUploadsInFlight);
     versions = versionStorage(db);
     journal = updateJournal(db);
@@ -137,6 +141,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   }
   type Admission = {
     invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string;
+    accountBound?: true;
     restoreSync?: "awaiting" | "reply" | "ready";
   };
   const editingNames = new WeakMap<Document, Set<string>>();
@@ -181,7 +186,10 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       for (const connection of document.getConnections()) {
         const context = connection.context as Admission;
         const reason = access.refusal(context.invitationId);
-        if (reason) connection.close({ code: 4403, reason });
+        if (reason) {
+          connection.close({ code: 4403, reason });
+          if (context.accountBound) connection.webSocket.close(4403, reason);
+        }
       }
     }
   }
@@ -211,6 +219,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     return result;
   }
 
+  const accountRequest = accountRequests(managementSecret, origins, accounts, closeRemovedAccess);
   const manage = ownerRequests(managementSecret, RELAY_MAX_PAYLOAD_BYTES, {
     findCreation: access.findCreation,
     create: access.create,
@@ -364,7 +373,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     extensions: [limitsExtension, ...extensions, ...(env.SPLITPAGE_APP_DIR ? [appShell(env.SPLITPAGE_APP_DIR, deployment)] : []), storage],
     async onRequest({ request, response }) {
       // why: the stock server treats a falsy rejection as an HTTP response handled by the hook
-      if (deploymentRequest(request, response, deployment, origins) || status(request, response) || await manage(request, response) ||
+      if (deploymentRequest(request, response, deployment, origins) || status(request, response) ||
+          await accountRequest(request, response) || await manage(request, response) ||
           await pictures.handle(request, response) || await historyRequest(request, response) ||
           await versionRequest(request, response)) throw null;
     },
@@ -385,13 +395,13 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         await loading;
         invitation = check();
       }
-      const { id: invitationId, parentLinkId, role } = invitation;
+      const { id: invitationId, parentLinkId, role, accountBound } = invitation;
       const quotaId = parentLinkId ?? invitationId;
       if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };
       connectionConfig.readOnly = !access.can(documentName, invitation, "write");
       access.authenticate(documentName, token);
       const restoreSync = requestParameters.get(HISTORY_RESTORE_QUERY) === "1" ? "awaiting" : undefined;
-      return { invitationId, quotaId, role, restoreSync };
+      return { invitationId, quotaId, role, restoreSync, ...(accountBound && { accountBound }) };
     },
     async connected({ context, connection, documentName }) {
       const reason = access.refusal(context.invitationId, "connect", documentName);

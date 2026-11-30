@@ -35,8 +35,8 @@ export function leakedHooks(text) {
 }
 
 const COLLABORATION_MARKERS = [
-  "settings-collaboration", "Set up relay…", "splitpageInvitation", "splitpage://relay-setup",
-  "relayOwner", "splitpage:relay-owner-", "splitpage:relay-setup-",
+  "settings-collaboration", "Set up relay…", "splitpageInvitation", "splitpageEnrolment", "Enrol this device", "splitpage://relay-setup",
+  "relayOwner", "splitpage:relay-owner-", "splitpage:relay-setup-", "splitpage:relay-account",
   'url.searchParams.has("join")', "join-script", "join-script-modal", "Join a shared script…",
   "leave-script-modal", "Leave shared script",
   "share-script", "Share this script…", "share-script-modal", "splitpage:relay-owner-share-create",

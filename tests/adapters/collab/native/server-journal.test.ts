@@ -13,7 +13,7 @@ import { scriptUsageKey } from "../../../../collab-server/diagnostics.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
-import { NAME, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { NAME, removeAccountSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
 
 const PROCESS = new URL("./server-process.ts", import.meta.url);
@@ -477,11 +477,12 @@ for (const save of ["store", "restore", "replay"] as const) {
     db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(Y.encodeStateAsUpdate(legacy), NAME);
     db.prepare("INSERT INTO history_snapshots VALUES (?, 1, 1, 'yjs-v2+zstd', ?, '[]', 'store')")
       .run(NAME, zstdCompressSync(cut));
+    removeAccountSchema(db);
     db.exec("ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
     assert.equal(verifyDatabase(db), 11);
     const run = kit.launch(DEFER_STORE, PROCESS);
     const port = await run.port();
-    assert.equal(verifyDatabase(db), 13);
+    assert.equal(verifyDatabase(db), 14);
     if (save === "replay") {
       db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(NAME, edit);
     }
@@ -519,6 +520,7 @@ test("v11 upgrade backs up the source and rolls back both tables if migration is
   kit.seed();
   kit.provision(NAME);
   using db = new DatabaseSync(join(kit.directory, DB_NAME));
+  removeAccountSchema(db);
   db.exec("ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
   assert.equal(verifyDatabase(db), 11);
   db.exec("CREATE TABLE update_quarantine (conflict TEXT)");
@@ -527,7 +529,7 @@ test("v11 upgrade backs up the source and rolls back both tables if migration is
   assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'update_journal'").get(), undefined);
   db.exec("DROP TABLE update_quarantine");
   await kit.launch({}, PROCESS).port();
-  assert.equal(verifyDatabase(db), 13);
+  assert.equal(verifyDatabase(db), 14);
   const [archive] = readdirSync(join(kit.directory, "backups"));
   assert.ok(archive);
   using before = new DatabaseSync(join(kit.directory, "backups", archive, DB_NAME), { readOnly: true });

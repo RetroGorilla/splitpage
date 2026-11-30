@@ -6,6 +6,6 @@ expect window.relaySetupInlineRan === undefined
 click #btn-file
 click #file-menu [data-file-action="settings"]
 wait document.getElementById('settings-modal')?.hidden === false
-expect document.querySelector('#settings-modal section[aria-label="Collaboration"]') === null
+expect document.querySelector('#settings-modal section[aria-label="Collaboration"] #settings-account-form') !== null
 expect document.querySelector('#settings-relay-setup') === null
 quit

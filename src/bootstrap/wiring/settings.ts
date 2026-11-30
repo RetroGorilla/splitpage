@@ -16,7 +16,8 @@ import { notices as portNotices } from "./ports/effects.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { startSettings as mountSettings } from "../../features/settings/settings.ts";
-import type { SettingsMount, SettingsPorts } from "../../features/settings/ports.ts";
+import type { RelayAccountSettingsPort, SettingsMount, SettingsPorts } from "../../features/settings/ports.ts";
+import { createBrowserRelayAccount } from "../../adapters/collab/native/browser-local-store.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { setHideShotBeats } from "./hide-shot.ts";
 import { personSwatchesHtml } from "./title-chrome.ts";
@@ -27,6 +28,39 @@ import { preferences } from "./preferences-owner.ts";
 import { setAutoSaveEnabled } from "./save-owners.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
+declare let splitpageEnrolment: ReturnType<RelayAccountSettingsPort["takeInitialLink"]>;
+
+const ACCOUNT_SCOPE_KEY = "splitpage-relay-account-scope";
+let fromEnrolment = false;
+
+export function arrivedByEnrolment(): boolean { return fromEnrolment; }
+
+function accountControls(): RelayAccountSettingsPort | undefined {
+  const bridge = desktopPort();
+  const invoke = bridge ? bridge.relayAccount : createBrowserRelayAccount();
+  if (!invoke) return;
+  return {
+    invoke, deviceLabel: bridge ? "Desktop" : "Browser",
+    takeInitialLink() {
+      if (typeof splitpageEnrolment === "undefined") return null;
+      const link = splitpageEnrolment;
+      splitpageEnrolment = null;
+      fromEnrolment ||= !!link;
+      return link;
+    },
+    remembered() {
+      try {
+        const stored: unknown = JSON.parse(localStorage.getItem(ACCOUNT_SCOPE_KEY) ?? "null");
+        if (stored && typeof stored === "object" && "address" in stored && typeof stored.address === "string" &&
+            "deployment" in stored && typeof stored.deployment === "string") return { address: stored.address, deployment: stored.deployment };
+      } catch { }
+      return null;
+    },
+    remember(scope) {
+      try { localStorage.setItem(ACCOUNT_SCOPE_KEY, JSON.stringify(scope)); } catch { }
+    }
+  };
+}
 
 function inactiveWriterSize(): void {}
 function writerSizePreference(): number | null { return preferences().writerSize(); }
@@ -38,8 +72,12 @@ export function mountSettingsFeature(): SettingsMount {
     const editor: { -readonly [K in keyof SettingsPorts["editor"]]: SettingsPorts["editor"][K] } = {
       writerSize: writerSizePreference, setWriterSize: inactiveWriterSize, hideShot: setHideShotBeats, autoSave: setAutoSaveEnabled
     };
+    const relayAccount = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? accountControls() : undefined;
+    const confirmEnrolment = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI &&
+      relayAccount && typeof splitpageEnrolment !== "undefined" && !!splitpageEnrolment;
     const ports: SettingsPorts = {
       ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? { relayOwner: desktopPort()?.relayOwner ?? null } : {}),
+      ...(relayAccount && { relayAccount }),
       actions: portActions,
       notices: portNotices,
       changes: portChanges,
@@ -89,6 +127,7 @@ export function mountSettingsFeature(): SettingsMount {
       editor.setWriterSize = control?.applyWriterSize ?? inactiveWriterSize;
     });
     const uninstall = installSettingsControls(mounted);
+    if (confirmEnrolment) mounted.openSettings({ focus: "settings-account-enrol" });
     return {
       openSettings: mounted.openSettings,
       dispose: () => {

@@ -134,7 +134,9 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
     ? "SELECT name, status, untouched FROM scripts ORDER BY name"
     : "SELECT name, status FROM scripts ORDER BY name");
   if (version >= 3) verifyRows(source, copy, "script pictures", "SELECT script, sha, bytes, mime FROM script_pictures ORDER BY script, sha");
-  verifyRows(source, copy, "invitations", version >= 11
+  verifyRows(source, copy, "invitations", version >= 14
+    ? "SELECT * FROM invitations ORDER BY id"
+    : version >= 11
     ? "SELECT id, script, label, token_hash, revoked, role, creation_id, kind, revocation_reason, parent_link, access_level FROM invitations ORDER BY id"
     : version >= 7
     ? "SELECT id, script, label, token_hash, revoked, role, creation_id, kind, revocation_reason, parent_link FROM invitations ORDER BY id"
@@ -143,6 +145,12 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
     : version >= 4
     ? "SELECT id, script, label, token_hash, revoked, role, creation_id FROM invitations ORDER BY id"
     : "SELECT id, script, label, token_hash, revoked FROM invitations ORDER BY id");
+  if (version >= 14) {
+    for (const table of ["accounts", "account_devices", "account_enrolments"]) {
+      verifyRows(source, copy, table, `SELECT * FROM ${table} ORDER BY id`);
+      if (copy.prepare(`PRAGMA foreign_key_check(${table})`).get()) throw new RelayError("Relay backup contains an orphaned account record.");
+    }
+  }
   if (version >= 6) verifyRows(source, copy, "link passwords", "SELECT script, salt, key FROM link_passwords ORDER BY script");
   if (version >= 8) {
     verifyRows(source, copy, "pending version editors", "SELECT script, name, generation FROM version_editors ORDER BY script, name");
@@ -293,8 +301,14 @@ export async function restoreRelay(archive: string, target: string, copyDatabase
       using copy = new DatabaseSync(pending);
       verifyCopy(source, copy);
       copyPictures(copy, version, archive, staging);
-      copy.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; UPDATE invitations SET revoked = 1 WHERE revoked = 0");
+      copy.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN; UPDATE invitations SET revoked = 1 WHERE revoked = 0");
       if (version >= 6) copy.exec("UPDATE invitations SET revocation_reason = 'access-removed' WHERE revocation_reason = 'password-changed'");
+      if (version >= 14) {
+        const now = Date.now();
+        copy.prepare("UPDATE account_devices SET revoked_at = ? WHERE revoked_at IS NULL").run(now);
+        copy.prepare("UPDATE account_enrolments SET revoked_at = ? WHERE revoked_at IS NULL").run(now);
+      }
+      copy.exec("COMMIT");
     }
     requireUnusedTarget(directory);
     renameSync(staging, directory);

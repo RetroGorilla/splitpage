@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { backupRelay, restoreRelay } from "../../../../collab-server/backup.ts";
 import { DB_NAME, MAX_DEVICE_CREDENTIALS_PER_SCRIPT, verifyDatabase } from "../../../../collab-server/storage.ts";
-import { appendText, ORIGIN, serverHarness } from "./server-harness.ts";
+import { appendText, ORIGIN, removeAccountSchema, serverHarness } from "./server-harness.ts";
 
 type Harness = ReturnType<typeof serverHarness>;
 type Run = ReturnType<Harness["launch"]>;
@@ -97,7 +97,7 @@ test("exchanged credentials share their link's connection quota and churn cannot
   const recoveryPath = `scripts/${scriptId}/password-exchange`;
   const checkLink = passwordRequest(null);
   using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
-  assert.equal(verifyDatabase(db), 13);
+  assert.equal(verifyDatabase(db), 14);
   const deviceId = db.prepare("SELECT id FROM invitations WHERE token_hash = ?");
   const revokedId = deviceId.get(createHash("sha256").update(revoked).digest())?.id;
   assert.equal(typeof revokedId, "string");
@@ -232,6 +232,7 @@ test("v5 data upgrades in place and password records survive verified backup and
   const database = join(kit.directory, DB_NAME);
   {
     using v5 = new DatabaseSync(database);
+    removeAccountSchema(v5);
     v5.exec(`DROP INDEX script_device_credentials; ALTER TABLE invitations DROP COLUMN parent_link;
       ALTER TABLE invitations DROP COLUMN revocation_reason; ALTER TABLE invitations DROP COLUMN kind;
       DROP TABLE link_passwords; DROP TABLE version_editors; DROP TABLE history_markers; DROP TABLE history_snapshots;
@@ -247,7 +248,7 @@ test("v5 data upgrades in place and password records survive verified backup and
   assert.equal((await run.owner(path + "/password-exchange", passwordRequest(null), guest.token)).status, 428);
   using source = new DatabaseSync(database, { readOnly: true });
   const keys = "SELECT script, salt, key FROM link_passwords";
-  assert.equal(verifyDatabase(source), 13);
+  assert.equal(verifyDatabase(source), 14);
   const record = source.prepare(keys).get();
   assert.ok(record?.salt instanceof Uint8Array && record.key instanceof Uint8Array);
   assert.equal(record.salt.byteLength, 32);
@@ -277,6 +278,7 @@ test("v6 password credentials retain their access and inherit the link quota on 
   const path = join(kit.directory, DB_NAME);
   {
     using v6 = new DatabaseSync(path);
+    removeAccountSchema(v6);
     v6.exec(`DROP INDEX script_device_credentials; ALTER TABLE invitations DROP COLUMN parent_link;
       DROP TABLE version_editors; DROP TABLE history_markers; DROP TABLE history_snapshots;
       ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine;
@@ -293,7 +295,7 @@ test("v6 password credentials retain their access and inherit the link quota on 
   const upgraded = kit.launch({ SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION: "1" });
   const port = await upgraded.port();
   using storage = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(storage), 13);
+  assert.equal(verifyDatabase(storage), 14);
   assert.equal(storage.prepare("SELECT parent_link FROM invitations WHERE kind = 'device' AND revoked = 0").get()?.parent_link, guest.id);
   assert.equal(storage.prepare("SELECT count(*) AS count FROM invitations WHERE kind = 'device'").get()?.count,
     MAX_DEVICE_CREDENTIALS_PER_SCRIPT);

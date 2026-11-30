@@ -28,6 +28,7 @@ export type DesktopBundleProgress = Pick<DesktopIpcArgs<"splitpage:bundle-progre
 
 export interface DesktopPort extends HistoryDesktopPort {
   readonly relayOwner?: RelayOwnerControls;
+  readonly relayAccount?: DesktopCall<"splitpage:relay-account">;
   readonly shareScript?: ShareScriptControls;
   readonly sharedReference?: DesktopCall<"splitpage:relay-owner-resume">;
   readonly manageSharing?: DesktopCall<"splitpage:relay-owner-sharing">;

@@ -18,6 +18,7 @@ const app = collaborationPreload("preload", true);
 const setup = collaborationPreload("relay-setup-preload", true);
 const setupOff = collaborationPreload("relay-setup-preload", false);
 const ownerChannels = ["status", "open", "test", "clear"].map(name => "splitpage:relay-owner-" + name);
+ownerChannels.push("splitpage:relay-account");
 if (leakedCollaboration(release).length || leakedCollaboration(setupOff).length ||
     ownerChannels.some(name => !app.includes(name)) || app.includes("splitpage:relay-setup-save") ||
     !setup.includes("splitpage:relay-setup-save") || ownerChannels.some(name => setup.includes(name))) {

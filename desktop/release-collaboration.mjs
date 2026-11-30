@@ -18,12 +18,14 @@ export function releaseCollaborationProblems({ appRoot, desktopBuild, settings, 
   }
   const setup = join(desktopBuild, "relay-setup");
   if (!["index.html", "preload.js", "setup.css"].every(name => existsSync(join(setup, name))) ||
-      !["relay-owner.ts", "relay-setup-window.ts"].every(name => appFiles.some(file => file.replace(/^[\\/]/, "") === name))) {
+      !["relay-account-store.ts", "relay-owner.ts", "relay-setup-window.ts"].every(name =>
+        appFiles.some(file => file.replace(/^[\\/]/, "") === name))) {
     problems.push("collaboration assets are missing");
   }
   const appPreload = join(desktopBuild, "preload.js");
   const shipped = existsSync(appPreload) ? readFileSync(appPreload, "utf8") : null;
-  if (!shipped || !shipped.includes("splitpage:relay-owner-share-create") || leakedHooks(shipped).length) {
+  if (!shipped || !shipped.includes("splitpage:relay-owner-share-create") ||
+      !shipped.includes("splitpage:relay-account") || leakedHooks(shipped).length) {
     problems.push("the collaboration preload is missing or exposes test hooks");
   }
   if (!preload || leakedHooks(preload).length) problems.push("the app preload is missing or exposes test hooks");

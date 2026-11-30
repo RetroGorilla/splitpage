@@ -10,13 +10,15 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Readable } from "node:stream";
 import { createZstdDecompress, zstdCompressSync } from "node:zlib";
+import { scriptAccess } from "../../../../collab-server/access.ts";
+import { relayAccounts } from "../../../../collab-server/accounts.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { DB_NAME, verifyDatabase } from "../../../../collab-server/storage.ts";
+import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { versionRequests } from "../../../../collab-server/version-http.ts";
 import type { versionStorage } from "../../../../collab-server/version-storage.ts";
-import { appendText, NAME, ORIGIN, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { appendText, NAME, ORIGIN, removeAccountSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
 import { hashedPersonColor } from "../../../../src/core/document/person-colors.ts";
 
 type RelayRun = ReturnType<ReturnType<typeof serverHarness>["launch"]>;
@@ -91,7 +93,8 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
     authenticate: () => {
       authentications += 1;
       return { id: "fixture", role: "guest", level: "editor", kind: "link" };
-    }
+    },
+    refusal: () => null
   }, new Set([ORIGIN]), { readLimit: 1, stopping: () => stopping });
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/full")) {
@@ -137,6 +140,58 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
   assert.equal(authentications, before);
 });
 
+test("disabling the account after the first version chunk aborts the download and frees its slot", { timeout: 20_000 }, async t => {
+  const kit = serverHarness(t);
+  using db = openWriter(kit.directory);
+  const access = scriptAccess(db);
+  const accounts = relayAccounts(db, access);
+  access.register(NAME, "active");
+  const proof = access.issue(NAME, "Editor", "guest").token;
+  const { accountId } = accounts.create("Reader");
+  const code = accounts.mintEnrolment(accountId, null);
+  assert.ok(code && code !== "limit");
+  const device = accounts.enrol(code.code, "Desk");
+  assert.ok(device);
+  const issued = accounts.exchange(device.token, NAME, proof);
+  assert.ok(issued);
+  const bytes = Buffer.alloc(4 * 1024 * 1024);
+  const version = { compressed: zstdCompressSync(bytes), hash: createHash("sha256").update(bytes).digest() };
+  const handle = versionRequests({ list: () => [], read: () => version }, access, new Set([ORIGIN]), {
+    readLimit: 1, stopping: () => false
+  });
+  let written = 0;
+  const server = createServer((request, response) => {
+    if (request.headers.authorization === `Bearer ${issued.token}`) {
+      const write = response.write.bind(response);
+      t.mock.method(response, "write", (chunk: Buffer) => {
+        const first = written === 0;
+        written += chunk.byteLength;
+        const accepted = write(chunk);
+        if (first) accounts.setEnabled(accountId, false);
+        return accepted;
+      });
+    }
+    void handle(request, response);
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}/version`;
+  await assert.rejects(async () => {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${issued.token}` }, signal: t.signal });
+    await response.arrayBuffer();
+  });
+  assert.ok(written > 0 && written < bytes.byteLength);
+  const other = await fetch(url, { headers: { Authorization: `Bearer ${proof}` }, signal: t.signal });
+  assert.equal(other.status, 200);
+  assert.equal((await other.arrayBuffer()).byteLength, bytes.byteLength);
+});
+
 test("a reader that disconnects during legacy verification stops the expansion and frees its read slot", { timeout: 60_000 }, async t => {
   const frame = zstdCompressSync(Buffer.alloc(64 * 1024 * 1024));
   const huge = { compressed: Buffer.concat(Array<Buffer>(32).fill(frame)), hash: createHash("sha256").update("unverified").digest() };
@@ -149,7 +204,8 @@ test("a reader that disconnects during legacy verification stops the expansion a
   const fullExpansionMs = performance.now() - uncancelled;
   assert.equal(expanded, 32 * 64 * 1024 * 1024);
   const handle = versionRequests({ list: () => [], read: (_script, id) => id === "huge" ? huge : small },
-    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }) }, new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
+    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }), refusal: () => null },
+    new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
   let hugeSettled: number | undefined;
   const server = createServer((req, res) => {
     const reading = handle(req, res);
@@ -523,7 +579,7 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), null);
 });
 
-test("a v9 relay upgrades to v13 with naming off, and backup and isolated restore keep the switch", async t => {
+test("a v9 relay upgrades to v14 with naming off, and backup and isolated restore keep the switch", async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -533,6 +589,7 @@ test("a v9 relay upgrades to v13 with naming off, and backup and isolated restor
   const path = join(kit.directory, DB_NAME);
   {
     using v9 = new DatabaseSync(path);
+    removeAccountSchema(v9);
     v9.exec("ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine; ALTER TABLE invitations DROP COLUMN access_level; ALTER TABLE scripts DROP COLUMN editors_can_name; PRAGMA user_version = 9");
     assert.equal(verifyDatabase(v9), 9);
   }
@@ -545,7 +602,7 @@ test("a v9 relay upgrades to v13 with naming off, and backup and isolated restor
     assert.equal(verifyDatabase(archived), 9);
   }
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 13);
+  assert.equal(verifyDatabase(live), 14);
   const policy = "SELECT name, editors_can_name FROM scripts ORDER BY name";
   assert.ok(live.prepare(policy).all().every(row => row.editors_can_name === 0));
   const naming = namingRequests(upgraded, scriptId);
@@ -557,7 +614,7 @@ test("a v9 relay upgrades to v13 with naming off, and backup and isolated restor
   await restoreRelay(archive, target);
   {
     using restoredDb = new DatabaseSync(join(target, DB_NAME));
-    assert.equal(verifyDatabase(restoredDb), 13);
+    assert.equal(verifyDatabase(restoredDb), 14);
     assert.deepEqual(restoredDb.prepare(policy).all(), live.prepare(policy).all());
     using source = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
     restoredDb.prepare("UPDATE scripts SET editors_can_name = 0 WHERE name = ?").run(scriptId);

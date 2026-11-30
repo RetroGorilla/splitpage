@@ -8,6 +8,15 @@ import type { PreferenceChanges, PreferenceName, Preferences } from "../../appli
 import type { ScreenState } from "../../application/screen.ts";
 import type { SettingsControls } from "../../application/settings-actions.ts";
 import type { RelayOwnerControls } from "../../../shared/desktop-contract.d.ts";
+import type { RelayAccountOperation, RelayAccountReply } from "../../../shared/relay-account-contract.d.ts";
+
+export interface RelayAccountSettingsPort {
+  readonly takeInitialLink: () => { readonly address: string; readonly code: string } | null;
+  readonly invoke: (address: string, deployment: string, operation: RelayAccountOperation) => Promise<RelayAccountReply>;
+  readonly remembered: () => { readonly address: string; readonly deployment: string } | null;
+  readonly remember: (scope: { readonly address: string; readonly deployment: string }) => void;
+  readonly deviceLabel: string;
+}
 
 export interface SettingsMount extends SettingsControls {
   readonly dispose: () => void;
@@ -19,6 +28,7 @@ export interface SettingsActionPorts {
 
 export interface SettingsPorts {
   readonly relayOwner?: RelayOwnerControls | null;
+  readonly relayAccount?: RelayAccountSettingsPort;
   readonly actions: Pick<ActionRegistry, "invoke" | "view">;
   readonly notices: Pick<NoticePort, "show">;
   readonly changes: PreferenceChanges;

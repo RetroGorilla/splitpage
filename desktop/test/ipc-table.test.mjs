@@ -371,7 +371,7 @@ test("the build setting, independently of test mode, registers the relay setup a
   assert.ok(afterReplica > 0);
   assert.deepEqual(registerThroughMain({ testMode: false, collabUi: true }), [
     ...ordinary.slice(0, afterReplica), "splitpage:shared-media invoke", ...ordinary.slice(afterReplica),
-    "splitpage:relay-owner-status invoke", "splitpage:relay-owner-open invoke", "splitpage:relay-owner-test invoke",
+    "splitpage:relay-owner-status invoke", "splitpage:relay-account invoke", "splitpage:relay-owner-open invoke", "splitpage:relay-owner-test invoke",
     "splitpage:relay-owner-clear invoke", "splitpage:relay-owner-share-create invoke",
     "splitpage:relay-owner-share-abandon invoke", "splitpage:relay-owner-resume invoke", "splitpage:relay-owner-sharing invoke", "splitpage:relay-owner-share-complete invoke", "splitpage:relay-setup-save invoke"]);
   assert.equal(channelsForOrigin(RELAY_SETUP_ORIGIN).length, 0);
@@ -385,6 +385,19 @@ test("shared media accepts only script identity, operation and file identities f
   assert.equal(checkArgs(channel.argsSchema, ["relay/script", "locate", [{ name: "clip.mp4", size: 4 }]]), null);
   assert.ok(checkArgs(channel.argsSchema, ["relay/script", "locate", "/tmp/clip.mp4"]));
   assert.ok(checkArgs(channel.argsSchema, ["relay/script", "locate", [], "/tmp/clip.mp4"]));
+});
+
+test("the relay account channel is app-only and carries a relay scope and typed operation", () => {
+  const name = "splitpage:relay-account";
+  assert.equal(channelFor(name, "invoke"), null);
+  const channel = channelFor(name, "invoke", true);
+  assert.deepEqual(channel.allowedOrigins, [APP_ORIGIN]);
+  assert.deepEqual(channel.argsSchema, ["string", "string", "array"]);
+  assert.equal(checkArgs(channel.argsSchema, ["https://relay.example", "relay", ["status"]]), null);
+  assert.ok(checkArgs(channel.argsSchema, ["https://relay.example", "relay", "status"]));
+  assert.ok(checkArgs(channel.argsSchema, ["https://relay.example", "relay", ["status"], "extra"]));
+  assert.equal(channelsForOrigin(RELAY_SETUP_ORIGIN, true).some(row => row.name === name), false);
+  assert.equal(channelsForOrigin(TABSTRIP_ORIGIN, true).some(row => row.name === name), false);
 });
 
 test("outside test mode, main.ts's real groups register the same pairs in order, minus every test-only channel", () => {
@@ -610,7 +623,7 @@ test("voice-stop scopes cleanup to the sender's tab and forwards the optional se
 test("packaging: every ./module main.ts requires, directly or through another module, is in electron-builder.yml's files", () => {
   const { files } = parse(read("electron-builder.yml"));
   const listed = new Set(files.filter(file => typeof file === "string"));
-  const optional = ["relay-owner.ts", "relay-setup-window.ts"];
+  const optional = ["relay-owner.ts", "relay-setup-window.ts", "relay-account-store.ts"];
   assert.deepEqual(files.filter(file => typeof file === "object"), [
     { from: ".stage/desktop-code", to: ".", filter: ["*.ts", "collaboration.json"] }
   ]);

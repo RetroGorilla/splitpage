@@ -25,7 +25,7 @@ async function verifiedLength(compressed: Buffer, hash: Uint8Array, signal: Abor
 
 export function versionRequests(
   versions: Pick<ReturnType<typeof versionStorage>, "list" | "read">,
-  access: Pick<ReturnType<typeof scriptAccess>, "authenticate">,
+  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "refusal">,
   origins: ReadonlySet<string>,
   { readLimit, stopping }: { readLimit: number; stopping: () => boolean }
 ) {
@@ -61,9 +61,10 @@ export function versionRequests(
     }
     const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
     let script: string;
+    let invitation: string;
     try {
       script = decodeURIComponent(encodedScript);
-      access.authenticate(script, token, true, "history:read");
+      invitation = access.authenticate(script, token, true, "history:read").id;
     } catch {
       response.writeHead(403).end();
       return true;
@@ -91,14 +92,21 @@ export function versionRequests(
           return true;
         }
         const length = await verifiedLength(version.compressed, version.hash, reading.signal);
-        try { access.authenticate(script, token, false, "history:read"); }
-        catch { response.writeHead(403).end(); return true; }
+        if (access.refusal(invitation, "history:read", script)) {
+          response.writeHead(403).end();
+          return true;
+        }
         if (length === undefined) {
           response.writeHead(500).end();
           return true;
         }
         response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": length });
-        await pipeline(expand(version.compressed, reading.signal), response);
+        await pipeline(expand(version.compressed, reading.signal), async function* (source: AsyncIterable<Buffer>) {
+          for await (const chunk of source) {
+            if (access.refusal(invitation, "history:read", script)) throw new Error("Version access removed.");
+            yield chunk;
+          }
+        }, response);
       }
     } catch {
       if (!response.destroyed) {

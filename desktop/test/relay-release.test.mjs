@@ -83,6 +83,7 @@ test("a release stage following a test stage keeps collaboration and removes the
   assert.ok(testRelayAllowances(enabledHtml).includes("ws://127.0.0.1:*"));
   assert.ok(leakedCollaboration(enabledHtml).includes("settings-collaboration"));
   assert.ok(leakedCollaboration(enabledPreload).includes("splitpage:relay-owner-"));
+  assert.ok(leakedCollaboration(enabledPreload).includes("splitpage:relay-account"));
   assert.ok(leakedCollaboration(enabledHtml).includes("share-script"));
   assert.ok(leakedCollaboration(enabledHtml).includes("share-script-modal"));
   assert.ok(leakedCollaboration(enabledHtml).includes("Shared scripts on this device"));
@@ -105,9 +106,11 @@ test("a release stage following a test stage keeps collaboration and removes the
   }
   assert.ok(existsSync(join(app, "shared", "link-password.ts")));
   assert.ok(existsSync(join(app, "shared", "collaboration-transfer.ts")));
+  assert.ok(existsSync(join(app, "shared", "relay-account.ts")));
   assert.match(enabledHtml, /connect-src 'self' https: http: wss: ws:\/\/127\.0\.0\.1:\*;/);
   assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), ["index.html", "preload.js", "setup.css"]);
-  assert.deepEqual(readdirSync(code).sort(), ["collaboration.json", "relay-owner.ts", "relay-setup-window.ts"]);
+  const stagedCode = ["collaboration.json", "relay-account-store.ts", "relay-owner.ts", "relay-setup-window.ts"];
+  assert.deepEqual(readdirSync(code).sort(), stagedCode);
   const enabledSettings = read(join(code, "collaboration.json"));
   stageBuild();
   const releaseHelp = read(join(app, "help.md"));
@@ -124,7 +127,7 @@ test("a release stage following a test stage keeps collaboration and removes the
     "leave-script-modal", "file-copy-banner", "link-password-modal", "data-shared-history", "Shared scripts on this device"]) {
     assert.ok(leakedCollaboration(release).includes(marker), marker);
   }
-  for (const marker of ["splitpage:relay-owner-share-create", "splitpage:relay-owner-sharing"]) {
+  for (const marker of ["splitpage:relay-owner-share-create", "splitpage:relay-owner-sharing", "splitpage:relay-account"]) {
     assert.ok(leakedCollaboration(releasePreload).includes(marker), marker);
   }
   assert.match(releasePreload, /splitpage:relay-owner-resume/);
@@ -136,12 +139,13 @@ test("a release stage following a test stage keeps collaboration and removes the
   assert.equal(release.includes("SPLITPAGE_TEST_HOOKS"), false);
   assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), ["index.html", "preload.js", "setup.css"]);
   assert.equal(read(join(code, "collaboration.json")).trim(), '{"collabUi":true,"testRelay":false}');
-  assert.deepEqual(readdirSync(code).sort(), ["collaboration.json", "relay-owner.ts", "relay-setup-window.ts"]);
+  assert.deepEqual(readdirSync(code).sort(), stagedCode);
   const verify = (settings, preload, appFiles) => releaseCollaborationProblems({
     appRoot: app, desktopBuild: variant, settings, preload, appFiles
   });
-  const shipped = ["\\relay-owner.ts", "\\relay-setup-window.ts"];
+  const shipped = ["\\relay-owner.ts", "\\relay-setup-window.ts", "\\relay-account-store.ts"];
   assert.deepEqual(verify(read(join(code, "collaboration.json")), preload, shipped), []);
+  assert.deepEqual(verify(read(join(code, "collaboration.json")), preload, shipped.slice(0, -1)), ["collaboration assets are missing"]);
   assert.deepEqual(verify(enabledSettings, preload, []), [
     "the packaged collaboration setting is missing, disabled or allows the test relay", "collaboration assets are missing"
   ]);

@@ -1,4 +1,5 @@
 import { readNativeMembership } from "../../../../shared/native-membership.ts";
+import { createRelayAccountClient, readStoredRelayAccount } from "../../../../shared/relay-account.ts";
 import type { NativeMembershipRecord } from "../../../../shared/native-replica.d.ts";
 import type { NativeReplicaEntry } from "../../../../shared/native-replica.d.ts";
 import { readSharedScriptCatalogueEntry, sharedScriptKey } from "../../../../shared/shared-script.ts";
@@ -14,6 +15,7 @@ const INVITATIONS = "invitations";
 const JOURNALS = "journals";
 const CATALOGUE = "shared-script-catalogue";
 const OPEN_TIMEOUT_MS = 2000;
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 interface BrowserLocalStorePorts {
   readonly indexedDB?: IDBFactory;
   readonly locks?: Pick<LockManager, "request">;
@@ -42,9 +44,9 @@ function acquire(locks: Pick<LockManager, "request">, name: string): Promise<(()
   });
 }
 
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase | NativeLocalStoreFailure> {
+function openDatabase(factory: IDBFactory, name = DATABASE, version = DATABASE_VERSION): Promise<IDBDatabase | NativeLocalStoreFailure> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(DATABASE, DATABASE_VERSION);
+    const request = factory.open(name, version);
     let refused = false;
     // why: an open queued behind another connection's blocked upgrade or delete gets no blocked event of its own
     const timer = setTimeout(refuse, OPEN_TIMEOUT_MS);
@@ -56,6 +58,10 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase | NativeLocalSto
     request.onblocked = refuse;
     request.onupgradeneeded = event => {
       if (refused) { request.transaction?.abort(); return; }
+      if (name === ACCOUNT_DATABASE) {
+        request.result.createObjectStore(ACCOUNT_RECORDS);
+        return;
+      }
       if (event.oldVersion < 1) request.result.createObjectStore(REPLICAS, { keyPath: ["name", "generation"] });
       if (event.oldVersion < 2) {
         request.result.createObjectStore(MEMBERSHIPS);
@@ -70,6 +76,42 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase | NativeLocalSto
       if (refused) request.result.close();
       else resolve(request.result);
     };
+  });
+}
+
+const ACCOUNT_DATABASE = "splitpage-relay-accounts";
+const ACCOUNT_RECORDS = "credentials";
+
+export function createBrowserRelayAccount(ports: {
+  indexedDB?: IDBFactory;
+  locks?: Pick<LockManager, "request">;
+  request?: typeof fetch;
+} = {}) {
+  const factory = ports.indexedDB ?? globalThis.indexedDB;
+  async function access<T>(mode: "readonly" | "readwrite", action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    if (!factory) throw new Error("Browser account storage is unavailable.");
+    const opened = await openDatabase(factory, ACCOUNT_DATABASE, 1);
+    if ("kind" in opened) throw new Error("Browser account storage could not open.");
+    try { return await transaction(opened, [ACCOUNT_RECORDS], mode, tx => action(tx.objectStore(ACCOUNT_RECORDS))); }
+    finally { opened.close(); }
+  }
+  return createRelayAccountClient({
+    async read(key) {
+      const value: unknown = await access("readonly", store => store.get(key));
+      return value === undefined ? null : readStoredRelayAccount(value);
+    },
+    async save(key, record) {
+      await access("readwrite", store => store.put(record, key));
+    },
+    async erase(key) {
+      await access("readwrite", store => store.delete(key));
+    }
+  }, {
+    parse: URL.parse, timeout: () => AbortSignal.timeout(15_000), request: ports.request ?? fetch,
+    locks: ports.locks ?? globalThis.navigator?.locks,
+    ...(typeof SPLITPAGE_TEST_HOOKS !== "undefined" && SPLITPAGE_TEST_HOOKS && {
+      allowHttp: (url: { readonly hostname: string }) => url.hostname === "127.0.0.1"
+    })
   });
 }
 

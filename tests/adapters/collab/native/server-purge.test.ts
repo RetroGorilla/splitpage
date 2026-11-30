@@ -9,7 +9,7 @@ import { scriptAccess } from "../../../../collab-server/access.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
-import { contentHash, NAME, serverHarness } from "./server-harness.ts";
+import { contentHash, NAME, removeAccountSchema, serverHarness } from "./server-harness.ts";
 
 const DAY = 86_400_000;
 const ENTRY = new URL("./server-process.ts", import.meta.url);
@@ -132,7 +132,7 @@ test("owner purge previews exact payload bytes, removes every owned row and keep
     };
     const restoredBefore = await archive("restore-before");
     using prior = new DatabaseSync(join(restoredBefore, DB_NAME), { readOnly: true });
-    assert.equal(verifyDatabase(prior), 13);
+    assert.equal(verifyDatabase(prior), 14);
     assert.equal(prior.prepare("SELECT deleted_at FROM scripts WHERE name = ?").get(id)?.deleted_at, unchanged);
     assert.deepEqual(readFileSync(join(restoredBefore, "pictures", exclusive.sha)), exclusiveBytes);
     assert.deepEqual(await cli("purge", id), [{ ...preview, dryRun: false }]);
@@ -232,22 +232,23 @@ test("a purge reports a failed unlink, attempts the remaining files and reclaims
   assert.equal(readFileSync(upload, "utf8"), "staged upload");
 });
 
-test("storage verification rejects a v13 deleted script with no deletion timestamp", t => {
+test("storage verification rejects a deleted script with no deletion timestamp", t => {
   const kit = serverHarness(t);
   using db = openWriter(kit.directory);
   db.exec("INSERT INTO scripts (name, status) VALUES ('invalid', 'deleted')");
   assert.throws(() => verifyDatabase(db), /deleted script without a deletion timestamp/);
   db.exec("UPDATE scripts SET deleted_at = 1 WHERE name = 'invalid'");
-  assert.equal(verifyDatabase(db), 13);
+  assert.equal(verifyDatabase(db), 14);
 });
 
-for (const version of [8, 9, 10, 11, 12]) {
-  test(`v${version} upgrade starts the deletion clock, preserves content and backs up the earlier schema`, async t => {
+for (const version of [8, 9, 10, 11, 12, 13]) {
+  test(`v${version} upgrade carries the deletion clock and content forward and backs up the earlier schema`, async t => {
     const kit = serverHarness(t);
     using db = openWriter(kit.directory);
     tombstone(db, "deleted", 1);
     scriptAccess(db).register("active", "active");
-    db.exec("ALTER TABLE scripts DROP COLUMN deleted_at");
+    removeAccountSchema(db);
+    if (version < 13) db.exec("ALTER TABLE scripts DROP COLUMN deleted_at");
     if (version < 12) db.exec("DROP TABLE update_journal; DROP TABLE update_quarantine");
     if (version < 11) db.exec("ALTER TABLE invitations DROP COLUMN access_level");
     if (version < 10) db.exec("ALTER TABLE scripts DROP COLUMN editors_can_name");
@@ -255,11 +256,12 @@ for (const version of [8, 9, 10, 11, 12]) {
     db.exec(`PRAGMA user_version=${version}`);
     assert.equal(verifyDatabase(db), version);
     const before = Date.now();
-    const run = kit.launch({ SPLITPAGE_PURGE_DELETED_AFTER_DAYS: "1" }, ENTRY);
+    const run = kit.launch(version < 13 ? { SPLITPAGE_PURGE_DELETED_AFTER_DAYS: "1" } : {}, ENTRY);
     await run.port();
-    assert.equal(verifyDatabase(db), 13);
+    assert.equal(verifyDatabase(db), 14);
     const stamp = Number(db.prepare("SELECT deleted_at FROM scripts WHERE name = 'deleted'").get()?.deleted_at);
-    assert.ok(stamp >= before && stamp <= Date.now());
+    if (version === 13) assert.equal(stamp, 1);
+    else assert.ok(stamp >= before && stamp <= Date.now());
     assert.equal(db.prepare("SELECT deleted_at FROM scripts WHERE name = 'active'").get()?.deleted_at, null);
     assert.equal(db.prepare("SELECT 1 FROM documents WHERE name = 'deleted'").get()?.["1"], 1);
     const backups = join(kit.directory, "backups");

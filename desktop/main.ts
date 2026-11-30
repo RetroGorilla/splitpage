@@ -35,6 +35,8 @@ import type * as UpdateRelease from "./update-release.ts";
 import type * as IpcSetup from "./ipc-setup.ts";
 import type { DesktopChannelModule } from "./ipc-channels.ts";
 import type { createRelayOwner as CreateRelayOwner, createShareCreations as CreateShareCreations } from "./relay-owner.ts";
+import type { createDesktopRelayAccount as CreateDesktopRelayAccount } from "./relay-account-store.ts";
+import type * as RelayAccount from "../shared/relay-account.ts";
 import type { createNativeReplicaFiles as CreateNativeReplicaFiles } from "./native-replica-files.ts";
 import type { createRelaySetupWindow as CreateRelaySetupWindow } from "./relay-setup-window.ts";
 import type * as IpcFiles from "./ipc-files.ts";
@@ -1942,7 +1944,7 @@ function tabOf(event: DesktopIpcEvent) {
 
 const relaySetup = COLLAB_UI ? (() => {
   const root = path.join(DESKTOP_BUILD, "relay-setup");
-  const { RELAY_SETUP_ORIGIN }: DesktopChannelModule = require("./ipc-channels.ts");
+  const { APP_ORIGIN, RELAY_SETUP_ORIGIN }: DesktopChannelModule = require("./ipc-channels.ts");
   const { createRelaySetupWindow }: { createRelaySetupWindow: typeof CreateRelaySetupWindow } = require("./relay-setup-window.ts");
   const { createRelayOwner, createShareCreations }: {
     createRelayOwner: typeof CreateRelayOwner; createShareCreations: typeof CreateShareCreations
@@ -1953,6 +1955,9 @@ const relaySetup = COLLAB_UI ? (() => {
   // why: only test builds accept a loopback HTTP relay, matching the test build's ws://127.0.0.1 connection policy
   const passwordPolicy: typeof LinkPassword = require(path.join(SHARED_ROOT, "link-password.ts"));
   const owner = createRelayOwner(userData, safeStorage, passwordPolicy, fetch, TEST_RELAY);
+  const { createDesktopRelayAccount }: { createDesktopRelayAccount: typeof CreateDesktopRelayAccount } = require("./relay-account-store.ts");
+  const accountModule: typeof RelayAccount = require(path.join(SHARED_ROOT, "relay-account.ts"));
+  const account = createDesktopRelayAccount(userData, safeStorage, accountModule, APP_ORIGIN, TEST_RELAY);
   const transfer: typeof Transfer = require(path.join(SHARED_ROOT, "collaboration-transfer.ts"));
   const shares = createShareCreations(userData, owner, createNativeReplicaFiles(userData).remove, transfer);
   function tabWindow(event: DesktopIpcEvent) {
@@ -1965,6 +1970,8 @@ const relaySetup = COLLAB_UI ? (() => {
     serve: setupWindow.serve,
     trusts: setupWindow.trusts,
     status: (event: DesktopIpcEvent) => tabWindow(event) ? owner.status() : { address: null },
+    account: async (event: DesktopIpcEvent, ...args: DesktopIpcArgs<"splitpage:relay-account">) =>
+      tabWindow(event) ? account(...args) : { kind: "failed" as const, reason: "refused" as const },
     open: async (event: DesktopIpcEvent) => {
       const parent = tabWindow(event);
       if (!parent) return false;

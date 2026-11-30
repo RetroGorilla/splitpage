@@ -41,7 +41,7 @@ await fs.rm(DESKTOP_BUILD_DIR, { recursive: true, force: true });
 await fs.rm(DESKTOP_CODE_DIR, { recursive: true, force: true });
 await fs.mkdir(STAGE_DIR, { recursive: true });
 await fs.mkdir(DESKTOP_CODE_DIR, { recursive: true });
-for (const file of ["relay-owner.ts", "relay-setup-window.ts"]) {
+for (const file of ["relay-owner.ts", "relay-setup-window.ts", "relay-account-store.ts"]) {
   await fs.copyFile(resolve(__dirname, file), resolve(DESKTOP_CODE_DIR, file));
 }
 writeDesktopBuild(DESKTOP_BUILD_DIR, true, TEST_BUILD, DESKTOP_CODE_DIR);
@@ -93,7 +93,8 @@ for (const filename of ["listen.ps1"]) {
 const sharedDir = resolve(STAGE_DIR, "shared");
 await fs.mkdir(sharedDir, { recursive: true });
 for (const filename of ["package.json", "history-policy.ts", "doc-id-policy.ts", "blob-policy.ts", "history-store.ts",
-  "video-embed.ts", "video-path.ts", "native-membership.ts", "link-password.ts", "collaboration-transfer.ts", "shared-script.ts"]) {
+  "video-embed.ts", "video-path.ts", "native-membership.ts", "link-password.ts", "collaboration-transfer.ts", "shared-script.ts",
+  "relay-account.ts"]) {
   const data = await fs.readFile(resolve(REPO_ROOT, "shared", filename));
   await fs.writeFile(resolve(sharedDir, filename), data);
   console.log(`  shared/${filename} (${data.length} bytes)`);

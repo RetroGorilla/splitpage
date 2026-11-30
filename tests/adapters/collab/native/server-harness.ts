@@ -23,6 +23,16 @@ import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
 export const ORIGIN = "splitpage://app";
+export function removeAccountSchema(db: DatabaseSync): void {
+  db.exec(`DROP INDEX account_invitations; DROP INDEX account_grants;
+    ALTER TABLE invitations DROP COLUMN account_grant;
+    ALTER TABLE invitations DROP COLUMN account_device_id;
+    ALTER TABLE invitations DROP COLUMN account_id;
+    DROP TABLE account_enrolments;
+    DROP TABLE account_devices;
+    DROP TABLE accounts`);
+}
+
 const OPTIONS = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
 const ENTRY = new URL("./server-process.ts", import.meta.url);
 
