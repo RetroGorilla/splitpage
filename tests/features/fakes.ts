@@ -100,6 +100,11 @@ export function fakeSharedPopover(overrides: Partial<SharedPopoverPorts> = {}) {
     canManage: async () => false,
     manage: async (...args) => { management.push(args); },
     people: async () => null,
+    ownership: {
+      accountScopeAvailable: () => false,
+      read: async () => ({ script: null, owner: null, incoming: null }),
+      change: async () => ({ reason: "unavailable" })
+    },
     saveCopy: () => {},
     copy: async () => {},
     leave: async () => {},

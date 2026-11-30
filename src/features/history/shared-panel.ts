@@ -297,13 +297,15 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       const unconfirmed = checkRestore ? uncertain.get(from) : undefined;
       if (unconfirmed) {
         uncertain.delete(from);
-        const matches = versions.filter(cut => (cut.sequence ?? 0) > unconfirmed.latestBeforeSequence
-          && cut.beforeRestore?.targetSequence === unconfirmed.targetSequence
-          && cut.beforeRestore.restoredBy === unconfirmed.restoredBy);
+        const candidates = versions.filter(cut => (cut.sequence ?? 0) > unconfirmed.latestBeforeSequence
+          && cut.beforeRestore?.targetSequence === unconfirmed.targetSequence);
+        const matches = candidates.filter(cut => cut.beforeRestore?.restoredByYou === true);
         const match = matches.length === 1 ? matches[0] : undefined;
         const found = match ? "Found a new matching Before restore entry."
           : matches.length ? "Found multiple new matching Before restore entries."
-          : "No new matching Before restore entry found.";
+          : candidates.some(cut => cut.beforeRestore?.restoredByYou === undefined)
+            ? "Splitpage can’t tell who made the newest matching restore."
+            : "No new matching Before restore entry found.";
         if (match) namedOnly = false;
         showList(match?.id, found + " The outcome of this restore is still unconfirmed.");
         return;
@@ -472,7 +474,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       }).join("");
     const canOfferRestore = restoreSupported && version.sequence !== undefined;
     const ownerHint = canOfferRestore && !canRestore
-      ? '<p class="history-older-meta" id="shared-history-owner-hint">Only the owner can restore for everyone.</p>' : "";
+      ? '<p class="history-older-meta" id="shared-history-owner-hint">You don’t have permission to restore for everyone.</p>' : "";
     const restoreButton = canOfferRestore
       ? '<button type="button" class="btn-outline" data-shared-history="restore"' +
         (!canRestore ? ' disabled aria-describedby="shared-history-owner-hint"'
@@ -592,6 +594,9 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
             notice("This restore is too large to send to the relay. You can still put back individual beats.", "warn");
           } else if (result === "restore-limit") {
             notice("This shared script has reached its restore limit. You can still save the version as a separate copy.", "warn");
+          } else if (result === "forbidden") {
+            notice("You don’t have permission to restore for everyone.", "warn");
+            void loadList(version.id);
           } else {
             notice("Someone is still typing. Ask them to pause and try again.", "warn");
           }

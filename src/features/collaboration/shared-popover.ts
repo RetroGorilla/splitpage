@@ -38,6 +38,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   panel.className = "modal-panel sharing-details";
   panel.innerHTML = `
     <div class="modal-header"><h2 id="shared-popover-title">Shared</h2><button type="button" class="btn" data-sharing="close">Close</button></div>
+    <div data-shared-context>
     <p class="modal-hint" data-connection></p>
     <section aria-labelledby="shared-here-title">
       <h3 id="shared-here-title">Here now</h3>
@@ -57,6 +58,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       <button type="button" class="mi" data-sharing="stop" aria-describedby="shared-stop-hint">Stop sharing</button>
       <p class="modal-hint" id="shared-stop-hint" hidden>Connect to the relay to stop sharing.</p>
     </div>
+    </div>
     <p class="modal-hint" role="status"></p>
     <div data-sharing-people></div>`;
   function part(selector: string): HTMLElement {
@@ -67,7 +69,9 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   const button = (action: string) => part(`[data-sharing="${action}"]`) as HTMLButtonElement;
   const connection = part("[data-connection]");
   const status = part("[role=status]");
-  const sharingPeople = mountSharingPeople(part("[data-sharing-people]"), ports.people);
+  const title = part("#shared-popover-title");
+  const context = part("[data-shared-context]");
+  const sharingPeople = mountSharingPeople(part("[data-sharing-people]"), ports, button("naming"));
   const copyHint = part("#shared-copy-hint");
   const localEdits = part("#shared-local-edits");
   const stopHint = part("#shared-stop-hint");
@@ -84,6 +88,9 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   let lastPeers: readonly PresencePeer[] | undefined;
   let disposed = false;
   let busy = false;
+  let wasOwner = false;
+  let refreshNewOwner = false;
+  let hasAccountScope = false;
   let promotionAvailable = false;
   let opening = 0;
   let trigger: Element | null = null;
@@ -215,16 +222,23 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   function sync(): void {
     if (disposed) return;
     const snapshot = ports.collaboration.snapshot();
+    if (context.hidden === snapshot.active) {
+      context.hidden = status.hidden = !snapshot.active;
+      title.textContent = snapshot.active ? "Shared" : "Sharing & people";
+    }
     if (!snapshot.active) {
       const hadFocus = pill === document.activeElement || avatars.contains(document.activeElement) || panel.contains(document.activeElement);
       syncPeople(false);
+      wasOwner = refreshNewOwner = false;
       opening++;
       passwordDialog?.dispose();
-      sharingPeople.show(false);
-      close();
-      panel.remove();
       pill.remove();
       avatars.remove();
+      button("naming").hidden = true;
+      sharingPeople.show(hasAccountScope);
+      if (hasAccountScope) return;
+      close();
+      panel.remove();
       if (hadFocus && (document.activeElement === pill || document.activeElement === document.body)) {
         restoreDialogFocus(document, null);
       }
@@ -233,13 +247,14 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     const anchor = document.getElementById("present-split");
     if (!pill.isConnected && anchor) {
       anchor.before(pill, avatars);
-      document.body.append(panel);
+      if (!panel.isConnected) document.body.append(panel);
     }
     const online = snapshot.relay.connected && snapshot.relay.firstSyncDone;
     const summary = snapshot.refusal ? "Access removed · local work kept" : online ? "Connected" : "Offline";
     dot.style.backgroundColor = online ? "var(--ok)" : "currentColor";
     const membership = ports.membership();
-    connection.textContent = membership?.role === "viewer" ? `Viewer (read-only) · ${summary}` : summary;
+    connection.textContent = membership?.role === "viewer" ? `Viewer (read-only) · ${summary}`
+      : membership?.accountEditor ? `Editor · ${summary}` : summary;
     localEdits.hidden = membership?.role !== "viewer" || !membership.localOnlyEdits;
     if (localEdits.hidden) button("save").removeAttribute("aria-describedby");
     else button("save").setAttribute("aria-describedby", localEdits.id);
@@ -247,8 +262,11 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     syncPillLabel();
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     const owner = membership?.role === "owner" && !snapshot.refusal;
+    if (!owner) refreshNewOwner = false;
+    else if (!wasOwner && panel.matches(":popover-open")) refreshNewOwner = true;
+    wasOwner = owner;
     if (!owner) passwordDialog?.dispose();
-    sharingPeople.show(owner && online);
+    sharingPeople.show(owner || hasAccountScope, owner);
     for (const action of ["copy", "reset", "password", "stop"]) button(action).hidden = !owner;
     button("password").textContent = membership?.passwordRequired ? "Change password…" : "Require a password";
     const naming = button("naming");
@@ -270,6 +288,10 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     button("leave").disabled = busy;
     button("save").disabled = busy;
     if (focused?.closest("[hidden], :disabled") && panel.matches(":popover-open")) button("close").focus();
+    if (refreshNewOwner && online && !busy) {
+      refreshNewOwner = false;
+      refreshOwner();
+    }
   }
 
   async function run(work: () => Promise<void>, failure: string): Promise<void> {
@@ -282,15 +304,25 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     finally { busy = false; sync(); }
   }
 
+  function refreshOwner(): void {
+    void run(async () => {
+      try { await ports.manage("check-link"); }
+      finally { await ports.manage("check-naming").catch(() => {}); }
+    }, "Could not check the guest link.");
+  }
+
   function position(): void {
     setModal(window.innerWidth <= 760);
-    const anchor = pill.getBoundingClientRect();
+    const anchor = (pill.isConnected ? pill : document.getElementById("btn-file") ?? panel).getBoundingClientRect();
     panel.style.setProperty("--sharing-left", Math.max(8, Math.min(anchor.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8)) + "px");
     panel.style.setProperty("--sharing-top", Math.min(anchor.bottom + 8, Math.max(8, window.innerHeight - panel.offsetHeight - 8)) + "px");
   }
 
   function open(): void {
+    hasAccountScope = ports.ownership.accountScopeAvailable();
     sync();
+    const active = ports.collaboration.snapshot().active;
+    if (!active && hasAccountScope && !panel.isConnected) document.body.append(panel);
     if (!panel.isConnected || panel.matches(":popover-open")) return;
     const generation = ++opening;
     promotionAvailable = false;
@@ -301,11 +333,9 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     position();
     button("close").focus();
     sync();
+    if (!active) { sharingPeople.open(); return; }
     if (ports.membership()?.role === "owner" && ports.collaboration.snapshot().relay.connected) {
-      void run(async () => {
-        try { await ports.manage("check-link"); }
-        finally { await ports.manage("check-naming").catch(() => {}); }
-      }, "Could not check the guest link.");
+      refreshOwner();
     } else {
       void ports.canManage().then(available => {
         if (generation !== opening) return;

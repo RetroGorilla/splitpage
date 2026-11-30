@@ -18,7 +18,8 @@ export interface SharedHistoryVersion {
   readonly name: string | null;
   readonly namedBy?: string;
   readonly sequence?: number;
-  readonly beforeRestore?: { readonly prominent: boolean; readonly targetSequence: number; readonly targetName: string | null; readonly restoredBy: string };
+  readonly beforeRestore?: { readonly prominent: boolean; readonly targetSequence: number; readonly targetName: string | null;
+    readonly restoredBy: string; readonly restoredByYou?: boolean };
 }
 
 export interface SharedHistoryPreview {
@@ -38,7 +39,6 @@ export interface UnconfirmedSharedRestore {
   readonly kind: "unknown";
   readonly targetSequence: number;
   readonly latestBeforeSequence: number;
-  readonly restoredBy: string;
 }
 
 export interface SharedHistorySource {
@@ -50,7 +50,8 @@ export interface SharedHistorySource {
   readonly read: (version: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryPreview>;
   readonly compare: (version: SharedHistoryVersion, previous: SharedHistoryVersion, signal: AbortSignal) => Promise<SharedHistoryComparison>;
   readonly name: (sequence: number, value: string | null, signal: AbortSignal) => Promise<void>;
-  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<"restored" | "noop" | "contended" | "too-large" | "restore-limit" | UnconfirmedSharedRestore>;
+  readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<
+    "restored" | "noop" | "contended" | "too-large" | "restore-limit" | "forbidden" | UnconfirmedSharedRestore>;
   readonly closePreview: () => void;
   readonly putBack?: (beat: OfflineSavedBeat) => boolean;
 }

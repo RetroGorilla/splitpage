@@ -1,4 +1,4 @@
-import { sharedHistoryHttp } from "../../adapters/collab/native/version-http.ts";
+import { sharedHistoryHttp, SharedRestoreHttpError } from "../../adapters/collab/native/version-http.ts";
 import { startHistoryWorker } from "../../adapters/collab/native/history-worker.ts";
 import type { HistoryWorkerCut, HistoryWorkerReply, HistoryWorkerRequest } from "../../adapters/collab/native/history-worker-entry.ts";
 import { startSharedPictures } from "../../adapters/collab/native/shared-pictures.ts";
@@ -165,14 +165,17 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
         const { canRestore, restoreSupported, cuts, accountDisplayName } = await http.list(active);
         active.throwIfAborted();
         if (!restoreSupported) throw new Error("This relay does not support shared version restore.");
-        if (!canRestore) throw new Error("Only the owner can restore for everyone.");
+        if (!canRestore) return "forbidden";
         const marker = await http.read(sequence, connection(active));
         const author = accountDisplayName ?? (presenceName(restoredBy) || "Owner");
         const result = await retryRestore(http, sequence, marker, author, connection(active));
         if (result !== "unknown") return result;
         const latestBeforeSequence = cuts.reduce((latest, cut) =>
           cut.kind !== "legacy" && cut.beforeRestore ? Math.max(latest, cut.sequence) : latest, 0);
-        return { kind: "unknown", targetSequence: sequence, latestBeforeSequence, restoredBy: author };
+        return { kind: "unknown", targetSequence: sequence, latestBeforeSequence };
+      } catch (error) {
+        if (error instanceof SharedRestoreHttpError && error.status === 403) return "forbidden";
+        throw error;
       } finally { restoring = undefined; }
     },
     async read(version, signal) {

@@ -167,6 +167,71 @@ test("deployment identity server errors leave account exchange retryable", async
   }
 });
 
+test("account lists offers and checks hosting while keeping the device value in the request", async () => {
+  const offer = { id: "offer", scriptId: "script", status: "expired", createdAt: 1, expiresAt: 2,
+    from: { accountId: "other", displayName: "Riley" }, to: { accountId: "account", displayName: "Riley" } };
+  const invoke = account.createRelayAccountClient({ read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {} }, {
+    parse: URL.parse, timeout: () => globalThis.AbortSignal.timeout(1000),
+    async request(url, init) {
+      if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+      assert.equal(init.headers.Authorization, `Bearer ${deviceToken}`);
+      assert.equal(init.method, "GET");
+      assert.equal(init.referrerPolicy, "strict-origin");
+      if (url === address + "/api/accounts/account/hosting") return globalThis.Response.json({ canHost: true, maxScripts: 3 });
+      assert.equal(url, address + "/api/accounts/account/transfer-offers");
+      return globalThis.Response.json([{ ...offer, token: deviceToken }]);
+    }
+  });
+  assert.deepEqual(await invoke(address, deployment, ["hosting"]), { kind: "hosting", canHost: true });
+  assert.deepEqual(await invoke(address, deployment, ["transfer-offers"]), { kind: "transfer-offers", accountId: "account", offers: [offer] });
+});
+
+test("legacy claim sends the proof with the device bearer and preserves hosting and claim refusals", async () => {
+  const replies = [[403, "not-hosting"], [403, "hosting-limit"], [409, "claimed"], [201, null]];
+  const invoke = account.createRelayAccountClient({ read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {} }, {
+    parse: URL.parse, timeout: () => globalThis.AbortSignal.timeout(1000),
+    async request(url, init) {
+      if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+      assert.equal(url, address + "/api/scripts/script/account-claim");
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers.Authorization, `Bearer ${deviceToken}`);
+      assert.deepEqual(JSON.parse(init.body), { proof });
+      const [status, reason] = replies.shift();
+      return globalThis.Response.json(reason ? { reason } : { id: "owner", level: "owner", token: scriptToken }, { status });
+    }
+  });
+  assert.deepEqual(await invoke(address, deployment, ["claim", "script"]), { kind: "failed", reason: "invalid" });
+  for (const reason of ["not-hosting", "hosting-limit", "claimed"]) {
+    assert.deepEqual(await invoke(address, deployment, ["claim", "script", proof]), { kind: "ownership-refused", reason });
+  }
+  assert.deepEqual(await invoke(address, deployment, ["claim", "script", proof]), { kind: "credential", id: "owner", level: "owner", token: scriptToken });
+});
+
+test("recipient decisions use the signed-in account and preserve the relay’s acceptance and refusal outcomes", async () => {
+  const refused = ["not-hosting", "hosting-limit", "accepted", "declined", "cancelled", "replaced", "expired", "revoked"];
+  const replies = refused.map((reason, index) => globalThis.Response.json({ reason }, { status: index < 2 ? 403 : 409 }));
+  replies.push(globalThis.Response.json({ scriptId: "script", id: "owner", token: scriptToken, level: "owner" }, { status: 201 }),
+    new globalThis.Response(null, { status: 204 }), new globalThis.Response(null, { status: 404 }));
+  const invoke = account.createRelayAccountClient({ read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {} }, {
+    parse: URL.parse, timeout: () => globalThis.AbortSignal.timeout(1000),
+    async request(url, init) {
+      if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+      assert.equal(url, address + "/api/accounts/account/transfer-offers/offer/" + (replies.length > 2 ? "accept" : "decline"));
+      assert.equal(init.method, "POST");
+      assert.equal(init.body, null);
+      assert.equal(init.headers.Authorization, `Bearer ${deviceToken}`);
+      return replies.shift();
+    }
+  });
+  assert.deepEqual(await invoke(address, deployment, ["accept-transfer", "offer", "former-login"]), { kind: "failed", reason: "refused" });
+  for (const reason of refused) {
+    assert.deepEqual(await invoke(address, deployment, ["accept-transfer", "offer", "account"]), { kind: "ownership-refused", reason });
+  }
+  assert.deepEqual(await invoke(address, deployment, ["accept-transfer", "offer", "account"]), { kind: "transfer-accepted", scriptId: "script", token: scriptToken });
+  assert.deepEqual(await invoke(address, deployment, ["decline-transfer", "offer", "account"]), { kind: "transfer-declined" });
+  assert.deepEqual(await invoke(address, deployment, ["decline-transfer", "offer", "account"]), { kind: "ownership-refused", reason: "unavailable" });
+});
+
 test("desktop refuses the plaintext keystore before consuming a code", async t => {
   const { withoutKeyStore } = desktopStore(t);
   const { request, calls } = relay();

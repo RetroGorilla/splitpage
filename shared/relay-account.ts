@@ -1,7 +1,9 @@
 import { joinHttp, readJoinDeployment } from "./join-http.ts";
 import type { RelayAccountDevice, RelayAccountIdentity, RelayAccountOperation, RelayAccountReply } from "./relay-account-contract.d.ts";
+import type { TransferOffer, TransferOfferStatus, TransferParty, TransferRefusal } from "./collaboration-ownership.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
+const SCRIPT_ID = /^[A-Za-z0-9_-]{1,128}(?![\s\S])/;
 const SCRIPT_TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
 const DEVICE_TOKEN = /^ad_[A-Za-z0-9_-]{43}(?![\s\S])/;
 const ENROLMENT = /^ae_[A-Za-z0-9_-]{43}(?![\s\S])/;
@@ -20,6 +22,37 @@ function fields(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
+function scriptIdValid(value: unknown): value is string {
+  return typeof value === "string" && SCRIPT_ID.test(value);
+}
+
+function transferStatus(value: unknown): value is TransferOfferStatus {
+  return value === "pending" || value === "accepted" || value === "declined" || value === "cancelled" ||
+    value === "replaced" || value === "expired" || value === "revoked";
+}
+
+export function readOwnershipRefusal(value: unknown): TransferRefusal | "claimed" | "unavailable" {
+  const { reason } = fields(value);
+  if ((transferStatus(reason) && reason !== "pending") || reason === "not-claimed" || reason === "self-transfer" ||
+    reason === "unknown-account" || reason === "not-hosting" || reason === "hosting-limit" || reason === "claimed") return reason;
+  return "unavailable";
+}
+
+function transferParty(value: unknown): TransferParty | null {
+  const { accountId, displayName } = fields(value);
+  return typeof accountId === "string" && ID.test(accountId) && typeof displayName === "string" && displayName.trim()
+    ? { accountId, displayName } : null;
+}
+
+export function readTransferOffer(value: unknown): TransferOffer | null {
+  const { id, scriptId, createdAt, expiresAt, status, from, to } = fields(value);
+  const sender = transferParty(from), recipient = transferParty(to);
+  if (typeof id !== "string" || !ID.test(id) || !scriptIdValid(scriptId) || !sender || !recipient ||
+    typeof createdAt !== "number" || !Number.isFinite(createdAt) || typeof expiresAt !== "number" ||
+    !Number.isFinite(expiresAt) || !transferStatus(status)) return null;
+  return { id, scriptId, from: sender, to: recipient, createdAt, expiresAt, status };
+}
+
 export function readStoredRelayAccount(value: unknown): StoredRelayAccount {
   const { accountId, displayName, deviceId, token } = fields(value);
   if (typeof accountId !== "string" || !ID.test(accountId) || typeof deviceId !== "string" || !ID.test(deviceId) ||
@@ -31,10 +64,14 @@ export function readStoredRelayAccount(value: unknown): StoredRelayAccount {
 function validOperation(value: unknown): value is RelayAccountOperation {
   if (!Array.isArray(value)) return false;
   const [op, first, second] = value;
-  if (op === "discover" || op === "status" || op === "sign-out" || op === "add-device" || op === "list-devices") return value.length === 1;
-  if ((op === "membership" || op === "exchange") && typeof first === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(first)) {
-    return value.length === 2 || (op === "exchange" && value.length === 3 && typeof second === "string" && SCRIPT_TOKEN.test(second));
+  if (op === "discover" || op === "status" || op === "sign-out" || op === "add-device" || op === "list-devices" ||
+    op === "hosting" || op === "transfer-offers") return value.length === 1;
+  if ((op === "membership" || op === "exchange" || op === "claim") && scriptIdValid(first)) {
+    return (op !== "claim" && value.length === 2) ||
+      (op !== "membership" && value.length === 3 && typeof second === "string" && SCRIPT_TOKEN.test(second));
   }
+  if (op === "accept-transfer" || op === "decline-transfer") return value.length === 3 &&
+    typeof first === "string" && ID.test(first) && typeof second === "string" && ID.test(second);
   return op === "enrol" && value.length === 3 && typeof first === "string" && ENROLMENT.test(first) &&
     typeof second === "string" && !!second.trim() && second.length <= 80;
 }
@@ -89,6 +126,8 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
     }
     if (op === "status") return account ? signedIn(account) : { kind: "signed-out" };
     if (op !== "enrol" && op !== "discover" && !account) return { kind: "signed-out" };
+    const deciding = op === "accept-transfer" || op === "decline-transfer";
+    if (deciding && second !== account?.accountId) return { kind: "failed", reason: "refused" };
 
     const headers: Record<string, string> = options.origin ? { Origin: options.origin } : {};
     const init = { headers, redirect: "error", credentials: "omit", cache: "no-store",
@@ -100,13 +139,17 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       const { deployment: found } = identity;
       if (op === "discover") return { kind: "relay", deployment: found };
       if (found !== deployment) return { kind: "failed", reason: "refused" };
+      const accountPath = `/api/accounts/${account?.accountId}`;
       const path = op === "enrol" ? "/api/accounts/enrol" :
-        op === "membership" || op === "exchange" ? `/api/scripts/${first}/account-${op === "membership" ? "membership" : "credential"}` :
-        `/api/accounts/${account?.accountId}/${op === "list-devices" ? "devices" : "enrolments"}`;
+        op === "membership" || op === "exchange" || op === "claim"
+          ? `/api/scripts/${first}/account-${op === "exchange" ? "credential" : op}` :
+        deciding ? `${accountPath}/transfer-offers/${first}/${op === "accept-transfer" ? "accept" : "decline"}` :
+        `${accountPath}/${op === "list-devices" ? "devices" : op === "add-device" ? "enrolments" : op}`;
       const body = op === "enrol" ? JSON.stringify({ code: first, label: second }) :
-        op === "exchange" ? JSON.stringify({ proof: second }) : null;
+        op === "exchange" || op === "claim" ? JSON.stringify({ proof: second }) : null;
+      const reading = op === "list-devices" || op === "hosting" || op === "transfer-offers";
       const outcome = await joinHttp(() => request(origin + path, { ...init,
-        ...(op === "list-devices" ? { method: "GET", referrerPolicy: "strict-origin" } : { method: "POST" }),
+        ...(reading ? { method: "GET", referrerPolicy: "strict-origin" } : { method: "POST" }),
         body, headers: {
         ...headers,
         ...(op !== "enrol" && account && { Authorization: `Bearer ${account.token}` }),
@@ -114,6 +157,10 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       } }));
       if (outcome.kind === "temporary") return { kind: "failed", reason: "unreachable" };
       const { response } = outcome;
+      if ((op === "claim" || deciding) && outcome.kind === "refused") {
+        return { kind: "ownership-refused", reason: readOwnershipRefusal(await response.json().catch(() => null)) };
+      }
+      if (op === "decline-transfer" && response.status === 204) return { kind: "transfer-declined" };
       if ((op === "membership" || (op === "exchange" && second === undefined)) && outcome.kind === "refused") {
         // why: v14 requires proof and returns 400 before checking the device. It has no script membership.
         if (op === "exchange" && response.status === 400) return { kind: "not-member" };
@@ -142,13 +189,23 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       const devices = readDevices(data);
       return devices ? { kind: "devices", devices } : { kind: "failed", reason: "refused" };
     }
-    const { code, expiresAt, id, token, level } = fields(data);
+    if (op === "transfer-offers" && account && Array.isArray(data)) {
+      const offers = data.map(readTransferOffer);
+      if (offers.every((offer): offer is TransferOffer => offer !== null && offer.to.accountId === account.accountId)) {
+        return { kind: "transfer-offers", accountId: account.accountId, offers };
+      }
+    }
+    const { code, expiresAt, id, token, level, scriptId, canHost } = fields(data);
+    if (op === "hosting" && typeof canHost === "boolean") return { kind: "hosting", canHost };
     if (op === "add-device" && typeof code === "string" && ENROLMENT.test(code) && typeof expiresAt === "number") {
       return { kind: "enrolment", code, expiresAt };
     }
     if (op === "membership" && (level === "owner" || level === "editor" || level === "viewer")) return { kind: "member", level };
-    if (op === "exchange" && typeof token === "string" && SCRIPT_TOKEN.test(token) && typeof id === "string" && ID.test(id) &&
-        (level === "owner" || level === "editor" || level === "viewer")) return { kind: "credential", id, token, level };
+    if (typeof token === "string" && SCRIPT_TOKEN.test(token) && typeof id === "string" && ID.test(id)) {
+      if ((op === "exchange" && (level === "owner" || level === "editor" || level === "viewer")) ||
+        (op === "claim" && level === "owner")) return { kind: "credential", id, token, level };
+      if (op === "accept-transfer" && level === "owner" && scriptIdValid(scriptId)) return { kind: "transfer-accepted", scriptId, token };
+    }
     return { kind: "failed", reason: "refused" };
   }
 

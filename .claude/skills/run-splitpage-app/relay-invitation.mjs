@@ -21,6 +21,141 @@ import { imageRecordOf } from "../../../src/core/document/media.ts";
 const exec = promisify(execFile);
 const driver = fileURLToPath(new URL("./driver.mjs", import.meta.url));
 
+test("two signed-in browsers claim and transfer ownership, then use the editor restore switch", { timeout: 75_000 }, async t => {
+  const kit = serverHarness(t, 70_000);
+  const origin = "http://127.0.0.1:" + await freePort();
+  const deployment = randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  await Promise.all(["manifest.webmanifest", "icon.svg", "icon-maskable.svg", "sw.js"].map(name =>
+    copyFile(new URL("../../../" + name, import.meta.url), join(kit.directory, name))));
+  const relay = kit.launch({ SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
+    SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory });
+
+  async function enrol(name, file) {
+    const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: name }) });
+    assert.equal(created.status, 201);
+    const { accountId } = await created.json();
+    const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+    assert.equal(minted.status, 201);
+    const { code } = await minted.json();
+    kit.redact(code);
+    const grant = await relay.owner(`accounts/${accountId}/hosting`, { method: "PATCH", body: '{"canHost":true,"maxScripts":2}' });
+    assert.equal(grant.status, 204);
+    await writeFile(join(kit.directory, file), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
+    return { accountId, commands: [
+      `open /${file}`, "click #enrol", "wait document.getElementById('settings-modal')?.hidden===false",
+      "wait document.querySelector('#settings-account-enrol:not([aria-disabled=true])')", "click #settings-account-enrol",
+      `wait document.querySelector('#settings-account-name')?.textContent===${JSON.stringify("Signed in as " + name)}`,
+      "click #settings-modal [data-settings-action=close]", "wait document.querySelectorAll('#rows .row').length > 0",
+      "eval window.samePage=true"
+    ] };
+  }
+
+  const sender = await enrol("First Host", "first-host.html");
+  const recipient = await enrol("Second Host", "second-host.html");
+  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seed());
+  kit.redact(owner.token, guest.token);
+  const phases = new Set();
+  const waiting = new Map();
+  const probe = createHttpServer((request, response) => {
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    const key = request.url;
+    if (request.method === "POST") {
+      phases.add(key);
+      for (const pending of waiting.get(key) ?? []) pending.writeHead(204).end();
+      waiting.delete(key);
+    }
+    if (phases.has(key)) response.writeHead(204).end();
+    else waiting.set(key, [...(waiting.get(key) ?? []), response]);
+  });
+  probe.listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  t.after(() => new Promise(resolve => { probe.close(resolve); probe.closeAllConnections(); }));
+  const phase = key => `http://127.0.0.1:${probe.address().port}/${key}`;
+  const mark = key => `expect fetch('${phase(key)}',{method:'POST'}).then(reply=>reply.status===204)`;
+  const waitFor = key => `expect fetch('${phase(key)}',{signal:AbortSignal.timeout(12000)}).then(reply=>reply.status===204)`;
+  const query = selector => `document.querySelector(${JSON.stringify(selector)})`;
+  const enabled = selector => query(`${selector}:not([hidden]):not(:disabled)`);
+  const panel = "[data-sharing-people]";
+  const naming = "[data-sharing=naming]", restorePermission = "[data-restore-permission]";
+  const restore = "[data-shared-history=restore]";
+  const row = "#rows .cell-editable[data-field=audioText]";
+  const status = query(`${panel} [role=status]`);
+  const word = "window.__sharedTest.read().app.rows[0].audioText";
+  const openHistory = ["click #btn-file", "click [data-file-action=history]", `wait ${query('[data-shared-version="1"]')}`,
+    'click [data-shared-version="1"]', `wait ${query(restore)}`];
+  const openSharing = ["click #shared-pill", `click ${panel} summary`];
+  const senderSuite = [
+    ...sender.commands,
+    `eval window.entered=__sharedTest.enterRetained(${JSON.stringify({ deployment, script: scriptId,
+      relayUrl: origin.replace("http:", "ws:"), invitation: { token: owner.token, guestLinkToken: guest.token, accountLevel: "owner" } })});true`,
+    "expect entered.then(result=>result.ok)",
+    `wait ${query("#shared-pill")}?.getAttribute('aria-label').includes('Connected')`,
+    ...openSharing,
+    `wait ${enabled("[data-ownership-claim]")}`,
+    `expect ${query(naming)}.getAttribute('aria-checked')==='false' && ${query(restorePermission)}.getAttribute('aria-checked')==='false'`,
+    "click [data-ownership-claim]", `wait ${status}.textContent==='This script now belongs to your account.'`,
+    `wait ${enabled(naming)}`, `click ${naming}`, `wait ${query(naming)}.getAttribute('aria-checked')==='true'`,
+    `expect ${query(restorePermission)}.getAttribute('aria-checked')==='false'`,
+    `eval ${query("[data-ownership-account]")}.value=${JSON.stringify(recipient.accountId)};true`,
+    "click [data-ownership-send]", `wait ${status}.textContent==='Ownership offered.'`,
+    `expect ${query("[data-ownership-outgoing]")}.textContent.includes('From First Host') && ${query("[data-ownership-outgoing]")}.textContent.includes('to Second Host')`,
+    "eval (()=>{const banner=document.getElementById('collab-access-banner');window.sawAccessBanner=!banner.hidden;new MutationObserver(()=>{window.sawAccessBanner||=!banner.hidden}).observe(banner,{attributes:true,attributeFilter:['hidden']});const original=fetch;window.fetch=async(url,init)=>{if(init?.method==='POST'&&String(url).endsWith('/account-credential'))await new Promise(resolve=>{window.releaseHandoff=resolve});return original(url,init)};return true})()",
+    mark("offered"),
+    "wait typeof releaseHandoff==='function'",
+    "expect !sawAccessBanner && document.getElementById('collab-access-banner').hidden",
+    "click [data-sharing=close]",
+    `click ${row}`, "key End", "press x", `wait ${word}==='wordx'`,
+    "eval releaseHandoff();true",
+    `wait ${query("#shared-pill")}.getAttribute('aria-label').includes('Editor · Connected')`,
+    `expect samePage && !sawAccessBanner && ${query("[data-sharing=stop]")}.hidden && ${query("[data-sharing-members]")}.hidden`,
+    `expect ${word}==='wordx'`,
+    ...openHistory, `expect ${query(restore)}.disabled`,
+    `expect ${query("#history-list")}.textContent.includes('You don’t have permission to restore for everyone.')`,
+    "click #history-close", mark("edited"), waitFor("allowed"),
+    ...openHistory, `expect !${query(restore)}.disabled`, mark("ready-to-refuse"), waitFor("forbidden"),
+    `click ${restore}`, "click [data-restore-confirm]",
+    "wait document.body.textContent.includes('You don’t have permission to restore for everyone.')",
+    `expect ${word}==='wordx'`, "click #history-close", mark("refused"), waitFor("allowed-again"),
+    ...openHistory, `expect !${query(restore)}.disabled`, `click ${restore}`, "click [data-restore-confirm]", `wait ${word}==='word'`,
+    `wait ${query('[aria-label="Recent restore backups"]')}?.textContent.includes('First Host restored')`, mark("finished"), "quit"
+  ];
+  const recipientSuite = [
+    ...recipient.commands, waitFor("offered"),
+    "click #btn-file", "click [data-file-action=sharing-and-people]",
+    `wait ${enabled("[data-ownership-decision=accept]")}`,
+    `expect ${query("[data-ownership-offers]")}.textContent.includes(${JSON.stringify("Script ID " + scriptId)})`,
+    `expect ${query("[data-ownership-offers]")}.textContent.includes('From First Host') && ${query("[data-ownership-offers]")}.textContent.includes('to Second Host')`,
+    "eval (()=>{const original=fetch;window.fetch=async(url,init)=>{const response=await original(url,init);if(init?.method==='POST'&&String(url).endsWith('/accept')&&response.status===201){window.replayedAcceptance=true;await response.body.cancel();return Response.json({reason:'accepted'},{status:409})}return response};return true})()",
+    "click [data-ownership-decision=accept]",
+    `wait ${enabled("[data-sharing=stop]")} && ${enabled(restorePermission)} && ${enabled(naming)}`,
+    `expect samePage && replayedAcceptance && ${query(naming)}.getAttribute('aria-checked')==='true' && ${query(restorePermission)}.getAttribute('aria-checked')==='false'`,
+    `wait ${query(`[data-member="${sender.accountId}"] select`)}?.value==='editor'`,
+    `wait ${query(`[data-member="${recipient.accountId}"]`)}?.textContent.includes('Owner')`,
+    waitFor("edited"), `wait ${word}==='wordx'`, `click ${restorePermission}`, `wait ${query(restorePermission)}.getAttribute('aria-checked')==='true'`,
+    `expect ${query(naming)}.getAttribute('aria-checked')==='true'`,
+    mark("allowed"), waitFor("ready-to-refuse"),
+    `click ${restorePermission}`, `wait ${query(restorePermission)}.getAttribute('aria-checked')==='false'`,
+    mark("forbidden"), waitFor("refused"),
+    `click ${restorePermission}`, `wait ${query(restorePermission)}.getAttribute('aria-checked')==='true'`,
+    mark("allowed-again"), waitFor("finished"), `wait ${word}==='word'`, "quit"
+  ];
+  async function drive(name, commands) {
+    const suite = join(kit.directory, name);
+    await writeFile(suite, commands.join("\n"));
+    return exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+      "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 55_000, signal: t.signal });
+  }
+  const browsers = await Promise.allSettled([drive("transfer-sender.txt", senderSuite), drive("transfer-recipient.txt", recipientSuite)]);
+  const errors = browsers.flatMap(outcome => outcome.status === "rejected" ? [outcome.reason.stdout, outcome.reason.stderr] : []);
+  assert.ok(errors.length === 0, errors.join("\n").replaceAll(owner.token, "[redacted]").replaceAll(guest.token, "[redacted]"));
+  for (const outcome of browsers) {
+    const result = outcome.value.stdout.match(/RESULT: \d+\/\d+ checks passed/);
+    assert.ok(result);
+    t.diagnostic(result[0]);
+  }
+});
+
 test("browser enrolment strips the link fragment before confirmation and stores only the enrolled account", { timeout: 45_000 }, async t => {
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();
@@ -965,7 +1100,7 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
     `expect fetch('${probeUrl}/link',{method:'POST',body:window.sharedLink}).then(reply=>reply.status===204)`,
     "click [data-share=\"close\"]", "wait document.getElementById('shared-pill')",
     "expect " + secrets, "expect " + membership, "expect " + exported,
-    "click #shared-pill", "wait document.querySelector('[data-sharing=\"naming\"]:not([hidden]):not(:disabled)')",
+    "click #shared-pill", "click [data-sharing-people] summary", "wait document.querySelector('[data-sharing=\"naming\"]:not([hidden]):not(:disabled)')",
     "click [data-sharing=\"naming\"]", "wait document.querySelector('[data-sharing=\"naming\"]').getAttribute('aria-checked')==='true'",
     `expect fetch('${probeUrl}/naming/'+new URL(window.sharedLink).searchParams.get('join')).then(reply=>reply.text()).then(value=>value==='1')`,
     "quit"
@@ -1057,7 +1192,7 @@ test("a browser owner on another origin shares and manages sharing through the r
     "eval document.querySelector('#link-password-modal input').value='Owner password';true",
     "click #link-password-modal [type=submit]", "wait !document.getElementById('link-password-modal')",
     "click #shared-pill", "wait document.querySelector('[data-sharing=\"password\"]')?.textContent==='Change password…'",
-    "wait " + sharing("naming"), "click [data-sharing=\"naming\"]",
+    "click [data-sharing-people] summary", "wait " + sharing("naming"), "click [data-sharing=\"naming\"]",
     "wait document.querySelector('[data-sharing=\"naming\"]').getAttribute('aria-checked')==='true'",
     "wait " + sharing("reset"), "click [data-sharing=\"reset\"]", `wait ${popoverStatus}==='Guest link reset.'`,
     "wait " + sharing("stop"), "click [data-sharing=\"stop\"]",
