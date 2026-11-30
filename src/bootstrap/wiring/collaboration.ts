@@ -37,13 +37,17 @@ import { autoSavePolicy, saveBusy, scheduleAutoSave } from "./save-owners.ts";
 import { mountFileCopyBanner } from "../../features/collaboration/file-copy-banner.ts";
 import { sharedFileCopy } from "./shared-file-copy.ts";
 import { announceCollaboration, mountCollaborationAnnouncements } from "../../features/collaboration/announcements.ts";
+import { shareHostIdentity } from "../../application/collaboration/share-host.ts";
+import type { ShareHost } from "../../application/collaboration/share-host.ts";
+import { browserShares, shareCapability, watchShareCapability } from "./share-capability.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 const canJoin = () => !!desktopPort() && !sharedSession();
+const canShare = () => shareCapability().available() && !sharedSession();
 
 export const collaborationMenuItems = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? () => [
-  { ...SHARE_SCRIPT_COMMAND, group: "Collaborate", available: () => !!desktopPort()?.shareScript && !sharedSession() },
+  { ...SHARE_SCRIPT_COMMAND, group: "Collaborate", available: canShare },
   { ...JOIN_SCRIPT_COMMAND, group: "Collaborate", available: canJoin },
   { ...SHARING_COMMAND, group: "Collaborate", available: sharedSession },
   { ...LEAVE_SCRIPT_COMMAND, group: "Collaborate", available: sharedSession }
@@ -97,17 +101,25 @@ export const retryPasswordRecovery = typeof SPLITPAGE_COLLAB_UI !== "undefined" 
 function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "register">): () => void {
   const unmountAnnouncements = mountCollaborationAnnouncements(document, { collaboration });
   const unmountFileCopy = mountFileCopyBanner(sharedFileCopy);
+  const stopCapability = watchShareCapability(window);
   let attempt: ReturnType<typeof createShareAttempt> | undefined;
+  let attemptRelay: unknown;
   let dispose: (() => void) | undefined;
+  let browserHost: ShareHost | null = null;
   const unregister = registry.register(shareScriptAction({
     screen,
-    visible: () => !!desktopPort()?.shareScript && !sharedSession(),
+    visible: canShare,
     open() {
       const desktop = desktopPort();
       const owner = desktop?.relayOwner;
-      if (!desktop?.shareScript || !owner) return;
+      const capability = shareCapability();
+      if (desktop ? !desktop.shareScript || !owner : !capability.available()) return;
+      const relayKey = desktop?.shareScript ?? "browser";
+      if (attemptRelay !== relayKey) attempt = undefined;
+      attemptRelay = relayKey;
       const workflow = attempt ??= createShareAttempt({
-        relay: desktop.shareScript,
+        relay: desktop?.shareScript ?? browserShares().relay(() => browserHost),
+        identity: () => shareHostIdentity(browserHost),
         operations: { capture: captureOperation, stillOwns },
         generation: () => liveSession().generation(),
         current: documentReader.current,
@@ -150,7 +162,13 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
       });
       dispose?.();
       dispose = mountShareDialog({
-        address: () => owner.status().then(({ address }) => address && relayOriginAllowed(address) ? address : null),
+        address: owner
+          ? () => owner.status().then(({ address }) => address && relayOriginAllowed(address) ? address : null)
+          : async () => {
+            await capability.refresh();
+            browserHost = capability.host();
+            return browserHost?.origin ?? null;
+          },
         share: async (...args) => {
           if (!relayOriginAllowed(args[0])) return { kind: "not-configured" };
           const autosave = autoSavePolicy();
@@ -158,8 +176,11 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
           const reason = "Sharing script…";
           const paused = !autosave.halted() && autosave.enabled();
           if (paused) autosave.halt(reason);
-          try { return await workflow.share(...args); }
-          finally {
+          try {
+            const result = await workflow.share(...args);
+            if (result.kind === "account-changed" || result.kind === "not-allowed") void capability.refresh();
+            return result;
+          } finally {
             if (paused && autosave.halted() === reason) {
               autosave.resume();
               if (pending) scheduleAutoSave();
@@ -167,7 +188,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
           }
         },
         copy: text => navigator.clipboard.writeText(text),
-        settings: () => { registry.invoke("settings", "button", { focus: "settings-relay-setup" }); }
+        settings: () => { registry.invoke("settings", "button", { focus: owner ? "settings-relay-setup" : "settings-account-address" }); }
       });
     }
   }));
@@ -231,6 +252,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
   const unregisterJoin = registry.register(joinScriptAction({ screen, visible: canJoin, open: openDesktopJoin }));
   const unregisterLeave = registry.register(leaveScriptAction({ screen, visible: sharedSession, open: () => { if (!openLeave()) void sharedEntry()?.leave(); } }));
   return () => {
+    stopCapability();
     unregisterLeave();
     unmountAnnouncements();
     unmountFileCopy();

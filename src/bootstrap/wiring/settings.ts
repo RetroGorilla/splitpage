@@ -18,6 +18,7 @@ import { presence } from "./ports/desktop-presence.ts";
 import { startSettings as mountSettings } from "../../features/settings/settings.ts";
 import type { RelayAccountSettingsPort, SettingsMount, SettingsPorts } from "../../features/settings/ports.ts";
 import { createBrowserRelayAccount } from "../../adapters/collab/native/browser-local-store.ts";
+import { noteRelayAccountChange, rememberAccountScope, rememberedAccountScope } from "./share-capability.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { setHideShotBeats } from "./hide-shot.ts";
 import { personSwatchesHtml } from "./title-chrome.ts";
@@ -30,17 +31,20 @@ import { setAutoSaveEnabled } from "./save-owners.ts";
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 declare let splitpageEnrolment: ReturnType<RelayAccountSettingsPort["takeInitialLink"]>;
 
-const ACCOUNT_SCOPE_KEY = "splitpage-relay-account-scope";
 let fromEnrolment = false;
 
 export function arrivedByEnrolment(): boolean { return fromEnrolment; }
 
 function accountControls(): RelayAccountSettingsPort | undefined {
   const bridge = desktopPort();
-  const invoke = bridge ? bridge.relayAccount : createBrowserRelayAccount();
-  if (!invoke) return;
+  const client = bridge ? bridge.relayAccount : createBrowserRelayAccount();
+  if (!client) return;
   return {
-    invoke, deviceLabel: bridge ? "Desktop" : "Browser",
+    async invoke(address, deployment, operation) {
+      try { return await client(address, deployment, operation); }
+      finally { if (operation[0] === "enrol" || operation[0] === "sign-out" || operation[0] === "status") noteRelayAccountChange(); }
+    },
+    deviceLabel: bridge ? "Desktop" : "Browser",
     takeInitialLink() {
       if (typeof splitpageEnrolment === "undefined") return null;
       const link = splitpageEnrolment;
@@ -48,16 +52,10 @@ function accountControls(): RelayAccountSettingsPort | undefined {
       fromEnrolment ||= !!link;
       return link;
     },
-    remembered() {
-      try {
-        const stored: unknown = JSON.parse(localStorage.getItem(ACCOUNT_SCOPE_KEY) ?? "null");
-        if (stored && typeof stored === "object" && "address" in stored && typeof stored.address === "string" &&
-            "deployment" in stored && typeof stored.deployment === "string") return { address: stored.address, deployment: stored.deployment };
-      } catch { }
-      return null;
-    },
+    remembered: rememberedAccountScope,
     remember(scope) {
-      try { localStorage.setItem(ACCOUNT_SCOPE_KEY, JSON.stringify(scope)); } catch { }
+      rememberAccountScope(scope);
+      noteRelayAccountChange();
     }
   };
 }

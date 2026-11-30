@@ -534,7 +534,7 @@ async function slowName(run: RelayRun, scriptId: string, token: string, value: s
   return { answeredEarly, status: reply.statusCode };
 }
 
-test("the naming switch refuses other scripts' and revoked owners, rechecks a pending name and grants no CORS access", async t => {
+test("the naming switch refuses other scripts' and revoked owners, rechecks a pending name and grants CORS only to allowlisted browser owners", async t => {
   const kit = serverHarness(t);
   const run = kit.launch();
   const seed = kit.seed();
@@ -567,17 +567,28 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.deepEqual(switchedOff, { answeredEarly: false, status: 403 });
   assert.equal((await naming.list(owner.token)).name, "Kept");
 
-  const preflight = await run.owner(`scripts/${scriptId}/permissions`, {
+  const preflight = (origin: string, method: string) => run.owner(`scripts/${scriptId}/permissions`, {
     method: "OPTIONS",
-    headers: { Origin: ORIGIN, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization, content-type" }
+    headers: { Origin: origin, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": "authorization, content-type" }
   }, null);
-  assert.notEqual(preflight.status, 204);
-  assert.ok(!preflight.ok);
-  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), null);
-  assert.equal(preflight.headers.get("Access-Control-Allow-Methods"), null);
+  const allowed = await preflight(ORIGIN, "PUT");
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Origin"), ORIGIN);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Methods"), "GET, PUT");
+  for (const refused of [await preflight("https://elsewhere.example", "PUT"), await preflight(ORIGIN, "PATCH")]) {
+    assert.notEqual(refused.status, 204);
+    assert.ok(!refused.ok);
+    assert.equal(refused.headers.get("Access-Control-Allow-Origin"), null);
+    assert.equal(refused.headers.get("Access-Control-Allow-Methods"), null);
+  }
   const fromPage = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: ORIGIN } }, owner.token);
   assert.equal(fromPage.status, 200);
-  assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), null);
+  assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), ORIGIN);
+  const fromElsewhere = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: "https://elsewhere.example" } }, owner.token);
+  assert.equal(fromElsewhere.headers.get("Access-Control-Allow-Origin"), null);
+  const fromOperator = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: ORIGIN } });
+  assert.equal(fromOperator.status, 200);
+  assert.equal(fromOperator.headers.get("Access-Control-Allow-Origin"), null);
 });
 
 test("a v9 relay upgrades to v16 with naming off, and backup and isolated restore keep the switch", async t => {

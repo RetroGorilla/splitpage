@@ -17,6 +17,8 @@ type HostingDevice = AccountDevice & { canHost: boolean; maxScripts: number | nu
 type HostingCreator = AccountDevice & { token: string; maxScripts: number };
 type LegacyClaim ={ id: string; token: string; level: ScriptAccessLevel } | "claimed" | "not-hosting" | "hosting-limit";
 
+export class HostedScriptLimit extends RelayError {}
+
 export interface IssuedInvitation {
   readonly id: string;
   readonly token: string;
@@ -500,7 +502,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             return creationInvitations(existing.script, id, creator, !!stored);
           }
           if (creator && !hasHostingSlot(creator)) {
-            throw new RelayError("The account has reached its hosted script limit.");
+            throw new HostedScriptLimit("The account has reached its hosted script limit.");
           }
           const name = randomUUID();
           register.run(name, "pending", 1, ownerAccountId);

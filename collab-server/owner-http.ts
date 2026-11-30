@@ -4,7 +4,7 @@ import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
-import { hostingCreator } from "./access.ts";
+import { HostedScriptLimit, hostingCreator } from "./access.ts";
 import type { InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import type { relayAccounts } from "./accounts.ts";
 import { accountDeviceBearer } from "./account-http.ts";
@@ -78,6 +78,10 @@ function parseIssuePayload(raw: Buffer): { role: InvitationRole; label: string }
   if (!trimmed || Buffer.byteLength(trimmed, "utf8") > 1024) throw new RequestError(400);
   return { role, label: trimmed };
 }
+
+const BROWSER_OWNER_METHODS: Readonly<Record<string, readonly string[]>> = {
+  "": ["DELETE"], link: ["HEAD"], password: ["GET", "PUT"], permissions: ["GET", "PUT"], reset: ["POST"]
+};
 
 function bearerToken(request: IncomingMessage): string | null {
   return /^Bearer ([A-Za-z0-9_-]{1,512})$/.exec(request.headers.authorization ?? "")?.[1] ?? null;
@@ -161,9 +165,26 @@ export function ownerRequests(secret: string | undefined, limit: number, command
     try {
       const method = request.method;
       const name = script?.[1];
+      const browserMethods = name ? BROWSER_OWNER_METHODS[script[2] ?? ""] : undefined;
+      const origin = request.headers.origin;
+      if (browserMethods && origin !== undefined) {
+        response.setHeader("Vary", "Origin");
+        const browser = origins.has(origin) && !authorize(request);
+        if (method === "OPTIONS") {
+          if (!browser || !browserMethods.includes(String(request.headers["access-control-request-method"]))) throw new RequestError(403);
+          response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Access-Control-Allow-Methods", browserMethods.join(", "));
+          response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+          reply(204);
+          return true;
+        }
+        if (browser && browserMethods.includes(method ?? "")) {
+          response.setHeader("Access-Control-Allow-Origin", origin);
+          if (script?.[2] === "link") response.setHeader("Access-Control-Expose-Headers", "Splitpage-Deployment");
+        }
+      }
       if (name && (script[2] === "password-exchange" || script[2] === "join-status" || script[2] === "sharing-people")) {
         const resource = script[2];
-        const origin = request.headers.origin;
         response.setHeader("Vary", "Origin");
         if (origin !== undefined && !origins.has(origin)) throw new RequestError(403);
         if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
@@ -345,7 +366,13 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         const actualHash = createHash("sha256").update(bytes).digest();
         if (Buffer.compare(actualHash, expectedHash) !== 0) throw new RequestError(422);
         if (existing === undefined) checkState(bytes);
-        const created = await commands.create(id, bytes, actualHash, password, resolveCreator);
+        let created: Awaited<ReturnType<Commands["create"]>>;
+        try { created = await commands.create(id, bytes, actualHash, password, resolveCreator); }
+        catch (error) {
+          if (!(error instanceof HostedScriptLimit)) throw error;
+          reply(409, { reason: "script-limit" });
+          return true;
+        }
         if (deployment !== undefined) response.setHeader("Splitpage-Deployment", deployment);
         reply(200, created);
         return true;

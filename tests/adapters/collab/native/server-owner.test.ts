@@ -863,7 +863,7 @@ test("HEAD checks a guest link, marks first use synchronously, and keeps invitat
     }
   });
 
-test("guest refusal, reset link preserving two owners, old/new guest tokens, owner delete and no CORS on owner endpoints",
+test("guest refusal, reset link preserving two owners, old/new guest tokens, owner delete and CORS only on browser owner endpoints",
   { timeout: 30_000 }, async t => {
     const kit = serverHarness(t);
     const state = kit.seed();
@@ -884,25 +884,32 @@ test("guest refusal, reset link preserving two owners, old/new guest tokens, own
     assert.equal(owner2.role, "owner");
     kit.redact(owner2.token);
 
-    for (const [path, init, cred, expected] of [
-      [`scripts/${scriptId}/reset`, { method: "POST" }, created.guest.token, 403],
-      [`scripts/${scriptId}`, { method: "DELETE" }, created.guest.token, 403],
-      [`scripts/${scriptId}/reset`, { method: "POST" }, other.owner.token, 401],
-      [`scripts/${scriptId}`, { method: "DELETE" }, other.owner.token, 401],
-      ["scripts", { method: "GET" }, created.owner.token, 401],
-      [`scripts/${scriptId}/invitations`, { method: "GET" }, created.owner.token, 401],
-      [`scripts/${scriptId}/invitations`, issueRequest("guest", "Blocked"), created.owner.token, 401]
+    for (const [path, init, cred, expected, browserRoute] of [
+      [`scripts/${scriptId}/reset`, { method: "POST" }, created.guest.token, 403, true],
+      [`scripts/${scriptId}`, { method: "DELETE" }, created.guest.token, 403, true],
+      [`scripts/${scriptId}/reset`, { method: "POST" }, other.owner.token, 401, true],
+      [`scripts/${scriptId}`, { method: "DELETE" }, other.owner.token, 401, true],
+      ["scripts", { method: "GET" }, created.owner.token, 401, false],
+      [`scripts/${scriptId}/invitations`, { method: "GET" }, created.owner.token, 401, false],
+      [`scripts/${scriptId}/invitations`, issueRequest("guest", "Blocked"), created.owner.token, 401, false]
     ] as const) {
       const refused = await run.owner(path, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Origin: ORIGIN } }, cred);
       assert.equal(refused.status, expected, path);
-      assert.equal(refused.headers.get("access-control-allow-origin"), null, path);
+      assert.equal(refused.headers.get("access-control-allow-origin"), browserRoute ? ORIGIN : null, path);
     }
 
-    const preflight = await fetch(`http://127.0.0.1:${port}/api/scripts/${scriptId}/reset`, {
+    const preflight = (path: string, method: string, origin = ORIGIN) => fetch(`http://127.0.0.1:${port}/api/scripts/${path}`, {
       method: "OPTIONS",
-      headers: { Origin: ORIGIN, "Access-Control-Request-Method": "POST" }
+      headers: { Origin: origin, "Access-Control-Request-Method": method }
     });
-    assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+    const reset = await preflight(`${scriptId}/reset`, "POST");
+    assert.equal(reset.status, 204);
+    assert.equal(reset.headers.get("access-control-allow-origin"), ORIGIN);
+    assert.equal(reset.headers.get("access-control-allow-methods"), "POST");
+    for (const refused of [await preflight(`${scriptId}/reset`, "POST", "https://elsewhere.example"),
+      await preflight(`${scriptId}/invitations`, "GET"), await preflight(`${scriptId}/invitations`, "POST")]) {
+      assert.equal(refused.headers.get("access-control-allow-origin"), null);
+    }
 
     const ownerConn1 = kit.copy(port, { kind: "empty" }, scriptId, created.owner.token);
     const ownerConn2 = kit.copy(port, { kind: "empty" }, scriptId, owner2.token);
@@ -924,7 +931,7 @@ test("guest refusal, reset link preserving two owners, old/new guest tokens, own
     const resetResponse = await run.owner(`scripts/${scriptId}/reset`, { method: "POST", headers: { Origin: ORIGIN } }, created.owner.token);
     assert.equal(resetResponse.status, 200);
     assert.equal(resetResponse.headers.get("cache-control"), "no-store");
-    assert.equal(resetResponse.headers.get("access-control-allow-origin"), null);
+    assert.equal(resetResponse.headers.get("access-control-allow-origin"), ORIGIN);
     const newGuest = await resetResponse.json() as { id: string; token: string; role: InvitationRole };
     assert.equal(newGuest.role, "guest");
     assert.match(newGuest.token, /^[a-zA-Z0-9_-]{43}$/);
@@ -955,7 +962,7 @@ test("guest refusal, reset link preserving two owners, old/new guest tokens, own
 
     const deleteViaOwner = await run.owner(`scripts/${scriptId}`, { method: "DELETE", headers: { Origin: ORIGIN } }, owner2.token);
     assert.equal(deleteViaOwner.status, 204);
-    assert.equal(deleteViaOwner.headers.get("access-control-allow-origin"), null);
+    assert.equal(deleteViaOwner.headers.get("access-control-allow-origin"), ORIGIN);
 
     for (const conn of [ownerConn1, ownerConn2, newGuestConn]) {
       const closed = await kit.until(() => conn.events.find(event => event.kind === "authentication-failed"));

@@ -1,5 +1,6 @@
 import { readNativeMembership } from "../../../../shared/native-membership.ts";
 import { createRelayAccountClient, readStoredRelayAccount } from "../../../../shared/relay-account.ts";
+import type { StoredRelayAccount } from "../../../../shared/relay-account.ts";
 import type { NativeMembershipRecord } from "../../../../shared/native-replica.d.ts";
 import type { NativeReplicaEntry } from "../../../../shared/native-replica.d.ts";
 import { readSharedScriptCatalogueEntry, sharedScriptKey } from "../../../../shared/shared-script.ts";
@@ -16,10 +17,14 @@ const JOURNALS = "journals";
 const CATALOGUE = "shared-script-catalogue";
 const OPEN_TIMEOUT_MS = 2000;
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+export type BrowserOwnerSharing = (operation: string, name: string, address: string, membership: NativeMembershipRecord,
+  password?: string) => Promise<NativeMembershipRecord>;
+
 interface BrowserLocalStorePorts {
   readonly indexedDB?: IDBFactory;
   readonly locks?: Pick<LockManager, "request">;
   readonly storage?: Pick<StorageManager, "persist">;
+  readonly manage?: BrowserOwnerSharing;
 }
 
 interface ReplicaEntry extends NativeReplicaEntry {
@@ -58,8 +63,8 @@ function openDatabase(factory: IDBFactory, name = DATABASE, version = DATABASE_V
     request.onblocked = refuse;
     request.onupgradeneeded = event => {
       if (refused) { request.transaction?.abort(); return; }
-      if (name === ACCOUNT_DATABASE) {
-        request.result.createObjectStore(ACCOUNT_RECORDS);
+      if (name === ACCOUNT_DATABASE || name === SHARE_DATABASE) {
+        request.result.createObjectStore(name === ACCOUNT_DATABASE ? ACCOUNT_RECORDS : SHARE_RECORDS);
         return;
       }
       if (event.oldVersion < 1) request.result.createObjectStore(REPLICAS, { keyPath: ["name", "generation"] });
@@ -81,6 +86,40 @@ function openDatabase(factory: IDBFactory, name = DATABASE, version = DATABASE_V
 
 const ACCOUNT_DATABASE = "splitpage-relay-accounts";
 const ACCOUNT_RECORDS = "credentials";
+const SHARE_DATABASE = "splitpage-share-creations";
+const SHARE_RECORDS = "creations";
+
+async function databaseExists(factory: IDBFactory, name: string): Promise<boolean> {
+  return typeof factory.databases !== "function" || (await factory.databases()).some(db => db.name === name);
+}
+
+async function useStore<T>(factory: IDBFactory | undefined, name: string, store: string, mode: "readonly" | "readwrite",
+  action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  if (!factory) throw new Error("Browser storage is unavailable.");
+  const opened = await openDatabase(factory, name, 1);
+  if ("kind" in opened) throw new Error("Browser storage could not open.");
+  try { return await transaction(opened, [store], mode, tx => action(tx.objectStore(store))); }
+  finally { opened.close(); }
+}
+
+export async function readBrowserRelayAccount(key: string, factory: IDBFactory | undefined = globalThis.indexedDB): Promise<StoredRelayAccount | null> {
+  if (!factory || !await databaseExists(factory, ACCOUNT_DATABASE)) return null;
+  const value: unknown = await useStore(factory, ACCOUNT_DATABASE, ACCOUNT_RECORDS, "readonly", store => store.get(key));
+  return value === undefined ? null : readStoredRelayAccount(value);
+}
+
+export function createBrowserShareJournal(factory: IDBFactory | undefined = globalThis.indexedDB) {
+  const access = <T>(mode: "readonly" | "readwrite", action: (store: IDBObjectStore) => IDBRequest<T>) =>
+    useStore(factory, SHARE_DATABASE, SHARE_RECORDS, mode, action);
+  return {
+    async list(): Promise<unknown[]> {
+      if (!factory || !await databaseExists(factory, SHARE_DATABASE)) return [];
+      return await access<unknown[]>("readonly", store => store.getAll());
+    },
+    async put(id: string, entry: object): Promise<void> { await access("readwrite", store => store.put(entry, id)); },
+    async delete(id: string): Promise<void> { await access("readwrite", store => store.delete(id)); }
+  };
+}
 
 export function createBrowserRelayAccount(ports: {
   indexedDB?: IDBFactory;
@@ -88,21 +127,10 @@ export function createBrowserRelayAccount(ports: {
   request?: typeof fetch;
 } = {}) {
   const factory = ports.indexedDB ?? globalThis.indexedDB;
-  async function access<T>(mode: "readonly" | "readwrite", action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-    if (!factory) throw new Error("Browser account storage is unavailable.");
-    const opened = await openDatabase(factory, ACCOUNT_DATABASE, 1);
-    if ("kind" in opened) throw new Error("Browser account storage could not open.");
-    try { return await transaction(opened, [ACCOUNT_RECORDS], mode, tx => action(tx.objectStore(ACCOUNT_RECORDS))); }
-    finally { opened.close(); }
-  }
+  const access = <T>(mode: "readonly" | "readwrite", action: (store: IDBObjectStore) => IDBRequest<T>) =>
+    useStore(factory, ACCOUNT_DATABASE, ACCOUNT_RECORDS, mode, action);
   return createRelayAccountClient({
-    async read(key) {
-      if (!factory || (typeof factory.databases === "function" && !(await factory.databases()).some(db => db.name === ACCOUNT_DATABASE))) {
-        return null;
-      }
-      const value: unknown = await access("readonly", store => store.get(key));
-      return value === undefined ? null : readStoredRelayAccount(value);
-    },
+    read: key => readBrowserRelayAccount(key, factory),
     async save(key, record) {
       await access("readwrite", store => store.put(record, key));
     },
@@ -220,7 +248,8 @@ export function createBrowserSharedCatalogue(indexedDB = globalThis.indexedDB): 
 }
 
 function connectionFor(
-  database: IDBDatabase, name: string, release: () => Promise<void>, storage: BrowserLocalStorePorts["storage"]
+  database: IDBDatabase, name: string, release: () => Promise<void>, storage: BrowserLocalStorePorts["storage"],
+  manage?: BrowserOwnerSharing
 ): NativeReplicaConnection {
   let staged: Promise<undefined> | undefined;
   async function writeMembership(value: string | NativeMembershipRecord | null, signal?: AbortSignal): Promise<void> {
@@ -250,6 +279,13 @@ function connectionFor(
     async forget() { await staged; await erase(database, name); },
     membership: {
       record: readMembership,
+      ...(manage && { async manage(operation: string, address: string, password?: string) {
+        const current = await readMembership();
+        if (!current) throw new Error("No shared membership on this device.");
+        const next = await manage(operation, name, address, current, password);
+        await writeMembership(next);
+        return next;
+      } }),
       async token() { return (await readMembership())?.token ?? null; },
       join: writeMembership,
       async stageInvitation(token, previous, signal) {
@@ -284,7 +320,7 @@ function connectionFor(
 export function createBrowserNativeLocalStore(ports: BrowserLocalStorePorts = {
   indexedDB: globalThis.indexedDB, locks: globalThis.navigator?.locks, storage: globalThis.navigator?.storage
 }): NativeLocalStore {
-  const { indexedDB, locks, storage } = ports;
+  const { indexedDB, locks, storage, manage } = ports;
   async function useDatabase<T extends NativeLocalStoreOpen | { readonly kind: "stored" }>(
     name: string, use: (database: IDBDatabase, release: () => Promise<void>) => Promise<T>
   ): Promise<T | NativeLocalStoreFailure> {
@@ -307,7 +343,8 @@ export function createBrowserNativeLocalStore(ports: BrowserLocalStorePorts = {
   }
 
   return {
-    open: (name, options) => useDatabase(name, (database, release) => attachNativeLocalStore(connectionFor(database, name, release, storage), options)),
+    open: (name, options) => useDatabase(name, (database, release) =>
+      attachNativeLocalStore(connectionFor(database, name, release, storage, manage), options)),
     delete: name => useDatabase(name, async database => {
       await erase(database, name);
       return { kind: "stored" } as const;

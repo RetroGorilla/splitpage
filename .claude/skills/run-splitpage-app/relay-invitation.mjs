@@ -817,3 +817,262 @@ test("a browser joins a passworded relay, re-enters after a live change and a re
   assert.equal(actions.size, 0);
   assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
 });
+
+test("a signed-in browser account shares only with a relay grant, cleans up interrupted uploads and invites a guest", { timeout: 120_000 }, async t => {
+  const kit = serverHarness(t, 115_000);
+  const origin = "http://127.0.0.1:" + await freePort();
+  const deployment = randomUUID();
+  const password = "Share " + randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({
+    SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
+    SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
+  });
+  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Browser host" }) });
+  assert.equal(created.status, 201);
+  const { accountId } = await created.json();
+  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+  const { code } = await minted.json();
+  kit.redact(code);
+  await writeFile(join(kit.directory, "host-enrol.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
+  let link = "";
+  const probe = createHttpServer(async (request, response) => {
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    const [, action, value] = (request.url ?? "").split("/");
+    if (action === "grant") {
+      const grant = value === "none" ? { canHost: false, maxScripts: null } : { canHost: true, maxScripts: Number(value) };
+      const result = await relay.owner(`accounts/${accountId}/hosting`, { method: "PATCH", body: JSON.stringify(grant) });
+      response.writeHead(result.status).end();
+      return;
+    }
+    if (action === "link") {
+      for await (const chunk of request) link += chunk;
+      kit.redact(link.split("#")[1]);
+      response.writeHead(204).end();
+      return;
+    }
+    using db = new DatabaseSync(join(kit.directory, "relay.sqlite"), { readOnly: true });
+    const row = db.prepare("SELECT status, editors_can_name AS naming FROM scripts WHERE name = ? AND owner_account_id = ?").get(value ?? "", accountId);
+    response.end(String(action === "naming" ? row?.naming : row?.status));
+  });
+  probe.listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  t.after(() => new Promise(resolve => { probe.close(resolve); probe.closeAllConnections(); }));
+  const probeUrl = `http://127.0.0.1:${probe.address().port}`;
+  const call = path => `expect fetch('${probeUrl}/${path}').then(reply=>reply.status===204)`;
+  const shareItem = "document.querySelector('#file-menu [data-file-action=\"share-script\"]')";
+  const menuOffers = `(${shareItem}!==null && !${shareItem}.closest('.menu-group').hidden)`;
+  const status = "document.getElementById('share-script-status')?.textContent";
+  const deleted = from => `expect (async()=>{const id=${from};for(let i=0;i<75;i++){` +
+    `if(await fetch('${probeUrl}/status/'+id).then(reply=>reply.text())==='deleted')return true;` +
+    "await new Promise(resolve=>setTimeout(resolve,200))}return false})()";
+  const toggleMenu = "eval document.getElementById('btn-file').click();true";
+  const openShare = [
+    "eval document.querySelector('#file-menu:not([hidden])')||document.getElementById('btn-file').click();true",
+    "wait " + menuOffers, "click #file-menu [data-file-action=\"share-script\"]",
+    "wait document.querySelector('[data-share=\"start\"]')&&!document.querySelector('[data-share=\"start\"]').hidden"
+  ];
+  const refresh = "eval document.dispatchEvent(new Event('visibilitychange'));true";
+  const gate = browserExpression(() => {
+    const original = window.fetch;
+    window.fetch = async function (input, init) {
+      const mode = window.gateMode;
+      if (!mode || init?.method !== "POST" || new URL(String(input), location.href).pathname !== "/api/scripts") return original.call(this, input, init);
+      window.gateMode = null;
+      const wait = () => new Promise(resolve => { window.gateReached = true; window.releaseGate = resolve; });
+      if (mode === "before") await wait();
+      const response = await original.call(this, input, init);
+      if (mode === "after") {
+        if (response.ok) sessionStorage.setItem("lastScript", (await response.clone().json()).scriptId);
+        await wait();
+      }
+      return response;
+    };
+    return true;
+  });
+  const armed = mode => `eval window.gateReached=false;window.gateMode='${mode}';true`;
+  const accountRecord = browserExpression(action => new Promise((resolve, reject) => {
+    const open = indexedDB.open("splitpage-relay-accounts");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const store = open.result.transaction("credentials", "readwrite").objectStore("credentials");
+      const done = request => { request.onsuccess = () => { open.result.close(); resolve(true); }; request.onerror = () => reject(request.error); };
+      if (action === "restore") done(store.put(window.savedAccount.value, window.savedAccount.key));
+      else {
+        const cursor = store.openCursor();
+        cursor.onsuccess = () => {
+          window.savedAccount = { key: cursor.result.key, value: cursor.result.value };
+          done(cursor.result.delete());
+        };
+      }
+    };
+  }), "remove").replace(/\("remove"\)$/, "(window.accountAction)");
+  const secrets = browserExpression(() => new Promise((resolve, reject) => {
+    const read = (name, store) => new Promise((done, fail) => {
+      const open = indexedDB.open(name);
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const all = open.result.transaction(store).objectStore(store).getAll();
+        all.onsuccess = () => { open.result.close(); done(all.result); };
+        all.onerror = () => fail(all.error);
+      };
+    });
+    Promise.all([read("splitpage-native-replica-log", "invitations"), read("splitpage-relay-accounts", "credentials")]).then(([invitations, accounts]) => {
+      window.sharedSecrets = { invitations, tokens: [...invitations.flatMap(entry => [entry.token, entry.guestLinkToken]), ...accounts.map(entry => entry.token)].filter(Boolean) };
+      resolve(true);
+    }, reject);
+  }));
+  const membership = "window.sharedSecrets.invitations.length===1&&window.sharedSecrets.invitations[0].role==='owner'&&" +
+    "window.sharedSecrets.invitations[0].linkPasswordRequired===true&&window.sharedSecrets.invitations[0].guestLinkToken===window.sharedLink.split('#')[1]&&" +
+    "window.sharedSecrets.invitations[0].token!==window.sharedSecrets.invitations[0].guestLinkToken&&!JSON.stringify(window.sharedSecrets.invitations).includes('ad_')";
+  const exported = "window.__appDataTest.build().then(bundle=>{const text=JSON.stringify(bundle);" +
+    "return window.sharedSecrets.tokens.length===3&&window.sharedSecrets.tokens.every(token=>!text.includes(token))})";
+  const suite = join(kit.directory, "browser-share.txt");
+  await writeFile(suite, [
+    "open /host-enrol.html", "click #enrol", "wait document.getElementById('settings-modal')?.hidden===false",
+    "wait document.querySelector('#settings-account-enrol:not([aria-disabled=true])')", "click #settings-account-enrol",
+    "wait document.querySelector('#settings-account-name')?.textContent==='Signed in as Browser host'",
+    "click #settings-modal [data-settings-action=close]",
+    "wait performance.getEntriesByType('resource').some(entry=>entry.name.endsWith('/hosting'))",
+    "wait document.querySelectorAll('#rows .row').length > 0",
+    toggleMenu, "expect !" + menuOffers, toggleMenu,
+    call("grant/0"), refresh, ...openShare,
+    "click [data-share=\"start\"]",
+    `wait ${status}==='This relay account has reached its limit of shared scripts.'`,
+    "expect document.querySelector('[data-share=\"start\"]').hidden", "click [data-share=\"close\"]",
+    call("grant/10"), "eval " + gate,
+    armed("after"), ...openShare, "click [data-share=\"start\"]", "wait window.gateReached",
+    "click [data-share=\"close\"]", "eval window.releaseGate();true",
+    "wait document.getElementById('share-script-modal')===null", deleted("sessionStorage.getItem('lastScript')"),
+    armed("after"), ...openShare, "click [data-share=\"start\"]", "wait window.gateReached",
+    "eval location.reload();true", "wait document.querySelectorAll('#rows .row').length > 0",
+    deleted("sessionStorage.getItem('lastScript')"),
+    "eval " + gate, armed("before"), ...openShare, "click [data-share=\"start\"]", "wait window.gateReached",
+    call("grant/none"), "eval window.releaseGate();true",
+    `wait ${status}==='This relay account can’t share scripts. Ask the relay operator to allow it.'`,
+    "click [data-share=\"close\"]", toggleMenu, "wait !" + menuOffers, toggleMenu,
+    call("grant/10"), refresh,
+    armed("after"), ...openShare, "click [data-share=\"start\"]", "wait window.gateReached",
+    "eval window.accountAction='remove';true", "expect " + accountRecord, "eval window.releaseGate();true",
+    `wait ${status}==='The relay account changed during upload. Open Share again to share with the current account.'`,
+    deleted("sessionStorage.getItem('lastScript')"), "click [data-share=\"close\"]",
+    "eval window.accountAction='restore';true", "expect " + accountRecord, refresh,
+    ...openShare, "click #share-script-protected",
+    "eval document.getElementById('share-script-password').value=" + JSON.stringify(password) + ";true",
+    "click [data-share=\"start\"]", "wait document.getElementById('share-script-link')?.hidden===false",
+    "eval window.sharedLink=document.querySelector('#share-script-link input').value;true",
+    `expect new RegExp('^${origin.replaceAll(".", "\\\\.")}/\\\\?join=[A-Za-z0-9_-]+#[A-Za-z0-9_-]{43}$').test(window.sharedLink)`,
+    `expect fetch('${probeUrl}/link',{method:'POST',body:window.sharedLink}).then(reply=>reply.status===204)`,
+    "click [data-share=\"close\"]", "wait document.getElementById('shared-pill')",
+    "expect " + secrets, "expect " + membership, "expect " + exported,
+    "click #shared-pill", "wait document.querySelector('[data-sharing=\"naming\"]:not([hidden]):not(:disabled)')",
+    "click [data-sharing=\"naming\"]", "wait document.querySelector('[data-sharing=\"naming\"]').getAttribute('aria-checked')==='true'",
+    `expect fetch('${probeUrl}/naming/'+new URL(window.sharedLink).searchParams.get('join')).then(reply=>reply.text()).then(value=>value==='1')`,
+    "quit"
+  ].join("\n"));
+  const host = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 90_000, signal: t.signal }).catch(error => error);
+  assert.ok(!host.code && !host.killed, [host.stdout, host.stderr, relay.output(), relay.errors()].join("\n"));
+  assert.match(host.stdout, /RESULT: \d+\/\d+ checks passed/);
+  {
+    using db = new DatabaseSync(join(kit.directory, "relay.sqlite"), { readOnly: true });
+    const statuses = db.prepare("SELECT status FROM scripts WHERE owner_account_id = ? ORDER BY status").all(accountId).map(row => row.status);
+    assert.deepEqual(statuses, ["active", "deleted", "deleted", "deleted"]);
+  }
+  assert.ok(link);
+  await writeFile(join(kit.directory, "guest-link.html"), `<!doctype html><a id="invite" href="${link}">Open invitation</a>`);
+  const guestSuite = join(kit.directory, "browser-share-guest.txt");
+  await writeFile(guestSuite, [
+    "open /guest-link.html", "click #invite",
+    "wait document.querySelector('#join-script-password-label')?.hidden===false",
+    "expect location.hash===''",
+    "eval document.querySelector('#join-script-password').value=" + JSON.stringify(password) + ";true",
+    "click #join-script-modal [type=submit]",
+    "wait document.querySelector('#join-script-summary')?.hidden===false",
+    "eval document.querySelector('#join-script-name').value='Guest';true", "click #join-script-modal [type=submit]",
+    "wait document.getElementById('shared-pill')?.getAttribute('aria-label')?.endsWith('Connected')",
+    "quit"
+  ].join("\n"));
+  const guest = await exec(process.execPath, [driver, "--script", guestSuite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 45_000, signal: t.signal }).catch(error => error);
+  assert.ok(!guest.code && !guest.killed, [guest.stdout, guest.stderr].join("\n"));
+  assert.match(guest.stdout, /RESULT: \d+\/\d+ checks passed/);
+  const logs = [host.stdout, host.stderr, guest.stdout, guest.stderr, relay.output(), relay.errors()].join("\n");
+  for (const secret of [code, password, link.split("#")[1]]) assert.equal(logs.includes(secret), false, "captured logs must exclude credentials");
+  t.diagnostic([host, guest].map(result => result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]).join("; "));
+});
+
+test("a browser owner on another origin shares and manages sharing through the relay", { timeout: 90_000 }, async t => {
+  const kit = serverHarness(t, 85_000);
+  const relayOrigin = "http://127.0.0.1:" + await freePort();
+  const appPort = await freePort();
+  const appOrigin = `http://localhost:${appPort}`;
+  const deployment = randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({ SPLITPAGE_PORT: new URL(relayOrigin).port, SPLITPAGE_ALLOWED_ORIGINS: appOrigin, SPLITPAGE_DEPLOYMENT_ID: deployment });
+  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Cross-origin owner" }) });
+  const { accountId } = await created.json();
+  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+  const { code } = await minted.json();
+  kit.redact(code);
+  const enrolled = await relay.owner("accounts/enrol", { method: "POST", headers: { Origin: appOrigin }, body: JSON.stringify({ code }) }, null);
+  assert.equal(enrolled.status, 201);
+  const account = await enrolled.json();
+  kit.redact(account.token);
+  assert.equal((await relay.owner(`accounts/${accountId}/hosting`, { method: "PATCH", body: JSON.stringify({ canHost: true, maxScripts: 2 }) })).status, 204);
+  const signIn = browserExpression(({ key, record, scope }) => new Promise((resolve, reject) => {
+    const open = indexedDB.open("splitpage-relay-accounts", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("credentials");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction("credentials", "readwrite");
+      transaction.objectStore("credentials").put(record, key);
+      transaction.oncomplete = () => {
+        open.result.close();
+        localStorage.setItem("splitpage-relay-account-scope", JSON.stringify(scope));
+        window.confirm = () => true;
+        document.dispatchEvent(new Event("visibilitychange"));
+        resolve(true);
+      };
+    };
+  }), { key: `${relayOrigin}/${deployment}`, record: account, scope: { address: relayOrigin, deployment } });
+  const shareItem = "document.querySelector('#file-menu [data-file-action=\"share-script\"]')";
+  const sharing = name => `document.querySelector('[data-sharing="${name}"]:not([hidden]):not(:disabled)')`;
+  const popoverStatus = "document.querySelector('.sharing-details > p[role=status]')?.textContent";
+  const suite = join(kit.directory, "cross-origin-owner.txt");
+  await writeFile(suite, [
+    "open /index.html", "wait document.querySelectorAll('#rows .row').length > 0",
+    "eval " + signIn,
+    `wait performance.getEntriesByType('resource').some(entry=>entry.name==='${relayOrigin}/api/accounts/${accountId}/hosting')`,
+    "eval document.getElementById('btn-file').click();true",
+    `wait ${shareItem}!==null && !${shareItem}.closest('.menu-group').hidden`,
+    "click #file-menu [data-file-action=\"share-script\"]",
+    "wait document.querySelector('[data-share=\"start\"]')&&!document.querySelector('[data-share=\"start\"]').hidden",
+    "click [data-share=\"start\"]", "wait document.getElementById('share-script-link')?.hidden===false",
+    "eval window.sharedLink=document.querySelector('#share-script-link input').value;true",
+    `expect window.sharedLink.startsWith('${relayOrigin}/?join=')`,
+    "click [data-share=\"close\"]", "wait document.getElementById('shared-pill')?.getAttribute('aria-label')?.endsWith('Connected')",
+    "click #shared-pill", "wait " + sharing("password"), "click [data-sharing=\"password\"]",
+    "wait document.querySelector('#link-password-modal input')",
+    "eval document.querySelector('#link-password-modal input').value='Owner password';true",
+    "click #link-password-modal [type=submit]", "wait !document.getElementById('link-password-modal')",
+    "click #shared-pill", "wait document.querySelector('[data-sharing=\"password\"]')?.textContent==='Change password…'",
+    "wait " + sharing("naming"), "click [data-sharing=\"naming\"]",
+    "wait document.querySelector('[data-sharing=\"naming\"]').getAttribute('aria-checked')==='true'",
+    "wait " + sharing("reset"), "click [data-sharing=\"reset\"]", `wait ${popoverStatus}==='Guest link reset.'`,
+    "wait " + sharing("stop"), "click [data-sharing=\"stop\"]",
+    `wait performance.getEntriesByType('resource').some(entry=>entry.name==='${relayOrigin}/api/scripts/'+new URL(window.sharedLink).searchParams.get('join'))`,
+    "quit"
+  ].join("\n"));
+  const result = await exec(process.execPath, [driver, "--script", suite, "--port", String(appPort), "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 70_000, signal: t.signal }).catch(error => error);
+  const logs = [result.stdout, result.stderr, relay.output(), relay.errors()].join("\n");
+  assert.ok(!result.code && !result.killed, logs);
+  assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
+  assert.doesNotMatch(result.stdout, /CORS/, "no request was blocked by the browser");
+  for (const secret of [code, account.token]) assert.equal(logs.includes(secret), false, "captured logs must exclude credentials");
+  using db = new DatabaseSync(join(kit.directory, "relay.sqlite"), { readOnly: true });
+  const rows = db.prepare("SELECT status, editors_can_name AS naming FROM scripts WHERE owner_account_id = ?").all(accountId);
+  assert.deepEqual(rows.map(row => ({ ...row })), [{ status: "deleted", naming: 1 }]);
+  t.diagnostic(result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
+});

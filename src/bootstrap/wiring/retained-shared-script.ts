@@ -1,4 +1,5 @@
 import { createBrowserNativeLocalStore } from "../../adapters/collab/native/browser-local-store.ts";
+import { createBrowserOwnerSharing } from "../../adapters/collab/native/browser-owner-sharing.ts";
 import { createDesktopNativeLocalStore, noteDesktopSharedScript } from "../../adapters/collab/native/desktop-local-store.ts";
 import type { NativeInvitationStage, NativeLocalStoreOpen, NativeLocalStoreReceipt } from "../../adapters/collab/native/local-store.ts";
 import { applyNativePeerUpdate } from "../../adapters/collab/native/peer-update.ts";
@@ -45,6 +46,7 @@ const desktopSharing = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_C
   }
   : () => undefined;
 const exchangePassword = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? exchangeLinkPassword : null;
+const browserOwnerSharing = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? createBrowserOwnerSharing() : null;
 
 type RetainedReplica = Extract<NativeLocalStoreOpen, { kind: "opened" }>;
 let localCopy: RetainedReplica | null = null;
@@ -227,7 +229,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
   const desktop = desktopPort();
   const sharing = desktopSharing();
   const store = desktop ? createDesktopNativeLocalStore(desktop.nativeReplica, sharing?.manage)
-    : createBrowserNativeLocalStore();
+    : createBrowserNativeLocalStore({
+      indexedDB: globalThis.indexedDB, locks: globalThis.navigator?.locks, storage: globalThis.navigator?.storage,
+      ...(browserOwnerSharing && { manage: browserOwnerSharing })
+    });
   const prepared: { replica?: RetainedReplica; membership?: NativeMembershipRecord } = {};
   let staged: NativeInvitationStage | undefined;
   let preparation: Promise<string | null> | undefined;

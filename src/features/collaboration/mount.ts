@@ -10,8 +10,12 @@ const MESSAGES: Record<Exclude<ShareAttemptResult["kind"], "shared" | "not-confi
   failed: "Could not share this script. Try again.",
   "password-mismatch": "Could not confirm the link password settings. Check that the relay is up to date and try again.",
   "already-used": "Someone is already using the earlier upload. Try again to share a new copy.",
-  "too-large": "This script is too large to send to the relay in one transfer."
+  "too-large": "This script is too large to send to the relay in one transfer.",
+  "account-changed": "The relay account changed during upload. Open Share again to share with the current account.",
+  "not-allowed": "This relay account can’t share scripts. Ask the relay operator to allow it.",
+  "script-limit": "This relay account has reached its limit of shared scripts."
 };
+const FINAL: readonly ShareAttemptResult["kind"][] = ["document-changed", "too-large", "account-changed", "not-allowed", "script-limit"];
 
 export function mountShareDialog(ports: ShareDialogPorts) {
   const focus = document.activeElement;
@@ -128,7 +132,7 @@ export function mountShareDialog(ports: ShareDialogPorts) {
       button("settings").focus();
     } else {
       status.textContent = MESSAGES[result.kind];
-      start.hidden = result.kind === "document-changed" || result.kind === "too-large";
+      start.hidden = FINAL.includes(result.kind);
       if (!start.hidden) start.textContent = "Try again";
       (start.hidden ? close : start).focus();
     }
