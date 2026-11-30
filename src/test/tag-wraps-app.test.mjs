@@ -132,6 +132,29 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
   });
 }
 
+for (const [typed, cat, name] of [["{INT|EXT}", "location", "INT|EXT"], ["{INT|EXT|DAY}", "location", "INT|EXT|DAY"],
+  ["[a|b]", "prop", "a|b"], ["<x^y>", "gear", "x^y"], ["[a^b^c]", "prop", "a^b^c"], ["~x^y~", "vfx", "x^y"], ["~x|y|z~", "vfx", "x|y|z"]]) {
+  test(`${typed} makes one ${cat} tag named ${name}, as it did before | and ^ were wraps`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    type(el, "Shot " + typed.slice(0, -1));
+    assert.equal(el.querySelector(".tag-anchor"), null, "nothing tags before the closing " + typed.slice(-1));
+    assert.deepEqual(records(), []);
+    typeChar(el, typed.slice(-1));
+    assert.equal(field("r1", "visualText"), "Shot " + tag(cat, name.replace(/</g, "&lt;").replace(/>/g, "&gt;")));
+    assert.deepEqual(records(), [[cat, name]]);
+  });
+}
+
+test("|sfx| and ^cast^ still tag after a closed wrap on the line, and after a stray [ further back than a name", async () => {
+  await open([{ id: "r1", visualText: "", audioText: "" }, { id: "r2", visualText: "", audioText: "" }]);
+  type(cellOf("r1", "visualText"), "{kitchen} |rain| ^Ann^");
+  assert.deepEqual(records(), [["location", "kitchen"], ["sound", "rain"], ["cast", "Ann"]]);
+  await open([{ id: "r1", visualText: "[ " + "x".repeat(70), audioText: "" }]);
+  type(cellOf("r1", "visualText"), " |rain| ^Ann^");
+  assert.deepEqual(records(), [["sound", "rain"], ["cast", "Ann"]]);
+});
+
 test("a typed pair that is not a wrap stays plain text and adds no record", async () => {
   await open([{ id: "r1", visualText: "x ", audioText: "" }]);
   const el = cellOf("r1", "visualText");

@@ -7,7 +7,7 @@ import type { TextSpan } from "../../core/text/edits.ts";
 import type { DeepReadonly, DocumentView, Stamp } from "../../application/session/document-session.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 
-type TagShortcut = { open: string; close: string; cat: string };
+type TagShortcut = { open: string; close: string; cat: string; inner?: true };
 type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">;
 type TagGhostState = { cellEl: Element; node: Text; openAt: number; offset: number; phrase: string; entry: TagCompletion };
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
@@ -86,13 +86,24 @@ export function tagIconCss() {
 const TAG_SHORTCUTS: readonly TagShortcut[] = [
   { open: "[", close: "]", cat: "prop" },
   { open: "{", close: "}", cat: "location" },
-  { open: "^", close: "^", cat: "cast" },
+  { open: "^", close: "^", cat: "cast", inner: true },
   { open: "~", close: "~", cat: "vfx" },
-  { open: "|", close: "|", cat: "sound" },
+  { open: "|", close: "|", cat: "sound", inner: true },
   { open: "<", close: ">", cat: "gear" }
 ];
 const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
 const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
+
+function insideOpenWrap(data: string, before: number, offset: number) {
+  const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
+  for (let i = before; i >= stop; i--) {
+    const c = data.charAt(i);
+    if ((TAG_SHORTCUT_CHARS as NonNullable<typeof TAG_SHORTCUT_CHARS>).indexOf(c) === -1) continue;
+    const rule = TAG_SHORTCUT_BY_OPEN.get(c);
+    return !!rule && !(rule.open === rule.close && data.charAt(i - 1) === c);
+  }
+  return false;
+}
 
 function hasShortcutChar(s: string) {
   for (let i = 0; i < s.length; i++) {
@@ -218,6 +229,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const openAt = node.data.lastIndexOf(rule.open, offset - 2);
   if (openAt === -1) return;
   if (rule.open === rule.close && node.data.charAt(openAt - 1) === rule.open) return;
+  if (rule.inner && insideOpenWrap(node.data, openAt - 1, offset)) return;
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
@@ -286,6 +298,7 @@ export function updateTagGhost(cellEl: Element) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
   for (; openAt >= stop; openAt--) {
     rule = TAG_SHORTCUT_BY_OPEN.get(node.data.charAt(openAt));
+    if (rule?.inner && insideOpenWrap(node.data, openAt - 1, offset)) rule = undefined;
     if (rule) break;
   }
   if (!rule) return;
@@ -686,6 +699,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
   TAG_SHORTCUT_CHARS = (function () {
     let s = "";
     TAG_SHORTCUTS.forEach(function (r) {
+      if (r.inner) return;
       if (s.indexOf(r.open) === -1) s += r.open;
       if (s.indexOf(r.close) === -1) s += r.close;
     });
