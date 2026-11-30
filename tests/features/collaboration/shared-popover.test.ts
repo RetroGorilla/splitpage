@@ -54,6 +54,7 @@ test("Sharing & people sends policy, member role and approval changes using the 
       if (change) {
         changes.push(change);
         if (change[0] === "policy") current = { ...current, policy: change[1] };
+        if (change[0] === "request" && change[1] === "other") throw new Error("Request was already decided.");
       }
       return current;
     }
@@ -90,6 +91,7 @@ test("Sharing & people sends policy, member role and approval changes using the 
   await tick();
   assert.deepEqual(changes, [["policy", "approval"], ["member", "account", "viewer"], ["member", "account", null],
     ["request", "device", "viewer"], ["request", "other", null]]);
+  assert.match(details.querySelector("[role=status]")?.textContent ?? "", /Refresh to check whether another owner has decided it/);
   h.collaboration.setRefusal("access-removed");
   assert.equal(details.closest<HTMLElement>("[data-sharing-people]")?.hidden, true);
 });

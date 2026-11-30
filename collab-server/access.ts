@@ -151,7 +151,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const usedInvitationToken = db.prepare("SELECT 1 FROM invitations WHERE token_hash = ?");
   const requestByToken = db.prepare(`SELECT status, approved_invitation_id FROM join_requests
     WHERE token_hash = ? AND script_id = ? AND expires_at > ?`);
-  const requestById = db.prepare(`SELECT status, link_invitation_id, token_hash, display_name FROM join_requests
+  const requestById = db.prepare(`SELECT status, link_invitation_id, token_hash, display_name, approved_access_level FROM join_requests
     WHERE id = ? AND script_id = ? AND expires_at > ?`);
   const pendingRequests = db.prepare(`SELECT id, display_name FROM join_requests
     WHERE script_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at, id`);
@@ -160,7 +160,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const addRequest = db.prepare(`INSERT INTO join_requests
     (id, script_id, link_invitation_id, token_hash, display_name, requested_access_level, status, created_at, expires_at)
     VALUES (?, ?, ?, ?, ?, 'editor', 'pending', ?, ?)`);
-  const resolveRequest = db.prepare(`UPDATE join_requests SET status = ?, resolved_at = ?, approved_invitation_id = ? WHERE id = ?`);
+  const resolveRequest = db.prepare(`UPDATE join_requests SET status = ?, resolved_at = ?, approved_invitation_id = ?, approved_access_level = ? WHERE id = ?`);
   const activeParent = db.prepare("SELECT 1 FROM invitations WHERE id = ? AND script = ? AND kind = 'link' AND revoked = 0");
 
   function transaction<T>(run: () => T): T {
@@ -279,18 +279,19 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     const now = Date.now();
     const pending = requestById.get(id, name, now);
     if (!pending || pending.status === "expired") return false;
-    if (pending.status !== "pending") return true;
+    if (pending.status === "declined") return level === null;
+    if (pending.status === "approved") return pending.approved_access_level === level;
     if (joinPolicy(name) !== "approval" || typeof pending.link_invitation_id !== "string" ||
         !activeParent.get(pending.link_invitation_id, name)) return false;
     if (level === null) {
-      resolveRequest.run("declined", now, null, id);
+      resolveRequest.run("declined", now, null, null, id);
       return true;
     }
     if (typeof pending.display_name !== "string" || !(pending.token_hash instanceof Uint8Array) || !makeDeviceRoom(name)) return false;
     const credential = randomUUID();
     issueRow.run(credential, name, pending.display_name, pending.token_hash, "guest", null, "device",
       pending.link_invitation_id, level, 1);
-    resolveRequest.run("approved", now, credential, id);
+    resolveRequest.run("approved", now, credential, level, id);
     return true;
   }
 
@@ -327,11 +328,18 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           : canManage(match.get(tokenHash(token), name), "sharing:manage");
         if (!allowed || state.get(name)?.status !== "active") return false;
         if (change[0] === "policy") {
-          if (setPolicy.run(change[1], name, change[1]).changes) expireRequests.run(Date.now(), name);
+          if (setPolicy.run(change[1], name, change[1]).changes) {
+            expireRequests.run(Date.now(), name);
+            clearUntouched.run(name);
+          }
           return true;
         }
         const [operation, id, level] = change;
-        if (operation === "request") return resolve(name, id, level);
+        if (operation === "request") {
+          if (!resolve(name, id, level)) return false;
+          clearUntouched.run(name);
+          return true;
+        }
         const current = member.get(name, id)?.access_level;
         if (current === "owner") return false;
         if (current === level) return true;
@@ -339,6 +347,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         if (level !== null && !putMember.run(name, level, now, now, id).changes) return false;
         if (level === null && !removeMember.run(name, id).changes) return true;
         revokeMember.run(name, id);
+        clearUntouched.run(name);
         return true;
       });
     },

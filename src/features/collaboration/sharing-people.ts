@@ -76,7 +76,8 @@ export function mountSharingPeople(host: HTMLElement, request: (change?: Sharing
     } catch {
       if (attempt !== generation) return;
       if (current) render(current);
-      status.textContent = change ? "Could not update sharing. Check the account ID or refresh and try again." : "Could not load sharing.";
+      status.textContent = change?.[0] === "request" ? "Could not decide this request. Refresh to check whether another owner has decided it."
+        : change ? "Could not update sharing. Check the account ID or refresh and try again." : "Could not load sharing.";
     } finally {
       if (attempt === generation) {
         fields.disabled = false;

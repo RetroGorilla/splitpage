@@ -125,6 +125,68 @@ test("a guest approval shows no preview until the owner approves the device", { 
   t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
 
+test("Link policy prefers a signed-in viewer's role and still admits a signed-in non-member by link", { timeout: 45_000 }, async t => {
+  const kit = serverHarness(t, 40_000);
+  const origin = "http://127.0.0.1:" + await freePort();
+  const deployment = randomUUID();
+  const state = kit.seed();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({
+    SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
+    SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
+  });
+  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Verified reader" }) });
+  assert.equal(created.status, 201);
+  const { accountId } = await created.json();
+  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+  assert.equal(minted.status, 201);
+  const { code } = await minted.json();
+  kit.redact(code);
+  const scripts = await Promise.all([true, false].map(async isMember => {
+    const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), state);
+    assert.ok(owner && guest);
+    if (isMember) {
+      const response = await relay.owner(`scripts/${scriptId}/sharing-people`, {
+        method: "PATCH", body: JSON.stringify(["member", accountId, "viewer"])
+      }, owner.token);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).policy, "link");
+    }
+    const link = `${origin}/?join=${scriptId}#${guest.token}`;
+    const page = `/member-${isMember}.html`;
+    await writeFile(join(kit.directory, page), `<!doctype html><a id="invite" href="${link}">Open invitation</a>`);
+    return { scriptId, page, isMember, token: guest.token };
+  }));
+  await writeFile(join(kit.directory, "member-enrol.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
+  const suite = join(kit.directory, "link-member.txt");
+  const credential = "new Promise((resolve,reject)=>{const db=indexedDB.open('splitpage-native-replica-log');db.onerror=reject;db.onsuccess=()=>{const read=db.result.transaction('invitations').objectStore('invitations').get(scope);read.onerror=reject;read.onsuccess=()=>{resolve(read.result);db.result.close()}}})";
+  const assertions = scripts.flatMap(({ scriptId, page, isMember }) => [
+    "open " + page, "click #invite",
+    "wait document.querySelector('#join-script-summary')?.hidden===false",
+    "eval document.querySelector('#join-script-name').value='Unverified alias';true",
+    "click #join-script-modal [type=submit]",
+    "wait !document.querySelector('#join-script-modal') && document.querySelector('#shared-pill')",
+    "click #shared-pill",
+    "wait document.querySelector('#shared-popover [data-connection]').textContent.includes('Connected')",
+    "expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer (read-only)')===" + isMember,
+    "eval window.scope=" + JSON.stringify(deployment + "/" + scriptId) + ";true",
+    "expect " + credential + ".then(grant=>grant.role===" + JSON.stringify(isMember ? "viewer" : "guest") + ")",
+    "expect " + credential + ".then(grant=>fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.json()).then(data=>data.accountDisplayName===" + (isMember ? "'Verified reader'" : "undefined") + ")"
+  ]);
+  await writeFile(suite, [
+    "open /member-enrol.html", "click #enrol", "wait document.getElementById('settings-modal')?.hidden===false",
+    "click #settings-account-enrol",
+    "wait document.querySelector('#settings-account-name')?.textContent==='Signed in as Verified reader'",
+    ...assertions, "quit"
+  ].join("\n"));
+  const { stdout, stderr } = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 35_000, signal: t.signal });
+  assert.match(stdout, /RESULT: \d+\/\d+ checks passed/);
+  assert.equal([code, ...scripts.map(script => script.token)].some(secret =>
+    [stdout, stderr, relay.output(), relay.errors()].some(log => log.includes(secret))), false);
+  t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
+});
+
 async function freePort() {
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");

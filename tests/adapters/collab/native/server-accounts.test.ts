@@ -368,6 +368,10 @@ test("approval grants nothing until an owner approves one device, with bounded a
   const approvals = await Promise.all([edit(["request", firstId, "viewer"]), edit(["request", firstId, "viewer"])]);
   assert.deepEqual(approvals.map(response => response.status), [200, 200]);
   assert.equal((await edit(["request", secondId, null])).status, 200);
+  assert.equal((await edit(["request", secondId, null])).status, 200);
+  assert.equal((await edit(["request", secondId, "editor"])).status, 409);
+  assert.equal((await edit(["request", firstId, null])).status, 409);
+  assert.equal((await edit(["request", firstId, "editor"])).status, 409);
   assert.deepEqual(await (await first.submit()).json(), { status: "approved" });
   assert.deepEqual(await (await run.owner(path + "/join-status", {}, first.token)).json(), { status: "approved" });
   assert.deepEqual(await (await run.owner(path + "/join-status", {}, second.token)).json(), { status: "declined" });
@@ -380,6 +384,56 @@ test("approval grants nothing until an owner approves one device, with bounded a
   for (let i = 0; i < 32; i++) assert.equal((await applicant("Queued").submit()).status, 202);
   assert.equal((await applicant("Overflow").submit()).status, 429);
   assert.equal(db.prepare("SELECT count(*) AS count FROM invitations WHERE script = ? AND kind = 'device'").get(scriptId)?.count, 1);
+});
+
+test("concurrent different approval decisions report one success and preserve the winning role", async t => {
+  const { kit, state, run, read, managementSecret } = await fixture(t);
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state, managementSecret);
+  assert.ok(owner && guest);
+  const path = `scripts/${scriptId}`;
+  const edit = (change: SharingChange) =>
+    run.owner(path + "/sharing-people", { method: "PATCH", body: JSON.stringify(change) }, owner.token);
+  assert.equal((await edit(["policy", "approval"])).status, 200);
+  for (const competingRole of [null, "viewer"] as const) {
+    const requestToken = randomBytes(32).toString("base64url");
+    kit.redact(requestToken);
+    assert.equal((await run.owner(path + "/password-exchange", {
+      method: "POST", body: JSON.stringify({ password: null, requestToken, displayName: "Waiting" })
+    }, guest.token)).status, 202);
+    const list = await (await run.owner(path + "/sharing-people", {}, owner.token)).json() as SharingPeople;
+    const id = list.requests[0]?.id;
+    assert.ok(id);
+    const decisions = ["editor", competingRole] as const;
+    const responses = await Promise.all(decisions.map(role => edit(["request", id, role])));
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+    const succeeded = responses[0]?.ok ? 0 : 1;
+    const winner = decisions[succeeded];
+    using db = read(false);
+    const stored = db.prepare("SELECT status, approved_access_level, approved_invitation_id FROM join_requests WHERE id = ?").get(id);
+    assert.equal(stored?.status, winner === null ? "declined" : "approved");
+    assert.equal(stored?.approved_access_level, winner);
+    if (typeof stored?.approved_invitation_id === "string") {
+      db.prepare("DELETE FROM invitations WHERE id = ?").run(stored.approved_invitation_id);
+    }
+    assert.equal((await edit(["request", id, winner])).status, 200);
+    assert.equal((await edit(["request", id, decisions[1 - succeeded] ?? null])).status, 409);
+  }
+});
+
+test("an operator can configure a new script before its creation token is used without risking delayed abandon", async t => {
+  const { state, run, operator, createAccount, read, managementSecret } = await fixture(t);
+  const { accountId } = await createAccount();
+  const changes: SharingChange[] = [["policy", "approval"], ["member", accountId, "viewer"]];
+  for (const change of changes) {
+    const creation = randomUUID();
+    const { scriptId } = await run.createScriptWithCredentials(creation, state, managementSecret);
+    using db = read();
+    const script = db.prepare("SELECT status, untouched FROM scripts WHERE name = ?");
+    assert.equal(script.get(scriptId)?.untouched, 1);
+    assert.equal((await operator(`scripts/${scriptId}/sharing-people`, "PATCH", change)).status, 200);
+    assert.equal((await operator(`creations/${creation}`, "DELETE")).status, 409);
+    assert.deepEqual({ ...script.get(scriptId) }, { status: "active", untouched: 0 });
+  }
 });
 
 test("members exchange without a link grant, and downgrade and removal revoke live credentials and downloads", { timeout: 20_000 }, async t => {
@@ -395,7 +449,9 @@ test("members exchange without a link grant, and downgrade and removal revoke li
   const exchange = (token: string, proof?: string) => device(path + "/account-credential", token, "POST", { proof });
   assert.equal((await socketAuth(t, port, guest.token, scriptId, true)).reason, "members-only");
   assert.equal((await exchange(stranger.token, guest.token)).status, 403);
-  assert.equal((await exchange(member.token)).status, 403);
+  const nonMember = await exchange(member.token);
+  assert.equal(nonMember.status, 403);
+  assert.deepEqual(await nonMember.json(), { reason: "not-member" });
   assert.equal((await edit(["member", member.accountId, "editor"])).status, 200);
   const credentials = await exchange(member.token);
   assert.equal(credentials.status, 201);

@@ -69,8 +69,11 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         if (proof !== undefined && (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof))) throw new RequestError(400);
         const issued = accounts.exchange(token, script, proof);
         if (!issued) throw new RequestError(403);
-        closeRemovedAccess();
-        reply(201, issued);
+        if (issued === "not-member") reply(403, { reason: "not-member" });
+        else {
+          closeRemovedAccess();
+          reply(201, issued);
+        }
       } else if (path === "/api/accounts/enrol" && method === "POST") {
         const data = await payload(request);
         if (response.destroyed) return true;

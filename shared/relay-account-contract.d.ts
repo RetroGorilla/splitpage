@@ -11,7 +11,7 @@ export type RelayAccountOperation =
 
 export type RelayAccountReply =
   | ({ readonly kind: "signed-in" } & RelayAccountIdentity)
-  | { readonly kind: "signed-out" }
+  | { readonly kind: "signed-out" | "not-member" }
   | { readonly kind: "relay"; readonly deployment: string }
   | { readonly kind: "devices"; readonly devices: readonly RelayAccountDevice[] }
   | { readonly kind: "enrolment"; readonly code: string; readonly expiresAt: number }

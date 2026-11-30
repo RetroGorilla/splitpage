@@ -126,6 +126,30 @@ for (const [name, store] of [["desktop", desktopStore], ["browser", browserStore
   });
 }
 
+test("proofless exchange distinguishes non-members from revoked devices and relay faults", async () => {
+  const stored = { ...metadata, token: deviceToken };
+  const responses = [
+    [() => globalThis.Response.json({ reason: "not-member" }, { status: 403 }), { kind: "not-member" }],
+    [() => new globalThis.Response(null, { status: 400 }), { kind: "not-member" }],
+    [() => new globalThis.Response(null, { status: 403 }), { kind: "failed", reason: "revoked" }],
+    [() => new globalThis.Response(null, { status: 503 }), { kind: "failed", reason: "unreachable" }]
+  ];
+  for (const [reply, expected] of responses) {
+    const invoke = account.createRelayAccountClient({
+      read: () => stored, save() {}, erase() {}
+    }, {
+      parse: URL.parse,
+      timeout: () => globalThis.AbortSignal.timeout(1000),
+      async request(_url, init) {
+        if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+        assert.equal(init.body, "{}");
+        return reply();
+      }
+    });
+    assert.deepEqual(await invoke(address, deployment, ["exchange", "script"]), expected);
+  }
+});
+
 test("desktop refuses the plaintext keystore before consuming a code", async t => {
   const { withoutKeyStore } = desktopStore(t);
   const { request, calls } = relay();

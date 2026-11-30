@@ -9,6 +9,7 @@ import type { JoinDialogPorts, JoinPreview, JoinRequest } from "./ports.ts";
 const RETRY_LINK_CHECK = new Set(["relay-unreachable", "script-too-large-for-connection", "opening-pending"]);
 
 const MESSAGES: Readonly<Record<string, string>> = {
+  "account-refused": "Could not verify this relay account. Check your relay account in Settings and try again.",
   "members-only": "This script is for members only. Sign in to an account the owner has added.",
   "request-limit": "This script has too many approval requests. Try again later.",
   "declined": "The owner declined your request to join.",

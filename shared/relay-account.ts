@@ -110,6 +110,15 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
         ...(op !== "enrol" && account && { Authorization: `Bearer ${account.token}` }),
         ...(body && { "Content-Type": "application/json" })
       } });
+      if (op === "exchange" && second === undefined && !response.ok) {
+        // why: v14 requires proof and returns 400 before checking the device. It has no script membership.
+        if (response.status === 400) return { kind: "not-member" };
+        if (response.status === 403 && fields(await response.json().catch(() => null)).reason === "not-member") {
+          return { kind: "not-member" };
+        }
+        if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
+        if (response.status >= 500) return { kind: "failed", reason: "unreachable" };
+      }
       if (op === "list-devices" || op === "add-device") {
         if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
         if (response.status >= 500) return { kind: "failed", reason: "unreachable" };

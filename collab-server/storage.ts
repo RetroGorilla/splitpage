@@ -168,7 +168,9 @@ const JOIN_REQUESTS_SCHEMA = `CREATE TABLE join_requests (
   created_at INTEGER NOT NULL,
   resolved_at INTEGER,
   expires_at INTEGER NOT NULL,
-  approved_invitation_id TEXT REFERENCES invitations(id) ON DELETE SET NULL
+  approved_invitation_id TEXT REFERENCES invitations(id) ON DELETE SET NULL,
+  approved_access_level TEXT CHECK (approved_access_level IN ('editor', 'viewer')),
+  CHECK ((status = 'approved') = (approved_access_level IS NOT NULL))
 ) STRICT`;
 const CREATE_MEMBERSHIP = `${MEMBERS_SCHEMA}; ${JOIN_REQUESTS_SCHEMA};
   CREATE INDEX join_requests_by_script ON join_requests(script_id, expires_at)`;

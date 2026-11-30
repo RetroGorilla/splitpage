@@ -154,7 +154,7 @@ test("disabling the account after the first version chunk aborts the download an
   const device = accounts.enrol(code.code, "Desk");
   assert.ok(device);
   const issued = accounts.exchange(device.token, NAME, proof);
-  assert.ok(issued);
+  assert.ok(issued && issued !== "not-member");
   const bytes = Buffer.alloc(4 * 1024 * 1024);
   const version = { compressed: zstdCompressSync(bytes), hash: createHash("sha256").update(bytes).digest() };
   const handle = versionRequests({ list: () => [], read: () => version }, access, new Set([ORIGIN]), {

@@ -66,20 +66,18 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
         const endpoint = new URL("/", origin);
         endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
         const relayUrl = endpoint.href;
-        const exchange = approval
+        const invoke = desktop ? desktop.relayAccount : createBrowserRelayAccount();
+        const member = !approval && password === undefined ? await invoke?.(origin, deployment, ["exchange", script]) : undefined;
+        signal.throwIfAborted();
+        if (member?.kind === "failed") {
+          return { kind: "failed", reason: member.reason === "unreachable" ? "relay-unreachable" : "account-refused" };
+        }
+        const exchange = member?.kind === "credential" ? null : approval
           ? await requestJoinApproval(origin, script, token, approval, password ?? null, signal)
           : password === undefined ? null : await exchangeLinkPassword(origin, script, token, password, signal);
         if (exchange?.kind === "failed") return exchange;
-        let credential = exchange?.token ?? token;
-        const seed = await readInvitationSeed(relayUrl, script, credential, signal).catch(async error => {
-          if (!(error instanceof InvitationSnapshotError) || !["members-only", "awaiting-approval"].includes(error.reason) || approval) throw error;
-          const invoke = desktop ? desktop.relayAccount : createBrowserRelayAccount();
-          const member = await invoke?.(origin, deployment, ["exchange", script]);
-          signal.throwIfAborted();
-          if (member?.kind !== "credential") throw error;
-          credential = member.token;
-          return readInvitationSeed(relayUrl, script, credential, signal);
-        });
+        const credential = member?.kind === "credential" ? member.token : exchange?.token ?? token;
+        const seed = await readInvitationSeed(relayUrl, script, credential, signal);
         const preview = openNativeSession({ kind: "stored-script", state: seed.state }, { actor: getEditorName(), sanitize: sanitizeHtml });
         try {
           if (!preview.isStoredScript()) return { kind: "failed", reason: "invalid-script" };
@@ -94,7 +92,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
               const publish = holdDesktopDocumentPublication();
               try {
                 const outcome = await sharedEntry()?.enter({
-                  deployment, script, relayUrl, invitation: { token: credential, ...(credential !== token && { guestLinkToken: token }), ...seed },
+                  deployment, script, relayUrl, invitation: { token: credential, ...(exchange && credential !== token && { guestLinkToken: token }), ...seed },
                   onRelayConnected: connected, onPictureProgress: progress
                 }, joining);
                 if (!outcome?.ok) return outcome?.reason ?? "opening-pending";

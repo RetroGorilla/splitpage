@@ -130,7 +130,8 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
     exchange(token: string, script: string, proof?: string) {
       return transaction(() => {
         const account = authenticate(token);
-        if (account) return access.issueForAccount(script, proof, account);
+        if (!account) return;
+        return access.issueForAccount(script, proof, account) ?? (proof === undefined ? "not-member" as const : undefined);
       });
     }
   };
