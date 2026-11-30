@@ -16,12 +16,13 @@ import { breakLine, deleteRange, markThroughout, replaceText, sliceCell, typingM
 import { cellLength, cleanText, projection } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { tagCategoryId } from "../../core/document/tags.ts";
-import { registryCompletion, registryCompletionOf, registryEntryOf } from "../../core/production/records.ts";
+import { registryEntryOf } from "../../core/production/records.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
 import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import { cueShortcutHint, noteFieldPainted, renderRow } from "../../features/rows/render.ts";
-import { existingPlainTagEnd, hidePlainTagHint, matchPlainTagKeyword, plainTagKeywordAtCaret, plainTagPhrase, showPlainTagHint, updatePlainTagHint } from "../../features/tags/plain-tags.ts";
+import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
+import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { showToolbarTagPicker } from "../../features/tags/toolbar-picker.ts";
 import { undoGesture } from "../../features/undo/routes.ts";
 import { scriptCellOf } from "../richtext.ts";
@@ -30,6 +31,7 @@ import { narrationAt, narrationSurfaceOf, shownNarrationSurface, visualTextSurfa
 import { rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { documentReader } from "./ports/document.ts";
+import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
 import { editAllowed, sessionStamps } from "./session-owner.ts";
@@ -278,17 +280,22 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   let lastWrite: number | null = null;
   let stopWriterPaint: (() => void) | null = null;
   let tagPicker: { readonly cell: HTMLElement; readonly close: () => void; readonly reopen: (focused: string | null) => void } | null = null;
-  let typedTag: {
-    readonly keyword: NonNullable<ReturnType<typeof plainTagKeywordAtCaret>>["kw"];
-    readonly range: NativeTextRange;
-    cell: Element;
-    start: number;
-    readonly peerSelection: ReturnType<NativeInputPorts["native"]["trackVisualPeerSelection"]>;
-    candidates: Parameters<typeof registryCompletion>[0];
-    typed: string;
-    suggestion: string | null;
-    dismissed: string | null;
-  } | null = null;
+  const typedTag = startSharedTagDraft<NativeTextRange, NativeUndoSelectionInput>({
+    document: { current: native.document },
+    text: textServices,
+    surface: visualTextSurface,
+    anchorKeyword: (beat, from, to) => {
+      const result = native.commands.anchorText({ beat, cell: "visual" }, from, to);
+      return result.kind === "anchored" ? result.range : null;
+    },
+    resolveKeyword: anchor => {
+      const source = native.resolveTextSelection(anchor);
+      return source && { from: source.anchor.offset, to: source.head.offset };
+    },
+    trackPeerSelection: native.trackVisualPeerSelection,
+    prepareEdit: structureCaret,
+    onAccepted: labelVisual
+  });
   let emptyWriter: {
     readonly paint: () => void;
     readonly composing: () => boolean;
@@ -1251,7 +1258,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const prior = tagPicker;
     closeTagPicker();
     if (prior?.cell === cell) return;
-    closeTypedTag();
+    typedTag.cancel();
     if (stopped || draft?.composing) { beforePress(); return; }
     const selected = structureCaret(cell, true, true);
     if (!selected) return;
@@ -1303,121 +1310,16 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     open(cell);
   }
 
-  function noteVisualTagKeyword(beat: string): void {
-    if (typedTag) return;
-    const cell = visualTextSurface.cell(beat), at = cell && plainTagKeywordAtCaret(cell);
-    if (!cell || !at) return;
-    const from = domToPos(cell, at.node, at.kwStart);
-    if (from === null) return;
-    const keyword = at.kw, start = from + keyword.length;
-    const anchor = native.commands.anchorText({ beat, cell: "visual" }, from, start);
-    if (anchor.kind !== "anchored") return;
-    const candidates = visualTagCandidates(native.document(), keyword.cat);
-    const peerSelection = native.trackVisualPeerSelection(beat, () => {
-      const active = typedTag?.cell;
-      return active && document.activeElement === active ? readSelection(active, document.getSelection()) : null;
-    });
-    typedTag = { keyword, range: anchor.range, cell, start, peerSelection, candidates, typed: "", suggestion: null, dismissed: null };
-    showPlainTagHint(cell, from, keyword.cat, "");
-  }
-
-  function visualTagCandidates(doc: ReturnType<typeof native.document>, cat: string) {
-    return { productionTags: doc.productionTags.filter(tag => tag?.cat === cat) };
-  }
-
   function beforePeerTagPaint() {
-    const picker = tagPicker, opened = typedTag;
-    if (!picker && !opened) return null;
-    const active = document.activeElement;
+    const picker = tagPicker, active = document.activeElement;
+    const restoreDraft = typedTag.beforePeerPaint(active);
+    if (!picker && !restoreDraft) return null;
     const focusedCategory = active?.closest(".tag-toolbar-picker") && picker?.cell.closest(".field-wrap")?.contains(active)
       ? active.getAttribute("data-tag-cat") : null;
     return (doc: ReturnType<typeof native.document>) => {
       if (picker && tagPicker === picker && !picker.cell.isConnected) picker.reopen(focusedCategory);
-      if (!opened || typedTag !== opened) return;
-      const { beat } = opened.range.target;
-      const cell = visualTextSurface.cell(beat), html = doc.rows.find(row => row.id === beat)?.visualText;
-      const selection = opened.peerSelection.take();
-      if (!cell || !selection || !cell.closest("#rows") || active !== opened.cell ||
-        !visualTextSurface.mayRestore(opened.cell, cell)) { closeTypedTag(); return; }
-      const repainted = cell !== opened.cell;
-      if (repainted) visualTextSurface.place(cell, beat, selection.anchor, selection.head, false);
-      const proposal = selection.anchor === selection.head && typeof html === "string" && visualTagDraft(cell, selection.head, html);
-      if (!proposal) { closeTypedTag(); return; }
-      opened.candidates = visualTagCandidates(doc, opened.keyword.cat);
-      if (repainted || opened.start !== proposal.start) {
-        opened.cell = cell;
-        opened.start = proposal.start;
-        showPlainTagHint(cell, proposal.from, opened.keyword.cat, opened.suggestion ?? "");
-      }
-      refreshVisualTag(beat);
+      restoreDraft?.(doc);
     };
-  }
-
-  function closeTypedTag(): void {
-    if (!typedTag) return;
-    typedTag.peerSelection.dispose();
-    typedTag = null;
-    hidePlainTagHint();
-  }
-
-  function visualTagDraft(cell: Element, offset: number, html: string) {
-    const opened = typedTag;
-    if (!opened || opened.range.target.beat !== cell.getAttribute("data-id")) return null;
-    const source = native.resolveTextSelection(opened.range);
-    if (!source || source.head.offset > offset) return null;
-    const from = source.anchor.offset, start = source.head.offset;
-    const model = scriptCellOf(html), text = projection(model);
-    if (start - from !== opened.keyword.length ||
-      matchPlainTagKeyword(text.slice(Math.max(0, from - 1), start))?.keyword !== opened.keyword.keyword) return null;
-    const limit = existingPlainTagEnd(model, start);
-    if (offset > limit) return null;
-    const end = offset === start ? limit : offset;
-    return { opened, from, start, end, text, typed: text.slice(start, end) };
-  }
-
-  function refreshVisualTag(beat: string): void {
-    const opened = typedTag, caret = document.getSelection();
-    if (!opened || opened.range.target.beat !== beat) return;
-    const { cell, start, keyword, candidates } = opened;
-    const node = caret?.anchorNode;
-    if (!cell.isConnected || !caret || !node || !caret.rangeCount || !caret.isCollapsed || !cell.contains(node)) { closeTypedTag(); return; }
-    const at = domToPos(cell, node, caret.anchorOffset);
-    if (at === null || at < start) { closeTypedTag(); return; }
-    const point = posToDom(cell, start), range = caret.getRangeAt(0).cloneRange();
-    range.setStart(point.node, point.offset);
-    const typed = range.toString().replace(/\u200b/g, "");
-    opened.typed = typed;
-    const suggestion = typed === opened.dismissed ? null : registryCompletion(candidates, keyword.cat, typed)?.name ?? null;
-    if (opened.suggestion === suggestion) return;
-    opened.suggestion = suggestion;
-    updatePlainTagHint(keyword.cat, suggestion ?? "");
-  }
-
-  function completeVisualTag(cell: Element): boolean {
-    if (!typedTag || typedTag.range.target.beat !== cell.getAttribute("data-id")) return false;
-    const selection = cellSelection(cell);
-    if (!selection || selection.from !== selection.to) { closeTypedTag(); return false; }
-    const selected = structureCaret(cell);
-    if (!selected) { closeTypedTag(); return true; }
-    const { beat, offset, before, html } = selected;
-    const proposal = visualTagDraft(cell, offset, html ?? "");
-    if (!proposal) { closeTypedTag(); return false; }
-    const { opened, from, start, end, text, typed } = proposal;
-    const phrase = plainTagPhrase(typed);
-    if (!phrase) { closeTypedTag(); return true; }
-    const doc = native.document(), { cat } = opened.keyword;
-    const completion = opened.suggestion && registryCompletionOf(doc, cat, typed, opened.suggestion);
-    if (opened.suggestion && !completion) {
-      opened.suggestion = registryCompletion(doc, cat, opened.typed)?.name ?? null;
-      updatePlainTagHint(cat, opened.suggestion ?? "");
-      return true;
-    }
-    closeTypedTag();
-    const name = completion ?? registryEntryOf(doc, cat, phrase.name)?.name ?? phrase.name;
-    const wordStart = start + phrase.lead;
-    labelVisual(beat, from, end - phrase.trail, { cat, name, words: phrase.text, prefix: text.slice(from, wordStart), completion },
-      from + (completion ?? phrase.text).length + phrase.trail, before);
-    return true;
   }
 
   function inlineText(cell: Element, text: string, line: boolean): void {
@@ -1640,8 +1542,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const reason = finish();
       if (!reason && anchored.field === "visualText" && anchored.cell.closest("#rows")) {
         updateSplitVisualWhoList(anchored.beat, input);
-        if (input.data?.endsWith(":")) noteVisualTagKeyword(anchored.beat);
-        if (typedTag) refreshVisualTag(anchored.beat);
+        if (input.data?.endsWith(":")) typedTag.start(anchored.beat);
+        typedTag.refresh(anchored.beat);
       }
     }
     else timer = setTimeout(() => {
@@ -1759,7 +1661,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (draft !== buffered) buffered.compositionCaret?.dispose();
     if (!reason && buffered.field === "visualText" && buffered.cell.closest("#rows")) {
       updateSplitVisualWhoList(buffered.beat);
-      if (typedTag) refreshVisualTag(buffered.beat);
+      typedTag.refresh(buffered.beat);
     }
   }
 
@@ -1812,7 +1714,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (titleInput && titleTrack?.input === titleInput) clearTitleTrack();
       if (imeTarget === cell) imeTarget = null;
       const next = (event as FocusEvent).relatedTarget;
-      if (typedTag && visual && next instanceof Element && next !== document.body && visualTextSurface.cellAt(next) !== visual) closeTypedTag();
+      if (typedTag.isOpen() && visual && next instanceof Element && next !== document.body && visualTextSurface.cellAt(next) !== visual) typedTag.cancel();
       if (cell && next instanceof Element && next.closest(ROW_MENU_BUTTON)) {
         insertMenuSelection = captureInsertMenuSelection(cell) ?? insertMenuSelection;
       }
@@ -1824,14 +1726,13 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return;
     }
     if (event.type === "pointerdown") {
-      if (typedTag && target?.closest("#tag-open-hint")) {
-        const active = visualTextSurface.cell(typedTag.range.target.beat);
-        if (active?.closest("#rows")) completeVisualTag(active);
+      if (typedTag.isOpen() && target?.closest("#tag-open-hint")) {
+        typedTag.acceptHint();
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
       }
-      closeTypedTag();
+      typedTag.cancel();
       imeTarget = null;
       lastWriterEnterRefusal = null;
       if (!draft?.composing && !stopped) {
@@ -1869,7 +1770,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         sharedUndoRoute()?.replay?.(undoing);
         return;
       }
-      if (undoing && cell?.matches(UNDO_SURFACES)) { closeTypedTag(); return; }
+      if (undoing && cell?.matches(UNDO_SURFACES)) { typedTag.cancel(); return; }
       if (titleInput) {
         if (key.key === "Enter" || key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End" || key.key === "Tab") {
           finish();
@@ -1877,22 +1778,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         }
         return;
       }
-      if (typedTag && visual?.closest("#rows")) {
-        if (key.key === "Tab" && !modified && !key.altKey && !key.shiftKey && completeVisualTag(visual)) {
+      if (typedTag.isOpen() && visual?.closest("#rows")) {
+        if (key.key === "Tab" && !modified && !key.altKey && !key.shiftKey && typedTag.accept(visual)) {
           event.preventDefault();
           event.stopImmediatePropagation();
           return;
         }
         if (key.key === "Escape") {
-          if (typedTag.suggestion) {
-            typedTag.dismissed = typedTag.typed;
-            refreshVisualTag(typedTag.range.target.beat);
-          } else closeTypedTag();
+          typedTag.dismiss();
           event.preventDefault();
           event.stopImmediatePropagation();
           return;
         }
-        if (enter || key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End") closeTypedTag();
+        if (enter || key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End") typedTag.cancel();
       }
       if (key.key === "Tab" && visual?.closest("#rows")
         && currentWhoList()?.keydown(key, visual, () => refuseCommand(UNSUPPORTED))) {
@@ -1950,7 +1848,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       }
     }
     if (inputType && (cell?.matches(UNDO_SURFACES) || titleInput) && HISTORY.test(inputType)) {
-      closeTypedTag();
+      typedTag.cancel();
       if (visual?.closest("#writer") || titleInput) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -2308,7 +2206,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     draft = null;
     stopWriterPaint?.();
     if (currentWhoList()?.isOpen()) currentWhoList()?.cancel();
-    closeTypedTag();
+    typedTag.cancel();
     closeTagPicker();
     stopPaint();
     stopSize();

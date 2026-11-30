@@ -22,6 +22,10 @@ import type { BulkTagRows } from "../../application/commands/bulk-tags.ts";
 import type { Marks } from "../../core/text/runs.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import type { PreferenceChanges, Preferences } from "../../application/preferences/preferences.ts";
+import type { registryCompletion } from "../../core/production/records.ts";
+import type { CellPoints } from "../../core/text/selection.ts";
+import type { TagCategoryId } from "../../core/document/tags.ts";
+import type { DocumentRow } from "../../core/document/validated.ts";
 
 export interface TagPanelMount extends TagPanelCommands {
   readonly openProductionPanel: () => void;
@@ -36,6 +40,36 @@ export interface PlainTagPorts {
   readonly undo: Pick<UndoControl, "breakCoalescing">;
   readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom">;
 }
+
+export interface TagDraftPorts<T> {
+  readonly candidates: (draft: T) => Parameters<typeof registryCompletion>[0];
+  readonly resetDismissalOnChange: boolean;
+  readonly onEnd: (draft: T | null, reason: "cancel" | "detach" | "accept") => void;
+}
+
+export interface SharedTagDraftPorts<Anchor, Before> {
+  readonly document: { readonly current: () => SharedTagDraftDocument };
+  readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom" | "scriptCellOf">;
+  readonly surface: {
+    readonly cell: (beat: string) => HTMLElement | null;
+    readonly mayRestore: (old: Element, fresh: Element) => boolean;
+    readonly place: (cell: HTMLElement, beat: string, anchor: number, head: number, scroll: boolean) => void;
+  };
+  readonly anchorKeyword: (beat: string, from: number, to: number) => Anchor | null;
+  readonly resolveKeyword: (anchor: Anchor) => CellRange | null;
+  readonly trackPeerSelection: (beat: string, read: () => Pick<CellPoints, "anchor" | "head"> | null) => {
+    readonly take: () => Pick<CellPoints, "anchor" | "head"> | null;
+    readonly dispose: () => void;
+  };
+  readonly prepareEdit: (cell: Element) => { beat: string; offset: number; html: DocumentRow["visualText"]; before: Before } | null;
+  readonly onAccepted: (beat: string, from: number, to: number, label: {
+    cat: TagCategoryId; name: string; words: string; prefix: string; completion: string | null;
+  }, landing: number, before: Before) => void;
+}
+
+export type SharedTagDraftDocument = NonNullable<Parameters<typeof registryCompletion>[0]> & {
+  readonly rows: readonly Pick<DocumentRow, "id" | "visualText">[];
+};
 
 export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "elsewhere";
 
