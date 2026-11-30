@@ -13,6 +13,7 @@ const { mountCommentsFeature } = await import("../bootstrap/wiring/comments.ts")
 const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
 const { openCommentComposer, openCommentsPanel, closeCommentComposer } = await import("../features/comments/comments.ts");
+const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 after(closeApp);
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -229,5 +230,47 @@ test("comments app: remount posts and replies once and dispose clears menus, dra
     assert.equal(name.value.length, 100);
     fire(name, "compositionend");
     assert.ok(name.value.length < 100);
+  } finally { owner.dispose(); }
+});
+
+test("comments app: deleting an overlapped comment unwraps every span in every beat, and one undo restores them", () => {
+  const cmt = (id, inner) => `<span class="cmt-anchor" data-cmt="${id}">${inner}</span>`;
+  const comment = (id, rowId) => ({ id, kind: "anchor", rowId, field: "audioText", anchorId: id, quotedText: "x", author: "Ada", body: "Note " + id,
+    createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", resolved: false, replies: [] });
+  documentTransitions().open({
+    from: { raw: {
+      schema: 2, docId: "d" + "e".repeat(32), title: "Overlapping comments",
+      rows: [
+        { id: "r1", status: "todo", visualText: "Scene", audioText: "a" + cmt("C0", "b" + cmt("C1", "c")) + cmt("C1", "d") },
+        { id: "r2", status: "todo", visualText: cmt("C1", "Shot"), audioText: cmt("C1", "e") + "f" }
+      ],
+      comments: [comment("C0", "r1"), comment("C1", "r1")]
+    } },
+    reason: "comments-overlap"
+  });
+  render();
+  const cells = () => currentDocument().rows.map((row) => [row.visualText, row.audioText]);
+  const text = (html) => { const box = document.createElement("div"); box.innerHTML = html; return box.textContent; };
+  const marks = (id) => cells().flat().join("").split(`data-cmt="${id}"`).length - 1;
+  const beforeCells = cells(), beforeComments = JSON.stringify(currentDocument().comments);
+  assert.equal(marks("C1"), 4);
+  const owner = mount();
+  try {
+    undoOwner().flush();
+    const undoBefore = undoOwner().sizes().undo;
+    openCommentsPanel();
+    fire(document.querySelector('[data-action="comment-menu"][data-id="C1"]'), "click");
+    fire(document.querySelector('[data-action="delete-comment"][data-id="C1"]'), "click");
+    fire(document.querySelector('[data-action="delete-comment"][data-id="C1"]'), "click");
+    assert.deepEqual(currentDocument().comments.map((c) => c.id), ["C0"]);
+    assert.equal(marks("C1"), 0, "no span of the deleted comment keeps its mark");
+    assert.equal(marks("C0"), 1, "the other comment keeps its mark");
+    assert.deepEqual(cells().map((pair) => pair.map(text)), beforeCells.map((pair) => pair.map(text)), "the text is untouched");
+    assert.equal(document.querySelectorAll('#rows .cmt-anchor[data-cmt="C1"]').length, 0);
+    undoOwner().flush();
+    assert.equal(undoOwner().sizes().undo, undoBefore + 1, "the delete is one undo step");
+    assert.equal(undoOwner().undo().ok, true);
+    assert.deepEqual(cells(), beforeCells);
+    assert.equal(JSON.stringify(currentDocument().comments), beforeComments);
   } finally { owner.dispose(); }
 });

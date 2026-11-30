@@ -8,7 +8,7 @@ import type { OperationContext } from "../../application/session/operation.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
 import type { CommentFilter } from "../../application/preferences/preferences.ts";
 import type { ConflictValue } from "../../application/commands/comments.ts";
-import type { RewritePlanner } from "../../application/commands/document-edit.ts";
+import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave } from "../common/typed-drafts.ts";
@@ -611,16 +611,27 @@ function onTypedComment(event: Event): void {
   if (reply) captureReplyDrafts();
 }
 
-function anchorUnwrapped(rowId: string, field: string, cmtId: string): RewritePlanner {
+const ANCHOR_FIELDS: readonly string[] = ["visualText", "audioText"];
+
+function anchorUnwrapped(cmtId: string): RewritePlanner {
+  const selector = '.cmt-anchor[data-cmt="' + safeId(cmtId, "c") + '"]';
   return function (doc) {
-    const row = doc.rows[rowIndexOf(doc, rowId)];
-    if (!row) return [];
-    const container = (ports as CommentsRuntimePorts).text.inertBody(row[field] || "");
-    const anchor = container.querySelector('.cmt-anchor[data-cmt="' + safeId(cmtId, "c") + '"]');
-    if (!anchor) return [];
-    while (anchor.firstChild) (anchor.parentNode as ParentNode).insertBefore(anchor.firstChild, anchor);
-    (anchor.parentNode as ParentNode).removeChild(anchor);
-    return [{ rowId: rowId, field: field, html: container.innerHTML }];
+    const rewrites: CellRewrite[] = [];
+    for (const row of doc.rows) {
+      for (const name of ANCHOR_FIELDS) {
+        const html = row[name];
+        if (typeof html !== "string" || html.indexOf("cmt-anchor") === -1) continue;
+        const container = (ports as CommentsRuntimePorts).text.inertBody(html);
+        const anchors = container.querySelectorAll(selector);
+        if (!anchors.length) continue;
+        anchors.forEach(function (anchor) {
+          while (anchor.firstChild) (anchor.parentNode as ParentNode).insertBefore(anchor.firstChild, anchor);
+          (anchor.parentNode as ParentNode).removeChild(anchor);
+        });
+        rewrites.push({ rowId: row.id, field: name, html: container.innerHTML });
+      }
+    }
+    return rewrites;
   };
 }
 
@@ -675,7 +686,7 @@ export function closeCommentComposer(cancelled?: boolean) {
   if (cancelled && pendingComment) {
     const pending = pendingComment;
     if (native) native.cancel(pending.id);
-    else editComment(unwrapCommentAnchorCommand(anchorUnwrapped(pending.rowId, pending.field, pending.id)));
+    else editComment(unwrapCommentAnchorCommand(anchorUnwrapped(pending.id)));
     drafts?.drop("comment-body-editable", pending.id);
   }
   if (!standalone) { composerVersion++; (document.getElementById("comment-modal") as HTMLElement).hidden = true; }
@@ -782,7 +793,7 @@ function deleteComment(id: string | null) {
   const c = doc.comments[idx] as CommentRenderRecord;
   const native = nativeComments(), standalone = !commentLife();
   if (standalone) dropCommentState(id, true);
-  if ((native?.remove(c.id) ?? editComment(deleteCommentCommand(id as string, anchorUnwrapped(c.rowId, c.field, c.anchorId)))).held) return;
+  if ((native?.remove(c.id) ?? editComment(deleteCommentCommand(id as string, anchorUnwrapped(c.anchorId)))).held) return;
   if (!standalone) dropCommentState(id, true);
 }
 
