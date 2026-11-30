@@ -77,7 +77,9 @@ expect Array.prototype.every.call(document.querySelectorAll('#rundown .rd-block'
 
 eval track().dispatchEvent(new PointerEvent('pointerleave', { bubbles: false, pointerType: 'mouse' }))
 wait RT.lens().Z === null
-eval (async function(){ move(__x); for (var k = 1; k <= 20; k++) { move(__x + k); await new Promise(function(r){ setTimeout(r, 18); }); } return under(__x + 20); })()
+# why: a slow runner must not stretch the 360ms glide past LENS_HOLD_MS (950ms) and turn it into a rest on scene 14,
+# so each step goes as far as the elapsed time at 18ms a pixel says
+eval (async function(){ var t0 = performance.now(); move(__x); var k = 0; while (k < 20) { k = Math.min(20, Math.max(k + 1, Math.ceil((performance.now() - t0) / 18))); move(__x + k); await new Promise(function(r){ setTimeout(r, 18); }); } return under(__x + 20); })()
 sleep 300
 expect under(__x + 20) === 14
 expect window.__muts === 0
