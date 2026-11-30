@@ -111,7 +111,7 @@ const TOUR_STEPS: HelpTourStep[] = [
   {
     selector: ".visual-cell .cell-editable",
     title: "Tag shortcuts",
-    body: "Type [prop], {location}, ~vfx~ or <gear> in a visual note and the closing character makes the tag.",
+    body: "Type [prop], {location}, ^cast^, ~vfx~, |sfx| or <gear> in a visual note and the closing character makes the tag.",
     slug: "help-tagging-and-the-production-breakdown",
     showTaggingHelp: true
   },

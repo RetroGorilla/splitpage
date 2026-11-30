@@ -237,6 +237,20 @@ test("typing a tag shortcut in the Visual box while editing is blocked creates n
   } finally { h.tags?.dispose(); h.writer.dispose(); }
 });
 
+for (const [typed, cat] of [["[kettle]", "prop"], ["^Maya^", "cast"], ["|rain|", "sound"]] as const) {
+  test(`typing ${typed} in the Writer's Visual box makes a ${cat} tag`, () => {
+    const h = harness(false, false, true);
+    try {
+      h.writer.repaint();
+      h.writer.openVisual("a");
+      typeVisual(typed);
+      const tag = visualCell().querySelector(".tag-anchor");
+      assert.equal(tag?.getAttribute("data-tag-cat"), cat);
+      assert.equal(tag?.textContent, typed.slice(1, -1));
+    } finally { h.tags?.dispose(); h.writer.dispose(); }
+  });
+}
+
 test("Tab in the Visual box while editing is blocked does not accept the tag completion", () => {
   const h = harness(false, false, true);
   try {

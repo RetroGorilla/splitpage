@@ -179,6 +179,28 @@ for (const [keyword, cat] of [["prop", "prop"], ["location", "location"], ["cast
   }
 }
 
+async function sharedWrapOutcome(t, open, close) {
+  const { native, peer } = await start(t, "");
+  select(0);
+  type(`Grab ${open}Lamp${close} now`);
+  await exchange(native, peer);
+  const typed = { text: currentDocument().rows[0].visualText, tags: tags(), records: currentDocument().productionTags.length };
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  return { ...typed, undone: currentDocument().rows[0].visualText };
+}
+
+for (const [open, close] of [["[", "]"], ["{", "}"], ["<", ">"], ["^", "^"], ["|", "|"]]) {
+  test(`typing ${open}Lamp${close} in a shared Visual cell does what ~Lamp~ does there`, async t => {
+    let control, got;
+    await t.test("~Lamp~", async st => { control = await sharedWrapOutcome(st, "~", "~"); });
+    await t.test(`${open}Lamp${close}`, async st => { got = await sharedWrapOutcome(st, open, close); });
+    const escaped = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    assert.deepEqual(JSON.parse(escaped(JSON.stringify(got))),
+      JSON.parse(JSON.stringify(control).split("~Lamp~").join(`${open}Lamp${close}`)));
+  });
+}
+
 test("shared toolbar tags can be nested and adjacent", async t => {
   const { native, peer } = await start(t, "red lampcamera");
   toolbar(4, 8, "prop");

@@ -718,12 +718,17 @@ every beat they're in. While you type a tag you've used before,
 
 **The tagging reference**: **File ▸ Help ▸ Tagging reference** (or search commands
 for it) opens a card at the bottom right of the script (a sheet at the
-bottom on a phone). It shows every way to type a tag, each in its tag
-colour: the brackets, and a category's name and a colon for all six
-categories. It stays while you scroll and type, fading while the caret is
-under it. <kbd>Esc</kbd> or **×** closes it. Cast and Music/SFX have no
-brackets: type `Cast:`, `SFX:` or `Music:`, or select the words and press
-**Tag**.
+bottom on a phone). One table shows every category with its icon and tag
+colour, the symbols to wrap words in, and its name and a colon. The other
+script shortcuts sit folded away under the table. It stays while you scroll
+and type, fading while the caret is under it. <kbd>Esc</kbd> or **×**
+closes it.
+
+**Wrap symbols**: type `[gaffer tape]` for a prop, `{kitchen}` for a
+location, `^Maya^` for cast, `~lens flare~` for VFX, `|rain|` for music or
+sound and `<tripod>` for gear. The tag is made the moment you type the
+closing symbol, in either column. In a shared script, use a name and a
+colon, or select the words and press **Tag**.
 
 **Icons on tags**: turn on **Settings ▸ Show icons on tags** to put a small
 icon before each tag as well as its colour: a box for a prop, a pin for a
@@ -763,7 +768,8 @@ One tag can contain another. In Visual text or the writer's Visual box, type
 `SFX: rain on [umbrella]` and press <kbd>Tab</kbd>. The brackets finish the
 inner Prop tag **umbrella**; Tab finishes the outer Music/SFX tag **rain on
 umbrella**. The outer tag stays open while you finish the inner one. You can
-also use location `{park}`, VFX `~glow~` and gear `<camera>` brackets inside
+also use location `{park}`, cast `^Maya^`, VFX `~glow~`, music or sound
+`|thunder|` and gear `<camera>` wraps inside
 an open keyword tag. A second keyword such as `VFX:` inside that draft stays
 ordinary text; use brackets there, or finish the outer tag and use Edit tag
 to add another label.
