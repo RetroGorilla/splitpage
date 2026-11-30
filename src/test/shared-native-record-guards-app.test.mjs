@@ -238,7 +238,7 @@ function trackPresence(t) {
   });
   t.after(dispose);
   return {
-    connect: connected => collaboration.setRelay({ connected, firstSyncDone: true, pendingChangeCount: 0 }),
+    connect: connected => collaboration.setRelay({ connected, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false }),
     last: () => published.at(-1)
   };
 }

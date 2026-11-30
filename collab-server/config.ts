@@ -44,7 +44,8 @@ export function relayConfig(env: NodeJS.ProcessEnv) {
     maxConnectionsPerInvitation: integer(env, "SPLITPAGE_MAX_CONNECTIONS_PER_INVITATION", 8, 1, 10_000),
     maxConnectionsPerGuestInvitation: integer(env, "SPLITPAGE_MAX_CONNECTIONS_PER_GUEST_INVITATION", 24, 1, 10_000),
     maxMessagesPerSecond: integer(env, "SPLITPAGE_MAX_MESSAGES_PER_SECOND", 60, 1, 10_000),
-    maxUploadsInFlight: integer(env, "SPLITPAGE_MAX_UPLOADS_IN_FLIGHT", 4, 1, 4)
+    maxUploadsInFlight: integer(env, "SPLITPAGE_MAX_UPLOADS_IN_FLIGHT", 4, 1, 4),
+    purgeDeletedAfterDays: integer(env, "SPLITPAGE_PURGE_DELETED_AFTER_DAYS", 0, 0, Number.MAX_SAFE_INTEGER)
   };
 }
 

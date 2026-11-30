@@ -25,6 +25,7 @@ export interface CollaborationRelayState {
   readonly connected: boolean;
   readonly firstSyncDone: boolean;
   readonly pendingChangeCount: number;
+  readonly serverSaved: boolean;
 }
 
 export interface CollaborationPictureCounts {
@@ -93,7 +94,7 @@ export const IDLE_COLLABORATION_SNAPSHOT: CollaborationSnapshot = Object.freeze(
   active: false,
   localPending: false,
   localWriteError: null,
-  relay: Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0 }),
+  relay: Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false }),
   pictures: Object.freeze({ checking: 0, uploading: 0, downloading: 0 }),
   refusal: null,
   passwordRecoveryCheck: null,
@@ -138,7 +139,8 @@ function sameError(a: CollaborationLocalWriteError | null, b: CollaborationLocal
 }
 
 function sameRelay(a: CollaborationRelayState, b: CollaborationRelayState): boolean {
-  return a.connected === b.connected && a.firstSyncDone === b.firstSyncDone && a.pendingChangeCount === b.pendingChangeCount;
+  return a.connected === b.connected && a.firstSyncDone === b.firstSyncDone &&
+    a.pendingChangeCount === b.pendingChangeCount && a.serverSaved === b.serverSaved;
 }
 
 function samePictures(a: CollaborationPictureCounts, b: CollaborationPictureCounts): boolean {
@@ -163,7 +165,8 @@ function freezeRelay(relay: CollaborationRelayState): CollaborationRelayState {
   return Object.freeze({
     connected: !!relay.connected,
     firstSyncDone: !!relay.firstSyncDone,
-    pendingChangeCount: Math.max(0, Math.floor(relay.pendingChangeCount || 0))
+    pendingChangeCount: Math.max(0, Math.floor(relay.pendingChangeCount || 0)),
+    serverSaved: !!(relay.connected && relay.firstSyncDone && relay.serverSaved)
   });
 }
 
@@ -252,7 +255,7 @@ export function createCollaborationState(): CollaborationState {
         ...current,
         passwordRecoveryCheck: check,
         pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
-        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })
+        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount, serverSaved: false })
       });
     },
     setRefusal(reason) {
@@ -262,7 +265,7 @@ export function createCollaborationState(): CollaborationState {
         refusal: reason,
         passwordRecoveryCheck: null,
         pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
-        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })
+        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount, serverSaved: false })
       });
     },
     setMergeTooLarge(message) {
@@ -272,7 +275,7 @@ export function createCollaborationState(): CollaborationState {
         mergeTooLarge: message || MERGE_TOO_LARGE_MESSAGE,
         passwordRecoveryCheck: null,
         pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
-        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })
+        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount, serverSaved: false })
       });
     },
     setConnectionProblem(message) {
@@ -282,7 +285,7 @@ export function createCollaborationState(): CollaborationState {
         connectionProblem: message || FIRST_LOAD_INTERRUPTED_MESSAGE,
         passwordRecoveryCheck: null,
         pictures: IDLE_COLLABORATION_SNAPSHOT.pictures,
-        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount })
+        relay: freezeRelay({ connected: false, firstSyncDone: false, pendingChangeCount: current.relay.pendingChangeCount, serverSaved: false })
       });
     },
     noteRestore(beforeSequence) {

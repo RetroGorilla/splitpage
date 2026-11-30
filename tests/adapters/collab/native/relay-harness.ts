@@ -147,6 +147,10 @@ export class RelayLink {
     this.client.terminate();
     this.upstream.terminate();
   }
+
+  deliver(frame: Uint8Array): void {
+    this.client.send(frame);
+  }
 }
 
 export class RelayBridge {

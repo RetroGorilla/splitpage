@@ -94,6 +94,37 @@ function localStore() {
   return store;
 }
 
+test("only positive relay picture evidence survives the transfer, and reconnect clears it", { timeout: 5000 }, async t => {
+  const store = localStore();
+  store.intern(png);
+  assert.deepEqual(await store.persist([pictureHash]), []);
+  let status = 413;
+  let settled = () => {};
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => new Response(null, { status }));
+  const worker = startSharedPictures(http, store, () => {});
+  worker.subscribeCounts(counts => {
+    if (counts.uploading === 0) settled();
+  });
+  t.after(worker.stop);
+  const rejected = new Promise<void>(resolve => { settled = resolve; });
+  worker.track([pictureHash]);
+  await rejected;
+  assert.equal(worker.confirmedOnRelay([pictureHash]), false);
+
+  status = 204;
+  const uploaded = new Promise<void>(resolve => { settled = resolve; });
+  worker.reconnect();
+  await uploaded;
+  assert.equal(worker.confirmedOnRelay([pictureHash]), true);
+
+  status = 413;
+  const rejectedAgain = new Promise<void>(resolve => { settled = resolve; });
+  worker.reconnect();
+  assert.equal(worker.confirmedOnRelay([pictureHash]), false);
+  await rejectedAgain;
+  assert.equal(worker.confirmedOnRelay([pictureHash]), false);
+});
+
 for (const upload of [true, false]) {
   test(upload ? "two copies discover a late upload and refetch damaged bytes" : "a copy exports with a warning when the uploader never returns",
     { timeout: 15_000 }, async t => {
@@ -245,14 +276,14 @@ test("queued remote pictures are counted as downloading instead of checking so s
     const online = sharedSaveStatus({
       ...IDLE_COLLABORATION_SNAPSHOT,
       active: true,
-      relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0 },
+      relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false },
       pictures: worker.counts()
     });
     assert.equal(online.label, "Saved on this device · syncing");
     const offline = sharedSaveStatus({
       ...IDLE_COLLABORATION_SNAPSHOT,
       active: true,
-      relay: { connected: false, firstSyncDone: false, pendingChangeCount: 0 },
+      relay: { connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false },
       pictures: worker.counts()
     });
     assert.equal(offline.label, "Offline · saved on this device");

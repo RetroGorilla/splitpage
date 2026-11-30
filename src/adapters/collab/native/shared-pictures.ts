@@ -13,7 +13,8 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   const access = new AbortController();
   const authorized = AbortSignal.any([signal, access.signal]);
   const pending = new Map<string, PendingPicture>();
-  const confirmed = new Set<string>();
+  const relayConfirmed = new Set<string>();
+  const rejectedUploads = new Set<string>();
   const rejected = new Set<string>();
   const unstored = new Set<string>();
   const countListeners = new Set<(counts: CollaborationPictureCounts) => void>();
@@ -24,8 +25,13 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   let timer: ReturnType<typeof setTimeout> | undefined;
   let working = false;
   let reconnectGeneration = 0;
+  let retryGeneration = 0;
 
   const available = store.isDurable;
+
+  function transferDone(sha: string): boolean {
+    return available(sha) && (readOnly || relayConfirmed.has(sha) || rejectedUploads.has(sha));
+  }
 
   function computeCounts(): CollaborationPictureCounts {
     if (authorized.aborted) return Object.freeze({ checking: 0, uploading: 0, downloading: 0 });
@@ -101,6 +107,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
 
   async function download(sha: string, requestSignal: AbortSignal = authorized) {
     if (requestSignal.aborted) return;
+    const generation = reconnectGeneration;
     setItemKind(sha, "downloading");
     const bytes = await http.download(sha, requestSignal, progress).catch(() => "retry" as const);
     if (requestSignal.aborted) return;
@@ -126,8 +133,8 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     await storePicture(sha, requestSignal);
     if (requestSignal.aborted) return;
     progress?.();
-    confirmed.add(sha);
-    if (available(sha)) {
+    if (generation === reconnectGeneration && current.has(sha)) relayConfirmed.add(sha);
+    if (transferDone(sha)) {
       pending.delete(sha);
       emitCounts();
     } else {
@@ -156,20 +163,22 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
         return;
       }
     }
-    if (readOnly && available(sha)) confirmed.add(sha);
     if (available(sha)) changed();
-    if (confirmed.has(sha) || !available(sha)) return;
+    if (transferDone(sha) || !available(sha)) return;
     const local = store.bytesFor(sha);
     const record = store.recordFor(sha);
     if (!local || !record) return;
     setItemKind(sha, "uploading");
+    const generation = reconnectGeneration;
     const outcome = await http.upload(sha, local, record.mime, requestSignal).catch(() => "retry" as const);
     if (requestSignal.aborted) return;
     if (outcome === "access") {
       handleAccessRefused();
       return;
     }
-    if (outcome === "stored" || outcome === "rejected") confirmed.add(sha);
+    if (generation !== reconnectGeneration) return;
+    if (outcome === "stored") relayConfirmed.add(sha);
+    if (outcome === "rejected") rejectedUploads.add(sha);
   }
 
   function schedule() {
@@ -184,7 +193,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     const entry = [...pending].find(([, item]) => item.due <= Date.now());
     if (!entry) return schedule();
     const [sha, item] = entry;
-    const generation = reconnectGeneration;
+    const generation = retryGeneration;
     working = true;
     try {
       await process(sha, AbortSignal.any([authorized, item.cancel.signal]));
@@ -192,37 +201,43 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       if (authorized.aborted) {
         working = false;
       } else {
-        if (confirmed.has(sha) && available(sha) && pending.get(sha) === item) pending.delete(sha);
+        const finished = transferDone(sha) && pending.get(sha) === item;
+        if (finished) pending.delete(sha);
         emitCounts();
         const backoff = Math.min(30_000, 500 * 2 ** item.attempts++);
-        if (generation === reconnectGeneration) item.due = Date.now() + backoff;
+        if (generation === retryGeneration) item.due = Date.now() + backoff;
         working = false;
         schedule();
+        if (finished) changed();
       }
     }
   }
 
+  function track(refs: Iterable<string>): void {
+    if (authorized.aborted) return;
+    current = new Set(refs);
+    for (const sha of relayConfirmed) if (!current.has(sha)) relayConfirmed.delete(sha);
+    for (const sha of rejectedUploads) if (!current.has(sha)) rejectedUploads.delete(sha);
+    for (const sha of rejected) if (!current.has(sha)) rejected.delete(sha);
+    for (const sha of unstored) if (!current.has(sha)) unstored.delete(sha);
+    for (const [sha, item] of pending) {
+      if (current.has(sha)) continue;
+      item.cancel.abort();
+      pending.delete(sha);
+    }
+    for (const sha of current) {
+      if (!pending.has(sha) && !rejected.has(sha) && !transferDone(sha)) {
+        pending.set(sha, { attempts: 0, due: 0, cancel: new AbortController(), kind: initialKind(sha) });
+      }
+    }
+    emitStorageError();
+    emitCounts();
+    schedule();
+  }
+
   return {
-    track(refs: readonly string[]) {
-      if (authorized.aborted) return;
-      current = new Set(refs);
-      for (const sha of confirmed) if (!current.has(sha)) confirmed.delete(sha);
-      for (const sha of rejected) if (!current.has(sha)) rejected.delete(sha);
-      for (const sha of unstored) if (!current.has(sha)) unstored.delete(sha);
-      for (const [sha, item] of pending) {
-        if (current.has(sha)) continue;
-        item.cancel.abort();
-        pending.delete(sha);
-      }
-      for (const sha of current) {
-        if (!pending.has(sha) && !rejected.has(sha) && !(confirmed.has(sha) && available(sha))) {
-          pending.set(sha, { attempts: 0, due: 0, cancel: new AbortController(), kind: initialKind(sha) });
-        }
-      }
-      emitStorageError();
-      emitCounts();
-      schedule();
-    },
+    track,
+    confirmedOnRelay: (refs: readonly string[]) => !authorized.aborted && refs.every(sha => relayConfirmed.has(sha)),
     counts: () => lastCounts,
     subscribeCounts(listener: (counts: CollaborationPictureCounts) => void) {
       if (authorized.aborted) return () => {};
@@ -237,7 +252,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     },
     retryStorage() {
       if (authorized.aborted || !unstored.size) return;
-      reconnectGeneration++;
+      retryGeneration++;
       for (const sha of unstored) {
         const item = pending.get(sha);
         if (item) item.due = 0;
@@ -269,8 +284,12 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     reconnect() {
       if (authorized.aborted) return;
       reconnectGeneration++;
+      retryGeneration++;
+      relayConfirmed.clear();
+      rejectedUploads.clear();
       for (const item of pending.values()) item.due = 0;
-      schedule();
+      track(current);
+      changed();
     },
     stop() {
       lifetime.abort();

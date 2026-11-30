@@ -125,7 +125,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   const enter = () => sharedEntry()?.enter(entry);
   const depart = () => {
     if (departure === "leave") return sharedEntry()?.leave();
-    collaborationState().setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0 });
+    collaborationState().setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
     const controls = retainedSharingControls();
     assert.ok(controls);
     return controls.manage("stop");

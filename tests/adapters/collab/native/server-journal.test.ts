@@ -477,11 +477,11 @@ for (const save of ["store", "restore", "replay"] as const) {
     db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(Y.encodeStateAsUpdate(legacy), NAME);
     db.prepare("INSERT INTO history_snapshots VALUES (?, 1, 1, 'yjs-v2+zstd', ?, '[]', 'store')")
       .run(NAME, zstdCompressSync(cut));
-    db.exec("DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
+    db.exec("ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
     assert.equal(verifyDatabase(db), 11);
     const run = kit.launch(DEFER_STORE, PROCESS);
     const port = await run.port();
-    assert.equal(verifyDatabase(db), 12);
+    assert.equal(verifyDatabase(db), 13);
     if (save === "replay") {
       db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(NAME, edit);
     }
@@ -519,7 +519,7 @@ test("v11 upgrade backs up the source and rolls back both tables if migration is
   kit.seed();
   kit.provision(NAME);
   using db = new DatabaseSync(join(kit.directory, DB_NAME));
-  db.exec("DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
+  db.exec("ALTER TABLE scripts DROP COLUMN deleted_at; DROP TABLE update_journal; DROP TABLE update_quarantine; PRAGMA user_version = 11");
   assert.equal(verifyDatabase(db), 11);
   db.exec("CREATE TABLE update_quarantine (conflict TEXT)");
   assert.throws(() => openWriter(kit.directory, 11).close(), /could not be opened or initialized/);
@@ -527,7 +527,7 @@ test("v11 upgrade backs up the source and rolls back both tables if migration is
   assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'update_journal'").get(), undefined);
   db.exec("DROP TABLE update_quarantine");
   await kit.launch({}, PROCESS).port();
-  assert.equal(verifyDatabase(db), 12);
+  assert.equal(verifyDatabase(db), 13);
   const [archive] = readdirSync(join(kit.directory, "backups"));
   assert.ok(archive);
   using before = new DatabaseSync(join(kit.directory, "backups", archive, DB_NAME), { readOnly: true });

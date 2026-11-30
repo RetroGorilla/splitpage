@@ -45,7 +45,7 @@ function editor(t: TestContext) {
   });
   const dispose = mountPresenceView(ports);
   t.after(dispose);
-  const connect = (connected: boolean) => collaboration.setRelay({ connected, firstSyncDone: true, pendingChangeCount: 0 });
+  const connect = (connected: boolean) => collaboration.setRelay({ connected, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   const sample = () => t.mock.timers.tick(100);
   collaboration.enter();
   connect(true);
