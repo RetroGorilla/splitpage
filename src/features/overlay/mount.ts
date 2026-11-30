@@ -3,6 +3,8 @@ import { inFront } from "../../application/screen.ts";
 import type { ScreenState } from "../../application/screen.ts";
 import { writerFocusTarget } from "../common/writer-focus.ts";
 
+declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
+
 export interface OverlayPorts {
   readonly screen: () => ScreenState;
   readonly closeRowMenus: () => void;
@@ -73,7 +75,8 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
         const el = e.target;
         if (!el?.closest) return;
         if (el.closest("#writer")) return;
-        if (el.closest(".topbar, #comments-panel, #wpm-editor, #identity-editor, #tag-edit-action, #shared-popover")) return;
+        if (el.closest(".topbar, #comments-panel, #wpm-editor, #identity-editor, #tag-edit-action")) return;
+        if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && el.closest("#shared-popover")) return;
         if (el.closest(".toast")) return;
         const back = writerFocusTarget(doc);
         if (back) ports.focus(back);
