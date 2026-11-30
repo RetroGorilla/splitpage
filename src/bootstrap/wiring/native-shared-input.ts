@@ -8,7 +8,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
-import { brollMarkerLines } from "../../core/production/broll.ts";
+import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
 import { beatPos, enterAt, HEADING_MARKER, headingPos, startsParagraph } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
@@ -2067,8 +2067,9 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       || !!beat && target instanceof Element && target.matches(selector) && target.getAttribute("data-id") === beat
       && target.getAttribute("data-field") === field);
     const wrap = cell.closest(".field-wrap");
-    const closeBroll = !!beat && field === "visualText" && !!cell.closest("#rows") &&
-      brollMarkerLines(scriptCellOf(cell.innerHTML)).some(({ marker }) => !marker.key || native.brollClaimState(marker.id) === "unnamed");
+    const visual = beat && field === "visualText" && cell.closest("#rows") ? scriptCellOf(cell.innerHTML) : null;
+    const closeBroll = visual && (brollMarkerLines(visual).some(({ marker }) => !marker.key || native.brollClaimState(marker.id) === "unnamed")
+      || brollNameJoins(visual, id => native.brollClaimState(id) === "named").size > 0);
     function finishBroll(): void {
       if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;
       try {

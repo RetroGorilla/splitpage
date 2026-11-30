@@ -361,14 +361,26 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   });
   s.brollShots = (s.brollShots as Bag[]).filter(function (b) { return b.name; });
   const readers = ports.readers;
-  // why: an older copy's saved shot name identifies the continuation without mistaking other prose for a shot.
+  // why: a saved shot record distinguishes a split shot from an unused label.
   const scriptShotNames = new Map((s.brollShots as BrollShot[]).filter(shot => shot.origin === "script").map(shot => [shot.id, shot.name]));
+  const seenKeys = new Set<string>(), repeatedKeys = new Set<string>();
+  if (scriptShotNames.size) for (const row of (s as ValidatedDocument).rows) {
+    const html = row.visualText;
+    if (!html?.includes("data-broll-id=")) continue;
+    for (const run of readers.cellOf(html)) {
+      if (run.atom !== "broll" || !scriptShotNames.has(run.id)) continue;
+      if (seenKeys.has(run.id)) repeatedKeys.add(run.id);
+      seenKeys.add(run.id);
+    }
+  }
+  for (const id of repeatedKeys) scriptShotNames.delete(id);
   const storedName = (id: string) => scriptShotNames.get(id);
+  const knownShot = (id: string) => scriptShotNames.has(id);
   if (scriptShotNames.size) for (const row of (s as ValidatedDocument).rows) {
     const html = row.visualText;
     if (!html?.includes("data-broll-id=") || !html.includes("<br>")) continue;
     const cell = readers.cellOf(html);
-    const joins = brollNameJoins(cell, (id, name) => storedName(id) === name, true, id => !!storedName(id));
+    const joins = brollNameJoins(cell, knownShot, knownShot);
     if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
   }
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };

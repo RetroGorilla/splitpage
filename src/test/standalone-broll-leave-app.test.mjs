@@ -78,7 +78,7 @@ for (const row of ROWS) test(`standalone leave: ${row.name}`, () => {
   assert.deepEqual({ left, entries: after.undo - before.undo, undone: read() }, { left: row.left, entries: 1, undone: row.undone });
 });
 
-test("standalone leave: a name below an empty key moves inline and survives save and reopen", () => {
+for (const breaks of [1, 2]) test(`standalone leave: a name below an empty key with ${breaks} line break(s) round-trips inline`, () => {
   adoptReplacement(migrateRows({ title: "Standalone B-roll", paragraphsDecided: true, rows: [
     { id: "r1", audioText: "Pour the coffee" }, { id: "r2", audioText: "Other" }
   ] }));
@@ -91,13 +91,13 @@ test("standalone leave: a name below an empty key moves inline and survives save
   const event = new window.InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
   Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
   assert.equal(visual().dispatchEvent(event), true);
-  document.getSelection().getRangeAt(0).insertNode(document.createElement("br"));
+  for (let i = 0; i < breaks; i++) document.getSelection().getRangeAt(0).insertNode(document.createElement("br"));
   visual().dispatchEvent(new window.InputEvent("input", { inputType: "insertLineBreak", bubbles: true }));
-  type(visual(), 3, "Desk");
+  type(visual(), 2 + breaks, "Desk");
   other.focus();
   const stored = parseSplitpageFile(buildSplitpageFile(captureExportDocument()));
   const reopened = migrateRows(structuredClone(stored));
-  const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk";
+  const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk" + "<br>".repeat(breaks - 1);
   assert.deepEqual({
     editor: currentDocument().rows[0].visualText,
     saved: stored.rows[0].visualText,

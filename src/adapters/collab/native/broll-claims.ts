@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { NATIVE_BROLL_GAP } from "./inline.ts";
+import { NATIVE_BROLL_GAP, nativeItemLength } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
@@ -41,7 +41,6 @@ export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: numb
 
 interface Claim {
   readonly source: string;
-  readonly name: string;
   readonly state: "removed" | "unnamed" | "named";
 }
 
@@ -54,9 +53,8 @@ export function nativeBrollClaims(root: NativeRoots["shots"]): ReadonlyMap<strin
     if (!(record instanceof Y.Map)) continue;
     const source = record.get(NATIVE_BROLL_SOURCE);
     if (typeof source !== "string" || !source) continue;
-    const storedName = decodeNativeValue(record.get(NAME))?.value;
-    const name = typeof storedName === "string" ? storedName : "";
-    claims.set(id, { source, name, state: record.get("removed") === true ? "removed" : name ? "named" : "unnamed" });
+    const name = decodeNativeValue(record.get(NAME))?.value;
+    claims.set(id, { source, state: record.get("removed") === true ? "removed" : typeof name === "string" && name ? "named" : "unnamed" });
   }
   return claims;
 }
@@ -77,6 +75,7 @@ interface NativeBrollHidden {
 export interface NativeBrollCellLayout {
   readonly objects: readonly StoredEmbed[];
   readonly embeds: readonly StoredEmbed[];
+  readonly repeatedGap: boolean;
   claimFold?: { readonly claims: Claims; readonly hidden: NativeBrollHidden };
 }
 
@@ -102,28 +101,65 @@ const NO_EMBEDS: readonly StoredEmbed[] = Object.freeze([]);
 
 export function readNativeBrollLayout(items: readonly NativeDeltaItem[], previous?: NativeBrollCellLayout): NativeBrollCellLayout {
   const prior = previous?.objects ?? NO_EMBEDS;
-  let count = 0, changed: StoredEmbed[] | undefined;
-  for (const { insert } of items) {
-    if (typeof insert === "string") continue;
+  let count = 0, changed: StoredEmbed[] | undefined, previousGap: unknown, repeatedGap = false;
+  for (const { insert, attributes } of items) {
+    const gap = typeof insert === "string" ? attributes?.[NATIVE_BROLL_GAP] : undefined;
+    if (typeof insert === "string") {
+      repeatedGap ||= typeof gap === "string" && (gap === previousGap || insert.length > 1) && !insert.trim();
+      previousGap = gap;
+      continue;
+    }
+    previousGap = undefined;
     if (!changed && prior[count] !== insert) changed = prior.slice(0, count);
     changed?.push(insert);
     count++;
   }
-  if (previous && !changed && count === prior.length) return previous;
+  if (previous && !changed && count === prior.length && repeatedGap === previous.repeatedGap) return previous;
   const objects = changed ?? (count ? prior.slice(0, count) : NO_EMBEDS);
   const embeds = objects.length ? objects.filter(embed => typeof embed[NATIVE_BROLL_SOURCE] === "string" &&
     typeof embed.k === "string" && typeof embed.label === "string") : NO_EMBEDS;
-  return { objects, embeds };
+  return { objects, embeds, repeatedGap };
 }
 
-export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
-  if (layout.embeds.length < 2) return items;
-  if (layout.claimFold?.claims !== claims) layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
-  const { embeds, gaps } = layout.claimFold.hidden;
-  if (!embeds.size) return items;
-  return items.map(item => {
+export function projectNativeBrollCell(text: Y.Text, items: readonly NativeDeltaItem[], claims: Claims,
+  layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
+  if (!layout.embeds.length) return items;
+  if (layout.embeds.length > 1 && layout.claimFold?.claims !== claims) {
+    layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
+  }
+  const hidden = layout.claimFold?.hidden;
+  if (!hidden?.embeds.size && !layout.repeatedGap) return items;
+  let offset = 0, priorGap: unknown, author: number | undefined;
+  const projected: NativeDeltaItem[] = [];
+  for (const item of items) {
+    const start = offset;
+    offset += nativeItemLength(item);
     const gap = item.attributes?.[NATIVE_BROLL_GAP];
-    const folded = typeof item.insert === "string" ? typeof gap === "string" && gaps.has(gap) : embeds.has(item.insert);
-    return folded ? { ...item, brollFolded: true } : item;
-  });
+    if (typeof item.insert === "string" && typeof gap === "string" && hidden?.gaps.has(gap)) {
+      projected.push({ ...item, brollFolded: true });
+      continue;
+    }
+    if (!layout.repeatedGap || typeof item.insert !== "string" || typeof gap !== "string" || !claims.has(gap) || item.insert.trim()) {
+      priorGap = undefined;
+      projected.push(typeof item.insert !== "string" && hidden?.embeds.has(item.insert) ? { ...item, brollFolded: true } : item);
+      continue;
+    }
+    // why: concurrent closes insert the same generated whitespace under one shot's gap mark.
+    const client = (at: number) => Y.createRelativePositionFromTypeIndex(text, start + at).item?.client;
+    const first = client(0);
+    if (gap !== priorGap) author = first;
+    priorGap = gap;
+    let part = 0, folded = first !== author;
+    for (let at = 1; at < item.insert.length; at++) {
+      const next = client(at) !== author;
+      if (next === folded) continue;
+      const run = { ...item, insert: item.insert.slice(part, at) };
+      projected.push(folded ? { ...run, brollFolded: true } : run);
+      part = at;
+      folded = next;
+    }
+    const run = part ? { ...item, insert: item.insert.slice(part) } : item;
+    projected.push(folded ? { ...run, brollFolded: true } : run);
+  }
+  return projected;
 }

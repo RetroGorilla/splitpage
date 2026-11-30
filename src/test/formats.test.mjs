@@ -182,6 +182,30 @@ test("an older shared copy moves a saved shot name inline and keeps all shots on
   }
 });
 
+for (const [tail, name] of [["<br>Desk side", "Desk side"], ["", "Desk"]]) {
+  test(`migrating a saved keyed shot twice keeps its fields with ${tail ? "an edited continuation" : "a terminal label"}`, () => {
+    const id = "bs-visual-1c8pzym-1h-1c8pzym-1k-0";
+    const older = { schema: 2, title: "Older shot", rows: [{
+      id: "r1", visualText: `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> ${tail}`
+    }], brollShots: [{ id, name: "Desk", notes: "Keep this angle", status: "shot", origin: "script" }] };
+    const once = migrateRows(older), twice = migrateRows(structuredClone(once));
+    assert.deepEqual(twice.brollShots, once.brollShots);
+    assert.deepEqual(twice.brollShots.map(shot => [shot.id, shot.name, shot.notes, shot.status]), [[id, name, "Keep this angle", "shot"]]);
+    if (tail) assert.match(twice.rows[0].visualText, /<\/span> Desk side$/);
+  });
+}
+
+test("migration keeps a comment anchor that covers only the indentation of a B-roll continuation", () => {
+  const key = '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span>';
+  const anchor = '<span class="cmt-anchor" data-cmt="comment1"> </span>';
+  const source = { schema: 2, title: "Commented shot", rows: [{ id: "r1", visualText: key + "<br>" + anchor + "Desk" }],
+    brollShots: [{ id: "shot1", name: "Desk", origin: "script" }],
+    comments: [{ id: "comment1", rowId: "r1", anchorId: "comment1", field: "visualText", body: "Keep this angle" }] };
+  const once = migrateRows(source), twice = migrateRows(structuredClone(once));
+  assert.equal(twice.rows[0].visualText, key + anchor + "Desk");
+  assert.deepEqual(twice.comments.map(comment => [comment.id, comment.rowId, comment.anchorId]), [["comment1", "r1", "comment1"]]);
+});
+
 test("a .splitpage file that carries serverDocId opens and saves as before, the field kept and the content unchanged", () => {
   const s = fixture();
   const file = JSON.stringify(Object.assign(JSON.parse(buildSplitpageFile(exportDocumentOf(s))), { serverDocId: "srv-doc-7" }));

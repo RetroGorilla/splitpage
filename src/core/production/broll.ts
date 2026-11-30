@@ -192,26 +192,30 @@ function brollMarkerText(line: BrollLine, marker: BrollMarker): string {
   return marker.rest ? brollLineText(marker.rest) : brollLineText(line.items).slice(marker.strip);
 }
 
-export function brollNameJoins(cell: readonly Run[], accept: (id: string, name: string) => boolean,
-  acrossBlankLines = false, restoredKey?: (id: string) => boolean): ReadonlyMap<number, BrollNameJoin> {
-  const lines = brollCellLines(cell), joins = new Map<number, BrollNameJoin>();
+export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boolean,
+  restoredKey?: (id: string) => boolean): ReadonlyMap<number, BrollNameJoin> {
+  const joins = new Map<number, BrollNameJoin>();
+  if (!cell.some(run => !run.atom && run.text.includes("\n"))) return joins;
+  const lines = brollCellLines(cell);
   let text: string | undefined;
   for (const [index, line] of lines.entries()) {
     const marker = brollLineMarker(line.items, restoredKey);
-    if (!marker || brollMarkerText(line, marker).trim()) continue;
+    if (!marker || !accept(marker.id) || brollMarkerText(line, marker).trim()) continue;
     text ??= projection(cell);
     const labelEnd = marker.key ? marker.key.pos + 1 : line.start + (marker.strip ?? 0);
     if (text.slice(labelEnd, line.end).trim()) continue;
     let at = index + 1;
     let next = lines[at];
-    while (acrossBlankLines && next && !text.slice(next.start, next.end).trim()) next = lines[++at];
+    while (next && !text.slice(next.start, next.end).trim()) next = lines[++at];
     if (!next || brollLineMarker(next.items, restoredKey)) continue;
     const name = cappedName(brollLineText(next.items), BROLL_NAME_MAX);
-    if (!name || !accept(marker.id, name)) continue;
+    if (!name) continue;
     const nextText = text.slice(next.start, next.end);
-    const to = next.start + nextText.length - nextText.trimStart().length;
+    const nameStart = next.start + nextText.length - nextText.trimStart().length;
+    const anchored = next.items.find(item => item.pos < nameStart && item.marks.cmt?.length);
+    const to = anchored?.pos ?? nameStart;
     const from = line.end;
-    const space = !!text.charAt(from - 1).trim();
+    const space = to === nameStart && !!text.charAt(from - 1).trim();
     joins.set(line.start, { from, to, after: next.end, blankEnd: next.start, space });
   }
   return joins;
@@ -246,8 +250,8 @@ export function brollInCell(cell: readonly Run[], storedName?: (id: string) => s
     const savedName = !item.name && item.id ? storedName?.(item.id) : undefined;
     if (savedName) {
       const first = item.desc.findIndex(line => !!line.trim());
-      if (first !== -1 && cappedName(item.desc[first] ?? "", BROLL_NAME_MAX) === savedName) {
-        item.name = savedName;
+      if (first !== -1) {
+        item.name = cappedName(item.desc[first] ?? "", BROLL_NAME_MAX);
         item.desc.splice(first, 1);
       }
     }
@@ -579,7 +583,9 @@ export function planBrollRecordsInState(
       const rec = shots[at] as BrollShot;
       claimed[rec.id] = true;
       if (key && lines && !lines.held.has(key)) lines.held.set(key, rec.id);
-      if (rec.name !== found.name || rec.desc !== found.desc) plan.rename.push({ at: at, name: found.name, desc: found.desc });
+      if (found.name && (rec.name !== found.name || rec.desc !== found.desc)) {
+        plan.rename.push({ at: at, name: found.name, desc: found.desc });
+      }
       return;
     }
     if (!found.name) return;

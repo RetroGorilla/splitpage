@@ -782,10 +782,48 @@ test("Split: a stored shared shot with a split line keeps its name and joins on 
   await new Promise(setImmediate);
   assert.match(hook.read().app.rows[0].visualText, /<br>Desk$/);
   assert.deepEqual(currentBrollRecords().brollEntries().map(shot => [shot.name, shot.desc]), [["Desk", ""]]);
-  written(hook.nativePeer.closeBroll("r1"));
+  cell("r1", "visualText").focus();
+  cell("r2").focus();
   await new Promise(setImmediate);
   assert.deepEqual(hook.read().app, hook.read().peer);
   assert.equal(hook.read().app.rows[0].visualText, inline);
+});
+
+test("concurrent closes of one shared shot keep a single separator and blank line through Undo and Redo", t => {
+  const seed = source(t, [["r1", "Hello", "Desk<br>Film at dawn"]]);
+  const reference = { beat: "r1", cell: "visual" };
+  const start = seed.commands.anchorText(reference, 0);
+  assert.equal(start.kind, "anchored");
+  written(seed.commands.typeText(start.range, "B-roll: ", {}));
+  written(seed.commands.closeBroll("r1"));
+  const gap = seed.commands.anchorText(reference, 1, 2);
+  assert.equal(gap.kind, "anchored");
+  written(seed.commands.typeText(gap.range, "\n\n", {}));
+  const before = seed.encodeState();
+  const editor = openCopy(t, before), peer = openCopy(t, before);
+  const exchange = (from, to) => assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
+  written(editor.commands.closeBroll("r1"));
+  written(peer.commands.closeBroll("r1"));
+  exchange(editor, peer);
+  exchange(peer, editor);
+  const shot = seed.document().brollShots[0];
+  const expected = `<span class="broll-key" data-broll-id="${shot.id}" contenteditable="false">B-roll:</span> Desk<br><br>Film at dawn`;
+  function check(visualText = expected) {
+    const late = openCopy(t, editor.encodeState());
+    for (const copy of [editor, peer, late]) {
+      assert.equal(copy.document().rows[0].visualText, visualText);
+      assert.deepEqual(copy.document().brollShots.map(({ id, name }) => [id, name]), [[shot.id, "Desk"]]);
+    }
+  }
+  check();
+  written(editor.commands.undo());
+  exchange(editor, peer);
+  const undone = editor.document().rows[0].visualText;
+  assert.match(undone, /<\/span><br><br> Desk<br><br>Film at dawn$/);
+  check(undone);
+  written(editor.commands.redo());
+  exchange(editor, peer);
+  check();
 });
 
 test("ordinary edits beside a B-roll chip do not rescan the rendered cell for folds", () => {

@@ -814,7 +814,7 @@ export class NativeScriptReader {
     const stored = text.toDelta() as NativeDeltaItem[];
     const layout = readNativeBrollLayout(stored, this.visualLayouts.get(text));
     this.visualLayouts.set(text, layout);
-    const items = projectNativeBrollCell(stored, this.brollClaims(), layout);
+    const items = projectNativeBrollCell(text, stored, this.brollClaims(), layout);
     this.visualDeltas.set(text, items);
     if (layout.embeds.length) this.visualClaimRows.add(beat);
     else this.visualClaimRows.delete(beat);
