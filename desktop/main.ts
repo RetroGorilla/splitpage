@@ -91,7 +91,9 @@ const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const crypto: typeof NodeCrypto = require("node:crypto");
 const { spawn }: { spawn: (command: string | null, args: readonly string[], options: NodeChildProcess.SpawnOptions) => NodeChildProcess.ChildProcess } = require("node:child_process");
 const { execFile }: Pick<typeof NodeChildProcess, "execFile"> = require("node:child_process");
-const { registerHandoffScheme }: { registerHandoffScheme: typeof HandoffRegistration.registerHandoffScheme } = require("./handoff-registration.ts");
+const { registerHandoffScheme, writeHandoffEntry }: {
+  registerHandoffScheme: typeof HandoffRegistration.registerHandoffScheme; writeHandoffEntry: typeof HandoffRegistration.writeHandoffEntry
+} = require("./handoff-registration.ts");
 const { createDraftStore, MAX_BODY_BYTES }: { createDraftStore: typeof Drafts.createDraftStore; MAX_BODY_BYTES: typeof Drafts.MAX_BODY_BYTES } = require("./drafts.ts");
 const {
   filesToOpenFrom, pathKey, createFileRegistry, readFileEntry
@@ -2384,13 +2386,10 @@ async function waitForTestStartupGate(gate: string): Promise<void> {
 
 app.whenReady().then(async () => {
   if (COLLAB_UI && !TEST_MODE) {
-    registerHandoffScheme({
+    void registerHandoffScheme({
       platform: process.platform, app, scheme: handoffScheme, productName: app.getName(),
       execPath: process.execPath, appDir: __dirname, env: process.env, home: app.getPath("home"),
-      writeFile(file, text) {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, text, { mode: 0o644 });
-      },
+      writeFile: (file, text) => writeHandoffEntry(fsp, file, text, String(process.pid)),
       runXdgMime(args) { execFile("xdg-mime", args, () => {}); }
     });
   }

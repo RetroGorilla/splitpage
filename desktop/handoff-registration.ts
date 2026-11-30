@@ -3,7 +3,8 @@
 import type * as NodePath from "node:path";
 import type { DESKTOP_HANDOFF_SCHEME, DEV_DESKTOP_HANDOFF_SCHEME } from "../shared/shared-script.ts";
 
-const path: typeof NodePath.posix = require("node:path").posix;
+const nativePath: typeof NodePath = require("node:path");
+const path = nativePath.posix;
 
 interface HandoffRegistrationOptions {
   platform: string;
@@ -17,8 +18,15 @@ interface HandoffRegistrationOptions {
   appDir: string;
   env: Readonly<Record<string, string | undefined>>;
   home: string;
-  writeFile: (file: string, text: string) => void;
+  writeFile: (file: string, text: string) => Promise<void>;
   runXdgMime: (args: string[]) => void;
+}
+
+interface HandoffEntryFs {
+  mkdir: (dir: string, options: { recursive: true }) => Promise<unknown>;
+  writeFile: (file: string, text: string, options: { mode: number; flag: "wx" }) => Promise<void>;
+  rename: (from: string, to: string) => Promise<void>;
+  rm: (file: string, options: { force: true }) => Promise<void>;
 }
 
 function plainText(value: string | undefined): value is string {
@@ -31,15 +39,26 @@ function desktopEntryArgument(value: string): string {
 }
 
 function linuxLaunchCommand({ app, execPath, appDir, env }: HandoffRegistrationOptions): string[] {
-  if (env.APPIMAGE !== undefined) return [env.APPIMAGE];
-  return app.isPackaged ? [execPath] : [execPath, appDir];
+  if (!app.isPackaged) return [execPath, appDir];
+  return env.APPIMAGE !== undefined ? [env.APPIMAGE] : [execPath];
 }
 
-function registerLinuxHandoffScheme(options: HandoffRegistrationOptions): void {
+async function writeHandoffEntry(fs: HandoffEntryFs, file: string, text: string, suffix: string): Promise<void> {
+  await fs.mkdir(nativePath.dirname(file), { recursive: true });
+  const pending = `${file}.${suffix}.new`;
+  try {
+    await fs.writeFile(pending, text, { mode: 0o644, flag: "wx" });
+    await fs.rename(pending, file);
+  } finally {
+    await fs.rm(pending, { force: true });
+  }
+}
+
+async function registerLinuxHandoffScheme(options: HandoffRegistrationOptions): Promise<void> {
   const { scheme, productName, env, home, writeFile, runXdgMime } = options;
   const command = linuxLaunchCommand(options);
   const [launcher] = command;
-  if (!plainText(productName) || !command.every(plainText) || !launcher || !path.isAbsolute(launcher)) return;
+  if (!plainText(productName) || !command.every(plainText) || !launcher || !path.isAbsolute(launcher) || /[%=]/.test(launcher)) return;
   const dataHome = env.XDG_DATA_HOME && path.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path.join(home, ".local", "share");
   const fileName = `${scheme}-handoff.desktop`;
   const text = [
@@ -52,20 +71,20 @@ function registerLinuxHandoffScheme(options: HandoffRegistrationOptions): void {
     `MimeType=x-scheme-handler/${scheme};`,
     ""
   ].join("\n");
-  try { writeFile(path.join(dataHome, "applications", fileName), text); }
+  try { await writeFile(path.join(dataHome, "applications", fileName), text); }
   catch { return; }
   runXdgMime(["default", fileName, `x-scheme-handler/${scheme}`]);
 }
 
-function registerHandoffScheme(options: HandoffRegistrationOptions): void {
+async function registerHandoffScheme(options: HandoffRegistrationOptions): Promise<void> {
   const { platform, app, scheme, execPath, appDir } = options;
-  if (platform === "linux") registerLinuxHandoffScheme(options);
+  if (platform === "linux") await registerLinuxHandoffScheme(options);
   else if (platform === "win32" || platform === "darwin") {
     if (app.isPackaged) app.setAsDefaultProtocolClient(scheme);
     else app.setAsDefaultProtocolClient(scheme, execPath, [appDir]);
   }
 }
 
-export type { registerHandoffScheme, HandoffRegistrationOptions };
+export type { registerHandoffScheme, writeHandoffEntry, HandoffRegistrationOptions };
 
-module.exports = { registerHandoffScheme };
+module.exports = { registerHandoffScheme, writeHandoffEntry };
