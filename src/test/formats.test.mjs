@@ -3,6 +3,7 @@ import "./_dom.mjs";
 import "./_preferences-started.mjs";
 import "./_export-services-started.mjs";
 import "./_project-file-services-started.mjs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -163,6 +164,68 @@ test(".splitpage round-trips the whole document, byte for byte", () => {
   assert.equal(back.rows[0].status, "shot");
   assert.ok(back.rows[0].audioText.includes('data-tag-name="gaffer tape"'));
   assert.ok(back.rows[0].audioText.includes('data-cmt="ctest1"'));
+});
+
+test("an older shared copy moves a saved shot name inline and keeps all shots on re-save", () => {
+  const fixture = readFileSync(new URL("./fixtures/split-broll-older.splitpage", import.meta.url), "utf8");
+  const original = parseSplitpageFile(fixture);
+  const opened = migrateRows(structuredClone(original));
+  const saved = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(opened)));
+  const reopened = migrateRows(structuredClone(saved));
+  const inline = original.rows[0].visualText.replace(" <br><br><strong>Desk</strong>", " <strong>Desk</strong><br>");
+  const shots = original.brollShots.map(({ id, name, desc = "", notes = "", status = "unshot", origin }) =>
+    [id, name, desc, notes, status, origin]);
+  for (const copy of [opened, saved, reopened]) {
+    assert.deepEqual(copy.brollShots.map(({ id, name, desc, notes, status, origin }) =>
+      [id, name, desc, notes, status, origin]), shots);
+    assert.equal(copy.rows[0].visualText, inline);
+  }
+});
+
+for (const [tail, name] of [["<br>Desk side", "Desk side"], ["", "Desk"]]) {
+  test(`migrating a saved keyed shot twice keeps its fields with ${tail ? "an edited continuation" : "a terminal label"}`, () => {
+    const id = "bs-visual-1c8pzym-1h-1c8pzym-1k-0";
+    const older = { schema: 2, title: "Older shot", rows: [{
+      id: "r1", visualText: `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> ${tail}`
+    }], brollShots: [{ id, name: "Desk", notes: "Keep this angle", status: "shot", origin: "script" }] };
+    const once = migrateRows(older), twice = migrateRows(structuredClone(once));
+    assert.deepEqual(twice.brollShots, once.brollShots);
+    assert.deepEqual(twice.brollShots.map(shot => [shot.id, shot.name, shot.notes, shot.status]), [[id, name, "Keep this angle", "shot"]]);
+    if (tail) assert.match(twice.rows[0].visualText, /<\/span> Desk side$/);
+  });
+}
+
+test("migration keeps a shot name when its following line includes another protected B-roll label", () => {
+  const key = id => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
+  const visualText = key("shot1") + "<br>Cut to " + key("shot2") + " boats";
+  const source = { schema: 2, title: "Pasted shot", rows: [{ id: "r1", visualText }],
+    brollShots: [{ id: "shot1", name: "Harbour", notes: "Wide angle", origin: "script" }] };
+  const migrated = migrateRows(source);
+  assert.equal(migrated.rows[0].visualText, visualText);
+  assert.deepEqual(migrated.brollShots.map(({ id, name, notes }) => [id, name, notes]), [["shot1", "Harbour", "Wide angle"]]);
+});
+
+test("migration keeps a comment anchor that covers only the indentation of a B-roll continuation", () => {
+  const key = '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span>';
+  const anchor = '<span class="cmt-anchor" data-cmt="comment1"> </span>';
+  const source = { schema: 2, title: "Commented shot", rows: [{ id: "r1", visualText: key + "<br>" + anchor + "Desk" }],
+    brollShots: [{ id: "shot1", name: "Desk", origin: "script" }],
+    comments: [{ id: "comment1", rowId: "r1", anchorId: "comment1", field: "visualText", body: "Keep this angle" }] };
+  const once = migrateRows(source), twice = migrateRows(structuredClone(once));
+  assert.equal(twice.rows[0].visualText, key + anchor + "Desk");
+  assert.deepEqual(twice.comments.map(comment => [comment.id, comment.rowId, comment.anchorId]), [["comment1", "r1", "comment1"]]);
+});
+
+for (const space of ["", " "]) test(`migration keeps a comment on the B-roll line break ${space ? "with a separator present" : "when inserting a separator"}`, () => {
+  const key = '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span>';
+  const anchor = text => `<span class="cmt-anchor" data-cmt="comment1">${text}</span>`;
+  const source = { schema: 2, title: "Commented shot", rows: [{ id: "r1", visualText: key + space + anchor("<br>") + "Desk" }],
+    brollShots: [{ id: "shot1", name: "Desk", origin: "script" }],
+    comments: [{ id: "comment1", rowId: "r1", anchorId: "comment1", field: "visualText", body: "Keep this angle" }] };
+  const once = migrateRows(source), twice = migrateRows(structuredClone(once));
+  const expected = space ? key + space + anchor("D") + "esk" : key + anchor(" ") + "Desk";
+  assert.equal(twice.rows[0].visualText, expected);
+  assert.deepEqual(twice.comments.map(comment => [comment.id, comment.rowId, comment.anchorId]), [["comment1", "r1", "comment1"]]);
 });
 
 test("a .splitpage file that carries serverDocId opens and saves as before, the field kept and the content unchanged", () => {

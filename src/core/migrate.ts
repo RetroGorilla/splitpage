@@ -30,9 +30,9 @@ import {
 } from "./document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
 import { scenesInOrder, writeScenes } from "./document/scenes.ts";
-import { applyBrollRecords, brollCutRenames, planBrollRecords } from "./production/broll.ts";
+import { applyBrollRecords, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
 import type { BrollShot, LineShotIds } from "./production/broll.ts";
-import type { ProductionReaders, ProductionRow } from "./production/ports.ts";
+import type { FieldHtml, ProductionReaders, ProductionRow } from "./production/ports.ts";
 import { TAG_FIELDS, collectTagsFromRows, cueCutRenames, missingRegistryTags, retagMarks } from "./production/tags.ts";
 import { syncCommentAnchors } from "./text/anchors.ts";
 import { toHtml } from "./text/html.ts";
@@ -361,8 +361,32 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   });
   s.brollShots = (s.brollShots as Bag[]).filter(function (b) { return b.name; });
   const readers = ports.readers;
+  // why: a saved shot record distinguishes a split shot from an unused label.
+  const scriptShotNames = new Map((s.brollShots as BrollShot[]).filter(shot => shot.origin === "script").map(shot => [shot.id, shot.name]));
+  const seenKeys = new Set<string>(), repeatedKeys = new Set<string>();
+  if (scriptShotNames.size) for (const row of (s as ValidatedDocument).rows) {
+    const html = row.visualText;
+    if (!html?.includes("data-broll-id=")) continue;
+    for (const run of readers.cellOf(html)) {
+      if (run.atom !== "broll" || !scriptShotNames.has(run.id)) continue;
+      if (seenKeys.has(run.id)) repeatedKeys.add(run.id);
+      seenKeys.add(run.id);
+    }
+  }
+  for (const id of repeatedKeys) scriptShotNames.delete(id);
+  const storedName = (id: string) => scriptShotNames.get(id);
+  const knownShot = (id: string) => scriptShotNames.has(id);
+  if (scriptShotNames.size) for (const row of (s as ValidatedDocument).rows) {
+    const html = row.visualText;
+    if (!html?.includes("data-broll-id=") || !html.includes("<br>")) continue;
+    const cell = readers.cellOf(html);
+    const joins = brollNameJoins(cell, knownShot, knownShot);
+    if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
+  }
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };
-  applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, readers, shotIds, function (html) {
+  const savedReaders = scriptShotNames.size ? { ...readers, brollInField: (html: FieldHtml) =>
+    brollInStoredField(html, readers, storedName) } : readers;
+  applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, savedReaders, shotIds, function (html) {
     return toPlainText(readers.cellOf(html || ""));
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
 

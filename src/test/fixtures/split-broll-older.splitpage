@@ -1,0 +1,17 @@
+{
+  "schema": 2,
+  "title": "Shared B-roll copy",
+  "paragraphsDecided": true,
+  "rows": [
+    {
+      "id": "r1",
+      "audioText": "Make coffee",
+      "visualText": "<span class=\"broll-key\" data-broll-id=\"bs-visual-1c8pzym-1h-1c8pzym-1k-0\" contenteditable=\"false\">B-roll:</span> <br><br><strong>Desk</strong><br>Film at dawn<br><span class=\"broll-key\" data-broll-id=\"S2\" contenteditable=\"false\">B-roll:</span> Cup"
+    }
+  ],
+  "brollShots": [
+    { "id": "bs-visual-1c8pzym-1h-1c8pzym-1k-0", "name": "Desk", "desc": "\nFilm at dawn", "notes": "Wide angle", "origin": "script" },
+    { "id": "S2", "name": "Cup", "status": "shot", "origin": "script" },
+    { "id": "S3", "name": "Steam", "origin": "list" }
+  ]
+}
