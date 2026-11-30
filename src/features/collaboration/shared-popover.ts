@@ -26,10 +26,8 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   pill.innerHTML = '<span class="tally-dot" aria-hidden="true"></span> Shared';
   const dot = pill.firstElementChild as HTMLElement;
   const avatars = document.createElement("span");
-  avatars.setAttribute("aria-hidden", "true");
   avatars.className = "shared-avatars";
   avatars.hidden = true;
-  pill.append(avatars);
 
   const panel = document.createElement("section");
   panel.id = "shared-popover";
@@ -79,7 +77,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   empty.className = "modal-hint";
   empty.textContent = "No other people are here.";
   here.append(empty);
-  const people = new Map<number, { button: HTMLButtonElement; person: PresencePeer }>();
+  const people = new Map<number, { button: HTMLButtonElement; top: HTMLButtonElement; person: PresencePeer }>();
   let lastPeers: readonly PresencePeer[] | undefined;
   let disposed = false;
   let busy = false;
@@ -88,6 +86,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   let trigger: Element | null = null;
   const blocked = new Set<Element>();
   let passwordDialog: ReturnType<typeof mountPasswordDialog> | undefined;
+  let jumpHighlight: Animation | undefined;
 
   function setModal(modal: boolean): void {
     if (modal) {
@@ -119,26 +118,35 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     if (pill.getAttribute("aria-label") !== label) pill.setAttribute("aria-label", label);
   }
 
+  function jump(person: PresencePeer | undefined): void {
+    if (!person?.beat || !person.side) return;
+    close();
+    const target = ports.revealBeat(person.beat, person.side);
+    if (!target) return;
+    jumpHighlight?.cancel();
+    jumpHighlight = target.animate?.([
+      { outline: "2px solid var(--visual)", outlineOffset: "2px" },
+      { outline: "2px solid var(--visual)", outlineOffset: "2px" }
+    ], { id: "presence-jump", duration: 1100 });
+  }
+
   function syncPeople(online: boolean): void {
     const peers = online ? ports.presence.peers() : undefined;
     if (lastPeers === peers) return;
     const previous = lastPeers ?? [];
     lastPeers = peers;
     const hidden = !online;
+    if (hidden) {
+      jumpHighlight?.cancel();
+      jumpHighlight = undefined;
+    }
     if (hereSection.hidden !== hidden) hereSection.hidden = hidden;
     const current = peers ?? [];
     const focused = here.contains(document.activeElement) ? document.activeElement : null;
+    const active = document.activeElement;
+    const focusedAvatar = active instanceof window.HTMLButtonElement && avatars.contains(active) ? active : null;
     const shown = current.slice(0, 3);
-    if (previous.length !== current.length || shown.some((person, i) => {
-      const old = previous[i];
-      return old?.clientId !== person.clientId || old.name !== person.name || old.color !== person.color;
-    })) {
-      avatars.replaceChildren(...shown.map(avatar));
-      if (current.length > 3) avatars.append("+" + (current.length - 3));
-      avatars.hidden = current.length === 0;
-      empty.hidden = current.length > 0;
-      syncPillLabel();
-    }
+    const topButtons: HTMLButtonElement[] = [];
     for (const [id, entry] of people) {
       if (current.some(person => person.clientId === id)) continue;
       entry.button.remove();
@@ -150,22 +158,40 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "mi";
-        button.onclick = () => {
-          const target = people.get(person.clientId)?.person;
-          if (!target?.beat || !target.side) return;
-          close();
-          ports.revealBeat(target.beat, target.side);
-        };
-        entry = { button, person };
+        const top = document.createElement("button");
+        top.type = "button";
+        top.className = "shared-avatar-jump";
+        top.onclick = button.onclick = () => jump(people.get(person.clientId)?.person);
+        entry = { button, top, person };
         people.set(person.clientId, entry);
         here.append(button);
       }
       if (entry.person.name !== person.name || entry.person.color !== person.color || !entry.button.firstChild) {
         entry.button.replaceChildren(avatar(person), person.name);
+        const icon = avatar(person);
+        icon.removeAttribute("title");
+        entry.top.replaceChildren(icon);
       }
       entry.person = person;
       const disabled = !person.beat || !person.side;
-      if (entry.button.disabled !== disabled) entry.button.disabled = disabled;
+      if (entry.button.disabled !== disabled) entry.button.disabled = entry.top.disabled = disabled;
+      const label = disabled ? person.name + " · No beat selected" : "Jump to " + person.name;
+      if (entry.top.title !== label) {
+        entry.top.title = label;
+        entry.top.setAttribute("aria-label", label);
+      }
+      if (topButtons.length < shown.length) topButtons.push(entry.top);
+    }
+    if (previous.length !== current.length || shown.some((person, i) => previous[i]?.clientId !== person.clientId)) {
+      avatars.replaceChildren(...topButtons);
+      if (current.length > shown.length) avatars.append("+" + (current.length - shown.length));
+      avatars.hidden = current.length === 0;
+      empty.hidden = current.length > 0;
+      syncPillLabel();
+    }
+    if (focusedAvatar) {
+      const next = focusedAvatar.isConnected && !focusedAvatar.disabled ? focusedAvatar : pill;
+      if (document.activeElement !== next) next.focus({ preventScroll: true });
     }
     if (focused && (hidden || !focused.isConnected || focused.matches(":disabled")) && panel.matches(":popover-open")) {
       const next = here.querySelector<HTMLButtonElement>("button:not(:disabled)");
@@ -177,13 +203,14 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     if (disposed) return;
     const snapshot = ports.collaboration.snapshot();
     if (!snapshot.active) {
-      const hadFocus = pill === document.activeElement || panel.contains(document.activeElement);
+      const hadFocus = pill === document.activeElement || avatars.contains(document.activeElement) || panel.contains(document.activeElement);
       syncPeople(false);
       opening++;
       passwordDialog?.dispose();
       close();
       panel.remove();
       pill.remove();
+      avatars.remove();
       if (hadFocus && (document.activeElement === pill || document.activeElement === document.body)) {
         restoreDialogFocus(document, null);
       }
@@ -191,7 +218,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     }
     const anchor = document.getElementById("present-split");
     if (!pill.isConnected && anchor) {
-      anchor.before(pill);
+      anchor.before(pill, avatars);
       document.body.append(panel);
     }
     const online = snapshot.relay.connected && snapshot.relay.firstSyncDone;
@@ -351,9 +378,11 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       unsubscribePeople();
       window.removeEventListener("resize", resize);
       passwordDialog?.dispose();
+      jumpHighlight?.cancel();
       close();
       panel.remove();
       pill.remove();
+      avatars.remove();
     }
   };
 }

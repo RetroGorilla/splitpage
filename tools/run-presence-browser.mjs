@@ -42,9 +42,10 @@ const setup = [
   "expect !document.querySelector('#shared-pill')",
   "eval window.frame=window.open('/?presence-peer=1','presence-peer','width=640,height=480');!!frame",
   "wait frame.__sharedTest && frame.document.querySelector('#rows .row')",
-  "eval localStorage.setItem('splitpage-comment-author','First Editor');window.enter=(win,deployment)=>win.__sharedTest.enterRetained({deployment,script:'presence',relayUrl:" +
+  "eval localStorage.setItem('splitpage-comment-author','First Editor');window.enter=async(win,deployment)=>{const retained={deployment,script:'presence',relayUrl:" +
     JSON.stringify(relayUrl) +
-    ",invitation:{token:'presence-test',state:Uint8Array.from(atob(" + JSON.stringify(seed) + "),ch=>ch.charCodeAt(0))}}).then(result=>{if(!result.ok)throw Error(result.reason);return true});enter(window,'local')",
+    ",invitation:{token:'presence-test',state:Uint8Array.from(atob(" + JSON.stringify(seed) + "),ch=>ch.charCodeAt(0))}};" +
+    "for(let attempt=0;attempt<100;attempt++){const result=await win.__sharedTest.enterRetained(retained);if(result.ok)return true;if(result.reason!=='opening-pending')throw Error(result.reason);await new Promise(resolve=>setTimeout(resolve,50))}throw Error('opening-pending')};enter(window,'local')",
   "wait document.querySelector('[data-connection]')?.textContent === 'Connected'",
   ...long ? ["eval frame.close();true"] : [
     "eval window.P=frame;localStorage.setItem('splitpage-comment-author','Peer Editor');enter(P,'peer')",
@@ -67,7 +68,7 @@ function benchmark() {
   const lines = [
     ...(long ? [
       "expect document.querySelectorAll('#rows .row').length === 300",
-      "wait !document.querySelector('[data-here-now]') || document.querySelector('#shared-pill .person-avatar[title=\"Moving Editor\"]')",
+      "wait !document.querySelector('[data-here-now]') || [...document.querySelectorAll('.shared-avatars .person-avatar')].some(avatar=>avatar.textContent==='ME')",
       "sleep 1000",
       "eval 'peer caret drawn: '+!!document.querySelector('body > .presence-carets .presence-caret')"
     ] : []),
@@ -99,7 +100,7 @@ try {
   writeFileSync(suite, [...setup, ...checks].join("\n") + "\n");
   const base = Number(process.env.PERF_PORT_BASE ?? "17090");
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [
-    driver, "--script", suite, "--port", String(base), "--cdp-port", String(base + 1000), "--shot-dir", work
+    driver, "--script", suite, "--port", String(base), "--cdp-port", String(base + 1000), "--shot-dir", process.env.PRESENCE_SHOTS ?? work
   ], { cwd: REPO, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
   if (mover) {
     const { moves, movesNearEdits, carets } = mover.counts();

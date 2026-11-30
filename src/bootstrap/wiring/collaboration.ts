@@ -193,14 +193,27 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
     presence,
     revealBeat(id, side) {
       registry.invoke("reveal-row", "button", id);
+      const beat = '[data-id="' + cssAttr(id) + '"]';
       const writer = writerControls()?.writerFlowControl();
       if (writer) {
+        if (side === "visualText") {
+          const visual = document.querySelector<HTMLElement>(".wr-flow-visual-text" + beat);
+          if (visual && !visual.closest("[hidden]")) {
+            visual.focus({ preventScroll: true });
+            return visual;
+          }
+        }
+        const narration = document.querySelector<HTMLElement>("#writer-doc .wr-beat" + beat);
         writer.caret(id, 0);
-        return;
+        narration?.scrollIntoView({ block: "center", behavior: "instant" });
+        return narration;
       }
-      const row = document.querySelector('#rows .row[data-id="' + cssAttr(id) + '"]');
-      row?.scrollIntoView({ block: "center" });
-      row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]')?.focus({ preventScroll: true });
+      const row = document.querySelector<HTMLElement>("#rows .row" + beat);
+      const cell = row?.querySelector<HTMLElement>('.cell-editable[data-field="' + side + '"]');
+      const target = cell ?? row;
+      target?.scrollIntoView({ block: "center", behavior: "instant" });
+      cell?.focus({ preventScroll: true });
+      return target;
     },
     membership: retainedSharingControls,
     desktopHandoff: () => retainedSharingControls()?.desktopHandoff ?? null,

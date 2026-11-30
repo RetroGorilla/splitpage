@@ -285,7 +285,7 @@ test("promotion availability starts hidden on every open and ignores an earlier 
   assert.equal(h.button("promote").hidden, true);
 });
 
-test("the pill caps initials and the people list jumps to the latest beat", t => {
+test("the top bar and Here now jump to the latest position, and Shared still opens its details", t => {
   const first = { name: "Ada Gray", color: "#80BDFB", view: "split", beat: "a", side: "audioText", caret: null } as const;
   const peers: PresencePeer[] = [1, 2, 3, 4].map(clientId => ({ clientId, ...first }));
   let notify = () => {};
@@ -295,22 +295,41 @@ test("the pill caps initials and the people list jumps to the latest beat", t =>
       peers: () => peers.slice(),
       onChange(listener) { notify = listener; return () => {}; }
     },
-    revealBeat(id, side) { jumps.push([id, side]); }
+    revealBeat(id, side) { jumps.push([id, side]); return null; },
+    open() { h.popover.open(); }
   });
   h.connect();
-  assert.equal(h.document.querySelectorAll("#shared-pill .person-avatar").length, 3);
-  assert.match(h.el("shared-pill").textContent ?? "", /\+1$/);
-  h.popover.open();
-  const button = h.document.querySelector<HTMLButtonElement>("[data-here-now] button");
-  const initial = h.document.querySelector("#shared-pill .person-avatar");
-  assert.ok(button);
+  const avatars = h.document.querySelector("#shared-pill + .shared-avatars");
+  assert.ok(avatars);
+  assert.equal(avatars.querySelectorAll("button .person-avatar").length, 3);
+  assert.match(avatars.textContent ?? "", /\+1$/);
+  const initial = avatars.querySelector("button");
   assert.ok(initial);
-  peers[0] = { clientId: 1, ...first, beat: "b" };
+  assert.equal(initial.getAttribute("aria-label"), "Jump to Ada Gray");
+  initial.click();
+  assert.deepEqual(jumps, [["a", "audioText"]]);
+  assert.equal(h.el("shared-popover").matches(":popover-open"), false);
+  h.el("shared-pill").click();
+  assert.equal(h.el("shared-popover").matches(":popover-open"), true);
+  const button = h.document.querySelector<HTMLButtonElement>("[data-here-now] button");
+  assert.ok(button);
+  peers[0] = { clientId: 1, ...first, beat: "b", side: "visualText" };
   notify();
   assert.equal(h.document.querySelector("[data-here-now] button"), button);
-  assert.equal(h.document.querySelector("#shared-pill .person-avatar"), initial);
+  assert.equal(avatars.querySelector("button"), initial);
   button.click();
-  assert.deepEqual(jumps, [["b", "audioText"]]);
+  assert.deepEqual(jumps, [["a", "audioText"], ["b", "visualText"]]);
+  initial.focus();
+  peers.pop();
+  notify();
+  assert.equal(h.document.activeElement, initial);
+  peers[0] = { clientId: 1, ...first, beat: null, side: null };
+  notify();
+  assert.equal(initial.disabled, true);
+  assert.equal(initial.getAttribute("aria-label"), "Ada Gray · No beat selected");
+  assert.equal(h.document.activeElement, h.el("shared-pill"));
+  initial.click();
+  assert.equal(jumps.length, 2);
 });
 
 test("the Shared popover wraps Tab only on phones, keeps focus when a peer leaves and returns it on Escape", t => {
