@@ -83,13 +83,19 @@ click #btn-write
 wait window.__writerFlowTest.on()
 wait getComputedStyle(document.querySelector('.wr-beat[data-id="r2"]'),'::before').content.includes('Visual in use')
 shot writer
+eval document.querySelector('#writer-doc').focus();getSelection().setBaseAndExtent(...pt(wbeat(window,'r1'),6),...pt(wbeat(window,'r1'),2));window.writerSelection=()=>[getSelection().anchorNode,getSelection().anchorOffset,getSelection().focusNode,getSelection().focusOffset];window.beforeWriterJump=writerSelection();true
+wait peerDot('r1') && !peerDot('r2')
 click #btn-file
 click [data-file-action=sharing-and-people]
-eval window.writerCaret=[getSelection().focusNode,getSelection().focusOffset];true
-click [data-here-now] button
-expect window.__writerFlowTest.on() && wbeat(window,'r2').getAnimations().some(a=>a.id==='presence-jump') && document.activeElement.id!=='writer-doc' && getSelection().focusNode===writerCaret[0] && getSelection().focusOffset===writerCaret[1]
+expect document.querySelector('#shared-popover:popover-open')?.contains(document.activeElement)
+key Tab
+expect document.activeElement===document.querySelector('[data-here-now] button')
 sleep 450
-expect !peerDot('r2')
+expect peerDot('r1') && !peerDot('r2')
+key Enter
+expect window.__writerFlowTest.on() && wbeat(window,'r2').getAnimations().some(a=>a.id==='presence-jump') && !document.querySelector('.wr-flow-visual-box:not([hidden])') && writerSelection().every((point,index)=>point===beforeWriterJump[index])
+sleep 450
+expect peerDot('r1') && !peerDot('r2')
 eval P.document.querySelector('.wr-flow-visual-close').click();window.writer=P.document.querySelector('#writer-doc');writer.focus();window.beat=writer.querySelector('.wr-beat[data-id="r1"]');P.getSelection().setBaseAndExtent(beat.firstChild,0,beat.firstChild,0);true
 wait !getComputedStyle(document.querySelector('.wr-beat[data-id="r2"]'),'::before').content.includes('Visual in use')
 eval P.document.querySelector('#wr-close').click();true
