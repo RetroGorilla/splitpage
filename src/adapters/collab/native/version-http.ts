@@ -79,13 +79,13 @@ export function sharedHistoryHttp(origin: string, script: string, token: string,
 
   return {
     async list(signal: AbortSignal) {
-      const result: { cuts?: unknown; canName?: unknown; canRestore?: unknown; restoreProtocol?: unknown } | null =
+      const result: { cuts?: unknown; canName?: unknown; canRestore?: unknown; restoreProtocol?: unknown; accountDisplayName?: unknown } | null =
         await (await request(history, signal)).json();
       if (!Array.isArray(result?.cuts) || typeof result.canName !== "boolean") throw new Error("Invalid versions list.");
       // why: a v9 relay sends no canRestore, and there only the owner may name.
       const canRestore = typeof result.canRestore === "boolean" ? result.canRestore : result.canName;
       const cuts = result.cuts.map((entry: {
-        id?: unknown; sequence?: unknown; createdAt?: unknown; editors?: unknown; kind?: unknown; name?: unknown;
+        id?: unknown; sequence?: unknown; createdAt?: unknown; editors?: unknown; kind?: unknown; name?: unknown; namedBy?: unknown;
         beforeRestore?: { prominent?: unknown; targetSequence?: unknown; targetName?: unknown; restoredBy?: unknown };
       }) => {
         if (!entry || typeof entry.createdAt !== "number" || !Number.isFinite(new Date(entry.createdAt).getTime()) ||
@@ -103,11 +103,13 @@ export function sharedHistoryHttp(origin: string, script: string, token: string,
             && typeof marker.targetSequence === "number" && Number.isSafeInteger(marker.targetSequence)
             && marker.targetSequence > 0 && (typeof marker.targetName === "string" || marker.targetName === null)
             ? { prominent: marker.prominent, targetSequence: marker.targetSequence, restoredBy: marker.restoredBy, targetName: marker.targetName } : undefined;
-          return { ...common, id: String(sequence), sequence, kind, ...(beforeRestore && { beforeRestore }) } as const;
+          return { ...common, id: String(sequence), sequence, kind, ...(beforeRestore && { beforeRestore }),
+            ...(typeof entry.namedBy === "string" && { namedBy: entry.namedBy }) } as const;
         }
         throw new Error("Invalid version entry.");
       });
-      return { canName: result.canName, canRestore, restoreSupported: result.restoreProtocol === HISTORY_RESTORE_PROTOCOL, cuts };
+      return { canName: result.canName, canRestore, restoreSupported: result.restoreProtocol === HISTORY_RESTORE_PROTOCOL, cuts,
+        ...(typeof result.accountDisplayName === "string" && { accountDisplayName: result.accountDisplayName }) };
     },
     async readLegacy(id: string, signal: AbortSignal) {
       if (!VERSION_ID.test(id)) throw new Error("Invalid version.");

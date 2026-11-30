@@ -94,7 +94,7 @@ const sharedDir = resolve(STAGE_DIR, "shared");
 await fs.mkdir(sharedDir, { recursive: true });
 for (const filename of ["package.json", "history-policy.ts", "doc-id-policy.ts", "blob-policy.ts", "history-store.ts",
   "video-embed.ts", "video-path.ts", "native-membership.ts", "link-password.ts", "collaboration-transfer.ts", "shared-script.ts",
-  "relay-account.ts"]) {
+  "relay-account.ts", "join-http.ts"]) {
   const data = await fs.readFile(resolve(REPO_ROOT, "shared", filename));
   await fs.writeFile(resolve(sharedDir, filename), data);
   console.log(`  shared/${filename} (${data.length} bytes)`);

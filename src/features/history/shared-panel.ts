@@ -240,6 +240,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           marker.restoredBy + " restored " + targetLabel
         ) + '</span>' : "") + (version.name ? '<strong>' + escapeHtml(version.name) + '</strong>' : "") +
         '<time datetime="' + new Date(version.at).toISOString() + '">' + time(version) + '</time><span>' + who + '</span>' +
+        (version.namedBy ? '<span>Named by ' + escapeHtml(version.namedBy) + '</span>' : "") +
         (kind ? '<span>' + kind + '</span>' : "") + '</button>' +
         (canName && version.sequence !== undefined ? '<button type="button" class="btn-outline is-small" data-shared-history="name" data-cut="' +
           id + '">' + (version.name ? "Rename version" : "Name version") + '</button>' : "") + '</li>';

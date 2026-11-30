@@ -1,3 +1,4 @@
+import { joinHttp, readJoinDeployment } from "./join-http.ts";
 import type { RelayAccountDevice, RelayAccountIdentity, RelayAccountOperation, RelayAccountReply } from "./relay-account-contract.d.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
@@ -31,9 +32,11 @@ function validOperation(value: unknown): value is RelayAccountOperation {
   if (!Array.isArray(value)) return false;
   const [op, first, second] = value;
   if (op === "discover" || op === "status" || op === "sign-out" || op === "add-device" || op === "list-devices") return value.length === 1;
-  if (value.length !== 3 || typeof first !== "string" || typeof second !== "string") return false;
-  if (op === "enrol") return ENROLMENT.test(first) && !!second.trim() && second.length <= 80;
-  return op === "exchange" && ID.test(first) && SCRIPT_TOKEN.test(second);
+  if ((op === "membership" || op === "exchange") && typeof first === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(first)) {
+    return value.length === 2 || (op === "exchange" && value.length === 3 && typeof second === "string" && SCRIPT_TOKEN.test(second));
+  }
+  return op === "enrol" && value.length === 3 && typeof first === "string" && ENROLMENT.test(first) &&
+    typeof second === "string" && !!second.trim() && second.length <= 80;
 }
 
 type AccountOrigin = { readonly origin: string; readonly protocol: string; readonly hostname: string };
@@ -92,23 +95,37 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       referrerPolicy: "no-referrer", signal: options.timeout() } as const;
     let data: unknown;
     try {
-      const identity = await request(origin + "/api/deployment", { ...init, method: "HEAD" });
-      const found = identity.headers.get("Splitpage-Deployment");
-      if (!identity.ok || !found || !ID.test(found)) return { kind: "failed", reason: "refused" };
+      const identity = await readJoinDeployment(() => request(origin + "/api/deployment", { ...init, method: "HEAD" }));
+      if (identity.kind !== "deployment") return { kind: "failed", reason: identity.kind === "temporary" ? "unreachable" : "refused" };
+      const { deployment: found } = identity;
       if (op === "discover") return { kind: "relay", deployment: found };
       if (found !== deployment) return { kind: "failed", reason: "refused" };
-      const path = op === "enrol" ? "/api/accounts/enrol" : op === "exchange" ? `/api/scripts/${first}/account-credential` :
+      const path = op === "enrol" ? "/api/accounts/enrol" :
+        op === "membership" || op === "exchange" ? `/api/scripts/${first}/account-${op === "membership" ? "membership" : "credential"}` :
         `/api/accounts/${account?.accountId}/${op === "list-devices" ? "devices" : "enrolments"}`;
       const body = op === "enrol" ? JSON.stringify({ code: first, label: second }) :
         op === "exchange" ? JSON.stringify({ proof: second }) : null;
-      const response = await request(origin + path, { ...init,
+      const outcome = await joinHttp(() => request(origin + path, { ...init,
         ...(op === "list-devices" ? { method: "GET", referrerPolicy: "strict-origin" } : { method: "POST" }),
         body, headers: {
         ...headers,
         ...(op !== "enrol" && account && { Authorization: `Bearer ${account.token}` }),
         ...(body && { "Content-Type": "application/json" })
-      } });
-      if (!response.ok) return { kind: "failed", reason: op === "add-device" && response.status === 429 ? "enrolment-limit" : "refused" };
+      } }));
+      if (outcome.kind === "temporary") return { kind: "failed", reason: "unreachable" };
+      const { response } = outcome;
+      if ((op === "membership" || (op === "exchange" && second === undefined)) && outcome.kind === "refused") {
+        // why: v14 requires proof and returns 400 before checking the device. It has no script membership.
+        if (op === "exchange" && response.status === 400) return { kind: "not-member" };
+        if (response.status === 403 && fields(await response.json().catch(() => null)).reason === "not-member") {
+          return { kind: "not-member" };
+        }
+        if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
+      }
+      if (op === "list-devices" || op === "add-device") {
+        if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
+      }
+      if (outcome.kind === "refused") return { kind: "failed", reason: op === "add-device" && response.status === 429 ? "enrolment-limit" : "refused" };
       data = await response.json().catch(() => null);
     } catch {
       return { kind: "failed", reason: "unreachable" };
@@ -129,6 +146,7 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
     if (op === "add-device" && typeof code === "string" && ENROLMENT.test(code) && typeof expiresAt === "number") {
       return { kind: "enrolment", code, expiresAt };
     }
+    if (op === "membership" && (level === "owner" || level === "editor" || level === "viewer")) return { kind: "member", level };
     if (op === "exchange" && typeof token === "string" && SCRIPT_TOKEN.test(token) && typeof id === "string" && ID.test(id) &&
         (level === "owner" || level === "editor" || level === "viewer")) return { kind: "credential", id, token, level };
     return { kind: "failed", reason: "refused" };

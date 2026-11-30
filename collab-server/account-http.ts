@@ -3,11 +3,15 @@ import type { relayAccounts } from "./accounts.ts";
 import { managementAuthorizer } from "./management-auth.ts";
 import { body, RequestError } from "./request-body.ts";
 
-const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?)?$/;
-const EXCHANGE_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-credential$/;
+const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)))?$/;
+const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership)$/;
 const DEVICE_BEARER = /^Bearer (ad_[A-Za-z0-9_-]{43})$/;
 const CODE = /^ae_[A-Za-z0-9_-]{43}$/;
 const SCRIPT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+export function accountDeviceBearer(request: IncomingMessage): string | undefined {
+  return DEVICE_BEARER.exec(request.headers.authorization ?? "")?.[1];
+}
 
 async function payload(request: IncomingMessage): Promise<Record<string, unknown>> {
   const bytes = await body(request, 2048);
@@ -34,9 +38,9 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
   const managementAllowed = managementAuthorizer(secret);
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const path = request.url ?? "";
-    const script = EXCHANGE_PATH.exec(path)?.[1];
+    const [, script, scriptResource] = SCRIPT_PATH.exec(path) ?? [];
     const account = ACCOUNT_PATH.exec(path);
-    const [accountId, resource, deviceId, rotation] = account?.slice(1) ?? [];
+    const [accountId, resource, deviceId, rotation, hosting] = account?.slice(1) ?? [];
     const method = request.method;
     if (!script && path !== "/api/accounts" && !account) return false;
     function reply(status: number, data?: unknown): void {
@@ -61,16 +65,26 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         reply(204);
         return true;
       }
-      const token = DEVICE_BEARER.exec(request.headers.authorization ?? "")?.[1];
+      const token = accountDeviceBearer(request);
       if (script && method === "POST") {
         if (!token) throw new RequestError(403);
+        if (scriptResource === "membership") {
+          const level = accounts.membership(token, script);
+          if (!level) throw new RequestError(403);
+          if (level === "not-member") reply(403, { reason: level });
+          else reply(200, { level });
+          return true;
+        }
         const { proof } = await payload(request);
         if (response.destroyed) return true;
-        if (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof)) throw new RequestError(400);
+        if (proof !== undefined && (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof))) throw new RequestError(400);
         const issued = accounts.exchange(token, script, proof);
         if (!issued) throw new RequestError(403);
-        closeRemovedAccess();
-        reply(201, issued);
+        if (issued === "not-member") reply(403, { reason: "not-member" });
+        else {
+          closeRemovedAccess();
+          reply(201, issued);
+        }
       } else if (path === "/api/accounts/enrol" && method === "POST") {
         const data = await payload(request);
         if (response.destroyed) return true;
@@ -84,6 +98,16 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         reply(201, accounts.create(label(data.displayName)));
       } else if (path === "/api/accounts" && operator && method === "GET") {
         reply(200, accounts.list());
+      } else if (accountId && hosting) {
+        if (!operator) throw new RequestError(403);
+        if (method !== "PATCH") throw new RequestError(405);
+        const data = await payload(request);
+        if (response.destroyed) return true;
+        const { canHost, maxScripts } = data;
+        if (Object.keys(data).length !== 2 || typeof canHost !== "boolean" ||
+            (maxScripts !== null && typeof maxScripts !== "number")) throw new RequestError(400);
+        const result = accounts.setHosting(accountId, canHost, maxScripts);
+        reply(result === "updated" ? 204 : result === "not-found" ? 404 : 400);
       } else if (accountId && !resource && operator && method === "PATCH") {
         const data = await payload(request);
         if (response.destroyed) return true;

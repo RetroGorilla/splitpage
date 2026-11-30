@@ -7,6 +7,7 @@ import test from "node:test";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { backupRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { scriptUsageKey } from "../../../../collab-server/diagnostics.ts";
+import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { storageInventory } from "../../../../collab-server/storage-inventory.ts";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
@@ -28,6 +29,9 @@ test("storage inventory deduplicates pictures, keeps pending data pinned and rec
     const marker = "private marker 🎬";
     const restoreMarker = "private before-restore";
     const label = "private invitation label";
+    const activeOwner = "private-active-account";
+    const inactiveOwner = "private-disabled-account";
+    const accountName = "private account display name";
     const dbPath = join(kit.directory, DB_NAME);
     const pictures = join(kit.directory, "pictures");
     function picture(bytes: number) {
@@ -55,6 +59,13 @@ test("storage inventory deduplicates pictures, keeps pending data pinned and rec
       const register = db.prepare("INSERT INTO scripts (name, status, deleted_at) VALUES (?, 'deleted', 1)");
       register.run(deleted);
       register.run(otherDeleted);
+      const addOwner = db.prepare("INSERT INTO accounts (id, display_name, status, created_at) VALUES (?, ?, ?, 1)");
+      addOwner.run(activeOwner, accountName, "active");
+      addOwner.run(inactiveOwner, accountName, "disabled");
+      const assign = db.prepare("UPDATE scripts SET owner_account_id = ? WHERE name = ?");
+      assign.run(activeOwner, NAME);
+      assign.run(activeOwner, pending);
+      assign.run(inactiveOwner, deleted);
       const save = db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)");
       save.run(deleted, head);
       save.run(pending, Buffer.alloc(2));
@@ -70,8 +81,8 @@ test("storage inventory deduplicates pictures, keeps pending data pinned and rec
         .run("private-revoked-invitation", deleted, label, randomBytes(32));
 
       db.prepare("INSERT INTO history_snapshots VALUES (?, 1, 1, 'test', ?, '[]', 'store')").run(deleted, snapshot);
-      db.prepare("INSERT INTO history_markers VALUES (1, ?, 1, 'named', ?, NULL)").run(deleted, marker);
-      db.prepare("INSERT INTO history_markers VALUES (2, ?, 1, 'before-restore', ?, 1)").run(deleted, restoreMarker);
+      db.prepare("INSERT INTO history_markers (id, script, sequence, kind, name, protected_until) VALUES (1, ?, 1, 'named', ?, NULL)").run(deleted, marker);
+      db.prepare("INSERT INTO history_markers (id, script, sequence, kind, name, protected_until) VALUES (2, ?, 1, 'before-restore', ?, 1)").run(deleted, restoreMarker);
       db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(deleted, Buffer.alloc(3));
       const quarantine = db.prepare("INSERT INTO update_quarantine VALUES (?, ?, ?, 1, NULL, 0, 'uncovered', 2, ?)");
       quarantine.run(deleted, 2, Buffer.alloc(5), null);
@@ -132,11 +143,37 @@ test("storage inventory deduplicates pictures, keeps pending data pinned and rec
     assert.equal(inventory.reclaimableBytes, deletedData + 11 + 19 + 23);
     assert.equal(inventory.pinnedBytes, state.length + 2 + 4 + 13 + 17 + 29);
     assert.deepEqual(report.updateQuarantine, [{ key: scriptUsageKey(deleted), rows: 1, bytes: 5 }]);
+    const ownerUsage = inventory.ownerUsage;
+    const empty = { scriptCount: 0, headBytes: 0, historyBytes: 0, legacyBytes: 0, journalBytes: 0, quarantineBytes: 0, pictureBytes: 0 };
+    assert.equal(ownerUsage.accounts.length, 2);
+    const active = ownerUsage.accounts.find(account => account.live.scriptCount === 2);
+    const disabled = ownerUsage.accounts.find(account => account.deleted.scriptCount === 1);
+    assert.ok(active && disabled);
+    assert.match(active.key, /^[0-9a-f]{16}$/);
+    assert.match(disabled.key, /^[0-9a-f]{16}$/);
+    assert.notEqual(active.key, disabled.key);
+    assert.deepEqual(active.live, { ...empty, scriptCount: 2, headBytes: state.length + 2, pictureBytes: 59 });
+    assert.deepEqual(active.deleted, empty);
+    assert.deepEqual(disabled.live, empty);
+    assert.deepEqual(disabled.deleted, {
+      scriptCount: 1, headBytes: head.length, historyBytes: historyBytes - legacy.bytes, legacyBytes: legacy.bytes,
+      journalBytes: 3, quarantineBytes: 12, pictureBytes: 60
+    });
+    assert.deepEqual(ownerUsage.unclaimed, { live: empty, deleted: { ...empty, scriptCount: 1, pictureBytes: 19 } });
 
     for (const value of [NAME, deleted, otherDeleted, pending, unattributed, label, marker, restoreMarker, secret,
       guestToken, invitationId, unique, orphan, head.toString(), snapshot.toString(), legacy.id, "private-device",
-      "private-revoked-invitation", deviceHash.toString("hex"), passwordKey.toString("base64")]) {
+      "private-revoked-invitation", deviceHash.toString("hex"), passwordKey.toString("base64"), activeOwner, inactiveOwner, accountName]) {
       assert.equal(raw.includes(value), false);
+    }
+    let cliStatus = "";
+    await runOwnerCommand(["https://relay.test", "status"], { SPLITPAGE_MANAGEMENT_SECRET: secret }, {
+      fetch: (url, init) => run.owner(new URL(String(url)).pathname.slice("/api/".length), init, secret),
+      stdout: line => { cliStatus = line; }
+    });
+    assert.deepEqual((JSON.parse(cliStatus) as RelayStatusSnapshot).inventory.ownerUsage, ownerUsage);
+    for (const value of [activeOwner, inactiveOwner, accountName, guestToken, invitationId, secret, NAME]) {
+      assert.equal(cliStatus.includes(value), false);
     }
     const refused = await run.owner("status", undefined, guestToken);
     assert.equal(refused.status, 401);

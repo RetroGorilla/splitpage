@@ -23,7 +23,18 @@ import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
 export const ORIGIN = "splitpage://app";
+export function removeHostingSchema(db: DatabaseSync): void {
+  db.exec("DROP INDEX scripts_by_owner; ALTER TABLE scripts DROP COLUMN owner_account_id");
+}
+
+export function removeMembershipSchema(db: DatabaseSync): void {
+  removeHostingSchema(db);
+  db.exec(`DROP TABLE join_requests; DROP TABLE script_members; ALTER TABLE scripts DROP COLUMN join_policy;
+    ALTER TABLE invitations DROP COLUMN approved_join; ALTER TABLE history_markers DROP COLUMN named_by`);
+}
+
 export function removeAccountSchema(db: DatabaseSync): void {
+  removeMembershipSchema(db);
   db.exec(`DROP INDEX account_invitations; DROP INDEX account_grants;
     ALTER TABLE invitations DROP COLUMN account_grant;
     ALTER TABLE invitations DROP COLUMN account_device_id;

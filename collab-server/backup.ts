@@ -126,13 +126,16 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
   verifyRows(source, copy, "documents", version >= 5
     ? "SELECT name, state, version_generation FROM documents ORDER BY name"
     : "SELECT name, state FROM documents ORDER BY name");
-  verifyRows(source, copy, "scripts", version >= 13
+  verifyRows(source, copy, "scripts", version >= 15 ? "SELECT * FROM scripts ORDER BY name" : version >= 13
     ? "SELECT name, status, untouched, editors_can_name, deleted_at FROM scripts ORDER BY name"
     : version >= 10
     ? "SELECT name, status, untouched, editors_can_name FROM scripts ORDER BY name"
     : version >= 4
     ? "SELECT name, status, untouched FROM scripts ORDER BY name"
     : "SELECT name, status FROM scripts ORDER BY name");
+  if (version >= 16 && copy.prepare("PRAGMA foreign_key_check(scripts)").get()) {
+    throw new RelayError("Relay backup contains an orphaned script owner.");
+  }
   if (version >= 3) verifyRows(source, copy, "script pictures", "SELECT script, sha, bytes, mime FROM script_pictures ORDER BY script, sha");
   verifyRows(source, copy, "invitations", version >= 14
     ? "SELECT * FROM invitations ORDER BY id"
@@ -149,6 +152,14 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
     for (const table of ["accounts", "account_devices", "account_enrolments"]) {
       verifyRows(source, copy, table, `SELECT * FROM ${table} ORDER BY id`);
       if (copy.prepare(`PRAGMA foreign_key_check(${table})`).get()) throw new RelayError("Relay backup contains an orphaned account record.");
+    }
+  }
+  if (version >= 15) {
+    verifyRows(source, copy, "members", "SELECT * FROM script_members ORDER BY script_id, account_id");
+    verifyRows(source, copy, "join requests", "SELECT * FROM join_requests ORDER BY id");
+    if (copy.prepare("PRAGMA foreign_key_check(script_members)").get() ||
+        copy.prepare("PRAGMA foreign_key_check(join_requests)").get()) {
+      throw new RelayError("Relay backup contains an orphaned membership record.");
     }
   }
   if (version >= 6) verifyRows(source, copy, "link passwords", "SELECT script, salt, key FROM link_passwords ORDER BY script");
@@ -307,6 +318,9 @@ export async function restoreRelay(archive: string, target: string, copyDatabase
         const now = Date.now();
         copy.prepare("UPDATE account_devices SET revoked_at = ? WHERE revoked_at IS NULL").run(now);
         copy.prepare("UPDATE account_enrolments SET revoked_at = ? WHERE revoked_at IS NULL").run(now);
+        if (version >= 15) copy.prepare(`UPDATE join_requests
+          SET status = 'expired', resolved_at = ?, approved_invitation_id = NULL, approved_access_level = NULL
+          WHERE status IN ('pending', 'approved')`).run(now);
       }
       copy.exec("COMMIT");
     }

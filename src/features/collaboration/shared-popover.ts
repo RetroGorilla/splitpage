@@ -1,5 +1,6 @@
 import type { SharedPopoverPorts } from "./ports.ts";
 import type { PresencePeer } from "../../application/collaboration/presence.ts";
+import { mountSharingPeople } from "./sharing-people.ts";
 import { mountPasswordDialog } from "./password-dialog.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 
@@ -55,7 +56,8 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       <button type="button" class="mi" data-sharing="stop" aria-describedby="shared-stop-hint">Stop sharing</button>
       <p class="modal-hint" id="shared-stop-hint" hidden>Connect to the relay to stop sharing.</p>
     </div>
-    <p class="modal-hint" role="status"></p>`;
+    <p class="modal-hint" role="status"></p>
+    <div data-sharing-people></div>`;
   function part(selector: string): HTMLElement {
     const element = panel.querySelector<HTMLElement>(selector);
     if (!element) throw new Error("Missing shared popover element " + selector);
@@ -64,6 +66,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   const button = (action: string) => part(`[data-sharing="${action}"]`) as HTMLButtonElement;
   const connection = part("[data-connection]");
   const status = part("[role=status]");
+  const sharingPeople = mountSharingPeople(part("[data-sharing-people]"), ports.people);
   const copyHint = part("#shared-copy-hint");
   const localEdits = part("#shared-local-edits");
   const stopHint = part("#shared-stop-hint");
@@ -208,6 +211,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
       syncPeople(false);
       opening++;
       passwordDialog?.dispose();
+      sharingPeople.show(false);
       close();
       panel.remove();
       pill.remove();
@@ -235,6 +239,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     const owner = membership?.role === "owner" && !snapshot.refusal;
     if (!owner) passwordDialog?.dispose();
+    sharingPeople.show(owner && online);
     for (const action of ["copy", "reset", "password", "stop"]) button(action).hidden = !owner;
     button("password").textContent = membership?.passwordRequired ? "Change password…" : "Require a password";
     const naming = button("naming");
@@ -304,7 +309,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   panel.addEventListener("beforetoggle", event => {
     const open = (event as ToggleEvent).newState === "open";
     pill.setAttribute("aria-expanded", String(open));
-    if (!open) setModal(false);
+    if (!open) { setModal(false); sharingPeople.close(); }
   });
   panel.addEventListener("keydown", event => handleDialogKey(event, panel, close));
   const resize = () => { if (panel.matches(":popover-open")) position(); };

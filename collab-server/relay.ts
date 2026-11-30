@@ -56,6 +56,8 @@ function failShutdown(message: string): never {
 }
 
 function* editorNames(document: Document, connection: Connection) {
+  const { displayName } = connection.context as { displayName?: string };
+  if (displayName) { yield displayName; return; }
   for (const client of document.getClients(connection)) {
     if (typeof client !== "number") continue;
     const profile: unknown = document.awareness.getStates().get(client)?.[PRESENCE_FIELD];
@@ -142,6 +144,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   type Admission = {
     invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string;
     accountBound?: true;
+    displayName?: string;
     restoreSync?: "awaiting" | "reply" | "ready";
   };
   const editingNames = new WeakMap<Document, Set<string>>();
@@ -182,6 +185,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   }
 
   function closeRemovedAccess(): void {
+    access.closeRemovedTransfers();
     for (const document of relay.hocuspocus.documents.values()) {
       for (const connection of document.getConnections()) {
         const context = connection.context as Admission;
@@ -213,8 +217,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     return true;
   }
 
-  function abandonCreation(id: string) {
-    const result = access.abandon(id);
+  function abandonCreation(id: string, creatorAccount?: () => string) {
+    const result = access.abandon(id, creatorAccount);
     if (result === "deleted") versions.reclaim();
     return result;
   }
@@ -223,6 +227,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
   const manage = ownerRequests(managementSecret, RELAY_MAX_PAYLOAD_BYTES, {
     findCreation: access.findCreation,
     create: access.create,
+    hostingDevice: accounts.hostingDevice,
     abandonCreation,
     listScripts: access.listScripts,
     issue: access.issue,
@@ -230,6 +235,15 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     authorizeOwner: access.authorizeOwner,
     authenticate: access.authenticate,
     activeLink: access.activeLink,
+    joinPolicy: access.joinPolicy,
+    joinStatus: access.joinStatus,
+    submitJoin: access.submitJoin,
+    sharingPeople: access.sharingPeople,
+    changeSharing(name, token, change) {
+      const changed = access.changeSharing(name, token, change);
+      if (changed) closeRemovedAccess();
+      return changed;
+    },
     hasPassword: access.hasPassword,
     readPassword: access.readPassword,
     exchange: access.exchange,
@@ -395,13 +409,13 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         await loading;
         invitation = check();
       }
-      const { id: invitationId, parentLinkId, role, accountBound } = invitation;
+      const { id: invitationId, parentLinkId, role, accountBound, displayName } = invitation;
       const quotaId = parentLinkId ?? invitationId;
       if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };
       connectionConfig.readOnly = !access.can(documentName, invitation, "write");
       access.authenticate(documentName, token);
       const restoreSync = requestParameters.get(HISTORY_RESTORE_QUERY) === "1" ? "awaiting" : undefined;
-      return { invitationId, quotaId, role, restoreSync, ...(accountBound && { accountBound }) };
+      return { invitationId, quotaId, role, restoreSync, displayName, ...(accountBound && { accountBound }) };
     },
     async connected({ context, connection, documentName }) {
       const reason = access.refusal(context.invitationId, "connect", documentName);

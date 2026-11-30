@@ -28,6 +28,7 @@ test("password exchange reports device capacity with its own retry interval and 
   }
   const handle = ownerRequests(undefined, 1024, {
     ...access,
+    hostingDevice: () => undefined,
     abandonCreation: access.abandon,
     revokeInvitation: access.revoke,
     purge: purgeDeletedScripts(db, directory)

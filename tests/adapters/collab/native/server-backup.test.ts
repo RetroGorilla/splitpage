@@ -9,12 +9,108 @@ import { backup, DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { backupRelay, lastBackupTime, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
-import { DB_NAME, openWriter } from "../../../../collab-server/storage.ts";
-import { appendText, NAME, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { relayAccounts } from "../../../../collab-server/accounts.ts";
+import { scriptAccess } from "../../../../collab-server/access.ts";
+import { purgeDeletedScripts } from "../../../../collab-server/purge.ts";
+import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
+import { appendText, contentHash, NAME, removeHostingSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
 import { seedRelaySession } from "./relay-harness.ts";
 
 const BACKUP = new URL("../../../../collab-server/backup-command.ts", import.meta.url);
 const RESTORE = fileURLToPath(new URL("../../../../collab-server/restore-command.ts", import.meta.url));
+
+test("a v15 relay backs up before migrating and preserves operator creation replay across reopen", async t => {
+  const kit = serverHarness(t);
+  const state = kit.seed();
+  const key = "legacy-creation";
+  let scriptId: string;
+  {
+    using old = openWriter(kit.directory);
+    ({ scriptId } = await scriptAccess(old).create(key, state, Buffer.from(contentHash(state), "hex")));
+    removeHostingSchema(old);
+    old.exec("PRAGMA user_version=15");
+    assert.equal(verifyDatabase(old), 15);
+  }
+  assert.throws(() => openWriter(kit.directory).close(), /v15 must be backed up/);
+  const entry = new URL("./server-process.ts", import.meta.url);
+  const live = kit.launch({}, entry);
+  await live.port();
+  const replayed = await live.createScriptWithCredentials(key, state);
+  assert.equal(replayed.scriptId, scriptId);
+  assert.ok(replayed.owner && replayed.guest);
+  const schema = (db: DatabaseSync) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name").all();
+  {
+    using upgraded = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+    using fresh = openWriter(join(kit.directory, "fresh"));
+    assert.equal(verifyDatabase(upgraded), 16);
+    assert.deepEqual(schema(upgraded), schema(fresh));
+    assert.equal(upgraded.prepare("SELECT owner_account_id FROM scripts WHERE name = ?").get(scriptId)?.owner_account_id, null);
+  }
+  const backups = join(kit.directory, "backups");
+  const [bundle] = readdirSync(backups);
+  assert.ok(bundle);
+  const isolated = join(kit.directory, "isolated-v15");
+  await restoreRelay(join(backups, bundle), isolated);
+  {
+    using restored = new DatabaseSync(join(isolated, DB_NAME), { readOnly: true });
+    assert.equal(verifyDatabase(restored), 15);
+    assert.equal(restored.prepare("SELECT count(*) AS total FROM invitations WHERE revoked = 0").get()?.total, 0);
+  }
+  const reopened = kit.launch({ SPLITPAGE_DATA_DIR: isolated }, entry);
+  await reopened.port();
+  assert.equal(await reopened.createScript(key, state), scriptId);
+});
+
+test("backup and isolated restore preserve hosted ownership while revoking credentials", async t => {
+  const kit = serverHarness(t);
+  const state = kit.seed();
+  using source = openWriter(kit.directory);
+  const access = scriptAccess(source);
+  const accounts = relayAccounts(source, access);
+  const ownerId = accounts.create("Hosted owner").accountId;
+  const invite = accounts.mintEnrolment(ownerId, null);
+  assert.ok(invite && invite !== "limit");
+  const device = accounts.enrol(invite.code, "Owner device");
+  assert.ok(device);
+  const unused = accounts.mintEnrolment(ownerId, device.deviceId);
+  assert.ok(unused && unused !== "limit");
+  assert.equal(accounts.setHosting(ownerId, true, 1), "updated");
+  const { scriptId, owner, guest } = await access.create("backup-hosted", state, Buffer.from(contentHash(state), "hex"),
+    undefined, () => ({ ...device, maxScripts: 1 }));
+  assert.ok(owner && guest);
+  kit.redact(owner.token, guest.token, invite.code, unused.code, device.token);
+  const archive = join(kit.directory, "backups", await backupRelay({ SPLITPAGE_DATA_DIR: kit.directory }));
+  {
+    using copy = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
+    verifyCopy(source, copy);
+  }
+  const isolated = join(kit.directory, "isolated-hosted");
+  await restoreRelay(archive, isolated);
+  using restored = openWriter(isolated);
+  assert.equal(verifyDatabase(restored), 16);
+  assert.equal(scriptAccess(restored).membershipLevel(scriptId, ownerId), "owner");
+  assert.equal(restored.prepare("SELECT count(*) AS total FROM invitations WHERE revoked = 0").get()?.total, 0);
+  assert.equal(restored.prepare("SELECT count(*) AS total FROM account_devices WHERE revoked_at IS NULL").get()?.total, 0);
+  assert.equal(restored.prepare("SELECT count(*) AS total FROM account_enrolments WHERE revoked_at IS NULL").get()?.total, 0);
+  const restoredAccess = scriptAccess(restored);
+  const restoredAccounts = relayAccounts(restored, restoredAccess);
+  assert.equal(restoredAccounts.exchange(device.token, scriptId) === undefined, true);
+  const newCode = restoredAccounts.mintEnrolment(ownerId, null);
+  assert.ok(newCode && newCode !== "limit");
+  const restoredDevice = restoredAccounts.enrol(newCode.code, "New device");
+  assert.ok(restoredDevice);
+  const recovered = restoredAccounts.exchange(restoredDevice.token, scriptId);
+  assert.ok(recovered && recovered !== "not-member");
+  kit.redact(newCode.code, restoredDevice.token, recovered.token);
+  assert.equal(restoredAccess.authenticate(scriptId, recovered.token).accountBound, true);
+  assert.equal(recovered.level, "owner");
+  assert.equal(access.deleteScript(scriptId), true);
+  mkdirSync(join(kit.directory, "pictures"), { recursive: true });
+  purgeDeletedScripts(source, kit.directory)({ script: scriptId }, false);
+  assert.equal(source.prepare("SELECT count(*) AS total FROM invitations WHERE script = ?").get(scriptId)?.total, 0);
+  assert.equal(source.prepare("SELECT owner_account_id FROM scripts WHERE name = ?").get(scriptId)?.owner_account_id, ownerId);
+  assert.deepEqual(source.prepare("PRAGMA foreign_key_check").all(), []);
+});
 
 test("an interrupted backup releases ownership without risking the only retained bundle", { timeout: 30_000 }, async t => {
   const kit = serverHarness(t);
