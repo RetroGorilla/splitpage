@@ -151,6 +151,37 @@ test("an unanswered barrier recovers when a peer supplies the missing predecesso
   assert.equal(receipts.at(-1), requests.at(-1));
 });
 
+test("an earlier receipt confirms the generation while peer edits keep barriers overlapping", { timeout: 8000 }, async t => {
+  const { kit, port, signals, bridge, copy } = await fixture(t);
+  const held: (() => void)[] = [];
+  let holdReceipts = false;
+  bridge.configure = link => {
+    link.download = (frame, forward) => {
+      if (holdReceipts && requestId(frame, DURABLE_ACK)) held.push(forward);
+      else forward();
+    };
+  };
+  const peer = kit.copy(port);
+  const { session, relay } = copy();
+  await signals.until(() => relay.status().serverSaved || undefined);
+  await kit.until(() => peer.relay.status().serverSaved || undefined);
+  holdReceipts = true;
+  session.ydoc.getMap("local-receipt").set("edit", true);
+  const earlier = await signals.until(() => held[0]);
+  const peerEdits = peer.session.ydoc.getMap("overlapping-receipts");
+  peerEdits.set("count", 1);
+  await signals.until(() => held[1]);
+  peerEdits.set("count", 2);
+  await signals.until(() => held[2]);
+  assert.equal(relay.status().serverSaved, false);
+
+  earlier();
+  peerEdits.set("count", 3);
+  await signals.until(() => session.ydoc.getMap("overlapping-receipts").get("count") === 3 || undefined);
+  assert.equal(relay.status().serverSaved, true);
+  assert.equal(bridge.links.length, 1);
+});
+
 test("durable smoke traffic reaches the invitation limit before the deliberate rate-limit burst", { timeout: 8000 }, async t => {
   const kit = serverHarness(t);
   kit.seed();

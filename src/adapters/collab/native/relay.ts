@@ -126,7 +126,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     let refusedWrite = false;
     let sentGeneration = 0;
     let confirmedGeneration = -1;
-    let requested: { requestId: string; generation: number } | undefined;
+    let firstRequestId: number | undefined;
     let barrierRetry: ReturnType<typeof setTimeout> | undefined;
 
     const readyForBarrier = () => durableAcks && !refusedWrite && syncedOnConnection &&
@@ -140,11 +140,13 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         : target.pictureReferences().required.length === 0));
     };
 
-    function requestBarrier(): void {
-      if (!readyForBarrier() || !attached.socketOpen() || requested || confirmedGeneration === sentGeneration) return;
-      const requestId = String(++lastRequestId);
-      requested = { requestId, generation: sentGeneration };
-      attached.sendStateless(JSON.stringify({ kind: DURABILITY_BARRIER, requestId }));
+    function requestBarrier(retry = false): void {
+      if (!readyForBarrier() || !attached.socketOpen() || confirmedGeneration === sentGeneration ||
+          (!retry && firstRequestId !== undefined)) return;
+      const requestId = ++lastRequestId;
+      // why: IDs are contiguous within a generation, so overlapping retries need no per-request storage.
+      firstRequestId ??= requestId;
+      attached.sendStateless(JSON.stringify({ kind: DURABILITY_BARRIER, requestId: String(requestId) }));
     }
 
     function clearBarrier(): void {
@@ -152,15 +154,15 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         clearTimeout(barrierRetry);
         barrierRetry = undefined;
       }
-      requested = undefined;
+      firstRequestId = undefined;
     }
 
     function retryAfterPeerSync(): void {
-      if (!requested || barrierRetry !== undefined || !readyForBarrier()) return;
+      if (firstRequestId === undefined || barrierRetry !== undefined || !readyForBarrier()) return;
       // why: peer frames can resolve missing predecessors or arrive while the original receipt is still in flight.
       barrierRetry = setTimeout(() => {
-        clearBarrier();
-        requestBarrier();
+        barrierRetry = undefined;
+        requestBarrier(true);
       }, BARRIER_RETRY_DELAY_MS);
     }
 
@@ -171,12 +173,15 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     }
 
     function receiveReceipt(payload: string): void {
-      if (!requested || !readyForBarrier()) return;
+      if (firstRequestId === undefined || !readyForBarrier()) return;
       let reply: unknown;
       try { reply = JSON.parse(payload); } catch { return; }
       if (!reply || typeof reply !== "object" || !("kind" in reply) || reply.kind !== DURABLE_ACK ||
-          !("requestId" in reply) || reply.requestId !== requested.requestId || requested.generation !== sentGeneration) return;
-      confirmedGeneration = requested.generation;
+          !("requestId" in reply) || typeof reply.requestId !== "string") return;
+      const requestId = Number(reply.requestId);
+      if (!Number.isSafeInteger(requestId) || String(requestId) !== reply.requestId ||
+          requestId < firstRequestId || requestId > lastRequestId) return;
+      confirmedGeneration = sentGeneration;
       clearBarrier();
       refreshPictures();
     }
