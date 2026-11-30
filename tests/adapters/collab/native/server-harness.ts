@@ -127,7 +127,8 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
     });
     const run = {
       messages, exit, output: () => output, errors: () => errors,
-      send: (message: string | { holdSyncType: number } | { streamPicture: { sha: string; base64: string } } | {
+      send: (message: string | { holdSyncType: number } | { streamPicture: { sha: string; base64: string } } |
+        { failPictureUnlink: string | null } | {
         refuseDecode: {
           stage: "beforeHandleMessage" | "beforeSync";
           invitationId: string;

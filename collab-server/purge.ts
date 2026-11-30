@@ -1,9 +1,10 @@
-import { lstatSync, rmSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { claimBackupLock, openBackupLock } from "./backup.ts";
 import { RelayError } from "./config.ts";
+import { orphanPicturePaths, removePictureFiles } from "./picture-cleanup.ts";
 
 const DAY_MS = 86_400_000;
 const PURGE_TABLES = [
@@ -27,10 +28,11 @@ export function purgeDeletedScripts(db: DatabaseSync, directory: string) {
       JOIN versions ON versions.id = chunk.version_id WHERE versions.script = ?1), 0) +
     coalesce((SELECT sum(length(payload)) FROM update_journal WHERE script = ?1), 0) +
     coalesce((SELECT sum(length(payload)) FROM update_quarantine WHERE script = ?1), 0) AS bytes`);
-  const hashes = db.prepare("SELECT sha FROM script_pictures WHERE script = ?");
+  const hashes = db.prepare("SELECT sha FROM script_pictures WHERE script = ? ORDER BY sha");
   const references = db.prepare("SELECT script FROM script_pictures WHERE sha = ?");
   const removeChunks = db.prepare("DELETE FROM version_chunks WHERE version_id IN (SELECT id FROM versions WHERE script = ?)");
   const removeRows = PURGE_TABLES.map(table => db.prepare(`DELETE FROM ${table} WHERE ${tableKey(table)} = ?`));
+  const pictures = join(directory, "pictures");
 
   return (selection: PurgeSelection, dryRun: boolean) => {
     using lock = openBackupLock(directory);
@@ -62,7 +64,7 @@ export function purgeDeletedScripts(db: DatabaseSync, directory: string) {
       for (const sha of candidateHashes) {
         const refs = references.all(sha);
         if (refs.some(row => !scripts.has(String(row.script)))) continue;
-        const path = join(directory, "pictures", sha);
+        const path = join(pictures, sha);
         const file = lstatSync(path, { throwIfNoEntry: false });
         if (!file) continue;
         if (!file.isFile()) throw new RelayError("Purge found a picture path that is not a regular file.");
@@ -71,6 +73,13 @@ export function purgeDeletedScripts(db: DatabaseSync, directory: string) {
         if (soleScript) soleScript.pictureBytes += file.size;
         else sharedPictureBytes += file.size;
       }
+      let orphanPictureBytes = 0;
+      for (const path of orphanPicturePaths(pictures, sha => references.get(sha) !== undefined)) {
+        const file = lstatSync(path, { throwIfNoEntry: false });
+        if (!file?.isFile()) continue;
+        files.push(path);
+        orphanPictureBytes += file.size;
+      }
       if (!dryRun) {
         for (const id of ids) {
           removeChunks.run(id);
@@ -78,15 +87,23 @@ export function purgeDeletedScripts(db: DatabaseSync, directory: string) {
         }
       }
       const entries = [...scripts.values()];
-      const reclaimableBytes = entries.reduce((sum, entry) => sum + entry.payloadBytes + entry.pictureBytes, sharedPictureBytes);
-      report = { dryRun, scripts: entries, sharedPictureBytes, reclaimableBytes };
+      const reclaimableBytes = entries.reduce(
+        (sum, entry) => sum + entry.payloadBytes + entry.pictureBytes, sharedPictureBytes + orphanPictureBytes
+      );
+      report = { dryRun, scripts: entries, sharedPictureBytes, orphanPictureBytes, reclaimableBytes };
       db.exec("COMMIT");
     } catch (error) {
       if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
     // why: backup snapshots can still depend on files until the backup lock is released.
-    if (!dryRun) for (const path of files) rmSync(path, { force: true });
+    if (!dryRun) {
+      try {
+        removePictureFiles(files);
+      } catch {
+        throw new RelayError("Purge committed, but some unreferenced picture files could not be removed. Retry the purge.");
+      }
+    }
     return report;
   };
 }

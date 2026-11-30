@@ -48,8 +48,10 @@ export function lastBackupTime(directory: string): string | null {
   return typeof completedAt === "string" && ISO_TIMESTAMP.test(completedAt) ? completedAt : null;
 }
 
-export function openBackupLock(directory: string): DatabaseSync {
-  return new DatabaseSync(join(directory, BACKUP_LOCK_NAME), { timeout: 1000 });
+export class BackupLockBusy extends RelayError {}
+
+export function openBackupLock(directory: string, timeout = 1000): DatabaseSync {
+  return new DatabaseSync(join(directory, BACKUP_LOCK_NAME), { timeout });
 }
 
 export function claimBackupLock(lock: DatabaseSync): void {
@@ -57,7 +59,7 @@ export function claimBackupLock(lock: DatabaseSync): void {
     lock.exec("BEGIN EXCLUSIVE");
   } catch (error) {
     if ((error as { errcode?: number }).errcode === 5) {
-      throw new RelayError("A relay backup is already running or picture cleanup holds the backup lock. Retry once it finishes.");
+      throw new BackupLockBusy("A relay backup is already running or picture cleanup holds the backup lock. Retry once it finishes.");
     }
     throw error;
   }

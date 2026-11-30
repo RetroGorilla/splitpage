@@ -153,6 +153,9 @@ export function verifyDatabase(db: DatabaseSync): number {
   if (db.prepare("PRAGMA quick_check(1)").get()?.quick_check !== "ok") {
     throw new RelayError("Relay database failed its integrity check.");
   }
+  if (version >= 13 && db.prepare("SELECT 1 FROM scripts WHERE status = 'deleted' AND deleted_at IS NULL LIMIT 1").get()) {
+    throw new RelayError("Relay database contains a deleted script without a deletion timestamp.");
+  }
   return version;
 }
 

@@ -117,6 +117,10 @@ and the bytes of document heads, history payloads and marker names, updates,
 and picture files that the purge can reclaim. SQLite can reuse the freed space
 within its database file. Pictures shared by several selected scripts count
 once, and any picture still referenced by a script outside the selection is kept.
+The report includes orphaned picture files the purge can also remove. If a picture
+file could not be removed after the database transaction committed, retry the purge
+to remove the orphan. A restart during a backup defers orphan cleanup until the
+next purge or startup sweep.
 
 The relay keeps a tombstone for each deleted script, so its ID cannot be reused.
 Scripts deleted before the storage upgrade start their retention period at the

@@ -118,7 +118,7 @@ test("owner purge previews exact payload bytes, removes every owned row and keep
     assert.equal(unauthorized.status, 401);
     const preview = {
       dryRun: true, scripts: [{ id, payloadBytes, pictureBytes: exclusive.size }],
-      sharedPictureBytes: 0, reclaimableBytes: payloadBytes + exclusive.size
+      sharedPictureBytes: 0, orphanPictureBytes: 0, reclaimableBytes: payloadBytes + exclusive.size
     };
     assert.deepEqual(await cli("purge", id, "--dry-run"), [preview]);
     assert.deepEqual(snapshot(), before);
@@ -181,7 +181,7 @@ test("age selection counts jointly reclaimed pictures once and rolls back the en
   await relay.port();
   const report = {
     dryRun: true, scripts: ["first", "second"].map(id => ({ id, payloadBytes: HEAD.length, pictureBytes: 0 })),
-    sharedPictureBytes: joint.size, reclaimableBytes: 2 * HEAD.length + joint.size
+    sharedPictureBytes: joint.size, orphanPictureBytes: 0, reclaimableBytes: 2 * HEAD.length + joint.size
   };
   assert.deepEqual(await command("purge", "--older-than", "2", "--dry-run"), [report]);
   db.exec(`CREATE TRIGGER refuse_second BEFORE DELETE ON documents WHEN OLD.name = 'second'
@@ -195,8 +195,50 @@ test("age selection counts jointly reclaimed pictures once and rolls back the en
   assert.equal(existsSync(joint.path), false);
   assert.equal(existsSync(kept.path), true);
   assert.deepEqual(await command("purge", "--older-than", "2"), [
-    { dryRun: false, scripts: [], sharedPictureBytes: 0, reclaimableBytes: 0 }
+    { dryRun: false, scripts: [], sharedPictureBytes: 0, orphanPictureBytes: 0, reclaimableBytes: 0 }
   ]);
+});
+
+test("a purge reports a failed unlink, attempts the remaining files and reclaims the orphan on retry", async t => {
+  const kit = serverHarness(t);
+  using db = openWriter(kit.directory);
+  tombstone(db, "deleted", 1);
+  const files = [picture(kit.directory, Buffer.alloc(6, 1)), picture(kit.directory, Buffer.alloc(4, 2))];
+  files.sort((a, b) => a.sha.localeCompare(b.sha));
+  const [blocked, removed] = files;
+  assert.ok(blocked && removed);
+  for (const file of files) reference(db, "deleted", file);
+  const secret = randomBytes(32).toString("base64url");
+  const relay = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: secret }, ENTRY);
+  await relay.port();
+  const cli = ownerCli(relay, secret);
+  const upload = join(kit.directory, "pictures", "upload-0");
+  writeFileSync(upload, "staged upload");
+  relay.send({ failPictureUnlink: blocked.path });
+  await kit.until(() => relay.messages.includes("picture-unlink-armed") || undefined);
+  await assert.rejects(cli("purge", "--older-than", "1"), /Purge committed.*Retry the purge/);
+  assert.equal(db.prepare("SELECT 1 FROM script_pictures").get(), undefined);
+  assert.equal(db.prepare("SELECT 1 FROM documents").get(), undefined);
+  assert.equal(existsSync(removed.path), false);
+  assert.equal(existsSync(blocked.path), true);
+
+  relay.send({ failPictureUnlink: null });
+  await kit.until(() => relay.messages.includes("picture-unlink-restored") || undefined);
+  const report = { scripts: [], sharedPictureBytes: 0, orphanPictureBytes: blocked.size, reclaimableBytes: blocked.size };
+  assert.deepEqual(await cli("purge", "--older-than", "1", "--dry-run"), [{ ...report, dryRun: true }]);
+  assert.equal(existsSync(blocked.path), true);
+  assert.deepEqual(await cli("purge", "--older-than", "1"), [{ ...report, dryRun: false }]);
+  assert.equal(existsSync(blocked.path), false);
+  assert.equal(readFileSync(upload, "utf8"), "staged upload");
+});
+
+test("storage verification rejects a v13 deleted script with no deletion timestamp", t => {
+  const kit = serverHarness(t);
+  using db = openWriter(kit.directory);
+  db.exec("INSERT INTO scripts (name, status) VALUES ('invalid', 'deleted')");
+  assert.throws(() => verifyDatabase(db), /deleted script without a deletion timestamp/);
+  db.exec("UPDATE scripts SET deleted_at = 1 WHERE name = 'invalid'");
+  assert.equal(verifyDatabase(db), 13);
 });
 
 for (const version of [8, 9, 10, 11, 12]) {
@@ -286,7 +328,7 @@ test("startup sweeps an orphan left by a process exit after purge commits", asyn
   assert.equal(existsSync(orphan.path), false);
 });
 
-test("a backup snapshot blocks purge and the startup orphan sweep in the relay process", { timeout: 20_000 }, async t => {
+test("a backup snapshot blocks purge and defers orphan cleanup without blocking relay startup", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
   using db = openWriter(kit.directory);
   tombstone(db, "deleted", 1);
@@ -307,15 +349,16 @@ test("a backup snapshot blocks purge and the startup orphan sweep in the relay p
     await released;
     return copied;
   });
+  let restarted: typeof relay;
   try {
     await Promise.race([staged, archive]);
     await assert.rejects(ownerCli(relay, secret)("purge", "deleted"), /backup lock/);
     assert.equal(db.prepare("SELECT 1 FROM script_pictures").get()?.["1"], 1);
     assert.equal(existsSync(kept.path), true);
     await relay.stop("clean");
-    const contender = kit.launch({}, ENTRY);
-    assert.equal((await contender.exit).code, 1);
-    assert.match(contender.errors(), /backup lock/);
+    restarted = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: secret }, ENTRY);
+    await restarted.port();
+    assert.equal((await restarted.owner("status", {}, secret)).status, 200);
     assert.equal(existsSync(orphan.path), true);
   } finally {
     release();
@@ -329,10 +372,9 @@ test("a backup snapshot blocks purge and the startup orphan sweep in the relay p
   assert.deepEqual(readFileSync(join(bundle, "pictures", kept.sha)), readFileSync(kept.path));
   assert.equal(existsSync(join(bundle, "pictures", orphan.sha)), false);
 
-  const restarted = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: secret }, ENTRY);
-  await restarted.port();
-  assert.equal(existsSync(orphan.path), false);
+  assert.equal(existsSync(orphan.path), true);
   await ownerCli(restarted, secret)("purge", "deleted");
+  assert.equal(existsSync(orphan.path), false);
   assert.equal(existsSync(kept.path), false);
   assert.equal(existsSync(join(bundle, "pictures", kept.sha)), true);
 });

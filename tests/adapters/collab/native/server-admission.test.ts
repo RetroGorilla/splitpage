@@ -83,7 +83,7 @@ test("script and invitation refusals are observable without disclosing private d
   {
     using db = openWriter(kit.directory);
     db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(NAME, encodeStateAsUpdate(doc));
-    db.exec("INSERT INTO scripts (name, status) VALUES ('pending-script', 'pending'), ('deleted-script', 'deleted')");
+    db.exec("INSERT INTO scripts (name, status, deleted_at) VALUES ('pending-script', 'pending', NULL), ('deleted-script', 'deleted', 1)");
   }
   doc.destroy();
   const run = kit.launch();
