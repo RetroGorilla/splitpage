@@ -112,12 +112,36 @@ counts once.
 
 ## Grant account hosting
 
-`accounts` lists account IDs, their current hosting grants, and the matching
-hashed keys from the inventory. Use
+A hosting grant lets a relay account create shared scripts, including from a
+browser signed in to that account.
+
+```sh
+node owner-command.ts https://relay.example.com accounts
+node owner-command.ts https://relay.example.com account-host example-account 10
+node owner-command.ts https://relay.example.com account-unhost example-account
+```
+
+`accounts` lists account IDs, their current hosting grants (`canHost` and
+`maxScripts`), and the matching hashed keys from the inventory. Use
 `account-host <account-id> <max-scripts>` to allow creation with a
-nonnegative whole-number cap. Pending and active scripts count toward the
-cap. A cap of zero blocks new scripts. Lowering the cap or running
-`account-unhost <account-id>` leaves the account's existing scripts usable.
+nonnegative whole-number cap. Run it again to change the cap. Pending and
+active scripts count toward the cap. A cap of zero blocks new scripts. Lowering
+the cap or running `account-unhost <account-id>` leaves the account's existing
+scripts usable. Both commands print nothing when they succeed.
+
+To see how much of its cap an account uses, find its `key` in `accounts`,
+then find the same key under `ownerUsage.accounts` in `status` or `inventory`.
+Its `live.scriptCount` is the number of scripts that count toward the cap. The
+other `live` and `deleted` fields give that account's storage in bytes.
+
+A browser signed in to an account with a hosting grant shows **Share this
+script…**, and its owner can then set or remove the link password, allow
+version naming, reset the link and stop sharing. The relay answers those
+browser requests only from origins listed in `SPLITPAGE_ALLOWED_ORIGINS`. When
+the relay serves the browser app itself, the relay's own origin in that list is
+enough. When browser owners open Splitpage from a different address, add that
+address's origin too. Otherwise the browser cannot confirm the grant and does
+not offer sharing.
 
 An account can claim a script that has no owner account by posting
 `{"proof":"<owner-credential>"}` with a device bearer to
@@ -127,7 +151,7 @@ A successful claim makes the account the script's owner and returns an owner
 credential for the claiming device. Every owner credential without an account
 stops working and its connections close. Guest links keep working. A refused
 claim changes nothing. Once a script has an owner account, `issue` refuses
-`owner`.
+`owner`. The app has no control for claiming yet; the claim is a relay request.
 
 ## Manage invitations
 

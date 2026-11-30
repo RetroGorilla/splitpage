@@ -26,6 +26,15 @@ appear in the app under **Help**. The format follows
   from live storage and `--dry-run` to preview what would be removed.
   Automatic purge is off by default. Existing backups keep their copies
   until they rotate out or the operator removes them.
+- Relay operators can grant accounts a hosted-script cap with `account-host`,
+  remove it with `account-unhost`, and see storage usage by owner in relay
+  status.
+- A relay account with hosting permission can claim a script shared before
+  accounts existed by presenting its owner credential. The old owner
+  credentials stop working and guest links keep working.
+- A browser signed in to a relay account that the relay operator allows to
+  host can share a script, with the same link password, version naming, link
+  reset and stop sharing controls as the desktop app.
 
 ### Changed
 - Shared scripts no longer have a fixed 15 MB size limit. A single transfer

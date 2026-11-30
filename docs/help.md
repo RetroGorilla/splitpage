@@ -1224,6 +1224,31 @@ scripts have no end-to-end encryption.
   entry. If nothing uses the entry, it shows **Not in script** and offers
   **Delete from list**.
 
+### Share from a browser
+
+- A browser can share a script when it is signed in to a relay account that
+  the relay operator allows to share. To sign in, open **Settings ▸
+  Collaboration** and, under **Relay account**, enter the relay address and the
+  enrolment link or code from the operator. Then choose **Enrol this device**.
+- When the relay confirms that the account may share, **File ▸ Share this
+  script…** appears. It stays hidden while the relay can't be reached.
+- As in the desktop app, sharing uploads a copy and gives you the invitation
+  link. You are the owner in this browser. In **Shared**, you can copy or
+  reset the guest link, add, change or remove its password, turn **Editors can
+  name versions** on or off, and **Stop sharing**.
+- If you reload or close the tab before sharing finishes, the half-made share
+  is removed from the relay the next time Splitpage opens in this browser
+  signed in to the same account. Your script stays as it was. Share it again.
+- “This relay account can’t share scripts. Ask the relay operator to allow it.”
+  means the operator hasn't allowed this account to share, or has withdrawn
+  that permission.
+- “This relay account has reached its limit of shared scripts.” means the
+  account already shares as many scripts as the operator allows. Stop sharing
+  one, or ask the operator to raise the limit.
+- “The relay account changed during upload. Open Share again to share with the
+  current account.” means someone signed out or switched accounts in this
+  browser while the script was uploading. The upload is discarded.
+
 ### Local files in shared scripts
 
 - In the desktop app, select a local-file caption and choose **Locate…**.
