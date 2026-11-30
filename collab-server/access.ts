@@ -303,6 +303,12 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     return true;
   }
 
+  function membershipLevel(name: string, accountId: string): ScriptAccessLevel | undefined {
+    if (state.get(name)?.status !== "active") return;
+    const level = member.get(name, accountId)?.access_level as ScriptAccessLevel | undefined;
+    if (level && mayAccessScript({ level, kind: "invitation" }, "connect")) return level;
+  }
+
   const transfers = new Set<{ id: string; action: string; abort: () => void }>();
 
   return {
@@ -318,6 +324,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     },
     can,
     joinPolicy,
+    membershipLevel,
     joinStatus: (name: string, token: string) => joinStatus(name, tokenHash(token)),
     submitJoin: (name: string, token: string, applicant: { token: string; displayName: string }) =>
       transaction(() => readPassword(name) ? { kind: "stale-password" } as const : requestJoin(name, token, applicant)),
@@ -364,8 +371,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       const script = state.get(name);
       if (script?.status !== "active") return;
       const { accountId, deviceId, displayName } = account;
-      const membership = member.get(name, accountId);
-      let level = membership?.access_level as ScriptAccessLevel | undefined;
+      let level = membershipLevel(name, accountId);
       let grantId = MEMBERSHIP_GRANT;
       if (!level) {
         const grant = proof ? match.get(tokenHash(proof), name) : undefined;

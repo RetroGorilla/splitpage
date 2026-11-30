@@ -6,9 +6,10 @@ import { LINK_PASSWORD_MAX, validLinkPassword } from "../../../shared/link-passw
 import { passwordFailure } from "./password-dialog.ts";
 import type { JoinDialogPorts, JoinPreview, JoinRequest } from "./ports.ts";
 
-const RETRY_LINK_CHECK = new Set(["relay-unreachable", "script-too-large-for-connection", "opening-pending"]);
+const RETRY_LINK_CHECK = new Set(["script-too-large-for-connection", "opening-pending"]);
 
 const MESSAGES: Readonly<Record<string, string>> = {
+  "password-exchange-refused": "The relay did not accept the link password request.",
   "account-refused": "Could not verify this relay account. Check your relay account in Settings and try again.",
   "members-only": "This script is for members only. Sign in to an account the owner has added.",
   "request-limit": "This script has too many approval requests. Try again later.",
@@ -108,11 +109,12 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     if (result.kind === "focused") { dispose(); return; }
     setBusy(false);
     if (result.kind === "failed") {
-      if (approval && result.reason === "relay-unreachable" && value === undefined) {
-        status.textContent = MESSAGES["relay-unreachable"] ?? "";
+      if (result.reason === "relay-unreachable") {
+        if (value !== undefined) askForPassword(result.reason);
+        fail(result.reason);
         submit.hidden = false;
         submit.textContent = "Try again";
-        submit.focus();
+        if (value === undefined) submit.focus();
         return;
       }
       if (result.reason === "awaiting-approval") {
@@ -127,8 +129,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
         return;
       }
       if (result.reason === "password-required" || result.reason === "password-changed" || result.reason === "wrong-password" || result.reason === "password-rate-limited"
-        || result.reason === "device-limit"
-        || (value !== undefined && result.reason === "relay-unreachable")) {
+        || result.reason === "device-limit") {
         askForPassword(result.reason === "password-changed" && value === undefined ? "password-required" : result.reason);
         return;
       }
@@ -155,9 +156,10 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     status.textContent = "";
     summary.hidden = false;
     part("#join-script-summary h3").textContent = result.title;
-    const { beats, pictures } = result;
-    part("#join-script-summary p").textContent = beats + (beats === 1 ? " beat" : " beats") + " · " +
-      pictures + (pictures === 1 ? " picture" : " pictures");
+    part("#join-script-summary p").textContent = "role" in result
+      ? { owner: "Owner", editor: "Editor", viewer: "Viewer (read-only)" }[result.role]
+      : result.beats + (result.beats === 1 ? " beat" : " beats") + " · " +
+        result.pictures + (result.pictures === 1 ? " picture" : " pictures");
     identity.hidden = ports.editor() !== "Anonymous";
     if (approval) name.value = approval.displayName;
     const colour = ports.identity.myColor() || PERSON_COLORS[0];
@@ -200,7 +202,13 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
       return;
     }
     fail(reason);
-    submit.focus();
+    if (reason === "account-refused") {
+      submit.hidden = true;
+      cancel.focus();
+    } else {
+      if (reason === "relay-unreachable") submit.textContent = "Try again";
+      submit.focus();
+    }
   }
 
   cancel.onclick = () => { dispose(); ports.settled(); };

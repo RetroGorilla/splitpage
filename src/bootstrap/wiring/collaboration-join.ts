@@ -19,6 +19,8 @@ import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { focusDesktopSharedScript } from "../../adapters/collab/native/desktop-local-store.ts";
 import { relayUrlAllowed } from "./relay-address.ts";
 import { isSharedScriptId } from "../../../shared/shared-script.ts";
+import { readJoinDeployment } from "../../../shared/join-http.ts";
+import type { RetainedSharedScript } from "./retained-shared-script.ts";
 
 declare let splitpageInvitation: { readonly script: string; readonly token: string } | false | null;
 
@@ -55,28 +57,61 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
         const signal = AbortSignal.any([lifetime, opening.signal]);
         await waitDuringLifetime(opening.settled, signal);
         const deploymentPath = link.kind === "paste" ? "/api/deployment" : "/index.html";
-        const response = await fetch(new URL(deploymentPath, origin), {
+        const identity = await readJoinDeployment(() => fetch(new URL(deploymentPath, origin), {
           method: "HEAD", cache: "no-store", redirect: "error", credentials: "omit",
           signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-        });
-        const deployment = response.headers.get("Splitpage-Deployment");
-        if (!response.ok || !isSharedScriptId(deployment)) return { kind: "failed", reason: "relay-unreachable" };
+        }));
+        signal.throwIfAborted();
+        if (identity.kind !== "deployment") return { kind: "failed", reason: identity.kind === "temporary" ? "relay-unreachable" : "bad-link" };
+        const { deployment } = identity;
         const desktop = desktopPort();
         if (desktop && await focusDesktopSharedScript(desktop.nativeReplica, deployment, script)) return { kind: "focused" };
         const endpoint = new URL("/", origin);
         endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
         const relayUrl = endpoint.href;
         const invoke = desktop ? desktop.relayAccount : createBrowserRelayAccount();
-        const member = !approval && password === undefined ? await invoke?.(origin, deployment, ["exchange", script]) : undefined;
+        const member = !approval && password === undefined ? await invoke?.(origin, deployment, ["membership", script]) : undefined;
         signal.throwIfAborted();
-        if (member?.kind === "failed") {
-          return { kind: "failed", reason: member.reason === "unreachable" ? "relay-unreachable" : "account-refused" };
+
+        async function join(cancel: AbortSignal, progress: (remaining: number) => void,
+          prepare: () => Promise<NonNullable<RetainedSharedScript["invitation"]> | string>) {
+          const opening = captureDocumentOpeningLifetime();
+          const joining = AbortSignal.any([opening.signal, cancel]);
+          try { await waitDuringLifetime(opening.settled, joining); }
+          catch { return "opening-pending"; }
+          const invitation = await prepare();
+          if (joining.aborted) return "opening-pending";
+          if (typeof invitation === "string") return invitation;
+          const publish = holdDesktopDocumentPublication();
+          try {
+            const outcome = await sharedEntry()?.enter({
+              deployment, script, relayUrl, invitation, onRelayConnected: connected, onPictureProgress: progress
+            }, joining);
+            if (!outcome?.ok) return outcome?.reason ?? "opening-pending";
+            newTabControls()?.closeNewTabPage();
+            announceCollaboration(document, "Joined the shared script.");
+            return null;
+          } finally { publish(); }
         }
-        const exchange = member?.kind === "credential" ? null : approval
+
+        if (invoke && member?.kind === "member") {
+          return {
+            kind: "ready", title: "Shared script", role: member.level,
+            join: (cancel, progress) => join(cancel, progress, async () => {
+              const granted = await invoke(origin, deployment, ["exchange", script]);
+              if (granted.kind === "credential") return { token: granted.token };
+              return granted.kind === "failed" && granted.reason === "unreachable" ? "relay-unreachable" : "account-refused";
+            })
+          };
+        }
+        if (member && member.kind !== "signed-out" && member.kind !== "not-member") {
+          return { kind: "failed", reason: member.kind === "failed" && member.reason === "unreachable" ? "relay-unreachable" : "account-refused" };
+        }
+        const exchange = approval
           ? await requestJoinApproval(origin, script, token, approval, password ?? null, signal)
           : password === undefined ? null : await exchangeLinkPassword(origin, script, token, password, signal);
         if (exchange?.kind === "failed") return exchange;
-        const credential = member?.kind === "credential" ? member.token : exchange?.token ?? token;
+        const credential = exchange?.token ?? token;
         const seed = await readInvitationSeed(relayUrl, script, credential, signal);
         const preview = openNativeSession({ kind: "stored-script", state: seed.state }, { actor: getEditorName(), sanitize: sanitizeHtml });
         try {
@@ -84,23 +119,9 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
           const { title, rows } = preview.document();
           return {
             kind: "ready", title, beats: rows.length, pictures: preview.pictureReferences().required.length,
-            async join(cancel, progress) {
-              const opening = captureDocumentOpeningLifetime();
-              const joining = AbortSignal.any([opening.signal, cancel]);
-              try { await waitDuringLifetime(opening.settled, joining); }
-              catch { return "opening-pending"; }
-              const publish = holdDesktopDocumentPublication();
-              try {
-                const outcome = await sharedEntry()?.enter({
-                  deployment, script, relayUrl, invitation: { token: credential, ...(exchange && credential !== token && { guestLinkToken: token }), ...seed },
-                  onRelayConnected: connected, onPictureProgress: progress
-                }, joining);
-                if (!outcome?.ok) return outcome?.reason ?? "opening-pending";
-                newTabControls()?.closeNewTabPage();
-                announceCollaboration(document, "Joined the shared script.");
-                return null;
-              } finally { publish(); }
-            }
+            join: (cancel, progress) => join(cancel, progress, async () => ({
+              token: credential, ...(credential !== token && { guestLinkToken: token }), ...seed
+            }))
           };
         } finally { preview.close(); }
       } catch (error) {

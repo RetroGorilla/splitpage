@@ -6,7 +6,7 @@ import type { scriptAccess } from "./access.ts";
 const ENROLMENT_MS = 10 * 60 * 1000;
 const MAX_ACTIVE_ENROLMENTS = 8;
 
-export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount">) {
+export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel">) {
   const insertAccount = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
   const listAccounts = db.prepare(`SELECT id AS accountId, display_name AS displayName, status,
     can_host AS canHost, max_scripts AS maxScripts, created_at AS createdAt, disabled_at AS disabledAt
@@ -67,6 +67,11 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
 
   return {
     authenticate,
+    membership(token: string, script: string) {
+      const account = findDevice.get(tokenHash(token));
+      if (typeof account?.accountId !== "string") return;
+      return access.membershipLevel(script, account.accountId) ?? "not-member";
+    },
     create(displayName: string) {
       const accountId = randomUUID();
       insertAccount.run(accountId, displayName, Date.now());

@@ -77,13 +77,14 @@ export interface ShareActionPorts {
 export type JoinRequest = { readonly kind: "paste"; readonly link: string } |
   { readonly kind: "browser"; readonly invitation: { readonly script: string; readonly token: string } | false };
 
-export interface JoinPreview {
+export type JoinPreview = {
   readonly kind: "ready";
   readonly title: string;
-  readonly beats: number;
-  readonly pictures: number;
   readonly join: (signal: AbortSignal, progress: (remaining: number) => void) => Promise<string | null>;
-}
+} & (
+  { readonly role: "owner" | "editor" | "viewer" } |
+  { readonly beats: number; readonly pictures: number }
+);
 
 export interface JoinDialogPorts {
   readonly identity: Pick<Preferences, "myColor" | "setCommentAuthor" | "setMyColor">;

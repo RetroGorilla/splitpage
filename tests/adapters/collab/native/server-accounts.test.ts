@@ -436,6 +436,46 @@ test("an operator can configure a new script before its creation token is used w
   }
 });
 
+test("membership previews leave invitation and device rows unchanged", async t => {
+  const { run, state, device, read, createAccount, enrolled, managementSecret } = await fixture(t);
+  const account = await enrolled((await createAccount("Verified Viewer")).code);
+  const scripts = await Promise.all([1, 2].map(() =>
+    run.createScriptWithCredentials(randomUUID(), state, managementSecret)));
+  for (const { scriptId, owner } of scripts) {
+    assert.ok(owner);
+    assert.equal((await run.owner(`scripts/${scriptId}/sharing-people`, {
+      method: "PATCH", body: JSON.stringify(["member", account.accountId, "viewer"])
+    }, owner.token)).status, 200);
+  }
+  using db = read();
+  const rows = () => ({
+    grants: db.prepare("SELECT * FROM invitations WHERE account_id = ? ORDER BY id").all(account.accountId),
+    device: db.prepare("SELECT * FROM account_devices WHERE id = ?").get(account.deviceId)
+  });
+  const preview = (script: string) => device(`scripts/${script}/account-membership`, account.token, "POST");
+  const script = scripts[0]?.scriptId;
+  const other = scripts[1]?.scriptId;
+  assert.ok(script && other);
+  const before = rows();
+  const first = await preview(script);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { level: "viewer" });
+  assert.deepEqual(rows(), before);
+  const joined = await device(`scripts/${script}/account-credential`, account.token, "POST", {});
+  assert.equal(joined.status, 201);
+  const saved = rows();
+  assert.equal(saved.grants.length, 1);
+  for (const id of [script, other]) {
+    assert.equal((await preview(id)).status, 200);
+    assert.deepEqual(rows(), saved);
+  }
+  const revoked = await device(`accounts/${account.accountId}/devices/${account.deviceId}`, account.token, "DELETE");
+  assert.equal(revoked.status, 204);
+  const denied = await preview(script);
+  assert.equal(denied.status, 403);
+  assert.equal(await denied.text(), "");
+});
+
 test("member exchange retries preserve saved Viewer access, including randomly issued credentials", async t => {
   const { kit, run, port, device, read, createAccount, enrolled } = await fixture(t);
   const owner = kit.invitation().token;

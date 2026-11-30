@@ -7,6 +7,7 @@ import { createServer as createHttpServer, request } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import process from "node:process";
 import { test } from "node:test";
 import { setTimeout as delayFor } from "node:timers/promises";
@@ -131,6 +132,8 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
   const deployment = randomUUID();
   const state = kit.seed();
   await writeFile(join(kit.directory, "index.html"), build(true));
+  await Promise.all(["manifest.webmanifest", "icon.svg", "icon-maskable.svg", "sw.js"].map(name =>
+    copyFile(new URL("../../../" + name, import.meta.url), join(kit.directory, name))));
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
@@ -142,7 +145,7 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
   assert.equal(minted.status, 201);
   const { code } = await minted.json();
   kit.redact(code);
-  const scripts = await Promise.all([true, false].map(async isMember => {
+  const scripts = await Promise.all([true, false, true].map(async (isMember, index) => {
     const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), state);
     assert.ok(owner && guest);
     if (isMember) {
@@ -153,14 +156,41 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
       assert.equal((await response.json()).policy, "link");
     }
     const link = `${origin}/?join=${scriptId}#${guest.token}`;
-    const page = `/member-${isMember}.html`;
+    const page = `/member-${index}.html`;
     await writeFile(join(kit.directory, page), `<!doctype html><a id="invite" href="${link}">Open invitation</a>`);
     return { scriptId, page, isMember, token: guest.token };
   }));
   await writeFile(join(kit.directory, "member-enrol.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
+  const probe = createHttpServer((request, response) => {
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    if (request.url === "/disable") {
+      void relay.owner(`accounts/${accountId}`, { method: "PATCH", body: '{"enabled":false}' }).then(
+        result => response.writeHead(result.status).end(), () => response.writeHead(500).end());
+      return;
+    }
+    using db = new DatabaseSync(join(kit.directory, "relay.sqlite"), { readOnly: true });
+    const row = db.prepare("SELECT count(*) AS count FROM invitations WHERE script = ? AND account_id = ?")
+      .get(request.url?.slice(1) ?? "", accountId);
+    response.end(String(row?.count));
+  });
+  probe.listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  t.after(() => new Promise(resolve => { probe.close(resolve); probe.closeAllConnections(); }));
+  const probeUrl = `http://127.0.0.1:${probe.address().port}`;
+  const count = (script, expected) => `expect fetch('${probeUrl}/${script}').then(reply=>reply.text()).then(count=>count==='${expected}')`;
+  const cancelPreview = ({ page, scriptId }, expected) => [
+    "open " + page, "click #invite",
+    "wait document.querySelector('#join-script-summary')?.hidden===false",
+    "expect document.querySelector('#join-script-summary p').textContent==='Viewer (read-only)'",
+    "expect document.querySelector('#join-script-modal [type=submit]').textContent==='Join script'",
+    count(scriptId, expected),
+    "click #join-script-modal [data-dialog-cancel]",
+    "wait !document.querySelector('#join-script-modal')",
+    count(scriptId, expected)
+  ];
   const suite = join(kit.directory, "link-member.txt");
   const credential = "new Promise((resolve,reject)=>{const db=indexedDB.open('splitpage-native-replica-log');db.onerror=reject;db.onsuccess=()=>{const read=db.result.transaction('invitations').objectStore('invitations').get(scope);read.onerror=reject;read.onsuccess=()=>{resolve(read.result);db.result.close()}}})";
-  const assertions = scripts.flatMap(({ scriptId, page, isMember }) => [
+  const assertions = scripts.slice(0, 2).flatMap(({ scriptId, page, isMember }) => [
     "open " + page, "click #invite",
     "wait document.querySelector('#join-script-summary')?.hidden===false",
     "eval document.querySelector('#join-script-name').value='Unverified alias';true",
@@ -173,26 +203,34 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
     "expect " + credential + ".then(grant=>grant.role===" + JSON.stringify(isMember ? "viewer" : "guest") + ")",
     "expect " + credential + ".then(grant=>fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.json()).then(data=>data.accountDisplayName===" + (isMember ? "'Verified reader'" : "undefined") + ")",
     ...(isMember ? [
-      "open " + page, "click #invite",
-      "wait document.querySelector('#join-script-summary')?.hidden===false",
-      "expect document.querySelector('#join-script-modal [type=submit]').textContent==='Join script'",
-      "click #join-script-modal [data-dialog-cancel]",
-      "wait !document.querySelector('#join-script-modal')",
+      count(scriptId, 1), ...cancelPreview({ page, scriptId }, 1),
       "eval window.scope=" + JSON.stringify(deployment + "/" + scriptId) + ";true",
       "expect " + credential + ".then(grant=>grant.role==='viewer'&&fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.status===200)"
     ] : [])
   ]);
   await writeFile(suite, [
     "open /member-enrol.html", "click #enrol", "wait document.getElementById('settings-modal')?.hidden===false",
+    "wait document.querySelector('#settings-account-enrol:not([aria-disabled=true])')",
     "click #settings-account-enrol",
     "wait document.querySelector('#settings-account-name')?.textContent==='Signed in as Verified reader'",
-    ...assertions, "quit"
+    ...cancelPreview(scripts[0], 0), ...assertions, ...cancelPreview(scripts[2], 0),
+    `expect fetch('${probeUrl}/disable').then(reply=>reply.status===204)`,
+    "open " + scripts[0].page, "click #invite",
+    "wait document.querySelector('#join-script-status')?.textContent.includes('Could not verify this relay account')",
+    "expect document.querySelector('#join-script-summary').hidden && document.querySelector('#join-script-modal [type=submit]').hidden",
+    "quit"
   ].join("\n"));
   const { stdout, stderr } = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
     "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 35_000, signal: t.signal });
   assert.match(stdout, /RESULT: \d+\/\d+ checks passed/);
-  assert.equal([code, ...scripts.map(script => script.token)].some(secret =>
-    [stdout, stderr, relay.output(), relay.errors()].some(log => log.includes(secret))), false);
+  const secrets = [code, ...scripts.map(script => script.token)];
+  for (const [source, log] of Object.entries({ stdout, stderr, relayOut: relay.output(), relayErr: relay.errors() })) {
+    for (const line of log.split("\n")) {
+      if (secrets.some(secret => line.includes(secret))) {
+        assert.fail(source + " included a credential: " + secrets.reduce((safe, secret) => safe.replaceAll(secret, "[redacted]"), line));
+      }
+    }
+  }
   t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
 
