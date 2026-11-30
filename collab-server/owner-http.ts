@@ -166,10 +166,10 @@ export function ownerRequests(secret: string | undefined, limit: number, command
       const method = request.method;
       const name = script?.[1];
       const browserMethods = name ? BROWSER_OWNER_METHODS[script[2] ?? ""] : undefined;
-      if (browserMethods) {
-        const origin = request.headers.origin;
+      const origin = request.headers.origin;
+      if (browserMethods && origin !== undefined) {
         response.setHeader("Vary", "Origin");
-        const browser = origin !== undefined && origins.has(origin) && !authorize(request);
+        const browser = origins.has(origin) && !authorize(request);
         if (method === "OPTIONS") {
           if (!browser || !browserMethods.includes(String(request.headers["access-control-request-method"]))) throw new RequestError(403);
           response.setHeader("Access-Control-Allow-Origin", origin);
@@ -185,7 +185,6 @@ export function ownerRequests(secret: string | undefined, limit: number, command
       }
       if (name && (script[2] === "password-exchange" || script[2] === "join-status" || script[2] === "sharing-people")) {
         const resource = script[2];
-        const origin = request.headers.origin;
         response.setHeader("Vary", "Origin");
         if (origin !== undefined && !origins.has(origin)) throw new RequestError(403);
         if (origin) response.setHeader("Access-Control-Allow-Origin", origin);

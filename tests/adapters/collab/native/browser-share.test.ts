@@ -261,6 +261,11 @@ test("each owner route a browser owner calls answers preflight and the request f
   ];
   for (const route of routes) {
     const label = `${route.method} ${route.suffix || "/"}`;
+    const anonymous = await f.run.owner(`scripts/${scriptId}${route.suffix}`, { method: "OPTIONS" }, null);
+    assert.equal(anonymous.status, 401, `${label}: OPTIONS without Origin or credentials keeps its answer`);
+    const managed = await f.run.owner(`scripts/${scriptId}${route.suffix}`, { method: "OPTIONS" });
+    assert.equal(managed.status, 404, `${label}: OPTIONS without Origin from the operator keeps its answer`);
+    for (const response of [anonymous, managed]) assert.equal(response.headers.get("access-control-allow-origin"), null, label);
     const allowed = await preflight(route.suffix, route.method, ORIGIN);
     assert.equal(allowed.status, 204, label);
     assert.equal(allowed.headers.get("access-control-allow-origin"), ORIGIN, label);
@@ -292,9 +297,9 @@ test("each owner route a browser owner calls answers preflight and the request f
     const response = await preflight("/invitations", method, ORIGIN);
     assert.equal(response.headers.get("access-control-allow-origin"), null, `${method} /invitations stays operator only`);
   }
-  for (const path of ["/api/scripts", "/api/purge", "/api/invitations/abc"]) {
-    const response = await fetch(`${f.origin}${path}`, { method: "OPTIONS", headers: { Origin: ORIGIN, "Access-Control-Request-Method": "GET" } });
-    assert.equal(response.headers.get("access-control-allow-origin"), null, `${path} stays operator only`);
+  for (const [path, method] of [["/api/scripts", "GET"], ["/api/purge", "POST"], ["/api/invitations/abc", "DELETE"]]) {
+    const response = await fetch(`${f.origin}${path}`, { method: "OPTIONS", headers: { Origin: ORIGIN, "Access-Control-Request-Method": method ?? "" } });
+    assert.equal(response.headers.get("access-control-allow-origin"), null, `${method} ${path} stays operator only`);
   }
 });
 
