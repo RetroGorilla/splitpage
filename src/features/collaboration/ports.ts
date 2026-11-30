@@ -108,7 +108,8 @@ export interface ShareActionPorts {
 }
 
 export type JoinRequest = { readonly kind: "paste"; readonly link: string } |
-  { readonly kind: "browser"; readonly invitation: { readonly script: string; readonly token: string } | false };
+  { readonly kind: "browser"; readonly invitation: { readonly script: string; readonly token: string } | false } |
+  { readonly kind: "account"; readonly deployment: string; readonly script: string };
 
 export type JoinPreview = {
   readonly kind: "ready";

@@ -30,7 +30,19 @@ const MESSAGES: Readonly<Record<string, string>> = {
   locked: "This shared script is already open in another tab."
 };
 
-export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" }>) {
+const NO_ACCOUNT_ACCESS = "Your relay account has no access to this script. Paste an invitation link to join.";
+const ACCOUNT_NOTICES: Readonly<Record<string, string>> = {
+  "no-account": "",
+  "not-member": NO_ACCOUNT_ACCESS,
+  "access-removed": NO_ACCOUNT_ACCESS,
+  "relay-unreachable": "Could not reach the relay to check your account. Paste an invitation link to join.",
+  "account-refused": "Could not verify your relay account. Paste an invitation link to join.",
+  "script-deleted": "This shared script was deleted.",
+  "script-unknown": "This shared script is no longer available.",
+  locked: "This shared script is already open in another tab."
+};
+
+export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" | "account" }>) {
   const dialog = mountCollaborationDialog("join-script-modal", `
     <form class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="join-script-title">
       <div class="modal-header"><h2 id="join-script-title">${JOIN_SCRIPT_COMMAND.label}</h2></div>
@@ -75,10 +87,28 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     link.disabled = value;
     password.disabled = value;
   };
+  const failureText = (reason: string) => MESSAGES[reason] ?? "Could not join the shared script. Try again.";
   const fail = (reason: string) => {
-    status.textContent = MESSAGES[reason] ?? "Could not join the shared script. Try again.";
+    status.textContent = failureText(reason);
     ports.settled();
   };
+  const accountNotice = (reason: string) => ACCOUNT_NOTICES[reason] ?? "Could not join with your relay account. Paste an invitation link to join.";
+
+  function showEmptyJoin(notice: string): void {
+    invitation = undefined;
+    approval = undefined;
+    preview = undefined;
+    needsApproval = false;
+    setBusy(false);
+    link.value = "";
+    password.value = "";
+    summary.hidden = identity.hidden = passwordLabel.hidden = true;
+    status.textContent = notice;
+    submit.hidden = false;
+    submit.textContent = "Check link";
+    linkLabel.hidden = false;
+    link.focus();
+  }
 
   function askForPassword(reason: string): void {
     passwordLabel.hidden = false;
@@ -94,7 +124,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     link.value = "";
     password.value = "";
     linkLabel.hidden = true;
-    status.textContent = needsApproval ? "Sending your request…" : "Loading script…";
+    status.textContent = needsApproval ? "Sending your request…" : invite.kind === "account" ? "Checking your relay account…" : "Loading script…";
     cancel.focus();
     const result = await ports.check(invite, signal, value, approval && {
       ...approval,
@@ -108,6 +138,10 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     if (signal.aborted) return;
     if (result.kind === "focused") { dispose(); return; }
     setBusy(false);
+    if (result.kind === "failed" && invite.kind === "account") {
+      showEmptyJoin(accountNotice(result.reason));
+      return;
+    }
     if (result.kind === "failed") {
       if (result.reason === "relay-unreachable") {
         if (value !== undefined) askForPassword(result.reason);
@@ -133,22 +167,18 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
         askForPassword(result.reason === "password-changed" && value === undefined ? "password-required" : result.reason);
         return;
       }
+      if (invite.kind !== "browser") {
+        ports.settled();
+        showEmptyJoin(failureText(result.reason));
+        return;
+      }
       passwordLabel.hidden = identity.hidden = true;
       needsApproval = false;
       fail(result.reason);
-      if (request) {
-        const retryable = RETRY_LINK_CHECK.has(result.reason);
-        submit.hidden = !retryable;
-        if (retryable) submit.textContent = "Try again";
-        (retryable ? submit : cancel).focus();
-      } else {
-        invitation = undefined;
-        approval = undefined;
-        submit.hidden = false;
-        submit.textContent = "Check link";
-        linkLabel.hidden = false;
-        link.focus();
-      }
+      const retryable = RETRY_LINK_CHECK.has(result.reason);
+      submit.hidden = !retryable;
+      if (retryable) submit.textContent = "Try again";
+      (retryable ? submit : cancel).focus();
       return;
     }
     preview = result;
@@ -167,6 +197,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     submit.hidden = false;
     submit.textContent = "Join script";
     (identity.hidden ? submit : name).focus();
+    if (invite.kind === "account" && identity.hidden) void join(result);
   }
 
   async function join(ready: JoinPreview) {
@@ -185,9 +216,12 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     setBusy(true);
     status.textContent = "Opening shared script…";
     cancel.focus();
-    const reason = await ready.join(signal, pending => {
-      if (!signal.aborted) status.textContent = pending ? "Downloading pictures… " + pending + " remaining" : "Opening shared script…";
-    });
+    let reason: string | null;
+    try {
+      reason = await ready.join(signal, pending => {
+        if (!signal.aborted) status.textContent = pending ? "Downloading pictures… " + pending + " remaining" : "Opening shared script…";
+      });
+    } catch { reason = "join-failed"; }
     if (signal.aborted) return;
     if (!reason) {
       ports.settled();
@@ -195,6 +229,10 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
       return;
     }
     setBusy(false);
+    if (invitation?.kind === "account") {
+      showEmptyJoin(accountNotice(reason));
+      return;
+    }
     if (reason === "password-changed") {
       preview = undefined;
       summary.hidden = identity.hidden = true;
