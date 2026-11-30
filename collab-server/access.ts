@@ -13,7 +13,9 @@ const deriveKey = promisify(scrypt);
 const OWNER_ACCOUNT_GRANT = "owner-account";
 
 type AccountDevice = { accountId: string; deviceId: string; displayName: string };
+type HostingDevice = AccountDevice & { canHost: boolean; maxScripts: number | null };
 type HostingCreator = AccountDevice & { token: string; maxScripts: number };
+type LegacyClaim ={ id: string; token: string; level: ScriptAccessLevel } | "claimed" | "not-hosting" | "hosting-limit";
 
 export class HostedScriptLimit extends RelayError {}
 
@@ -64,6 +66,11 @@ function memberToken(deviceToken: string, id: string): string {
 
 function hashesMatch(stored: unknown, candidate: Uint8Array): boolean {
   return stored instanceof Uint8Array && Buffer.compare(stored, candidate) === 0;
+}
+
+export function hostingCreator(device: HostingDevice, token: string, action: "script:create" | "script:claim"): HostingCreator | undefined {
+  if (!device.canHost || device.maxScripts === null || !mayAccessScript("hosting-account", action)) return;
+  return { accountId: device.accountId, deviceId: device.deviceId, displayName: device.displayName, token, maxScripts: device.maxScripts };
 }
 
 function creationKey(id: string, accountId?: string): string {
@@ -143,6 +150,12 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const pruneDevice = db.prepare("DELETE FROM invitations WHERE id = ? AND kind = 'device'");
   const revokeAll = db.prepare("UPDATE invitations SET revoked = 1 WHERE script = ? AND revoked = 0");
   const clearUntouched = db.prepare("UPDATE scripts SET untouched = 0 WHERE name = ? AND untouched = 1");
+  const claimOwner = db.prepare(`UPDATE scripts SET owner_account_id = ?, untouched = 0
+    WHERE name = ? AND status = 'active' AND owner_account_id IS NULL`);
+  const legacyOwners = "SELECT id FROM invitations WHERE script = ?1 AND account_id IS NULL AND access_level = 'owner'";
+  const retireLegacyOwners = db.prepare(`UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
+    WHERE script = ?1 AND revoked = 0 AND (id IN (${legacyOwners}) OR parent_link IN (${legacyOwners})
+      OR account_grant IN (${legacyOwners}))`);
   const namingPolicy = db.prepare("SELECT editors_can_name FROM scripts WHERE name = ?");
   const writeNamingPolicy = db.prepare("UPDATE scripts SET editors_can_name = ? WHERE name = ?");
   const remove = db.prepare("UPDATE scripts SET status = 'deleted', untouched = 0, deleted_at = ? WHERE name = ? AND status <> 'deleted'");
@@ -342,6 +355,56 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     return { id, token, level };
   }
 
+  function hasHostingSlot(creator: HostingCreator): boolean {
+    return Number(hostedCount.get(creator.accountId)?.total) < creator.maxScripts;
+  }
+
+  function issueForAccount(name: string, proof: string | undefined, deviceToken: string, account: AccountDevice) {
+    const script = state.get(name);
+    if (script?.status !== "active") return;
+    const { accountId, deviceId } = account;
+    let level = membershipLevel(name, accountId);
+    let grantId = script.owner_account_id === accountId ? OWNER_ACCOUNT_GRANT : MEMBERSHIP_GRANT;
+    if (!level) {
+      const grant = proof ? match.get(tokenHash(proof), name) : undefined;
+      if (typeof grant?.id !== "string" || grant.account_id !== null || grant.revoked || script.join_policy === "members" ||
+          entryRefusal(grant, script.join_policy as ScriptJoinPolicy, !!readPassword(name)) ||
+          !mayAccessScript(principal(grant), "connect")) return;
+      level = principal(grant).level;
+      grantId = grant.id;
+    }
+    const isMember = grantId === MEMBERSHIP_GRANT || grantId === OWNER_ACCOUNT_GRANT;
+    if (isMember) {
+      const existing = memberCredential.get(accountId, deviceId, name, level, grantId);
+      if (typeof existing?.id === "string") {
+        const token = memberToken(deviceToken, existing.id);
+        if (hashesMatch(existing.token_hash, tokenHash(token))) {
+          clearUntouched.run(name);
+          return { id: existing.id, token, level };
+        }
+      }
+    }
+    // why: a preview must preserve older randomly issued member credentials as well as repeatable ones.
+    replaceAccountCredential.run(accountId, deviceId, name, isMember ? 1 : 0);
+    clearUntouched.run(name);
+    return mintAccountCredential(name, account, level, grantId, deviceToken);
+  }
+
+  function claimLegacy(name: string, proof: string, deviceToken: string, device: HostingDevice): LegacyClaim | undefined {
+    const script = state.get(name);
+    if (script?.status !== "active") return;
+    if (script.owner_account_id === device.accountId) return issueForAccount(name, undefined, deviceToken, device);
+    if (script.owner_account_id !== null) return "claimed";
+    const legacy = match.get(tokenHash(proof), name);
+    if (legacy?.account_id !== null || !canManage(legacy)) return;
+    const creator = hostingCreator(device, deviceToken, "script:claim");
+    if (!creator) return "not-hosting";
+    if (!hasHostingSlot(creator)) return "hosting-limit";
+    if (claimOwner.run(device.accountId, name).changes !== 1) return;
+    retireLegacyOwners.run(name);
+    return issueForAccount(name, undefined, deviceToken, device);
+  }
+
   function creationInvitations(name: string, key: string, creator: HostingCreator | undefined, passwordRequired: boolean): CreatedScript {
     let owner: IssuedInvitation;
     if (creator) {
@@ -412,36 +475,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         return true;
       });
     },
-    issueForAccount(name: string, proof: string | undefined, deviceToken: string, account: AccountDevice) {
-      const script = state.get(name);
-      if (script?.status !== "active") return;
-      const { accountId, deviceId } = account;
-      let level = membershipLevel(name, accountId);
-      let grantId = script.owner_account_id === accountId ? OWNER_ACCOUNT_GRANT : MEMBERSHIP_GRANT;
-      if (!level) {
-        const grant = proof ? match.get(tokenHash(proof), name) : undefined;
-        if (typeof grant?.id !== "string" || grant.account_id !== null || grant.revoked || script.join_policy === "members" ||
-            entryRefusal(grant, script.join_policy as ScriptJoinPolicy, !!readPassword(name)) ||
-            !mayAccessScript(principal(grant), "connect")) return;
-        level = principal(grant).level;
-        grantId = grant.id;
-      }
-      const isMember = grantId === MEMBERSHIP_GRANT || grantId === OWNER_ACCOUNT_GRANT;
-      if (isMember) {
-        const existing = memberCredential.get(accountId, deviceId, name, level, grantId);
-        if (typeof existing?.id === "string") {
-          const token = memberToken(deviceToken, existing.id);
-          if (hashesMatch(existing.token_hash, tokenHash(token))) {
-            clearUntouched.run(name);
-            return { id: existing.id, token, level };
-          }
-        }
-      }
-      // why: a preview must preserve older randomly issued member credentials as well as repeatable ones.
-      replaceAccountCredential.run(accountId, deviceId, name, isMember ? 1 : 0);
-      clearUntouched.run(name);
-      return mintAccountCredential(name, account, level, grantId, deviceToken);
-    },
+    issueForAccount,
+    claimLegacy,
     findCreation,
     async create(creationId: string, bytes: Uint8Array, contentHash: Uint8Array, value?: string,
       resolveCreator?: () => HostingCreator): Promise<CreatedScript> {
@@ -466,7 +501,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             revokeCreation.run(existing.script, id);
             return creationInvitations(existing.script, id, creator, !!stored);
           }
-          if (creator && Number(hostedCount.get(creator.accountId)?.total) >= creator.maxScripts) {
+          if (creator && !hasHostingSlot(creator)) {
             throw new HostedScriptLimit("The account has reached its hosted script limit.");
           }
           const name = randomUUID();

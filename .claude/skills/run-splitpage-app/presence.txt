@@ -1,17 +1,31 @@
-wait document.querySelector('#shared-pill .person-avatar')?.textContent === 'PE'
-expect P.document.querySelector('#shared-pill .person-avatar') !== null
+wait document.querySelector('.shared-avatar-jump .person-avatar')?.textContent === 'PE'
+expect P.document.querySelector('.shared-avatar-jump .person-avatar') !== null
 eval Q(P,'r1','audioText').focus();true
 eval window.dot=(sel)=>getComputedStyle(document.querySelector(sel),'::after').content === '""';window.rd=id=>'.rd-block[data-row="'+id+'"]';window.side=(id,name)=>'#rows .row[data-id="'+id+'"] .'+name+'-cell .field-wrap';true
 wait dot(rd('r1')) && dot(side('r1','audio')) && !dot(side('r1','visual'))
 eval Q(P,'r2','visualText').focus();true
 wait !dot(rd('r1')) && dot(rd('r2')) && dot(side('r2','visual')) && !dot(side('r2','audio'))
+eval const privacy=new CSSStyleSheet();privacy.replaceSync('.presence-caret-flag,#identity-chip{visibility:hidden!important}.shared-avatars .person-avatar{color:transparent!important}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,privacy];true
+shot runner
+eval window.sharedRead=JSON.stringify(__sharedTest.read().app);window.firstRow=Q(window,'r1','audioText').closest('.row');firstRow.style.minHeight='100vh';true
+expect Q(window,'r2','visualText').getBoundingClientRect().top > innerHeight
+eval window.originalCell=Q(window,'r1','audioText');originalCell.focus();getSelection().collapse(originalCell.firstChild,0);window.originalCaret=getSelection().focusNode;window.peerDot=id=>P.getComputedStyle(P.document.querySelector(rd(id)),'::after').content==='""';true
+wait peerDot('r1') && !peerDot('r2')
+click .shared-avatar-jump
+expect document.activeElement===originalCell && getSelection().focusNode===originalCaret && getSelection().focusOffset===0 && !document.querySelector('#shared-popover').matches(':popover-open') && JSON.stringify(__sharedTest.read().app)===sharedRead
+expect Q(window,'r2','visualText').getBoundingClientRect().top < innerHeight
+expect Q(window,'r2','visualText').getAnimations().some(a=>a.id==='presence-jump')
+eval firstRow.style.removeProperty('min-height');true
+shot jump
+sleep 450
+expect peerDot('r1') && !peerDot('r2')
 eval window.mark=()=>document.querySelector('body > .presence-carets .presence-caret');window.spans=()=>[...document.querySelectorAll('body > .presence-carets .presence-selection')];window.inside=()=>!!document.querySelector('#rows .presence-caret, #rows .presence-selection, #writer-doc .presence-caret, #writer-doc .presence-selection, .cell-editable .presence-caret, .wr-flow-visual-text .presence-caret');true
 eval window.glyph=(cell,offset)=>{const w=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT);let n,o=offset;while((n=w.nextNode())){if(o<=n.data.length){const r=document.createRange();r.setStart(n,o);r.collapse(true);return r.getClientRects()[0]}o-=n.data.length}return null};window.near=(cell,offset)=>{const m=mark(),g=glyph(cell,offset);return !!m&&!!g&&Math.abs(parseFloat(m.style.left)-g.left)<2&&Math.abs(parseFloat(m.style.top)-g.top)<2};true
 eval window.pt=(cell,offset)=>{const w=cell.ownerDocument.createTreeWalker(cell,NodeFilter.SHOW_TEXT);let n,last=null,o=offset;while((n=w.nextNode())){if(o<=n.data.length)return [n,o];o-=n.data.length;last=n}return last?[last,last.data.length]:[cell,0]};window.pmove=(el,a,h)=>{P.getSelection().setBaseAndExtent(...pt(el,a),...pt(el,h));return true};window.pplace=(el,a,h)=>{el.focus();return pmove(el,a,h)};window.plain=el=>el.textContent.split(String.fromCharCode(8203)).join('');window.wbeat=(win,id)=>win.document.querySelector('#writer-doc .wr-beat[data-id="'+id+'"]');true
 eval pplace(Q(P,'r1','audioText'),3,3)
 wait near(Q(window,'r1','audioText'),3) && spans().length===0
 expect !inside() && document.querySelector('.presence-carets').parentElement===document.body && document.querySelector('.presence-carets').getAttribute('aria-hidden')==='true'
-expect mark().querySelector('.presence-caret-flag').textContent==='Peer Editor' && mark().style.getPropertyValue('--presence-caret-color')===document.querySelector('#shared-pill .person-avatar').style.getPropertyValue('--presence')
+expect mark().querySelector('.presence-caret-flag').textContent==='Peer Editor' && mark().style.getPropertyValue('--presence-caret-color')===document.querySelector('.shared-avatar-jump .person-avatar').style.getPropertyValue('--presence')
 eval pplace(Q(P,'r1','audioText'),1,6)
 wait near(Q(window,'r1','audioText'),6) && spans().length===1 && Math.abs(parseFloat(spans()[0].style.left)-glyph(Q(window,'r1','audioText'),1).left)<2 && Math.abs(parseFloat(spans()[0].style.width)-(glyph(Q(window,'r1','audioText'),6).left-glyph(Q(window,'r1','audioText'),1).left))<2
 expect !inside()
@@ -68,6 +82,20 @@ wait P.document.activeElement?.classList.contains('wr-flow-visual-text')
 click #btn-write
 wait window.__writerFlowTest.on()
 wait getComputedStyle(document.querySelector('.wr-beat[data-id="r2"]'),'::before').content.includes('Visual in use')
+shot writer
+eval document.querySelector('#writer-doc').focus();getSelection().setBaseAndExtent(...pt(wbeat(window,'r1'),6),...pt(wbeat(window,'r1'),2));window.writerSelection=()=>[getSelection().anchorNode,getSelection().anchorOffset,getSelection().focusNode,getSelection().focusOffset];window.beforeWriterJump=writerSelection();true
+wait peerDot('r1') && !peerDot('r2')
+click #btn-file
+click [data-file-action=sharing-and-people]
+expect document.querySelector('#shared-popover:popover-open')?.contains(document.activeElement)
+key Tab
+expect document.activeElement===document.querySelector('[data-here-now] button')
+sleep 450
+expect peerDot('r1') && !peerDot('r2')
+key Enter
+expect window.__writerFlowTest.on() && wbeat(window,'r2').getAnimations().some(a=>a.id==='presence-jump') && !document.querySelector('.wr-flow-visual-box:not([hidden])') && writerSelection().every((point,index)=>point===beforeWriterJump[index])
+sleep 450
+expect peerDot('r1') && !peerDot('r2')
 eval P.document.querySelector('.wr-flow-visual-close').click();window.writer=P.document.querySelector('#writer-doc');writer.focus();window.beat=writer.querySelector('.wr-beat[data-id="r1"]');P.getSelection().setBaseAndExtent(beat.firstChild,0,beat.firstChild,0);true
 wait !getComputedStyle(document.querySelector('.wr-beat[data-id="r2"]'),'::before').content.includes('Visual in use')
 eval P.document.querySelector('#wr-close').click();true
@@ -83,21 +111,26 @@ wait dot(rd('r1')) && dot(side('r1','audio')) && !dot(rd('r2'))
 eval P.document.querySelector('#wr-close').click();P.document.querySelector('#btn-present').click();true
 wait !P.document.getElementById('prompter').hidden
 wait !dot(rd('r1')) && !dot(rd('r2'))
+expect document.querySelector('.shared-avatar-jump')?.disabled === true
+jsclick .shared-avatar-jump
+expect !document.querySelector('#shared-popover').matches(':popover-open')
 click #shared-pill
 expect document.querySelector('[data-here-now] button')?.disabled === true
+jsclick [data-here-now] button
+expect document.querySelector('#shared-popover').matches(':popover-open') && document.activeElement.dataset.sharing==='close'
 click [data-sharing="close"]
 eval P.document.querySelector('#pp-close').click();true
 wait P.document.getElementById('prompter').hidden
 eval P.document.querySelector('#btn-file').click();P.document.querySelector('#menu-settings').click();true
 wait P.document.querySelector('#settings-name')?.checkVisibility()
 eval window.nameInput=P.document.querySelector('#settings-name');nameInput.value='Renamed Peer';nameInput.dispatchEvent(new P.Event('change',{bubbles:true}));window.swatch=P.document.querySelector('[name="settings-person-color"][value="#EF958E"]');swatch.click();true
-wait document.querySelector('#shared-pill .person-avatar')?.textContent === 'RP' && document.querySelector('#shared-pill .person-avatar')?.style.getPropertyValue('--presence') === '#EF958E'
+wait document.querySelector('.shared-avatar-jump .person-avatar')?.textContent === 'RP' && document.querySelector('.shared-avatar-jump .person-avatar')?.style.getPropertyValue('--presence') === '#EF958E'
 eval P.document.querySelector('[data-settings-action="close"]').click();Q(P,'r2','visualText').focus();true
 wait dot(side('r2','visual'))
 click #shared-pill
 wait document.querySelector('[data-here-now] button')?.textContent.includes('Renamed Peer')
-click [data-here-now] button
-expect document.activeElement === Q(window,'r2','visualText') && !document.querySelector('#shared-popover').matches(':popover-open')
+click [data-here-now] .person-avatar
+expect document.activeElement !== Q(window,'r2','visualText') && Q(window,'r2','visualText').getAnimations().some(a=>a.id==='presence-jump') && !document.querySelector('#shared-popover').matches(':popover-open')
 eval window.highlight=()=>Q(window,'r1','audioText').querySelector('mark');window.savedHighlight=highlight()?.textContent;window.pclick=(el,a,h)=>{el.dispatchEvent(new P.PointerEvent('pointerdown',{bubbles:true}));return pplace(el,a,h)};true
 eval pplace(Q(P,'r2','audioText'),1,6)
 wait near(Q(window,'r2','audioText'),6) && spans().length===1
@@ -138,7 +171,7 @@ eval P.document.querySelector('#writer-doc').dispatchEvent(new P.KeyboardEvent('
 wait !Q(window,joinedBeat,'audioText') && Q(window,'r1','audioText').textContent.endsWith(' Joined')
 wait near(Q(window,'r1','audioText'),joinAt) && spans().length===0
 eval P.__sharedTest.leave().then(result=>result.ok)
-wait !document.querySelector('#shared-pill .person-avatar') && !dot(rd('r1'))
+wait !document.querySelector('.shared-avatar-jump') && !dot(rd('r1'))
 wait !mark()
 expect !P.document.querySelector('#shared-pill')
 eval __sharedTest.leave().then(result=>result.ok)

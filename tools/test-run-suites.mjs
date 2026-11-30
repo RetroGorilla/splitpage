@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { frozenWrites, withFreezeFlag } from "../.claude/skills/run-splitpage-app/freeze-flag.mjs";
 import { guardedWrites, withGuardFlag } from "../.claude/skills/run-splitpage-app/guard-flag.mjs";
+import { browserEnv } from "../.claude/skills/run-splitpage-app/browser-env.mjs";
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const RUNNER = join(REPO, "tools", "run-suites.mjs");
@@ -518,6 +519,11 @@ function unitChecks() {
     "error: DocumentWriteError: The document is read-only outside a session command: a write to title was refused",
     "exception: DocumentWriteError: The document is read-only outside a session command: a write to length was refused"
   ]));
+  console.log("\nbrowser environment:\n");
+
+  eq("a Windows compatibility layer is not handed to the browser", "__COMPAT_LAYER" in browserEnv({ __COMPAT_LAYER: "DetectorsAppHealth", PATH: "p" }), false);
+  eq("whatever case its name is written in", Object.keys(browserEnv({ __compat_layer: "RunAsInvoker", Path: "p" })).join(), "Path");
+  eq("every other variable is kept as it is", JSON.stringify(browserEnv({ PATH: "p", SPLITPAGE_CHROME_ARGS: "--x", TEMP: "t" })), JSON.stringify({ PATH: "p", SPLITPAGE_CHROME_ARGS: "--x", TEMP: "t" }));
 }
 
 async function processChecks() {

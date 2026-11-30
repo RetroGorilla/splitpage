@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { appCss } from "./tools/css-inputs.mjs";
+import { appCss, cssInputs } from "./tools/css-inputs.mjs";
 import { isMain } from "./tools/main-module.mjs";
 import { helpMarkdown, leakedHooks, missingCollaboration, testRelayAllowances } from "./tools/release-hooks.mjs";
 import { writeDesktopBuild } from "./tools/build-preload.mjs";
@@ -270,7 +270,6 @@ const BUILD_COMMAND = TEST_BUILD ? "node build.mjs --test" : "node build.mjs";
 const PARTS = [
   ["{{VERSION}}", version],
   ["{{SEED_CHECK}}", seedCheckValue],
-  ["/*{{APP_CSS}}*/", appCss],
   ["{{SEED_STATE}}", () => src("seed-state.json")]
 ];
 
@@ -329,7 +328,9 @@ function stripHtmlComments(shell) {
 export function build(testHooks = TEST_BUILD, collabUi = true) {
   let html = stripHtmlComments(src("page.html"));
   const help = helpHtml(collabUi);
-  for (const [marker, load] of [...PARTS, ["{{HELP_TOC}}", () => help.toc], ["{{HELP_HTML}}", () => help.html],
+  for (const [marker, load] of [...PARTS,
+    ["/*{{APP_CSS}}*/", () => appCss(collabUi ? cssInputs : cssInputs.filter(path => path !== "src/features/collaboration/styles.css"))],
+    ["{{HELP_TOC}}", () => help.toc], ["{{HELP_HTML}}", () => help.html],
     ["//{{APP_JS}}", () => appJs(testHooks, collabUi)]]) {
     if (!html.includes(marker)) throw new Error(`marker ${marker} missing from src/page.html`);
     html = html.split(marker).join(chomp(load()));

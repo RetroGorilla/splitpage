@@ -133,6 +133,7 @@ export function mountPresenceView(ports: PresenceViewPorts): () => void {
     timer ??= setTimeout(() => {
       timer = undefined;
       const located = locate(document);
+      if (located.location.view === "writer" && document.activeElement?.closest("#btn-file, #file-menu, #shared-popover")) return;
       ports.setLocal({ ...ports.identity(), ...located.location, caret: sampledCaret(located) });
     }, 100);
   }

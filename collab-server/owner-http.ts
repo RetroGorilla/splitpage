@@ -4,7 +4,7 @@ import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
-import { HostedScriptLimit } from "./access.ts";
+import { HostedScriptLimit, hostingCreator } from "./access.ts";
 import type { InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import type { relayAccounts } from "./accounts.ts";
 import { accountDeviceBearer } from "./account-http.ts";
@@ -346,11 +346,9 @@ export function ownerRequests(secret: string | undefined, limit: number, command
       if (method === "POST" && path === "/api/scripts") {
         if (!isManager && !deviceToken) throw new RequestError(401);
         const resolveCreator = deviceToken ? () => {
-          const device = requireDevice(deviceToken);
-          if (!device.canHost || device.maxScripts === null || !mayAccessScript("hosting-account", "script:create")) {
-            throw new RequestError(403);
-          }
-          return { ...device, token: deviceToken, maxScripts: device.maxScripts };
+          const creator = hostingCreator(requireDevice(deviceToken), deviceToken, "script:create");
+          if (!creator) throw new RequestError(403);
+          return creator;
         } : undefined;
         const id = request.headers["idempotency-key"];
         const hashHeader = request.headers["splitpage-content-sha256"];

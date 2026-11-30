@@ -4,7 +4,7 @@ import { managementAuthorizer } from "./management-auth.ts";
 import { body, RequestError } from "./request-body.ts";
 
 const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)))?$/;
-const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership)$/;
+const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership|claim)$/;
 const CREATION_PATH = /^\/api\/creations\/[A-Za-z0-9_-]{1,128}$/;
 const DEVICE_BEARER = /^Bearer (ad_[A-Za-z0-9_-]{43})$/;
 const CODE = /^ae_[A-Za-z0-9_-]{43}$/;
@@ -124,6 +124,17 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         const { proof } = await payload(request);
         if (response.destroyed) return true;
         if (proof !== undefined && (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof))) throw new RequestError(400);
+        if (scriptResource === "claim") {
+          if (proof === undefined) throw new RequestError(400);
+          const claimed = accounts.claim(token, script, proof);
+          if (!claimed) throw new RequestError(403);
+          if (typeof claimed === "string") reply(claimed === "claimed" ? 409 : 403, { reason: claimed });
+          else {
+            closeRemovedAccess();
+            reply(201, claimed);
+          }
+          return true;
+        }
         const issued = accounts.exchange(token, script, proof);
         if (!issued) throw new RequestError(403);
         if (issued === "not-member") reply(403, { reason: "not-member" });

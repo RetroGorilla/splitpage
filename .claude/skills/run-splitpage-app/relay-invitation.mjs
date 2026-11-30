@@ -326,7 +326,7 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave, deploy
     "expect innerWidth===320&&document.documentElement.scrollWidth<=innerWidth&&fits('#join-script-modal [role=dialog]')",
     name, confirmJoin, ...joinSteps,
     "expect $('#collaboration-announcements').textContent==='Joined the shared script.'",
-    "expect fits('#shared-pill')&&getComputedStyle($('#shared-pill .shared-avatars')).display==='none'&&$('#shared-pill .tally-dot').getBoundingClientRect().width>0",
+    "expect fits('#shared-pill')&&getComputedStyle($('.shared-avatars')).display==='none'&&$('#shared-pill .tally-dot').getBoundingClientRect().width>0",
     "click #shared-pill",
     "wait $('#shared-popover').matches(':popover-open')",
     "expect fits('#shared-popover')&&$('#shared-popover').getBoundingClientRect().bottom<=innerHeight+1&&$('#shared-pill').getAttribute('aria-expanded')==='true'",

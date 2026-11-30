@@ -10,7 +10,7 @@ import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { brollEntries as readBrollEntries, brollMarkerLines, brollSortedForList } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { holdsMedia } from "../../core/production/tags.ts";
 import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
@@ -161,9 +161,11 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       if (!ports.document.current() || cellEl.getAttribute("data-field") !== "visualText") return 0;
       const row = brollRow(cellEl.getAttribute("data-id"));
       if (!row) return 0;
-      const copy = { id: row.id, visualText: row.visualText };
+      const cell = ports.scriptCellOf(row.visualText);
+      const joins = brollNameJoins(cell, () => true);
+      const copy = { id: row.id, visualText: joins.size ? toHtml(inlineBrollNames(cell, joins)) : row.visualText };
       const n = ports.anchors.inRows([copy]);
-      if (!n) return 0;
+      if (!n && !joins.size) return 0;
       const took = ports.paint.whileShown(function () {
         const outcome = ports.edits.run(cellTextCommand(row.id, "visualText", cellRuns(ports.scriptCellOf(copy.visualText)), ports.edits.text));
         if (outcome.kind === "failed") throw outcome.error;
@@ -174,7 +176,7 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       });
       if (!took) return 0;
       scheduleBrollRefresh();
-      return n;
+      return n + joins.size;
     },
     renameBrollInScript: function (entry, newName, quiet = false) {
       if (ports.shared.native?.()) {

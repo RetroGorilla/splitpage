@@ -201,6 +201,33 @@ for (const serverSaved of [false, true]) test(`Leave warns only without a server
   assert.equal(dialog.signal.aborted, true);
 });
 
+test("Cancel on an unconfirmed Leave keeps the shared session and its copy untouched", async t => {
+  const collaboration = createCollaborationState();
+  collaboration.enter({ relay: { connected: false, firstSyncDone: false, pendingChangeCount: 1, serverSaved: false } });
+  const before = collaboration.snapshot();
+  const leave = t.mock.fn(async () => true);
+  const saveCopy = t.mock.fn(async () => true);
+  const dialog = mountLeaveDialog({ collaboration, leave, saveCopy });
+  t.after(dialog.dispose);
+  assert.equal(document.querySelector<HTMLElement>("#leave-script-warning")?.hidden, false);
+  document.querySelector<HTMLButtonElement>("[data-dialog-cancel]")?.click();
+  await Promise.resolve();
+  assert.equal(dialog.signal.aborted, true);
+  assert.equal(document.querySelector("#leave-script-modal"), null);
+  assert.equal(leave.mock.callCount(), 0);
+  assert.equal(saveCopy.mock.callCount(), 0);
+  assert.equal(collaboration.snapshot(), before);
+  assert.equal(collaboration.snapshot().active, true);
+
+  const again = mountLeaveDialog({ collaboration, leave, saveCopy });
+  t.after(again.dispose);
+  assert.equal(document.querySelector<HTMLElement>("#leave-script-warning")?.hidden, false);
+  document.querySelector<HTMLButtonElement>("[data-leave-script]")?.click();
+  await Promise.resolve();
+  assert.equal(leave.mock.callCount(), 1);
+  assert.equal(again.signal.aborted, true);
+});
+
 test("an open Leave dialog updates its warning until the user leaves", async t => {
   const collaboration = leaveCollaboration(true);
   const leave = t.mock.fn(async () => true);
