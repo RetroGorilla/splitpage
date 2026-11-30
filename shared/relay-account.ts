@@ -31,9 +31,11 @@ function validOperation(value: unknown): value is RelayAccountOperation {
   if (!Array.isArray(value)) return false;
   const [op, first, second] = value;
   if (op === "discover" || op === "status" || op === "sign-out" || op === "add-device" || op === "list-devices") return value.length === 1;
-  if (value.length !== 3 || typeof first !== "string" || typeof second !== "string") return false;
-  if (op === "enrol") return ENROLMENT.test(first) && !!second.trim() && second.length <= 80;
-  return op === "exchange" && ID.test(first) && SCRIPT_TOKEN.test(second);
+  if (op === "exchange" && typeof first === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(first)) {
+    return value.length === 2 || (value.length === 3 && typeof second === "string" && SCRIPT_TOKEN.test(second));
+  }
+  return op === "enrol" && value.length === 3 && typeof first === "string" && ENROLMENT.test(first) &&
+    typeof second === "string" && !!second.trim() && second.length <= 80;
 }
 
 type AccountOrigin = { readonly origin: string; readonly protocol: string; readonly hostname: string };
@@ -108,6 +110,10 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
         ...(op !== "enrol" && account && { Authorization: `Bearer ${account.token}` }),
         ...(body && { "Content-Type": "application/json" })
       } });
+      if (op === "list-devices" || op === "add-device") {
+        if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
+        if (response.status >= 500) return { kind: "failed", reason: "unreachable" };
+      }
       if (!response.ok) return { kind: "failed", reason: op === "add-device" && response.status === 429 ? "enrolment-limit" : "refused" };
       data = await response.json().catch(() => null);
     } catch {

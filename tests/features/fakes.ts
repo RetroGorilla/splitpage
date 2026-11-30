@@ -98,6 +98,7 @@ export function fakeSharedPopover(overrides: Partial<SharedPopoverPorts> = {}) {
     desktopHandoff: () => null,
     canManage: async () => false,
     manage: async (...args) => { management.push(args); },
+    people: async () => null,
     saveCopy: () => {},
     copy: async () => {},
     leave: async () => {},

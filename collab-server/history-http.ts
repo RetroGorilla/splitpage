@@ -18,7 +18,7 @@ const decompress = promisify(zstdDecompress);
 export function historyRequests(
   history: Pick<ReturnType<typeof historyStorage>, "list" | "read" | "name">,
   legacy: Pick<ReturnType<typeof versionStorage>, "list">,
-  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "can">,
+  access: Pick<ReturnType<typeof scriptAccess>, "authenticate" | "can" | "watchTransfer">,
   origins: ReadonlySet<string>,
   readLimit: number,
   stopping: () => boolean,
@@ -70,7 +70,8 @@ export function historyRequests(
         ].sort((a, b) => b.createdAt - a.createdAt);
         response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
           canName: access.can(script, credential, "history:name"), canRestore: access.can(script, credential, "history:restore"),
-          restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts
+          restoreProtocol: HISTORY_RESTORE_PROTOCOL, cuts,
+          ...(credential.displayName && { accountDisplayName: credential.displayName })
         }));
         return;
       }
@@ -88,7 +89,7 @@ export function historyRequests(
           const snapshot = raw.subarray(4, 4 + length);
           expected = decodeSnapshotV2(snapshot);
           if (Buffer.compare(snapshot, encodeSnapshotV2(expected)) !== 0) throw new RequestError(400);
-          restoredBy = presenceName(decodeURIComponent(String(request.headers["splitpage-restored-by"] ?? ""))) || "Owner";
+          restoredBy = credential.displayName ?? (presenceName(decodeURIComponent(String(request.headers["splitpage-restored-by"] ?? ""))) || "Owner");
         } catch { throw new RequestError(400); }
         const kind = await restore.commit(script, sequence, expected, raw.subarray(4 + length), restoredBy, () => {
           if (stopping()) throw new RequestError(503);
@@ -106,7 +107,7 @@ export function historyRequests(
         }
         if (stopping()) throw new RequestError(503);
         authorize();
-        if (!history.name(script, sequence, typeof name === "string" ? name.trim() : null)) throw new RequestError(404);
+        if (!history.name(script, sequence, typeof name === "string" ? name.trim() : null, credential.displayName)) throw new RequestError(404);
         response.writeHead(204).end();
         return;
       }
@@ -114,12 +115,13 @@ export function historyRequests(
       const packed = history.read(script, sequence);
       if (!packed) throw new RequestError(404);
       reads++;
+      const unwatch = access.watchTransfer(credential.id, "history:read", () => response.destroy());
       try {
         const bytes = await decompress(packed);
         authorize();
         response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": bytes.length }).end(bytes);
         await finished(response, { cleanup: true });
-      } finally { reads--; }
+      } finally { unwatch(); reads--; }
     }
     try { await handle(); }
     catch (error) {

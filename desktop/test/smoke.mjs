@@ -2999,6 +2999,8 @@ async function caseRelayAccountEnrolment(target) {
     await poll(app.cdp, "/^ae_[A-Za-z0-9_-]{43}$/.test(document.getElementById('settings-account-issued')?.value)");
     record(tag + ": the enrolled device can mint an add-device code", true);
     await teardown(app, tag + " before relaunch", { expectExitCode: 0 });
+    const enrolmentLogs = app.getStdout() + app.getStderr();
+    record(tag + ": initial process logs exclude the enrolment code", !enrolmentLogs.includes(code));
     app = await launchApp(target, { label: "relay-account-relaunch", userDataDir });
     await waitForRows(app.cdp);
     await evalPage(app.cdp, openSettings);

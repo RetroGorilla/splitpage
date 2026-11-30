@@ -1,4 +1,6 @@
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
+import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
+import { createBrowserRelayAccount } from "../../adapters/collab/native/browser-local-store.ts";
 import { exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -39,7 +41,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
   const ports: JoinDialogPorts = {
     identity: chromePreferences,
     editor: getEditorName,
-    async check(link, lifetime, password) {
+    async check(link, lifetime, password, approval) {
       const invitation = readLink(link);
       if (!invitation) return { kind: "failed", reason: "bad-link" };
       const { origin, script, token } = invitation;
@@ -64,10 +66,20 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" }> | und
         const endpoint = new URL("/", origin);
         endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
         const relayUrl = endpoint.href;
-        const exchange = password === undefined ? null : await exchangeLinkPassword(origin, script, token, password, signal);
+        const exchange = approval
+          ? await requestJoinApproval(origin, script, token, approval, password ?? null, signal)
+          : password === undefined ? null : await exchangeLinkPassword(origin, script, token, password, signal);
         if (exchange?.kind === "failed") return exchange;
-        const credential = exchange?.token ?? token;
-        const seed = await readInvitationSeed(relayUrl, script, credential, signal);
+        let credential = exchange?.token ?? token;
+        const seed = await readInvitationSeed(relayUrl, script, credential, signal).catch(async error => {
+          if (!(error instanceof InvitationSnapshotError) || !["members-only", "awaiting-approval"].includes(error.reason) || approval) throw error;
+          const invoke = desktop ? desktop.relayAccount : createBrowserRelayAccount();
+          const member = await invoke?.(origin, deployment, ["exchange", script]);
+          signal.throwIfAborted();
+          if (member?.kind !== "credential") throw error;
+          credential = member.token;
+          return readInvitationSeed(relayUrl, script, credential, signal);
+        });
         const preview = openNativeSession({ kind: "stored-script", state: seed.state }, { actor: getEditorName(), sanitize: sanitizeHtml });
         try {
           if (!preview.isStoredScript()) return { kind: "failed", reason: "invalid-script" };

@@ -7,7 +7,7 @@ export interface RelayAccountIdentity {
 export type RelayAccountOperation =
   | readonly ["discover" | "status" | "sign-out" | "add-device" | "list-devices"]
   | readonly ["enrol", code: string, label: string]
-  | readonly ["exchange", scriptId: string, proof: string];
+  | readonly ["exchange", scriptId: string, proof?: string];
 
 export type RelayAccountReply =
   | ({ readonly kind: "signed-in" } & RelayAccountIdentity)
@@ -16,7 +16,7 @@ export type RelayAccountReply =
   | { readonly kind: "devices"; readonly devices: readonly RelayAccountDevice[] }
   | { readonly kind: "enrolment"; readonly code: string; readonly expiresAt: number }
   | { readonly kind: "credential"; readonly id: string; readonly token: string; readonly level: "owner" | "editor" | "viewer" }
-  | { readonly kind: "failed"; readonly reason: "invalid" | "storage" | "unreachable" | "refused" | "enrolment-limit" };
+  | { readonly kind: "failed"; readonly reason: "invalid" | "storage" | "unreachable" | "refused" | "revoked" | "enrolment-limit" };
 
 export interface RelayAccountDevice {
   readonly deviceId: string;

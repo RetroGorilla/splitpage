@@ -9,6 +9,10 @@ import type { JoinDialogPorts, JoinPreview, JoinRequest } from "./ports.ts";
 const RETRY_LINK_CHECK = new Set(["relay-unreachable", "script-too-large-for-connection", "opening-pending"]);
 
 const MESSAGES: Readonly<Record<string, string>> = {
+  "members-only": "This script is for members only. Sign in to an account the owner has added.",
+  "request-limit": "This script has too many approval requests. Try again later.",
+  "declined": "The owner declined your request to join.",
+  "expired": "Your request expired. Open the invitation again to make a new request.",
   "bad-link": "This invitation link is invalid. Check the whole link or ask for a new one.",
   "invitation-revoked": "This invitation link has been reset or revoked. Ask the owner for a new link.",
   "access-removed": "This invitation link has been reset or revoked. Ask the owner for a new link.",
@@ -60,6 +64,8 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
   let invitation = request as JoinRequest | undefined;
   let preview: JoinPreview | undefined;
   let busy = false;
+  let approval: { token: string; displayName: string } | undefined;
+  let needsApproval = false;
 
   const setBusy = (value: boolean) => {
     busy = value;
@@ -86,20 +92,47 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     link.value = "";
     password.value = "";
     linkLabel.hidden = true;
-    status.textContent = "Loading script…";
+    status.textContent = needsApproval ? "Sending your request…" : "Loading script…";
     cancel.focus();
-    const result = await ports.check(invite, signal, value);
+    const result = await ports.check(invite, signal, value, approval && {
+      ...approval,
+      waiting() {
+        if (signal.aborted) return;
+        status.textContent = "Waiting for the owner to approve this device.";
+        passwordLabel.hidden = identity.hidden = true;
+        submit.hidden = true;
+      }
+    });
     if (signal.aborted) return;
     if (result.kind === "focused") { dispose(); return; }
     setBusy(false);
     if (result.kind === "failed") {
-      if (result.reason === "password-changed" || result.reason === "wrong-password" || result.reason === "password-rate-limited"
+      if (approval && result.reason === "relay-unreachable" && value === undefined) {
+        status.textContent = MESSAGES["relay-unreachable"] ?? "";
+        submit.hidden = false;
+        submit.textContent = "Try again";
+        submit.focus();
+        return;
+      }
+      if (result.reason === "awaiting-approval") {
+        needsApproval = true;
+        passwordLabel.hidden = true;
+        identity.hidden = false;
+        submit.hidden = false;
+        name.value = ports.editor() === "Anonymous" ? "" : ports.editor();
+        submit.textContent = "Request to join";
+        status.textContent = "Enter your name to ask the owner to approve this device.";
+        name.focus();
+        return;
+      }
+      if (result.reason === "password-required" || result.reason === "password-changed" || result.reason === "wrong-password" || result.reason === "password-rate-limited"
         || result.reason === "device-limit"
         || (value !== undefined && result.reason === "relay-unreachable")) {
         askForPassword(result.reason === "password-changed" && value === undefined ? "password-required" : result.reason);
         return;
       }
-      passwordLabel.hidden = true;
+      passwordLabel.hidden = identity.hidden = true;
+      needsApproval = false;
       fail(result.reason);
       if (request) {
         const retryable = RETRY_LINK_CHECK.has(result.reason);
@@ -108,6 +141,8 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
         (retryable ? submit : cancel).focus();
       } else {
         invitation = undefined;
+        approval = undefined;
+        submit.hidden = false;
         submit.textContent = "Check link";
         linkLabel.hidden = false;
         link.focus();
@@ -123,6 +158,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
     part("#join-script-summary p").textContent = beats + (beats === 1 ? " beat" : " beats") + " · " +
       pictures + (pictures === 1 ? " picture" : " pictures");
     identity.hidden = ports.editor() !== "Anonymous";
+    if (approval) name.value = approval.displayName;
     const colour = ports.identity.myColor() || PERSON_COLORS[0];
     for (const radio of Array.from(form.querySelectorAll<HTMLInputElement>("input[name=join-colour]"))) radio.checked = radio.value === colour;
     submit.hidden = false;
@@ -177,6 +213,16 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
         status.textContent = "Enter a link password.";
         password.focus();
       } else void check(invitation, password.value);
+    } else if (needsApproval && invitation) {
+      const displayName = cleanAuthorName(name.value);
+      if (!displayName) {
+        status.textContent = "Enter your name to request access.";
+        name.focus();
+        return;
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      approval ??= { displayName, token: btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+      void check(invitation);
     } else void check(invitation ?? { kind: "paste", link: link.value });
   };
   if (request) {

@@ -29,7 +29,10 @@ export async function exchangeLinkPassword(origin: string, script: string, linkT
     if (response.status === 428) return { kind: "failed", reason: "password-required" };
     if (response.status === 401) return { kind: "failed", reason: "wrong-password" };
     if (response.status === 403 || response.status === 404) return { kind: "failed", reason: "access-removed" };
-    if (response.status === 409) return { kind: "failed", reason: "password-changed" };
+    if (response.status === 409) {
+      const data = await response.json().catch(() => null) as { reason?: unknown } | null;
+      return { kind: "failed", reason: data?.reason === "awaiting-approval" ? data.reason : "password-changed" };
+    }
     if (response.status === 429) {
       if (password === null) return { kind: "failed", reason: "relay-unreachable" };
       const data = await response.json().catch(() => null) as { reason?: unknown } | null;

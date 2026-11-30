@@ -66,7 +66,7 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         if (!token) throw new RequestError(403);
         const { proof } = await payload(request);
         if (response.destroyed) return true;
-        if (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof)) throw new RequestError(400);
+        if (proof !== undefined && (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof))) throw new RequestError(400);
         const issued = accounts.exchange(token, script, proof);
         if (!issued) throw new RequestError(403);
         closeRemovedAccess();

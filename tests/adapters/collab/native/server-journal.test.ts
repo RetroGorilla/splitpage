@@ -482,7 +482,7 @@ for (const save of ["store", "restore", "replay"] as const) {
     assert.equal(verifyDatabase(db), 11);
     const run = kit.launch(DEFER_STORE, PROCESS);
     const port = await run.port();
-    assert.equal(verifyDatabase(db), 14);
+    assert.equal(verifyDatabase(db), 15);
     if (save === "replay") {
       db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(NAME, edit);
     }
@@ -529,7 +529,7 @@ test("v11 upgrade backs up the source and rolls back both tables if migration is
   assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'update_journal'").get(), undefined);
   db.exec("DROP TABLE update_quarantine");
   await kit.launch({}, PROCESS).port();
-  assert.equal(verifyDatabase(db), 14);
+  assert.equal(verifyDatabase(db), 15);
   const [archive] = readdirSync(join(kit.directory, "backups"));
   assert.ok(archive);
   using before = new DatabaseSync(join(kit.directory, "backups", archive, DB_NAME), { readOnly: true });

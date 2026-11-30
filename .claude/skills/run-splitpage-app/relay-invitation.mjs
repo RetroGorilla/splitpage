@@ -72,6 +72,59 @@ test("browser enrolment strips the link fragment before confirmation and stores 
   assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
 });
 
+test("a guest approval shows no preview until the owner approves the device", { timeout: 45_000 }, async t => {
+  const kit = serverHarness(t, 40_000);
+  const origin = "http://127.0.0.1:" + await freePort();
+  const state = kit.seed();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({
+    SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
+    SPLITPAGE_DEPLOYMENT_ID: randomUUID(), SPLITPAGE_APP_DIR: kit.directory
+  });
+  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), state);
+  assert.ok(owner && guest);
+  const scope = `scripts/${scriptId}/sharing-people`;
+  const change = value => relay.owner(scope, { method: "PATCH", body: JSON.stringify(value) }, owner.token);
+  assert.equal((await change(["policy", "approval"])).status, 200);
+  const link = `${origin}/?join=${scriptId}#${guest.token}`;
+  await writeFile(join(kit.directory, "approval-link.html"), `<!doctype html><a id="invite" href="${link}">Open invitation</a>`);
+  const suite = join(kit.directory, "join-approval.txt");
+  await writeFile(suite, [
+    "open /approval-link.html", "click #invite",
+    "wait document.querySelector('#join-script-modal [type=submit]')?.textContent==='Request to join'",
+    "expect document.querySelector('#join-script-summary').hidden && !document.querySelector('#join-script-summary h3').textContent",
+    "eval document.querySelector('#join-script-name').value='Browser reader';true",
+    "click #join-script-modal [type=submit]",
+    "wait document.querySelector('#join-script-status')?.textContent.includes('Waiting for the owner')",
+    "expect document.querySelector('#join-script-summary').hidden",
+    "wait document.querySelector('#join-script-summary').hidden===false",
+    "expect document.querySelector('#join-script-summary h3').textContent.length>0",
+    "click #join-script-modal [type=submit]",
+    "wait !document.querySelector('#join-script-modal') && document.querySelector('#shared-pill')",
+    "click #shared-pill",
+    "expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer')",
+    "quit"
+  ].join("\n"));
+  const browser = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 35_000, signal: t.signal });
+  const outcome = browser.then(result => ({ result }), error => ({ error }));
+  let pending;
+  while (!pending) {
+    const response = await relay.owner(scope, {}, owner.token);
+    assert.equal(response.status, 200);
+    pending = (await response.json()).requests.find(entry => entry.displayName === "Browser reader");
+    if (!pending) {
+      const complete = await Promise.race([outcome, delayFor(50, null, { signal: t.signal })]);
+      if (complete) throw new Error("The browser ended before requesting access.", { cause: complete.error });
+    }
+  }
+  assert.equal((await change(["request", pending.id, "viewer"])).status, 200);
+  const { stdout, stderr } = await browser;
+  assert.match(stdout, /RESULT: \d+\/\d+ checks passed/);
+  assert.equal([stdout, stderr, relay.output(), relay.errors()].some(log => log.includes(guest.token)), false);
+  t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
+});
+
 async function freePort() {
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");

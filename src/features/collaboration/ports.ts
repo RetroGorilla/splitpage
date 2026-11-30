@@ -1,3 +1,4 @@
+import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { CollaborationReads, CollaborationState } from "../../application/collaboration/state.ts";
 import type { FileCopyReads } from "../../application/collaboration/file-copy.ts";
@@ -43,6 +44,8 @@ export interface ShareDialogPorts {
   readonly settings: () => void;
 }
 
+export type JoinApprovalSubmission = { readonly token: string; readonly displayName: string; readonly waiting: () => void };
+
 export type SharingOperation =
   "promote" | "reset" | "stop" | "check-link" | "check-naming" | "set-password" | "remove-password" | "allow-naming" | "forbid-naming";
 
@@ -57,6 +60,7 @@ export interface SharedPopoverPorts {
   readonly desktopHandoff: () => string | null;
   readonly canManage: () => Promise<boolean>;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
+  readonly people: (change?: SharingChange) => Promise<SharingPeople | null>;
   readonly saveCopy: () => void;
   readonly copy: (link: string) => Promise<void>;
   readonly leave: () => Promise<void>;
@@ -84,7 +88,7 @@ export interface JoinPreview {
 export interface JoinDialogPorts {
   readonly identity: Pick<Preferences, "myColor" | "setCommentAuthor" | "setMyColor">;
   readonly editor: () => string;
-  readonly check: (request: JoinRequest, signal: AbortSignal, password?: string) => Promise<
+  readonly check: (request: JoinRequest, signal: AbortSignal, password?: string, approval?: JoinApprovalSubmission) => Promise<
     JoinPreview | { readonly kind: "failed"; readonly reason: string } | { readonly kind: "focused" }
   >;
   readonly settled: () => void;

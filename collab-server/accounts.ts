@@ -127,7 +127,7 @@ export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof s
         return { deviceId, token };
       });
     },
-    exchange(token: string, script: string, proof: string) {
+    exchange(token: string, script: string, proof?: string) {
       return transaction(() => {
         const account = authenticate(token);
         if (account) return access.issueForAccount(script, proof, account);
