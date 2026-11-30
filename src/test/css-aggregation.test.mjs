@@ -8,8 +8,13 @@ import { readBuiltCss, repoUrl } from "../../tools/css-colours.mjs";
 import { build } from "../../build.mjs";
 
 test("avatar styles are present only in collaboration builds", () => {
-  assert.equal(build(false, true).includes(".shared-avatar-jump {"), true);
-  assert.equal(build(false, false).includes(".shared-avatar-jump {"), false);
+  const shared = build(false, true);
+  const local = build(false, false);
+  for (const rule of [".shared-avatar-jump {", ".writer-flow-open .topbar .toolbar:has(> .shared-avatars:not([hidden]))"]) {
+    assert.equal(shared.includes(rule), true, rule);
+    assert.equal(local.includes(rule), false, rule);
+  }
+  assert.equal(local.includes("shared-avatars"), false);
 });
 
 test("CSS aggregation preserves listed order, separators and single-file bytes", (t) => {

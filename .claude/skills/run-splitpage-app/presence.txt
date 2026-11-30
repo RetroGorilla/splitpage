@@ -96,10 +96,45 @@ key Enter
 expect window.__writerFlowTest.on() && wbeat(window,'r2').getAnimations().some(a=>a.id==='presence-jump') && !document.querySelector('.wr-flow-visual-box:not([hidden])') && writerSelection().every((point,index)=>point===beforeWriterJump[index])
 sleep 450
 expect peerDot('r1') && !peerDot('r2')
+eval window.top0=()=>document.querySelector('.shared-avatar-jump');window.peerView=()=>JSON.stringify([[...P.document.querySelectorAll('[data-presence-dots],[data-presence-visual]')].map(e=>e.className+'|'+(e.dataset.row??e.dataset.id??'')+'|'+e.getAttribute('style')),P.document.querySelector('body > .presence-carets')?.innerHTML??null]);true
+expect getComputedStyle(document.querySelector('.topbar .toolbar')).display==='flex' && top0().checkVisibility() && ['#shared-pill','#btn-command','#btn-present','#btn-production'].every(sel=>!document.querySelector(sel).checkVisibility())
+expect top0().title==='Jump to Peer Editor' && top0().getAttribute('aria-label')==='Jump to Peer Editor' && !top0().disabled && top0().getBoundingClientRect().bottom<=document.querySelector('.topbar-row').getBoundingClientRect().bottom
+eval window.wdoc=document.querySelector('#writer-doc');wdoc.focus();getSelection().setBaseAndExtent(...pt(wbeat(window,'r1'),6),...pt(wbeat(window,'r1'),2));window.beforeTopJump=writerSelection();true
+wait peerDot('r1') && !peerDot('r2') && P.document.querySelector('body > .presence-carets .presence-selection')
+eval wbeat(window,'r2').getAnimations().forEach(a=>a.cancel());wdoc.style.paddingBottom='300vh';window.wscroll=wdoc.closest('.writer-scroll');wscroll.scrollTop=wscroll.scrollHeight;window.beforePeerView=peerView();true
+expect wbeat(window,'r2').getBoundingClientRect().bottom < wscroll.getBoundingClientRect().top
+click .shared-avatar-jump
+expect document.activeElement===wdoc && writerSelection().every((point,index)=>point===beforeTopJump[index]) && wbeat(window,'r2').getAnimations().some(a=>a.id==='presence-jump') && !document.querySelector('#shared-popover').matches(':popover-open')
+expect wbeat(window,'r2').getBoundingClientRect().top >= wscroll.getBoundingClientRect().top && wbeat(window,'r2').getBoundingClientRect().bottom <= wscroll.getBoundingClientRect().bottom
+shot writer-jump
+sleep 450
+expect peerView()===beforePeerView && peerDot('r1') && !peerDot('r2') && document.activeElement===wdoc && writerSelection().every((point,index)=>point===beforeTopJump[index])
+eval wbeat(window,'r2').getAnimations().forEach(a=>a.cancel());wscroll.scrollTop=wscroll.scrollHeight;true
+focus .shared-avatar-jump
+key Enter
+expect document.activeElement===top0() && writerSelection().every((point,index)=>point===beforeTopJump[index]) && wbeat(window,'r2').getAnimations().some(a=>a.id==='presence-jump') && wbeat(window,'r2').getBoundingClientRect().bottom <= wscroll.getBoundingClientRect().bottom
+sleep 450
+expect peerView()===beforePeerView && peerDot('r1') && !peerDot('r2')
+eval wdoc.style.removeProperty('padding-bottom');wdoc.focus();true
 eval P.document.querySelector('.wr-flow-visual-close').click();window.writer=P.document.querySelector('#writer-doc');writer.focus();window.beat=writer.querySelector('.wr-beat[data-id="r1"]');P.getSelection().setBaseAndExtent(beat.firstChild,0,beat.firstChild,0);true
 wait !getComputedStyle(document.querySelector('.wr-beat[data-id="r2"]'),'::before').content.includes('Visual in use')
 eval P.document.querySelector('#wr-close').click();true
 wait !P.__writerFlowTest.on()
+eval document.querySelector('#wr-close').click();true
+wait !window.__writerFlowTest.on()
+eval Q(P,'r3','audioText').focus();Q(P,'r3','audioText').dispatchEvent(new P.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));true
+wait P.document.activeElement?.dataset.id && !['r1','r2','r3'].includes(P.document.activeElement.dataset.id)
+eval window.tempBeat=P.document.activeElement.dataset.id;true
+wait document.querySelector(rd(tempBeat)) && dot(rd(tempBeat)) && dot(side(tempBeat,'audio'))
+click #btn-write
+wait window.__writerFlowTest.on() && wbeat(window,tempBeat)
+eval wdoc.focus();getSelection().collapse(...pt(wbeat(window,'r1'),3));window.beforeTopJump=writerSelection();true
+click .shared-avatar-jump
+expect document.activeElement===wdoc && writerSelection().every((point,index)=>point===beforeTopJump[index]) && wbeat(window,tempBeat).getAnimations().some(a=>a.id==='presence-jump')
+eval document.getAnimations().forEach(a=>a.cancel());document.querySelector('#rows [data-action="delete-row"][data-id="'+tempBeat+'"]').click();top0().click();window.afterDelete=JSON.stringify([!!wbeat(window,tempBeat),top0().disabled,top0().title,top0().getAttribute('aria-label'),document.getAnimations().some(a=>a.id==='presence-jump')]);true
+expect afterDelete===JSON.stringify([false,true,'Peer Editor '+String.fromCharCode(183)+' No beat selected','Peer Editor '+String.fromCharCode(183)+' No beat selected',false])
+expect document.activeElement===wdoc && writerSelection().every((point,index)=>point===beforeTopJump[index])
+wait !top0().disabled && !Q(P,tempBeat,'audioText')
 eval document.querySelector('#wr-close').click();true
 wait !window.__writerFlowTest.on()
 eval Q(P,'r2','visualText').focus();true
