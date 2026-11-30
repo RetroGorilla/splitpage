@@ -449,3 +449,182 @@ test("#1049 re-review: seeded recovery retains each marked comment's original sc
     }
   }
 });
+
+const quoted = text => '<span class="cmt-anchor" data-cmt="quote">' + text + "</span>";
+const threadSource = identified => ({ ...raw(), rows: [{ audioText: quoted("Original first.") }, { id: "destination", audioText: "Original second." }],
+  comments: [{ ...(identified ? { id: "thread" } : {}), anchorId: "quote", field: "audioText", body: "Original note",
+    replies: [{ id: "reply", body: "Original reply" }] }] });
+const threads = doc => doc.comments.map(c => [c.body, c.replies.map(r => r.body).sort()]).sort((a, b) => a[0].localeCompare(b[0]));
+const draftThread = { body: ["DRAFT NOTE", ["Original reply"]], reply: ["Original note", ["DRAFT REPLY"]], both: ["DRAFT NOTE", ["DRAFT REPLY"]] };
+const oneThread = {
+  body: [["DRAFT NOTE", ["DISK NOTE", "DISK REPLY"]]],
+  reply: [["Original note", ["DISK NOTE", "DISK REPLY", "DRAFT REPLY"]]],
+  both: [["DRAFT NOTE", ["DISK NOTE", "DISK REPLY", "DRAFT REPLY"]]]
+};
+
+function movedCase(identified, edit) {
+  const disk = threadSource(identified);
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.rows[0].audioText = "";
+  mine.rows[1].audioText = quoted("Original first.");
+  mine.comments[0].rowId = "destination";
+  if (edit !== "reply") mine.comments[0].body = "DRAFT NOTE";
+  if (edit !== "body") mine.comments[0].replies[0].body = "DRAFT REPLY";
+  disk.rows[0].audioText = quoted("Disk first.");
+  disk.comments[0].body = "DISK NOTE";
+  disk.comments[0].replies[0].body = "DISK REPLY";
+  return { disk, base, mine };
+}
+
+function olderBuildCase() {
+  const source = { ...raw(), rows: [{ audioText: quoted("Original first.") }], comments: [
+    { id: "thread", anchorId: "quote", field: "audioText", body: "Original note", replies: [{ id: "reply", body: "Original reply" }] }
+  ] };
+  const base = migrateRows(structuredClone(source)), mine = structuredClone(base);
+  mine.rows[0].audioText = quoted("Draft first.");
+  mine.comments[0].body = "DRAFT NOTE";
+  mine.comments[0].replies[0].body = "DRAFT REPLY";
+  const disk = { ...structuredClone(source), rows: [{ id: "reym7o38mvz5pf8q", audioText: quoted("Disk first.") }] };
+  disk.comments[0].rowId = "reym7o38mvz5pf8q";
+  disk.comments[0].body = "DISK NOTE";
+  disk.comments[0].replies[0].body = "DISK REPLY";
+  return { disk, base, mine };
+}
+
+for (const identified of [true, false]) {
+  for (const edit of ["body", "reply", "both"]) {
+    test(`#1132: moving commented text keeps both sides' thread text (thread id ${identified}, draft edits ${edit})`, async () => {
+      const { disk, base, mine } = movedCase(identified, edit);
+      const { outcome, doc } = await recover(disk, base, mine);
+      assert.equal(outcome, "merged");
+      assert.ok(doc.rows.some(r => r.audioText === quoted("Disk first.")));
+      assert.ok(doc.rows.some(r => r.audioText === quoted("Original first.")));
+      if (identified) {
+        assert.deepEqual(doc.comments.map(c => c.id), ["thread"]);
+        assert.deepEqual(threads(doc), oneThread[edit]);
+      } else {
+        assert.deepEqual(threads(doc), [["DISK NOTE", ["DISK REPLY"]], draftThread[edit]]);
+      }
+      assert.equal(new Set(doc.comments.map(c => c.id)).size, doc.comments.length);
+    });
+  }
+}
+
+test("#1132: a disk copy saved by an older build keeps both sides' thread text", async () => {
+  const { disk, base, mine } = olderBuildCase();
+  const { outcome, doc } = await recover(disk, base, mine);
+  assert.equal(outcome, "merged");
+  assert.deepEqual(doc.rows.map(r => r.audioText).sort(), [quoted("Disk first."), quoted("Draft first.")].sort());
+  assert.deepEqual(doc.comments.map(c => c.id), ["thread"]);
+  assert.deepEqual(threads(doc), [["DRAFT NOTE", ["DISK NOTE", "DISK REPLY", "DRAFT REPLY"]]]);
+});
+
+for (const [name, build] of [["moved commented text", () => movedCase(true, "both")], ["an older build's copy", olderBuildCase]]) {
+  test(`#1132 review: recovering ${name} twice, or again over the saved result, adds no thread text`, async () => {
+    const once = build(), twice = build();
+    const first = await recover(once.disk, once.base, once.mine);
+    const again = await recover(twice.disk, twice.base, twice.mine);
+    assert.deepEqual(again.doc.comments, first.doc.comments);
+    const saved = JSON.parse(buildSplitpageFile(exportDocumentOf(first.doc)));
+    const { base, mine } = build();
+    const replay = await recover(saved, base, mine);
+    assert.deepEqual(threads(replay.doc), threads(first.doc));
+    assert.deepEqual(replay.doc.comments.map(c => c.replies.map(r => r.id).sort()), first.doc.comments.map(c => c.replies.map(r => r.id).sort()));
+  });
+}
+
+const markedSource = () => ({ ...raw(), rows: [{ id: "scene", audioText: '<span class="cmt-anchor" data-cmt="c1">Script.</span>' }], comments: [
+  { id: "c1", rowId: "scene", field: "audioText", body: "Note", author: "Ada", createdAt: "2026-11-01T08:00:00.000Z",
+    replies: [{ id: "r1", body: "Original reply", author: "Bo", createdAt: "2026-11-01T09:00:00.000Z" }] }
+] });
+
+function assertOneAnchoredThread(doc, replies) {
+  assert.deepEqual(doc.comments.map(c => [c.id, c.anchorId, c.rowId]), [["c1", "c1", "scene"]]);
+  assert.ok(doc.rows.find(r => r.id === "scene").audioText.includes('data-cmt="c1"'));
+  assert.deepEqual(doc.comments[0].replies.map(r => r.body).sort(), replies.slice().sort());
+  assert.equal(new Set(doc.comments[0].replies.map(r => r.id)).size, doc.comments[0].replies.length);
+}
+
+test("#1132 review: a draft reply edit over a title-only disk change stays on the anchored thread", async () => {
+  const disk = markedSource();
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.comments[0].replies[0].body = "Draft reply";
+  disk.title = "Changed title";
+  const { outcome, doc } = await recover(disk, base, mine);
+  assert.equal(outcome, "merged");
+  assertOneAnchoredThread(doc, ["Original reply", "Draft reply"]);
+  const kept = doc.comments[0].replies.find(r => r.body === "Draft reply");
+  assert.deepEqual([kept.author, kept.createdAt], ["Bo", "2026-11-01T09:00:00.000Z"]);
+});
+
+test("#1132 review: a draft reply edit and a disk resolve stay on one thread", async () => {
+  const disk = markedSource();
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.comments[0].replies[0].body = "Draft reply";
+  Object.assign(disk.comments[0], { resolved: true, resolvedBy: "Bo", resolvedAt: "2026-11-02T09:00:00.000Z" });
+  const { outcome, doc } = await recover(disk, base, mine);
+  assert.equal(outcome, "merged");
+  assertOneAnchoredThread(doc, ["Original reply", "Draft reply"]);
+  assert.deepEqual([doc.comments[0].resolved, doc.comments[0].resolvedBy], [true, "Bo"]);
+});
+
+for (const ancestor of ["missing", "without the thread"]) {
+  test(`#1132 review: with the ancestor ${ancestor}, differing thread text from both sides is kept`, async () => {
+    const disk = markedSource();
+    const mine = migrateRows(structuredClone(disk));
+    const base = ancestor === "missing" ? null : migrateRows({ ...structuredClone(disk), comments: [] });
+    mine.comments[0].body = "Draft note";
+    mine.comments[0].replies[0].body = "Draft reply";
+    disk.comments[0].body = "Disk note";
+    disk.comments[0].replies[0].body = "Disk reply";
+    const { outcome, doc } = await recover(disk, base, mine);
+    assert.equal(outcome, "merged");
+    assertOneAnchoredThread(doc, ["Disk reply", "Draft reply", doc.comments[0].body === "Draft note" ? "Disk note" : "Draft note"]);
+  });
+}
+
+test("#1132 review: a later disk edit of a recovered reply cannot hide the draft text on replay", async () => {
+  const disk = markedSource();
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.comments[0].replies[0].body = "Original draft edit";
+  disk.comments[0].replies[0].body = "Disk edit";
+  const first = await recover(disk, base, mine);
+  const saved = JSON.parse(buildSplitpageFile(exportDocumentOf(first.doc)));
+  const recovered = saved.comments[0].replies.find(r => r.body === "Original draft edit");
+  assert.ok(recovered && recovered.id !== "r1");
+  recovered.body = "Later disk edit to recovered reply";
+  const { doc } = await recover(saved, base, mine);
+  assertOneAnchoredThread(doc, ["Disk edit", "Later disk edit to recovered reply", "Original draft edit"]);
+  const again = await recover(saved, base, mine);
+  assert.deepEqual(again.doc.comments, doc.comments);
+});
+
+test("#1132 review: equal draft text in two different replies is kept for each reply", async () => {
+  const disk = markedSource();
+  disk.comments[0].replies.push({ id: "r2", body: "Second reply", author: "Cy", createdAt: "2026-11-01T10:00:00.000Z" });
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.comments[0].replies.forEach(r => { r.body = "OK"; });
+  disk.comments[0].replies[0].body = "Disk one";
+  disk.comments[0].replies[1].body = "Disk two";
+  const { outcome, doc } = await recover(disk, base, mine);
+  assert.equal(outcome, "merged");
+  assertOneAnchoredThread(doc, ["Disk one", "Disk two", "OK", "OK"]);
+  assert.deepEqual(doc.comments[0].replies.filter(r => r.body === "OK").map(r => [r.author, r.createdAt]).sort(), [
+    ["Bo", "2026-11-01T09:00:00.000Z"], ["Cy", "2026-11-01T10:00:00.000Z"]
+  ]);
+});
+
+test("#1132: replies added on both sides still join one thread", async () => {
+  const disk = { ...raw(), rows: [{ id: "scene", audioText: quoted("Script.") }], comments: [
+    { id: "thread", rowId: "scene", anchorId: "quote", field: "audioText", body: "Note", replies: [{ id: "reply", body: "Original reply" }] }
+  ] };
+  const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+  mine.rows[0].audioText = quoted("Script, unsaved.");
+  mine.comments[0].replies.push({ id: "mine-reply", body: "Draft added", author: "Sam", createdAt: "2026-11-02T09:00:00.000Z" });
+  disk.comments[0].replies.push({ id: "disk-reply", body: "Disk added", author: "Bo", createdAt: "2026-11-01T09:00:00.000Z" });
+  disk.title = "Changed title";
+  const { outcome, doc } = await recover(disk, base, mine);
+  assert.equal(outcome, "merged");
+  assert.deepEqual(threads(doc), [["Note", ["Disk added", "Draft added", "Original reply"]]]);
+  assert.deepEqual(doc.comments[0].replies.map(r => r.id), ["reply", "disk-reply", "mine-reply"]);
+});
