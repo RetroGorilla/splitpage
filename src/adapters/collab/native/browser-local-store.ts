@@ -97,6 +97,9 @@ export function createBrowserRelayAccount(ports: {
   }
   return createRelayAccountClient({
     async read(key) {
+      if (!factory || (typeof factory.databases === "function" && !(await factory.databases()).some(db => db.name === ACCOUNT_DATABASE))) {
+        return null;
+      }
       const value: unknown = await access("readonly", store => store.get(key));
       return value === undefined ? null : readStoredRelayAccount(value);
     },

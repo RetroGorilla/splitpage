@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { setImmediate as tick } from "node:timers/promises";
+import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { mountSharedPopover } from "../../../src/features/collaboration/shared-popover.ts";
@@ -39,6 +41,60 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
   collaboration.enter();
   return { ...h, popover, button, connect, collaboration, management, receivePeers };
 }
+
+test("Sharing & people sends policy, member role and approval changes using the displayed choices", async t => {
+  const changes: SharingChange[] = [];
+  let current: SharingPeople = {
+    policy: "link", members: [{ accountId: "account", displayName: "<Member>", level: "editor" }],
+    requests: [{ id: "device", displayName: "Applicant" }, { id: "other", displayName: "Second applicant" }]
+  };
+  const h = setup(t, {
+    membership: () => ({ role: "owner", link: null }),
+    async people(change) {
+      if (change) {
+        changes.push(change);
+        if (change[0] === "policy") current = { ...current, policy: change[1] };
+        if (change[0] === "request" && change[1] === "other") throw new Error("Request was already decided.");
+      }
+      return current;
+    }
+  });
+  h.connect();
+  h.popover.open();
+  const details = h.document.querySelector<HTMLDetailsElement>("[data-sharing-people] details");
+  assert.ok(details);
+  details.open = true;
+  details.dispatchEvent(new h.window.Event("toggle"));
+  await tick();
+  assert.match(details.textContent ?? "", /Approving a device without an account does not verify/);
+  assert.equal(details.querySelector("[data-member]")?.textContent?.includes("<Member>"), true);
+  function control(selector: string): HTMLElement {
+    const element = details?.querySelector<HTMLElement>(selector);
+    assert.ok(element, selector);
+    return element;
+  }
+  const select = (selector: string, value: string) => {
+    const element = control(selector) as HTMLSelectElement;
+    element.value = value;
+    element.dispatchEvent(new h.window.Event("change", { bubbles: true }));
+  };
+  select("[data-policy]", "approval");
+  await tick();
+  select("[data-member] select", "viewer");
+  await tick();
+  control("[data-remove]").click();
+  await tick();
+  select('[data-request="device"] select', "viewer");
+  control('[data-request="device"] [data-approve]').click();
+  await tick();
+  control('[data-request="other"] [data-decline]').click();
+  await tick();
+  assert.deepEqual(changes, [["policy", "approval"], ["member", "account", "viewer"], ["member", "account", null],
+    ["request", "device", "viewer"], ["request", "other", null]]);
+  assert.match(details.querySelector("[role=status]")?.textContent ?? "", /Refresh to check whether another owner has decided it/);
+  h.collaboration.setRefusal("access-removed");
+  assert.equal(details.closest<HTMLElement>("[data-sharing-people]")?.hidden, true);
+});
 
 test("the Shared popover offers the browser's desktop handoff URL without a renderer referrer", t => {
   const href = "splitpage://open?deployment=relay-1&script=script_2";

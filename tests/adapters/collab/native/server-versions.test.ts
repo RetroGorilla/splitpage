@@ -94,7 +94,8 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
       authentications += 1;
       return { id: "fixture", role: "guest", level: "editor", kind: "link" };
     },
-    refusal: () => null
+    refusal: () => null,
+    watchTransfer: () => () => {}
   }, new Set([ORIGIN]), { readLimit: 1, stopping: () => stopping });
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/full")) {
@@ -153,7 +154,7 @@ test("disabling the account after the first version chunk aborts the download an
   const device = accounts.enrol(code.code, "Desk");
   assert.ok(device);
   const issued = accounts.exchange(device.token, NAME, proof);
-  assert.ok(issued);
+  assert.ok(issued && issued !== "not-member");
   const bytes = Buffer.alloc(4 * 1024 * 1024);
   const version = { compressed: zstdCompressSync(bytes), hash: createHash("sha256").update(bytes).digest() };
   const handle = versionRequests({ list: () => [], read: () => version }, access, new Set([ORIGIN]), {
@@ -204,7 +205,7 @@ test("a reader that disconnects during legacy verification stops the expansion a
   const fullExpansionMs = performance.now() - uncancelled;
   assert.equal(expanded, 32 * 64 * 1024 * 1024);
   const handle = versionRequests({ list: () => [], read: (_script, id) => id === "huge" ? huge : small },
-    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }), refusal: () => null },
+    { authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }), refusal: () => null, watchTransfer: () => () => {} },
     new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
   let hugeSettled: number | undefined;
   const server = createServer((req, res) => {
@@ -579,7 +580,7 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), null);
 });
 
-test("a v9 relay upgrades to v14 with naming off, and backup and isolated restore keep the switch", async t => {
+test("a v9 relay upgrades to v15 with naming off, and backup and isolated restore keep the switch", async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -602,7 +603,7 @@ test("a v9 relay upgrades to v14 with naming off, and backup and isolated restor
     assert.equal(verifyDatabase(archived), 9);
   }
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 14);
+  assert.equal(verifyDatabase(live), 15);
   const policy = "SELECT name, editors_can_name FROM scripts ORDER BY name";
   assert.ok(live.prepare(policy).all().every(row => row.editors_can_name === 0));
   const naming = namingRequests(upgraded, scriptId);
@@ -614,7 +615,7 @@ test("a v9 relay upgrades to v14 with naming off, and backup and isolated restor
   await restoreRelay(archive, target);
   {
     using restoredDb = new DatabaseSync(join(target, DB_NAME));
-    assert.equal(verifyDatabase(restoredDb), 14);
+    assert.equal(verifyDatabase(restoredDb), 15);
     assert.deepEqual(restoredDb.prepare(policy).all(), live.prepare(policy).all());
     using source = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
     restoredDb.prepare("UPDATE scripts SET editors_can_name = 0 WHERE name = ?").run(scriptId);

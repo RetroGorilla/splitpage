@@ -1,3 +1,5 @@
+import { joinHttp } from "../../../../shared/join-http.ts";
+
 type PasswordExchange =
   | { readonly kind: "credential"; readonly token: string }
   | { readonly kind: "failed"; readonly reason: string };
@@ -16,33 +18,36 @@ export async function checkLinkPasswordRecovery(origin: string, script: string, 
   return { kind: result.reason === "access-removed" ? "denied" : "retryable" };
 }
 
+export async function passwordRefusal(response: Response): Promise<string> {
+  if (response.status === 428) return "password-required";
+  if (response.status === 401) return "wrong-password";
+  if (response.status === 409 || response.status === 429) {
+    const data = await response.json().catch(() => null) as { reason?: unknown } | null;
+    if (response.status === 409) return data?.reason === "awaiting-approval" ? data.reason : "password-changed";
+    if (data?.reason === "device-limit" || data?.reason === "request-limit") return data.reason;
+    return "password-rate-limited";
+  }
+  return response.status === 403 || response.status === 404 ? "access-removed" : "password-exchange-refused";
+}
+
 export async function exchangeLinkPassword(origin: string, script: string, linkToken: string, password: string | null,
   signal: AbortSignal): Promise<PasswordExchange> {
-  try {
-    const response = await fetch(new URL("/api/scripts/" + encodeURIComponent(script) + "/password-exchange", origin), {
-      method: "POST",
-      headers: { Authorization: "Bearer " + linkToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-      cache: "no-store", credentials: "omit", redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-    });
-    if (response.status === 428) return { kind: "failed", reason: "password-required" };
-    if (response.status === 401) return { kind: "failed", reason: "wrong-password" };
-    if (response.status === 403 || response.status === 404) return { kind: "failed", reason: "access-removed" };
-    if (response.status === 409) return { kind: "failed", reason: "password-changed" };
-    if (response.status === 429) {
-      if (password === null) return { kind: "failed", reason: "relay-unreachable" };
-      const data = await response.json().catch(() => null) as { reason?: unknown } | null;
-      return { kind: "failed", reason: data?.reason === "device-limit" ? "device-limit" : "password-rate-limited" };
-    }
-    if (response.ok) {
-      const data = await response.json() as { token?: unknown } | null;
-      if (typeof data?.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(data.token)) {
-        return { kind: "credential", token: data.token };
-      }
-    }
-  } catch {
-    if (signal.aborted) return { kind: "failed", reason: "cancelled" };
+  const result = await joinHttp(() => fetch(new URL("/api/scripts/" + encodeURIComponent(script) + "/password-exchange", origin), {
+    method: "POST",
+    headers: { Authorization: "Bearer " + linkToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+    cache: "no-store", credentials: "omit", redirect: "error",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+  }));
+  if (signal.aborted) return { kind: "failed", reason: "cancelled" };
+  if (result.kind === "temporary") return { kind: "failed", reason: "relay-unreachable" };
+  if (result.kind === "refused") {
+    const reason = password === null && result.response.status === 429 ? "relay-unreachable" : await passwordRefusal(result.response);
+    return { kind: "failed", reason };
   }
-  return { kind: "failed", reason: "relay-unreachable" };
+  const data = await result.response.json().catch(() => null) as { token?: unknown } | null;
+  if (typeof data?.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(data.token)) {
+    return { kind: "credential", token: data.token };
+  }
+  return { kind: "failed", reason: "password-exchange-refused" };
 }

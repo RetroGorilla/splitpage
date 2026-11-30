@@ -159,7 +159,7 @@ test("old clients can sync as owner or editor, and a viewer's live and reconnect
   assert.equal(fresh.session.ydoc.getText("viewer-probe").toString(), "");
 });
 
-test("a v10 relay upgrades its grants and a v14 backup and isolated restore keep the viewer grant", { timeout: 20_000 }, async t => {
+test("a v10 relay upgrades its grants and a v15 backup and isolated restore keep the viewer grant", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner, guest } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -180,7 +180,7 @@ test("a v10 relay upgrades its grants and a v14 backup and isolated restore keep
   await upgraded.port();
   const levels = "SELECT role, access_level FROM invitations WHERE script = ? ORDER BY id";
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 14);
+  assert.equal(verifyDatabase(live), 15);
   assert.equal(live.prepare("SELECT access_level FROM invitations WHERE id = ?").get(owner.id)?.access_level, "owner");
   assert.equal(live.prepare("SELECT access_level FROM invitations WHERE id = ?").get(guest.id)?.access_level, "editor");
   const listing = await upgraded.owner(script + "/history/v1", {}, guest.token);
@@ -197,7 +197,7 @@ test("a v10 relay upgrades its grants and a v14 backup and isolated restore keep
   await restoreRelay(archive, target);
   assert.equal(storedText(target, scriptId), "word");
   using restored = new DatabaseSync(join(target, DB_NAME));
-  assert.equal(verifyDatabase(restored), 14);
+  assert.equal(verifyDatabase(restored), 15);
   assert.deepEqual(restored.prepare(levels).all(scriptId), live.prepare(levels).all(scriptId));
   assert.equal(restored.prepare("SELECT revoked FROM invitations WHERE id = ?").get(viewer.id)?.revoked, 1);
   using saved = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });

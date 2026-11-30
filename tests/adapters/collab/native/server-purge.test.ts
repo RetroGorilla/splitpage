@@ -91,7 +91,7 @@ test("owner purge previews exact payload bytes, removes every owned row and keep
     db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(pending, HEAD);
     db.prepare("INSERT INTO history_snapshots VALUES (?, 1, 1, 'test', ?, '[]', 'store')").run(id, Buffer.alloc(3));
     const marker = "Scène";
-    db.prepare("INSERT INTO history_markers VALUES (1, ?, 1, 'named', ?, NULL)").run(id, marker);
+    db.prepare("INSERT INTO history_markers (id, script, sequence, kind, name, protected_until) VALUES (1, ?, 1, 'named', ?, NULL)").run(id, marker);
     db.prepare("INSERT INTO update_journal VALUES (?, 1, ?, 1, NULL, 0)").run(id, Buffer.alloc(5));
     db.prepare("INSERT INTO update_quarantine VALUES (?, 2, ?, 1, NULL, 0, 'uncovered', 2, NULL)").run(id, Buffer.alloc(7));
     db.prepare("INSERT INTO version_editors VALUES (?, 'Editor', 1)").run(id);
@@ -132,7 +132,7 @@ test("owner purge previews exact payload bytes, removes every owned row and keep
     };
     const restoredBefore = await archive("restore-before");
     using prior = new DatabaseSync(join(restoredBefore, DB_NAME), { readOnly: true });
-    assert.equal(verifyDatabase(prior), 14);
+    assert.equal(verifyDatabase(prior), 15);
     assert.equal(prior.prepare("SELECT deleted_at FROM scripts WHERE name = ?").get(id)?.deleted_at, unchanged);
     assert.deepEqual(readFileSync(join(restoredBefore, "pictures", exclusive.sha)), exclusiveBytes);
     assert.deepEqual(await cli("purge", id), [{ ...preview, dryRun: false }]);
@@ -238,7 +238,7 @@ test("storage verification rejects a deleted script with no deletion timestamp",
   db.exec("INSERT INTO scripts (name, status) VALUES ('invalid', 'deleted')");
   assert.throws(() => verifyDatabase(db), /deleted script without a deletion timestamp/);
   db.exec("UPDATE scripts SET deleted_at = 1 WHERE name = 'invalid'");
-  assert.equal(verifyDatabase(db), 14);
+  assert.equal(verifyDatabase(db), 15);
 });
 
 for (const version of [8, 9, 10, 11, 12, 13]) {
@@ -258,7 +258,7 @@ for (const version of [8, 9, 10, 11, 12, 13]) {
     const before = Date.now();
     const run = kit.launch(version < 13 ? { SPLITPAGE_PURGE_DELETED_AFTER_DAYS: "1" } : {}, ENTRY);
     await run.port();
-    assert.equal(verifyDatabase(db), 14);
+    assert.equal(verifyDatabase(db), 15);
     const stamp = Number(db.prepare("SELECT deleted_at FROM scripts WHERE name = 'deleted'").get()?.deleted_at);
     if (version === 13) assert.equal(stamp, 1);
     else assert.ok(stamp >= before && stamp <= Date.now());

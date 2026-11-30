@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { messageYjsUpdate } from "y-protocols/sync";
 import { MessageType } from "@hocuspocus/provider";
 import { IDBObjectStore } from "fake-indexeddb";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
@@ -400,6 +401,61 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
   assert.equal(el("collab-access-banner").hidden, true);
   assert.equal(el("writer-collab-status").hidden, true);
   writerControls()?.closeWriter();
+});
+
+test("a removed member can export the local edit that the relay refused", { timeout: 20_000 }, async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const run = kit.launch();
+  const owner = kit.invitation().token;
+  const port = await run.port();
+  const post = (path: string, data: object, token?: string) =>
+    run.owner(path, { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify(data) }, token);
+  const created = await post("accounts", { displayName: "Writer" });
+  assert.equal(created.status, 201);
+  const { accountId } = await created.json() as { accountId: string };
+  const minted = await post(`accounts/${accountId}/enrolments`, {});
+  assert.equal(minted.status, 201);
+  const { code } = await minted.json() as { code: string };
+  kit.redact(code);
+  const enrolled = await post("accounts/enrol", { code }, "");
+  assert.equal(enrolled.status, 201);
+  const device = await enrolled.json() as { token: string };
+  kit.redact(device.token);
+  const member = (role: "editor" | null) => run.owner(`scripts/${NAME}/sharing-people`, {
+    method: "PATCH", body: JSON.stringify(["member", accountId, role])
+  }, owner);
+  assert.equal((await member("editor")).status, 200);
+  const issued = await post(`scripts/${NAME}/account-credential`, {}, device.token);
+  assert.equal(issued.status, 201);
+  const { token } = await issued.json() as { token: string };
+  kit.redact(token);
+  const witness = kit.copy(port);
+  assert.deepEqual(await hook().enterRetained({
+    deployment: "member-access-removed", script: NAME, relayUrl: "ws://127.0.0.1:" + port,
+    invitation: { token }
+  }), { ok: true });
+  t.after(async () => { if (sharedSession()) await hook().leave(); });
+  await waitUntil(() => collaborationState().snapshot().relay.serverSaved && witness.text() === "word", t.signal);
+  run.send({ holdSyncType: messageYjsUpdate });
+  await kit.until(() => run.messages.includes("traffic-armed") || undefined);
+  const previousTitle = witness.session.document().title;
+  const title = el("doc-title") as HTMLInputElement;
+  try {
+    title.focus();
+    title.setSelectionRange(0, 0);
+    assert.equal(title.dispatchEvent(new window.InputEvent("beforeinput", {
+      bubbles: true, cancelable: true, inputType: "insertText", data: "Unsent member title "
+    })), false);
+    await kit.until(() => run.messages.includes("edit-queued") || undefined);
+    assert.equal((await member(null)).status, 200);
+    await waitUntil(() => collaborationState().snapshot().refusal === "access-removed", t.signal);
+  } finally { run.send("release-traffic"); }
+  await kit.until(() => run.messages.includes("traffic-released") || undefined);
+  assert.equal(witness.session.document().title, previousTitle);
+  const exported = await localFileMenuControls().buildFileData("splitpage", "Removed member");
+  assert.equal(typeof exported.data, "string");
+  assert.ok(String(exported.data).includes("Unsent member title " + previousTitle));
 });
 
 test("merge over 15 MB limit via relay onStateless never shows offline or saved, clears picture counts, and opens banner", { timeout: 20_000 }, async t => {

@@ -16,6 +16,7 @@ export interface SharedHistoryVersion {
   readonly names: readonly string[];
   readonly kind: "store" | "reconnect" | "legacy";
   readonly name: string | null;
+  readonly namedBy?: string;
   readonly sequence?: number;
   readonly beforeRestore?: { readonly prominent: boolean; readonly targetSequence: number; readonly targetName: string | null; readonly restoredBy: string };
 }

@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 14;
+export const STORAGE_VERSION = 15;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -137,9 +137,46 @@ const CREATE_ACCOUNTS = `${ACCOUNTS_SCHEMA}; ${ACCOUNT_DEVICES_SCHEMA}; ${ACCOUN
   CREATE INDEX account_enrolments_by_account ON account_enrolments(account_id);
   CREATE INDEX account_invitations ON invitations(account_id, account_device_id, script) WHERE account_id IS NOT NULL;
   CREATE INDEX account_grants ON invitations(account_grant) WHERE account_grant IS NOT NULL`;
-const CURRENT_SCHEMAS = {
+const V14_SCHEMAS = {
   ...V13_SCHEMAS, invitations: V14_INVITATIONS_SCHEMA,
   accounts: ACCOUNTS_SCHEMA, account_devices: ACCOUNT_DEVICES_SCHEMA, account_enrolments: ACCOUNT_ENROLMENTS_SCHEMA
+};
+
+const JOIN_POLICY = "join_policy TEXT NOT NULL DEFAULT 'link' CHECK (join_policy IN ('link', 'approval', 'members'))";
+const APPROVED_JOIN = "approved_join INTEGER NOT NULL DEFAULT 0 CHECK (approved_join IN (0, 1))";
+const NAMED_BY = "named_by TEXT";
+const V15_SCRIPTS_SCHEMA = V13_SCRIPTS_SCHEMA.replace(") STRICT", `, ${JOIN_POLICY}) STRICT`);
+const V15_INVITATIONS_SCHEMA = V14_INVITATIONS_SCHEMA.replace(") STRICT", `, ${APPROVED_JOIN}) STRICT`);
+const V15_MARKERS_SCHEMA = HISTORY_MARKERS_SCHEMA.replace("protected_until INTEGER,", `protected_until INTEGER, ${NAMED_BY},`);
+const MEMBERS_SCHEMA = `CREATE TABLE script_members (
+  script_id TEXT NOT NULL REFERENCES scripts(name),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  ${ACCESS_LEVEL},
+  added_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (script_id, account_id)
+) STRICT`;
+const JOIN_REQUESTS_SCHEMA = `CREATE TABLE join_requests (
+  id TEXT PRIMARY KEY NOT NULL,
+  script_id TEXT NOT NULL REFERENCES scripts(name),
+  link_invitation_id TEXT REFERENCES invitations(id),
+  account_id TEXT REFERENCES accounts(id),
+  token_hash BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+  display_name TEXT NOT NULL,
+  requested_access_level TEXT NOT NULL CHECK (requested_access_level IN ('editor', 'viewer')),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'declined', 'expired')),
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER,
+  expires_at INTEGER NOT NULL,
+  approved_invitation_id TEXT REFERENCES invitations(id) ON DELETE SET NULL,
+  approved_access_level TEXT CHECK (approved_access_level IN ('editor', 'viewer')),
+  CHECK ((status = 'approved') = (approved_access_level IS NOT NULL))
+) STRICT`;
+const CREATE_MEMBERSHIP = `${MEMBERS_SCHEMA}; ${JOIN_REQUESTS_SCHEMA};
+  CREATE INDEX join_requests_by_script ON join_requests(script_id, expires_at)`;
+const CURRENT_SCHEMAS = {
+  ...V14_SCHEMAS, scripts: V15_SCRIPTS_SCHEMA, invitations: V15_INVITATIONS_SCHEMA, history_markers: V15_MARKERS_SCHEMA,
+  script_members: MEMBERS_SCHEMA, join_requests: JOIN_REQUESTS_SCHEMA
 };
 
 function schemasFor(version: number): Record<string, string> | undefined {
@@ -156,6 +193,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 11) return V11_SCHEMAS;
   if (version === 12) return V12_SCHEMAS;
   if (version === 13) return V13_SCHEMAS;
+  if (version === 14) return V14_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -252,7 +290,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V13_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V14_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${CREATE_HISTORY}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V15_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V15_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -298,10 +336,14 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
           db.exec(`ALTER TABLE scripts ADD COLUMN ${DELETED_AT}`);
           db.prepare("UPDATE scripts SET deleted_at = ? WHERE status = 'deleted'").run(Date.now());
         }
-        db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCOUNT_ID};
+        if (version < 14) db.exec(`ALTER TABLE invitations ADD COLUMN ${ACCOUNT_ID};
           ALTER TABLE invitations ADD COLUMN ${ACCOUNT_DEVICE_ID};
           ALTER TABLE invitations ADD COLUMN ${ACCOUNT_GRANT};
           ${CREATE_ACCOUNTS}`);
+        db.exec(`ALTER TABLE scripts ADD COLUMN ${JOIN_POLICY};
+          ALTER TABLE invitations ADD COLUMN ${APPROVED_JOIN};
+          ALTER TABLE history_markers ADD COLUMN ${NAMED_BY};
+          ${CREATE_MEMBERSHIP}`);
         db.exec(`PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");

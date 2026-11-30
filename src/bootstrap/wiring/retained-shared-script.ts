@@ -9,6 +9,8 @@ import type { NativeRelayEvent } from "../../adapters/collab/native/relay.ts";
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
 import type { NativeInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
 import { nativeStoreSession } from "../../adapters/collab/native/local-store.ts";
+import { sharingPeopleRequest } from "../../adapters/collab/native/sharing-people-http.ts";
+import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage } from "../../application/collaboration/state.ts";
@@ -58,6 +60,7 @@ interface RetainedSharingControls {
   readonly passwordRequired: boolean;
   readonly editorsCanName?: boolean;
   readonly recoveryPasswordRequired: boolean | null;
+  readonly people: (change?: SharingChange) => Promise<SharingPeople | null>;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
   readonly reenter: (password: string | null, signal: AbortSignal) => Promise<string | null>;
   readonly retryPasswordCheck: () => void;
@@ -588,6 +591,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             } catch {
               return lifetime.aborted ? "cancelled" : "password-save-failed";
             } finally { managing = false; }
+          },
+          async people(change?: SharingChange) {
+            if (!sessionCurrent() || !pictureOrigin || membership?.role !== "owner" || recoveryLifetime.signal.aborted) return null;
+            return sharingPeopleRequest(pictureOrigin, entry.script, membership.token, recoveryLifetime.signal, change);
           },
           async manage(operation: SharingOperation, password?: string) {
             if (!sessionCurrent() || !manage || !pictureOrigin || !liveRelay || managing || sessionEntryRefusal()) {
