@@ -110,6 +110,29 @@ bytes are attributed to each referencing script, including across accounts.
 Use the relay-wide picture total for physical volume use, where each file
 counts once.
 
+## Create accounts
+
+A relay account lets a person sign in on each of their devices. Script owners
+can add accounts as Editors or Viewers in **Sharing & people**, and accounts
+with a hosting grant can share scripts.
+
+```sh
+node owner-command.ts https://relay.example.com account-create "Example Writer"
+node owner-command.ts https://relay.example.com account-enrolment example-account
+node owner-command.ts https://relay.example.com account-devices example-account
+node owner-command.ts https://relay.example.com account-revoke-device example-account example-device
+node owner-command.ts https://relay.example.com account-disable example-account
+```
+
+`account-create` takes the display name and prints the new account ID. Use it
+with the other commands. `account-enrolment` prints a one-time enrolment code,
+its expiry time and a link. Give the link or code privately to the person, who
+enters it in **Settings ▸ Collaboration**, under **Relay account**, and chooses
+**Enrol this device**. Each device needs its own code. `account-devices` lists
+the devices enrolled in an account, and `account-revoke-device` stops one from
+working. `account-disable` turns the account off and revokes its unused
+enrolment codes and its script access. `account-enable` turns it back on.
+
 ## Grant account hosting
 
 A hosting grant lets a relay account create shared scripts, including from a
@@ -248,6 +271,13 @@ Storage version 17 adds ownership offers and the restore switch. When a relay
 starts on storage from an earlier version, it first makes a verified backup
 under `backups` in the data directory, then upgrades the storage. If the
 backup fails, the relay does not start.
+
+An older relay cannot open the upgraded storage. It stops at startup with
+“Relay database has an unrecognized identity or schema.” To go back to an
+older relay, restore the backup taken before the upgrade with that older
+image, as in [Back up and rehearse a restore](#back-up-and-rehearse-a-restore).
+The restore revokes all invitations. Copy the pre-upgrade backup off the relay
+host before later backups rotate it out.
 
 ## Back up and rehearse a restore
 

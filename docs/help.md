@@ -9,12 +9,28 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 `.splitpage` files. Splitpage runs in a browser or as a
 [desktop app](#desktop-app) for Windows.
 
-## What's new since 0.5.1
+## What's new in 0.6.0
 
-- **Shared version restore.** When the relay supports restore, the owner can
-  restore an earlier version for everyone. **Before restore** keeps the
-  version saved just before the change. Undo and Redo start fresh once the
-  restore syncs.
+The instructions below describe this release.
+
+- **Saved to server.** A shared script says **Saved to server** once the
+  relay confirms your changes. **Leave** warns you if it hasn't yet.
+- **Relay accounts and roles.** Sign in to a relay account on each device.
+  Owners add accounts as Editors or Viewers and choose who may join: anyone
+  with the link, people the owner approves, or members only.
+- **Share from a browser.** A browser signed in to an account the relay
+  operator allows to share can share a script and manage it as owner.
+- **Ownership.** Hand a shared script to another account, or claim one you
+  shared before accounts existed.
+- **Version history.** Name versions, use **Show changes** to compare a
+  version with the one before it, and restore an earlier version for
+  everyone. Owners can let Editors name or restore versions.
+- **Open in the desktop app.** Move a shared script from the browser to the
+  desktop app. If your relay account has access, it joins in one step.
+- **Jump to a co-writer.** Click someone's icon in the top bar, in Split or
+  Writer, to jump to their beat.
+- **Local files in shared scripts.** **Locate…** and **Choose media
+  folder…** reconnect files on this desktop.
 
 ## What's new in 0.5.1
 
@@ -1205,15 +1221,23 @@ scripts have no end-to-end encryption.
   script…** in the desktop app. Check the script name, enter the password if
   asked, then choose **Join script**. Your name and colour identify you to
   others.
-- On Windows, choose **Shared ▸ Open in the desktop app** from a shared script
-  in your browser. If the desktop app already has the script on this device,
-  it opens or switches to that script. Otherwise, it opens an empty Join
-  window where you can paste the original invitation link. Your browser copy
-  stays open with your edits.
+- Choose **Shared ▸ Open in the desktop app** from a shared script in your
+  browser. If the desktop app already has the script on this device, it opens
+  or switches to that script. If the desktop app is signed in to a relay
+  account that has access to the script, it joins with that account. Otherwise,
+  it opens an empty Join window where you can paste the original invitation
+  link. Your browser copy stays open with your edits. On Linux, start the
+  Splitpage AppImage once so these links open it.
 - Use **Shared** or **File ▸ Sharing & people…** to see the connection and
-  who is **Here now**. Select someone who is working on a beat to jump to it.
+  who is **Here now**. Select someone who is working on a beat to jump to it,
+  or click their icon in the top bar, beside **Shared** in Split and at the
+  right in Writer. The beat is briefly outlined.
   In Split and Writer, coloured carets and selections show where co-writers
   are editing.
+- In a shared script, the save status says **Saved to server** once the relay
+  has confirmed your changes and their pictures, and **Saved on this device**
+  until then. If you choose **Leave** before the relay confirms your changes,
+  Splitpage warns you and offers **Save a copy first…**.
   The owner can copy or reset the guest link, and add, change or remove its
   password. After a reset, guests need the new link. If the password changes,
   guests may be asked to enter it again before their work can sync.
@@ -1249,6 +1273,20 @@ scripts have no end-to-end encryption.
 - “The relay account changed during upload. Open Share again to share with the
   current account.” means someone signed out or switched accounts in this
   browser while the script was uploading. The upload is discarded.
+
+### Who may join
+
+The owner manages access in **Shared**, under **Sharing & people**.
+
+- **Join policy** decides who may join: **Link** lets anyone with the
+  invitation link in, **Approval** asks the owner to approve each new device,
+  and **Members only** lets in only the accounts the owner has added.
+- To add someone, enter their account ID, choose **Editor** or **Viewer**, then
+  choose **Add member**. You can change a member's role or **Remove** them.
+- Under **Pending requests**, choose a role and **Approve**, or **Decline**.
+  Approving a device without an account does not verify the person’s
+  identity. While they wait, they see “Waiting for the owner to approve this
+  device.”
 
 ### Owning a shared script
 
@@ -1351,6 +1389,12 @@ Viewer links keep working.
 - **File ▸ Version history…** lists versions kept by the relay while you’re
   connected. Open a version to read it or save a separate project. Owners and
   editors can also put an individual beat back into the live script.
+- Unnamed versions are grouped by activity, day and week. **Only show named
+  versions** hides them. The owner can use **Name version** or **Rename
+  version** to give a version a name, or remove it.
+- **Show changes** compares the version you opened with the one before it,
+  marking added, removed and moved beats, text changes, formatting and
+  pictures.
 - When the relay supports it, the owner can turn on **Editors can name
   versions** in **Shared**, under **Sharing & people**. The switch is off by
   default for each script. Once it is on, editors can use **Name version** or

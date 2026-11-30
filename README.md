@@ -10,7 +10,7 @@ collaborate on a script, and read the narration from a teleprompter.
 
 ## Get Splitpage
 
-The latest published release is [0.5.1](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.1)
+The latest published release is [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0)
 ([changelog](CHANGELOG.md) · [roadmap](docs/ROADMAP.md)).
 
 Download the Windows installer (`x64` or `arm64`) or the portable `.zip` from the
@@ -50,37 +50,31 @@ shared script…** in the desktop app.
 
 - **Live presence:** **Shared** shows who is connected and where they are on
   the rundown; coloured carets and selections show where co-writers are editing
-  in Split and Writer.
+  in Split and Writer. Click someone's icon in the top bar to jump to their
+  beat.
+- **Saved to server:** A shared script says so once the relay confirms your
+  changes.
 - **Production in shared scripts:** Production tags, `SFX:` / `Music:` sound
   cues, and `B-roll:` shots work in shared scripts.
 - **Offline edits:** Keep writing when the relay is offline; changes sync when
   you reconnect, and **Review changes** lets you put overlapping offline beats
   back.
 - **Shared version history:** Browse versions kept by the relay with edit-author
-  names, open an earlier version to read it, save it as a separate script, or
-  put one beat back.
-
-Coming in the next release (on `main` now):
-
-- **Viewer invitations:** Open a shared script with a read-only Viewer
-  invitation to read it, preview its version history, or save a separate copy.
-- **Shared version history extras:** Compare a version against the previous one
-  with **Show changes**, let editors name versions when the owner turns on
-  **Editors can name versions**, and let the owner restore an earlier version
-  for everyone (keeping a **Before restore** backup).
+  names, name them, compare one with the previous version using **Show
+  changes**, save one as a separate script, put one beat back, or restore a
+  whole version for everyone (keeping a **Before restore** backup).
+- **Accounts and roles:** Sign in to a relay account on each device. Owners add
+  accounts as Editors or Viewers, choose whether anyone with the link, people
+  they approve or only members may join, and can let Editors name or restore
+  versions. Viewer invitations give read-only access.
 - **Share from a browser:** A browser signed in to a relay account that the
   relay operator allows to share can share a script and manage it as owner:
   link password, version naming, link reset and stop sharing.
-- **Relay hosting grants:** Relay operators choose which accounts may share
-  scripts and cap how many each can share, see each account's usage in relay
-  status. An account with a grant can claim a script that was shared before
-  accounts existed.
 - **Ownership transfer:** In **Sharing & people**, claim a script shared
   before accounts, or offer a script to another relay account. The recipient
   has 7 days to accept, and the previous owner stays on as an Editor.
-- **Editors can restore versions:** The owner can let Editors who use their
-  relay account restore an earlier version for everyone, separately from
-  version naming.
+- **Open in the desktop app:** Move a shared script from the browser to the
+  desktop app; a signed-in account with access joins in one step.
 
 ### Running your own relay
 
@@ -89,7 +83,8 @@ built from `collab-server/Dockerfile` and served over HTTPS/WSS behind a
 reverse proxy or tunnel. Whoever runs the relay (and any tunnel in front of it)
 can read the scripts stored on it; shared scripts are not end-to-end
 encrypted. See the [relay setup guide](docs/collaboration/relay-setup.md) for
-Docker build, environment variables, backups, and storage commands.
+Docker build, environment variables, accounts and hosting grants, backups,
+upgrades, and storage commands.
 
 ## Read from the teleprompter
 
