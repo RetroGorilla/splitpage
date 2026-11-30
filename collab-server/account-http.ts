@@ -1,0 +1,121 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { relayAccounts } from "./accounts.ts";
+import { managementAuthorizer } from "./management-auth.ts";
+import { body, RequestError } from "./request-body.ts";
+
+const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?)?$/;
+const EXCHANGE_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-credential$/;
+const DEVICE_BEARER = /^Bearer (ad_[A-Za-z0-9_-]{43})$/;
+const CODE = /^ae_[A-Za-z0-9_-]{43}$/;
+const SCRIPT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+async function payload(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const bytes = await body(request, 2048);
+  if (!request.complete) throw new RequestError(400);
+  try {
+    const data: unknown = JSON.parse(bytes.toString("utf8"));
+    if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+  } catch { }
+  throw new RequestError(400);
+}
+
+function label(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || value.length > 80 || [...value].some(character => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  })) {
+    throw new RequestError(400);
+  }
+  return value.trim();
+}
+
+export function accountRequests(secret: string | undefined, origins: ReadonlySet<string>,
+  accounts: ReturnType<typeof relayAccounts>, closeRemovedAccess: () => void) {
+  const managementAllowed = managementAuthorizer(secret);
+  return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
+    const path = request.url ?? "";
+    const script = EXCHANGE_PATH.exec(path)?.[1];
+    const account = ACCOUNT_PATH.exec(path);
+    const [accountId, resource, deviceId, rotation] = account?.slice(1) ?? [];
+    const method = request.method;
+    if (!script && path !== "/api/accounts" && !account) return false;
+    function reply(status: number, data?: unknown): void {
+      if (!request.complete) response.setHeader("Connection", "close");
+      response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      response.end(data === undefined ? undefined : JSON.stringify(data));
+    }
+    const origin = request.headers.origin;
+    const operator = managementAllowed(request);
+    try {
+      response.setHeader("Vary", "Origin");
+      if (origin === undefined ? !operator : !origins.has(origin)) throw new RequestError(403);
+      if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
+      if (method === "OPTIONS") {
+        if (!origin) throw new RequestError(403);
+        response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
+        response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        reply(204);
+        return true;
+      }
+      const token = DEVICE_BEARER.exec(request.headers.authorization ?? "")?.[1];
+      if (script && method === "POST") {
+        if (!token) throw new RequestError(403);
+        const { proof } = await payload(request);
+        if (response.destroyed) return true;
+        if (typeof proof !== "string" || !SCRIPT_TOKEN.test(proof)) throw new RequestError(400);
+        const issued = accounts.exchange(token, script, proof);
+        if (!issued) throw new RequestError(403);
+        closeRemovedAccess();
+        reply(201, issued);
+      } else if (path === "/api/accounts/enrol" && method === "POST") {
+        const data = await payload(request);
+        if (response.destroyed) return true;
+        if (typeof data.code !== "string" || !CODE.test(data.code)) throw new RequestError(400);
+        const device = accounts.enrol(data.code, data.label === undefined ? "Device" : label(data.label));
+        if (!device) throw new RequestError(403);
+        reply(201, device);
+      } else if (path === "/api/accounts" && operator && method === "POST") {
+        const data = await payload(request);
+        if (response.destroyed) return true;
+        reply(201, accounts.create(label(data.displayName)));
+      } else if (path === "/api/accounts" && operator && method === "GET") {
+        reply(200, accounts.list());
+      } else if (accountId && !resource && operator && method === "PATCH") {
+        const data = await payload(request);
+        if (response.destroyed) return true;
+        if (typeof data.enabled !== "boolean") throw new RequestError(400);
+        if (!accounts.setEnabled(accountId, data.enabled)) throw new RequestError(404);
+        if (!data.enabled) closeRemovedAccess();
+        reply(204);
+      } else if (accountId && resource) {
+        const device = token ? accounts.authenticate(token) : undefined;
+        if (!operator && device?.accountId !== accountId) throw new RequestError(403);
+        if (resource === "enrolments" && !deviceId && method === "POST") {
+          const issued = accounts.mintEnrolment(accountId, device?.deviceId ?? null);
+          if (!issued) throw new RequestError(404);
+          reply(201, issued);
+        } else if (resource === "devices" && !deviceId && method === "GET") {
+          const devices = accounts.devices(accountId);
+          if (!devices) throw new RequestError(404);
+          reply(200, devices);
+        } else if (resource === "devices" && deviceId && rotation && device && method === "POST") {
+          const rotated = accounts.rotate(accountId, deviceId);
+          if (!rotated) throw new RequestError(404);
+          closeRemovedAccess();
+          reply(200, rotated);
+        } else if (resource === "devices" && deviceId && !rotation && method === "DELETE") {
+          if (!accounts.revoke(accountId, deviceId)) throw new RequestError(404);
+          closeRemovedAccess();
+          reply(204);
+        } else {
+          reply(405);
+        }
+      } else {
+        reply(operator ? 405 : 403);
+      }
+    } catch (error) {
+      if (!response.destroyed) reply(error instanceof RequestError ? error.status : 500);
+    }
+    return true;
+  };
+}

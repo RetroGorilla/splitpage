@@ -439,6 +439,7 @@ if (location.origin === "splitpage://app") {
         testConnection: () => invoke("splitpage:relay-owner-test"),
         clear: () => invoke("splitpage:relay-owner-clear")
       } satisfies NonNullable<DesktopPort["relayOwner"]>,
+      relayAccount: (...args: DesktopIpcArgs<"splitpage:relay-account">) => invoke("splitpage:relay-account", ...args),
       sharedReference: (...args: DesktopIpcArgs<"splitpage:relay-owner-resume">) => invoke("splitpage:relay-owner-resume", ...args),
       manageSharing: (...args: DesktopIpcArgs<"splitpage:relay-owner-sharing">) => invoke("splitpage:relay-owner-sharing", ...args),
       shareScript: {

@@ -26,6 +26,7 @@ interface IpcSetupDependencies {
   relaySetup?: {
     trusts: (event: DesktopIpcEvent) => boolean;
     status: (event: DesktopIpcEvent) => DesktopIpcResult<"splitpage:relay-owner-status">;
+    account: ChannelHandler<"splitpage:relay-account", IpcMainInvokeEvent>;
     open: (event: DesktopIpcEvent) => Promise<boolean>;
     test: (event: DesktopIpcEvent) => Promise<DesktopIpcResult<"splitpage:relay-owner-test">>;
     clear: (event: DesktopIpcEvent) => boolean;
@@ -141,6 +142,7 @@ function createIpcSetup({ ipcMain, app, testMode, windowsById, relaySetup }: Ipc
 
     if (relaySetup) {
       ipcHandle("splitpage:relay-owner-status", relaySetup.status);
+      ipcHandle("splitpage:relay-account", relaySetup.account);
       ipcHandle("splitpage:relay-owner-open", relaySetup.open);
       ipcHandle("splitpage:relay-owner-test", relaySetup.test);
       ipcHandle("splitpage:relay-owner-clear", relaySetup.clear);

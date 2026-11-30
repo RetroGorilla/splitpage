@@ -31,7 +31,7 @@ assert.equal(protocolRegistryKeys.length, 5);
 assert.ok(protocolRegistryKeys.every(key => key.startsWith("Software\\Classes\\${SPLITPAGE_HANDOFF_SCHEME}")));
 assert.ok(Array.isArray(files), "electron-builder.yml must list its packaged files");
 const packaged = new Set(files.filter(file => typeof file === "string"));
-const optional = ["relay-owner.ts", "relay-setup-window.ts"];
+const optional = ["relay-owner.ts", "relay-setup-window.ts", "relay-account-store.ts"];
 const collaborationStage = files.filter(file => typeof file === "object");
 assert.deepEqual(collaborationStage, [{ from: ".stage/desktop-code", to: ".", filter: ["*.ts", "collaboration.json"] }]);
 const stagedScript = fs.readFileSync(path.join(desktop, "stage.mjs"), "utf8");

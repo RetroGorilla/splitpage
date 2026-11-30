@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { scriptUsageKey } from "./diagnostics.ts";
 
-const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id> | purge (<script-id> | --older-than <days>) [--dry-run]";
+const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id> | purge (<script-id> | --older-than <days>) [--dry-run] | accounts | account-create <display-name> | account-enable <account-id> | account-disable <account-id> | account-enrolment <account-id> | account-devices <account-id> | account-revoke-device <account-id> <device-id>";
 
 export interface OwnerCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
@@ -30,7 +30,28 @@ export async function runOwnerCommand(
   let issuedRole: "owner" | "guest" | "viewer" | undefined;
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` };
 
-  if (command === "scripts" || command === "status" || command === "inventory") {
+  if (command === "accounts" || command === "account-create") {
+    if (command === "accounts" ? rest.length !== 0 : rest.length !== 1 || !rest[0]?.trim()) throw new Error(usage);
+    path = "/api/accounts";
+    method = command === "accounts" ? "GET" : "POST";
+    if (command === "account-create") body = JSON.stringify({ displayName: rest[0] });
+  } else if (command === "account-enable" || command === "account-disable" || command === "account-enrolment" ||
+      command === "account-devices" || command === "account-revoke-device") {
+    const [id, device] = rest;
+    const revokeDevice = command === "account-revoke-device";
+    if (!validId(id) || rest.length !== (revokeDevice ? 2 : 1) || (revokeDevice && !validId(device))) throw new Error(usage);
+    path = `/api/accounts/${id}`;
+    if (command === "account-enrolment") {
+      path += "/enrolments";
+      method = "POST";
+    } else if (command === "account-devices" || revokeDevice) {
+      path += revokeDevice ? `/devices/${device}` : "/devices";
+      method = revokeDevice ? "DELETE" : "GET";
+    } else {
+      method = "PATCH";
+      body = JSON.stringify({ enabled: command === "account-enable" });
+    }
+  } else if (command === "scripts" || command === "status" || command === "inventory") {
     if (rest.length !== 0) throw new Error(usage);
     path = command === "scripts" ? "/api/scripts" : "/api/status";
     method = "GET";
@@ -81,6 +102,7 @@ export async function runOwnerCommand(
   }
 
   const send = deps.fetch ?? globalThis.fetch;
+  if (body !== null) headers["Content-Type"] = "application/json";
   const print = deps.stdout ?? (line => { console.log(line); });
   async function request(target: string, init: RequestInit) {
     const response = await send(new URL(target, relay), {
@@ -99,6 +121,11 @@ export async function runOwnerCommand(
     return response;
   }
   const reply = await request(path, { method, body });
+
+  if (command === "accounts" || command.startsWith("account-")) {
+    if (reply.status !== 204) print(JSON.stringify(await reply.json(), null, 2));
+    return;
+  }
 
   if (command === "purge") {
     const result: unknown = await reply.json().catch(() => null);

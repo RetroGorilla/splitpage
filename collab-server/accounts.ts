@@ -1,0 +1,128 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { tokenHash } from "./access.ts";
+import type { scriptAccess } from "./access.ts";
+
+const ENROLMENT_MS = 10 * 60 * 1000;
+
+export function relayAccounts(db: DatabaseSync, access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount">) {
+  const insertAccount = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
+  const listAccounts = db.prepare(`SELECT id AS accountId, display_name AS displayName, status,
+    can_host AS canHost, max_scripts AS maxScripts, created_at AS createdAt, disabled_at AS disabledAt
+    FROM accounts ORDER BY created_at, id`);
+  const accountStatus = db.prepare("SELECT status FROM accounts WHERE id = ?");
+  const updateStatus = db.prepare("UPDATE accounts SET status = ?, disabled_at = ? WHERE id = ?");
+  const insertCode = db.prepare(`INSERT INTO account_enrolments
+    (id, account_id, code_hash, created_by_device_id, expires_at) VALUES (?, ?, ?, ?, ?)`);
+  const findEnrolment = db.prepare(`SELECT e.id, a.id AS accountId, a.display_name AS displayName
+    FROM account_enrolments e JOIN accounts a ON a.id = e.account_id
+    WHERE e.code_hash = ? AND e.used_at IS NULL AND e.revoked_at IS NULL AND e.expires_at > ? AND a.status = 'active'`);
+  const useEnrolment = db.prepare("UPDATE account_enrolments SET used_at = ? WHERE id = ?");
+  const insertDevice = db.prepare(`INSERT INTO account_devices
+    (id, account_id, token_hash, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`);
+  const findDevice = db.prepare(`SELECT d.id AS deviceId, a.id AS accountId, a.display_name AS displayName
+    FROM account_devices d JOIN accounts a ON a.id = d.account_id
+    WHERE d.token_hash = ? AND d.revoked_at IS NULL AND a.status = 'active'`);
+  const listDevices = db.prepare(`SELECT id AS deviceId, label, created_at AS createdAt, last_seen_at AS lastSeenAt, revoked_at AS revokedAt
+    FROM account_devices WHERE account_id = ? ORDER BY created_at, id`);
+  const seen = db.prepare("UPDATE account_devices SET last_seen_at = ? WHERE id = ?");
+  const revokeDevice = db.prepare("UPDATE account_devices SET revoked_at = ? WHERE account_id = ? AND id = ? AND revoked_at IS NULL");
+  const rotateDevice = db.prepare("UPDATE account_devices SET token_hash = ? WHERE account_id = ? AND id = ? AND revoked_at IS NULL");
+  const revokeCodes = db.prepare(`UPDATE account_enrolments SET revoked_at = ?
+    WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL`);
+  const revokeDeviceCodes = db.prepare(`UPDATE account_enrolments SET revoked_at = ?
+    WHERE account_id = ? AND created_by_device_id = ? AND used_at IS NULL AND revoked_at IS NULL`);
+  const revokeAccountScripts = db.prepare("UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed' WHERE account_id = ? AND revoked = 0");
+  const revokeDeviceScripts = db.prepare(`UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
+    WHERE account_id = ? AND account_device_id = ? AND revoked = 0`);
+
+  function transaction<T>(run: () => T): T {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = run();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  function authenticate(token: string) {
+    const row = findDevice.get(tokenHash(token));
+    if (!row) return;
+    const deviceId = String(row.deviceId);
+    seen.run(Date.now(), deviceId);
+    return { deviceId, accountId: String(row.accountId), displayName: String(row.displayName) };
+  }
+
+  function invalidateDevice(accountId: string, deviceId: string) {
+    revokeDeviceCodes.run(Date.now(), accountId, deviceId);
+    revokeDeviceScripts.run(accountId, deviceId);
+  }
+
+  return {
+    authenticate,
+    create(displayName: string) {
+      const accountId = randomUUID();
+      insertAccount.run(accountId, displayName, Date.now());
+      return { accountId, displayName };
+    },
+    list: () => listAccounts.all().map(row => ({ ...row, canHost: row.canHost === 1 })),
+    setEnabled(accountId: string, enabled: boolean) {
+      return transaction(() => {
+        const now = Date.now();
+        if (!updateStatus.run(enabled ? "active" : "disabled", enabled ? null : now, accountId).changes) return false;
+        if (!enabled) {
+          revokeCodes.run(now, accountId);
+          revokeAccountScripts.run(accountId);
+        }
+        return true;
+      });
+    },
+    mintEnrolment(accountId: string, deviceId: string | null) {
+      if (accountStatus.get(accountId)?.status !== "active") return;
+      const code = "ae_" + randomBytes(32).toString("base64url");
+      const expiresAt = Date.now() + ENROLMENT_MS;
+      insertCode.run(randomUUID(), accountId, tokenHash(code), deviceId, expiresAt);
+      return { code, expiresAt };
+    },
+    enrol(code: string, label: string) {
+      return transaction(() => {
+        const now = Date.now();
+        const enrolment = findEnrolment.get(tokenHash(code), now);
+        if (!enrolment) return;
+        const { accountId, displayName, id } = enrolment as Record<"accountId" | "displayName" | "id", string>;
+        const deviceId = randomUUID();
+        const token = "ad_" + randomBytes(32).toString("base64url");
+        insertDevice.run(deviceId, accountId, tokenHash(token), label, now, now);
+        useEnrolment.run(now, id);
+        return { accountId, displayName, deviceId, token };
+      });
+    },
+    devices(accountId: string) {
+      return accountStatus.get(accountId) && listDevices.all(accountId);
+    },
+    revoke(accountId: string, deviceId: string) {
+      return transaction(() => {
+        if (!revokeDevice.run(Date.now(), accountId, deviceId).changes) return false;
+        invalidateDevice(accountId, deviceId);
+        return true;
+      });
+    },
+    rotate(accountId: string, deviceId: string) {
+      return transaction(() => {
+        const token = "ad_" + randomBytes(32).toString("base64url");
+        if (!rotateDevice.run(tokenHash(token), accountId, deviceId).changes) return;
+        invalidateDevice(accountId, deviceId);
+        return { deviceId, token };
+      });
+    },
+    exchange(token: string, script: string, proof: string) {
+      return transaction(() => {
+        const account = authenticate(token);
+        if (account) return access.issueForAccount(script, proof, account);
+      });
+    }
+  };
+}
