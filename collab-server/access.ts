@@ -15,6 +15,8 @@ const OWNER_ACCOUNT_GRANT = "owner-account";
 type AccountDevice = { accountId: string; deviceId: string; displayName: string };
 type HostingCreator = AccountDevice & { token: string; maxScripts: number };
 
+export class HostedScriptLimit extends RelayError {}
+
 export interface IssuedInvitation {
   readonly id: string;
   readonly token: string;
@@ -465,7 +467,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             return creationInvitations(existing.script, id, creator, !!stored);
           }
           if (creator && Number(hostedCount.get(creator.accountId)?.total) >= creator.maxScripts) {
-            throw new RelayError("The account has reached its hosted script limit.");
+            throw new HostedScriptLimit("The account has reached its hosted script limit.");
           }
           const name = randomUUID();
           register.run(name, "pending", 1, ownerAccountId);

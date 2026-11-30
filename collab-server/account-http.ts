@@ -5,12 +5,23 @@ import { body, RequestError } from "./request-body.ts";
 
 const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)))?$/;
 const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership)$/;
+const CREATION_PATH = /^\/api\/creations\/[A-Za-z0-9_-]{1,128}$/;
 const DEVICE_BEARER = /^Bearer (ad_[A-Za-z0-9_-]{43})$/;
 const CODE = /^ae_[A-Za-z0-9_-]{43}$/;
 const SCRIPT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const CREATION_HEADERS = "Authorization, Content-Type, Idempotency-Key, Splitpage-Content-SHA256";
 
 export function accountDeviceBearer(request: IncomingMessage): string | undefined {
   return DEVICE_BEARER.exec(request.headers.authorization ?? "")?.[1];
+}
+
+function browserMethod(path: string, parts: readonly (string | undefined)[]): string | undefined {
+  const [accountId, resource, deviceId, rotation, hosting] = parts;
+  if (SCRIPT_PATH.test(path) || path === "/api/accounts/enrol") return "POST";
+  if (!accountId) return;
+  if (hosting) return "GET";
+  if (resource === "enrolments" && !deviceId) return "POST";
+  if (resource === "devices") return !deviceId ? "GET" : rotation ? "POST" : "DELETE";
 }
 
 async function payload(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -36,31 +47,66 @@ function label(value: unknown): string {
 export function accountRequests(secret: string | undefined, origins: ReadonlySet<string>,
   accounts: ReturnType<typeof relayAccounts>, closeRemovedAccess: () => void) {
   const managementAllowed = managementAuthorizer(secret);
+  function respond(request: IncomingMessage, response: ServerResponse, status: number, data?: unknown): void {
+    if (!request.complete) response.setHeader("Connection", "close");
+    response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    response.end(data === undefined ? undefined : JSON.stringify(data));
+  }
+
+  function hostedCreation(request: IncomingMessage, response: ServerResponse, creating: boolean): boolean {
+    const origin = request.headers.origin;
+    const method = request.method;
+    const expected = creating ? "POST" : "DELETE";
+    if (origin === undefined || (method !== "OPTIONS" && method !== expected)) return false;
+    response.setHeader("Vary", "Origin");
+    try {
+      if (!origins.has(origin) || managementAllowed(request)) throw new RequestError(403);
+      if (method === "OPTIONS") {
+        if (request.headers["access-control-request-method"] !== expected) throw new RequestError(403);
+        response.setHeader("Access-Control-Allow-Origin", origin);
+        response.setHeader("Access-Control-Allow-Methods", expected);
+        response.setHeader("Access-Control-Allow-Headers", creating ? CREATION_HEADERS : "Authorization");
+        respond(request, response, 204);
+        return true;
+      }
+      if (!accountDeviceBearer(request)) return false;
+      response.setHeader("Access-Control-Allow-Origin", origin);
+      response.setHeader("Access-Control-Expose-Headers", "Splitpage-Deployment");
+      return false;
+    } catch (error) {
+      respond(request, response, error instanceof RequestError ? error.status : 500);
+      return true;
+    }
+  }
+
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const path = request.url ?? "";
+    const route = path.split("?")[0];
+    if (route === "/api/scripts" || CREATION_PATH.test(route ?? "")) return hostedCreation(request, response, route === "/api/scripts");
     const [, script, scriptResource] = SCRIPT_PATH.exec(path) ?? [];
     const account = ACCOUNT_PATH.exec(path);
-    const [accountId, resource, deviceId, rotation, hosting] = account?.slice(1) ?? [];
+    const parts = account?.slice(1) ?? [];
+    const [accountId, resource, deviceId, rotation, hosting] = parts;
     const method = request.method;
     if (!script && path !== "/api/accounts" && !account) return false;
-    function reply(status: number, data?: unknown): void {
-      if (!request.complete) response.setHeader("Connection", "close");
-      response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      response.end(data === undefined ? undefined : JSON.stringify(data));
-    }
+    const reply = (status: number, data?: unknown) => { respond(request, response, status, data); };
     const origin = request.headers.origin;
+    const browserRead = method === "GET" && ((resource === "devices" && !deviceId) || !!hosting);
     // why: same-origin browser GET requests omit Origin and send only the origin in Referer.
-    const sameOriginRead = method === "GET" && resource === "devices" && !deviceId && request.headers["sec-fetch-site"] === "same-origin"
+    const sameOriginRead = browserRead && request.headers["sec-fetch-site"] === "same-origin"
       ? URL.parse(request.headers.referer ?? "")?.origin : undefined;
     const operator = managementAllowed(request);
     try {
       response.setHeader("Vary", "Origin, Sec-Fetch-Site, Referer");
       const requestOrigin = origin ?? sameOriginRead;
       if (requestOrigin === undefined ? !operator : !origins.has(requestOrigin)) throw new RequestError(403);
+      const allowed = method === "OPTIONS" ? browserMethod(path, parts) : undefined;
+      if (method === "OPTIONS" && (!origin || !allowed || request.headers["access-control-request-method"] !== allowed)) {
+        throw new RequestError(403);
+      }
       if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
-      if (method === "OPTIONS") {
-        if (!origin) throw new RequestError(403);
-        response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
+      if (method === "OPTIONS" && allowed) {
+        response.setHeader("Access-Control-Allow-Methods", allowed);
         response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
         reply(204);
         return true;
@@ -98,6 +144,10 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         reply(201, accounts.create(label(data.displayName)));
       } else if (path === "/api/accounts" && operator && method === "GET") {
         reply(200, accounts.list());
+      } else if (accountId && hosting && method === "GET") {
+        const device = token ? accounts.hostingDevice(token) : undefined;
+        if (!device || device.accountId !== accountId) throw new RequestError(403);
+        reply(200, { canHost: device.canHost && device.maxScripts !== null, maxScripts: device.maxScripts });
       } else if (accountId && hosting) {
         if (!operator) throw new RequestError(403);
         if (method !== "PATCH") throw new RequestError(405);

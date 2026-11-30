@@ -4,6 +4,7 @@ import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
 import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
+import { HostedScriptLimit } from "./access.ts";
 import type { InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import type { relayAccounts } from "./accounts.ts";
 import { accountDeviceBearer } from "./account-http.ts";
@@ -346,7 +347,13 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         const actualHash = createHash("sha256").update(bytes).digest();
         if (Buffer.compare(actualHash, expectedHash) !== 0) throw new RequestError(422);
         if (existing === undefined) checkState(bytes);
-        const created = await commands.create(id, bytes, actualHash, password, resolveCreator);
+        let created: Awaited<ReturnType<Commands["create"]>>;
+        try { created = await commands.create(id, bytes, actualHash, password, resolveCreator); }
+        catch (error) {
+          if (!(error instanceof HostedScriptLimit)) throw error;
+          reply(409, { reason: "script-limit" });
+          return true;
+        }
         if (deployment !== undefined) response.setHeader("Splitpage-Deployment", deployment);
         reply(200, created);
         return true;
