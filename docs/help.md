@@ -11,9 +11,10 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 
 ## What's new since 0.5.1
 
-- **Shared version restore.** Where enabled, the owner can restore an earlier
-  version for everyone. **Before restore** keeps the version saved just before
-  the change. Undo and Redo start fresh once the restore syncs.
+- **Shared version restore.** When the relay supports restore, the owner can
+  restore an earlier version for everyone. **Before restore** keeps the
+  version saved just before the change. Undo and Redo start fresh once the
+  restore syncs.
 
 ## What's new in 0.5.1
 
@@ -1181,6 +1182,13 @@ included (they're your files).
 
 ## Collaboration
 
+### Who can read a shared script
+
+Whoever runs the relay can read the scripts stored on it. Any tunnel provider
+in front of the relay can read scripts as they pass through the tunnel.
+Backups are readable unless the relay operator encrypts them. Shared
+scripts have no end-to-end encryption.
+
 ### Share or join a script
 
 - In the desktop app, open **File ▸ Share this script…**. If no relay is set
@@ -1188,11 +1196,20 @@ included (they're your files).
   [relay setup guide](collaboration/relay-setup.md) if you run the relay.
 - Sharing uploads a copy. Your original file stays where it was. Give
   collaborators the invitation link and, if required, share the link password
-  separately. Anyone who can use the link can edit the shared script.
+  separately. Anyone who can use the editor link can edit the shared script.
+  A Viewer invitation from the relay operator gives read-only access. Viewers
+  can preview earlier versions in **Version history** or use **Save a copy…**
+  to make a separate project. Viewer invitations need an app version that
+  supports Viewer access.
 - Open the invitation link in a browser or paste it into **File ▸ Join a shared
   script…** in the desktop app. Check the script name, enter the password if
-  asked, then choose **Join script**. Your name and colour identify you to other
-  editors.
+  asked, then choose **Join script**. Your name and colour identify you to
+  others.
+- On Windows, choose **Shared ▸ Open in the desktop app** from a shared script
+  in your browser. If the desktop app already has the script on this device,
+  it opens or switches to that script. Otherwise, it opens an empty Join
+  window where you can paste the original invitation link. Your browser copy
+  stays open with your edits.
 - Use **Shared** or **File ▸ Sharing & people…** to see the connection and
   who is **Here now**. Select someone who is working on a beat to jump to it.
   In Split and Writer, coloured carets and selections show where co-writers
@@ -1207,6 +1224,20 @@ included (they're your files).
   entry. If nothing uses the entry, it shows **Not in script** and offers
   **Delete from list**.
 
+### Local files in shared scripts
+
+- In the desktop app, select a local-file caption and choose **Locate…**.
+  Pick the file on this device and confirm your choice. Use **Relink…** to
+  change an existing match.
+- In the same view, choose **Choose media folder…** to find missing files
+  together. Splitpage looks for matching names and sizes directly in that
+  folder and asks you to confirm the matches. The folder and file locations
+  are saved only on this device.
+- In a browser, local-file captions show the name and, when available, the
+  size. Open the script in the desktop app to reconnect the file, or use a
+  web link everyone can open. Pictures in the script still sync through the
+  relay.
+
 ### Offline work and version history
 
 - You can keep editing when the relay is offline. Changes stay on this device
@@ -1214,12 +1245,17 @@ included (they're your files).
   offline copy alongside the current script. Use **Show beat** to find it in the
   script, or **Put it back** to restore your beat as a new beat.
 - **File ▸ Version history…** lists versions kept by the relay while you’re
-  connected. Open a version to read it, save a separate project, or put an
-  individual beat back into the live script.
-- Where shared restore is enabled, the owner can open a version, choose
+  connected. Open a version to read it or save a separate project. Owners and
+  editors can also put an individual beat back into the live script.
+- When the relay supports it, the owner can turn on **Editors can name
+  versions** in **Shared**. The switch is off by default for each script.
+  Once it is on, editors can use **Name version** or **Rename version** in
+  **Version history**.
+- On a relay that supports restore, the owner can open a version, choose
   **Restore this version**, and confirm **Restore for everyone**. Before the
   first restore, everyone should update the desktop app or reload the browser
-  tab. If a picture file is unavailable, a placeholder appears until it can load.
+  tab. If a picture file is unavailable, a placeholder appears until it can
+  load.
 - A completed restore clears Undo and Redo when it syncs, including after
   reconnecting. Use **View Before restore** in the notice to open the script as
   it was just before the change. That version stays at the top of history for
