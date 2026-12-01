@@ -52,9 +52,9 @@ export function directionShortcut(cell: CellInput, pos: number): EditedCell | nu
   const trail = inner.length - inner.replace(/\s+$/, "").length;
   let next = deleteRange(deleteRange(cell, pos - 2, pos), open, open + 2);
   let from = open + lead, end = pos - 4;
-  if (!trail && isDirChar(chars[pos])) next = insertText(next, end, " ", {});
+  if (!trail && isDirChar(chars[pos])) next = insertText(next, end, " ");
   if (!lead && isDirChar(chars[open - 1])) {
-    next = insertText(next, from, " ", {});
+    next = insertText(next, from, " ");
     from++;
     end++;
   }

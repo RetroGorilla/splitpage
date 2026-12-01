@@ -82,6 +82,13 @@ test("consecutive shortcuts keep distinct directions in text and export", () => 
   assert.equal(toPlainText(importDirections([T("Hi ((wave))((nod)) there")])), "Hi (wave) (nod) there");
 });
 
+test("the space between directions keeps the preceding underline", () => {
+  const wave = T("wave", { dir: true, u: true }), nod = T("nod", { dir: true, u: true });
+  const cell = [wave, T(" ", { u: true }), nod];
+  assert.deepEqual(directionShortcut([wave, T("((nod))", { u: true })], 11), { cell, end: 8 });
+  assert.deepEqual(directionShortcut([T("((wave))", { u: true }), nod], 8), { cell, end: 4 });
+});
+
 test("a direction is at most DIRECTION_MAX characters", () => {
   assert.equal(DIRECTION_MAX, 200);
   assert.equal(directionShortcut([T("((" + "x".repeat(DIRECTION_MAX) + "))")], DIRECTION_MAX + 4)?.end, DIRECTION_MAX);
