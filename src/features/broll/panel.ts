@@ -527,9 +527,9 @@ function cardHtml(e: PanelShot, starts: Record<string, number>) {
         (menuFor === e.id
           ? '<div class="broll-menu broll-more-menu" role="menu">' +
               (e.rowId ? '<button type="button" role="menuitem" class="broll-menu-item" data-action="broll-rename" data-id="' + id +
-                '">Rename in script</button>' : '') +
-              '<button type="button" role="menuitem" class="broll-menu-item danger" data-action="broll-delete" data-id="' + id +
-                '">Delete from list</button>' +
+                '">Rename in script</button>'
+              : '<button type="button" role="menuitem" class="broll-menu-item danger" data-action="broll-delete" data-id="' + id +
+                '">Delete from list</button>') +
             '</div>'
           : '') +
       '</div>' +
@@ -1043,14 +1043,14 @@ function cancelRename(id: string | null) {
 
 function deleteShot(id: string | null) {
   const e = entryById(id);
-  if (!e) return;
+  if (!e || e.rowId) return;
   const removed = (ports as PanelPortUse).shared.native?.()?.removeShot(e.id) ?? editShots(shared => deleteShotCommand(e.id, shared));
   if (removed.held) return;
   if (openId === id) openId = null;
   menuFor = null;
   Reflect.deleteProperty(selection, (id as string));
   renderBrollViews();
-  (ports as PanelPortUse).notices.show(e.rowId ? "Removed from the list — the line stays in the script." : "Removed from the list.", "ok");
+  (ports as PanelPortUse).notices.show("Removed from the list.", "ok");
 }
 
 function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, exportAs: BrollPanelEventsPorts["exportAs"]) {
