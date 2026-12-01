@@ -163,6 +163,12 @@ test("legacyMdToHtml reads the old markdown and the inline tags it allowed", () 
   assert.equal(legacyMdToHtml(7), "");
 });
 
+test("legacyMdToHtml keeps a backslash-escaped character as that character", () => {
+  assert.equal(legacyMdToHtml("\\*a\\* \\~\\~b\\~\\~ \\\\ \\<u>"), "&#42;a&#42; &#126;&#126;b&#126;&#126; &#92; &lt;u&gt;");
+  assert.equal(legacyMdToHtml("[x\\](y)"), "[x&#93;(y)");
+  assert.equal(legacyMdToHtml("C:\\path \\é"), "C:\\path \\é");
+});
+
 test("truncateForPreview cuts at a unit count with an ellipsis and never splits a pair", () => {
   assert.equal(truncateForPreview("short", 10), "short");
   assert.equal(truncateForPreview("exactly10!", 10), "exactly10!");

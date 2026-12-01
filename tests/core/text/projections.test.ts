@@ -45,6 +45,7 @@ test("Markdown counts characters by code point, so astral and combined character
 test("Markdown: links escape their brackets, blank lines collapse, and the ends are trimmed", () => {
   assert.equal(toMarkdown([T("li]n(k", { href: "https://e.x/a" })]), "[li\\]n\\(k](https://e.x/a)");
   assert.equal(toMarkdown([T("\n\na\n\n\n\nb\n\n")]), "a\n\nb");
+  assert.equal(toMarkdown([T("*a* ~~b~~ _c_ `d` \\ [e](f) [g]")]), "\\*a\\* \\~\\~b\\~\\~ \\_c\\_ \\`d\\` \\\\ [e\\](f) [g]");
   assert.equal(toMarkdown([T("bold ", { b: true }), T("text")]), "**bold** text");
   assert.equal(toMarkdown([T("SFX: rain", { cue: true })]), "*SFX: rain*");
   assert.equal(toMarkdown([T("<u>", { u: true })]), "<u><u></u>");

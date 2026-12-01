@@ -8,7 +8,8 @@ import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { mountProductionTagsFeature as initTags } from "../../../src/bootstrap/wiring/production-tags.ts";
 import { detectTwoColumnFormat, parseImportRows } from "../../../src/adapters/formats/import-text.ts";
 import { parseMarkdownTable } from "../../../src/adapters/formats/markdown-table.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
+import { cellOf, sanitizeHtml } from "../../../src/bootstrap/richtext.ts";
+import { normalizeImportedRows } from "../../../src/adapters/formats/import-rows.ts";
 import { toMarkdown } from "../../../src/core/text/projections.ts";
 import { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } from "../../../src/adapters/formats/export-text.ts";
 import { LONG_DEMO } from "../../../src/starters/index.ts";
@@ -301,6 +302,44 @@ test("the new stacked export reads back as exactly its scenes, and nothing round
     assert.equal(r.visualText, toMarkdown(cellOf(s.rows[i].visualText)), "scene " + (i + 1) + " Visual");
     assert.equal(r.audioText, toMarkdown(cellOf(s.rows[i].audioText)), "scene " + (i + 1) + " Audio");
     assert.ok(!/<sup>|· Read |^\*\*Shot\*\*/.test(r.visualText + r.audioText));
+  });
+});
+
+test("a stacked export reopens literal stars, tildes and backslashes as the text that was typed", () => {
+  const typed = ["*stars*", "~~gone~~", "**two**", "a_b_c", "C:\\path\\*", "`tick`", "[x](https://e.x/)"];
+  const doc = migrateRows({
+    schema: 2, title: "Literal",
+    rows: typed.map((t, i) => ({ id: "r" + i, visualText: "See " + t, audioText: "Say <strong>" + t + "</strong> " + t, status: "todo" }))
+  });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.deepEqual(rows.map((r) => [r.visualText, r.audioText]), doc.rows.map((r) => [r.visualText, r.audioText]));
+});
+
+test("a stacked export reopens seeded runs of Markdown's own characters as the same text", () => {
+  let seed = 1873;
+  const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const alphabet = ["a", "b", " ", "*", "**", "~", "~~", "_", "\\", "`", "[", "]", "(", ")", "](", "!"];
+  const word = () => Array.from({ length: 1 + Math.floor(next() * 8) }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
+  const cell = () => {
+    const parts = Array.from({ length: 1 + Math.floor(next() * 3) }, () => {
+      const w = word(), k = next();
+      return k < 0.2 ? "<strong>x" + w + "x</strong>" : k < 0.4 ? "<em>x" + w + "x</em>" : k < 0.5 ? "<s>x" + w + "x</s>" : w;
+    });
+    return "q" + parts.join(" ") + "q";
+  };
+  const doc = migrateRows({
+    schema: 2, title: "Seeded",
+    rows: Array.from({ length: 200 }, (_, i) => ({ id: "r" + i, visualText: cell(), audioText: cell(), status: "todo" }))
+  });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.equal(rows.length, doc.rows.length);
+  rows.forEach((r, i) => {
+    assert.equal(r.visualText, doc.rows[i].visualText, "row " + i + " Visual");
+    assert.equal(r.audioText, doc.rows[i].audioText, "row " + i + " Audio");
   });
 });
 

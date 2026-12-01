@@ -151,7 +151,9 @@ export function escapeHtml(s: unknown): string {
 
 export function legacyMdToHtml(text: unknown): string {
   if (typeof text !== "string") return "";
-  let out = escapeHtml(text);
+  let out = escapeHtml(text).replace(/\\(&(?:amp|lt|gt|quot);|[!-/:-@[-`{-~])/g, function (m: string, ch: string) {
+    return ch.length > 1 ? ch : "&#" + ch.charCodeAt(0) + ";";
+  });
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
   out = out.replace(/~~([^~]+)~~/g, "<s>$1</s>");

@@ -187,7 +187,7 @@ function mdClose(open: MdOpen): MdToken {
 function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>): string[] {
   let linkDepth = 0;
   return tokens.map(function (t) {
-    if (t.text !== undefined) return linkDepth ? t.text.replace(/([[\]()])/g, "\\$1") : t.text;
+    if (t.text !== undefined) return t.text.replace(linkDepth ? /[\\*_~`[\]()]/g : /[\\*_~`]|\](?=\()/g, "\\$&");
     const k = (t.open || t.close) as MdMark;
     if (k === "href") {
       if (t.open) { linkDepth++; return "["; }
