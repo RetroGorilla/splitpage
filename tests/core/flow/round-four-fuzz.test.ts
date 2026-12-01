@@ -64,7 +64,7 @@ test("R4 property 1: 60 shrink-pad-blank rename sequences retain later edits and
   t.diagnostic("480 rename/edit transactions and reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..60");
 });
 
-test("R4 property 2: 120 gallery joins preserve duplicate-link posters by identity and honest notices", t => {
+test("R4 property 2: 120 gallery joins keep each video its own item, fold equal items, and give honest notices", t => {
   const rt = createFlowLoadRuntime();
   const covered = new Set<string>();
   for (let seed = 1; seed <= 120; seed++) {
@@ -80,14 +80,23 @@ test("R4 property 2: 120 gallery joins preserve duplicate-link posters by identi
     const out = edited(joinWithPrevious(doc, "b", rt.ports));
     const slot = rowSlots(out.rows[0])[0];
     assert.ok(slot, "gallery seed=" + seed);
-    const ids = [...new Set(links.concat([second]).map(link => link.href))].slice(0, 20);
+    const firstVideo = links.find(link => link.poster)?.href, secondVideo = second.poster ? second.href : undefined;
+    if (firstVideo !== secondVideo) {
+      assert.deepEqual(rowSlots(out.rows[0]).map(s => s.links.map(link => link.href + (link.poster ? "*" : ""))),
+        [links.map(link => link.href + (link.poster ? "*" : "")), [second.href + (second.poster ? "*" : "")]],
+        "a picture and a video, or two different videos, stay two items seed=" + seed);
+      assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out/, "notice seed=" + seed);
+      const kept = { ...doc, rows: out.rows, sections: out.sections };
+      assert.deepEqual(rowSlots(rt.load(kept).rows[0]), rowSlots(out.rows[0]), "gallery reload seed=" + seed);
+      continue;
+    }
+    const ids = [...new Set(links.concat([second]).map(link => link.href))];
     const posters = new Set(links.concat([second]).filter(link => link.poster).map(link => link.href));
     const expectedPosters = ids.some(id => posters.has(id)) ? 1 : 0;
     assert.equal(slot.links.filter(link => link.poster).length, expectedPosters, "poster seed=" + seed);
     assert.equal(!!slotPoster(slot), expectedPosters > 0, "slotPoster seed=" + seed);
     assert.equal(slotPoster(slot)?.href ?? null, ids.find(id => posters.has(id)) ?? null, "poster identity seed=" + seed);
-    if (posters.size <= 1 || expectedPosters === 0) assert.doesNotMatch(out.notice ?? "", /Kept one poster/, "notice seed=" + seed);
-    else assert.match(out.notice ?? "", /Kept one poster/, "notice seed=" + seed);
+    assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out/, "notice seed=" + seed);
     assert.deepEqual(slot.links.map(link => link.href), ids, "link ids seed=" + seed);
     const live = { ...doc, rows: out.rows, sections: out.sections };
     assert.deepEqual(rowSlots(rt.load(live).rows[0]), rowSlots(out.rows[0]), "gallery reload seed=" + seed);

@@ -1,4 +1,4 @@
-import { galleryFieldKey, galleryItemKey, mergeGalleryField, videoLinkKey, videoLinkLabel, withoutVideoLocations } from "../document/gallery.ts";
+import { galleryFieldKey, galleryMergeItemKey, mergeGalleryField, videoLinkKey, videoLinkLabel, withoutVideoLocations } from "../document/gallery.ts";
 import type { GallerySide, VideoLink } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
 import { escapeHtml } from "../document/text-policy.ts";
@@ -158,7 +158,7 @@ function fileLinksOf(row: ReviewRow, f: string): Map<string, VideoLink> {
     list.forEach(function (l) { if (l && !l.href) out.set(prefix + videoLinkKey(l), l); });
   }
   if (f === "imageLinks") add("", v);
-  else v.forEach(function (it) { if (it && typeof it === "object") add(galleryItemKey(it) + "\n", it.links); });
+  else v.forEach(function (it) { if (it && typeof it === "object") add(galleryMergeItemKey(it) + "\n", it.links); });
   return out;
 }
 
@@ -206,6 +206,6 @@ export function mergeGallerySummary(row: ReviewRow, f: string, shown?: ReadonlyS
   if (f === "imageLinks") return v.map(function (l) { return label("", l); }).join(", ");
   if (!v.length) return "";
   const links: string[] = [];
-  v.forEach(function (it) { (it.links || []).forEach(function (l) { links.push(label(galleryItemKey(it) + "\n", l)); }); });
+  v.forEach(function (it) { (it.links || []).forEach(function (l) { links.push(label(galleryMergeItemKey(it) + "\n", l)); }); });
   return v.length + (v.length === 1 ? " picture" : " pictures") + (links.length ? " · " + links.join(", ") : "");
 }

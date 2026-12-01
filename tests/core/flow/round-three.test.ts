@@ -46,25 +46,22 @@ test("R3-A session: two real transactions preserve live heading whitespace and f
   h.session.dispose();
 });
 
-test("R3-B: a joined 21st picture link is capped before reload and disclosed", () => {
+test("R3-B: a joined 21st picture link refuses the join and preserves both beats", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: Array.from({ length: 20 }, (_, i) => link(i)) },
     { id: "b", imageRef: image, imageLinks: [link(20)] }] });
-  const out = edited(joinWithPrevious(doc, "b", rt.ports));
-  const next = nextDocument(doc, out);
-  assert.deepEqual(rowSlots(next.rows[0]), rowSlots(rt.load(next).rows[0]));
-  assert.equal(rowSlots(next.rows[0])[0]?.links.length, 20);
-  assert.match(out.notice ?? "", /link/i);
-  assert.match(out.notice ?? "", /left out|dropped|removed/i);
+  const before = structuredClone(doc);
+  assert.deepEqual(joinWithPrevious(doc, "b", rt.ports), { refused: "These beats have too many picture links to join. A gallery item can hold 20." });
+  assert.deepEqual(doc, before);
 });
 
-test("R3-B: joining two poster links applies the single-poster policy and discloses changed details", () => {
+test("R3-B: joining two different posters keeps both videos", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: [{ ...link(1), poster: true }] },
     { id: "b", imageRef: image, imageLinks: [{ ...link(2), poster: true }] }] });
   const out = edited(joinWithPrevious(doc, "b", rt.ports));
   assert.deepEqual(rowSlots(out.rows[0]), rowSlots(rt.load(nextDocument(doc, out)).rows[0]));
-  assert.match(out.notice ?? "", /poster/i);
+  assert.deepEqual(rowSlots(out.rows[0]).map(slot => slot.links), [[{ ...link(1), poster: true }], [{ ...link(2), poster: true }]]);
 });
 
 test("reload seed 1: inserted partial rows get stored defaults before entering a session", () => {

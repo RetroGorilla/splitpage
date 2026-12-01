@@ -235,8 +235,10 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
     if (r.paragraphStart !== true) delete r.paragraphStart;
     r.visualText = sanitize(legacy ? legacyMdToHtml(r.visualText || "") : textOf(r.visualText || ""));
     r.audioText = sanitize(legacy ? legacyMdToHtml(r.audioText || "") : textOf(r.audioText || ""));
-    const dropped = normalizeRowGallery(r as GalleryRow, ports.images);
-    if (dropped && ports.onGalleryOverflow) ports.onGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped });
+    const names = ports.onGalleryOverflow ? new Set<string>() : undefined;
+    const dropped = normalizeRowGallery(r as GalleryRow, ports.images, names);
+    if (dropped || names?.size) ports.onGalleryOverflow?.({ rowId: id, kept: gallerySize(r), dropped,
+      ...(names?.size ? { otherNames: [...names] } : {}) });
     if (!r.updatedAt) r.updatedAt = "";
     r.updatedBy = r.updatedBy ? plainName(r.updatedBy) : null;
     MEDIA_FIELDS.forEach(function (field) {

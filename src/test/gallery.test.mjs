@@ -71,9 +71,10 @@ test("mergeStates keeps a video reassigned onto an existing picture key (#1278)"
   const v = { name: "reassigned.mp4", size: 3, poster: true };
   const w = { name: "original.mp4", size: 4, poster: true };
   const filler = intern(jpegBytes(75, 75, 4));
-  const base = doc([{ imageRef: filler, moreImages: [
+  const base = doc([{ imageRef: filler }]);
+  base.rows[0].moreImages = [
     { imageRef: P1, links: [v] }, { imageRef: P2, links: [w] }, { imageRef: P3, links: [v] }
-  ] }]);
+  ];
   const removed = structuredClone(base), changed = structuredClone(base);
   changed.rows[0].moreImages.shift();
   changed.rows[0].moreImages[0].links = [v];
@@ -97,8 +98,9 @@ test("migrateRows keeps a gallery, and makes it safe", () => {
   assert.deepEqual(r0.imageLinks, [{ href: "https://youtu.be/abc", poster: true }, { name: "take.mp4", size: 12 }]);
   assert.deepEqual(r0.moreImages, [
     { imageRef: P2, links: [{ href: "https://vimeo.com/1" }] },
+    { imageRef: P1 },
     { imageRef: P3 }
-  ], "a repeat of the first picture, a bad record and a non-object are dropped; nothing else rides along");
+  ], "a standalone copy of the thumbnail stays and malformed entries are dropped");
   assert.equal(s.rows[1].imageRef.sha256, P3.sha256);
   assert.deepEqual(s.rows[1].imageLinks, [{ href: "https://loom.com/share/x" }]);
   assert.equal(s.rows[1].moreImages, undefined);
@@ -118,6 +120,8 @@ test("the slot operations: every picture and video its own item; replace, move, 
   assert.equal(addGalleryVideo(row, { href: "https://youtu.be/v1" }, null), 0, "the same video twice is one item");
   assert.deepEqual(row.moreImages[2], { imageRef: P3, links: [{ href: "https://youtu.be/v2", poster: true }] });
   replaceGalleryPicture(row, 1, P3);
+  assert.equal(rowSlots(row).length, 4, "a video and a picture may show the same image");
+  replaceGalleryPicture(row, 1, P2);
   assert.equal(rowSlots(row).length, 3, "a picture already there: the replaced slot goes");
   moveGallerySlot(row, 2, 0);
   assert.equal(row.imageRef.sha256, P3.sha256, "a video tile can be the cover");

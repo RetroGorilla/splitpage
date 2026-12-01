@@ -5,7 +5,7 @@ import type { Char } from "../../../src/core/text/edits.ts";
 import { commentIds, projection, withTagStack, tagStack, OBJ } from "../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../src/core/text/runs.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
-import { migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../../../src/core/document/gallery.ts";
+import { galleryItemKey, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import { scenesInOrder } from "../../../src/core/document/scenes.ts";
 import { cappedText } from "../../../src/core/document/text-policy.ts";
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
@@ -181,7 +181,8 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
         : (into.visualText ?? "") + "<br>" + (from.visualText ?? "") };
       const pictures: ReturnType<typeof rowSlots> = [];
       for (const slot of [...rowSlots(into), ...rowSlots(from)]) {
-        const found = slot.ref && pictures.find(item => item.ref?.sha256 === slot.ref?.sha256);
+        const key = (item: typeof slot) => item.ref ? galleryItemKey({ imageRef: item.ref, links: item.links }) : "";
+        const found = key(slot) && pictures.find(item => key(item) === key(slot));
         if (!found) { pictures.push(structuredClone(slot)); continue; }
         found.name ||= slot.name;
         found.annotation ||= slot.annotation;

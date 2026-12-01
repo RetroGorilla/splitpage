@@ -2,6 +2,7 @@ import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DesktopVideoThumbnail } from "../../../src/application/media/desktop-video.ts";
+import type { ImageRef } from "../../../src/core/document/ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { GalleryVideoPorts } from "../../../src/features/gallery/ports.ts";
 import type { Step } from "../../../src/core/text/steps.ts";
@@ -11,8 +12,8 @@ import { fakeCapabilities, fakeDocument, fakeNotices, fakeOwnership, fakePicture
 
 const VIMEO = "https://vimeo.com/123456789";
 
-function setup(opts: { allowed?: boolean; thumbnail?: (host: string, ref: string) => Promise<DesktopVideoThumbnail | null> | null; rows?: object[] } = {}) {
-  const doc = migrateRows({ title: "Video", rows: opts.rows ?? [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: VIMEO, poster: true }] }] }, fakeMigration().ports);
+function setup(opts: { allowed?: boolean; thumbnail?: (host: string, ref: string) => Promise<DesktopVideoThumbnail | null> | null; rows?: object[]; registry?: Record<string, ImageRef> } = {}) {
+  const doc = migrateRows({ title: "Video", rows: opts.rows ?? [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: VIMEO, poster: true }] }] }, fakeMigration(opts.registry).ports);
   const pictures = fakePictures();
   const ownership = fakeOwnership();
   const asked: string[] = [];
@@ -180,6 +181,58 @@ test("gallery video: a link that failed is not asked for again this session, and
   assert.deepEqual(edits, []);
   assert.equal(refreshed.length, 0);
   assert.equal(JSON.stringify(doc.rows), before);
+  owner.dispose();
+});
+
+const FIRST_FETCHED = { sha256: "1".padStart(64, "0"), width: 1, height: 1, mime: "image/png" };
+const TIMED = LONELY + "&t=90";
+
+test("gallery video: a second link to the same video with a start time gets the thumbnail the first one has", async () => {
+  const rows = [{ id: "r1", visualText: "", audioText: "", imageRef: FIRST_FETCHED, imageLinks: [{ href: LONELY, poster: true }],
+    moreImages: [{ links: [{ href: TIMED, poster: true }] }] }];
+  const { doc, asked, edits, owner } = setup({ rows, registry: { [FIRST_FETCHED.sha256]: FIRST_FETCHED } });
+  owner.thumbnailsOnBeatClick("r1");
+  await settle();
+  assert.deepEqual(asked, ["youtube:aaaaaaaaaaa"]);
+  assert.deepEqual(edits, [{ rowId: "r1", message: "Thumbnail added", changed: true }]);
+  const more = doc.rows[0]?.["moreImages"] as { imageRef?: { sha256: string } }[];
+  assert.equal(more[0]?.imageRef?.sha256, FIRST_FETCHED.sha256);
+  owner.thumbnailsOnBeatClick("r1");
+  await settle();
+  assert.equal(asked.length, 1);
+  owner.dispose();
+});
+
+test("gallery video: a thumbnail that is already a picture in the beat is still the video's, and the same link in another beat gets its own", async () => {
+  const rows = [{ id: "r1", visualText: "", audioText: "", imageRef: FIRST_FETCHED, moreImages: [{ links: [{ href: VIMEO, poster: true }] }] },
+    { id: "r2", visualText: "", audioText: "", imageLinks: [{ href: VIMEO, poster: true }] }];
+  const { doc, asked, edits, owner } = setup({ rows, registry: { [FIRST_FETCHED.sha256]: FIRST_FETCHED } });
+  owner.thumbnailsOnBeatClick("r1");
+  await settle();
+  owner.thumbnailsOnBeatClick("r2");
+  await settle();
+  assert.deepEqual(asked, ["vimeo:123456789", "vimeo:123456789"]);
+  assert.deepEqual(edits.map((e) => [e.rowId, e.changed]), [["r1", true], ["r2", true]]);
+  assert.equal((doc.rows[0]?.["moreImages"] as { imageRef?: { sha256: string } }[])[0]?.imageRef?.sha256, FIRST_FETCHED.sha256);
+  assert.ok(doc.rows[1]?.imageRef);
+  owner.dispose();
+});
+
+test("gallery video: a fetch running for one beat does not keep another beat with the same link from asking", async () => {
+  const waiting: (() => void)[] = [];
+  const rows = [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: VIMEO, poster: true }] },
+    { id: "r2", visualText: "", audioText: "", imageLinks: [{ href: VIMEO, poster: true }] }];
+  const { doc, edits, owner } = setup({ rows, thumbnail: () => new Promise((resolve) => {
+    waiting.push(() => resolve({ ok: true, bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg" }));
+  }) });
+  owner.thumbnailsOnBeatClick("r1");
+  owner.thumbnailsOnBeatClick("r2");
+  owner.thumbnailsOnBeatClick("r2");
+  assert.equal(waiting.length, 2);
+  waiting.forEach((release) => { release(); });
+  await settle();
+  assert.deepEqual(edits.map((e) => [e.rowId, e.changed]), [["r1", true], ["r2", true]]);
+  assert.ok(doc.rows[0]?.imageRef && doc.rows[1]?.imageRef);
   owner.dispose();
 });
 
