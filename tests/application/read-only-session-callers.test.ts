@@ -93,7 +93,7 @@ const READ_ONLY_CALLERS = {
   "features/imports/ports.ts:ImportDialogPorts.document": caller<ImportDialogPorts["document"]>()("read"),
   "features/merge/ports.ts:MergeReviewPorts.document": caller<MergeReviewPorts["document"]>()("current"),
   "features/newtab/ports.ts:NewTabPorts.document": caller<NewTabPorts["document"]>()("current"),
-  "features/prompter/ports.ts:PrompterFeaturePorts.document": caller<PrompterFeaturePorts["document"]>()("current", "numbering"),
+  "features/prompter/ports.ts:PrompterFeaturePorts.document": caller<PrompterFeaturePorts["document"]>()("current", "numbering", "onChange"),
   "features/rows/ports.ts:ReadTimePorts.document": caller<ReadTimePorts["document"]>()("current", "read", "numbering"),
   "features/rows/ports.ts:BeatPorts.document": caller<BeatPorts["document"]>()("current", "read"),
   "features/rows/ports.ts:BeatMediaPorts.document": caller<BeatMediaPorts["document"]>()("read", "numbering"),
