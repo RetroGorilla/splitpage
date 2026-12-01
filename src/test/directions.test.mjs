@@ -10,6 +10,7 @@ import "./_preferences-started.mjs";
 import { liveDoc, liveWithAssets } from "./_export-now.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { rowSeconds } from "../core/production/timing.ts";
 import { productionReaders } from "../bootstrap/document-ports.ts";
@@ -363,6 +364,40 @@ test("a Splitpage .docx reopens a cue with a direction on its label or name as t
   } finally {
     loadTestDocument(null);
   }
+});
+
+const WHOLE_LINE = [
+  toHtml(normalizeCell([D("SFX: door slam", { cue: true })])),
+  toHtml(normalizeCell([D("SFX: door slam")])),
+  toHtml(normalizeCell([D("door slam")])),
+  toHtml(normalizeCell([D("SFX: tap"), T(" Hello")]))
+];
+const cueCounts = (cells) => cells.map((h) => cuesInCell(fromHtml(h)).length);
+const WHOLE_LINE_CUES = [1, 0, 0, 0];
+
+async function reopenedWholeLine(bytes) {
+  const parsed = await docxToRows(new File([bytes], "script.docx"));
+  return parsed.rows.map((r) => r.audioText);
+}
+
+test("a Splitpage .docx reopens a cue that is wholly a direction as that cue; a wholly directed narration line stays narration", async () => {
+  const s = migrateRows({
+    schema: 2, title: "Cues", wordsPerMinute: 150,
+    rows: WHOLE_LINE.map((audioText, i) => ({ id: "r" + i, visualText: "Hall", audioText, status: "todo" }))
+  });
+  const bytes = withState(s, () => buildDocx(...liveWithAssets()));
+  assert.ok(!(await documentXml(bytes)).includes("SplitpageCue"), "every run of these lines is written as a direction");
+  const audio = await reopenedWholeLine(bytes);
+  assert.deepEqual(audio, s.rows.map((r) => r.audioText));
+  assert.deepEqual(cueCounts(s.rows.map((r) => r.audioText)), WHOLE_LINE_CUES);
+  assert.deepEqual(cueCounts(audio), WHOLE_LINE_CUES);
+});
+
+test("a .docx from main's Word export (7206bc6) reopens a cue that is wholly a direction as that cue", async () => {
+  const bytes = new Uint8Array(readFileSync(new URL("./fixtures/splitpage-main-7206bc6-direction-cue.docx", import.meta.url)));
+  const audio = await reopenedWholeLine(bytes);
+  assert.deepEqual(audio, WHOLE_LINE);
+  assert.deepEqual(cueCounts(audio), WHOLE_LINE_CUES);
 });
 
 test("the other exports print it as (beat)", () => {

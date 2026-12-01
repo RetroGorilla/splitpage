@@ -917,6 +917,11 @@ function docxFlag(props: Element | null | undefined, name: string): boolean {
   return !(v === "0" || v === "false" || v === "none" || v === "off");
 }
 
+function docxVal(props: Element, name: string): string | null {
+  const el = props.getElementsByTagNameNS(W_NS, name)[0];
+  return el ? el.getAttributeNS(W_NS, "val") || el.getAttribute("w:val") : null;
+}
+
 function runStyleName(rEl: Element): string {
   const props = rEl.getElementsByTagNameNS(W_NS, "rPr")[0];
   const rs = props && props.getElementsByTagNameNS(W_NS, "rStyle")[0];
@@ -949,6 +954,8 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       const rsv = runStyleName(rEl);
       if (rsv === DIRECTION_STYLE.toLowerCase()) { dir = true; i = false; }
       if (rsv === CUE_STYLE.toLowerCase()) cue = true;
+      // why: the export styles a cue run that is also a direction as a direction, but always gives a cue run CUE_SIZE
+      if (dir && own && docxVal(props, "sz") === String(CUE_SIZE)) cue = true;
       if (rsv === BROLL_STYLE.toLowerCase()) { b = false; chip = true; }
       if (u && own && colouredUnderline(props)) u = false;
     }
