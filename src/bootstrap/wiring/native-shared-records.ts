@@ -17,7 +17,7 @@ import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
 import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
 import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/document/validated.ts";
 import type { RowStatusId } from "../../core/document/timing.ts";
-import { addGalleryPicture, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
+import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { compressImageFile } from "../../features/rows/beat-media.ts";
 import { capabilities } from "./ports/capabilities.ts";
@@ -204,11 +204,13 @@ export function createNativeEditorRecords(
       }
       const number = documentReader.numbering().beats[rowId]?.full ?? "";
       const message = (refs.length === 1 ? "Picture" : "Pictures") + (slot === undefined ? " added to" : " replaced in") + " beat " + number;
+      let full = 0;
       gallery(rowId, message, row => {
         if (slot !== undefined && refs[0]) return replaceGalleryPicture(row, slot, refs[0].ref, refs[0].name);
-        for (const { ref, name } of refs) addGalleryPicture(row, ref, name);
-        return true;
+        full = refs.filter(({ ref, name }) => addGalleryPicture(row, ref, name) === -1).length;
+        return full < refs.length;
       }, slot === undefined ? shas : undefined);
+      if (full) notices.show(galleryFullText(number), "warn");
     } catch {
       notices.show("Could not use that image.", "error");
     }
