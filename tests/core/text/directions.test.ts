@@ -71,6 +71,24 @@ test("the ((words)) shortcut refuses what it cannot make one direction of", () =
   no([T("((mug"), T("))", { tag: "t:prop:Mug" })], 7, "a tag on the closing brackets");
 });
 
+test("consecutive shortcuts keep distinct directions in text and export", () => {
+  const wave = T("wave", { dir: true }), nod = T("nod", { dir: true });
+  assert.deepEqual(directionShortcut([T("Hi "), wave, T("((nod)) there")], 14),
+    { cell: [T("Hi "), wave, T(" "), nod, T(" there")], end: 11 });
+  assert.deepEqual(directionShortcut([T("((wave))"), nod], 8),
+    { cell: [wave, T(" "), nod], end: 4 });
+  assert.deepEqual(directionShortcut([wave, T("(( nod))")], 12),
+    { cell: [wave, T(" "), nod], end: 8 });
+  assert.equal(toPlainText(importDirections([T("Hi ((wave))((nod)) there")])), "Hi (wave) (nod) there");
+});
+
+test("the space between directions keeps the preceding underline", () => {
+  const wave = T("wave", { dir: true, u: true }), nod = T("nod", { dir: true, u: true });
+  const cell = [wave, T(" ", { u: true }), nod];
+  assert.deepEqual(directionShortcut([wave, T("((nod))", { u: true })], 11), { cell, end: 8 });
+  assert.deepEqual(directionShortcut([T("((wave))", { u: true }), nod], 8), { cell, end: 4 });
+});
+
 test("a direction is at most DIRECTION_MAX characters", () => {
   assert.equal(DIRECTION_MAX, 200);
   assert.equal(directionShortcut([T("((" + "x".repeat(DIRECTION_MAX) + "))")], DIRECTION_MAX + 4)?.end, DIRECTION_MAX);

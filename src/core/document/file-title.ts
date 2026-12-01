@@ -1,4 +1,4 @@
-import { codePointPrefix } from "./text-policy.ts";
+import { cappedLongText, codePointPrefix, plainText, textOf } from "./text-policy.ts";
 
 export interface FileTitleState {
   readonly title: string;
@@ -14,6 +14,13 @@ export interface FileTitleChange {
 }
 
 export const TITLE_MAX = 300;
+
+export function normalizeDocumentTitle(value: unknown, origin: unknown): string {
+  const title = origin === "user"
+    ? textOf(value).replace(/\p{Cc}/gu, char => char.charCodeAt(0) >= 32 || "\t\n\r".includes(char) ? char : "")
+    : plainText(value);
+  return cappedLongText(title, TITLE_MAX);
+}
 
 export interface CappedTitleEdit {
   readonly title: string;

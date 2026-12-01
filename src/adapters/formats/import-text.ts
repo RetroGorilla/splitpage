@@ -98,9 +98,7 @@ function parseTabDelimited(text: string) {
   const rows: string[][] = [];
   lines.forEach(function (line) {
     if (line.trim() === "") return;
-    const idx = line.indexOf("\t");
-    if (idx === -1) { rows.push([line.trim(), ""]); return; }
-    rows.push([line.slice(0, idx).trim(), line.slice(idx + 1).replace(/\t/g, " ").trim()]);
+    rows.push(line.split("\t"));
   });
   if (!rows.length) return [];
   let visualIdx = 0, audioIdx = 1, startIdx = 0;
@@ -111,9 +109,13 @@ function parseTabDelimited(text: string) {
     if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;
     if (idxs.audioIdx !== -1) audioIdx = idxs.audioIdx;
   }
+  const lastField = Math.max(visualIdx, audioIdx);
+  const restColumn = startIdx === 0 || !header.slice(lastField + 1).some(cell => cell.trim()) ? lastField : -1;
   const out = [];
   for (let i = startIdx; i < rows.length; i++) {
-    const v = (rows[i] as string[])[visualIdx] || "", a = (rows[i] as string[])[audioIdx] || "";
+    const row = rows[i] as string[];
+    const v = (visualIdx === restColumn ? row.slice(visualIdx).join(" ") : row[visualIdx] || "").trim();
+    const a = (audioIdx === restColumn ? row.slice(audioIdx).join(" ") : row[audioIdx] || "").trim();
     if (v || a) out.push({ visualText: v, audioText: a });
   }
   return out;
