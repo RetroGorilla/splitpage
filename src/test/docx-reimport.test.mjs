@@ -117,6 +117,18 @@ test("only the export's own headings, in its own style, after its own table end 
   assert.deepEqual(plainRows(before.rows), [{ v: "Comments", a: "" }, { v: "Shot", a: "Line." }]);
 });
 
+for (const header of [
+  ["Scene", "Visuals", "Narration"],
+  ["#", "Video", "Voiceover"],
+  ["#", "Pictures", "Narrations"],
+  ["#", "Screens", "Scripts"]
+]) {
+  test("Word recognizes " + header.join(" | "), async () => {
+    const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [header, ["1", "Wide shot", "Hello."]]))));
+    assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Hello." }], header.join(" | "));
+  });
+}
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const wAttr = (el, name) => el.getAttributeNS(W, name) || el.getAttribute("w:" + name);
 const kids = (el, name) => Array.from(el.childNodes).filter((n) => n.localName === name);
