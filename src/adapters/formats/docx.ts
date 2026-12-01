@@ -972,16 +972,32 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
     return piece;
   }
 
-  Array.from(pEl.childNodes).forEach(function (child) {
-    if (!(child instanceof Element)) return;
-    if (child.localName === "r") { html += runToHtml(child, null); return; }
-    if (child.localName === "hyperlink") {
-      const rid = child.getAttributeNS(R_NS, "id");
-      const href = rid && linkMap[rid] ? linkMap[rid] : null;
-      const runs = child.getElementsByTagNameNS(W_NS, "r");
-      for (let k = 0; k < runs.length; k++) html += runToHtml(required(runs[k]), href);
+  function appendRuns(parent: Element, href: string | null): void {
+    for (const child of Array.from(parent.children)) {
+      if (child.namespaceURI !== W_NS) continue;
+      switch (child.localName) {
+        case "r":
+          html += runToHtml(child, href);
+          break;
+        case "hyperlink": {
+          const rid = child.getAttributeNS(R_NS, "id");
+          appendRuns(child, rid ? linkMap[rid] ?? null : null);
+          break;
+        }
+        case "sdt": {
+          const content = directChildren(child, "sdtContent")[0];
+          if (content) appendRuns(content, href);
+          break;
+        }
+        case "ins":
+        case "smartTag":
+        case "fldSimple":
+          appendRuns(child, href);
+          break;
+      }
     }
-  });
+  }
+  appendRuns(pEl, null);
   return html;
 }
 
