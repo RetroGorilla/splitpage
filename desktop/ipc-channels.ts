@@ -83,6 +83,8 @@ const CHANNELS = [
   { name: "splitpage:video-file-grant", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:video-file-open", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:video-path-open", direction: "invoke", argsSchema: ["string", "integer?"], allowedOrigins: APP },
+  { name: "splitpage:reveal-path", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
+  { name: "splitpage:pick-asset-path", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:bundle-file", direction: "invoke", argsSchema: ["string", "string"], allowedOrigins: APP },
   { name: "splitpage:bundle-move", direction: "invoke", argsSchema: ["string", "string"], allowedOrigins: APP },
   { name: "splitpage:bundle-create-plan", direction: "invoke", argsSchema: ["array"], allowedOrigins: APP },

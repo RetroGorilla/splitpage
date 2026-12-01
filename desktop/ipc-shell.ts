@@ -18,11 +18,18 @@ const crypto: typeof NodeCrypto = require("node:crypto");
 const BUNDLE_JOB_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const PATH_STYLE = process.platform === "win32" ? "win32" : "posix";
 const hasControlCharacter = (s: string) => [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+const DRIVE_PATH = /^[A-Za-z]:[/\\]/;
+
+function isLocalAssetPath(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim() || hasControlCharacter(value) || /^[/\\]{2}/.test(value)) return false;
+  if (PATH_STYLE === "win32" && DRIVE_PATH.test(value)) return !value.slice(2).includes(":");
+  return !value.includes(":") && !value.startsWith("\\") && (PATH_STYLE !== "win32" || !value.startsWith("/"));
+}
 
 function createShellIpc({
   tabOf, launchIntentFor, draftStore, draftsIsHeld, hadPriorSession, shell, nativeTheme, themeChoice,
   videoFileGrants, ATTACHABLE_FILE, openableVideoPath, bundleJobs,
-  testVideoOpens, testMode: TEST_MODE, videoThumbnail,
+  testVideoOpens, testPathReveals, testMode: TEST_MODE, videoThumbnail, pickLocalAsset,
   updateStatus, skipUpdateCheck: SKIP_UPDATE_CHECK, setUpdateStatus, checkForUpdate, downloadUpdate,
   runUpdateInstaller, openPrompterInBrowser, voiceHelperInstance
 }: DesktopShellIpcDependencies) {
@@ -130,6 +137,52 @@ function createShellIpc({
         if (beside.ok) return openFound(beside);
       }
       return openFound(found);
+    });
+
+    ipcHandle("splitpage:reveal-path", async (event, storedPath) => {
+      if (!isLocalAssetPath(storedPath)) return { ok: false, code: "REFUSED" };
+      let target = storedPath;
+      if (!path.isAbsolute(target)) {
+        const script = scriptOf(event);
+        if (!isLocalAssetPath(script) || !path.isAbsolute(script)) return { ok: false, code: "REFUSED" };
+        target = path.resolve(path.dirname(script), target);
+      }
+
+      let real;
+      let stat;
+      try {
+        real = await fsp.realpath(target);
+        if (!isLocalAssetPath(real)) return { ok: false, code: "REFUSED" };
+        stat = await fsp.stat(real);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return { ok: false, code: code === "ENOENT" || code === "ENOTDIR" ? "GONE" : "REFUSED" };
+      }
+
+      const kind = stat.isDirectory() ? "dir" : stat.isFile() ? "file" : null;
+      if (!kind) return { ok: false, code: "REFUSED" };
+      if (TEST_MODE) {
+        testPathReveals.push({ path: real, kind });
+      } else {
+        // why: opening an OS path can launch directory packages or a file swapped in after stat
+        try { shell.showItemInFolder(real); } catch { return { ok: false, code: "OPEN_FAILED" }; }
+      }
+      return { ok: true };
+    });
+
+    ipcHandle("splitpage:pick-asset-path", async (event) => {
+      const tab = tabOf(event);
+      if (!tab) return null;
+      const script = scriptOf(event);
+      const picked = await pickLocalAsset(event);
+      if (tabOf(event) !== tab || scriptOf(event) !== script || !isLocalAssetPath(picked) || !path.isAbsolute(picked)) return null;
+      if (isLocalAssetPath(script) && path.isAbsolute(script)) {
+        const relative = path.relative(path.dirname(script), picked);
+        if (relative && relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)) {
+          return relative.replaceAll(path.sep, "/");
+        }
+      }
+      return picked;
     });
 
     ipcHandle("splitpage:bundle-file", async (event, token, job) => {

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
   DESKTOP_PORT_MEMBERS, UNUSED_DESKTOP_MEMBERS, attachDesktop, canOpenPrompterInBrowser, desktopPort, onDesktopChange,
-  restoreDesktop, runningOnDesktop, useDesktopForTest
+  pickAssetPath, restoreDesktop, revealPath, runningOnDesktop, useDesktopForTest
 } from "../../../src/adapters/desktop/desktop-port.ts";
 import type { DesktopMember, DesktopPort } from "../../../src/adapters/desktop/desktop-port.ts";
 
@@ -143,6 +143,8 @@ const CALLS: Partial<Record<DesktopMember, Call>> = {
   grantVideoFile: { args: [{ path: "/videos/a.mp4" }], direction: "invoke", channel: "splitpage:video-file-grant", wire: ["/videos/a.mp4"] },
   openVideoFile: { args: ["tok"], direction: "invoke", channel: "splitpage:video-file-open" },
   openVideoPath: { args: ["C:\\Videos\\a.mp4", 4096], direction: "invoke", channel: "splitpage:video-path-open" },
+  revealPath: { args: ["edit/gfx/title-card.mogrt"], direction: "invoke", channel: "splitpage:reveal-path" },
+  pickAssetPath: { args: [], direction: "invoke", channel: "splitpage:pick-asset-path" },
   bundleVideoFile: { args: ["tok", "bundle1"], direction: "invoke", channel: "splitpage:bundle-file" },
   moveVideoFile: { args: ["tok", "bundle1"], direction: "invoke", channel: "splitpage:bundle-move" },
   planCreateBundle: { args: [["C:\\Drops\\a.pdf"]], direction: "invoke", channel: "splitpage:bundle-create-plan" },
@@ -187,6 +189,25 @@ const VALUES: readonly DesktopMember[] = [
 ];
 
 const LOCAL: readonly DesktopMember[] = ["videoFilePath"];
+
+test("Post asset path actions are unavailable without the desktop bridge and delegate when attached", async () => {
+  try {
+    useDesktopForTest(null);
+    assert.deepEqual(await revealPath("sound.wav"), { ok: false, code: "UNAVAILABLE" });
+    assert.equal(await pickAssetPath(), null);
+    useDesktopForTest({
+      revealPath: async (storedPath) => {
+        assert.equal(storedPath, "sound.wav");
+        return { ok: true };
+      },
+      pickAssetPath: async () => "edit/gfx/title-card.mogrt"
+    });
+    assert.deepEqual(await revealPath("sound.wav"), { ok: true });
+    assert.equal(await pickAssetPath(), "edit/gfx/title-card.mogrt");
+  } finally {
+    restoreDesktop();
+  }
+});
 
 test("every port member is a value, a call, a listener or a local read, and the tables name only port members", () => {
   const covered = [...VALUES, ...Object.keys(CALLS), ...Object.keys(LISTENERS), ...LOCAL];
