@@ -1638,9 +1638,13 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     endComposition(draft, event.data);
   }
 
-  function endComposition(buffered: Draft, text: string): void {
+  function endComposition(buffered: Draft, committed: string): void {
     const cell = buffered.cell;
     const nested = composingInside;
+    const original = nested ?? buffered;
+    const text = buffered.field === "title"
+      ? titleInsertion(original.html, original.selection.from, original.selection.to, committed)
+      : committed;
     composingInside = null;
     buffered.composing = false;
     if (nested) {

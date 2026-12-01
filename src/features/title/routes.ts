@@ -1,5 +1,4 @@
 import { titleCommand } from "../../application/commands/title.ts";
-import { cappedTitleEdit } from "../../core/document/file-title.ts";
 import type { CommonDocumentSession } from "../../application/session/document-session.ts";
 
 interface TitleRoutePorts {
@@ -25,11 +24,6 @@ export function mountTitleRoutes(mount: TitleRoutesMount): TitleRoutes {
   function take(input: HTMLInputElement): boolean {
     const current = ports.current();
     if (current === null) return false;
-    const capped = cappedTitleEdit(current, input.value);
-    if (capped) {
-      input.value = capped.title;
-      input.setSelectionRange(capped.caret, capped.caret);
-    }
     const outcome = ports.run(titleCommand(input.value));
     if (outcome.kind === "applied" || outcome.kind === "committed") return true;
     if (outcome.kind === "noop") return false;

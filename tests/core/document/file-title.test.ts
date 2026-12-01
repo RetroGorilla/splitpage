@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { TITLE_MAX, cappedTitleEdit, fileTitleChange, titleInsertion } from "../../../src/core/document/file-title.ts";
+import { TITLE_MAX, fileTitleChange, titleInsertion } from "../../../src/core/document/file-title.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../migrate-ports.ts";
 import { diffStates } from "../../../src/application/editing/undo/history.ts";
@@ -79,35 +79,24 @@ test("typed titles keep angle brackets, retain their text limits and reach a fix
   assert.equal(migrate(atLimit + "!").title, atLimit);
 });
 
-test("both title fields leave the limit to code, since maxlength counts an emoji as two", () => {
+test("both title fields use the saved title limit as their native maxlength", () => {
   const page = readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8");
   for (const id of ["doc-title", "writer-title"]) {
     const field = page.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0] ?? "";
     assert.ok(field, id);
-    assert.doesNotMatch(field, /maxlength/i, id);
+    assert.match(field, new RegExp('\\bmaxlength="' + TITLE_MAX + '"'), id);
   }
 });
 
-test("a title insertion keeps what fits in the code points a saved file keeps", () => {
+test("a shared title insertion fills the available UTF-16 units without splitting an emoji", () => {
   const film = "\u{1F3AC}";
   assert.equal(titleInsertion("abc", 1, 2, "xyz"), "xyz");
-  assert.equal(titleInsertion("a".repeat(299), 299, 299, film + "b"), film);
-  assert.equal(titleInsertion(film.repeat(299), 0, 0, "xy"), "x");
+  assert.equal(titleInsertion("a".repeat(299), 299, 299, film + "b"), "");
+  assert.equal(titleInsertion(film.repeat(149), 0, 0, film + "b"), film);
+  assert.equal(titleInsertion(film.repeat(151), 0, 0, "xy"), "");
   assert.equal(titleInsertion("a".repeat(300), 300, 300, "x"), "");
   assert.equal(titleInsertion("a".repeat(300), 10, 20, "b".repeat(15)), "b".repeat(10));
-  assert.equal(titleInsertion("", 0, 0, "a".repeat(299) + " tail"), "a".repeat(299));
+  assert.equal(titleInsertion("Pilot.", 0, 6, "a".repeat(350) + "."), "a".repeat(300));
+  assert.equal(titleInsertion("a".repeat(294) + "END", 294, 294, "go more"), "go ");
   assert.equal(titleInsertion("a".repeat(299), 299, 299, " "), " ", "a space that fits is the writer's own");
-});
-
-test("a typed or pasted title past the limit cuts only the new text and keeps the caret after it", () => {
-  const film = "\u{1F3AC}";
-  const full = "a".repeat(TITLE_MAX);
-  assert.equal(cappedTitleEdit(full, full.slice(1)), null);
-  assert.deepEqual(cappedTitleEdit(full, full + "x"), { title: full, caret: TITLE_MAX });
-  assert.deepEqual(cappedTitleEdit(full, "ab" + full.slice(1)), { title: full, caret: 1 });
-  const films = film.repeat(299);
-  assert.deepEqual(cappedTitleEdit(films, films.slice(0, 4) + "xyz" + films.slice(4)), { title: films.slice(0, 4) + "x" + films.slice(4), caret: 5 });
-  assert.deepEqual(cappedTitleEdit(films, films + "\u{1F3A5}\u{1F3A5}"), { title: films + "\u{1F3A5}", caret: 600 });
-  const result = cappedTitleEdit("start", "a".repeat(299) + " tail");
-  assert.deepEqual(result, { title: "a".repeat(299), caret: 299 });
 });
