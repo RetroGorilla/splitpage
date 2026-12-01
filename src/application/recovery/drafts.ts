@@ -500,7 +500,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (different) return recoverAsCopy(t, different, mine);
     if (refId) disk.docId = refId;
 
-    void countRestore(openDocument({ kind: "file", file: file, handle: handle, parsed: { state: disk, kind: parsed.kind }, options: { skipSnapshot: true, silent: true } }));
+    void countRestore(openDocument({ kind: "file", file: file, handle: handle, parsed: parsed, options: { skipSnapshot: true, silent: true } }));
     const diskCopy = cloneState(disk);
 
     if (sameDocContent(mine, disk)) {

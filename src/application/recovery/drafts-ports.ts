@@ -47,7 +47,7 @@ export type DraftOpening = {
   readonly kind: "file";
   readonly file: unknown;
   readonly handle: unknown;
-  readonly parsed: { readonly state: ValidatedDocument; readonly kind: string };
+  readonly parsed: OpenedProjectState;
   readonly options: { readonly skipSnapshot: boolean; readonly silent: boolean };
 };
 
