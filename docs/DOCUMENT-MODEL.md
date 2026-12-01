@@ -793,8 +793,7 @@ until step 4.
      `<!-- CommonMark -->`. The writer and the check share one function for
      that text, and the export is written with LF line endings only, so a
      carriage return in any field (a comment author, a note) cannot break
-     the checksum. A video file name is written on its one `▶ ` line, its
-     line breaks as spaces. Open… and Paste a script… read a file with
+     the checksum. Open… and Paste a script… read a file with
      markdown-it (`stackedMarkdownCell`,
      `src/adapters/formats/stacked-markdown.ts`) only when the marker's
      checksum matches, so every cell reads back as it was written. Any

@@ -305,7 +305,7 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
     vlinks.forEach(function (l) {
       lines.push(l.href
         ? "▶ [" + videoLinkLabel(l).replace(/([[\]()])/g, "\\$1") + "](" + l.href.replace(/[()\s]/g, encodeURIComponent) + ")"
-        : "▶ " + mdMediaName(l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_"));
+        : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_"));
     });
     if (vlinks.length) lines.push("");
     const vmd = mdCellMarkdown(row.visualText, nums, services);
@@ -326,11 +326,6 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   });
   if (!limit) appendMarkdownTail(lines, doc, { export: true }, services);
   return metaAt < 0 ? lines.join("\n") : signStackedMarkdown(lines, metaAt);
-}
-
-function mdMediaName(name: string): string {
-  // why: the reader skips a beat's media by its one "▶ " line; a line or paragraph separator would end it early.
-  return name.replace(/\s*[\r\n\p{Zl}\p{Zp}]+\s*/gu, " ");
 }
 
 function markdownSectionName(name: string): string {

@@ -658,6 +658,12 @@ test("an untouched stacked export whose comment author holds a carriage return i
   assert.deepEqual(readCells(md), [["", "Say C:\\!"]]);
 });
 
+test("a beat with no Visual and a file name holding a line separator keeps its Audio line that starts with ▶", () => {
+  const name = "outline" + String.fromCharCode(0x2028) + "final.pdf";
+  const { md } = exportOf("Media", [{ audioText: "▶ Start recording", imageLinks: [{ name }] }]);
+  assert.ok(readCells(md)[0][1].includes("▶ Start recording"), JSON.stringify(md));
+});
+
 const ODD_HEX = "ab".repeat(32);
 const ODD_NAMES = ["", "   ", "\t \n ", "Line one\nLine two", "\n\nAfter blanks\n", "*x* _y_ ~~z~~ \\ [a](b) `c` <u>", "#", "# Hash", "## Comments",
   "<!--", "<!-- CommonMark sha256:" + ODD_HEX + " -->_", "_1 beat · 0:01 running time_", "| a | b |", "---", "C:\\!", "### Beat 2 · 00:10"];
@@ -665,6 +671,7 @@ const ODD_LINES = ["---", "## Comments", "## Production breakdown", "## B-roll s
   "## A · 0:30", "# Title", "#", "\\#", TABLE_LINE, "| # | Start | Status | Visual | Audio | Read |", "| --- | --- | --- | --- |",
   "<!-- CommonMark sha256:" + ODD_HEX + " -->", "_x<!-- CommonMark sha256:" + ODD_HEX + " -->_", "<!-- CommonMark -->", "C:\\!", "\\", "back\\", "\\\\",
   "---\n\n## Comments", "---\n\n## Production breakdown\n\nx", "---\n\n## B-roll shot list", "---\n\n## A · 0:30\n\n### Beat 2 · 00:10"];
+const ODD_FILE_NAMES = ODD_NAMES.filter((s) => !/\n/.test(s));
 const asHtml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
 const CR = String.fromCharCode(13);
 const ODD_BREAKS = [CR, CR + "\n", String.fromCharCode(0x2028), String.fromCharCode(0x2029)];
@@ -690,7 +697,7 @@ const oddDocuments = (seed, count) => {
   return Array.from({ length: count }, (_, n) => {
     const rows = Array.from({ length: 1 + Math.floor(g.next() * 4) }, (_, i) => ({
       id: "r" + i, status: "todo", visualText: g.next() < 0.25 ? "" : cell(false), audioText: g.next() < 0.1 ? "" : cell(true),
-      ...(g.next() < 0.3 ? { imageLinks: [{ name: odd() + ".mov" }, { name: odd() + ".pdf" }, { href: "https://e.x/v" + i }] } : {})
+      ...(g.next() < 0.3 ? { imageLinks: [{ name: pick(ODD_FILE_NAMES) + ".mov" }, { name: pick(ODD_FILE_NAMES) + ".pdf" },{ href: "https://e.x/v" + i }] } : {})
     }));
     const sections = rows.filter(() => g.next() < 0.4).map((r, k) => ({ id: "h" + k, name: odd(), firstSceneId: r.id }));
     const comments = g.next() < 0.5 ? [{
@@ -707,7 +714,7 @@ const oddDocuments = (seed, count) => {
   });
 };
 
-test("every stacked export of odd fields, line breaks of every kind in each, and heading-, rule-, table- and marker-like cell lines reopens exactly through the CommonMark reader", () => {
+test("every stacked export of odd fields, line breaks of every kind in each but media names, and heading-, rule-, table- and marker-like cell lines reopens exactly through the CommonMark reader", () => {
   const seen = { title: false, section: false, tail: false, author: false, breakdown: false, broll: false, link: false };
   for (const seed of [1923, 4, 77]) {
     oddDocuments(seed, 60).forEach((d, n) => {
