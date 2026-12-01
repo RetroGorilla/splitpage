@@ -60,6 +60,11 @@ test("tab-separated import keeps the inferred Visual column after a lone Audio h
   assert.deepEqual(parseImportRows(text, "twocolumn"), [{ visualText: "Wide shot", audioText: "Hello" }]);
 });
 
+test("tab-separated import keeps tabs in Visual when Visual is the last named column", () => {
+  const text = "Audio\tVisual\nHello\tWide\tshot.";
+  assert.deepEqual(parseImportRows(text, "twocolumn"), [{ visualText: "Wide shot.", audioText: "Hello" }]);
+});
+
 test("detection keeps its label and delimiter thresholds", () => {
   assert.equal(detectTwoColumnFormat("Visual: Forest\nAudio: Hello"), "labels");
   assert.equal(detectTwoColumnFormat("Introduction\nVisual: Forest\nAudio: Hello"), null);
