@@ -1423,11 +1423,11 @@ function pageGroupHeadHtml(g: PanelGroup) {
       '<span class="broll-page-group-name">' + escapeHtml(g.label) + '</span>';
   } else if (g.kind === "scene") {
     title = '<span class="broll-page-group-scene">' + escapeHtml(g.label) + '</span>';
-  } else if (g.kind === "added") {
-    title = '<span class="broll-page-group-name">' + escapeHtml(g.label) + '</span>';
-  } else {
+  } else if (g.kind === "person") {
     const who = g.none ? null : personById((g.items[0] as BrollEntry).owner);
     title = (who ? avatarHtml(who) : '') + '<span class="broll-page-group-name">' + escapeHtml(g.label) + '</span>';
+  } else {
+    title = '<span class="broll-page-group-name">' + escapeHtml(g.label) + '</span>';
   }
   return '<tr class="broll-page-group"><th colspan="7" scope="rowgroup"><span class="broll-page-group-in">' + title +
     '<span class="broll-page-group-count' + (done === g.items.length ? ' is-done' : '') + '">' +

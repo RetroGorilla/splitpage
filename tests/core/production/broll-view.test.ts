@@ -134,19 +134,27 @@ test("shots group by prop with multi-prop membership, case-insensitive merging, 
   ];
   const groups = brollGroups(shots, "prop", { rows: [], people: PEOPLE });
   assert.deepEqual(groups.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
-    ["anchor", "prop", "Anchor", false, ["e"]],
-    ["kettle", "prop", "Kettle", false, ["a", "b"]],
-    ["rope", "prop", "Rope", false, ["b"]],
+    ["prop:anchor", "prop", "Anchor", false, ["e"]],
+    ["prop:kettle", "prop", "Kettle", false, ["a", "b"]],
+    ["prop:rope", "prop", "Rope", false, ["b"]],
     ["__none__", "prop", "No prop set", true, ["c", "d"]]
   ]);
 });
 
-test("grouping by prop handles __proto__ safely, omits the no-prop group when empty, and returns empty for no shots", () => {
+test("grouping by prop handles __proto__ and __none__ safely, omits the no-prop group when empty, and returns empty for no shots", () => {
   const prop = (name: string) => ({ key: "n:" + name, id: "", name, status: "" });
   const groups = brollGroups([entry("a", { props: [prop("__proto__"), prop("Lantern")] })], "prop", { rows: [], people: PEOPLE });
   assert.deepEqual(groups.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
-    ["__proto__", "prop", "__proto__", false, ["a"]],
-    ["lantern", "prop", "Lantern", false, ["a"]]
+    ["prop:__proto__", "prop", "__proto__", false, ["a"]],
+    ["prop:lantern", "prop", "Lantern", false, ["a"]]
+  ]);
+  const noneCollision = brollGroups([
+    entry("tagged", { props: [prop("__none__")] }),
+    entry("untagged", { props: [] })
+  ], "prop", { rows: [], people: PEOPLE });
+  assert.deepEqual(noneCollision.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
+    ["prop:__none__", "prop", "__none__", false, ["tagged"]],
+    ["__none__", "prop", "No prop set", true, ["untagged"]]
   ]);
   assert.deepEqual(brollGroups([], "prop", { rows: [], people: PEOPLE }), []);
 });

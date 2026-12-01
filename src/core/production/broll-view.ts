@@ -128,7 +128,7 @@ export function brollGroups(entries: readonly Shot[], by: string, from: { rows: 
         matched = true;
         let group = byKey[norm];
         if (!group) {
-          group = { key: norm, kind: "prop", label: p.name.trim(), items: [], none: false };
+          group = { key: "prop:" + norm, kind: "prop", label: p.name.trim(), items: [], none: false };
           byKey[norm] = group;
           groups.push(group);
         }
@@ -181,5 +181,6 @@ export const BROLL_PANEL_GROUPS = [
   { id: "scene", label: "Beat", button: "By beat" },
   { id: "by-scene", label: "Scene", button: "By scene" },
   { id: "location", label: "Location", button: "By location" },
+  { id: "prop", label: "Prop", button: "By prop" },
   { id: "flat", label: "None", button: "Not grouped" }
 ];
