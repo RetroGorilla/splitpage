@@ -578,6 +578,19 @@ export function galleryLinkCount(slot: Pick<Slot, "links">): number {
   return count;
 }
 
+export const GALLERY_JOIN_REFUSALS = Object.freeze({
+  items: `These beats have too many pictures to join. A beat can hold ${MAX_MORE + 1}.`,
+  links: `These beats have too many picture links to join. An item can hold ${MAX_LINKS} links.`
+} as const);
+
+export type GalleryJoinRefusal = typeof GALLERY_JOIN_REFUSALS[keyof typeof GALLERY_JOIN_REFUSALS];
+
+export function galleryJoinRefusal(slots: readonly Slot[], overflow = 0): GalleryJoinRefusal | null {
+  if (slots.length + overflow > MAX_MORE + 1) return GALLERY_JOIN_REFUSALS.items;
+  if (slots.some(slot => galleryLinkCount(slot) > MAX_LINKS)) return GALLERY_JOIN_REFUSALS.links;
+  return null;
+}
+
 export function galleryAtAddLimit(slots: readonly Pick<Slot, "links">[], startingItemCount = slots.length): boolean {
   return startingItemCount > MAX_MORE || slots.some(slot => galleryLinkCount(slot) >= MAX_LINKS);
 }

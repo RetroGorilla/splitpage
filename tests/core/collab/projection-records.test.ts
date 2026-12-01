@@ -107,17 +107,17 @@ test("gallery overflow starts with the first item past the 61 visible slots", ()
   });
 });
 
-test("a links-only cover beyond the shared gallery limit stays in recovery", () => {
+test("a links-only cover folds onto the first picture before the shared gallery cutoff", () => {
   const root = { id: "R1" }, child = { id: "R2" };
   const pictures = Array.from({ length: 61 }, (_, i) => ({
     key: String(i).padStart(2, "0"),
     fields: { beat: "R1", picture: { imageRef: { sha256: i.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" } } }
   }));
-  const link = { href: "https://example.test/overflow" };
+  const link = { href: "https://example.test/cover" };
   const linksOnly = { key: "child-cover", fields: { beat: "R2", picture: { imageRef: null }, links: [{ fields: link }] } };
   const result = projectSharedGroupGallery(root, [root, child], [...pictures, linksOnly]);
-  assert.deepEqual(result.row, projectSharedGroupGallery(root, [root, child], pictures).row);
-  assert.deepEqual(result.overflow, [{ itemId: "child-cover", beat: "R2", slot: { imageRef: null, links: [link] } }]);
+  assert.deepEqual(result.row, { ...projectSharedGroupGallery(root, [root, child], pictures).row, imageLinks: [link] });
+  assert.deepEqual(result.overflow, []);
 });
 
 test("pure b-roll callers without stable atom identities are rejected before and after unrelated typing", () => {
