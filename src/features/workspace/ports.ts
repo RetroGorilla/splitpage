@@ -14,11 +14,14 @@ export interface WorkspaceView {
   label: string;
   count?: () => number;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
+  hasItem?: (id: string) => boolean;
   inspect?: (host: HTMLElement, id: string) => void;
+  refreshInspector?: (host: HTMLElement, id: string) => void;
   isColsCustom?: () => boolean;
   resetCols?: () => void;
   supportsSelect?: boolean;
-  renderBulkBar?: (host: HTMLElement) => void;
+  onExitSelect?: () => void;
+  renderBulkBar?: (host: HTMLElement, ctx: { readonly exitSelect: () => void }) => void;
   filterSummary?: () => string | null;
   onOpenFilter?: (anchor: HTMLElement) => void;
   onClearFilters?: () => void;

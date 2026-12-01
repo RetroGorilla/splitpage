@@ -3,6 +3,12 @@ import type { WorkspaceKind, WorkspaceShellHandle, WorkspaceShellPorts, Workspac
 
 let nextSheetId = 0;
 
+function isEditing(focused: Element | null): boolean {
+  if (focused?.matches("input, textarea, select")) return true;
+  const editable = focused?.closest("[contenteditable]");
+  return editable?.matches('[contenteditable=""], [contenteditable="true" i], [contenteditable="plaintext-only" i]') ?? false;
+}
+
 export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShellHandle {
   const { host } = ports;
   const document = host.ownerDocument;
@@ -78,8 +84,9 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   const lifetime = createViewLifetime(window, () => true);
   let kind: WorkspaceKind | null = null;
   let view: WorkspaceView | undefined;
-  let selection = false;
+  let exitSelect: (() => void) | null = null;
   let inspection: string | null = null;
+  let renderedInspection: string | null = null;
   let tabButtons: HTMLButtonElement[] = [];
 
   function renderTabs(views: readonly WorkspaceView[]): void {
@@ -113,6 +120,46 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     });
   }
 
+  function leaveSelection(): void {
+    if (exitSelect === null) return;
+    exitSelect = null;
+    view?.onExitSelect?.();
+  }
+
+  function startSelection(): void {
+    if (!view?.supportsSelect) return;
+    const exit = (): void => {
+      if (exitSelect !== exit) return;
+      leaveSelection();
+      render();
+    };
+    exitSelect = exit;
+    render();
+  }
+
+  function renderInspector(sameView: boolean): void {
+    if (inspection === null || !view?.inspect) {
+      inspector.remove();
+      inspectorBody.replaceChildren();
+      renderedInspection = null;
+      return;
+    }
+
+    const focused = document.activeElement;
+    if (sameView && renderedInspection === inspection && inspectorBody.contains(focused)) {
+      if (view.refreshInspector) {
+        view.refreshInspector(inspectorBody, inspection);
+        return;
+      }
+      if (isEditing(focused)) return;
+    }
+
+    if (inspector.parentNode !== split) split.append(inspector);
+    inspectorBody.replaceChildren();
+    renderedInspection = inspection;
+    view.inspect(inspectorBody, inspection);
+  }
+
   function render(): void {
     if (!lifetime.active()) return;
     const nextKind = ports.getKind();
@@ -120,9 +167,12 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     const requestedId = nextKind === null ? undefined : ports.getViewId(nextKind);
     const nextView = views.find((item) => item.id === requestedId) ?? views[0];
     const sameView = kind === nextKind && view?.id === nextView?.id;
+    if (!sameView || !nextView?.supportsSelect) {
+      leaveSelection();
+      if (!lifetime.active()) return;
+    }
     if (kind !== nextKind) search.value = "";
-    if (!sameView || !nextView?.inspect) inspection = null;
-    if (!sameView || !nextView?.supportsSelect) selection = false;
+    if (!sameView || !nextView?.inspect || (inspection !== null && nextView.hasItem?.(inspection) === false)) inspection = null;
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
@@ -138,30 +188,29 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     filterDot.hidden = filterSummary === null;
     filter.setAttribute("aria-label", filterSummary === null ? "Filter" : `Filter, ${filterSummary}`);
     select.hidden = !view?.supportsSelect;
-    select.textContent = selection ? "Done" : "Select";
+    select.textContent = exitSelect ? "Done" : "Select";
     activeBar.hidden = query.length === 0 && filterSummary === null;
     summary.textContent = [query && `“${query}”`, filterSummary].filter(Boolean).join(" · ");
     clearAll.disabled = query.length === 0 && !view?.onClearFilters;
 
     const top = sameView ? list.scrollTop : 0;
     const left = sameView ? list.scrollLeft : 0;
+    const tableLeft = sameView ? (list.querySelector(".stbl-wrap")?.scrollLeft ?? 0) : 0;
     list.replaceChildren();
-    view?.render(list, { query, selectMode: selection, inspectedId: inspection, openInspector, closeInspector, render });
+    view?.render(list, { query, selectMode: exitSelect !== null, inspectedId: inspection, openInspector, closeInspector, render });
 
-    inspectorBody.replaceChildren();
-    if (inspection !== null && view?.inspect) {
-      if (inspector.parentNode !== split) split.append(inspector);
-      view.inspect(inspectorBody, inspection);
-    } else inspector.remove();
+    renderInspector(sameView);
 
     bulk.replaceChildren();
-    if (selection && view?.renderBulkBar) {
+    if (exitSelect && view?.renderBulkBar) {
       if (bulk.parentNode !== sheet) sheet.append(bulk);
-      view.renderBulkBar(bulk);
+      view.renderBulkBar(bulk, { exitSelect });
     } else bulk.remove();
 
     list.scrollTop = top;
     list.scrollLeft = left;
+    const table = list.querySelector(".stbl-wrap");
+    if (table) table.scrollLeft = tableLeft;
   }
 
   function openInspector(id: string): void {
@@ -215,14 +264,15 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   lifetime.listen(clearSearch, "click", () => { search.value = ""; render(); search.focus(); });
   lifetime.listen(filter, "click", () => { view?.onOpenFilter?.(filter); });
   lifetime.listen(clearAll, "click", () => { search.value = ""; view?.onClearFilters?.(); render(); search.focus(); });
-  lifetime.listen(select, "click", () => { selection = !selection; render(); });
+  lifetime.listen(select, "click", () => { (exitSelect ?? startSelection)(); });
   lifetime.listen(csv, "click", () => { if (kind && view) ports.exportCsv?.(kind, view.id); });
   lifetime.listen(print, "click", () => { if (kind && view) ports.print?.(kind, view.id); });
   lifetime.listen(close, "click", closeInspector);
   lifetime.listen(document, "keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || inspection === null) return;
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || inspection === null) return;
     const focused = document.activeElement;
     if (focused && focused !== document.body && !sheet.contains(focused)) return;
+    if (isEditing(focused)) return;
     event.preventDefault();
     closeInspector();
   });
@@ -232,5 +282,10 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   });
   render();
 
-  return { render, openInspector, closeInspector, inspectedId: () => inspection, dispose: lifetime.dispose };
+  function dispose(): void {
+    lifetime.dispose();
+    leaveSelection();
+  }
+
+  return { render, openInspector, closeInspector, inspectedId: () => inspection, dispose };
 }

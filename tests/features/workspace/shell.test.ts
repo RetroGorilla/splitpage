@@ -19,6 +19,7 @@ function fixture(t: TestContext) {
   const viewChanges: [WorkspaceKind, string][] = [];
   const exportCalls: [string, WorkspaceKind, string][] = [];
   const filterAnchors: HTMLElement[] = [];
+  const selectExits: string[] = [];
   let resets = 0;
   let filterClears = 0;
 
@@ -32,7 +33,10 @@ function fixture(t: TestContext) {
         const row = document.createElement("button");
         row.textContent = label;
         row.onclick = () => ctx.openInspector("row-1");
-        list.append(row);
+        const table = document.createElement("div");
+        table.className = "stbl-wrap";
+        table.append(row);
+        list.append(table);
       }
     };
   }
@@ -44,13 +48,15 @@ function fixture(t: TestContext) {
     isColsCustom: () => customColumns,
     resetCols: () => { resets++; customColumns = false; },
     supportsSelect: true,
+    onExitSelect: () => { selectExits.push("production"); },
     renderBulkBar: (bar) => { bar.textContent = "1 selected"; },
     filterSummary: () => filterSummary,
     onOpenFilter: (anchor) => { filterAnchors.push(anchor); },
     onClearFilters: () => { filterClears++; filterSummary = null; }
   };
 
-  const views = { production: [items, makeView("shoot", "Shoot")], post: [{ ...items, label: "Post items" }] };
+  const postItems = { ...items, label: "Post items", onExitSelect: () => { selectExits.push("post"); } };
+  const views = { production: [items, makeView("shoot", "Shoot")], post: [postItems] };
   const ports: WorkspaceShellPorts = {
     host,
     getKind: () => kind,
@@ -79,8 +85,8 @@ function fixture(t: TestContext) {
     return shell;
   }
 
-  function key(target: EventTarget, value: string): KeyboardEvent {
-    const event = new window.KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true });
+  function key(target: EventTarget, value: string, options?: KeyboardEventInit): KeyboardEvent {
+    const event = new window.KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true, ...options });
     target.dispatchEvent(event);
     return event;
   }
@@ -95,7 +101,7 @@ function fixture(t: TestContext) {
 
   t.after(() => window.close());
   return {
-    document, window, host, ports, ids, rendered, viewChanges, exportCalls, filterAnchors,
+    document, window, host, ports, items, ids, rendered, viewChanges, exportCalls, filterAnchors, selectExits,
     find, button, mount, key, input,
     setKind: (value: WorkspaceKind | null) => { kind = value; },
     customizeColumns: () => { customColumns = true; },
@@ -118,13 +124,17 @@ test("renders accessible tabs and preserves scroll only within the same view and
   assert.equal(shoot.getAttribute("aria-selected"), "false");
   assert.equal(shoot.querySelector(".sheet-tab-count"), null);
   const list = f.find(".sheet-list");
+  const table = f.find(".stbl-wrap");
   assert.equal(items.getAttribute("aria-controls"), list.id);
   assert.equal(list.getAttribute("aria-labelledby"), items.id);
   list.scrollTop = 80;
   list.scrollLeft = 10;
+  table.scrollLeft = 120;
   shell.render();
   assert.equal(list.scrollTop, 80);
   assert.equal(list.scrollLeft, 10);
+  assert.notEqual(f.find(".stbl-wrap"), table);
+  assert.equal(f.find(".stbl-wrap").scrollLeft, 120);
 
   f.input("lens");
   shoot.click();
@@ -135,16 +145,19 @@ test("renders accessible tabs and preserves scroll only within the same view and
   assert.equal(f.context().query, "lens");
   assert.equal(list.scrollTop, 0);
   assert.equal(list.scrollLeft, 0);
+  assert.equal(f.find(".stbl-wrap").scrollLeft, 0);
 
   shoot.focus();
   assert.equal(f.key(shoot, "ArrowRight").defaultPrevented, true);
   assert.equal(f.document.activeElement, items);
   assert.equal(items.getAttribute("aria-selected"), "true");
   list.scrollTop = 100;
+  f.find(".stbl-wrap").scrollLeft = 220;
   f.setKind("post");
   shell.render();
   assert.equal(tabs.getAttribute("aria-label"), "Post views");
   assert.equal(list.scrollTop, 0);
+  assert.equal(f.find(".stbl-wrap").scrollLeft, 0);
   assert.equal(f.context().query, "");
   f.setKind(null);
   shell.render();
@@ -226,6 +239,90 @@ test("opens the inspector through the view and closes it by button, Escape and n
   assert.equal(shell.inspectedId(), null);
 });
 
+test("Escape leaves inspection open for editable fields, composition and handled key events", (t) => {
+  const f = fixture(t);
+  const notes = f.document.createElement("textarea");
+  const choice = f.document.createElement("select");
+  const editable = f.document.createElement("div");
+  editable.setAttribute("contenteditable", "plaintext-only");
+  editable.tabIndex = 0;
+  f.items.inspect = (body) => { body.append(notes, choice, editable); };
+  const shell = f.mount();
+  shell.openInspector("row-1");
+
+  for (const field of [f.find(".sheet-search input"), notes, choice, editable]) {
+    field.focus();
+    assert.equal(f.document.activeElement, field);
+    assert.equal(f.key(field, "Escape").defaultPrevented, false);
+    assert.equal(shell.inspectedId(), "row-1");
+  }
+
+  const close = f.button("Close inspector");
+  close.focus();
+  assert.equal(f.key(close, "Escape", { isComposing: true }).defaultPrevented, false);
+  assert.equal(shell.inspectedId(), "row-1");
+  close.addEventListener("keydown", (event) => { event.preventDefault(); }, { once: true });
+  assert.equal(f.key(close, "Escape").defaultPrevented, true);
+  assert.equal(shell.inspectedId(), "row-1");
+  assert.equal(f.key(close, "Escape").defaultPrevented, true);
+  assert.equal(shell.inspectedId(), null);
+});
+
+test("clears a deleted inspection before rendering the list", (t) => {
+  const f = fixture(t);
+  const items = new Set(["row-1"]);
+  f.items.hasItem = (id) => items.has(id);
+  assert.ok(f.items.inspect);
+  const inspected = t.mock.fn(f.items.inspect);
+  f.items.inspect = inspected;
+  const shell = f.mount();
+  shell.openInspector("row-1");
+  assert.equal(f.context().inspectedId, "row-1");
+  assert.equal(f.find(".sheet-insp-body").textContent, "Editing row-1");
+  items.delete("row-1");
+  shell.render();
+  assert.equal(f.context().inspectedId, null);
+  assert.equal(shell.inspectedId(), null);
+  assert.equal(f.host.querySelector(".sheet-insp"), null);
+  assert.equal(inspected.mock.callCount(), 1);
+});
+
+for (const refreshInPlace of [false, true]) {
+  test(`preserves the inspector draft and selection ${refreshInPlace ? "with" : "without"} an in-place refresh callback`, (t) => {
+    const f = fixture(t);
+    f.items.inspect = (body, id) => {
+      const status = f.document.createElement("span");
+      status.textContent = id;
+      const notes = f.document.createElement("input");
+      notes.value = "Saved notes";
+      body.append(status, notes);
+    };
+    if (refreshInPlace) {
+      f.items.refreshInspector = (body, id) => {
+        const status = body.querySelector("span");
+        assert.ok(status);
+        status.textContent = `Updated ${id}`;
+      };
+    }
+    const shell = f.mount();
+    shell.openInspector("row-1");
+    const notes = f.find(".sheet-insp-body input");
+    assert.ok(notes instanceof f.window.HTMLInputElement);
+    notes.focus();
+    notes.value = "Draft notes";
+    notes.setSelectionRange(2, 6, "backward");
+    shell.render();
+    assert.equal(f.document.activeElement, notes);
+    assert.equal(notes.value, "Draft notes");
+    assert.deepEqual([notes.selectionStart, notes.selectionEnd, notes.selectionDirection], [2, 6, "backward"]);
+    assert.equal(f.find(".sheet-insp-body span").textContent, refreshInPlace ? "Updated row-1" : "row-1");
+
+    shell.openInspector("row-2");
+    assert.notEqual(f.find(".sheet-insp-body input"), notes);
+    assert.equal(f.find(".sheet-insp-body span").textContent, "row-2");
+  });
+}
+
 test("toggles selection and the bulk bar, and leaves selection on view and workspace switches", (t) => {
   const f = fixture(t);
   const shell = f.mount();
@@ -235,12 +332,14 @@ test("toggles selection and the bulk bar, and leaves selection on view and works
   f.button("Done").click();
   assert.equal(f.context().selectMode, false);
   assert.equal(f.host.querySelector(".bulk-bar"), null);
+  assert.deepEqual(f.selectExits, ["production"]);
 
   f.button("Select").click();
   f.button("Shoot").click();
   assert.equal(f.context().selectMode, false);
   assert.equal(f.button("Select").hidden, true);
   assert.equal(f.host.querySelector(".bulk-bar"), null);
+  assert.deepEqual(f.selectExits, ["production", "production"]);
   f.ids.production = "items";
   shell.render();
   f.button("Select").click();
@@ -249,6 +348,32 @@ test("toggles selection and the bulk bar, and leaves selection on view and works
   assert.equal(f.context().selectMode, false);
   assert.equal(f.button("Select").hidden, false);
   assert.equal(f.host.querySelector(".bulk-bar"), null);
+  assert.deepEqual(f.selectExits, ["production", "production", "production"]);
+  f.button("Select").click();
+  shell.dispose();
+  shell.dispose();
+  assert.deepEqual(f.selectExits, ["production", "production", "production", "post"]);
+});
+
+test("bulk actions can end selection once and retained callbacks cannot end a new selection", (t) => {
+  const f = fixture(t);
+  f.items.renderBulkBar = (bar, { exitSelect }) => {
+    const apply = f.document.createElement("button");
+    apply.textContent = "Apply to selection";
+    apply.onclick = exitSelect;
+    bar.append(apply);
+  };
+  f.mount();
+  f.button("Select").click();
+  const apply = f.button("Apply to selection");
+  apply.click();
+  assert.equal(f.context().selectMode, false);
+  assert.equal(f.host.querySelector(".bulk-bar"), null);
+  assert.deepEqual(f.selectExits, ["production"]);
+  f.button("Select").click();
+  apply.click();
+  assert.equal(f.context().selectMode, true);
+  assert.deepEqual(f.selectExits, ["production"]);
 });
 
 test("routes CSV, Print and Filter to the current view and clears active search and filters", (t) => {
