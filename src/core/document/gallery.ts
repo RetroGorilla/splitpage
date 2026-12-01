@@ -564,8 +564,8 @@ export function galleryLinkCount(slot: Pick<Slot, "links">): number {
   return count;
 }
 
-export function galleryAtAddLimit(slots: readonly Pick<Slot, "links">[]): boolean {
-  return slots.length > MAX_MORE || slots.some(slot => galleryLinkCount(slot) >= MAX_LINKS);
+export function galleryAtAddLimit(slots: readonly Pick<Slot, "links">[], startingItemCount = slots.length): boolean {
+  return startingItemCount > MAX_MORE || slots.some(slot => galleryLinkCount(slot) >= MAX_LINKS);
 }
 
 export function galleryLimitNotice(beat: string, slots: readonly Slot[]): string {
@@ -644,7 +644,7 @@ export function addGalleryVideo(row: GalleryRow, link: unknown, poster?: ImageRe
   return slots.length - 1;
 }
 
-export function addGalleryFile(row: GalleryRow, link: unknown): number {
+export function addGalleryFile(row: GalleryRow, link: unknown, startingItemCount?: number): number {
   const l = normalizeVideoLink(link);
   if (!l || l.href) return -1;
   delete l.poster;
@@ -661,7 +661,7 @@ export function addGalleryFile(row: GalleryRow, link: unknown): number {
     }
     return i;
   }
-  if (galleryAtAddLimit(slots)) return -1;
+  if (galleryAtAddLimit(slots, startingItemCount)) return -1;
   const head = slots[0];
   if (!head) slots.push({ ref: null, links: [l], name: "" });
   else if (head.links.length >= MAX_LINKS) return -1;
