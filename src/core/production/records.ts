@@ -1,7 +1,7 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
 import { normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
-import { cappedText } from "../document/text-policy.ts";
+import { cappedLongText, cappedText } from "../document/text-policy.ts";
 import type { DocumentShot, DocumentTag } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
 import { newRegistryTag, registryEntry, registryIndex } from "./tags.ts";
@@ -27,6 +27,8 @@ export interface LiveRecords {
 }
 
 export const PERSON_NAME_MAX = 60;
+
+const TAG_NOTES_MAX = 2000;
 
 export function registryEntryOf(doc: RegistryHolder | null, cat: string, name: unknown): RegistryTag | null {
   return doc ? registryEntry(doc.productionTags, cat, name) : null;
@@ -161,7 +163,9 @@ export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string
     const oldEntry = registryEntry(doc.productionTags, cat, oldName);
     if (collision && oldEntry && collision !== oldEntry) {
       if (!collision.owner && oldEntry.owner) collision.owner = oldEntry.owner;
-      if (!collision.notes && oldEntry.notes) collision.notes = oldEntry.notes;
+      if (oldEntry.notes && oldEntry.notes !== collision.notes) {
+        collision.notes = cappedLongText(collision.notes ? collision.notes + "\n" + oldEntry.notes : oldEntry.notes, TAG_NOTES_MAX);
+      }
       if (tagStatusRank(oldEntry.status) > tagStatusRank(collision.status)) collision.status = oldEntry.status;
       const at = doc.productionTags.indexOf(oldEntry);
       if (at !== -1) doc.productionTags.splice(at, 1);

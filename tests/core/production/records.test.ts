@@ -171,15 +171,25 @@ test("renaming onto a name already in the registry keeps one entry, with the own
   assert.deepEqual(doc.brollShots.map((s) => s.props), [[{ id: "t_mug", name: "Mug" }], [{ id: "t_mug", name: "Mug" }]], "shots by id and by bare name both follow the merge");
 });
 
-test("a merge never overwrites what the surviving entry already has, nor lowers its status", () => {
+test("a merge never overwrites the surviving entry's owner, nor lowers its status, and keeps both notes", () => {
   const doc = records({
     productionTags: [
       tagged("prop", "Mug", { owner: "p2", notes: "keep me", status: "returned" }),
-      tagged("prop", "Cup", { owner: "p1", notes: "drop me", status: "sourcing" })
+      tagged("prop", "Cup", { owner: "p1", notes: "and me", status: "sourcing" })
     ]
   });
   assert.equal(renameRegistryTag(doc, "prop", "Cup", "Mug"), true);
-  assert.deepEqual(doc.productionTags, [tagged("prop", "Mug", { owner: "p2", notes: "keep me", status: "returned" })]);
+  assert.deepEqual(doc.productionTags, [tagged("prop", "Mug", { owner: "p2", notes: "keep me\nand me", status: "returned" })]);
+});
+
+test("a merge writes notes the two entries share once, and keeps joined notes within the notes limit", () => {
+  const same = records({ productionTags: [tagged("prop", "Mug", { notes: "Two rolls" }), tagged("prop", "Cup", { notes: "Two rolls" })] });
+  assert.equal(renameRegistryTag(same, "prop", "Cup", "Mug"), true);
+  assert.equal(same.productionTags[0]?.notes, "Two rolls");
+
+  const long = records({ productionTags: [tagged("prop", "Mug", { notes: "a".repeat(1500) }), tagged("prop", "Cup", { notes: "b".repeat(1500) })] });
+  assert.equal(renameRegistryTag(long, "prop", "Cup", "Mug"), true);
+  assert.equal(long.productionTags[0]?.notes, "a".repeat(1500) + "\n" + "b".repeat(499));
 });
 
 test("a merge in another category leaves a shot's untracked prop of the same name alone", () => {
