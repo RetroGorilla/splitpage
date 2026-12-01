@@ -12,10 +12,9 @@ import { normalizeTagName } from "../../core/document/tags.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
-import { holdsMedia } from "../../core/production/tags.ts";
 import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { projection } from "../../core/text/runs.ts";
+import { holdsMedia, projection } from "../../core/text/runs.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
 import type { BrollRecordsMount, BrollRecordsPorts } from "./ports.ts";
 
@@ -92,7 +91,7 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     if (!target) return [];
     const keyText = target.marker.key ? (target.marker.key.text || "B-roll:") : "B-roll:";
 
-    if (holdsMedia(html)) {
+    if (holdsMedia(ports.scriptCellOf(html))) {
       const body = ports.text.inertBody(html);
       const line = ports.anchors.htmlLines(body)[target.index];
       if (!line) return [];

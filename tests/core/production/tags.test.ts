@@ -8,7 +8,6 @@ import {
   collectTagsFromRows,
   cueEditPairs,
   deriveProductionIndex,
-  holdsMedia,
   missingRegistryTags,
   newRegistryTag,
   planQuickAdd,
@@ -24,7 +23,7 @@ import {
 import type { MediaTagWriter, NewRegistryTag, RegistryTag, TagState } from "../../../src/core/production/tags.ts";
 import type { ProductionRow } from "../../../src/core/production/ports.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
-import { normalizeCell } from "../../../src/core/text/runs.ts";
+import { holdsMedia, normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migratedThenSet } from "../migrate-ports.ts";
@@ -33,6 +32,9 @@ import { B, T, cue, jsonCopy, mapDecoder, readersOver, tag } from "./cells.ts";
 const cells = mapDecoder();
 const EMPTY = cells.html([]);
 const readers = readersOver(cells);
+
+const scripted = new Map<string, readonly Run[]>();
+const tagReaders = { cellOf: readers.cellOf, scriptCellOf: (html: string) => deepFreeze(scripted.get(html) ?? readers.cellOf(html)) };
 
 const NO_MEDIA: MediaTagWriter = function () { throw new Error("no cell here holds media"); };
 
@@ -142,7 +144,7 @@ test("tagOccurrences skips a match whose characters carry different comments", (
 const BULK = cells.html([T("A kettle, a Kettle, and "), tag("prop", "Kettle", "kettle"), T(" again; kettles")]);
 
 test("bulkTagCell tags every free occurrence and counts those already tagged", () => {
-  const res = bulkTagCell(BULK, " kettle ", "prop", " Kettle ", false, false, readers, NO_MEDIA);
+  const res = bulkTagCell(BULK, " kettle ", "prop", " Kettle ", false, false, tagReaders, NO_MEDIA);
   assert.deepEqual(res, {
     hits: 2, inTags: 1, skipped: 0,
     html: toHtml([
@@ -150,42 +152,56 @@ test("bulkTagCell tags every free occurrence and counts those already tagged", (
       tag("prop", "Kettle", "kettle"), T(" again; kettles")
     ])
   });
-  const exact = bulkTagCell(BULK, "kettle", "prop", "Kettle", true, false, readers, NO_MEDIA);
+  const exact = bulkTagCell(BULK, "kettle", "prop", "Kettle", true, false, tagReaders, NO_MEDIA);
   assert.deepEqual([exact.hits, exact.inTags, exact.skipped], [1, 1, 0]);
-  assert.deepEqual(bulkTagCell(BULK, "kettle", "prop", "Kettle", false, true, readers, NO_MEDIA), { hits: 2, inTags: 1, skipped: 0, html: BULK });
-  assert.deepEqual(bulkTagCell(BULK, "  ", "prop", "Kettle", false, false, readers, NO_MEDIA), { hits: 0, inTags: 0, skipped: 0, html: BULK });
+  assert.deepEqual(bulkTagCell(BULK, "kettle", "prop", "Kettle", false, true, tagReaders, NO_MEDIA), { hits: 2, inTags: 1, skipped: 0, html: BULK });
+  assert.deepEqual(bulkTagCell(BULK, "  ", "prop", "Kettle", false, false, tagReaders, NO_MEDIA), { hits: 0, inTags: 0, skipped: 0, html: BULK });
   const linked = cells.html([T("kettle", { href: "https://x.example/" }), T(" kettle")]);
-  const counted = bulkTagCell(linked, "kettle", "prop", "Kettle", false, true, readers, NO_MEDIA);
+  const counted = bulkTagCell(linked, "kettle", "prop", "Kettle", false, true, tagReaders, NO_MEDIA);
   assert.deepEqual([counted.hits, counted.inTags, counted.skipped], [1, 0, 1], "a whole word inside a link is skipped");
 });
 
 test("a cell holding media is tagged through the media writer, which can refuse", () => {
   const cell = [T("kettle and kettle")];
+  const picture: Run = { atom: "image", ref: { sha256: "a".repeat(64) }, text: "", marks: {} };
+  const video: Run = { atom: "video", href: "https://youtu.be/x", host: "youtu.be", text: "", marks: {} };
   const media = cells.put(toHtml(cell) + "<img class=\"comment-img\" data-blob=\"ab\">", cell);
-  assert.equal(holdsMedia(media), true);
-  assert.equal(holdsMedia(toHtml(cell) + "<a class=\"video-embed-card\" href=\"https://youtu.be/x\">x</a>"), true);
-  assert.equal(holdsMedia(BULK), false);
-  assert.equal(holdsMedia(undefined), false);
+  scripted.set(media, normalizeCell([...cell, picture]));
+  assert.equal(holdsMedia(normalizeCell([...cell, picture])), true);
+  assert.equal(holdsMedia(normalizeCell([...cell, video])), true);
+  assert.equal(holdsMedia(readers.cellOf(BULK)), false);
+  assert.equal(holdsMedia([]), false);
   const calls: unknown[] = [];
   const writer: MediaTagWriter = function (html, decoded, found, cat, name) {
     calls.push({ html: html, cells: decoded.length, found: found.map((m) => [m.from, m.to]), cat: cat, name: name });
     return "wrapped";
   };
-  assert.deepEqual(bulkTagCell(media, "kettle", "prop", " Kettle ", false, false, readers, writer),
+  assert.deepEqual(bulkTagCell(media, "kettle", "prop", " Kettle ", false, false, tagReaders, writer),
     { hits: 2, inTags: 0, skipped: 0, html: "wrapped" });
   assert.deepEqual(calls, [{ html: media, cells: 1, found: [[0, 6], [11, 17]], cat: "prop", name: "Kettle" }]);
-  assert.deepEqual(bulkTagCell(media, "kettle", "prop", "Kettle", false, false, readers, () => null),
+  assert.deepEqual(bulkTagCell(media, "kettle", "prop", "Kettle", false, false, tagReaders, () => null),
     { hits: 0, inTags: 0, skipped: 2, html: media });
+});
+
+test("a cell whose text or link address only names a picture or video card is tagged as text (#1912)", () => {
+  const cell = [T("kettle, video-embed-card <img x> and "), T("clip", { href: "https://e.x/video-embed-card/<img>", cmt: ["c1"] }), T(" kettle")];
+  const html = cells.html(cell);
+  assert.deepEqual(bulkTagCell(html, "kettle", "prop", "Kettle", false, false, tagReaders, NO_MEDIA), {
+    hits: 2, inTags: 0, skipped: 0,
+    html: toHtml([tag("prop", "Kettle", "kettle"), T(", video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")])
+  });
+  assert.deepEqual(tagFieldOccurrences(html, "kettle", "prop", "Kettle", false, 1, tagReaders, NO_MEDIA),
+    { hits: 1, html: toHtml([T("kettle, video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")]) });
 });
 
 test("tagFieldOccurrences tags one occurrence, all of them, or counts them", () => {
   const mugs = cells.html([T("mug, mug and mug")]);
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 1, readers, NO_MEDIA),
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 1, tagReaders, NO_MEDIA),
     { hits: 1, html: toHtml([T("mug, "), tag("prop", "Mug", "mug"), T(" and mug")]) });
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 5, readers, NO_MEDIA), { hits: 0, html: mugs });
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", true, undefined, readers, NO_MEDIA), { hits: 3, html: mugs });
-  assert.equal(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, undefined, readers, NO_MEDIA).hits, 3);
-  assert.deepEqual(tagFieldOccurrences(undefined, "mug", "prop", "Mug", false, undefined, readers, NO_MEDIA), { hits: 0, html: undefined });
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 5, tagReaders, NO_MEDIA), { hits: 0, html: mugs });
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", true, undefined, tagReaders, NO_MEDIA), { hits: 3, html: mugs });
+  assert.equal(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, undefined, tagReaders, NO_MEDIA).hits, 3);
+  assert.deepEqual(tagFieldOccurrences(undefined, "mug", "prop", "Mug", false, undefined, tagReaders, NO_MEDIA), { hits: 0, html: undefined });
 });
 
 test("retagCell renames or removes one item's tags, and its cue lines for a sound", () => {

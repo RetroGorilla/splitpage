@@ -52,6 +52,7 @@ let cellOf: ProductionTagPorts["text"]["cellOf"] | null;
 let inertBody: ProductionTagPorts["text"]["inertBody"] | null;
 let sanitizeHtml: ProductionTagPorts["text"]["sanitizeHtml"] | null;
 let productionReaders: ProductionTagPorts["text"]["productionReaders"] | null;
+let tagReaders: Parameters<typeof bulkTagCellWith>[6] | null;
 let productionIndex: ProductionTagPorts["production"] | null;
 let cellEditing: ProductionTagPorts["editing"]["cells"] | null;
 let focusMemory: ProductionTagPorts["editing"]["focus"] | null;
@@ -522,11 +523,11 @@ function wrapTagInHtml(html: string, cell: readonly Run[], found: readonly TextS
 }
 
 export function tagFieldOccurrences(html: FieldHtml, phrase: unknown, cat: string, name: unknown, countOnly: unknown, onlyOccurrence?: number) {
-  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyOccurrence, (productionReaders as NonNullable<typeof productionReaders>), wrapTagInHtml);
+  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyOccurrence, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
 export function bulkTagCell(html: FieldHtml, phrase: unknown, cat: string, name: unknown, matchCase: unknown, countOnly: unknown) {
-  return bulkTagCellWith(html, phrase, cat, name, matchCase, countOnly, (productionReaders as NonNullable<typeof productionReaders>), wrapTagInHtml);
+  return bulkTagCellWith(html, phrase, cat, name, matchCase, countOnly, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
 function allOccurrencesTagged(doc: DocumentView | null, phrase: unknown, cat: string, name: string) {
@@ -687,6 +688,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
   inertBody = ports.text.inertBody;
   sanitizeHtml = ports.text.sanitizeHtml;
   productionReaders = ports.text.productionReaders;
+  tagReaders = { cellOf: productionReaders.cellOf, scriptCellOf: ports.text.scriptCellOf };
   tagsInField = (productionReaders as NonNullable<typeof productionReaders>).tagsInField;
   productionIndex = ports.production;
   cellEditing = ports.editing.cells;
@@ -760,7 +762,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
         if (withdrawHook) withdrawHook();
         currentDocument = readSession = requestRefresh = runDocumentEdit = sessionStamps = stampDocument = null;
         sharedCommands = null;
-        cellOf = inertBody = sanitizeHtml = productionReaders = null;
+        cellOf = inertBody = sanitizeHtml = productionReaders = tagReaders = null;
         productionIndex = cellEditing = focusMemory = breakUndoCoalescing = viewFlags = showToast = randomIds = recordEdits = null;
         tagsInField = TAG_SHORTCUT_CHARS = cancelRefresh = null;
       }

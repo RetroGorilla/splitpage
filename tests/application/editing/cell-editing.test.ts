@@ -6,8 +6,9 @@ import type { CellTextPorts } from "../../../src/application/session/ports.ts";
 import type { Command } from "../../../src/application/session/document-session.ts";
 import { createWholeFieldTextCommit } from "../../../src/application/editing/whole-field-text.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
+import { toHtml } from "../../../src/core/text/html.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
-import type { Run } from "../../../src/core/text/runs.ts";
+import type { Run, RunInput } from "../../../src/core/text/runs.ts";
 import { harness } from "../session-fakes.ts";
 import type { HarnessHooks } from "../session-fakes.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -36,6 +37,13 @@ interface Rig {
 
 function plain(html: string): Run[] {
   return normalizeCell(html ? [{ text: html, marks: {} }] : []);
+}
+
+const CARD = 'Hi <a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>';
+const CARD_RUNS: RunInput[] = [{ text: "Hi ", marks: {} }, { atom: "video", href: "https://youtu.be/abc", host: "youtu.be", marks: {} }];
+
+function withMedia(html: string): Run[] {
+  return html === CARD || html === toHtml(normalizeCell(CARD_RUNS)) ? normalizeCell(CARD_RUNS) : plain(html);
 }
 
 function textPorts(failing = false, nowIso = () => STAMP): CellTextPorts {
@@ -93,7 +101,7 @@ function rig(opts: { failing?: boolean; nowIso?: () => string; entry?: HarnessHo
     text,
     gallery: fakeStandaloneGallery(),
     wholeFieldText: createWholeFieldTextCommit({ run, text }),
-    decode: { text: plain, withMedia: plain },
+    decode: { text: plain, withMedia: withMedia },
     undo: {
       applying: function () { return flags.applying; },
       breakCoalescing: function () { calls.push("undo.break"); },
@@ -217,10 +225,16 @@ test("opening refuses a stale screen, a missing scene, a field that is not scrip
   assert.equal(r.editing.open(cell("r1", "title", "x")), null);
   assert.equal(r.editing.open(cell("r1", null, "x")), null);
   assert.equal(r.calls.length, 0, "nothing was synced for those");
-  const media = cell("r3", "audioText", 'Hi <a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>');
+  const media = cell("r3", "audioText", CARD);
   r.calls.length = 0;
   assert.equal(r.editing.open(media), null);
   assert.ok(!r.calls.includes("undo.break"), "a refused media cell does not break coalescing");
+});
+
+test("a cell whose text only names a picture or video card is not media and opens (#1912)", () => {
+  const r = rig();
+  const c = cell("r1", "audioText", "See video-embed-card <img x>", { from: 1, to: 2 });
+  assert.deepEqual(r.editing.open(c), { rowId: "r1", field: "audioText", html: "See video-embed-card &lt;img x&gt;", sel: { from: 1, to: 2 } });
 });
 
 test("opening for a pending tag reads the cell without separating earlier typing", () => {

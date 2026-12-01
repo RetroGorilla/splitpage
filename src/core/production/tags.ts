@@ -16,7 +16,8 @@ import { cuesInCell, editCues } from "../text/cues.ts";
 import { retag, setMark } from "../text/edits.ts";
 import type { TextSpan } from "../text/edits.ts";
 import { toHtml } from "../text/html.ts";
-import { OBJ, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
+import type { CellDecoder } from "../text/ports.ts";
+import { OBJ, holdsMedia, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import type { FieldHtml, FieldTag, ProductionReaders, ProductionRow } from "./ports.ts";
 
@@ -84,6 +85,8 @@ export type TagWrite = { hits: number; html: FieldHtml };
 export type BulkTagResult = { hits: number; inTags: number; skipped: number; html: FieldHtml };
 
 type CellReader = Pick<ProductionReaders, "cellOf">;
+
+type TagCellReader = CellReader & { readonly scriptCellOf: CellDecoder };
 
 export function registryIndex(registry: RegistryList, cat: string, name: unknown): number {
   const key = registryKey(cat, name);
@@ -472,21 +475,18 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
   return out;
 }
 
-export function holdsMedia(html: FieldHtml): boolean {
-  return /<img[\s>]|video-embed-card/i.test(html || "");
-}
-
 function writeTags(
   html: FieldHtml,
   cell: readonly Run[],
   found: readonly TextSpan[],
   cat: string,
   name: unknown,
+  readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   if (!found.length) return { hits: 0, html: html };
   const clean = cappedText(name, 80);
-  if (holdsMedia(html)) {
+  if (holdsMedia(readers.scriptCellOf(html == null ? "" : html))) {
     const wrapped = writeMedia(html as string, cell, found, cat, clean);
     return wrapped === null ? { hits: 0, html: html } : { hits: found.length, html: wrapped };
   }
@@ -507,14 +507,14 @@ export function tagFieldOccurrences(
   name: unknown,
   countOnly: unknown,
   onlyOccurrence: number | undefined,
-  readers: CellReader,
+  readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   const cell = decodeField(readers, html);
   let found = tagOccurrences(cell, phrase);
   if (countOnly) return { hits: found.length, html: html };
   if (onlyOccurrence !== undefined) found = found[onlyOccurrence] ? [found[onlyOccurrence] as TextSpan] : [];
-  return writeTags(html, cell, found, cat, name, writeMedia);
+  return writeTags(html, cell, found, cat, name, readers, writeMedia);
 }
 
 function wholeWordHits(text: string, needle: string, matchCase: unknown): TextSpan[] {
@@ -542,7 +542,7 @@ export function bulkTagCell(
   name: unknown,
   matchCase: unknown,
   countOnly: unknown,
-  readers: CellReader,
+  readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): BulkTagResult {
   const needle = String(phrase == null ? "" : phrase).trim();
@@ -570,7 +570,7 @@ export function bulkTagCell(
   if (countOnly || !found.length) {
     return { hits: found.length, inTags: inTags, skipped: skipped, html: html };
   }
-  const res = writeTags(html, cell, found, cat, name, writeMedia);
+  const res = writeTags(html, cell, found, cat, name, readers, writeMedia);
   return { hits: res.hits, inTags: inTags, skipped: skipped + found.length - res.hits, html: res.html };
 }
 
