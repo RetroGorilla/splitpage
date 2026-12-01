@@ -101,6 +101,15 @@
               },
               {
                 "imageRef": {
+                  "sha256": "ba5b89d514024deaf79fce3cab8dd8a6eb1e43877ba87306ae3c16e069ccf5bf",
+                  "width": 61,
+                  "height": 7,
+                  "mime": "image/png"
+                },
+                "name": "duplicate of the first"
+              },
+              {
+                "imageRef": {
                   "sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
                   "width": 3,
                   "height": 4,

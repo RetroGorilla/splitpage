@@ -1,4 +1,4 @@
-import { MAX_MORE, readAnnotation, videoLinkKey } from "../../document/gallery.ts";
+import { MAX_MORE, galleryItemKey, readAnnotation, videoLinkKey } from "../../document/gallery.ts";
 import type { VideoLink } from "../../document/gallery.ts";
 import { projectSharedGalleryFields, projectSharedGallerySlots } from "./fields.ts";
 
@@ -37,13 +37,14 @@ export function projectSharedGroupGallery(root: GalleryBag, members: readonly Ga
     const slot = { ...entry.slot };
     if (Object.hasOwn(slot, "annotation") && !readAnnotation(slot.annotation)) { delete slot.annotation; changed = true; }
     const ref = entry.slot.imageRef as { readonly sha256?: string } | null | undefined;
-    const at = ref?.sha256 ? pictures.get(ref.sha256) : undefined, first = at === undefined ? undefined : accumulators[at];
+    const key = ref?.sha256 ? galleryItemKey(entry.slot) : "";
+    const at = key ? pictures.get(key) : undefined, first = at === undefined ? undefined : accumulators[at];
     if (first && at !== undefined) {
       if (!first.slot.name && slot.name) first.slot.name = slot.name;
       if (!first.slot.annotation && slot.annotation) first.slot.annotation = slot.annotation;
       foldLinks(first.links, slot); changed = true;
     } else {
-      if (ref?.sha256) pictures.set(ref.sha256, accumulators.length);
+      if (key) pictures.set(key, accumulators.length);
       const kept = new Map<string, VideoLink>(); foldLinks(kept, slot);
       accumulators.push({ ...entry, slot, links: kept });
     }

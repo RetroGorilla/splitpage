@@ -1,7 +1,7 @@
 import { findAllMatches, findInCell } from "../text/search.ts";
 import { endsSentence } from "../text/sentences.ts";
 import { toPlainText } from "../text/projections.ts";
-import { MAX_MORE, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
+import { MAX_MORE, galleryItemKey, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
 import type { VideoLink } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
@@ -537,7 +537,8 @@ function statusRank(status: unknown): number {
 function joinedPictures(prev: FlowRow, row: FlowRow): ReturnType<typeof rowSlots> {
   const slots: ReturnType<typeof rowSlots> = [];
   for (const slot of rowSlots(prev).concat(rowSlots(row))) {
-    const at = slot.ref ? slots.findIndex(item => item.ref?.sha256 === slot.ref?.sha256) : -1;
+    const key = slot.ref ? galleryItemKey({ imageRef: slot.ref, links: slot.links }) : "";
+    const at = key ? slots.findIndex(item => !!item.ref && galleryItemKey({ imageRef: item.ref, links: item.links }) === key) : -1;
     const first = slots[at];
     if (!first) { slots.push(slot); continue; }
     const byKey = new Map<string, VideoLink>();

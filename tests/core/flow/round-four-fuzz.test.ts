@@ -64,7 +64,7 @@ test("R4 property 1: 60 shrink-pad-blank rename sequences retain later edits and
   t.diagnostic("480 rename/edit transactions and reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..60");
 });
 
-test("R4 property 2: 120 gallery joins preserve duplicate-link posters by identity and honest notices", t => {
+test("R4 property 2: 120 gallery joins keep each video its own item, fold equal items, and give honest notices", t => {
   const rt = createFlowLoadRuntime();
   const covered = new Set<string>();
   for (let seed = 1; seed <= 120; seed++) {
@@ -80,6 +80,16 @@ test("R4 property 2: 120 gallery joins preserve duplicate-link posters by identi
     const out = edited(joinWithPrevious(doc, "b", rt.ports));
     const slot = rowSlots(out.rows[0])[0];
     assert.ok(slot, "gallery seed=" + seed);
+    const firstVideo = links.find(link => link.poster)?.href, secondVideo = second.poster ? second.href : undefined;
+    if (firstVideo !== secondVideo) {
+      assert.deepEqual(rowSlots(out.rows[0]).map(s => s.links.map(link => link.href + (link.poster ? "*" : ""))),
+        [links.map(link => link.href + (link.poster ? "*" : "")), [second.href + (second.poster ? "*" : "")]],
+        "a picture and a video, or two different videos, stay two items seed=" + seed);
+      assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out/, "notice seed=" + seed);
+      const kept = { ...doc, rows: out.rows, sections: out.sections };
+      assert.deepEqual(rowSlots(rt.load(kept).rows[0]), rowSlots(out.rows[0]), "gallery reload seed=" + seed);
+      continue;
+    }
     const ids = [...new Set(links.concat([second]).map(link => link.href))].slice(0, 20);
     const posters = new Set(links.concat([second]).filter(link => link.poster).map(link => link.href));
     const expectedPosters = ids.some(id => posters.has(id)) ? 1 : 0;

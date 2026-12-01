@@ -45,44 +45,42 @@ test("mergeStates keeps a video link removed after the other editor sets its thu
     for (const [mine, theirs] of [[removed, changed], [changed, removed]]) {
       const result = mergeStates(base, mine, theirs);
       assert.deepEqual(result.conflicts, []);
-      assert.deepEqual(result.merged.rows[0].moreImages, [{ imageRef: P3 }]);
+      assert.deepEqual(result.merged.rows[0].moreImages, ref ? [{ imageRef: ref }] : undefined,
+        "the video is removed with its new thumbnail; a removal that left its old thumbnail as a picture keeps that picture");
       assert.equal(rowSlots(migrateRows(structuredClone(result.merged)).rows[0]).some((slot) => slot.links.length), false);
     }
   }
 });
 
-test("mergeStates pairs unchanged pictures sharing a video before matching a changed thumbnail (#1278)", () => {
+test("a video that two items held is one item when loaded, and its removal survives a cover change (#1278)", () => {
   const link = { name: "shared.mp4", size: 3, poster: true };
   const base = doc([{ imageRef: P1, imageLinks: [link], moreImages: [{ imageRef: P2, links: [link] }] }]);
+  assert.equal(base.rows[0].moreImages, undefined, "a later item holding the same video is the same item");
   const removed = structuredClone(base), changed = structuredClone(base);
-  removeGalleryLink(removed.rows[0], 1, videoLinkKey(link));
   removeGalleryLink(removed.rows[0], 0, videoLinkKey(link));
-  changed.rows[0].moreImages[0].imageRef = P3;
+  changed.rows[0].imageRef = P3;
   for (const [mine, theirs] of [[removed, changed], [changed, removed]]) {
     const result = mergeStates(base, mine, theirs);
     assert.deepEqual(result.conflicts, []);
-    assert.equal(result.merged.rows[0].imageRef.sha256, P1.sha256);
+    assert.equal(result.merged.rows[0].imageRef.sha256, P3.sha256);
     assert.equal(result.merged.rows[0].imageLinks, undefined);
-    assert.deepEqual(result.merged.rows[0].moreImages, [{ imageRef: P3 }]);
+    assert.equal(result.merged.rows[0].moreImages, undefined);
   }
 });
 
-test("mergeStates keeps a video reassigned onto an existing picture key (#1278)", () => {
+test("mergeStates keeps a video removed when the other side moves it onto another picture (#1278)", () => {
   const v = { name: "reassigned.mp4", size: 3, poster: true };
   const w = { name: "original.mp4", size: 4, poster: true };
   const filler = intern(jpegBytes(75, 75, 4));
-  const base = doc([{ imageRef: filler, moreImages: [
-    { imageRef: P1, links: [v] }, { imageRef: P2, links: [w] }, { imageRef: P3, links: [v] }
-  ] }]);
+  const base = doc([{ imageRef: filler, moreImages: [{ imageRef: P1, links: [v] }, { imageRef: P2, links: [w] }] }]);
   const removed = structuredClone(base), changed = structuredClone(base);
   changed.rows[0].moreImages.shift();
   changed.rows[0].moreImages[0].links = [v];
   delete removed.rows[0].moreImages[0].links;
-  delete removed.rows[0].moreImages[2].links;
   for (const [mine, theirs] of [[removed, changed], [changed, removed]]) {
     const result = mergeStates(base, mine, theirs);
     assert.deepEqual(result.conflicts, []);
-    assert.deepEqual(result.merged.rows[0].moreImages, [{ imageRef: P2, links: [v] }, { imageRef: P3 }]);
+    assert.deepEqual(result.merged.rows[0].moreImages, [{ imageRef: P1 }]);
   }
 });
 
@@ -97,8 +95,9 @@ test("migrateRows keeps a gallery, and makes it safe", () => {
   assert.deepEqual(r0.imageLinks, [{ href: "https://youtu.be/abc", poster: true }, { name: "take.mp4", size: 12 }]);
   assert.deepEqual(r0.moreImages, [
     { imageRef: P2, links: [{ href: "https://vimeo.com/1" }] },
+    { imageRef: P1 },
     { imageRef: P3 }
-  ], "a repeat of the first picture, a bad record and a non-object are dropped; nothing else rides along");
+  ], "a bad record and a non-object are dropped; the first item is a video, so a picture it shows is its own item");
   assert.equal(s.rows[1].imageRef.sha256, P3.sha256);
   assert.deepEqual(s.rows[1].imageLinks, [{ href: "https://loom.com/share/x" }]);
   assert.equal(s.rows[1].moreImages, undefined);
@@ -117,7 +116,7 @@ test("the slot operations: every picture and video its own item; replace, move, 
   assert.equal(addGalleryVideo(row, { href: "https://youtu.be/v2" }, P3), 3, "a video on a scene with pictures: a tile of its own, its thumbnail its picture");
   assert.equal(addGalleryVideo(row, { href: "https://youtu.be/v1" }, null), 0, "the same video twice is one item");
   assert.deepEqual(row.moreImages[2], { imageRef: P3, links: [{ href: "https://youtu.be/v2", poster: true }] });
-  replaceGalleryPicture(row, 1, P3);
+  replaceGalleryPicture(row, 1, P2);
   assert.equal(rowSlots(row).length, 3, "a picture already there: the replaced slot goes");
   moveGallerySlot(row, 2, 0);
   assert.equal(row.imageRef.sha256, P3.sha256, "a video tile can be the cover");
@@ -239,4 +238,111 @@ test("a full gallery refuses another picture or video, so a save never drops one
   assert.equal(rowSlots(row).length, 61);
   const saved = migrateRows(JSON.parse(JSON.stringify({ schema: 2, title: "Full", comments: [], rows: [row] })));
   assert.deepEqual(rowSlots(saved.rows[0]).map((s) => s.ref.sha256), rowSlots(row).map((s) => s.ref.sha256));
+});
+
+const TAKE1 = { name: "take1.webm", size: 10, duration: 1.5 };
+const TAKE2 = { name: "take2.webm", size: 20, duration: 2.5 };
+const slotNames = (r) => rowSlots(r).flatMap((s) => s.links.map((l) => l.name || l.href));
+const reopen = (d) => migrateRows(JSON.parse(JSON.stringify(d)));
+
+test("two videos with the same first frame both survive a save", () => {
+  const row = doc([{ imageRef: P1 }]).rows[0];
+  assert.equal(addGalleryVideo(row, TAKE1, P3), 1);
+  assert.equal(addGalleryVideo(row, TAKE2, P3), 2);
+  assert.equal(addGalleryVideo(row, { href: "https://youtu.be/same" }, P1), 3);
+  assert.deepEqual(slotNames(row), ["take1.webm", "take2.webm", "https://youtu.be/same"]);
+  const saved = reopen({ schema: 2, title: "Takes", comments: [], rows: [row] });
+  assert.deepEqual(slotNames(saved.rows[0]), slotNames(row));
+  assert.deepEqual(rowSlots(saved.rows[0]).map((s) => s.ref && s.ref.sha256), [P1.sha256, P3.sha256, P3.sha256, P1.sha256],
+    "each video keeps its thumbnail, even one that is also a picture in the gallery");
+});
+
+test("a moved video dropped on its beat again keeps both videos that share a first frame", () => {
+  const first = doc([{ imageRef: P1 }]);
+  addGalleryVideo(first.rows[0], TAKE1, P3);
+  addGalleryVideo(first.rows[0], TAKE2, P3);
+  const opened = reopen(first);
+  assert.equal(addGalleryVideo(opened.rows[0], { ...TAKE2, location: { kind: "bundled", name: "take2.webm" } }, P3), 2);
+  const again = reopen(opened);
+  assert.deepEqual(slotNames(again.rows[0]), ["take1.webm", "take2.webm"]);
+  assert.deepEqual(rowSlots(again.rows[0])[2].links[0].location, { kind: "bundled", name: "take2.webm" });
+});
+
+test("taking one video's link off keeps the other video that shares its first frame through a save", () => {
+  const row = doc([{ imageRef: P1 }]).rows[0];
+  addGalleryVideo(row, TAKE1, P3);
+  addGalleryVideo(row, TAKE2, P3);
+  assert.equal(removeGalleryLink(row, 1, videoLinkKey(TAKE1)), true);
+  const saved = reopen({ schema: 2, title: "Takes", comments: [], rows: [row] }).rows[0];
+  assert.deepEqual(rowSlots(saved).map((s) => [s.ref && s.ref.sha256, s.links.map((l) => l.name)]),
+    [[P1.sha256, []], [P3.sha256, []], [P3.sha256, ["take2.webm"]]]);
+});
+
+for (const [what, cover, thumbnail] of [["with a cover", P1, P3], ["with no cover", null, P3], ["with no cover or thumbnails", null, null]]) {
+  test("merging two copies that each added the same two videos in the opposite order keeps each video once, " + what, () => {
+    const base = doc([cover ? { imageRef: cover } : {}]);
+    const mine = structuredClone(base), theirs = structuredClone(base);
+    addGalleryVideo(mine.rows[0], TAKE1, thumbnail);
+    addGalleryVideo(mine.rows[0], TAKE2, thumbnail);
+    addGalleryVideo(theirs.rows[0], TAKE2, thumbnail);
+    addGalleryVideo(theirs.rows[0], TAKE1, thumbnail);
+    const shapes = [];
+    for (const [m, t] of [[mine, theirs], [theirs, mine]]) {
+      const result = mergeStates(base, m, t);
+      assert.deepEqual(result.conflicts, []);
+      for (const merged of [result.merged.rows[0], reopen(result.merged).rows[0]]) {
+        assert.deepEqual(slotNames(merged).sort(), ["take1.webm", "take2.webm"], "each video once, as its own item");
+        assert.ok(rowSlots(merged).filter((s) => s.links.length).every((s) => s.links.length === 1 && s.links[0].poster));
+      }
+      shapes.push(rowSlots(reopen(result.merged).rows[0]).map((s) => [s.ref && s.ref.sha256, s.links.map((l) => l.name).join()]).sort());
+    }
+    assert.deepEqual(shapes[0], shapes[1], "both merge directions hold the same items");
+  });
+}
+
+test("merging edits to two videos that share a first frame keeps each edit on its own video", () => {
+  const base = doc([{ imageRef: P1 }]);
+  addGalleryVideo(base.rows[0], TAKE1, P3);
+  addGalleryVideo(base.rows[0], TAKE2, P3);
+  const removed = structuredClone(base), moved = structuredClone(base);
+  assert.equal(removeGallerySlot(removed.rows[0], 2), true);
+  addGalleryVideo(moved.rows[0], { ...TAKE1, location: { kind: "bundled", name: "take1.webm" } }, P3);
+  for (const [m, t] of [[removed, moved], [moved, removed]]) {
+    const result = mergeStates(base, m, t);
+    assert.deepEqual(result.conflicts, []);
+    const merged = reopen(result.merged).rows[0];
+    assert.deepEqual(slotNames(merged), ["take1.webm"]);
+    assert.deepEqual(rowSlots(merged)[1].links[0].location, { kind: "bundled", name: "take1.webm" });
+  }
+});
+
+test("a video one copy moves up to the cover and the other copy moves on disk is one item", () => {
+  const base = doc([{ imageRef: P1 }]);
+  addGalleryVideo(base.rows[0], TAKE1, P3);
+  const promoted = structuredClone(base), moved = structuredClone(base);
+  assert.equal(removeGallerySlot(promoted.rows[0], 0), true);
+  addGalleryVideo(moved.rows[0], { ...TAKE1, location: { kind: "bundled", name: "take1.webm" } }, P3);
+  for (const shared of [base, null]) {
+    for (const [m, t] of [[promoted, moved], [moved, promoted]]) {
+      const result = mergeStates(shared, m, t).merged;
+      for (const merged of [result.rows[0], reopen(result).rows[0]]) {
+        assert.deepEqual(slotNames(merged), ["take1.webm"], "the video is held once");
+        if (!shared) assert.deepEqual(rowSlots(merged)[0].links[0].location, { kind: "bundled", name: "take1.webm" }, "with its new place");
+      }
+    }
+  }
+});
+
+test("a new thumbnail on one of two videos that show the same picture is a change to the beat", () => {
+  const before = doc([{ imageRef: P1 }]).rows[0];
+  addGalleryVideo(before, TAKE1, P3);
+  addGalleryVideo(before, TAKE2, P3);
+  const after = structuredClone(before);
+  after.moreImages[1].imageRef = P2;
+  assert.equal(rowContentEqual(before, after), false);
+  const base = { schema: 2, title: "Takes", comments: [], rows: [before] };
+  for (const [m, t] of [[{ ...base, rows: [after] }, base], [base, { ...base, rows: [after] }]]) {
+    const merged = mergeStates(base, m, t).merged.rows[0];
+    assert.deepEqual(rowSlots(merged).map((s) => s.ref.sha256), [P1.sha256, P3.sha256, P2.sha256], "the side that changed the thumbnail wins");
+  }
 });

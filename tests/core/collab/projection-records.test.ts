@@ -22,7 +22,7 @@ test("duplicate b-roll native identities avoid real keys, shot ids and earlier d
   assert.deepEqual(result[0]?.units.map(unit => unit.marks), cells[0]?.units.map(unit => unit.marks));
   assert.equal(JSON.stringify(cells), before);
 });
-test("gallery fold follows first nonempty metadata and link fill without mutating frozen records", () => {
+test("gallery fold follows first nonempty metadata without mutating frozen records, and a video showing the same picture stays its own item", () => {
   const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
   const annotation = { imageRef: { ...imageRef, sha256: "b".repeat(64) }, marks: [{ kind: "text", color: "#ffffff", size: 0.1, x: 0, y: 0, text: "Note" }] };
   const root = freeze({ id: "R1", status: "todo", imageRef: null }), members = freeze([root, { id: "R2" }]);
@@ -32,8 +32,9 @@ test("gallery fold follows first nonempty metadata and link fill without mutatin
     { key: "b", fields: { beat: "R2", picture: { imageRef, name: "Later name" }, links: [{ fields: { href: "https://example.test/other" } }] } }
   ]);
   const before = JSON.stringify({ root, members, records });
-  const expected = { row: { id: "R1", status: "todo", imageRef, imageName: "First name", imageAnnotation: annotation,
-    imageLinks: [{ href: "https://example.test/v", duration: 3, poster: true }, { href: "https://example.test/other" }] }, overflow: [] };
+  const expected = { row: { id: "R1", status: "todo", imageRef, imageName: "Later name",
+    imageLinks: [{ href: "https://example.test/v", duration: 3 }, { href: "https://example.test/other" }],
+    moreImages: [{ imageRef, name: "First name", links: [{ href: "https://example.test/v", duration: 9, poster: true }], annotation }] }, overflow: [] };
   assert.deepEqual(projectSharedGroupGallery(root, members, records), expected);
   assert.deepEqual(projectSharedGroupGallery(root, members, records.toReversed()), expected);
   assert.equal(JSON.stringify({ root, members, records }), before);
@@ -58,11 +59,16 @@ test("folded file links keep the first details and fill a missing location", () 
   const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" }, root = { id: "R1", imageRef: null };
   const location = { kind: "bundled", name: "clip.mp4" } as const;
   const records = [
-    { key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3 } }] } },
+    { key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3, poster: true } }] } },
     { key: "b", fields: { beat: "R2", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 9, location, poster: true } }] } }
   ];
   assert.deepEqual(projectSharedGroupGallery(root, [root, { id: "R2" }], records), { row: { id: "R1", imageRef,
-    imageLinks: [{ name: "clip.mp4", size: 7, duration: 3, location, poster: true }] }, overflow: [] });
+    imageLinks: [{ name: "clip.mp4", size: 7, duration: 3, poster: true, location }] }, overflow: [] });
+  const picture = [{ key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3 } }] } }, records[1]];
+  assert.deepEqual(projectSharedGroupGallery(root, [root, { id: "R2" }], picture), { row: { id: "R1", imageRef,
+    imageLinks: [{ name: "clip.mp4", size: 7, duration: 3 }],
+    moreImages: [{ imageRef, links: [{ name: "clip.mp4", size: 7, duration: 9, location, poster: true }] }] }, overflow: [] },
+    "a picture and a video that shows the same picture stay two items");
 });
 
 test("gallery rank wins over item ID and a blank placeholder does not take the primary picture", () => {

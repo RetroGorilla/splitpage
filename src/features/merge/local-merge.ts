@@ -10,7 +10,7 @@ import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { cloneState } from "../../core/document/clone.ts";
-import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
+import { mergeGalleryThumbnailEdits } from "../../core/document/gallery.ts";
 import type { GallerySide } from "../../core/document/gallery.ts";
 import type { MergeReviewControl, MergeReviewPorts } from "./ports.ts";
 import type { Home } from "../../application/location/document-location.ts";
@@ -166,7 +166,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         const gm = mergeGallerySummary(m, f, moves?.keys), gt = mergeGallerySummary(t, f, moves?.keys);
         const gPair = mergeDiffPairHtml(gm, gt);
         const moved = moves && moves.only && moves.kept ? moves : null;
-        const combined = f === "moreImages" && m && t && mergeGalleryThumbnailRemovals(bb as GallerySide | null, m as GallerySide, t as GallerySide);
+        const combined = f === "moreImages" && m && t && mergeGalleryThumbnailEdits(bb as GallerySide | null, m as GallerySide, t as GallerySide);
         entries.push({
           label: f === "imageLinks" ? "Video links" : "More pictures",
           outcome: rowOutcome ?? (combined ? "merged" : moved && moved.kept !== "mixed" ? moved.kept : "both"),

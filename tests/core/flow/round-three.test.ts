@@ -58,13 +58,15 @@ test("R3-B: a joined 21st picture link is capped before reload and disclosed", (
   assert.match(out.notice ?? "", /left out|dropped|removed/i);
 });
 
-test("R3-B: joining two poster links applies the single-poster policy and discloses changed details", () => {
+test("R3-B: joining two videos that show the same picture keeps both videos, each with its own poster link", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: [{ ...link(1), poster: true }] },
     { id: "b", imageRef: image, imageLinks: [{ ...link(2), poster: true }] }] });
   const out = edited(joinWithPrevious(doc, "b", rt.ports));
   assert.deepEqual(rowSlots(out.rows[0]), rowSlots(rt.load(nextDocument(doc, out)).rows[0]));
-  assert.match(out.notice ?? "", /poster/i);
+  assert.deepEqual(rowSlots(out.rows[0]).map(slot => [slot.ref?.sha256, slot.links]),
+    [[image.sha256, [{ ...link(1), poster: true }]], [image.sha256, [{ ...link(2), poster: true }]]]);
+  assert.doesNotMatch(out.notice ?? "", /poster|Combined duplicate/i);
 });
 
 test("reload seed 1: inserted partial rows get stored defaults before entering a session", () => {

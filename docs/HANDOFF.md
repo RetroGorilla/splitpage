@@ -917,7 +917,10 @@ pick.
 
 `ROW_FIELDS = ["visualText","imageRef","audioText","imageLinks","moreImages"]`
 merges as content (an `imageRef` compared by its sha; the gallery's two
-lists as sets, both sides' additions kept, never a conflict, #135; a link
+lists as sets, both sides' additions kept, never a conflict, #135; a gallery
+item that holds a video is matched by its poster link, start time included,
+and any other item by its picture, so two videos may show one thumbnail and
+a thumbnail change keeps the item (`galleryItemKey`); a link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);
