@@ -192,6 +192,8 @@ expect !document.getElementById('writer').hidden
 # the writer is a mode: the panel that was covering the screen gets out of
 # the way rather than sitting on top of the page being written
 expect document.getElementById('production-panel').hidden
+expect !document.body.classList.contains('panel-open')
+expect (function(){ var r = document.querySelector('#writer-doc .wr-beat').getBoundingClientRect(); var hit = document.elementFromPoint(r.left + 2, r.top + r.height / 2); return !!hit && !!hit.closest('#writer-doc'); })()
 expect document.documentElement.scrollWidth <= innerWidth
 # the gutter stops hanging in a margin the phone does not have
 expect document.querySelector('#writer-doc .wr-gutter') === null && document.querySelectorAll('#writer-doc .wr-beat[data-num]').length === window.__splitpageFormats.state().rows.length

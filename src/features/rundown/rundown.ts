@@ -164,8 +164,9 @@ export function rundownRestLayout(
   const beatW = total * pps;
   const floor = floorPx == null ? REST_MIN_PX : Number(floorPx) || 0;
   const slotFloor = floor > BLOCK_MIN_PX && n && beatW > 0 ? Math.min(floor + BLOCK_GAP_PX, beatW / n * REST_FLOOR_SHARE) : 0;
+  const even = n > 0 && !(total > 0);
   const raw = secs.map(function (s) { return s * pps; });
-  const w = raw.slice();
+  const w = even ? raw.map(function () { return W / n; }) : raw.slice();
   if (slotFloor > 0) {
     const held = raw.map(function () { return false; });
     for (let it = 0; it <= n; it++) {
@@ -199,7 +200,7 @@ export function rundownRestLayout(
     t += secs[j] as number;
     X.push((X[j] as number) + (w[j] as number));
   }
-  X[n] = Math.min(beatW, W);
+  X[n] = even ? W : Math.min(beatW, W);
   X.push(W);
   return {
     pxPerSecond: pps,
@@ -210,7 +211,7 @@ export function rundownRestLayout(
     knots: X,
     x: function (seconds) {
       const s = Number(seconds) || 0;
-      if (s <= 0) return s * pps;
+      if (s <= 0 || even) return s * pps;
       if (s >= total) return (X[n] as number) + (s - total) * pps;
       let lo = 0, hi = n - 1;
       while (lo < hi) {
@@ -260,7 +261,7 @@ export function rundownLengthPlace(
 ): LengthPlace {
   const none = { width: widthPx, left: null, fit: -1, pinned: false };
   if (!(widthPx > 0) || !widths || !widths.length) return none;
-  const end = tenth((totalSeconds || 0) * rundownScale(totalSeconds, extraSeconds, widthPx));
+  const end = (totalSeconds || 0) > 0 ? tenth((totalSeconds as number) * rundownScale(totalSeconds, extraSeconds, widthPx)) : widthPx;
   for (let i = 0; i < widths.length; i++) {
     if (end + LENGTH_GAP_PX + (widths[i] as number) <= widthPx) return { width: widthPx, left: end + LENGTH_GAP_PX, fit: i, pinned: false };
     if ((widths[i] as number) + LENGTH_GAP_PX <= LENGTH_MAX_SHARE * widthPx) {

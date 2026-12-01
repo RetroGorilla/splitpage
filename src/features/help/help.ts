@@ -232,6 +232,7 @@ function startTour() {
   const overlay = document.getElementById("tour-overlay");
   if (!overlay) return;
   (ports as HelpPortUse).sidePanels.closeAll();
+  (ports as HelpPortUse).sidePanels.close("newtab-page");
   tourSuspendedAt = -1;
   closeHelp();
   const taggingHelp = document.getElementById("tagging-help");

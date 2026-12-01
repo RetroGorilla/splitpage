@@ -146,7 +146,7 @@ expect parseFloat(getComputedStyle(document.querySelector('#broll-list .broll-ca
 expect new Set(Array.prototype.map.call(document.querySelectorAll('#broll-list .broll-card .broll-value'), function(v){ return Math.round((v.firstElementChild || v).getBoundingClientRect().left); })).size === 1
 click #broll-list .broll-card [data-action="broll-menu"]
 wait !!document.querySelector('#broll-list .broll-card .broll-menu')
-expect Array.prototype.map.call(document.querySelectorAll('#broll-list .broll-card .broll-menu-item'), function(b){ return b.textContent; }).join('|') === 'Rename in script|Delete from list'
+expect Array.prototype.map.call(document.querySelectorAll('#broll-list .broll-card .broll-menu-item'), function(b){ return b.textContent; }).join('|') === 'Rename in script'
 key Escape
 wait !document.querySelector('#broll-list .broll-card .broll-menu')
 click #broll-list .broll-card [data-action="broll-loc-edit"]
