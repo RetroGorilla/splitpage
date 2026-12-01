@@ -42,7 +42,7 @@ function createHistoryBlobIpc({
       historyHolds.set(event.sender.id, held);
       const r = older
         ? await (historyStore() as DesktopHistoryStoreBoundary).put(null, clean, stateJson, { protect: held, older: true })
-        : await (historyStore() as DesktopHistoryStoreBoundary).put(docId, clean, stateJson, { protect: held });
+        : await (historyStore() as DesktopHistoryStoreBoundary).put(docId, clean, stateJson, { protect: held, imported: o.imported === true });
       if (r.stored) {
         return {
           ok: true,

@@ -125,7 +125,7 @@ if (location.origin === "splitpage://app") {
     },
     historyPut(docId, meta, stateJson, opts) {
       const o = opts && typeof opts == "object" ? opts : {}, wire = { protect: Array.isArray(o.protect) ? o.protect : [] };
-      return o.older === !0 && (wire.older = !0), invoke("splitpage:history-put", docId, meta, stateJson, wire);
+      return o.older === !0 && (wire.older = !0), o.imported === !0 && (wire.imported = !0), invoke("splitpage:history-put", docId, meta, stateJson, wire);
     },
     historyList(docId) {
       return invoke("splitpage:history-list", docId ?? null);

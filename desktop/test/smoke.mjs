@@ -4039,6 +4039,17 @@ async function caseHistoryRoundTripAndRelaunch(target) {
     record(tag + ": listed metas carry no document id and no sha (HISTORY-IPC's shape)",
       list1.entries.every((e) => !("docId" in e) && !("sha" in e)), JSON.stringify(list1.entries[0]));
 
+    const docId3 = randDocId();
+    const putHere = await historyCall(cdp, "historyPut", [docId3, historyMeta({ label: "Here" }), bodyA]);
+    const importedAt = Date.now() - 3 * 86400000;
+    const metaImported = historyMeta({ label: "Imported", at: new Date(importedAt).toISOString(), atMs: importedAt });
+    const putImported = await historyCall(cdp, "historyPut", [docId3, metaImported, bodyB, { imported: true }]);
+    const list3 = await historyCall(cdp, "historyList", [docId3]);
+    record(tag + ": an imported put keeps the time it was saved, below this device's newer snapshot",
+      putHere && putHere.ok === true && putImported && putImported.ok === true && Array.isArray(list3.entries) &&
+      list3.entries.length === 2 && list3.entries[1].id === metaImported.id && list3.entries[1].atMs === importedAt,
+      JSON.stringify(list3.entries && list3.entries.map((e) => [e.label, e.atMs])));
+
     const got = await historyCall(cdp, "historyGet", [{ docId }, metaA.id]);
     record(tag + ": get returns the body verbatim",
       !!got && got.stateJson === bodyA && got.meta.id === metaA.id && !("docId" in got.meta), JSON.stringify(got && got.meta));
