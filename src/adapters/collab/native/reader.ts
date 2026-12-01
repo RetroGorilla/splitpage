@@ -2,6 +2,8 @@ import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
+import { galleryJoinRefusal, rowSlots } from "../../../core/document/gallery.ts";
+import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
@@ -131,6 +133,17 @@ function gallerySlots(fields: Readonly<Record<string, unknown>>): { readonly pat
     if (fieldBag(value)) slots.push({ path: "moreImages/" + index, slot: value });
   });
   return slots;
+}
+
+function projectJoinedFields(root: Record<string, unknown>, members: readonly { id: string; fields: Record<string, unknown> }[]) {
+  const galleries = members.map(member => gallerySlots(member.fields));
+  const records = galleries.flatMap((slots, member) => slots.map(({ slot }, index) => {
+    const { links, ...picture } = slot;
+    return { key: String(index).padStart(10, "0"), fields: {
+      beat: members[member]?.id, picture, links: Array.isArray(links) ? links.filter(galleryLink).map(fields => ({ fields })) : []
+    } };
+  }));
+  return { ...projectSharedJoinedFields(root, members.map(member => ({ ...member.fields, id: member.id })), records), galleries };
 }
 
 function gallerySlotShown(source: Readonly<Record<string, unknown>>, output: Readonly<Record<string, unknown>>): boolean {
@@ -716,14 +729,7 @@ export class NativeScriptReader {
     const members = group.map(member => ({
       id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacement?.beat === member.id ? replacement.gallery : undefined)
     }));
-    const galleries = members.map(member => gallerySlots(member.fields));
-    const records = galleries.flatMap((slots, member) => slots.map(({ slot }, index) => {
-      const { links, ...picture } = slot;
-      return { key: String(index).padStart(10, "0"), fields: {
-        beat: members[member]?.id, picture, links: Array.isArray(links) ? links.filter(galleryLink).map(fields => ({ fields })) : []
-      } };
-    }));
-    const { row: projected, overflow } = projectSharedJoinedFields(root, members.map(member => ({ ...member.fields, id: member.id })), records);
+    const { row: projected, overflow, galleries } = projectJoinedFields(root, members);
     // why: previewing a write checks whether the assembled gallery would change on reload; reading keeps only what
     // reload keeps
     const row = replacement ? projected : normalizeNativeGallery(projected);
@@ -1032,6 +1038,18 @@ export class NativeScriptReader {
     const head = this.groupHeads.get(beat);
     if (head === undefined || (this.groups.get(head)?.length ?? 0) < 2) return null;
     return nativeGalleryOf(this.rowFields(head, null, { beat, gallery }));
+  }
+
+  joinGalleryRefusal(upper: string, lower: string): GalleryJoinRefusal | null {
+    this.sync();
+    const upperHead = this.groupHeads.get(upper), lowerHead = this.groupHeads.get(lower);
+    if (upperHead === undefined || lowerHead === undefined || upperHead === lowerHead) return null;
+    const members = [...this.groups.get(upperHead) ?? [], ...this.groups.get(lowerHead) ?? []]
+      .map(({ id }) => ({ id, fields: this.beatFields(id, null) }));
+    const root = members[0];
+    if (!root) return null;
+    const { row, overflow } = projectJoinedFields(root.fields, members);
+    return galleryJoinRefusal(rowSlots(row), overflow.length);
   }
 
   rankedOrder(): readonly NativeRankedBlock[] {

@@ -87,7 +87,7 @@ test("attaching the same file again records its new place on the link it has, in
 test("attachments count separately from pictures and videos", () => {
   const row: GalleryRow = { id: "r1" };
   const got = attachToGallery(row, [{ kind: "file", name: "brief.pdf", size: 9, path: PDF }, { kind: "videoFile", name: "take.mp4", size: 3 }]);
-  assert.deepEqual(got, { pictures: 0, videos: 1, files: 1, links: [] });
+  assert.deepEqual(got, { pictures: 0, videos: 1, files: 1, paths: [PDF], links: [] });
   assert.equal(rowSlots(row).length, 1, "the file joins the video's item");
 });
 
@@ -238,7 +238,7 @@ function takeOff(row: GalleryRow, n: string): boolean {
   return removeGalleryLink(row, rowSlots(row).findIndex((s) => s.links.some((l) => videoLinkKey(l) === key)), key);
 }
 
-test("taking a video off while a file is attached elsewhere loses nothing, even past the attach limit", () => {
+test("taking a video off while a file is attached elsewhere loses nothing, even with more than 20 files", () => {
   const others = Array.from({ length: 17 }, (_, i) => file("f" + i + ".pdf"));
   const start: GalleryRow = { id: "r1", imageRef: PIC, imageLinks: others.concat([file("A.pdf"), file("B.pdf")]),
     moreImages: [{ links: [{ name: "take.mov", size: 3, poster: true }] }] };
@@ -251,7 +251,8 @@ test("taking a video off while a file is attached elsewhere loses nothing, even 
   assert.equal(merged.length, 21);
   const row = reopened({ id: "r1", imageRef: PIC, imageLinks: merged });
   assert.deepEqual(names(row.imageLinks), names(others.concat([file("A.pdf"), file("B.pdf"), file("New.pdf"), file("Other.pdf")])), "normalization drops no file to keep a limit");
-  assert.equal(addGalleryFile(row, file("More.pdf")), -1, "the limit still applies when attaching");
+  assert.equal(addGalleryFile(row, file("More.pdf")), 0, "attached files do not count toward the link limit");
+  assert.deepEqual(names(row.imageLinks), names(merged.concat([file("More.pdf")])));
 });
 
 test("a stored item holding only an attached file keeps the file through normalization, slot writing and a join", () => {

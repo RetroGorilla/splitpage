@@ -1,0 +1,22 @@
+import "../../../../src/test/_dom.mjs";
+import "../../../../src/test/_preferences-started.mjs";
+import "../../../../src/test/_export-services-started.mjs";
+import { writeFileSync } from "node:fs";
+import process from "node:process";
+import { currentDocument } from "../../../../src/bootstrap/wiring/session-owner.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
+import { parseImportRows } from "../../../../src/adapters/formats/import-text.ts";
+import { sanitizeHtml } from "../../../../src/bootstrap/richtext.ts";
+import { normalizeImportedRows } from "../../../../src/adapters/formats/import-rows.ts";
+import { toMarkdownDoc } from "../../../../src/adapters/formats/export-text.ts";
+import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
+import { loadTestDocument } from "../../../../src/test/_document.mjs";
+import { seededStackedRows } from "./stacked-cells.mjs";
+
+const [source, out] = process.argv.slice(2);
+const seed = 1889, count = 150;
+const doc = migrateRows({ schema: 2, title: "Seeded", rows: seededStackedRows(seed, count) });
+loadTestDocument(doc);
+const markdown = toMarkdownDoc(exportDocumentOf(currentDocument()));
+const read = normalizeImportedRows(parseImportRows(markdown, "twocolumn"), sanitizeHtml).map((r) => [r.visualText, r.audioText]);
+writeFileSync(out, JSON.stringify({ source, seed, count, markdown, read }, null, 1) + "\n");

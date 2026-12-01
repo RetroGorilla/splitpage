@@ -1,0 +1,74 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.D = window.__desktopTest; window.png = function(w, h, color){ var c = document.createElement('canvas'); c.width = w; c.height = h; var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, w, h); return c.toDataURL('image/png'); }; window.bytesOf = function(u){ var bin = atob(u.slice(u.indexOf(',') + 1)); var b = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return b; }; window.row = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.gal = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"] .scene-gallery'); }; window.tiles = function(id){ return Array.prototype.slice.call(gal(id).querySelectorAll('.scene-gallery-tile')); }; window.lines = function(id){ return Array.prototype.map.call(document.querySelectorAll('#rows .row[data-id="' + id + '"] .scene-gallery-caption .scene-gallery-line'), function(l){ return l.querySelector('.scene-gallery-host').textContent + ' ' + l.querySelector('.scene-gallery-link').textContent; }); }; window.shas = function(id){ var r = row(id); return [r.imageRef ? r.imageRef.sha256 : null].concat((r.moreImages || []).map(function(m){ return m.imageRef.sha256; })); }; window.M = function(){ return document.getElementById('gallery-modal'); }; window.grid = function(){ return Array.prototype.slice.call(M().querySelectorAll('.scene-gallery-grid-tile[data-gact="pick"]')); }; window.toasts = function(){ return Array.prototype.map.call(document.querySelectorAll('#toast-host .toast:not(.is-leaving)'), function(t){ return t.textContent; }); }; window.clearToasts = function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }; return true; })()
+eval (function(){ window.P = []; for (var i = 0; i < 64; i++) P.push(png(20 + i, 20, 'rgb(' + (i*4) + ',100,' + (255 - i*4) + ')')); var more = []; for (var i = 1; i < 61; i++) more.push({ visualImage: P[i], name: 'p' + i + '.png' }); var doc = { schema: 2, title: 'Full', comments: [], rows: [ { id: 'r1', visualText: 'one', audioText: 'A', status: 'todo', visualImage: P[0], moreImages: more } ] }; F.openFile(new File([JSON.stringify(doc)], 'full.splitpage')); window.cell = function(field){ return document.querySelector('#rows .row[data-id="r1"] .' + (field === 'visualText' ? 'visual' : 'audio') + '-cell .cell-editable'); }; window.paste = function(el, data, files){ var d = new DataTransfer(); Object.keys(data).forEach(function(k){ d.setData(k, data[k]); }); (files || []).forEach(function(f){ d.items.add(f); }); el.focus(); var ev = new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }); el.dispatchEvent(ev); return true; }; return true; })()
+wait F.state().title === 'Full' && gal('r1')
+expect shas('r1').length === 61
+eval U.flush(); window.depth = U.depth ? U.depth() : null; clearToasts()
+eval tiles('r1')[0].click()
+wait !M().hidden
+eval M().querySelector('.scene-gallery-grid-tile.is-add').click()
+eval (function(){ var inp = document.getElementById('file-input'); var dt = new DataTransfer(); dt.items.add(new File([bytesOf(P[62])], 'extra.png', { type: 'image/png' })); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); return true; })()
+wait toasts().join('|').indexOf('Beat A.1 is full. A beat can hold 61 pictures and videos.') !== -1
+expect shas('r1').length === 61 && toasts().join('|').indexOf('added') === -1
+eval grid()[0].focus()
+key Escape
+wait M().hidden
+eval clearToasts()
+expect paste(cell('audioText'), { 'text/plain': '' }, [new File([bytesOf(P[63])], 'pasted.png', { type: 'image/png' })])
+wait toasts().join('|').indexOf('Beat A.1 is full. A beat can hold 61 pictures and videos.') !== -1
+expect shas('r1').length === 61 && toasts().join('|').indexOf('added') === -1
+eval clearToasts()
+expect paste(cell('audioText'), { 'text/plain': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+wait toasts().join('|').indexOf('Beat A.1 is full. A beat can hold 61 pictures and videos.') !== -1
+expect !row('r1').imageLinks && (row('r1').moreImages || []).every(function(m){ return !m.links; }) && toasts().join('|').indexOf('added') === -1
+expect JSON.parse(F.buildSplitpage()).rows[0].moreImages.length === 60 && F.buildSplitpage().indexOf('extra.png') === -1
+eval window.dropFile = function(el, file){ var data = new DataTransfer(); data.items.add(file); el.scrollIntoView({block: 'center'}); var rect = el.getBoundingClientRect(); return !el.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, clientX: rect.right - 4, clientY: rect.bottom - 4, dataTransfer: data})); }; clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.txt', { type: 'text/plain' }))
+wait toasts().join('|').includes('Beat A.1 is full. A beat can hold 61 pictures and videos.')
+expect shas('r1').length === 61 && !row('r1').imageLinks
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'Over the item limit'; doc.rows[0].moreImages.push({visualImage: P[61]}, {visualImage: P[62]}, {visualImage: P[63]}); return F.openFile(new File([JSON.stringify(doc)], 'over.splitpage')); })()
+wait F.state().title === 'Over the item limit' && shas('r1').length === 64
+eval tiles('r1')[0].click()
+wait !M().hidden
+expect grid().length === 64 && M().querySelector('.scene-gallery-grid-tile.is-add').disabled
+expect M().querySelector('.scene-gallery-limit').textContent === 'Beat A.1 holds 64 items. A beat can hold 61. Remove 3 to add more.'
+eval grid().at(-1).click(); M().querySelector('[data-gact="remove"]').click(); U.flush()
+wait grid().length === 63
+expect !M().hidden
+key ctrl KeyZ
+wait grid().length === 64
+key ctrl+shift KeyZ
+wait grid().length === 63
+eval (function(){ for (var i = 0; i < 3; i++) { grid().at(-1).click(); M().querySelector('[data-gact="remove"]').click(); } return true; })()
+expect grid().length === 60 && !M().querySelector('.scene-gallery-limit') && !M().querySelector('.scene-gallery-grid-tile.is-add').disabled
+eval grid()[0].focus()
+key Escape
+wait M().hidden
+expect paste(cell('audioText'), { 'text/plain': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+wait row('r1').moreImages.length === 60
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'At the link limit'; doc.rows[0].moreImages = []; doc.rows[0].imageLinks = Array.from({length: 20}, function(_,i){ return {href: 'https://example.test/link/' + i}; }); return F.openFile(new File([JSON.stringify(doc)], 'links.splitpage')); })()
+wait F.state().title === 'At the link limit' && row('r1').imageLinks.length === 20
+eval tiles('r1')[0].click()
+wait !M().hidden
+eval clearToasts(); M().querySelector('.scene-gallery-grid-tile.is-add').click()
+eval (function(){ var input = document.getElementById('file-input'); var data = new DataTransfer(); data.items.add(new File([bytesOf(P[62])], 'extra.png', {type: 'image/png'})); input.files = data.files; input.dispatchEvent(new Event('change', {bubbles: true})); return true; })()
+wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
+expect shas('r1').length === 1
+eval grid()[0].focus()
+key Escape
+wait M().hidden
+eval clearToasts()
+expect paste(cell('audioText'), { 'text/plain': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
+eval clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.txt', {type: 'text/plain'}))
+wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
+expect shas('r1').length === 1 && row('r1').imageLinks.length === 20 && row('r1').imageLinks.every(function(link){return !link.name && !link.poster;})
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'Room for a file'; doc.rows[0].imageLinks.pop(); doc.rows[0].imageLinks.push({name: 'existing.pdf', size: 7}); return F.openFile(new File([JSON.stringify(doc)], 'room-for-file.splitpage')); })()
+wait F.state().title === 'Room for a file'
+eval clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.pdf', {type: 'application/pdf'}))
+wait row('r1').imageLinks.length === 21
+expect row('r1').imageLinks.filter(function(link){return !!link.href;}).length === 19 && row('r1').imageLinks.at(-1).name === 'notes.pdf'
+expect toasts().join('|').includes('File added to beat A.1') && !toasts().join('|').includes('is full')

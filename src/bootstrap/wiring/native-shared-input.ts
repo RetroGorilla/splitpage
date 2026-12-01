@@ -8,6 +8,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
+import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
 import { beatPos, enterAt, HEADING_MARKER, headingPos, startsParagraph } from "../../core/flow/flow.ts";
@@ -1494,7 +1495,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
 
   function write(input: InputEvent, cell: Element, remappedTarget?: WriterHeadingTarget | null): void {
     const deletion = /^delete(Content|Word|SoftLine|HardLine)(Backward|Forward)$/.test(input.inputType);
-    const text = input.data ?? "";
+    let text = input.data ?? "";
     const isTitle = cell instanceof HTMLInputElement;
     const insertAllowed = (input.inputType === "insertText" || isTitle && input.inputType === "insertReplacementText")
       && text && cleanText(text) === text && (!isTitle || !/[\r\n]/.test(text));
@@ -1513,6 +1514,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (ranged === "boundary") return;
     const selection = ranged;
     if (!selection || deletion && selection.from === selection.to) { session.refuse(deletion ? UNSUPPORTED : STALE); return; }
+    if (cell instanceof HTMLInputElement && !deletion) {
+      text = titleInsertion(cell.value, selection.from, selection.to, text);
+      if (!text) return;
+    }
     const buffered = draft;
     if (buffered && !buffered.deletion && insideDraft(buffered, cell, selection)) {
       reviseDraft(buffered, selection, text);
@@ -1569,6 +1574,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const liveTitle = native.document().title;
     if (current.stale || liveEl.value !== shownTitle || shownTitle !== liveTitle) { session.refuse(STALE); return; }
     const { from, to } = current.selection;
+    const inserted = text && titleInsertion(liveTitle, from, to, text);
+    if (text && !inserted) return;
     if (cutData) {
       if (from === to) return;
       cutData.setData("text/plain", liveTitle.slice(from, to));
@@ -1579,11 +1586,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const start = native.commands.anchorText(target, from), end = from === to ? start : native.commands.anchorText(target, to);
     if (start.kind === "refused" || end.kind === "refused") { session.refuse(STALE); return; }
     const before = backward && from !== to ? { anchor: end.range, head: start.range } : anchored.range;
-    const step = text ? native.commands.replaceTitle.withSelection(before, anchored.range, text)
+    const step = inserted ? native.commands.replaceTitle.withSelection(before, anchored.range, inserted)
       : native.commands.deleteTitle.withSelection(before, anchored.range);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
-    const landing = from + text.length;
+    const landing = from + inserted.length;
     const after = native.commands.anchorText(target, landing);
     if (after.kind === "anchored") step.recordAfter(after.range);
     publish();
@@ -1631,9 +1638,13 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     endComposition(draft, event.data);
   }
 
-  function endComposition(buffered: Draft, text: string): void {
+  function endComposition(buffered: Draft, committed: string): void {
     const cell = buffered.cell;
     const nested = composingInside;
+    const original = nested ?? buffered;
+    const text = buffered.field === "title"
+      ? titleInsertion(original.html, original.selection.from, original.selection.to, committed)
+      : committed;
     composingInside = null;
     buffered.composing = false;
     if (nested) {

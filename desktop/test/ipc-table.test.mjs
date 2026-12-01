@@ -71,6 +71,7 @@ const REGISTERED_BEFORE_SPLIT = [
   "splitpage:get-session-info invoke", "splitpage:get-app-version-sync sendSync", "splitpage:tab-boot-sync sendSync",
   "splitpage:open-external send", "splitpage:set-theme send", "splitpage:video-file-grant invoke",
   "splitpage:video-file-open invoke", "splitpage:video-path-open invoke",
+  "splitpage:reveal-path invoke", "splitpage:pick-asset-path invoke",
   "splitpage:bundle-file invoke", "splitpage:bundle-move invoke", "splitpage:bundle-cancel send",
   "splitpage:bundle-create-plan invoke", "splitpage:bundle-path invoke", "splitpage:bundled-file-open invoke",
   "splitpage:video-thumbnail invoke", "splitpage:update-status invoke",
@@ -403,7 +404,7 @@ test("the relay account channel is app-only and carries a relay scope and typed 
 test("outside test mode, main.ts's real groups register the same pairs in order, minus every test-only channel", () => {
   const seen = registerThroughMain({ testMode: false });
   const expected = [...REGISTERED_BEFORE_SPLIT, ...REGISTERED_AFTER_SPLIT].filter((pair) => !pair.startsWith("splitpage:test-"));
-  assert.equal(expected.length, 66);
+  assert.equal(expected.length, 68);
   assert.deepEqual(seen, expected);
   for (const pair of seen) {
     const [name, direction] = pair.split(" ");
@@ -712,6 +713,23 @@ test("the stored-video-path channel takes one string and the link's size from th
     assert.ok(checkArgs(c.argsSchema, bad), "refuses " + JSON.stringify(bad));
   }
   assert.ok(!channelsForOrigin(TABSTRIP_ORIGIN).some((row) => row.name === c.name), "never the tab strip's");
+});
+
+test("Post asset channels accept only an app-page path or an argument-free picker request", () => {
+  const reveal = channelFor("splitpage:reveal-path", "invoke");
+  const pick = channelFor("splitpage:pick-asset-path", "invoke");
+  assert.deepEqual(reveal.argsSchema, ["string"]);
+  assert.deepEqual(pick.argsSchema, []);
+  for (const channel of [reveal, pick]) {
+    assert.deepEqual(channel.allowedOrigins, [APP_ORIGIN]);
+    assert.ok(!channel.testOnly);
+  }
+  assert.equal(checkArgs(reveal.argsSchema, ["edit/gfx/title-card.mogrt"]), null);
+  assert.equal(checkArgs(pick.argsSchema, []), null);
+  for (const args of [[], [null], [42], [{ path: "sound.wav" }], ["sound.wav", "/other"]]) {
+    assert.ok(checkArgs(reveal.argsSchema, args));
+  }
+  assert.ok(checkArgs(pick.argsSchema, ["/some/folder"]));
 });
 
 test("the bundle channels take tokens, names and job ids, plus checked source paths for Create bundle, from the app page only", () => {

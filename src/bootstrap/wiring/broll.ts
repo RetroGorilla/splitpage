@@ -48,7 +48,7 @@ export function mountBrollFeature(): BrollRecordsMount {
       caretSpot: ensureTrailingCaretSpot,
       position: domToPos,
       anchors: {
-        inRows: (rows) => anchorBrollInGivenRows(portDocument.current(), rows, { readers: text.productionReaders, ids: randomIds, cellOf: text.cellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined }),
+        inRows: (rows) => anchorBrollInGivenRows(portDocument.current(), rows, { readers: text.productionReaders, ids: randomIds, cellOf: text.cellOf, scriptCellOf: text.scriptCellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined }),
         htmlLines: brollHtmlLines,
         keyHtml: brollKeyHtml
       },

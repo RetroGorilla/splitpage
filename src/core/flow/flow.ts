@@ -1,8 +1,7 @@
 import { findAllMatches, findInCell } from "../text/search.ts";
 import { endsSentence } from "../text/sentences.ts";
 import { toPlainText } from "../text/projections.ts";
-import { MAX_MORE, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
-import type { VideoLink } from "../document/gallery.ts";
+import { foldGallerySlots, galleryJoinRefusal, migrateGallery, rowSlots, setRowSlots } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
 import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrder, withSceneFirstBeat, newScene } from "../document/scenes.ts";
@@ -69,6 +68,7 @@ export interface FlowEdit {
   readonly removedComments: readonly string[];
   readonly selection: FlowRange;
   readonly notice?: string | undefined;
+  readonly noticeTone?: "warn";
   readonly clipboard?: Pick<DocumentShape, "comments" | "people" | "productionTags" | "brollShots">;
 }
 
@@ -533,28 +533,6 @@ function statusRank(status: unknown): number {
   return typeof status === "string" ? STATUS_RANK[status] ?? 0 : 0;
 }
 
-function joinedPictures(prev: FlowRow, row: FlowRow): ReturnType<typeof rowSlots> {
-  const slots: ReturnType<typeof rowSlots> = [];
-  for (const slot of rowSlots(prev).concat(rowSlots(row))) {
-    const at = slot.ref ? slots.findIndex(item => item.ref?.sha256 === slot.ref?.sha256) : -1;
-    const first = slots[at];
-    if (!first) { slots.push(slot); continue; }
-    const byKey = new Map<string, VideoLink>();
-    for (const link of first.links.concat(slot.links)) {
-      const key = videoLinkKey(link);
-      const kept = byKey.get(key);
-      if (!kept) byKey.set(key, { ...link });
-      else {
-        if (link.poster && !kept.poster) kept.poster = true;
-        if (link.location && !kept.location) kept.location = link.location;
-      }
-    }
-    const links = [...byKey.values()];
-    slots[at] = { ...first, name: first.name || slot.name, annotation: first.annotation || slot.annotation, links };
-  }
-  return slots;
-}
-
 function joinedVisualText(prev: FlowRow, row: FlowRow, ports: FlowPorts): string {
   const first = prev.visualText ?? "", second = row.visualText ?? "";
   if (!cellLength(ports.cells(second))) return first;
@@ -569,22 +547,18 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   const row = doc.rows[index], prev = doc.rows[index - 1];
   if (!row || !prev) return null;
   if (sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id)) return { refused: "A beat can't join across a scene header." };
-  const pictures = joinedPictures(prev, row);
-  if (pictures.length > MAX_MORE + 1) return { refused: "These beats have too many pictures to join. A beat can hold " + (MAX_MORE + 1) + "." };
+  const pictures = foldGallerySlots(rowSlots(prev).concat(rowSlots(row)));
+  const refused = galleryJoinRefusal(pictures);
+  if (refused) return { refused };
   const a = ports.cells(prev.audioText), b = ports.cells(row.audioText);
   const glue = cellLength(a) && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
   ports.trace?.emit({ kind: "join", from: flowIdentity(row.id), into: flowIdentity(prev.id), glue });
   const merged: Record<string, unknown> = { ...prev, audioText: toHtml(joinCells(a, b, glue)), visualText: joinedVisualText(prev, row, ports) };
   if (rowSlots(row).length) setRowSlots(merged, pictures);
   const beforeGallery = rowSlots(merged);
-  migrateGallery(merged, { known: () => null, fromDataUrl: () => null });
+  migrateGallery(merged, { known: () => null, fromDataUrl: () => null }, { limitMalformed: false });
   const afterGallery = rowSlots(merged);
-  const droppedLinks = beforeGallery.reduce((sum, slot) => sum + slot.links.length, 0) - afterGallery.reduce((sum, slot) => sum + slot.links.length, 0);
-  const posterChanges = beforeGallery.some((slot, index) => slot.links.filter(link => link.poster).length > 1
-    && afterGallery[index]?.links.filter(link => link.poster).length === 1);
   const galleryNotices: string[] = [];
-  if (droppedLinks) galleryNotices.push("Left out " + plural(droppedLinks, "picture link") + " under the saved gallery limits.");
-  if (posterChanges) galleryNotices.push("Kept one poster link per picture under the saved gallery limits.");
   if (beforeGallery.length !== afterGallery.length) galleryNotices.push("Removed duplicate or invalid gallery entries under the saved limits.");
   if (beforeGallery.some((slot, index) => slot.name !== afterGallery[index]?.name)) galleryNotices.push("Normalized picture names to the saved limits.");
   if (beforeGallery.some((slot, index) => JSON.stringify(slot.annotation) !== JSON.stringify(afterGallery[index]?.annotation))) galleryNotices.push("Normalized annotation details to the saved limits.");
@@ -593,7 +567,7 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   rows.splice(index - 1, 2, merged as FlowRow);
   const bothVisuals = ports.hasVisual(prev) && ports.hasVisual(row);
   const originals = rowSlots(prev).concat(rowSlots(row));
-  const duplicateDetails = originals.length > pictures.length
+  const duplicateDetails = originals.filter(slot => slot.ref).length > pictures.filter(slot => slot.ref).length
     ? " Combined duplicate pictures and their links; kept the first available name and annotations. Names: " + originals.map(slot => slot.name || "unnamed").join(", ") + "." : "";
   const notice = duplicateDetails || galleryNotices.length ? "Joined the beats." + duplicateDetails + (galleryNotices.length ? " " + galleryNotices.join(" ") : "") : bothVisuals ? "Joined the beats and kept both visuals." : undefined;
   return edit(doc, rows, caretAt(beatPos(prev.id, cellLength(a) + glue.length)), notice ? { notice } : undefined);

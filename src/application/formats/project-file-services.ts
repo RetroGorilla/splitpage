@@ -1,5 +1,12 @@
 import type { DocumentOrigin } from "../../core/migrate.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
+import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
+
+export interface OpenedProjectState {
+  readonly state: ValidatedDocument;
+  readonly kind: string;
+  readonly galleryOverflow?: readonly GalleryOverflow[];
+}
 
 export type MarkdownRowChoice = "table" | "keep";
 
@@ -13,7 +20,7 @@ export interface InertPage {
 
 export interface ProjectFileServices {
   readonly migrateRows: (raw: unknown) => ValidatedDocument;
-  readonly migrateDocument: (raw: unknown, origin: DocumentOrigin) => ValidatedDocument;
+  readonly migrateDocument: (raw: unknown, origin: DocumentOrigin, onGalleryOverflow?: ReportGalleryOverflow) => ValidatedDocument;
   readonly sanitizeHtml: (html: string) => string;
   readonly tagFieldOccurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean) => { readonly hits: number; readonly html: string };
   readonly inertBody: (html: string) => InertPage;

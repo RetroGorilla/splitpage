@@ -116,6 +116,16 @@ test("in the browser an attached file keeps only its name and a click says so", 
 
 const PIC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
+test("a second PDF drop fits beside 19 counted links and one PDF", async () => {
+  document.getElementById("toast-host").replaceChildren();
+  const existing = [...Array.from({ length: 19 }, (_, i) => ({ href: "https://example.test/" + i })), { name: "existing.pdf", size: 12 }];
+  await open([{ id: "r1", audioText: "One.", visualImage: PIC, imageLinks: existing }]);
+  drop("r1", pdf(), null);
+  await until(() => links("r1").some(link => link.name === "brief.pdf"), "the second PDF");
+  assert.deepEqual(links("r1"), [...existing, { name: "brief.pdf", size: 12 }]);
+  assert.ok(!toasts().some(t => t.includes("is full")));
+});
+
 test("taking a video's link off keeps the file attached beside it, through a save and reopen", async () => {
   await open([
     { id: "r1", visualText: "Wide", audioText: "One.", status: "todo", visualImage: PIC,

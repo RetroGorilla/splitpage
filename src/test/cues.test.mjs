@@ -120,6 +120,15 @@ test("coming in: a line starting SFX: or Music: in the Audio column becomes one;
   assert.equal(audioDirectionsHtml("Nothing here"), "Nothing here");
 });
 
+test("coming in with directions kept as directions: a line whose SFX: sits in a stage direction is not a cue", () => {
+  const DIR = (inner) => `<span class="stage-dir">${inner}</span>`;
+  const cell = fromHtml(DIR("SFX: tap") + " Hello.<br>SFX: boom<br>SFX" + DIR(": x") + " y<br> " + DIR("music:") + " low");
+  assert.equal(toHtml(importCues(cell, true)),
+    DIR("SFX: tap") + " Hello.<br>" + CUE("SFX: boom") + "<br>SFX" + DIR(": x") + " y<br> " + DIR("music:") + " low");
+  assert.equal(spokenText(importCues(cell, true)), "Hello.\nSFX y\n low");
+  assert.ok(toHtml(importCues(cell)).startsWith(CUE(DIR("SFX: tap") + " Hello.")));
+});
+
 test("the Visual column has none: a pasted one is its words", () => {
   assert.deepEqual(flattenCues(fromHtml(CUE("SFX: a"))), [T("SFX: a")]);
 });

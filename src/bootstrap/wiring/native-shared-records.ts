@@ -9,7 +9,7 @@ import type { RecordCommandRun } from "../../application/commands/shared-records
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
-import { cappedName, cappedText, plainText } from "../../core/document/text-policy.ts";
+import { PATH_MAX, cappedName, cappedText, plainText } from "../../core/document/text-policy.ts";
 import { PERSON_NAME_MAX, personNamed } from "../../core/production/records.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
@@ -17,7 +17,7 @@ import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
 import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
 import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/document/validated.ts";
 import type { RowStatusId } from "../../core/document/timing.ts";
-import { addGalleryPicture, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
+import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { compressImageFile } from "../../features/rows/beat-media.ts";
 import { capabilities } from "./ports/capabilities.ts";
@@ -106,14 +106,15 @@ export function createNativeEditorRecords(
       const name = cappedName(String(raw ?? ""), 80);
       return isBlankTagName(name) ? NOTHING_RAN : changeRegistry({ kind: "create", collection: "tags", fields: { cat, name } });
     },
-    updateTags: (tags, { owner, notes, status }) => {
+    updateTags: (tags, { owner, notes, path, status }) => {
       const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
       if (ownerName === "") return NOTHING_RAN;
       return changeRegistry({
         kind: "updateTags",
         tags: tags.map(({ cat, name }) => ({ cat, name })),
         fields: { ...(owner && "id" in owner ? { owner: owner.id } : {}),
-          ...(notes === undefined ? {} : { notes }), ...(typeof status === "string" ? { status } : {}) },
+          ...(notes === undefined ? {} : { notes }), ...(path === undefined ? {} : { path: cappedText(path, PATH_MAX) }),
+          ...(typeof status === "string" ? { status } : {}) },
         ...(ownerName === undefined ? {} : { ownerName }), ...(typeof status === "object" ? { cycle: true } : {})
       }, () => {
         if (native.isClosingOrClosed()) return false;
@@ -204,11 +205,13 @@ export function createNativeEditorRecords(
       }
       const number = documentReader.numbering().beats[rowId]?.full ?? "";
       const message = (refs.length === 1 ? "Picture" : "Pictures") + (slot === undefined ? " added to" : " replaced in") + " beat " + number;
+      let full = 0;
       gallery(rowId, message, row => {
         if (slot !== undefined && refs[0]) return replaceGalleryPicture(row, slot, refs[0].ref, refs[0].name);
-        for (const { ref, name } of refs) addGalleryPicture(row, ref, name);
-        return true;
+        full = refs.filter(({ ref, name }) => addGalleryPicture(row, ref, name) === -1).length;
+        return full < refs.length;
       }, slot === undefined ? shas : undefined);
+      if (full) notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)), "warn");
     } catch {
       notices.show("Could not use that image.", "error");
     }

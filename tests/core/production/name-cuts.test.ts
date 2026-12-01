@@ -14,6 +14,7 @@ const x = (n: number): string => "x".repeat(n);
 const cells = mapDecoder();
 const EMPTY = cells.html([]);
 const readers = readersOver(cells);
+const tagReaders = { cellOf: readers.cellOf, scriptCellOf: readers.cellOf };
 const NO_MEDIA: MediaTagWriter = function () { throw new Error("no cell here holds media"); };
 
 function emptyDoc(): TagState & ValidatedDocument {
@@ -37,9 +38,9 @@ test("a quick-add line is cut by code point, and a cut after a space keeps no sp
 
 test("tagging every mention writes the tag name cut by code point, with no space at the cut (#344, #419)", () => {
   const html = cells.html([T("the mug and the mug")]);
-  assert.equal(tagFieldOccurrences(html, "mug", "prop", x(79) + GRIN + "z", false, 0, readers, NO_MEDIA).html,
+  assert.equal(tagFieldOccurrences(html, "mug", "prop", x(79) + GRIN + "z", false, 0, tagReaders, NO_MEDIA).html,
     toHtml([T("the "), tag("prop", x(79) + GRIN, "mug"), T(" and the mug")]));
-  assert.equal(bulkTagCell(html, "mug", "prop", "  " + x(79) + " y", false, false, readers, NO_MEDIA).html,
+  assert.equal(bulkTagCell(html, "mug", "prop", "  " + x(79) + " y", false, false, tagReaders, NO_MEDIA).html,
     toHtml([T("the "), tag("prop", x(79), "mug"), T(" and the "), tag("prop", x(79), "mug")]));
 });
 

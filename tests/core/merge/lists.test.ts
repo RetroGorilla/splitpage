@@ -217,6 +217,106 @@ test("production tags: saved folds with different IDs retain both primary notes 
   assert.equal(result[0]?.sharedFold, true);
 });
 
+const tagNotes = (base: string | null, mine: string, theirs: string) => {
+  const out = mergeProductionTags(base === null ? [] : [tag("t_mug", "Mug", { notes: base })], [tag("t_mug", "Mug", { notes: mine })],
+    [tag("t_mug", "Mug", { notes: theirs })]);
+  assert.equal(out.length, 1);
+  return { notes: out[0]?.notes, unmerged: out[0]?.unmergedEdits };
+};
+const SHOT_TEXT_KEYS = ["notes", "audioRef", "location"];
+const shotText = (key: string, base: string | null, mine: string, theirs: string) =>
+  mergeBrollShots(base === null ? [] : [shot("b1", { [key]: base })], [shot("b1", { [key]: mine })], [shot("b1", { [key]: theirs })])[0]?.[key];
+
+test("production tags: my notes edit is kept when their copy left the notes as in the base (#1899)", () => {
+  assert.deepEqual(tagNotes("Two rolls", "Two rolls\nZippo", "Two rolls"), { notes: "Two rolls\nZippo", unmerged: undefined });
+  assert.deepEqual(tagNotes("Two rolls", "", "Two rolls"), { notes: "", unmerged: undefined }, "clearing is an edit");
+  const base = [tag("t_mug", "Mug", { notes: "Two rolls" })], mine = [tag("t_mug", "Mug", { notes: "Two rolls\nZippo" })];
+  const before = JSON.stringify([base, mine]);
+  mergeProductionTags(base, mine, base);
+  assert.equal(JSON.stringify([base, mine]), before);
+});
+
+test("production tags: their notes edit is kept when my copy left the notes as in the base (#1899)", () => {
+  assert.deepEqual(tagNotes("Two rolls", "Two rolls", "Two rolls\nZippo"), { notes: "Two rolls\nZippo", unmerged: undefined });
+  assert.deepEqual(tagNotes("Two rolls", "Two rolls", ""), { notes: "", unmerged: undefined }, "clearing is an edit");
+});
+
+test("production tags: notes both sides edited keep theirs and carry mine as an unmerged edit, as a shared fold does (#1899)", () => {
+  assert.deepEqual(tagNotes("Two rolls", "Mine", "Theirs"), { notes: "Theirs", unmerged: [{ field: "notes", value: "Mine" }] });
+  assert.deepEqual(tagNotes("Two rolls", "Zippo", "Zippo"), { notes: "Zippo", unmerged: undefined }, "the same edit on both sides");
+  assert.deepEqual(tagNotes("Two rolls", "", "Theirs"), { notes: "Theirs", unmerged: undefined }, "an empty note is not kept aside");
+  assert.deepEqual(tagNotes("Two rolls", "Mine", ""), { notes: "", unmerged: [{ field: "notes", value: "Mine" }] });
+});
+
+test("production tags: notes neither side edited, or with no base entry, merge as before (#1899)", () => {
+  assert.deepEqual(tagNotes("Two rolls", "Two rolls", "Two rolls"), { notes: "Two rolls", unmerged: undefined });
+  assert.deepEqual(tagNotes("", "", ""), { notes: "", unmerged: undefined });
+  assert.deepEqual(tagNotes(null, "Mine", ""), { notes: "Mine", unmerged: undefined }, "with no base entry, filled beats empty");
+  assert.deepEqual(tagNotes(null, "Mine", "Theirs"), { notes: "Theirs", unmerged: undefined }, "with no base entry theirs stays");
+});
+
+test("production tags: a notes conflict keeps both edits without creating owner or status alternatives on a same-name fold (#1899)", () => {
+  const mug = tag("t_mug", "Mug", { notes: "Base", owner: "p1", status: "have" });
+  const cup = tag("t_cup", "Cup", { owner: "p2", status: "sourcing" });
+  const mine = [{ ...mug, name: "Goblet", notes: "Mine" }, cup];
+  const theirMug = { ...mug, notes: "Theirs" };
+  const theirCup = { ...cup, name: "Goblet" };
+  const merged = mergeProductionTags([mug, cup], mine, [theirMug, theirCup]);
+  assert.deepEqual(merged, [tag("t_mug", "Goblet", {
+    notes: "Theirs", owner: "p1", status: "have", unmergedEdits: [{ field: "notes", value: "Mine" }]
+  })]);
+  const folded = mergeProductionTags([mug, cup], mine, [{ ...theirCup, notes: "Cup note" }, theirMug]);
+  assert.deepEqual(folded, [tag("t_cup", "Goblet", {
+    notes: "Cup note", owner: "p2", status: "have", unmergedEdits: [
+      { field: "notes", value: "Mine" }, { field: "notes", value: "Theirs" }
+    ]
+  })]);
+});
+
+test("production tags: a notes merge is the same whichever side made the edit (#1899)", () => {
+  for (const [base, a, b] of [["Two rolls", "Two rolls\nZippo", "Two rolls"], ["Two rolls", "", "Two rolls"], ["x", "x", "x"], ["x", "y", "y"]]) {
+    assert.deepEqual(tagNotes(base as string, a as string, b as string), tagNotes(base as string, b as string, a as string), JSON.stringify([base, a, b]));
+  }
+  const kept = (mine: string, theirs: string) => {
+    const r = tagNotes("Two rolls", mine, theirs);
+    return [r.notes, ...(r.unmerged ?? []).map((e) => e.value)].sort();
+  };
+  assert.deepEqual(kept("Mine", "Theirs"), ["Mine", "Theirs"]);
+  assert.deepEqual(kept("Theirs", "Mine"), ["Mine", "Theirs"], "both edits survive whichever side is which");
+});
+
+test("b-roll shots: my edit to notes, audio or location is kept when their copy left it as in the base (#1899)", () => {
+  for (const key of SHOT_TEXT_KEYS) {
+    assert.equal(shotText(key, "Two rolls", "Two rolls, wide", "Two rolls"), "Two rolls, wide", key);
+    assert.equal(shotText(key, "Two rolls", "", "Two rolls"), "", key + ": clearing is an edit");
+  }
+});
+
+test("b-roll shots: their edit to notes, audio or location is kept when my copy left it as in the base (#1899)", () => {
+  for (const key of SHOT_TEXT_KEYS) {
+    assert.equal(shotText(key, "Two rolls", "Two rolls", "Two rolls, wide"), "Two rolls, wide", key);
+    assert.equal(shotText(key, "Two rolls", "Two rolls", ""), "", key + ": clearing is an edit");
+  }
+});
+
+test("b-roll shots: notes, audio or location both sides edited keep theirs; untouched or with no base merge as before (#1899)", () => {
+  for (const key of SHOT_TEXT_KEYS) {
+    assert.equal(shotText(key, "Two rolls", "Mine", "Theirs"), "Theirs", key + ": both edited");
+    assert.equal(shotText(key, "Two rolls", "Two rolls", "Two rolls"), "Two rolls", key + ": untouched");
+    assert.equal(shotText(key, null, "Mine", ""), "Mine", key + ": with no base entry, filled beats empty");
+    assert.equal(shotText(key, null, "Mine", "Theirs"), "Theirs", key + ": with no base entry theirs stays");
+  }
+});
+
+test("b-roll shots: a one-sided edit to notes, audio or location merges the same whichever side made it (#1899)", () => {
+  for (const key of SHOT_TEXT_KEYS) {
+    for (const [base, a, b] of [["Two rolls", "Two rolls, wide", "Two rolls"], ["Two rolls", "", "Two rolls"], ["x", "y", "y"]]) {
+      assert.equal(shotText(key, base as string, a as string, b as string), shotText(key, base as string, b as string, a as string),
+        key + ": " + JSON.stringify([base, a, b]));
+    }
+  }
+});
+
 test("b-roll props: additions on both sides, removals, an ancestor with no list, and the cap", () => {
   const K = prop("t_kettle", "Kettle"), L = prop("t_ladder", "Ladder"), T = prop("t_tripod", "Tripod");
   assert.deepEqual(mergeBrollProps([K], [K, L], [K, T]), [K, T, L]);

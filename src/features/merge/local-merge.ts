@@ -219,7 +219,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     function (t) { const c = tagCategory(t.cat); return (c ? c.label + " " : "") + t.name; },
     function (t) {
       const st = tagStatus(t.status);
-      return mergeItemSummary([t.name, st ? st.label : "Needed", t.owner, t.notes]);
+      return mergeItemSummary([t.name, st ? st.label : "Needed", t.owner, t.notes, t.path]);
     });
   if (tagEntries.length) groups.push({ label: "Production breakdown", entries: tagEntries });
 

@@ -81,9 +81,17 @@ export function mountUndoRoutes(mount: UndoRoutesMount): UndoRoutes {
     return target instanceof realm.Node && mount.roots.some((root) => root.contains(target));
   }
 
+  function editingTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof realm.Element)) return true;
+    if (target instanceof realm.HTMLElement && target.isContentEditable) return true;
+    return target.closest(".cell-editable, [contenteditable]") !== null;
+  }
+
   function onWindowKeydown(e: Event): void {
-    if (inRoot(e.target)) return;
-    key(e as KeyboardEvent);
+    const k = e as KeyboardEvent;
+    if (k.isComposing || k.keyCode === 229) return;
+    if (inRoot(e.target) && editingTarget(e.target)) return;
+    key(k);
   }
 
   function onBeforeInput(e: Event): void {

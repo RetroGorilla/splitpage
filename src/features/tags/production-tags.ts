@@ -52,6 +52,7 @@ let cellOf: ProductionTagPorts["text"]["cellOf"] | null;
 let inertBody: ProductionTagPorts["text"]["inertBody"] | null;
 let sanitizeHtml: ProductionTagPorts["text"]["sanitizeHtml"] | null;
 let productionReaders: ProductionTagPorts["text"]["productionReaders"] | null;
+let tagReaders: Parameters<typeof bulkTagCellWith>[6] | null;
 let productionIndex: ProductionTagPorts["production"] | null;
 let cellEditing: ProductionTagPorts["editing"]["cells"] | null;
 let focusMemory: ProductionTagPorts["editing"]["focus"] | null;
@@ -93,6 +94,72 @@ const TAG_SHORTCUTS: readonly TagShortcut[] = [
 ];
 const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
 const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
+
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const SPACE_CHAR = /\s/;
+
+const INLINE_FORMAT = new Set(["A", "B", "CODE", "DEL", "EM", "I", "MARK", "S", "STRIKE", "STRONG", "SUB", "SUP", "U"]);
+
+// why: only plain formatting joins text into one word; a tag, chip, card, picture, cue or break
+// is a boundary, so a wrap typed beside one starts fresh, as on main
+function crossesFormattingOnly(cellEl: Element, node: Node) {
+  for (let el = node.nodeType === 3 ? node.parentElement : node as Element; el && el !== cellEl; el = el.parentElement) {
+    if (el.getAttribute("contenteditable") === "false" || el.classList.contains("video-embed-card")) return false;
+    const plainSpan = el.tagName === "SPAN" && Array.prototype.every.call(el.classList, function (c: string) { return c === "cmt-anchor"; });
+    if (!plainSpan && !INLINE_FORMAT.has(el.tagName)) return false;
+  }
+  return true;
+}
+
+const COMBINING = /\p{M}/u;
+const fromCode = String.fromCodePoint;
+const ZERO_WIDTH_SPACE = fromCode(0x200B);
+// why: joiners, variation selectors, skin tones and emoji tags only decorate the character before them,
+// so the word test reads that base character, and an emoji-style sequence never counts as a word
+const DECORATION_RANGES: readonly (readonly [number, number])[] =
+  [[0x200C, 0x200D], [0xFE00, 0xFE0F], [0xE0100, 0xE01EF], [0x1F3FB, 0x1F3FF], [0xE0020, 0xE007F]];
+const EMOJI_STYLE = new Set([fromCode(0xFE0F), fromCode(0x20E3)]);
+
+function isDecoration(ch: string) {
+  const code = ch.codePointAt(0) as number;
+  return COMBINING.test(ch) || DECORATION_RANGES.some(function (range) { return code >= range[0] && code <= range[1]; });
+}
+
+function lastCodePoint(text: string) {
+  const last = text.charCodeAt(text.length - 1);
+  return last >= 0xDC00 && last <= 0xDFFF && text.length > 1 ? text.slice(-2) : text.slice(-1);
+}
+
+// why: | and ^ are common in prose (x^2, a|b|c), so a wrap does not open when its symbol is glued
+// to a letter or digit before it
+function gluedToWord(cellEl: Element, node: Text, at: number) {
+  const walker = document.createTreeWalker(cellEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  walker.currentNode = node;
+  let text = node.data.slice(0, at), emoji = false;
+  for (;;) {
+    text = text.split(ZERO_WIDTH_SPACE).join("");
+    while (text) {
+      const ch = lastCodePoint(text);
+      if (!isDecoration(ch)) return !emoji && WORD_CHAR.test(ch);
+      if (EMOJI_STYLE.has(ch)) emoji = true;
+      text = text.slice(0, -ch.length);
+    }
+    const prev = walker.previousNode();
+    if (!prev || prev === cellEl || !crossesFormattingOnly(cellEl, prev)) return false;
+    if (prev.nodeType === 3) text = (prev as Text).data;
+  }
+}
+
+function baseIsSpace(chars: readonly string[]) {
+  for (const ch of chars) if (!isDecoration(ch)) return SPACE_CHAR.test(ch);
+  return false;
+}
+
+// why: | and ^ are common in prose (INT | DAY), so they wrap only words they touch on both sides
+function touchesWords(phrase: string) {
+  const chars = Array.from(phrase);
+  return !baseIsSpace(chars) && !baseIsSpace(chars.reverse());
+}
 
 function insideOpenWrap(data: string, before: number, offset: number) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
@@ -230,6 +297,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   if (openAt === -1) return;
   if (rule.open === rule.close && node.data.charAt(openAt - 1) === rule.open) return;
   if (rule.inner && insideOpenWrap(node.data, openAt - 1, offset)) return;
+  if (rule.inner && (gluedToWord(cellEl, node, openAt) || !touchesWords(node.data.slice(openAt + 1, offset - 1)))) return;
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
@@ -298,7 +366,8 @@ export function updateTagGhost(cellEl: Element) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
   for (; openAt >= stop; openAt--) {
     rule = TAG_SHORTCUT_BY_OPEN.get(node.data.charAt(openAt));
-    if (rule?.inner && insideOpenWrap(node.data, openAt - 1, offset)) rule = undefined;
+    if (rule?.inner && (insideOpenWrap(node.data, openAt - 1, offset) || gluedToWord(cellEl, node, openAt) ||
+      baseIsSpace(Array.from(node.data.slice(openAt + 1, offset))))) rule = undefined;
     if (rule) break;
   }
   if (!rule) return;
@@ -522,11 +591,11 @@ function wrapTagInHtml(html: string, cell: readonly Run[], found: readonly TextS
 }
 
 export function tagFieldOccurrences(html: FieldHtml, phrase: unknown, cat: string, name: unknown, countOnly: unknown, onlyOccurrence?: number) {
-  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyOccurrence, (productionReaders as NonNullable<typeof productionReaders>), wrapTagInHtml);
+  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyOccurrence, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
 export function bulkTagCell(html: FieldHtml, phrase: unknown, cat: string, name: unknown, matchCase: unknown, countOnly: unknown) {
-  return bulkTagCellWith(html, phrase, cat, name, matchCase, countOnly, (productionReaders as NonNullable<typeof productionReaders>), wrapTagInHtml);
+  return bulkTagCellWith(html, phrase, cat, name, matchCase, countOnly, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
 function allOccurrencesTagged(doc: DocumentView | null, phrase: unknown, cat: string, name: string) {
@@ -687,6 +756,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
   inertBody = ports.text.inertBody;
   sanitizeHtml = ports.text.sanitizeHtml;
   productionReaders = ports.text.productionReaders;
+  tagReaders = { cellOf: productionReaders.cellOf, scriptCellOf: ports.text.scriptCellOf };
   tagsInField = (productionReaders as NonNullable<typeof productionReaders>).tagsInField;
   productionIndex = ports.production;
   cellEditing = ports.editing.cells;
@@ -760,7 +830,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
         if (withdrawHook) withdrawHook();
         currentDocument = readSession = requestRefresh = runDocumentEdit = sessionStamps = stampDocument = null;
         sharedCommands = null;
-        cellOf = inertBody = sanitizeHtml = productionReaders = null;
+        cellOf = inertBody = sanitizeHtml = productionReaders = tagReaders = null;
         productionIndex = cellEditing = focusMemory = breakUndoCoalescing = viewFlags = showToast = randomIds = recordEdits = null;
         tagsInField = TAG_SHORTCUT_CHARS = cancelRefresh = null;
       }

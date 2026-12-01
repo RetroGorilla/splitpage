@@ -1,0 +1,57 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; F.openFile(new File([JSON.stringify({schema: 2, title: 'Pace check', wordsPerMinute: 150, targetSeconds: 90, rows: [{id: 'r1', visualText: 'Wide', audioText: 'Every morning the town wakes to the same sound.'}]})], 'pace.splitpage')); window.toasts = function(){ return document.getElementById('toast-host').textContent; }; return true; })()
+wait F.state().title === 'Pace check'
+sleep 300
+
+click #runtime-chip
+wait document.getElementById('wpm-editor')
+eval document.getElementById('wpm-input').value = '450'
+click #wpm-save
+sleep 200
+expect document.getElementById('wpm-editor') !== null
+expect document.getElementById('wpm-input').getAttribute('aria-invalid') == true
+expect toasts().includes('Reading speed unchanged — use 60 to 400 words a minute.')
+expect F.state().wordsPerMinute === 150
+eval document.getElementById('wpm-input').value = '59.9'
+click #wpm-save
+sleep 200
+expect document.getElementById('wpm-editor') !== null
+expect F.state().wordsPerMinute === 150
+eval document.getElementById('wpm-input').select()
+type 400.1
+key Enter
+sleep 200
+expect document.getElementById('wpm-editor') !== null
+expect document.getElementById('wpm-input').getAttribute('aria-invalid') == true
+expect F.state().wordsPerMinute === 150
+eval document.getElementById('wpm-input').value = '200'
+click #wpm-save
+sleep 200
+expect document.getElementById('wpm-editor') === null
+expect F.state().wordsPerMinute === 200
+
+click #runtime-chip
+wait document.getElementById('target-input')
+click #target-input
+eval document.getElementById('target-input').select()
+type 0.4s
+key Enter
+sleep 200
+expect document.getElementById('wpm-editor') !== null
+expect document.getElementById('target-input').getAttribute('aria-invalid') == true
+expect toasts().includes('A target needs at least 1 second — try 2:00, 90 or 1m30s. Leave it empty for no target.')
+expect F.state().targetSeconds === 90
+eval document.getElementById('target-input').select()
+type 0
+key Enter
+sleep 200
+expect document.getElementById('wpm-editor') !== null
+expect F.state().targetSeconds === 90
+
+eval document.getElementById('target-input').select()
+key Backspace
+key Enter
+sleep 300
+expect document.getElementById('wpm-editor') === null
+expect !('targetSeconds' in F.state())

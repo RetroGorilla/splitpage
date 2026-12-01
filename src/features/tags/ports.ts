@@ -123,7 +123,7 @@ export interface TagPanelPorts {
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly edits: Pick<DocumentEdits, "edit" | "run" | "stamps">;
   readonly shared: EditorRegistryCommands;
-  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "productionReaders" | "inertBody" | "retagBody" | "sanitizeHtml">;
+  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf" | "productionReaders" | "inertBody" | "retagBody" | "sanitizeHtml">;
   readonly production: Pick<ProductionIndexOwner, "entries" | "current">;
   readonly deletion: Pick<DeleteConfirm, "armedId" | "arm" | "disarm">;
   readonly selection: Pick<ProductionSelection, "selectedKeys" | "selected" | "toggle" | "select" | "prune" | "clear" | "armed" | "disarm">;
@@ -143,7 +143,7 @@ export interface ProductionTagPorts {
   readonly shared: EditorRegistryCommands;
   readonly refresh: { readonly request: CommonDocumentSession["refresh"]; readonly cancel: CommonDocumentSession["cancelRefresh"] };
   readonly stamping: Pick<StandaloneDocumentSession, "stamp">;
-  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "inertBody" | "sanitizeHtml" | "productionReaders">;
+  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf" | "inertBody" | "sanitizeHtml" | "productionReaders">;
   readonly production: () => Pick<ProductionIndexOwner, "entries" | "current" | "recordsPlan" | "derived" | "resetDerived">;
   readonly editing: {
     readonly cells: () => Pick<CellEditing<Element>, "edit" | "sync">;

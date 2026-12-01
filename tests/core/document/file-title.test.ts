@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileTitleChange } from "../../../src/core/document/file-title.ts";
+import { readFileSync } from "node:fs";
+import { TITLE_MAX, fileTitleChange, titleInsertion } from "../../../src/core/document/file-title.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../migrate-ports.ts";
 import { diffStates } from "../../../src/application/editing/undo/history.ts";
@@ -66,4 +67,36 @@ test("file naming fields normalize without adding fields to old scripts, and par
   assert.equal(Object.hasOwn(invalid, "titleVersion"), false);
   const named = migrate({ ...old, titleOrigin: "file", titleVersion: "v3" });
   assert.deepEqual(diffStates(old, named).map((s) => s.op === "docField" ? s.key : s.op).sort(), ["titleOrigin", "titleVersion"]);
+});
+
+test("typed titles keep angle brackets, retain their text limits and reach a fixed point", () => {
+  const migrate = (title: string) => migrateRows({ title, titleOrigin: "user", rows: [] }, fakeMigration().ports);
+  const title = "  Understanding <div>\u0000 and <span>\ud800 tags  ";
+  const doc = migrate(title);
+  assert.equal(doc.title, "  Understanding <div> and <span> tags  ");
+  assert.deepEqual(migrateRows(structuredClone(doc), fakeMigration().ports), doc);
+  const atLimit = "<a>" + "x".repeat(296) + "\u{1f600}";
+  assert.equal(migrate(atLimit + "!").title, atLimit);
+});
+
+test("both title fields use the saved title limit as their native maxlength", () => {
+  const page = readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8");
+  for (const id of ["doc-title", "writer-title"]) {
+    const field = page.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0] ?? "";
+    assert.ok(field, id);
+    assert.match(field, new RegExp('\\bmaxlength="' + TITLE_MAX + '"'), id);
+  }
+});
+
+test("a shared title insertion fills the available UTF-16 units without splitting an emoji", () => {
+  const film = "\u{1F3AC}";
+  assert.equal(titleInsertion("abc", 1, 2, "xyz"), "xyz");
+  assert.equal(titleInsertion("a".repeat(299), 299, 299, film + "b"), "");
+  assert.equal(titleInsertion(film.repeat(149), 0, 0, film + "b"), film);
+  assert.equal(titleInsertion(film.repeat(151), 0, 0, "xy"), "");
+  assert.equal(titleInsertion("a".repeat(300), 300, 300, "x"), "");
+  assert.equal(titleInsertion("a".repeat(300), 10, 20, "b".repeat(15)), "b".repeat(10));
+  assert.equal(titleInsertion("Pilot.", 0, 6, "a".repeat(350) + "."), "a".repeat(300));
+  assert.equal(titleInsertion("a".repeat(294) + "END", 294, 294, "go more"), "go ");
+  assert.equal(titleInsertion("a".repeat(299), 299, 299, " "), " ", "a space that fits is the writer's own");
 });

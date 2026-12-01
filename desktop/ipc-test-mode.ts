@@ -14,7 +14,7 @@ type TestTargetTab = Extract<DesktopWireTestShellResult, { windows: unknown }>["
 function createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab, draftStore,
   draftsPreviousSession, chooseDuplicateLoser, shellStateForWindow, createTab, activateTab, reorderTab,
-  createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens,
+  createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals,
   prompterShare, voiceHelperInstance
 }: DesktopTestModeIpcDependencies) {
   function registerTestModeIpc({ ipcHandle, ipcOn }: Parameters<DesktopRegisterIpcGroup>[0]) {
@@ -132,6 +132,8 @@ function createTestModeIpc({
             return testChromiumLaunches.slice();
           case "videoFileOpens":
             return testVideoOpens.slice();
+          case "pathReveals":
+            return testPathReveals.slice();
           case "prompterShareStatus":
             return prompterShare() ? (prompterShare() as NonNullable<ReturnType<typeof prompterShare>>).status() : { listening: false, port: null, shares: [] };
           case "voiceStatus":

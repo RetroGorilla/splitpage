@@ -113,12 +113,25 @@ export function cueShortcut(cell: CellInput, pos: number): Run[] | null {
   return range ? setMark(cell, range.from, range.to, "cue", true) : null;
 }
 
-export function importCues(cell: CellInput): Run[] {
+function directionAt(runs: readonly Run[]): boolean[] {
+  const dir: boolean[] = [];
+  runs.forEach(function (r) {
+    if (r.atom) { dir.push(false); return; }
+    for (let i = 0; i < r.text.length; i++) dir.push(!!r.marks.dir);
+  });
+  return dir;
+}
+
+export function importCues(cell: CellInput, directionsNeverCue = false): Run[] {
   let out = normalizeCell(cell);
   const p = projection(out);
   if (!/(sfx|music)[ \t\u00a0]*:/i.test(p)) return out;
+  const dir = directionsNeverCue ? directionAt(out) : [];
   cueLines(out).forEach(function (l) {
-    if (!l.cue && CUE_LINE_RE.test(p.slice(l.from, l.to))) out = setMark(out, l.from, l.to, "cue", true);
+    if (l.cue) return;
+    const m = CUE_LINE_RE.exec(p.slice(l.from, l.to));
+    if (!m || dir.slice(l.from, l.from + m[0].length).some(Boolean)) return;
+    out = setMark(out, l.from, l.to, "cue", true);
   });
   return out;
 }

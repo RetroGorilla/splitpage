@@ -16,7 +16,8 @@ import { cuesInCell, editCues } from "../text/cues.ts";
 import { retag, setMark } from "../text/edits.ts";
 import type { TextSpan } from "../text/edits.ts";
 import { toHtml } from "../text/html.ts";
-import { OBJ, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
+import type { CellDecoder } from "../text/ports.ts";
+import { OBJ, holdsMedia, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import type { FieldHtml, FieldTag, ProductionReaders, ProductionRow } from "./ports.ts";
 
@@ -30,6 +31,7 @@ export type RegistryTag = {
   name: string;
   owner?: string | undefined;
   notes?: string | undefined;
+  path?: string | undefined;
   status?: string | undefined;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
 };
@@ -55,6 +57,7 @@ export type ProductionEntry = {
   orphaned: boolean;
   owner: string;
   notes: string;
+  path?: string | undefined;
   status: TagStatusId;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
 };
@@ -84,6 +87,8 @@ export type TagWrite = { hits: number; html: FieldHtml };
 export type BulkTagResult = { hits: number; inTags: number; skipped: number; html: FieldHtml };
 
 type CellReader = Pick<ProductionReaders, "cellOf">;
+
+type TagCellReader = CellReader & { readonly scriptCellOf: CellDecoder };
 
 export function registryIndex(registry: RegistryList, cat: string, name: unknown): number {
   const key = registryKey(cat, name);
@@ -192,8 +197,8 @@ export function cueCutRenames(rows: readonly ProductionRow[] | null | undefined,
 export function registrySignature(tags: RegistryList): unknown[] {
   const sig: unknown[] = [];
   tags.forEach(function (t) {
-    if (!t) { sig.push(null, null, null, null, null, null, null); return; }
-    sig.push(t.cat, t.name, t.owner, t.notes, t.status, t.id, t.unmergedEdits && JSON.stringify(t.unmergedEdits));
+    if (!t) { sig.push(null, null, null, null, null, null, null, null); return; }
+    sig.push(t.cat, t.name, t.owner, t.notes, t.status, t.id, t.unmergedEdits && JSON.stringify(t.unmergedEdits), t.path);
   });
   return sig;
 }
@@ -209,7 +214,7 @@ function sameFieldTags(a: readonly FieldTag[], b: readonly FieldTag[]): boolean 
 }
 
 const ROW_SIG_SLOTS = 5;
-const TAG_SIG_SLOTS = 7;
+const TAG_SIG_SLOTS = 8;
 
 export function refreshedProductionIndex(ix: ProductionIndex, state: TagState, readers: ProductionReaders): ProductionIndex | null {
   const rows = state.rows, tags = state.productionTags;
@@ -240,7 +245,7 @@ export function refreshedProductionIndex(ix: ProductionIndex, state: TagState, r
     if (!t) { if (ts[j] !== null) return null; continue; }
     if (ts[j] !== t.cat || ts[j + 1] !== t.name || ts[j + 2] !== t.owner ||
         ts[j + 3] !== t.notes || ts[j + 4] !== t.status || ts[j + 5] !== t.id ||
-        ts[j + 6] !== (t.unmergedEdits && JSON.stringify(t.unmergedEdits))) return null;
+        ts[j + 6] !== (t.unmergedEdits && JSON.stringify(t.unmergedEdits)) || ts[j + 7] !== t.path) return null;
   }
   if (!rs) return ix;
   return { entries: ix.entries, unregistered: ix.unregistered, rowCount: ix.rowCount, rowSig: rs, tagSig: ix.tagSig };
@@ -270,6 +275,7 @@ export function deriveProductionIndex(state: Frozen<ValidatedDocument>, readers:
       orphaned: !liveMatch,
       owner: t.owner || "",
       notes: t.notes || "",
+      ...(t.path ? { path: t.path } : {}),
       status: tagStatusId(t.status) || TAG_STATUS_IDS[0],
       ...(t.unmergedEdits?.length ? { unmergedEdits: t.unmergedEdits } : {})
     });
@@ -472,21 +478,18 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
   return out;
 }
 
-export function holdsMedia(html: FieldHtml): boolean {
-  return /<img[\s>]|video-embed-card/i.test(html || "");
-}
-
 function writeTags(
   html: FieldHtml,
   cell: readonly Run[],
   found: readonly TextSpan[],
   cat: string,
   name: unknown,
+  readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   if (!found.length) return { hits: 0, html: html };
   const clean = cappedText(name, 80);
-  if (holdsMedia(html)) {
+  if (holdsMedia(readers.scriptCellOf(html == null ? "" : html))) {
     const wrapped = writeMedia(html as string, cell, found, cat, clean);
     return wrapped === null ? { hits: 0, html: html } : { hits: found.length, html: wrapped };
   }
@@ -507,14 +510,14 @@ export function tagFieldOccurrences(
   name: unknown,
   countOnly: unknown,
   onlyOccurrence: number | undefined,
-  readers: CellReader,
+  readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   const cell = decodeField(readers, html);
   let found = tagOccurrences(cell, phrase);
   if (countOnly) return { hits: found.length, html: html };
   if (onlyOccurrence !== undefined) found = found[onlyOccurrence] ? [found[onlyOccurrence] as TextSpan] : [];
-  return writeTags(html, cell, found, cat, name, writeMedia);
+  return writeTags(html, cell, found, cat, name, readers, writeMedia);
 }
 
 function wholeWordHits(text: string, needle: string, matchCase: unknown): TextSpan[] {
@@ -542,7 +545,7 @@ export function bulkTagCell(
   name: unknown,
   matchCase: unknown,
   countOnly: unknown,
-  readers: CellReader,
+  readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): BulkTagResult {
   const needle = String(phrase == null ? "" : phrase).trim();
@@ -570,7 +573,7 @@ export function bulkTagCell(
   if (countOnly || !found.length) {
     return { hits: found.length, inTags: inTags, skipped: skipped, html: html };
   }
-  const res = writeTags(html, cell, found, cat, name, writeMedia);
+  const res = writeTags(html, cell, found, cat, name, readers, writeMedia);
   return { hits: res.hits, inTags: inTags, skipped: skipped + found.length - res.hits, html: res.html };
 }
 

@@ -201,6 +201,8 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       (this._videoPathOpens = this._videoPathOpens || []).push(storedPath);
       return Promise.resolve(this._videoPathAnswer || { ok: true });
     },
+    revealPath: () => Promise.resolve({ ok: false, code: "UNAVAILABLE" }),
+    pickAssetPath: () => Promise.resolve(null),
     bundleVideoFile: function (token: string, job: string, onProgress?: Parameters<DesktopPort["bundleVideoFile"]>[2]) {
       (this._bundleCalls = this._bundleCalls || []).push({ token, job });
       const name = this._videoGrants && this._videoGrants[token];

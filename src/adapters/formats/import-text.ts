@@ -1,5 +1,6 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
 import { MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import { signedAsStackedCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
   const norm = String(text || "").replace(/\r\n/g, "\n").trim();
@@ -20,7 +21,7 @@ const VISUAL_LABEL_RE = /^\s*(visual|video|scene|shot|b-?roll|image|screen)\s*:\
 const AUDIO_LABEL_RE = /^\s*(audio|vo|voiceover|voice-over|narration|dialogue|script)\s*:\s*(.*)$/i;
 
 export function detectTwoColumnFormat(text: string) {
-  if (parseStackedMarkdownExport(text)) return "stacked";
+  if (parseStackedMarkdownExport(text, false)) return "stacked";
   const norm = markdownExportScript(String(text || "")).replace(/\r\n/g, "\n");
   const lines = norm.split("\n");
   const nonBlank = lines.filter(function (l) { return l.trim() !== ""; });
@@ -48,7 +49,11 @@ const MD_MARKER_RE = /<sup>\d+<\/sup>/g;
 const MD_VISUAL_LEAD_RE = /^\*Visual —\*\s?/;
 const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
 
-function parseStackedMarkdownExport(text: string) {
+function writtenTailAt(lines: readonly string[], at: number): boolean {
+  return lines[at - 2] === "---" && lines[at - 1] === "" && lines[at + 1] === "" && (lines[at] as string).trim() === lines[at];
+}
+
+function parseStackedMarkdownExport(text: string, commonMark: boolean) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   let i = 0;
   while (i < lines.length && !(lines[i] as string).trim()) i++;
@@ -61,7 +66,8 @@ function parseStackedMarkdownExport(text: string) {
 
   const beats: string[][] = [], timed: boolean[] = [];
   for (; i < lines.length; i++) {
-    if (MD_EXPORT_TAIL_RE.test((lines[i] as string))) break;
+    // why: the writer's tail follows a beat's closing rule; a typed "## Comments" line stays in its beat.
+    if (MD_EXPORT_TAIL_RE.test((lines[i] as string)) && (!commonMark || writtenTailAt(lines, i))) break;
     if (MD_BEAT_HEADING_RE.test((lines[i] as string).trim())) {
       beats.push([]);
       timed.push((lines[i] as string).indexOf("·") !== -1);
@@ -86,10 +92,11 @@ function parseStackedMarkdownExport(text: string) {
       for (k++; k < sc.length && (sc[k] as string).trim(); k++) visual.push((sc[k] as string));
     }
     const audio = sc.slice(k).join("\n").trim();
-    return {
+    const row = {
       visualText: cellText(visual.join("\n")).trim(),
       audioText: /^(?:_\(blank scene\)_|_\(blank beat\)_)$/.test(audio) ? "" : cellText(audio)
     };
+    return commonMark ? { ...row, commonMark: true } : row;
   });
 }
 
@@ -157,10 +164,13 @@ function parseAlternatingLines(text: string) {
 }
 
 function parseTwoColumnText(text: string) {
+  // why: the checksum covers the whole file, so it is checked before a tail or table is cut away.
+  const signed = signedAsStackedCommonMark(String(text || "")) ? parseStackedMarkdownExport(text, true) : null;
+  if (signed) return signed;
   text = markdownExportScript(text);
   const detected = detectTwoColumnFormat(text);
   let rows;
-  if (detected === "stacked") return parseStackedMarkdownExport(text);
+  if (detected === "stacked") return parseStackedMarkdownExport(text, false);
   if (detected === "table") rows = parseMarkdownTable(text);
   else if (detected === "tab") rows = parseTabDelimited(text);
   else if (detected === "labels") rows = parseLabeledLines(text);

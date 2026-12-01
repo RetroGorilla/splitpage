@@ -16,6 +16,7 @@ interface StoredEntry {
 }
 
 const DEFAULT_DOS_DATE = 0x21;
+const UTF8_NAME_FLAG = 0x0800;
 
 let crcTable: Uint32Array | null = null;
 
@@ -54,13 +55,14 @@ export function zipWrite(entries: readonly ZipEntry[], day?: Date | null): Uint8
   for (const e of entries) {
     const nameB = strBytes(e.name);
     const crc = crc32(e.data);
+    const flags = nameB.length === e.name.length ? 0 : UTF8_NAME_FLAG;
     const lh = concatBytes([
-      u32(0x04034b50), u16(20), u16(0), u16(0), u16(dosTime), u16(dosDate),
+      u32(0x04034b50), u16(20), u16(flags), u16(0), u16(dosTime), u16(dosDate),
       u32(crc), u32(e.data.length), u32(e.data.length), u16(nameB.length), u16(0), nameB
     ]);
     local.push(lh, e.data);
     central.push(concatBytes([
-      u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(dosTime), u16(dosDate),
+      u32(0x02014b50), u16(20), u16(20), u16(flags), u16(0), u16(dosTime), u16(dosDate),
       u32(crc), u32(e.data.length), u32(e.data.length),
       u16(nameB.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), nameB
     ]));

@@ -42,7 +42,7 @@ export interface SurfacePorts {
   readonly syncBeat: (rowId: string, runs: readonly Run[]) => void;
   readonly commit: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null) => FlowOutcome;
   readonly undo: (dir: "undo" | "redo") => void;
-  readonly notice: (text: string) => void;
+  readonly notice: (text: string, tone?: "warn") => void;
   readonly changed: () => void;
   readonly selectionPlaced?: () => void;
   readonly selectionMoved: (range: FlowRange | null) => void;
@@ -488,7 +488,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     paint();
     if (focus) place(outcome.selection, true);
     else ports.heldSelection.rememberFlow(epoch, outcome.selection);
-    if (outcome.notice) ports.notice(outcome.notice);
+    if (outcome.notice) ports.notice(outcome.notice, outcome.noticeTone);
     ports.changed();
     noteSelection();
     return outcome;

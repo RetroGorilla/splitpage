@@ -11,3 +11,7 @@ key ctrl KeyZ
 eval window.html=new DataTransfer();html.setData('text/html','<table data-splitpage-scenes="'+data.getData('application/x-splitpage-scenes').replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'"><tr><td>Copied visual</td><td>Copied beat</td></tr></table>');W.place({anchor:bp('b',0),head:bp('b',0)});clip('paste',html)
 expect F.state().rows.map(function(r){return r.audioText}).join('|') === 'Alpha|Copied beat|Bravo' && F.state().rows[1].visualText === 'Copied visual'
 expect !F.state().rows[1].paragraphStart && !F.state().rows[2].paragraphStart && W.check().length === 0
+key ctrl KeyZ
+eval window.overflowLinks=Array.from({length:613},function(_,i){return {href:'https://example.com/video/'+i,poster:true}});window.overflow=new DataTransfer();overflow.setData('application/x-splitpage-scenes',JSON.stringify({format:'splitpage-scenes',version:1,rows:[{id:'many',audioText:'Overflow beat',imageLinks:[overflowLinks[0]],moreImages:overflowLinks.slice(1).map(function(link){return {links:[link]}}).concat([null])}]}));W.place({anchor:bp('b',0),head:bp('b',0)});clip('paste',overflow)
+expect F.state().rows[1].audioText === 'Overflow beat' && F.state().rows[1].moreImages.length === 609 && F.state().rows[1].moreImages[608].links[0].href === overflowLinks[609].href
+expect Array.from(document.querySelectorAll('#toast-host .toast')).filter(function(t){return t.textContent.includes('Beat A.2 kept 610 of 613 gallery items.')}).length === 1

@@ -9,7 +9,8 @@ await bootApp();
 const { mountTagsFeature } = await import("../bootstrap/wiring/production.ts");
 const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
-const { openProductionPanel } = await import("../features/tags/panels.ts");
+const { openProductionPanel, saveTagRename } = await import("../features/tags/panels.ts");
+const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
 const { tagKey } = await import("../core/document/tags.ts");
 const { selectedKeys, clearProductionSelection } = await import("../bootstrap/wiring/production-editing-owners.ts");
 after(closeApp);
@@ -121,3 +122,28 @@ for (const work of ["card", "touch"]) {
     });
   }
 }
+
+test("renaming a tag onto another merges their notes, and the notice says when the merged notes were shortened", (t) => {
+  const show = t.mock.method(notices, "show", () => {});
+  const notesOf = (name) => currentDocument().productionTags.find((entry) => entry.name === name)?.notes;
+  for (const [mug, cup, merged, notice] of [
+    ["Keep aperture < f/4", "Budget > $100", "Budget > $100\nKeep aperture < f/4", ["Renamed to Mug", "ok"]],
+    ["a".repeat(1998), "Spare tape", "a".repeat(1998) + "\nS", ["Renamed to Mug — the merged notes were shortened.", "warn"]]
+  ]) {
+    documentTransitions().open({
+      from: { raw: {
+        schema: 2, docId: "dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", title: "Tag merge",
+        rows: [{ id: "r1", status: "todo", visualText: "Look", audioText: "One" }],
+        productionTags: [{ id: "t_mug", cat: "prop", name: "Mug", notes: mug }, { id: "t_cup", cat: "prop", name: "Cup", notes: cup }]
+      } },
+      reason: "tag-merge"
+    });
+    render();
+    openProductionPanel();
+    show.mock.resetCalls();
+    assert.equal(saveTagRename(tagKey("prop", "Cup"), "Mug"), tagKey("prop", "Mug"));
+    assert.deepEqual(currentDocument().productionTags.map((entry) => entry.name), ["Mug"]);
+    assert.equal(notesOf("Mug"), merged);
+    assert.deepEqual(show.mock.calls.map((call) => call.arguments), [notice]);
+  }
+});

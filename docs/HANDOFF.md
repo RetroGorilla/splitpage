@@ -921,7 +921,13 @@ lists as sets, both sides' additions kept, never a conflict, #135; a link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);
-`owner`/`notes` merge "filled beats empty".
+`owner` and a tag's `notes` take the side that changed them since the base,
+clearing included. A tag's notes both sides changed keep theirs and carry
+mine as an "Unmerged edit" (`unmergedEdits`). New notes alternatives leave
+the same-name fold's owner and status rules as they were. A shot's `notes`,
+`audioRef` and `location` take a one-sided edit only when the shot ID occurs
+once in the base and each copy. In other cases, filled beats empty and the
+incoming value wins when both values are filled (#1899).
 
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,
@@ -1004,7 +1010,9 @@ edge can cut one; never on a b-roll key; a tag is all in one or not
 (`normalizeCell`). Its brackets are never stored: the stylesheets in `src/styles/` draw them in the
 editor, the Writer and the prompter, and every text reader adds them —
 `toPlainText` "(beat)" (its `directions: "omit"` and `spokenText()` leave
-them out), `toMarkdown` `*(beat)*`, `toDocxRuns` a `(`/`)` run each side with
+them out), `toMarkdown` `*(beat)*`, the stacked Markdown export
+(`toCommonMark`) `((beat))`, which its CommonMark reader turns back into a
+direction, `toDocxRuns` a `(`/`)` run each side with
 `dir: true` (the .docx writes the `SplitpageDirection` character style,
 which `docxToRows` reads back; the PDF prints them grey italic), and
 `htmlToMarkdown` — the `.md` project's table — `((beat))`, the typing

@@ -47,7 +47,8 @@ export const FILTERS = [
 export const PAGE_GROUPS = [
   { id: "location", label: "Location" },
   { id: "scene",    label: "Beat" },
-  { id: "person",   label: "Person" }
+  { id: "person",   label: "Person" },
+  { id: "prop",     label: "Prop" }
 ];
 
 export function matchesFilter(e: Shot, filter: string): boolean {
@@ -113,6 +114,34 @@ export function brollGroups(entries: readonly Shot[], by: string, from: { rows: 
   const people = from.people;
   const sorted = brollSortedForList(entries);
   if (by === "flat") return [{ key: "all", kind: "flat", label: "", items: sorted }];
+  if (by === "prop") {
+    const groups: BrollGroup[] = [];
+    const byKey: Record<string, BrollGroup> = Object.create(null) as Record<string, BrollGroup>;
+    const noneItems: Shot[] = [];
+    sorted.forEach(function (e) {
+      const seen: Record<string, boolean> = Object.create(null) as Record<string, boolean>;
+      let matched = false;
+      e.props.forEach(function (p) {
+        const norm = normalizeTagName(p.name);
+        if (!norm || seen[norm]) return;
+        seen[norm] = true;
+        matched = true;
+        let group = byKey[norm];
+        if (!group) {
+          group = { key: "prop:" + norm, kind: "prop", label: p.name.trim(), items: [], none: false };
+          byKey[norm] = group;
+          groups.push(group);
+        }
+        group.items.push(e);
+      });
+      if (!matched) noneItems.push(e);
+    });
+    groups.sort(function (a, b) { return a.label.localeCompare(b.label); });
+    if (noneItems.length) {
+      groups.push({ key: "__none__", kind: "prop", label: "No prop set", items: noneItems, none: true });
+    }
+    return groups;
+  }
   const groups: BrollGroup[] = [];
   const byKey: Record<string, BrollGroup> = {};
   sorted.forEach(function (e) {
@@ -152,5 +181,6 @@ export const BROLL_PANEL_GROUPS = [
   { id: "scene", label: "Beat", button: "By beat" },
   { id: "by-scene", label: "Scene", button: "By scene" },
   { id: "location", label: "Location", button: "By location" },
+  { id: "prop", label: "Prop", button: "By prop" },
   { id: "flat", label: "None", button: "Not grouped" }
 ];

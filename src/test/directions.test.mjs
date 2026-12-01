@@ -326,9 +326,20 @@ test("a Splitpage .docx reopens with its directions as directions; ((…)) in a 
   assert.equal(rows[1].audioText, "Then (quietly) on.", "single brackets are prose");
 });
 
-test("the other exports print it as (beat)", () => {
+test("a Word file's Audio lines that open with a direction keep main's cue reading: the stacked Markdown's rule is not applied", async () => {
+  const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
+  const p = (t) => '<w:p><w:r><w:t xml:space="preserve">' + t + "</w:t></w:r></w:p>";
+  const lines = (a, b) => '<w:p><w:r><w:t xml:space="preserve">' + a + '</w:t><w:br/><w:t xml:space="preserve">' + b + "</w:t></w:r></w:p>";
+  const file = zipWrite([{ name: "word/document.xml", data: strBytes(W(p("((SFX: tap)) Hello audience.") + lines("Hi.", "((SFX: boom))") + p("SFX: boom"))) }]);
+  const rows = (await docxToRows(new File([file], "mine.docx"))).rows;
+  const CUE = (inner) => `<span class="audio-cue">${inner}</span>`;
+  assert.deepEqual(rows.map((r) => r.audioText), [CUE(DIR("SFX: tap") + " Hello audience."), "Hi.<br>" + CUE(DIR("SFX: boom")), CUE("SFX: boom")]);
+});
+
+test("the other exports print it as (beat); the stacked Markdown as ((beat)), so it reopens as one", () => {
   withState(directionDoc(), () => {
-    assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. *(beat)* Today, the kettle."));
+    assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. ((beat)) Today, the kettle."));
     assert.ok(buildCsv(liveDoc()).includes("Welcome back. (beat) Today, the kettle."));
   });
 });

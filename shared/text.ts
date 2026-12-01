@@ -17,12 +17,50 @@ function formatVideoLength(sec: number | undefined) {
   return (h ? h + ":" + (m < 10 ? "0" : "") + m : m) + ":" + (r < 10 ? "0" : "") + r;
 }
 
+const SLUG_MAX_BYTES = 150;
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/;
+
+const SLUG_BASE = /^[\p{L}\p{N}]/u;
+const SLUG_KEPT = /[\p{L}\p{N}\p{M}\u200C\u200D]/u;
+const SLUG_FORMAT = /(?![\u200C\u200D])\p{Cf}/gu;
+
+function utf8Length(text: string) {
+  let bytes = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) as number;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+function* slugSegments(text: string, segmenter: Intl.Segmenter | undefined) {
+  if (segmenter) {
+    for (const { segment } of segmenter.segment(text)) yield segment;
+  } else {
+    yield* Array.from(text);
+  }
+}
+
 function slugify(s: unknown) {
-  return String(s || "splitpage")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "splitpage";
+  const segmenter = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
+  let marked = "";
+  for (const segment of slugSegments(String(s || "").normalize("NFC").toLowerCase(), segmenter)) {
+    const text = segment.replace(SLUG_FORMAT, "");
+    const continuesBase = !segmenter && marked.length > 0 && !marked.endsWith("-") && SLUG_KEPT.test(text);
+    if (!SLUG_BASE.test(text) && !continuesBase) marked += "-";
+    else for (const ch of text) marked += SLUG_KEPT.test(ch) ? ch : "-";
+  }
+  const joined = marked.replace(/[-\u200C\u200D]*-[-\u200C\u200D]*/g, "-").replace(/^[-\u200C\u200D]+/, "");
+  let bytes = 0, cut = "";
+  for (const segment of slugSegments(joined, segmenter)) {
+    bytes += utf8Length(segment);
+    if (bytes > SLUG_MAX_BYTES) break;
+    cut += segment;
+  }
+  const slug = cut.replace(/[-\u200C\u200D]+$/, "");
+  return slug && !WINDOWS_DEVICE_NAME.test(slug) ? slug : "splitpage";
 }
 
 function checksumText(str: string) {

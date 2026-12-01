@@ -3,7 +3,7 @@
 import type { DesktopNativePath, DesktopNativeFsPromises, DesktopNativeFs } from "./native-inputs.d.ts";
 
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
-import type { DesktopIpcEvent, DesktopFileIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
+import type { DesktopIpcEvent, DesktopFileIpcDependencies, DesktopShellIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
 
 import type { DesktopWireHistoryMeta, DesktopWireUpdateStatus, DesktopIpcArgs, DesktopIpcReceiveArgs, DesktopIpcResult } from "../shared/desktop-contract.d.ts";
 
@@ -174,6 +174,7 @@ const SKIP_UPDATE_CHECK = process.env.SPLITPAGE_NO_UPDATE_CHECK === "1";
 const testExternalOpens: string[] = [];
 const testChromiumLaunches: { browser: string; url: string }[] = [];
 const testVideoOpens: string[] = [];
+const testPathReveals: DesktopShellIpcDependencies["testPathReveals"] = [];
 const videoFileGrants = new Map<string, VideoFileGrant>();
 if (TEST_MODE) {
 
@@ -2186,7 +2187,15 @@ const { registerShellIpc, openFound } = createShellIpc({
   tabOf, launchIntentFor, draftStore: () => draftStore, draftsIsHeld, hadPriorSession,
   shell, nativeTheme, themeChoice, videoFileGrants, ATTACHABLE_FILE: videoEmbed.ATTACHABLE_FILE,
   openableVideoPath: videoEmbed.openableVideoPath, bundleJobs,
-  testVideoOpens, testMode: TEST_MODE,
+  testVideoOpens, testPathReveals, testMode: TEST_MODE,
+  async pickLocalAsset(event) {
+    if (TEST_MODE) {
+      const answer = consumeTestDialogAnswer();
+      return typeof answer === "string" ? answer : null;
+    }
+    const result = await dialog.showOpenDialog(dialogParentFor(event), { title: "Choose asset file", properties: ["openFile"] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  },
   videoThumbnail, updateStatus: () => updateStatus, skipUpdateCheck: SKIP_UPDATE_CHECK, setUpdateStatus,
   checkForUpdate, downloadUpdate, runUpdateInstaller, openPrompterInBrowser,
   voiceHelperInstance: voice.voiceHelperInstance
@@ -2342,7 +2351,7 @@ const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab,
   draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
   shellStateForWindow, createTab, activateTab, reorderTab, createTabWindow, moveTabToWindow, liveWindows,
-  testExternalOpens, testChromiumLaunches, testVideoOpens, prompterShare: voice.prompterShare,
+  testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance
 });
 

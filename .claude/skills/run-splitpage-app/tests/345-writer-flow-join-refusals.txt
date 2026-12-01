@@ -29,3 +29,25 @@ click .wr-flow-beat-menu [data-action="back"]
 expect JSON.stringify(F.state().rows) === original && U.sizes().undo === depth
 expect document.body.textContent.includes('too many pictures to join')
 expect W.check().length === 0
+eval (function(){ var imageRef = {sha256: 'a'.repeat(64), mime: 'image/png', width: 1, height: 1}; var links = Array.from({length: 21}, function(_,i){return {href: 'https://example.test/link/' + i};}); return F.openFile(new File([JSON.stringify({schema: 2, title: 'Link limit', paragraphsDecided: true, rows: [{id: 'a', audioText: 'Alpha', imageRef: imageRef, imageLinks: links.slice(0, 20)}, {id: 'b', audioText: 'Bravo', imageRef: imageRef, imageLinks: links.slice(20)}]})], 'join-link-refusal.splitpage')); })()
+wait F.state().title === 'Link limit' && W.on()
+eval (function(){ var at = {kind: 'beat', rowId: 'b', offset: 0}; W.place({anchor: at, head: at}); U.flush(); window.depth = U.sizes().undo; window.original = JSON.stringify(F.state().rows); })()
+key alt Backspace
+expect JSON.stringify(F.state().rows) === original && U.sizes().undo === depth
+expect document.body.textContent.includes('These beats have too many picture links to join. An item can hold 20 links.')
+expect W.check().length === 0
+eval window.loadLinksOnly = function(count){ var imageRef = {sha256: 'a'.repeat(64), mime: 'image/png', width: 1, height: 1}; window.joinLinks = Array.from({length: count}, function(_,i){return {href: 'https://example.test/extra/' + i};}); return F.openFile(new File([JSON.stringify({schema: 2, title: 'Links-only ' + count, paragraphsDecided: true, rows: [{id: 'a', audioText: 'Alpha', imageRef: imageRef}, {id: 'b', audioText: 'Bravo', imageLinks: joinLinks}]})], 'join-links-only.splitpage')); }; loadLinksOnly(21)
+wait F.state().title === 'Links-only 21' && W.on()
+eval document.getElementById('toast-host').replaceChildren(); window.placeAtSecondBeat = function(){var at={kind:'beat',rowId:'b',offset:0}; W.place({anchor:at,head:at});}; placeAtSecondBeat(); U.flush(); window.depth = U.sizes().undo; window.original = JSON.stringify(F.state().rows)
+key alt Backspace
+expect JSON.stringify(F.state().rows) === original && U.sizes().undo === depth
+expect JSON.stringify(F.state().rows[1].imageLinks) === JSON.stringify(joinLinks)
+expect document.getElementById('toast-host').textContent.includes('These beats have too many picture links to join. An item can hold 20 links.')
+expect W.check().length === 0
+eval loadLinksOnly(20)
+wait F.state().title === 'Links-only 20' && W.on()
+eval placeAtSecondBeat()
+key alt Backspace
+wait F.state().rows.length === 1
+expect F.state().rows[0].imageRef.sha256 === 'a'.repeat(64) && JSON.stringify(F.state().rows[0].imageLinks) === JSON.stringify(joinLinks)
+expect W.check().length === 0

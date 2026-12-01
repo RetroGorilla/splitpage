@@ -258,7 +258,12 @@ export interface DesktopWireTestShellArgs {
   label?: string;
 }
 
-export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] |
+export interface DesktopWirePathReveal {
+  path: string;
+  kind: "file" | "dir";
+}
+
+export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] | DesktopWirePathReveal[] |
   { browser: string; url: string }[] |
   { windows: { windowId: string; activeTabId: string | null; tabs: { tabId: string; title: string; dirty: boolean; pristine: boolean; path: unknown }[] }[] } |
   { listening: boolean; port: number | null; shares: string[]; voiceStreams?: number } |
@@ -340,6 +345,8 @@ export interface DesktopIpcContract {
   "splitpage:video-file-grant": DesktopChannelCall<[string], string | null>;
   "splitpage:video-file-open": DesktopChannelCall<[string], { ok: true } | DesktopWireFailure>;
   "splitpage:video-path-open": DesktopChannelCall<[string, number?], { ok: true } | DesktopWireFailure>;
+  "splitpage:reveal-path": DesktopChannelCall<[string], { ok: true } | DesktopWireFailure>;
+  "splitpage:pick-asset-path": DesktopChannelCall<[], string | null>;
   "splitpage:bundle-file": DesktopChannelCall<[string, string], DesktopWireBundleCopy>;
   "splitpage:bundle-move": DesktopChannelCall<[string, string], DesktopWireBundleMove>;
   "splitpage:bundle-create-plan": DesktopChannelCall<[string[]], { ok: true; plan: DesktopWireCreateBundlePlan } | DesktopWireFailure>;

@@ -1,0 +1,39 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; window.splitTitle=document.getElementById('doc-title'); window.openTitle=(title)=>F.openFile(new File([JSON.stringify({schema:2,title,rows:[{id:'a',audioText:'Hello.',visualText:'Shot',status:'todo'}]})],'title.splitpage')); openTitle('Pilot.'); true
+wait F.state().title === 'Pilot.'
+eval splitTitle.focus(); splitTitle.select(); window.pasteType=''; splitTitle.addEventListener('input', event=>{if(event.inputType==='insertFromPaste') pasteType=event.inputType;}); navigator.clipboard.writeText('a'.repeat(350) + '.').then(()=>true)
+key ctrl KeyV
+expect pasteType === 'insertFromPaste'
+expect splitTitle.value === 'a'.repeat(300)
+expect F.state().title === 'a'.repeat(300)
+expect JSON.parse(F.buildSplitpage()).title === F.state().title
+key ctrl KeyZ
+expect splitTitle.value === 'Pilot.' && F.state().title === 'Pilot.'
+eval splitTitle.blur(); window.prefix='a'.repeat(294); openTitle(prefix + 'END'); true
+wait splitTitle.value === prefix + 'END'
+eval splitTitle.focus(); splitTitle.setSelectionRange(294,294); navigator.clipboard.writeText('go more').then(()=>true)
+key ctrl KeyV
+expect splitTitle.value === prefix + 'go END' && F.state().title === splitTitle.value
+expect splitTitle.selectionStart === 297
+eval splitTitle.blur(); window.film=String.fromCodePoint(0x1F3AC); openTitle(film.repeat(151)); true
+wait F.state().title === film.repeat(151) && splitTitle.value === film.repeat(151)
+eval splitTitle.focus(); splitTitle.setSelectionRange(splitTitle.value.length,splitTitle.value.length); true
+type x
+expect F.state().title === film.repeat(151) && splitTitle.value === F.state().title
+eval splitTitle.blur(); openTitle('a'.repeat(299)); true
+wait splitTitle.value === 'a'.repeat(299)
+eval splitTitle.focus(); splitTitle.setSelectionRange(299,299); true
+type 🎬
+expect F.state().title === 'a'.repeat(299)
+ime set 日本
+ime commit 日
+expect splitTitle.value === 'a'.repeat(299) + '日' && F.state().title === splitTitle.value
+click #btn-write
+wait W.on()
+eval window.writerTitle=document.getElementById('writer-title'); writerTitle.focus(); writerTitle.select(); navigator.clipboard.writeText('b'.repeat(299) + ' tail').then(()=>true)
+key ctrl KeyV
+expect writerTitle.value === 'b'.repeat(299) + ' ' && F.state().title === writerTitle.value
+expect JSON.parse(F.buildSplitpage()).title === F.state().title
+eval writerTitle.blur(); F.openFile(new File([F.buildMarkdown()],'title.md',{type:'text/markdown'})); true
+wait F.state().title === 'b'.repeat(299) + ' '
