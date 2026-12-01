@@ -8,7 +8,7 @@ import { buildSplitpageFile, parseProjectFileState } from "../../../../src/adapt
 import type { ProjectFileServices } from "../../../../src/application/formats/project-file-services.ts";
 import { migrateRows as migrateDocument } from "../../../../src/bootstrap/document-ports.ts";
 import { buildExportDocument } from "../../../../src/core/document/export-document.ts";
-import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { migrateRows } from "../../../../src/core/migrate.ts";
 import { fakeMigration } from "../../../core/migrate-ports.ts";
 import { convertedScript } from "./helpers.ts";
@@ -213,7 +213,7 @@ for (const edit of ["typeTitle", "replaceTitle"] as const) {
   });
 }
 
-async function splitpageRoundTrip(source: ValidatedDocument): Promise<ValidatedDocument> {
+async function splitpageRoundTrip(source: DocumentShape): Promise<ValidatedDocument> {
   const services: ProjectFileServices = {
     migrateRows: raw => migrateDocument(raw),
     migrateDocument: raw => migrateDocument(raw),
