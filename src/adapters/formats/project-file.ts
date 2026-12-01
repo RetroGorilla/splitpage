@@ -11,7 +11,7 @@ import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { inlineStateImages, internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { audioDirectionsHtml } from "./docx.ts";
-import { mdBeatCellSource, toMarkdownTableDoc } from "./export-text.ts";
+import { markdownTitleLine, mdBeatCellSource, toMarkdownTableDoc } from "./export-text.ts";
 import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
 import { parseMarkdownTable } from "./markdown-table.ts";
 import type { MarkdownTableRow } from "./markdown-table.ts";
@@ -125,14 +125,18 @@ export function parseMarkdownProject(text: unknown, services: ProjectFileService
   try { parsed = parseSplitpageFile(block.json); } catch { return null; }
 
   const beatScene = block.before.split(/^##\s/m)[0] ?? "";
-  const heading = /^#\s+(.+)$/m.exec(block.before);
   const docIdEmbedded = docIdEmbeddedIn(parsed);
   return {
     state: services.migrateDocument(docIdEmbedded ? parsed : JSON.parse(canonicalSourceJson(parsed)), { kind: "file" }),
     docIdEmbedded: docIdEmbedded,
     table: parseMarkdownTable(beatScene, { keepEmpty: true }),
-    title: heading ? (heading[1] ?? "").trim() : null
+    title: markdownHeadingTitle(block.before)
   };
+}
+
+function markdownHeadingTitle(text: string): string | null {
+  const heading = /^#[ \t]+(.*)$/m.exec(text);
+  return heading ? (heading[1] ?? "").trim() : null;
 }
 
 function markdownCellToHtml(s: ValidatedDocument, md: unknown, services: ProjectFileServices): string {
@@ -230,7 +234,7 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
 
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null, services: ProjectFileServices = projectFileServices()): Promise<ValidatedDocument> {
   const s = proj.state;
-  if (proj.title && proj.title !== s.title) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
 
   if (proj.table.length === s.rows.length) {
     reconcileMarkdownRows(s, proj.table, services);
