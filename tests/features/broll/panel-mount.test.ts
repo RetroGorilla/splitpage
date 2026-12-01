@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startBrollPanel, mountBrollPanel } from "../../../src/features/broll/panel.ts";
 import type { BrollPanelPorts } from "../../../src/features/broll/ports.ts";
+import type { BrollEntry } from "../../../src/core/production/broll.ts";
 import { fakeDocument, fakeEdits, fakeNotices, fakeScreen, fakeStandaloneRecords } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -126,20 +127,14 @@ test("retained B-roll state controls do nothing after disposal and cannot operat
   assert.deepEqual(next.view.printView(), { filter: "shot", group: "scene" });
 });
 
-test("renaming a multi-prop shot from its second group form saves the edited name", () => {
-  const h = fixture();
-  storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));
-  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
-  const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
-  doc.broll = { s1: { name: "Old name", props: [] } };
-  const renamed: [string, string][] = [];
-  const shot = {
-    id: "s1",
-    name: "Old name",
+function makePropShot(id: string, name: string, ordinal: number, propNames: string[]): BrollEntry {
+  return {
+    id,
+    name,
     desc: "",
     rowId: "r1",
     rowIndex: 0,
-    ordinal: 0,
+    ordinal,
     status: "unshot",
     reshoot: false,
     notes: "",
@@ -147,13 +142,33 @@ test("renaming a multi-prop shot from its second group form saves the edited nam
     audioRef: "",
     location: "",
     beatNumber: "A.1",
-    shotNumber: "A.1.1",
+    shotNumber: "A.1." + (ordinal + 1),
+    shortShotNumber: String(ordinal + 1),
+    rec: { id, name },
     orphaned: false,
-    props: [
-      { key: "n:anchor", id: "", name: "Anchor", status: "" },
-      { key: "n:kettle", id: "", name: "Kettle", status: "" }
-    ]
+    markerless: false,
+    origin: "script",
+    props: propNames.map(propName => ({
+      key: "n:" + propName.toLowerCase(),
+      id: "",
+      name: propName,
+      status: "",
+      auto: false,
+      hand: true,
+      tracked: false,
+      ref: propName
+    }))
   };
+}
+
+test("renaming a multi-prop shot from its second group form saves the edited name", () => {
+  const h = fixture();
+  storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));
+  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
+  const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
+  doc.broll = { s1: { name: "Old name", props: [] } };
+  const renamed: [string, string][] = [];
+  const shot = makePropShot("s1", "Old name", 0, ["Anchor", "Kettle"]);
   const state = startBrollPanel({
     ...h.ports,
     document: fakeDocument(doc).document,
@@ -192,33 +207,56 @@ test("renaming a multi-prop shot from its second group form saves the edited nam
   state.dispose();
 });
 
+test("clearing a rename draft in the second prop group is not resurrected by the first copy, and held rename keeps focus on the second copy", () => {
+  const h = fixture();
+  storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));
+  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
+  const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
+  doc.brollShots = [{ id: "s1", name: "Old name", props: [] }];
+  const shot = makePropShot("s1", "Old name", 0, ["Anchor", "Kettle"]);
+  const sharedLife = {} as NonNullable<ReturnType<BrollPanelPorts["shared"]["ports"]>>;
+  const shared: BrollPanelPorts["shared"] = { ...fakeStandaloneRecords(), ports: () => sharedLife };
+  const state = startBrollPanel({
+    ...h.ports,
+    document: fakeDocument(doc).document,
+    shared,
+    preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
+    records: {
+      brollEntries: () => [shot],
+      renameBrollInScript: () => ({ changed: false, held: true }),
+      updateBrollBadge: () => {}
+    }
+  });
+  const mounted = mountBrollPanel({ exportAs: () => {} });
+  state.openBrollPanel();
+  win.document.querySelectorAll<HTMLElement>('.broll-row-main[data-id="s1"]')[1]?.click();
+  win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-menu"][data-id="s1"]')[1]?.click();
+  win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-rename"][data-id="s1"]')[1]?.click();
+  const initialInputs = win.document.querySelectorAll<HTMLInputElement>('.broll-rename-input[data-id="s1"]');
+  (initialInputs[1] as HTMLInputElement).value = "Temporary draft";
+  win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-rename-save"][data-id="s1"]')[1]?.click();
+  const afterHeld = win.document.querySelectorAll<HTMLInputElement>('.broll-rename-input[data-id="s1"]');
+  assert.equal(afterHeld[0]?.value, "Temporary draft");
+  assert.equal(afterHeld[1]?.value, "Temporary draft");
+  assert.equal(win.document.activeElement, afterHeld[1]);
+  (afterHeld[1] as HTMLInputElement).value = "Old name";
+  state.openBrollPanel();
+  const afterRestore = win.document.querySelectorAll<HTMLInputElement>('.broll-rename-input[data-id="s1"]');
+  assert.equal(afterRestore[0]?.value, "Old name");
+  assert.equal(afterRestore[1]?.value, "Old name");
+  mounted.dispose();
+  state.dispose();
+});
+
 test("shift-clicking across a duplicate shot in its second prop group selects only the visual range in that group", () => {
   const h = fixture();
   storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));
   win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
   const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
-  const makeShot = (id: string, ordinal: number, propNames: string[]) => ({
-    id,
-    name: id,
-    desc: "",
-    rowId: "r1",
-    rowIndex: 0,
-    ordinal,
-    status: "unshot",
-    reshoot: false,
-    notes: "",
-    owner: "",
-    audioRef: "",
-    location: "",
-    beatNumber: "A.1",
-    shotNumber: "A.1." + (ordinal + 1),
-    orphaned: false,
-    props: propNames.map(name => ({ key: "n:" + name.toLowerCase(), id: "", name, status: "" }))
-  });
   const entries = [
-    makeShot("s1", 0, ["Anchor", "Kettle"]),
-    makeShot("s2", 1, ["Anchor"]),
-    makeShot("s3", 2, ["Kettle"])
+    makePropShot("s1", "s1", 0, ["Anchor", "Kettle"]),
+    makePropShot("s2", "s2", 1, ["Anchor"]),
+    makePropShot("s3", "s3", 2, ["Kettle"])
   ];
   const state = startBrollPanel({
     ...h.ports,

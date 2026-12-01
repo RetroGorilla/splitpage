@@ -709,6 +709,7 @@ function reviseBox(box: PanelInput): void {
 function keepingFocus(container: HTMLElement, draw: () => void) {
   const keeping = sameSharedLife(), shared = sharedRegistryLife() !== null;
   const active = document.activeElement as PanelInput | null;
+  const activeKey = active && container.contains(active) ? draftKeyOf(active) : null;
   if (shared && !keeping) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
   if (keeping) {
     const boxes = Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])'));
@@ -720,7 +721,8 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
     }
     for (const box of boxes) {
       const key = draftKeyOf(box);
-      if (box.value === box.defaultValue && key && dirty.has(key)) continue;
+      if (activeKey && key === activeKey && box !== active) continue;
+      if (box !== active && box.value === box.defaultValue && key && dirty.has(key)) continue;
       reviseBox(box);
     }
   }
@@ -734,7 +736,8 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
              start: typedBox ? active.selectionStart : 0, end: typedBox ? active.selectionEnd : 0 };
   }
   const unsaved = !keeping ? [] : Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
-    .filter(el => el !== active && typedSinceDrawn(el) && !recordField(el)).map(el => ({ key: focusKey(el), value: el.value }));
+    .filter(el => el !== active && !(activeKey && draftKeyOf(el) === activeKey) && typedSinceDrawn(el) && !recordField(el))
+    .map(el => ({ key: focusKey(el), value: el.value }));
   drawingPanel++;
   try {
     draw();
@@ -1061,14 +1064,15 @@ function renameSave(id: string): TypedSave {
   };
 }
 
-function renameShot(id: string | null, box: PanelInput | null) {
+function renameShot(id: string | null, box: PanelInput | null, groupKey: string | null = groupKeyOf(box)) {
   if (!sharedRegistryLife()) renamingId = null;
   (ports as PanelPortUse).undo.breakCoalescing();
   const wrote = box && id !== null ? typed().submit("broll-rename-input", id, box.value, renameSave(id)) : "saved";
   if (!isHeld(wrote)) renamingId = null;
   renderBrollViews();
   if (!isHeld(wrote)) return;
-  const again = document.querySelector<HTMLInputElement>('#broll-panel .broll-rename-input[data-id="' + cssAttr(id) + '"]');
+  const panel = document.getElementById("broll-panel");
+  const again = panel ? queryInGroup(panel, groupKey, '.broll-rename-input[data-id="' + cssAttr(id) + '"]') : null;
   if (again && document.activeElement !== again) again.focus();
 }
 
