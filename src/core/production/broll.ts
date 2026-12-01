@@ -340,13 +340,21 @@ function namePlace(at: readonly number[], start: number, end: number, nameEnd: n
 export function brollNameReplaced(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
   const target = brollMarkerLines(cell)[ordinal];
   const key = target?.marker.key?.atom;
-  if (!target?.marker.rest || !key || !id || key.id !== id || !oldName) return null;
+  if (!target?.marker.rest || !key || !id || key.id !== id) return null;
   const at: number[] = [];
   let text = "";
   target.marker.rest.forEach(function (item) {
     text += item.text;
     for (let k = 0; k < item.text.length; k++) at.push(item.atom ? -1 : item.pos + k);
   });
+  if (!text.trim()) {
+    const name = cleanText(newName);
+    if (!name.trim()) return cell;
+    const end = target.line.end, put = " " + name;
+    const next = replaceText(cell, end, end, put);
+    return keepsOutside(cell, next, end, end, put.length) ? next : null;
+  }
+  if (!oldName) return null;
   const lead = text.length - text.trimStart().length;
   if (cappedName(text, BROLL_NAME_MAX) !== oldName || text.slice(lead, lead + oldName.length) !== oldName) return null;
   const was = Array.from(oldName), now = Array.from(cleanText(newName));

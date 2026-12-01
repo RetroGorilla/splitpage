@@ -125,13 +125,28 @@ test("a rename is refused on a line it cannot read the name of exactly", () => {
     "a legacy key that runs into the name");
   assert.equal(renamed([T("B-"), VIDEO, T("roll: Wide Desk")], "Wide Desk", "Tight Desk", 0, "bsNew"), null, "a card inside an unkeyed marker");
   assert.equal(renamed([T("B-roll: "), B("b1", "B-roll: Mid"), T(" shot")], "Mid shot", "Wide shot"), null, "a typed marker before a legacy key");
-  assert.equal(renamed([B("b1"), T("\nthe gulls")], "", "the gulls"), null, "a key with no name on its line");
   assert.equal(renamed([B("b1"), T(" gulls")], "terns", "skuas"), null, "the line no longer holds the old name");
   assert.equal(renamed([B("b1"), T(" gulls")], "gulls", "terns", 1), null, "a line that is gone");
   assert.equal(renamed([B("b1"), T(" x "), B("b2"), T(" y")], "x B-roll: y", "x B-rolls: y"), null, "an edit inside another key");
   assert.deepEqual(renamed([B("b1"), T(" x "), B("b2"), T(" y")], "x B-roll: y", "x B-roll: yz"), normalizeCell([B("b1"), T(" x "), B("b2"), T(" yz")]));
   const same = normalizeCell([B("b1"), T(" gulls")]);
   assert.equal(brollNameReplaced(same, 0, "b1", "gulls", "gulls"), same, "no change returns the cell itself");
+});
+
+test("a key with no name on its line gets a space and the new name at the end of the line", () => {
+  const next = renamed([B("b1"), T("\nthe gulls")], "", "the terns");
+  assert.deepEqual(next, normalizeCell([B("b1"), T(" the terns\nthe gulls")]));
+  assert.equal(brollInCell(next ?? [])[0]?.name, "the terns");
+  assert.deepEqual(renamed([T("x\n"), B("b1", "B-roll:", { cmt: ["k"] })], "", "Wide"),
+    normalizeCell([T("x\n"), B("b1", "B-roll:", { cmt: ["k"] }), T(" Wide")]), "the new name stays outside the key's comment");
+  assert.deepEqual(renamed([B("b1"), T("  ", { cmt: ["c1"] }), T("\n"), tag("prop", "lamp"), VIDEO], "", "Wide"),
+    normalizeCell([B("b1"), T("  ", { cmt: ["c1"] }), T(" Wide\n"), tag("prop", "lamp"), VIDEO]), "blank text after the key is kept");
+  assert.deepEqual(renamed([B("b1"), IMAGE, T("\nnext")], "", "Wide"), normalizeCell([B("b1"), IMAGE, T(" Wide\nnext")]));
+  assert.deepEqual(renamed([B("b1"), T("\nthe gulls")], "the gulls", "the terns"), normalizeCell([B("b1"), T(" the terns\nthe gulls")]),
+    "a name shown from the next line is written on the key's line");
+  assert.equal(renamed([B("other"), T("\nthe gulls")], "", "the terns"), null, "a key holding another shot's id");
+  const bare = normalizeCell([B("b1")]);
+  assert.equal(brollNameReplaced(bare, 0, "b1", "", "  "), bare, "a blank new name changes nothing");
 });
 
 test("seeded: a rename changes only the old name's characters, whatever surrounds and fills the line", () => {

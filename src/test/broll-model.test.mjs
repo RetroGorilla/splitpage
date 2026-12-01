@@ -411,6 +411,7 @@ function nameRange(cell, ordinal, name) {
     text += item.text;
     for (let k = 0; k < item.text.length; k++) at.push(item.atom ? item.pos : item.pos + k);
   }
+  if (!text.trim()) return { from: target.line.end, to: target.line.end };
   const lead = text.length - text.trimStart().length;
   return { from: at[lead], to: at[lead + name.length - 1] + 1 };
 }
@@ -534,6 +535,12 @@ test("renaming keeps the cases a whole-cell rewrite broke: links and tags beside
   const outSpaced = renameRow(spaced, { ordinal: 0, id: "b1", name: wide }, "W" + wide.slice(1));
   assert.equal(outSpaced.html, spaced.replace(" " + wide, " W" + wide.slice(1)));
   assert.equal(brollInCell(cellOf(outSpaced.html))[0].name, "W" + wide.slice(1), "the saved name is the whole new name");
+
+  const nameless = stored("x<br>" + KEY("b1") + "<br>the gulls");
+  const outNameless = renameRow(nameless, { ordinal: 0, id: "b1", name: "" }, "the terns");
+  assert.deepEqual(outNameless.run, { changed: true, held: false });
+  assert.equal(outNameless.html, nameless.replace(KEY("b1"), KEY("b1") + " the terns"), "a key with no name gets a space and the name at the line's end");
+  assert.equal(brollInCell(cellOf(outNameless.html))[0].name, "the terns");
 
   const cut = "a ".repeat(95) + "on the careful after";
   const tail = stored(KEY("b1") + " " + cut);
