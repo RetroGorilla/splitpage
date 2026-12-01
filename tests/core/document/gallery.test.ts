@@ -91,7 +91,7 @@ test("a video link is a web address or a named file, with a duration and a poste
   }
 });
 
-test("video links are deduplicated by key, keep one poster and stop at twenty", () => {
+test("video links are deduplicated by key, keep one poster and stop at the file ceiling", () => {
   const out = normalizeVideoLinks([
     { href: "https://x.test/1", poster: true },
     { href: "https://x.test/2", poster: true },
