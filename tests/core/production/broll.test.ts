@@ -440,6 +440,18 @@ test("a rename that edits a key inside the name replaces that whole key, and one
   assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "xx B-roll: y"), normalizeCell([B("b1"), T(" xx "), B("b2"), T(" y")]));
 });
 
+test("a rename whose edit spans a video card or a picture keeps it and edits only the words around it", () => {
+  const video: Run = { atom: "video", href: "https://youtu.be/x", host: "youtu.be", text: "", marks: {} };
+  const image: Run = { atom: "image", ref: { sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" }, text: "", marks: {} };
+  assert.deepEqual(renamed([B("b1"), T(" drone"), video, T("shot over the pier")], 0, "b1", "droneshot over the pier", "plane over the pier"),
+    normalizeCell([B("b1"), T(" plane"), video, T(" over the pier")]));
+  assert.deepEqual(renamed([B("b1"), T(" wide "), image, T(" shot\nnext")], 0, "b1", "wide  shot", "close"),
+    normalizeCell([B("b1"), T(" close"), image, T("\nnext")]));
+  assert.deepEqual(renamed([B("b1"), T(" a "), video, T(" b "), image, T(" c")], 0, "b1", "a  b  c", "z"),
+    normalizeCell([B("b1"), T(" z"), video, image]));
+  assert.deepEqual(renamed([T("B-roll: x"), video, T("y")], 0, "bsNew", "xy", "q"), normalizeCell([B("bsNew"), T(" q"), video]));
+});
+
 test("a rename that edits words on both sides keeps the marks of the words between them", () => {
   const before = [B("b1"), T(" wide shot of the "), T("shutter", { cmt: ["c1"] }), T(" with the "), tag("prop", "toothpick", "toothpick"),
     T(" at "), T("dawn", { b: true })];
@@ -449,6 +461,35 @@ test("a rename that edits words on both sides keeps the marks of the words betwe
   assert.deepEqual(renamed(before, 0, "b1", "wide shot of the shutter with the toothpick at dawn", "a shot of the shutter and the toothpick, dawn"),
     normalizeCell([B("b1"), T(" a shot of the "), T("shutter", { cmt: ["c1"] }), T(" and the "), tag("prop", "toothpick", "toothpick"),
       T(", "), T("dawn", { b: true })]));
+});
+
+test("a rename matches words, never spaces: a word that stays keeps its marks wherever it moves", () => {
+  const shutter = T("shutter", { cmt: ["c1"], b: true });
+  assert.deepEqual(renamed([B("b1"), T(" Wide "), shutter, T(" shot")], 0, "b1", "Wide shutter shot", "Close on shutter"),
+    normalizeCell([B("b1"), T(" Close on "), shutter]));
+  assert.deepEqual(renamed([B("b1"), T(" Wide "), shutter, T(" shot")], 0, "b1", "Wide shutter shot", "A tight shutter"),
+    normalizeCell([B("b1"), T(" A tight "), shutter]));
+});
+
+test("an edit inside a link or tag keeps the marks of the words in it that did not change", () => {
+  const link = "https://e.x/kit";
+  const before = [B("b1"), T(" the "), T("red ", { href: link }), T("camera", { href: link, cmt: ["c1"], b: true }), T(" kit", { href: link })];
+  assert.deepEqual(renamed(before, 0, "b1", "the red camera kit", "the Red camera kit"),
+    normalizeCell([B("b1"), T(" the "), T("Red ", { href: link }), T("camera", { href: link, cmt: ["c1"], b: true }), T(" kit", { href: link })]));
+  assert.deepEqual(renamed(before, 0, "b1", "the red camera kit", "the red camera tripod kit"),
+    normalizeCell([B("b1"), T(" the "), T("red ", { href: link }), T("camera", { href: link, cmt: ["c1"], b: true }), T(" tripod kit", { href: link })]));
+});
+
+test("a name cut inside a word never drops or joins the hidden rest of that word", () => {
+  const lead = "a ".repeat(95);
+  const line = lead + "on the careful after";
+  const shown = line.slice(0, 200);
+  assert.ok(shown.endsWith("the car"));
+  const cell = [B("b1"), T(" " + line)];
+  assert.deepEqual(renamed(cell, 0, "b1", shown, lead + "on shutter"), normalizeCell([B("b1"), T(" " + lead + "on shutter eful after")]));
+  assert.deepEqual(renamed(cell, 0, "b1", shown, shown + " and more"), normalizeCell([B("b1"), T(" " + lead + "on the careful and more after")]));
+  assert.deepEqual(renamed(cell, 0, "b1", shown, lead + "on the"), normalizeCell([B("b1"), T(" " + lead + "on the eful after")]));
+  assert.deepEqual(renamed(cell, 0, "b1", shown, "A " + shown.slice(2)), normalizeCell([B("b1"), T(" A " + line.slice(2))]));
 });
 
 test("a rename never splits a tag or a link: an edit inside one rewrites it whole and it stays one", () => {
@@ -467,29 +508,33 @@ test("seeded: a rename keeps every mark on each word it did not change", () => {
   let seed = 3, spanned = 0;
   const rand = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
   const looks: { cmt?: string[]; b?: true; href?: string }[] = [{}, {}, { cmt: ["c1"] }, { b: true }, { href: "https://e.x/" }];
-  for (let round = 0; round < 400; round++) {
+  for (let round = 0; round < 600; round++) {
     const count = 2 + rand(8);
     const words = Array.from({ length: count }, (_, k) => "w" + k + "x".repeat(rand(3)));
     const kinds = words.map(() => rand(looks.length + 1));
     const runs = words.map((word, k) => (kinds[k] === looks.length ? tag("prop", "p" + k, word) : T(word, looks[kinds[k] as number])));
     const cell = [B("b1"), ...runs.flatMap((run) => [T(" "), run])];
-    const changed = words.map(() => rand(3) === 0);
-    if (changed.indexOf(true) < changed.lastIndexOf(true) - 1 && changed.slice(changed.indexOf(true), changed.lastIndexOf(true)).includes(false)) spanned++;
-    const now = words.map((word, k) => (changed[k] ? "n" + k : word));
+    const now: string[] = [], kept: number[] = [];
+    words.forEach((word, k) => {
+      if (rand(4) === 0) now.push("n" + k + "y".repeat(rand(3)));
+      const fate = rand(5);
+      if (fate === 0) return;
+      if (fate === 1) now.push("r" + k);
+      else { kept.push(now.length); now.push(word); }
+    });
+    if (!now.length) continue;
+    if (kept.some((at, k) => k > 0 && at - (kept[k - 1] as number) > 1)) spanned++;
     const out = renamed(cell, 0, "b1", words.join(" "), now.join(" "));
     assert.ok(out, words.join(" "));
     const chars = out.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
-    let at = 1;
-    now.forEach((word, k) => {
-      if (!changed[k]) {
-        const want = (runs[k] as Run).marks;
-        for (let c = 0; c < word.length; c++) assert.deepEqual(chars[at + c], want, words.join(" ") + " -> " + now.join(" ") + " at " + k);
-      }
-      at += word.length + 1;
-    });
+    const starts = now.map((_, k) => 1 + now.slice(0, k).join(" ").length + (k ? 1 : 0));
+    for (const k of kept) {
+      const word = now[k] as string, want = (runs[words.indexOf(word)] as Run).marks;
+      for (let c = 0; c < word.length; c++) assert.deepEqual(chars[(starts[k] as number) + c], want, words.join(" ") + " -> " + now.join(" ") + " at " + word);
+    }
     assert.equal(out.filter((run) => !run.atom).map((run) => run.text).join(""), " " + now.join(" "));
   }
-  assert.ok(spanned > 50, "renames with an unchanged word between two changed ones: " + spanned);
+  assert.ok(spanned > 100, "renames with a changed stretch between two kept words: " + spanned);
 });
 
 test("a rename finds nothing to do on a line that is gone or no longer holds the old name", () => {

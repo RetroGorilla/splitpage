@@ -314,41 +314,55 @@ function changedSpan(was: string, now: string): { from: number; tail: number } {
   return { from, tail };
 }
 
-const NAME_TOKEN_RE = /\s+|[\p{L}\p{M}\p{N}_]+|./gsu;
-
 type NameEdit = { from: number; to: number; text: string };
 
-function nameEdits(was: string, now: string): NameEdit[] {
-  const old = was.match(NAME_TOKEN_RE) ?? [], neu = now.match(NAME_TOKEN_RE) ?? [];
+type NameWord = { text: string; from: number; to: number };
+
+function nameWords(text: string, base: number): NameWord[] {
+  return [...text.matchAll(/\S+/g)].map(m => ({ text: m[0], from: base + m.index, to: base + m.index + m[0].length }));
+}
+
+function nameEdits(line: string, from: number, to: number, now: string): NameEdit[] {
+  const old = nameWords(line.slice(from, to), from), neu = nameWords(now, 0);
+  const last = old[old.length - 1];
+  const hidden = last && last.to === to ? (/^\S*/.exec(line.slice(to)) as RegExpExecArray)[0].length : 0;
   let head = 0, tail = 0;
-  while (head < old.length && head < neu.length && old[head] === neu[head]) head++;
-  while (tail < old.length - head && tail < neu.length - head && old[old.length - 1 - tail] === neu[neu.length - 1 - tail]) tail++;
+  while (head < old.length && head < neu.length && old[head]?.text === neu[head]?.text) head++;
+  while (tail < old.length - head && tail < neu.length - head && old[old.length - 1 - tail]?.text === neu[neu.length - 1 - tail]?.text) tail++;
   const n = old.length - head - tail, m = neu.length - head - tail;
   const common = new Array<number>((n + 1) * (m + 1)).fill(0);
   const lcs = (i: number, j: number) => common[i * (m + 1) + j] as number;
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      common[i * (m + 1) + j] = old[head + i] === neu[head + j] ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1));
+      common[i * (m + 1) + j] = old[head + i]?.text === neu[head + j]?.text ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1));
     }
   }
-  const offsets = (tokens: readonly string[]) => tokens.reduce((list, token) => (list.push((list[list.length - 1] as number) + token.length), list), [0]);
-  const oldAt = offsets(old), newAt = offsets(neu);
-  const edits: NameEdit[] = [];
-  const add = (i: number, j: number, i2: number, j2: number) => {
-    if (i === i2 && j === j2) return;
-    const was2 = was.slice(oldAt[i], oldAt[i2]), text = now.slice(newAt[j], newAt[j2]);
-    const { from, tail: end } = changedSpan(was2, text);
-    edits.push({ from: (oldAt[i] as number) + from, to: (oldAt[i2] as number) - end, text: text.slice(from, text.length - end) });
-  };
-  let i = 0, j = 0, si = 0, sj = 0;
-  while (i < n && j < m) {
-    if (old[head + i] === neu[head + j]) {
-      add(head + si, head + sj, head + i, head + j);
-      i++; j++; si = i; sj = j;
-    } else if (lcs(i + 1, j) >= lcs(i, j + 1)) i++;
+  const pairs: [NameWord, NameWord][] = [];
+  for (let k = 0; k < head; k++) pairs.push([old[k] as NameWord, neu[k] as NameWord]);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (old[head + i]?.text === neu[head + j]?.text) pairs.push([old[head + i++] as NameWord, neu[head + j++] as NameWord]);
+    else if (lcs(i + 1, j) >= lcs(i, j + 1)) i++;
     else j++;
   }
-  add(head + si, head + sj, head + n, head + m);
+  for (let k = tail; k > 0; k--) pairs.push([old[old.length - k] as NameWord, neu[neu.length - k] as NameWord]);
+  // why: a name cut inside a word hides the rest of that word; it is never dropped, and it stays with its word
+  // when that word is unchanged, or is kept apart from a changed one by a space.
+  const kept = hidden > 0 && pairs[pairs.length - 1]?.[0] === last;
+  if (kept) (last as NameWord).to += hidden;
+  const edits: NameEdit[] = [];
+  let was = from, at = 0;
+  const end = kept ? to + hidden : to;
+  for (const [o, w] of [...pairs, [{ text: "", from: end, to: end }, { text: "", from: now.length, to: now.length }] as [NameWord, NameWord]]) {
+    const gone = line.slice(was, o.from);
+    let put = now.slice(at, w.from);
+    if (o.from === to && hidden > 0 && !kept && !/\s$/.test(put)) put += " ";
+    if (gone !== put) {
+      const span = changedSpan(gone, put);
+      edits.push({ from: was + span.from, to: o.from - span.tail, text: put.slice(span.from, put.length - span.tail) });
+    }
+    was = o.to;
+    at = w.to;
+  }
   return edits;
 }
 
@@ -369,16 +383,13 @@ export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: stri
   const lead = text.length - text.slice(label).trimStart().length;
   if (text.slice(lead, lead + oldName.length) !== oldName) return null;
   const same = (x: unknown, y: unknown) => x !== undefined && x === y;
-  // why: a key, a tag or a link is one unit in the editor; an edit inside one takes it whole, never splitting it.
-  const joined = (i: number) => i > label && i < at.length &&
-    (at[i - 1] === at[i] || same(marks[i - 1]?.tag, marks[i]?.tag) || same(marks[i - 1]?.href, marks[i]?.href));
+  const joined = (i: number) => i > label && i < at.length && at[i - 1] === at[i];
   const spans: { a: number; b: number; parts: NameEdit[] }[] = [];
-  for (const edit of nameEdits(oldName, newName)) {
-    let a = lead + edit.from, b = lead + edit.to;
+  for (const part of nameEdits(text, lead, lead + oldName.length, newName)) {
+    let a = part.from, b = part.to;
     while (joined(a)) a--;
     while (joined(b)) b++;
     const last = spans[spans.length - 1];
-    const part = { from: lead + edit.from, to: lead + edit.to, text: edit.text };
     if (last && a < last.b) {
       last.a = Math.min(last.a, a);
       last.b = Math.max(last.b, b);
@@ -395,11 +406,25 @@ export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: stri
     middle += text.slice(from, b);
     if (marker.key && a === 0 && middle && !/^\s/.test(middle)) middle = " " + middle;
     if (a < b) {
-      const start = at[a] as number, end = (at[b - 1] as number) + 1;
-      next = middle ? replaceText(next, start, end, middle) : deleteRange(next, start, end);
+      const held = new Set(at.slice(a, b)), pieces: [number, number][] = [];
+      // why: a picture or video card between the changed words is not part of the name's text, so the edit skips it.
+      for (let p = at[a] as number; p <= (at[b - 1] as number); p++) {
+        const last = pieces[pieces.length - 1];
+        if (!held.has(p)) continue;
+        if (last && last[1] === p) last[1] = p + 1;
+        else pieces.push([p, p + 1]);
+      }
+      for (let k = pieces.length - 1; k >= 0; k--) {
+        const [start, end] = pieces[k] as [number, number];
+        next = k === 0 && middle ? replaceText(next, start, end, middle) : deleteRange(next, start, end);
+      }
     } else if (middle) {
       const pos = a > 0 ? (at[a - 1] as number) + 1 : at[0] ?? (marker.key ? marker.key.pos + 1 : line.end);
-      next = insertText(next, pos, middle);
+      const left = a > label ? marks[a - 1] : undefined, right = marks[a];
+      // why: a tag or a link is one unit in the editor, so text typed inside one joins it instead of splitting it.
+      const inside = left && right && (same(left.tag, right.tag) || same(left.href, right.href)) ? { ...left } : undefined;
+      if (inside && JSON.stringify(left?.cmt) !== JSON.stringify(right?.cmt)) delete inside.cmt;
+      next = insertText(next, pos, middle, inside);
     }
   }
   if (marker.key) {

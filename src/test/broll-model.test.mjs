@@ -4,10 +4,10 @@ import "./_export-services-started.mjs";
 import { liveDoc } from "./_export-now.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cappedText, escapeHtml } from "../core/document/text-policy.ts";
+import { cappedText, escapeHtml, storedImageMarkup } from "../core/document/text-policy.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
-import { cellOf } from "../bootstrap/richtext.ts";
+import { cellOf, scriptCellOf } from "../bootstrap/richtext.ts";
 import { normalizeCell } from "../core/text/runs.ts";
 import { BROLL_MARKER_RE, brollPropKey } from "../core/document/broll.ts";
 import { brollInCell, brollMarkerLines, brollPropsInCell, brollRenamedCell } from "../core/production/broll.ts";
@@ -477,9 +477,28 @@ test("anchoring and renaming in a cell still holding a video card keep the card"
   });
 });
 
+test("renaming a shot whose own line holds a video card and a picture keeps both and the line's tags", () => {
+  const card = '<a class="video-embed-card" href="https://youtu.be/x">x</a>';
+  const picture = storedImageMarkup({ sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" });
+  const toothpick = tagSpan("prop", "toothpick", "toothpick");
+  withRow(sanitizeHtml("intro<br>" + KEY("b1") + " drone" + card + "shot of the " + toothpick + " " + picture + " at dawn<br>after"), (row) => {
+    assert.match(row.visualText, /video-embed-card/);
+    assert.match(row.visualText, /<img/);
+    const name = brollInCell(scriptCellOf(row.visualText))[0].name;
+    assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "b1", name }, "plane of the toothpick at dusk"), { changed: true, held: false });
+    const html = currentDocument().rows[0].visualText;
+    assert.equal((html.match(/video-embed-card/g) || []).length, 1, html);
+    assert.equal((html.match(/<img/g) || []).length, 1, html);
+    assert.deepEqual(brollPropsInCell(cellOf(html)), [["toothpick"]]);
+    assert.deepEqual(brollInCell(cellOf(html)).map((b) => [b.id, b.name]), [["b1", "plane of the toothpick at dusk"]]);
+    assert.ok(html.startsWith("intro<br>") && html.endsWith("<br>after"), html);
+  });
+});
+
 test("renaming in a cell that only mentions a video card in its words keeps the line's tags", () => {
   const toothpick = tagSpan("prop", "toothpick", "toothpick");
-  for (const words of ["Show the video-embed-card setting", "a &lt;img&gt; note", 'class="video-embed-card"']) {
+  for (const words of ["Show the video-embed-card setting", "a &lt;img&gt; note", 'class="video-embed-card"',
+    "see <a href=\"https://example.com/?class='video-embed-card'\">this site</a>", "<a href=\"https://example.com/?x=<img>\">img</a>"]) {
     withRow(sanitizeHtml(words + "<br>" + KEY("b1") + " Wide on the " + toothpick), () => {
       assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "b1", name: "Wide on the toothpick" }, "Tight on the toothpick"),
         { changed: true, held: false });
