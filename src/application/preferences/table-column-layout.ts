@@ -1,0 +1,155 @@
+import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
+import type { PreferenceChange } from "./preferences.ts";
+
+export const TABLE_COLUMN_LAYOUTS_KEY = "splitpage-table-column-layouts";
+export const TABLE_COLUMN_WIDTH_MAX = 1200;
+
+export interface TableColumnDef {
+  readonly id: string;
+  readonly label: string;
+  readonly defaultWidth: number;
+  readonly minWidth: number;
+}
+
+export interface TableColumnLayout {
+  readonly order: readonly string[];
+  readonly widths: Readonly<Record<string, number>>;
+}
+
+export interface TableColumnLayoutPorts {
+  readonly storage: () => KeyValueStorage | null | undefined;
+  readonly announce?: (change: PreferenceChange) => void;
+}
+
+export interface TableColumnLayouts {
+  readonly read: (tableId: string, defs: readonly TableColumnDef[]) => TableColumnLayout;
+  readonly write: (tableId: string, layout: TableColumnLayout, defs: readonly TableColumnDef[]) => TableColumnLayout;
+  readonly reset: (tableId: string, defs: readonly TableColumnDef[]) => TableColumnLayout;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+export function clampTableColumnWidth(width: unknown, def: TableColumnDef): number {
+  const min = Math.max(1, Math.round(def.minWidth));
+  const max = Math.max(min, TABLE_COLUMN_WIDTH_MAX);
+  const fallback = Math.max(min, Math.min(max, Math.round(def.defaultWidth)));
+  if (typeof width !== "number" || !Number.isFinite(width)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(width)));
+}
+
+export function defaultTableColumnLayout(defs: readonly TableColumnDef[]): TableColumnLayout {
+  const order: string[] = [];
+  const widths: Record<string, number> = {};
+  for (const def of defs) {
+    order.push(def.id);
+    widths[def.id] = clampTableColumnWidth(def.defaultWidth, def);
+  }
+  return { order, widths };
+}
+
+export function normalizeTableColumnLayout(raw: unknown, defs: readonly TableColumnDef[]): TableColumnLayout {
+  const defMap = new Map<string, TableColumnDef>();
+  for (const def of defs) defMap.set(def.id, def);
+
+  const seen = new Set<string>();
+  const order: string[] = [];
+  if (isPlainRecord(raw) && Array.isArray(raw["order"])) {
+    for (const item of raw["order"]) {
+      if (typeof item !== "string" || !defMap.has(item) || seen.has(item)) continue;
+      seen.add(item);
+      order.push(item);
+    }
+  }
+  for (const def of defs) {
+    if (!seen.has(def.id)) {
+      seen.add(def.id);
+      order.push(def.id);
+    }
+  }
+
+  const rawWidths = isPlainRecord(raw) && isPlainRecord(raw["widths"]) ? raw["widths"] : null;
+  const widths: Record<string, number> = {};
+  for (const def of defs) {
+    const candidate = rawWidths && Object.prototype.hasOwnProperty.call(rawWidths, def.id)
+      ? rawWidths[def.id]
+      : undefined;
+    widths[def.id] = clampTableColumnWidth(candidate, def);
+  }
+
+  return { order, widths };
+}
+
+export function isTableColumnLayoutCustom(layout: TableColumnLayout, defs: readonly TableColumnDef[]): boolean {
+  if (layout.order.length !== defs.length) return true;
+  for (let i = 0; i < defs.length; i++) {
+    const def = defs[i];
+    if (!def || layout.order[i] !== def.id) return true;
+    const expected = clampTableColumnWidth(def.defaultWidth, def);
+    if (layout.widths[def.id] !== expected) return true;
+  }
+  return false;
+}
+
+function omitKey(map: Record<string, unknown>, keyToDrop: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k !== keyToDrop) out[k] = v;
+  }
+  return out;
+}
+
+export function createTableColumnLayouts(ports: TableColumnLayoutPorts): TableColumnLayouts {
+  function readMap(): Record<string, unknown> {
+    try {
+      const raw = ports.storage()?.getItem(TABLE_COLUMN_LAYOUTS_KEY);
+      if (typeof raw !== "string" || !raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      return isPlainRecord(parsed) ? { ...parsed } : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeMap(map: Record<string, unknown>): void {
+    const keys = Object.keys(map);
+    const value = keys.length ? JSON.stringify(map) : null;
+    try {
+      const found = ports.storage();
+      if (found) {
+        if (value === null) found.removeItem(TABLE_COLUMN_LAYOUTS_KEY);
+        else found.setItem(TABLE_COLUMN_LAYOUTS_KEY, value);
+      }
+    } catch { }
+    try {
+      ports.announce?.({ key: TABLE_COLUMN_LAYOUTS_KEY, value });
+    } catch { }
+  }
+
+  return Object.freeze({
+    read(tableId: string, defs: readonly TableColumnDef[]): TableColumnLayout {
+      const map = readMap();
+      const entry = Object.prototype.hasOwnProperty.call(map, tableId) ? map[tableId] : undefined;
+      return normalizeTableColumnLayout(entry, defs);
+    },
+    write(tableId: string, layout: TableColumnLayout, defs: readonly TableColumnDef[]): TableColumnLayout {
+      const normalized = normalizeTableColumnLayout(layout, defs);
+      let map = readMap();
+      if (isTableColumnLayoutCustom(normalized, defs)) {
+        map[tableId] = { order: [...normalized.order], widths: { ...normalized.widths } };
+      } else {
+        map = omitKey(map, tableId);
+      }
+      writeMap(map);
+      return normalized;
+    },
+    reset(tableId: string, defs: readonly TableColumnDef[]): TableColumnLayout {
+      const map = readMap();
+      if (Object.prototype.hasOwnProperty.call(map, tableId)) {
+        writeMap(omitKey(map, tableId));
+      }
+      return defaultTableColumnLayout(defs);
+    }
+  });
+}
