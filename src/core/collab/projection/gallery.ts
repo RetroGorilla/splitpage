@@ -13,8 +13,8 @@ function compareGallery(a: { readonly key: string; readonly fields: GalleryBag }
   const first = typeof a.fields.rank === "string" ? a.fields.rank : "", second = typeof b.fields.rank === "string" ? b.fields.rank : "";
   return first < second ? -1 : first > second ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 }
-function foldLinks(kept: Map<string, VideoLink>, slot: GalleryBag): void {
-  for (const link of links(slot)) {
+function foldLinks(kept: Map<string, VideoLink>, incoming: Iterable<VideoLink>): void {
+  for (const link of incoming) {
     const key = videoLinkKey(link), previous = kept.get(key);
     if (!previous) kept.set(key, { ...link });
     else {
@@ -41,19 +41,32 @@ export function projectSharedGroupGallery(root: GalleryBag, members: readonly Ga
     if (first && at !== undefined) {
       if (!first.slot.name && slot.name) first.slot.name = slot.name;
       if (!first.slot.annotation && slot.annotation) first.slot.annotation = slot.annotation;
-      foldLinks(first.links, slot); changed = true;
+      foldLinks(first.links, links(slot)); changed = true;
     } else {
       if (ref?.sha256) pictures.set(ref.sha256, accumulators.length);
-      const kept = new Map<string, VideoLink>(); foldLinks(kept, slot);
+      const kept = new Map<string, VideoLink>(); foldLinks(kept, links(slot));
       accumulators.push({ ...entry, slot, links: kept });
     }
   }
-  const folded: SharedProjectionGalleryOverflow[] = accumulators.map(entry => ({ itemId: entry.itemId, beat: entry.beat,
+  const [cover, ...later] = accumulators;
+  const kept = cover ? [cover] : [];
+  if (cover) {
+    for (const entry of later) {
+      const own = entry.slot.imageRef ? [] : [...entry.links.values()];
+      // why: A links-only cover cannot be stored as a later tile after a join.
+      if (own.length && !own.some(link => link.poster)) {
+        foldLinks(cover.links, own);
+        changed = true;
+      } else kept.push(entry);
+    }
+  }
+  const folded: SharedProjectionGalleryOverflow[] = kept.map(entry => ({ itemId: entry.itemId, beat: entry.beat,
     slot: entry.links.size ? { ...entry.slot, links: [...entry.links.values()] } : entry.slot }));
   const overflow = folded.slice(MAX_MORE + 1);
   if (members.length === 1 && !changed && !overflow.length) return { row: { ...root }, overflow };
   const row = { ...root };
   delete row.imageRef; delete row.imageName; delete row.imageAnnotation; delete row.imageLinks; delete row.moreImages;
   if (Object.hasOwn(root, "imageRef")) row.imageRef = null;
-  return { row: projectSharedGalleryFields(row, folded.slice(0, MAX_MORE + 1).map(entry => entry.slot)), overflow };
+  const visible = folded.slice(0, MAX_MORE + 1).map(entry => entry.slot);
+  return { row: projectSharedGalleryFields(row, visible), overflow };
 }

@@ -259,13 +259,15 @@ test("gallery race winner's undo leaves the whole key absent and redo restores i
 
 const HREF_ONLY = [{ href: "https://example.test/video" }];
 
-function checkDroppedSecondaryLink(script: NativeScript): void {
+function checkRetainedSecondaryLink(script: NativeScript): void {
   const document = script.reader.document(), row = document.rows[0];
   assert.ok(row);
   assert.deepEqual(row.imageRef, IMAGE);
+  assert.deepEqual(row.imageLinks, HREF_ONLY);
   assert.equal(Object.hasOwn(row, "moreImages"), false);
+  assert.deepEqual(script.reader.row("A")?.fields.imageLinks, HREF_ONLY);
   assert.equal(script.reader.row("A")?.fields.moreImages, undefined);
-  assert.deepEqual(script.reader.problems(), [{ kind: "joined-field-not-shown", where: "beats/B/image" }]);
+  assert.deepEqual(script.reader.problems(), []);
   const reloaded = migrateRows(structuredClone(document));
   assert.deepEqual(reloaded.rows[0], row);
   const reimported = convertedScript(reloaded, 20);
@@ -274,20 +276,20 @@ function checkDroppedSecondaryLink(script: NativeScript): void {
   } finally { reimported.doc.destroy(); }
 }
 
-test("a write followed by a join omits an href-only secondary link to match core reload", () => {
+test("a write followed by a join keeps a links-only cover through core reload", () => {
   const { scripts: [script] } = recordCopies([5]);
   assert.ok(script);
   assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
   assert.deepEqual(setNativeField(script, beatField("B", "imageLinks"), HREF_ONLY), WRITTEN);
   assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
-  checkDroppedSecondaryLink(script);
+  checkRetainedSecondaryLink(script);
   assert.deepEqual(unjoinNativeRow(script, "B"), WRITTEN);
   assert.deepEqual(script.reader.row("B")?.fields.imageLinks, HREF_ONLY);
   assert.deepEqual(script.reader.problems(), []);
   script.doc.destroy();
 });
 
-test("as built: renaming the head image on a joined row refuses when a member holds a hidden href-only link", () => {
+test("renaming the head image on a joined row preserves a member's cover links", () => {
   const { scripts: [script] } = recordCopies([5]);
   assert.ok(script);
   try {
@@ -296,13 +298,14 @@ test("as built: renaming the head image on a joined row refuses when a member ho
     assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
     assert.equal(script.reader.row("A")?.fields.moreImages, undefined);
     assert.equal(Object.hasOwn(script.reader.document().rows[0] ?? {}, "moreImages"), false);
-    unchangedRecord(script, () => setNativeField(script, beatField("A", "imageName"), "Primary"), "value");
-    assert.equal(script.reader.row("A")?.fields.imageName, undefined);
-    assert.equal(script.reader.document().rows[0]?.imageName, undefined);
+    assert.deepEqual(setNativeField(script, beatField("A", "imageName"), "Primary"), WRITTEN);
+    assert.equal(script.reader.row("A")?.fields.imageName, "Primary");
+    assert.equal(script.reader.document().rows[0]?.imageName, "Primary");
+    checkRetainedSecondaryLink(script);
   } finally { script.doc.destroy(); }
 });
 
-test("concurrent head image and member link writes omit an href-only secondary to match core reload", () => {
+test("concurrent head image and member link writes preserve a links-only cover through core reload", () => {
   races((left, right, settle) => {
     assert.deepEqual(joinNativeRow(left, "B", "A", " "), WRITTEN);
     settle(script => assert.deepEqual(script.reader.row("A")?.members, ["A", "B"]));
@@ -310,8 +313,8 @@ test("concurrent head image and member link writes omit an href-only secondary t
     assert.deepEqual(setNativeField(left, image, IMAGE), WRITTEN);
     assert.deepEqual(setNativeField(right, beatField("B", "imageLinks"), HREF_ONLY), WRITTEN);
     assert.deepEqual(right.reader.row("A")?.fields.imageLinks, HREF_ONLY);
-    unchangedRecord(right, () => setNativeField(right, image, IMAGE), "value");
-    settle(checkDroppedSecondaryLink);
+    assert.deepEqual(setNativeField(right, image, IMAGE), WRITTEN);
+    settle(checkRetainedSecondaryLink);
   });
 });
 
@@ -324,13 +327,13 @@ test("joined row galleries round-trip through core reload across links, attachme
     readonly problems: readonly { readonly kind: string; readonly where: string }[];
   }[] = [
     {
-      name: "href-only secondary dropped",
+      name: "links-only member cover projected onto the primary picture",
       setup: script => {
         assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
         assert.deepEqual(setNativeField(script, beatField("B", "imageLinks"), HREF_ONLY), WRITTEN);
       },
-      expected: { imageRef: IMAGE },
-      problems: [{ kind: "joined-field-not-shown", where: "beats/B/image" }]
+      expected: { imageRef: IMAGE, imageLinks: HREF_ONLY },
+      problems: []
     },
     {
       name: "member file attachment folded into primary imageLinks",

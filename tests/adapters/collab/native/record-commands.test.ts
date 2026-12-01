@@ -436,6 +436,36 @@ test("the core gallery rules refuse excess links, duplicate pictures and legacy 
   script.doc.destroy();
 });
 
+test("shared gallery writes can reduce a stored link overage and refuse increasing it again", () => {
+  const links = Array.from({ length: 22 }, (_, index) => ({ href: "https://example.test/" + index }));
+  const source = migrateRows({ rows: [{ id: "A", audioText: "A", imageRef: IMAGE, imageLinks: links }] });
+  const script = convertedScript(source);
+  try {
+    assert.deepEqual(script.reader.row("A")?.fields.imageLinks, links);
+    const target = { kind: "gallery", id: "A" } as const;
+    assert.deepEqual(setNativeField(script, target, { imageRef: IMAGE, imageLinks: links.slice(0, 21) }), WRITTEN);
+    unchangedRecord(script, () => setNativeField(script, target, { imageRef: IMAGE, imageLinks: links }), "value");
+    assert.deepEqual(script.reader.row("A")?.fields.imageLinks, links.slice(0, 21));
+  } finally {
+    script.doc.destroy();
+  }
+});
+
+test("shared gallery writes refuse a new picture when the beat has 20 links", () => {
+  const links = Array.from({ length: 20 }, (_, index) => ({ href: "https://example.test/" + index }));
+  const source = migrateRows({ rows: [{ id: "A", audioText: "A", imageLinks: links }] });
+  const script = convertedScript(source);
+  const target = { kind: "gallery", id: "A" } as const;
+  try {
+    unchangedRecord(script, () => setNativeField(script, beatField("A", "imageRef"), IMAGE), "value");
+    unchangedRecord(script, () => setNativeField(script, target, { imageRef: IMAGE, imageLinks: links }), "value");
+    assert.deepEqual(setNativeField(script, target, { imageRef: null, imageLinks: links.slice(0, 19) }), WRITTEN);
+    assert.deepEqual(setNativeField(script, target, { imageRef: IMAGE, imageLinks: links.slice(0, 19) }), WRITTEN);
+  } finally {
+    script.doc.destroy();
+  }
+});
+
 test("a gallery write replaces malformed stored values with a valid gallery", () => {
   const { scripts: [script] } = recordCopies([5]);
   assert.ok(script);
@@ -474,14 +504,17 @@ test("conversion and commands encode the same gallery, and undo and redo restore
   for (const script of [writer, imported]) script.doc.destroy();
 });
 
-test("a joined beat refuses an href-only link that would disappear from the projected row on reload", () => {
+test("a joined beat projects a non-poster link onto its cover and keeps a video in its own slot", () => {
   const { scripts: [script] } = recordCopies([5]);
   assert.ok(script);
   const links = beatField("B", "imageLinks"), link = { href: "https://example.test/video" };
   assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
   assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
-  unchangedRecord(script, () => setNativeField(script, links, [link]), "value");
-  assert.equal(script.reader.document().rows[0]?.moreImages, undefined);
+  assert.deepEqual(setNativeField(script, links, [link]), WRITTEN);
+  const withLink = script.reader.document();
+  assert.deepEqual(withLink.rows[0]?.imageLinks, [link]);
+  assert.equal(withLink.rows[0]?.moreImages, undefined);
+  assert.deepEqual(migrateRows(structuredClone(withLink)).rows[0], withLink.rows[0]);
   assert.deepEqual(setNativeField(script, links, [{ ...link, poster: true }]), WRITTEN);
   const document = script.reader.document();
   assert.deepEqual(document.rows[0]?.moreImages, [{ links: [{ ...link, poster: true }] }]);

@@ -1,5 +1,5 @@
 import { newBrollShot } from "../../core/document/broll.ts";
-import { MAX_MORE, addGalleryFile, addGalleryPicture, addGalleryVideo, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
+import { addGalleryFile, addGalleryPicture, addGalleryVideo, galleryAtAddLimit, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
 import type { IdSource, ImageRef } from "../../core/document/ports.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
@@ -113,6 +113,7 @@ export interface BrollScope {
 export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]): AttachedCount {
   const out: AttachedCount = { pictures: 0, videos: 0, links: [] };
   const acceptedPaths: string[] = [];
+  const startingItemCount = attach.some(item => item.kind === "file") ? rowSlots(row).length : undefined;
   attach.forEach(function (item) {
     if (item.kind === "image") {
       if (addGalleryPicture(row, item.ref, item.name) !== -1) out.pictures++;
@@ -121,7 +122,11 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     }
     if (item.kind === "file") {
       const at = item.path ? { kind: "path", path: item.path } : undefined;
-      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }) === -1) return;
+      // why: A file in the same drop doesn't use the gallery tile that another attachment just filled.
+      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }, startingItemCount) === -1) {
+        if (galleryAtAddLimit(rowSlots(row), startingItemCount)) out.full = (out.full || 0) + 1;
+        return;
+      }
       out.files = (out.files || 0) + 1;
       if (item.path) acceptedPaths.push(item.path);
       return;
@@ -132,7 +137,7 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
       out.videos++;
       if (item.kind === "video") out.links.push(item.href);
       else if (item.path) acceptedPaths.push(item.path);
-    } else if (rowSlots(row).length > MAX_MORE) out.full = (out.full || 0) + 1;
+    } else if (galleryAtAddLimit(rowSlots(row))) out.full = (out.full || 0) + 1;
   });
   if (acceptedPaths.length) {
     const linkedPaths = new Set(rowVideoLinks(row).flatMap((link) => link.location?.kind === "path" ? [link.location.path] : []));

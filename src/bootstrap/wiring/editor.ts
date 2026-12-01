@@ -779,9 +779,10 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
 
 function announceAttached(attached: PasteAttached, rowIndex: number, before: unknown): void {
   function n(count: number, one: string): string { return count === 1 ? one : count + " " + one + "s"; }
-  const beat = numberedDocument.numbering().beats[numberedDocument.current()?.rows[rowIndex]?.id ?? ""]?.full ?? "";
+  const row = numberedDocument.current()?.rows[rowIndex];
+  const beat = numberedDocument.numbering().beats[row?.id ?? ""]?.full ?? "";
   if (attached.full) {
-    showToast(galleryFullText(beat), "warn");
+    showToast(galleryFullText(beat, row), "warn");
     if (!attached.pictures && !attached.videos && !attached.files) return;
   }
   const parts = ([[attached.pictures, "picture"], [attached.videos, "video"], [attached.files || 0, "file"]] as const)

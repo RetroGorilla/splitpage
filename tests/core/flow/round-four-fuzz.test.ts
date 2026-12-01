@@ -77,10 +77,15 @@ test("R4 property 2: 120 gallery joins preserve duplicate-link posters by identi
     const links = Array.from({ length: count }, (_, i) => ({ href: "https://example.com/" + i, ...(i === 0 && firstPoster ? { poster: true } : {}) }));
     const second = { href: secondHref, ...(secondPoster ? { poster: true } : {}) };
     const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: links }, { id: "b", imageRef: image, imageLinks: [second] }] });
-    const out = edited(joinWithPrevious(doc, "b", rt.ports));
+    const ids = [...new Set(links.concat([second]).map(link => link.href))];
+    const result = joinWithPrevious(doc, "b", rt.ports);
+    if (ids.length > 20) {
+      assert.deepEqual(result, { refused: "These beats have too many picture links to join. An item can hold 20 links." }, "refusal seed=" + seed);
+      continue;
+    }
+    const out = edited(result);
     const slot = rowSlots(out.rows[0])[0];
     assert.ok(slot, "gallery seed=" + seed);
-    const ids = [...new Set(links.concat([second]).map(link => link.href))].slice(0, 20);
     const posters = new Set(links.concat([second]).filter(link => link.poster).map(link => link.href));
     const expectedPosters = ids.some(id => posters.has(id)) ? 1 : 0;
     assert.equal(slot.links.filter(link => link.poster).length, expectedPosters, "poster seed=" + seed);

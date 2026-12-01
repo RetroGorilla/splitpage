@@ -153,7 +153,7 @@ test("range operations reproduce rows, sections and removed comments over retain
   }
   for (let seed = 1; seed <= 120; seed++) {
     const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
-    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 6", "    const out = edited(joinWithPrevious", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
+    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 6", "    const ids = ", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
     exercise(doc, { anchor: flow.beatPos("a", 0), head: flow.beatPos("b", 0) }, "round-four:" + seed, seed);
   }
   const rich: Run[] = [{ text: "SFX: Red\u{1f600}\n", marks: { cue: true, b: true, cmt: ["quote"], href: "https://example.com/", tag: "t:props:Box", innerTags: ["t:props:Red"] } },

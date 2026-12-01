@@ -48,17 +48,15 @@ test("R4-2: a duplicate link carries the later poster marker without claiming a 
   assert.match(out.notice ?? "", /Combined duplicate pictures/);
 });
 
-test("R4-2: losing an over-limit sole poster link never claims one was kept", () => {
+test("R4-2: Writer refuses a join whose duplicate picture would have 21 links", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: Array.from({ length: 20 }, (_, i) => ({ href: "https://example.com/" + i })) },
     { id: "b", imageRef: image, imageLinks: [{ href, poster: true }] }] });
-  const out = edited(joinWithPrevious(doc, "b", rt.ports));
-  const slot = rowSlots(out.rows[0])[0];
-  assert.ok(slot);
-  assert.equal(slot.links.filter(link => link.poster).length, 0);
-  assert.equal(slotPoster(slot), null);
-  assert.match(out.notice ?? "", /Left out 1 picture link/);
-  assert.doesNotMatch(out.notice ?? "", /Kept one poster/);
+  const before = structuredClone(doc);
+  assert.deepEqual(joinWithPrevious(doc, "b", rt.ports), {
+    refused: "These beats have too many picture links to join. An item can hold 20 links."
+  });
+  assert.deepEqual(doc, before);
 });
 
 test("R4-3: every supplied inserted flag is absent unless it is literal true", () => {

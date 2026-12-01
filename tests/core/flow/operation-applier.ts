@@ -181,7 +181,8 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
         : (into.visualText ?? "") + "<br>" + (from.visualText ?? "") };
       const pictures: ReturnType<typeof rowSlots> = [];
       for (const slot of [...rowSlots(into), ...rowSlots(from)]) {
-        const found = slot.ref && pictures.find(item => item.ref?.sha256 === slot.ref?.sha256);
+        const found = slot.ref ? pictures.find(item => item.ref?.sha256 === slot.ref?.sha256) :
+          slot.links.some(link => link.poster) ? undefined : pictures[0];
         if (!found) { pictures.push(structuredClone(slot)); continue; }
         found.name ||= slot.name;
         found.annotation ||= slot.annotation;

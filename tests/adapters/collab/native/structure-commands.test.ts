@@ -6,10 +6,96 @@ import { closeNativeScript } from "../../../../src/adapters/collab/native/script
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { shown } from "./helpers.ts";
 import { caret, copiesOf, join, remove, rowsOf, split, stateOf, storedOf, structureScript, unjoin } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
+
+test("the shared reader keeps all 30 links when concurrent joins fold duplicate pictures", () => {
+  const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const links = Array.from({ length: 30 }, (_, i) => ({ href: "https://example.test/link/" + i }));
+  const source = migrateRows({ rows: [
+    { id: "A", audioText: "First", imageRef, imageLinks: links.slice(0, 10) },
+    { id: "B", audioText: "Second", imageRef, imageLinks: links.slice(10, 20) },
+    { id: "C", audioText: "Third", imageRef, imageLinks: links.slice(20) }
+  ] });
+  const { net, all: [a, b] } = copiesOf(source);
+  assert.ok(a && b);
+  try {
+    join(a, "B", "A");
+    join(b, "C", "B");
+    net.settle();
+    for (const copy of [a, b]) {
+      assert.deepEqual(copy.reader.row("A")?.fields.imageLinks, links);
+      assert.equal(copy.reader.row("A")?.fields.moreImages, undefined);
+    }
+  } finally {
+    closeNativeScript(a);
+    closeNativeScript(b);
+  }
+});
+
+test("a native join checks the entire folded group before adding a links-only beat", () => {
+  const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const links = Array.from({ length: 21 }, (_, i) => ({ href: "https://example.test/link/" + i }));
+  const source = migrateRows({ rows: [
+    { id: "A", audioText: "First", imageRef, imageLinks: links.slice(0, 10) },
+    { id: "B", audioText: "Second", imageLinks: links.slice(10, 20) },
+    { id: "C", audioText: "Third", imageLinks: links.slice(20) }
+  ] });
+  const { all: [copy] } = copiesOf(source, [2]);
+  assert.ok(copy);
+  try {
+    join(copy, "B", "A");
+    const before = copy.reader.document();
+    assert.deepEqual(joinNativeRow(copy, "C", "B", " "), {
+      kind: "refused", reason: "These beats have too many picture links to join. An item can hold 20 links."
+    });
+    assert.deepEqual(copy.reader.document(), before);
+    assert.deepEqual(copy.reader.row("A")?.fields.imageLinks, links.slice(0, 20));
+    assert.deepEqual(copy.reader.row("C")?.fields.imageLinks, links.slice(20));
+  } finally {
+    closeNativeScript(copy);
+  }
+});
+
+test("a shared joined group keeps a following links-only cover on the first picture", () => {
+  const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const links = Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/link/" + i }));
+  const source = migrateRows({ rows: [{ id: "A", audioText: "First", imageRef }, { id: "B", audioText: "Second", imageLinks: links }] });
+  const { all: [copy] } = copiesOf(source, [2]);
+  assert.ok(copy);
+  try {
+    join(copy, "B", "A");
+    assert.deepEqual(copy.reader.row("A")?.fields.imageRef, imageRef);
+    assert.deepEqual(copy.reader.row("A")?.fields.imageLinks, links);
+    assert.equal(copy.reader.row("A")?.fields.moreImages, undefined);
+  } finally {
+    closeNativeScript(copy);
+  }
+});
+
+test("a native join refuses an additional picture past the visible gallery limit", () => {
+  const pictures = Array.from({ length: 62 }, (_, i) => ({
+    imageRef: { sha256: i.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" }
+  }));
+  const source = migrateRows({ rows: [
+    { id: "A", audioText: "First", ...pictures[0], moreImages: pictures.slice(1, 61) },
+    { id: "B", audioText: "Second", ...pictures[61] }
+  ] });
+  const { all: [copy] } = copiesOf(source, [2]);
+  assert.ok(copy);
+  try {
+    const before = copy.reader.document();
+    assert.deepEqual(joinNativeRow(copy, "B", "A", " "), {
+      kind: "refused", reason: "These beats have too many pictures to join. A beat can hold 61."
+    });
+    assert.deepEqual(copy.reader.document(), before);
+  } finally {
+    closeNativeScript(copy);
+  }
+});
 
 function one(rows: Record<string, string>, visuals: Record<string, string> = {}) {
   const { all: [copy] } = copiesOf(structureScript(rows, visuals), [2]);
@@ -285,7 +371,7 @@ test("join refuses, writing nothing, a row that is not directly below the one na
   const before = stateOf(copy);
   for (const [beat, into, glue, reason] of [
     ["B", "C", " ", "above"], ["A", "B", " ", "above"], ["C", "B", " ", "above"], ["B", "B", " ", "above"], ["D", "C", " ", "missing"], ["C", "D", " ", "missing"],
-    ["Q", "A", " ", "missing"], ["B", "A", "​", "text"], ["B", "A", "\ud800", "text"], ["", "A", " ", "text"], ["B", 7, " ", "text"]
+    ["Q", "A", " ", "missing"], ["B", "A", "\u200b", "text"], ["B", "A", "\ud800", "text"], ["", "A", " ", "text"], ["B", 7, " ", "text"]
   ] as const) assert.deepEqual(joinNativeRow(copy, beat, into as string, glue), { kind: "refused", reason }, `${beat} into ${String(into)}`);
   assert.deepEqual(unjoinNativeRow(copy, "D"), { kind: "refused", reason: "missing" });
   assert.deepEqual(stateOf(copy), before);

@@ -46,16 +46,39 @@ test("R3-A session: two real transactions preserve live heading whitespace and f
   h.session.dispose();
 });
 
-test("R3-B: a joined 21st picture link is capped before reload and disclosed", () => {
+test("R3-B: a Writer join keeps 20 links through reload and refuses a 21st", () => {
   const rt = createFlowLoadRuntime();
-  const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: Array.from({ length: 20 }, (_, i) => link(i)) },
+  const own = Array.from({ length: 20 }, (_, i) => link(i));
+  const load = (count: number) => rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: own.slice(0, count) },
     { id: "b", imageRef: image, imageLinks: [link(20)] }] });
+  const doc = load(19);
   const out = edited(joinWithPrevious(doc, "b", rt.ports));
   const next = nextDocument(doc, out);
+  assert.deepEqual(rowSlots(next.rows[0])[0]?.links, [...own.slice(0, 19), link(20)]);
   assert.deepEqual(rowSlots(next.rows[0]), rowSlots(rt.load(next).rows[0]));
-  assert.equal(rowSlots(next.rows[0])[0]?.links.length, 20);
-  assert.match(out.notice ?? "", /link/i);
-  assert.match(out.notice ?? "", /left out|dropped|removed/i);
+  const over = load(20), before = structuredClone(over);
+  assert.deepEqual(joinWithPrevious(over, "b", rt.ports), {
+    refused: "These beats have too many picture links to join. An item can hold 20 links."
+  });
+  assert.deepEqual(over, before);
+});
+
+test("a Writer join refuses 21 links on a following links-only cover and retains all 20 when allowed", () => {
+  const rt = createFlowLoadRuntime();
+  const links = Array.from({ length: 21 }, (_, i) => link(i));
+  const load = (count: number) => rt.load({
+    rows: [{ id: "a", audioText: "First", imageRef: image }, { id: "b", audioText: "Second", imageLinks: links.slice(0, count) }]
+  });
+  const over = load(21), before = structuredClone(over);
+  assert.deepEqual(joinWithPrevious(over, "b", rt.ports), {
+    refused: "These beats have too many picture links to join. An item can hold 20 links."
+  });
+  assert.deepEqual(over, before);
+  const at = load(20);
+  const next = nextDocument(at, edited(joinWithPrevious(at, "b", rt.ports)));
+  assert.equal(next.rows.length, 1);
+  assert.deepEqual(rowSlots(next.rows[0]).map(slot => [slot.ref, slot.links]), [[image, links.slice(0, 20)]]);
+  assert.deepEqual(rt.load(next).rows, next.rows);
 });
 
 test("R3-B: joining two poster links applies the single-poster policy and discloses changed details", () => {

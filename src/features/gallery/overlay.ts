@@ -1,4 +1,4 @@
-import { annotateGallerySlot, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, galleryAtAddLimit, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -123,12 +123,15 @@ function paint() {
   let videos = 0;
   slots.forEach(function (s) { videos += s.links.length; });
 
-  (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + ((ports as OverlayPortUse).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "") + " · Visual";
+  const beat = (ports as OverlayPortUse).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "";
+  const limitNotice = galleryLimitNotice(beat, slots);
+  (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + beat + " · Visual";
   const summary = [];
   if (pictures) summary.push(plural(pictures, "picture"));
   if (videos) summary.push(plural(videos, "video"));
   (document.getElementById("gallery-summary") as HTMLElement).innerHTML = escapeHtml(summary.join(" · ")) +
-    ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '');
+    ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
+    (limitNotice ? '<span class="scene-gallery-limit">' + escapeHtml(limitNotice) + '</span>' : '');
 
   const sel = (view as GalleryView).sel;
   const slot = slots[sel] as Slot;
@@ -190,7 +193,7 @@ function paint() {
           escapeHtml(videoLinkKey(l)) + '" title="' + escapeHtml(l.href || l.name) + '">' + escapeHtml(videoLinkLabel(l)) + '</button></div>';
       }).join("")
     : '<div class="scene-gallery-line is-name">' + escapeHtml(slot.name || (poster ? "" : "Picture " + (sel + 1))) + '</div>';
-  const retry = poster && !still && embeddableVideo(poster) && (ports as OverlayPortUse).video.thumbnailsAllowed()
+  const retry = poster && !still && !galleryAtAddLimit(slots) && embeddableVideo(poster) && (ports as OverlayPortUse).video.thumbnailsAllowed()
     ? '<button type="button" class="btn-outline" data-gact="retry-thumb" data-key="' + escapeHtml(videoLinkKey(poster)) + '"' +
       ((view as GalleryView).fetching === videoLinkKey(poster) ? ' disabled aria-busy="true"' : '') + '>Retry thumbnail</button>'
     : '';
@@ -225,7 +228,8 @@ function paint() {
     }
   });
   if (!(view as GalleryView).videos) {
-    grid += '<li><button type="button" class="scene-gallery-grid-tile is-add" data-gact="add" aria-label="Add a picture">' +
+    grid += '<li><button type="button" class="scene-gallery-grid-tile is-add" data-gact="add" aria-label="Add a picture"' +
+      (limitNotice ? ' disabled' : '') + '>' +
       '<svg aria-hidden="true"><use href="#i-plus"/></svg></button></li>';
   }
   grid += '</ol>';

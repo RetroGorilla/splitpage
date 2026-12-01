@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { rowSlots } from "../../../core/document/gallery.ts";
+import { MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { nativeSegmentSpans } from "./reader.ts";
@@ -33,6 +33,17 @@ function beatValue(field: string, value: unknown): boolean {
   }
 }
 
+function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
+  const previous = rowSlots(before), next = rowSlots(after);
+  const extraLinks = (slots: ReturnType<typeof rowSlots>) =>
+    slots.reduce((extra, slot) => extra + Math.max(0, galleryLinkCount(slot) - MAX_LINKS), 0);
+  if (next.length > Math.max(MAX_MORE + 1, previous.length) || extraLinks(next) > extraLinks(previous)) return true;
+  if (!galleryAtAddLimit(previous)) return false;
+  const pictures = (slots: ReturnType<typeof rowSlots>) => slots.filter(slot => slot.ref).length;
+  const links = (slots: ReturnType<typeof rowSlots>) => slots.reduce((total, slot) => total + slot.links.length, 0);
+  return next.length > previous.length || pictures(next) > pictures(previous) || links(next) > links(previous);
+}
+
 function changeGallery(script: NativeScript, id: string, record: Y.Map<unknown>, field: string, value: unknown, clear: boolean): NativeRecordOutcome {
   const raw = record.get(NATIVE_GALLERY_KEY), stored = readNativeGallery(raw) ?? {};
   if (clear && !Object.hasOwn(stored, field)) return RECORD_UNCHANGED;
@@ -41,9 +52,10 @@ function changeGallery(script: NativeScript, id: string, record: Y.Map<unknown>,
   else if (field === "imageRef") gallery.imageRef = null;
   else Reflect.deleteProperty(gallery, field);
   const normalized = normalizeNativeGallery(gallery);
-  if (!sameNativeValue(gallery, normalized)) return refuseRecord("value");
+  if (!sameNativeValue(gallery, normalized) || growsPastGalleryLimit(stored, normalized)) return refuseRecord("value");
   const projected = script.reader.previewJoinedGallery(id, gallery);
   if (projected && !sameNativeValue(projected, normalizeNativeGallery(projected))) return refuseRecord("value");
+  if (projected && growsPastGalleryLimit(script.reader.previewJoinedGallery(id, stored), projected)) return refuseRecord("value");
   const encoded = encodeNativeGallery(normalized);
   if (raw === encoded) return RECORD_UNCHANGED;
   record.set(NATIVE_GALLERY_KEY, encoded);
@@ -77,7 +89,7 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
   if (!before) return refuseRecord("stored");
   if (!recordBag(value) || Object.keys(value).some(key => !NATIVE_GALLERY_FIELDS.has(key))) return refuseRecord("value");
   const after = normalizeNativeGallery(value);
-  if (!sameNativeValue(value, after)) return refuseRecord("value");
+  if (!sameNativeValue(value, after) || growsPastGalleryLimit(before, after)) return refuseRecord("value");
   const projected = script.reader.previewJoinedGallery(id, before);
   if (projected && !sameNativeValue(projected, before)) return refuseRecord("value");
   const next = script.reader.previewJoinedGallery(id, after);

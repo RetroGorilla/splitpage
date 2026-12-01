@@ -23,3 +23,52 @@ expect paste(cell('audioText'), { 'text/plain': 'https://www.youtube.com/watch?v
 wait toasts().join('|').indexOf('Beat A.1 is full. A beat can hold 61 pictures and videos.') !== -1
 expect !row('r1').imageLinks && (row('r1').moreImages || []).every(function(m){ return !m.links; }) && toasts().join('|').indexOf('added') === -1
 expect JSON.parse(F.buildSplitpage()).rows[0].moreImages.length === 60 && F.buildSplitpage().indexOf('extra.png') === -1
+eval window.dropFile = function(el, file){ var data = new DataTransfer(); data.items.add(file); el.scrollIntoView({block: 'center'}); var rect = el.getBoundingClientRect(); return !el.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, clientX: rect.right - 4, clientY: rect.bottom - 4, dataTransfer: data})); }; clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.txt', { type: 'text/plain' }))
+wait toasts().join('|').includes('Beat A.1 is full. A beat can hold 61 pictures and videos.')
+expect shas('r1').length === 61 && !row('r1').imageLinks
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'Over the item limit'; doc.rows[0].moreImages.push({visualImage: P[61]}, {visualImage: P[62]}, {visualImage: P[63]}); return F.openFile(new File([JSON.stringify(doc)], 'over.splitpage')); })()
+wait F.state().title === 'Over the item limit' && shas('r1').length === 64
+eval tiles('r1')[0].click()
+wait !M().hidden
+expect grid().length === 64 && M().querySelector('.scene-gallery-grid-tile.is-add').disabled
+expect M().querySelector('.scene-gallery-limit').textContent === 'Beat A.1 holds 64 items. A beat can hold 61. Remove 3 to add more.'
+eval grid().at(-1).click(); M().querySelector('[data-gact="remove"]').click(); U.flush()
+wait grid().length === 63
+expect !M().hidden
+key ctrl KeyZ
+wait grid().length === 64
+key ctrl+shift KeyZ
+wait grid().length === 63
+eval (function(){ for (var i = 0; i < 3; i++) { grid().at(-1).click(); M().querySelector('[data-gact="remove"]').click(); } return true; })()
+expect grid().length === 60 && !M().querySelector('.scene-gallery-limit') && !M().querySelector('.scene-gallery-grid-tile.is-add').disabled
+eval grid()[0].focus()
+key Escape
+wait M().hidden
+expect paste(cell('audioText'), { 'text/plain': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+wait row('r1').moreImages.length === 60
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'At the link limit'; doc.rows[0].moreImages = []; doc.rows[0].imageLinks = Array.from({length: 20}, function(_,i){ return {href: 'https://example.test/link/' + i}; }); return F.openFile(new File([JSON.stringify(doc)], 'links.splitpage')); })()
+wait F.state().title === 'At the link limit' && row('r1').imageLinks.length === 20
+eval tiles('r1')[0].click()
+wait !M().hidden
+eval clearToasts(); M().querySelector('.scene-gallery-grid-tile.is-add').click()
+eval (function(){ var input = document.getElementById('file-input'); var data = new DataTransfer(); data.items.add(new File([bytesOf(P[62])], 'extra.png', {type: 'image/png'})); input.files = data.files; input.dispatchEvent(new Event('change', {bubbles: true})); return true; })()
+wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
+expect shas('r1').length === 1
+eval grid()[0].focus()
+key Escape
+wait M().hidden
+eval clearToasts()
+expect paste(cell('audioText'), { 'text/plain': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
+eval clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.txt', {type: 'text/plain'}))
+wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
+expect shas('r1').length === 1 && row('r1').imageLinks.length === 20 && row('r1').imageLinks.every(function(link){return !link.name && !link.poster;})
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'Room for a file'; doc.rows[0].imageLinks.pop(); doc.rows[0].imageLinks.push({name: 'existing.pdf', size: 7}); return F.openFile(new File([JSON.stringify(doc)], 'room-for-file.splitpage')); })()
+wait F.state().title === 'Room for a file'
+eval clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.pdf', {type: 'application/pdf'}))
+wait row('r1').imageLinks.length === 21
+expect row('r1').imageLinks.filter(function(link){return !!link.href;}).length === 19 && row('r1').imageLinks.at(-1).name === 'notes.pdf'
+expect toasts().join('|').includes('File added to beat A.1') && !toasts().join('|').includes('is full')
