@@ -112,6 +112,39 @@ test("title routes: with no document open nothing runs and the box is left alone
   assert.deepEqual(h.published, []);
 });
 
+test("title routes: a title stops at 300 characters, counting an emoji as one, and keeps the caret after the cut", () => {
+  const p = page();
+  const t = opened(p);
+  t.mount();
+  const full = "a".repeat(300);
+  type(p, p.main, full);
+  type(p, p.main, full + "x");
+  assert.equal(t.title(), full);
+  assert.equal(p.main.value, full);
+  assert.equal(p.main.selectionStart, 300);
+  const emoji = "a".repeat(299) + "\u{1F3AC}";
+  type(p, p.writer, emoji + "b");
+  assert.equal(t.title(), emoji);
+  assert.equal(p.writer.value, emoji);
+  assert.equal(p.main.value, emoji);
+  const film = "\u{1F3AC}".repeat(299);
+  type(p, p.main, film);
+  type(p, p.main, film.slice(0, 20) + "xyz" + film.slice(20));
+  assert.equal(t.title(), film.slice(0, 20) + "x" + film.slice(20));
+  assert.equal([...String(t.title())].length, 300);
+  assert.equal(p.main.selectionStart, 21);
+});
+
+test("title routes: text cut at the limit drops the spaces it would end on, so the title reopens the same from Markdown", () => {
+  const p = page();
+  const t = opened(p);
+  t.mount();
+  type(p, p.main, "");
+  type(p, p.main, "a".repeat(299) + " tail");
+  assert.equal(t.title(), "a".repeat(299));
+  assert.equal(p.main.value, "a".repeat(299));
+});
+
 test("title routes: dispose removes both registrations, and a remount handles each input once", () => {
   const p = page();
   const t = opened(p);

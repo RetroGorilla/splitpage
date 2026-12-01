@@ -141,6 +141,55 @@ test("shared Split and Writer title editing supports buffered typing, deletes, p
   assert.deepEqual(f.notices(), []);
 });
 
+function pasteText(target, text) {
+  const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { types: ["text/plain"], getData: type => type === "text/plain" ? text : "" } });
+  target.dispatchEvent(paste);
+  return paste.defaultPrevented;
+}
+
+test("shared Split and Writer titles stop at 300 characters, counting an emoji as one, and a cut never ends on a space", async t => {
+  const f = await enter(t, { title: "a".repeat(300) });
+  const input = docTitle();
+  input.focus();
+  input.setSelectionRange(300, 300);
+  assert.equal(beforeInput(input, "insertText", "x"), true);
+  await wait();
+  assert.equal(input.value, "a".repeat(300));
+  assert.equal(hook.read().app.title, "a".repeat(300));
+  assert.equal(hook.read().peer.title, "a".repeat(300));
+
+  input.setSelectionRange(299, 300);
+  assert.equal(beforeInput(input, "insertText", "\u{1F3AC}"), true);
+  await wait();
+  const emoji = "a".repeat(299) + "\u{1F3AC}";
+  assert.equal(hook.read().app.title, emoji);
+  assert.equal(hook.read().peer.title, emoji);
+
+  writerControls().openWriter();
+  const wt = writerTitle();
+  wt.focus();
+  wt.setSelectionRange(0, wt.value.length);
+  assert.equal(pasteText(wt, "b".repeat(350)), true);
+  await tick();
+  assert.equal(hook.read().app.title, "b".repeat(300));
+  assert.equal(hook.read().peer.title, "b".repeat(300));
+  assert.equal(wt.value, "b".repeat(300));
+
+  wt.setSelectionRange(0, 300);
+  assert.equal(pasteText(wt, "a".repeat(299) + " tail"), true);
+  await tick();
+  assert.equal(hook.read().app.title, "a".repeat(299));
+  assert.equal(hook.read().peer.title, "a".repeat(299));
+  assert.equal(wt.selectionStart, 299);
+
+  wt.setSelectionRange(299, 299);
+  assert.equal(pasteText(wt, " more"), true);
+  await tick();
+  assert.equal(hook.read().app.title, "a".repeat(299));
+  assert.deepEqual(f.notices(), []);
+});
+
 test("two copies editing the title at once converge and undo/redo independently", async t => {
   const f = await enter(t, { title: "Pilot" });
   const input = docTitle();

@@ -1,3 +1,5 @@
+import { codePointPrefix } from "./text-policy.ts";
+
 export interface FileTitleState {
   readonly title: string;
   readonly titleOrigin?: unknown;
@@ -12,6 +14,35 @@ export interface FileTitleChange {
 }
 
 export const TITLE_MAX = 300;
+
+export interface CappedTitleEdit {
+  readonly title: string;
+  readonly caret: number;
+}
+
+function codePoints(s: string): number {
+  return [...s].length;
+}
+
+export function titleInsertion(title: string, from: number, to: number, text: string): string {
+  const room = TITLE_MAX - codePoints(title.slice(0, from) + title.slice(to));
+  if (codePoints(text) <= room) return text;
+  // why: a title cut on a space would lose that space when the Markdown copy is reopened.
+  return codePointPrefix(text, Math.max(0, room)).trimEnd();
+}
+
+export function cappedTitleEdit(before: string, after: string): CappedTitleEdit | null {
+  if (codePoints(after) <= TITLE_MAX) return null;
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+  if (start > 0 && /[\ud800-\udbff]/.test(after.charAt(start - 1))) start--;
+  let end = 0;
+  while (end < shorter - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)) end++;
+  if (end > 0 && /[\udc00-\udfff]/.test(after.charAt(after.length - end))) end--;
+  const inserted = titleInsertion(before, start, before.length - end, after.slice(start, after.length - end));
+  return { title: before.slice(0, start) + inserted + before.slice(before.length - end), caret: start + inserted.length };
+}
 
 export function normalizeTitleOrigin(value: unknown): "file" | "user" | undefined {
   return value === "file" || value === "user" ? value : undefined;

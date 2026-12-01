@@ -7,6 +7,20 @@ type abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde
 wait F.state().title.length === 300
 expect document.getElementById('doc-title').value === long.slice(0, 300)
 expect JSON.parse(F.buildSplitpage()).title === F.state().title
+eval window.film = String.fromCodePoint(0x1F3AC); var el = document.getElementById('doc-title'); el.focus(); el.select(); true
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa🎬b
+wait F.state().title === 'a'.repeat(299) + film
+expect document.getElementById('doc-title').value === F.state().title
+eval var el = document.getElementById('doc-title'); el.focus(); el.select(); true
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa tail
+wait F.state().title === 'a'.repeat(299)
+expect document.getElementById('doc-title').value === 'a'.repeat(299)
+eval F.openFile(new File([JSON.stringify({schema:2,title:film.repeat(151),rows:[{id:'a',audioText:'Hello.',visualText:'Shot',status:'todo'}]})],'e.splitpage')); true
+wait F.state().title === film.repeat(151)
+eval var el = document.getElementById('doc-title'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); true
+type x
+wait F.state().title === film.repeat(151) + 'x'
+expect document.getElementById('doc-title').value === F.state().title
 click #btn-write
 wait W.on()
 eval var el = document.getElementById('writer-title'); el.focus(); el.select(); true
