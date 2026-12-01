@@ -16,3 +16,4 @@ eval (function(){ window.__saved = F.buildSplitpage(); var m = JSON.parse(__save
 expect JSON.stringify(JSON.parse(F.buildSplitpage()).rows[0].moreImages.map(function(m){ return m.links.map(function(l){ return l.name; }).join(); })) === '["take1.webm","take2.webm"]'
 eval (function(){ return F.openFile(new File([F.buildSplitpage()], 'again.splitpage')).then(function(){ return true; }); })()
 wait F.state().title === 'Vid' && JSON.stringify(F.state().rows[0].moreImages.map(function(m){ return m.links.map(function(l){ return l.name; }).join(); })) === '["take1.webm","take2.webm"]'
+expect F.state().rows[0].moreImages.length === 2 && !!F.state().rows[0].moreImages[0].imageRef && !!F.state().rows[0].moreImages[1].imageRef && F.state().rows[0].moreImages[0].imageRef.sha256 === F.state().rows[0].moreImages[1].imageRef.sha256

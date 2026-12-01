@@ -229,14 +229,62 @@ test("Markdown still recognizes old scene-numbered primary and additional image 
   assert.deepEqual(parseImportRows(markdown, "twocolumn"), [{ visualText: "Third", audioText: "Three" }]);
 });
 
+const TAKE1 = { name: "take1.webm", size: 10, duration: 1.5 };
+const TAKE2 = { name: "take2.webm", size: 20, duration: 2.5 };
+const slotNames = (r) => rowSlots(r).flatMap((s) => s.links.map((l) => l.name || l.href));
+const reopen = (d) => migrateRows(JSON.parse(JSON.stringify(d)));
+
 test("two videos with the same first frame both survive a save", () => {
   const row = doc([{ imageRef: P1 }]).rows[0];
-  assert.equal(addGalleryVideo(row, { name: "take1.webm", size: 10, duration: 1.5 }, P3), 1);
-  assert.equal(addGalleryVideo(row, { name: "take2.webm", size: 20, duration: 2.5 }, P3), 2);
+  assert.equal(addGalleryVideo(row, TAKE1, P3), 1);
+  assert.equal(addGalleryVideo(row, TAKE2, P3), 2);
   assert.equal(addGalleryVideo(row, { href: "https://youtu.be/same" }, P1), 3);
-  const names = (r) => rowSlots(r).flatMap((s) => s.links.map((l) => l.name || l.href));
-  assert.deepEqual(names(row), ["take1.webm", "take2.webm", "https://youtu.be/same"]);
-  const saved = migrateRows(JSON.parse(JSON.stringify({ schema: 2, title: "Takes", comments: [], rows: [row] })));
-  assert.deepEqual(names(saved.rows[0]), names(row));
-  assert.equal(rowSlots(saved.rows[0])[1].ref.sha256, P3.sha256, "the first keeps its thumbnail");
+  assert.deepEqual(slotNames(row), ["take1.webm", "take2.webm", "https://youtu.be/same"]);
+  const saved = reopen({ schema: 2, title: "Takes", comments: [], rows: [row] });
+  assert.deepEqual(slotNames(saved.rows[0]), slotNames(row));
+  assert.deepEqual(rowSlots(saved.rows[0]).map((s) => s.ref && s.ref.sha256), [P1.sha256, P3.sha256, P3.sha256, null],
+    "both videos keep the shared first frame; a picture item's picture is not shared");
+});
+
+test("a moved video dropped on its beat again keeps both videos that share a first frame", () => {
+  const first = doc([{ imageRef: P1 }]);
+  addGalleryVideo(first.rows[0], TAKE1, P3);
+  addGalleryVideo(first.rows[0], TAKE2, P3);
+  const opened = reopen(first);
+  assert.equal(addGalleryVideo(opened.rows[0], { ...TAKE2, location: { kind: "bundled", name: "take2.webm" } }, P3), 2);
+  const again = reopen(opened);
+  assert.deepEqual(slotNames(again.rows[0]), ["take1.webm", "take2.webm"]);
+  assert.deepEqual(rowSlots(again.rows[0])[2].links[0].location, { kind: "bundled", name: "take2.webm" });
+});
+
+test("merging two copies that each added the same two videos sharing a first frame keeps each video once", () => {
+  const base = doc([{ imageRef: P1 }]);
+  const mine = structuredClone(base), theirs = structuredClone(base);
+  addGalleryVideo(mine.rows[0], TAKE1, P3);
+  addGalleryVideo(mine.rows[0], TAKE2, P3);
+  addGalleryVideo(theirs.rows[0], TAKE2, P3);
+  addGalleryVideo(theirs.rows[0], TAKE1, P3);
+  for (const [m, t] of [[mine, theirs], [theirs, mine]]) {
+    const result = mergeStates(base, m, t);
+    assert.deepEqual(result.conflicts, []);
+    const merged = reopen(result.merged).rows[0];
+    assert.deepEqual(slotNames(merged).sort(), ["take1.webm", "take2.webm"]);
+    assert.deepEqual(rowSlots(merged).slice(1).map((s) => s.ref && s.ref.sha256), [P3.sha256, P3.sha256]);
+  }
+});
+
+test("merging edits to two videos that share a first frame keeps each edit on its own video", () => {
+  const base = doc([{ imageRef: P1 }]);
+  addGalleryVideo(base.rows[0], TAKE1, P3);
+  addGalleryVideo(base.rows[0], TAKE2, P3);
+  const removed = structuredClone(base), moved = structuredClone(base);
+  assert.equal(removeGallerySlot(removed.rows[0], 2), true);
+  addGalleryVideo(moved.rows[0], { ...TAKE1, location: { kind: "bundled", name: "take1.webm" } }, P3);
+  for (const [m, t] of [[removed, moved], [moved, removed]]) {
+    const result = mergeStates(base, m, t);
+    assert.deepEqual(result.conflicts, []);
+    const merged = reopen(result.merged).rows[0];
+    assert.deepEqual(slotNames(merged), ["take1.webm"]);
+    assert.deepEqual(rowSlots(merged)[1].links[0].location, { kind: "bundled", name: "take1.webm" });
+  }
 });

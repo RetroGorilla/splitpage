@@ -374,12 +374,39 @@ interface KeyedItem {
   links?: unknown;
 }
 
+function posterLink(links: unknown): VideoLink | undefined {
+  return (Array.isArray(links) ? links as (VideoLink | null | undefined)[] : []).filter(function (l) { return l && l.poster; })[0] || undefined;
+}
+
 export function galleryItemKey(it: KeyedItem | null | undefined): string {
   if (!it) return "";
   const ref = it.imageRef as { sha256?: unknown } | null | undefined;
   if (ref && ref.sha256) return ref.sha256 as string;
-  const poster = (Array.isArray(it.links) ? it.links as (VideoLink | null | undefined)[] : []).filter(function (l) { return l && l.poster; })[0];
+  const poster = posterLink(it.links);
   return poster ? "v:" + videoLinkKey(poster) : "";
+}
+
+function videoPictureSha(it: KeyedItem | null | undefined): string {
+  const ref = it ? it.imageRef as { sha256?: unknown } | null | undefined : null;
+  return ref && typeof ref.sha256 === "string" && ref.sha256 && posterLink(it && it.links) ? ref.sha256 : "";
+}
+
+// why: two videos may share a first frame or thumbnail (owner decision 2026-11-30), so their picture alone
+// cannot name them; any other item keeps galleryItemKey, which the #1278 merges rely on
+function galleryItemKeys(lists: readonly (readonly (KeyedItem | null | undefined)[] | null | undefined)[]): (it: KeyedItem | null | undefined) => string {
+  const shared = new Set<string>();
+  lists.forEach(function (list) {
+    const seen = new Set<string>();
+    (list || []).forEach(function (it) {
+      const sha = videoPictureSha(it);
+      if (sha && seen.has(sha)) shared.add(sha);
+      else if (sha) seen.add(sha);
+    });
+  });
+  return function (it) {
+    const sha = videoPictureSha(it);
+    return sha && shared.has(sha) ? sha + "|v:" + videoLinkKey(posterLink(it && it.links)) : galleryItemKey(it);
+  };
 }
 
 export function migrateGallery(r: GalleryRow, images: ImageSource): void {
@@ -389,15 +416,17 @@ export function migrateGallery(r: GalleryRow, images: ImageSource): void {
   if (links.length) r.imageLinks = links; else delete r.imageLinks;
   const ann = normalizeAnnotation(r.imageAnnotation, normalizeImageRef(r.imageRef), images);
   if (ann) r.imageAnnotation = ann; else delete r.imageAnnotation;
+  const files: VideoLink[] = [];
+  const items = (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).map(function (x) { return normalizeGalleryItem(x, images, files); });
+  const head: KeyedItem = { imageRef: r.imageRef, links: r.imageLinks };
+  const key = galleryItemKeys([[head as KeyedItem | null].concat(items)]);
   const seen: Record<string, boolean> = {};
-  const firstKey = galleryItemKey({ imageRef: r.imageRef, links: r.imageLinks });
+  const firstKey = key(head);
   if (firstKey) seen[firstKey] = true;
   const more: GalleryItem[] = [];
-  const files: VideoLink[] = [];
-  (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (x) {
-    const it = normalizeGalleryItem(x, images, files);
-    if (!it || seen[galleryItemKey(it)] || more.length >= MAX_MORE) return;
-    seen[galleryItemKey(it)] = true;
+  items.forEach(function (it) {
+    if (!it || seen[key(it)] || more.length >= MAX_MORE) return;
+    seen[key(it)] = true;
     more.push(it);
   });
   if (!r.imageRef && !r.imageLinks && more.length) {
@@ -458,6 +487,10 @@ export function readAnnotation(input: unknown): Annotation | null {
 
 function isVideoSlot(s: Slot<StoredImageRef>): boolean {
   return s.links.some(function (l) { return l.poster; });
+}
+
+function pictureHolds(slots: readonly Slot<StoredImageRef>[], ref: StoredImageRef): boolean {
+  return slots.some(function (s) { return !!s.ref && s.ref.sha256 === ref.sha256 && !isVideoSlot(s); });
 }
 
 export function gallerySize(row: unknown): number {
@@ -548,13 +581,12 @@ export function addGalleryVideo(row: GalleryRow, link: unknown, poster?: ImageRe
       const moved: VideoLink = Object.assign({}, had, { location: l.location });
       if (l.duration !== undefined) moved.duration = l.duration;
       s.links = s.links.map(function (x) { return x === had ? moved : x; });
-      if (had.poster && poster) s.ref = poster;
+      if (had.poster && poster && !pictureHolds(slots, poster)) s.ref = poster;
       setRowSlots(row, slots);
     }
     return i;
   }
-  const taken = !!poster && slots.some(function (s) { return s.ref && s.ref.sha256 === poster.sha256; });
-  const slot: Slot = { ref: poster && !taken ? poster : null, links: [l], name: "" };
+  const slot: Slot = { ref: poster && !pictureHolds(slots, poster) ? poster : null, links: [l], name: "" };
   const head = slots[0] as Slot;
   if (slots.length === 1 && !head.ref && !isVideoSlot(head)) {
     slot.links = head.links.concat([l]);
@@ -720,8 +752,10 @@ function galleryDetailsEqual(base: GalleryItem, candidate: GalleryItem): boolean
     JSON.stringify(base.links || []) === JSON.stringify(candidate.links || []);
 }
 
-function galleryItemsUnchanged(base: GalleryItem, candidate: GalleryItem): boolean {
-  return galleryItemKey(base) === galleryItemKey(candidate) &&
+type ItemKey = (it: KeyedItem | null | undefined) => string;
+
+function galleryItemsUnchanged(base: GalleryItem, candidate: GalleryItem, key: ItemKey): boolean {
+  return key(base) === key(candidate) &&
     base.imageRef?.width === candidate.imageRef?.width && base.imageRef?.height === candidate.imageRef?.height &&
     base.imageRef?.mime === candidate.imageRef?.mime && galleryDetailsEqual(base, candidate);
 }
@@ -730,17 +764,17 @@ function thumbnailMatches(base: GalleryItem, candidate: GalleryItem): boolean {
   return !!candidate.imageRef && base.imageRef?.sha256 !== candidate.imageRef.sha256 && galleryDetailsEqual(base, candidate);
 }
 
-function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySide, other: GallerySide): Map<string, Set<string>> {
+function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySide, other: GallerySide, key: ItemKey): Map<string, Set<string>> {
   const removed = new Map<string, Set<string>>();
   const originals = base ? gallerySideItems(base) : [];
-  const baseKeys = new Set(originals.map(galleryItemKey));
+  const baseKeys = new Set(originals.map(function (it) { return key(it); }));
   const candidates = gallerySideItems(side).filter(function (it) {
-    const at = originals.findIndex(function (bi) { return galleryItemsUnchanged(bi, it); });
+    const at = originals.findIndex(function (bi) { return galleryItemsUnchanged(bi, it, key); });
     if (at < 0) return true;
     originals.splice(at, 1);
     return false;
   });
-  const successors = candidates.filter(function (it) { return !baseKeys.has(galleryItemKey(it)); });
+  const successors = candidates.filter(function (it) { return !baseKeys.has(key(it)); });
   const kept = new Set((other.imageLinks || []).map(videoLinkKey));
   (other.moreImages || []).forEach(function (it) { (it.links || []).forEach(function (l) { kept.add(videoLinkKey(l)); }); });
   successors.forEach(function (it) {
@@ -750,18 +784,23 @@ function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySi
     });
     const ancestor = ancestors[0];
     if (ancestors.length !== 1 || !ancestor) return;
-    const originalKey = galleryItemKey(ancestor);
-    if (candidates.some(function (item) { return galleryItemKey(item) === originalKey; })) return;
+    const originalKey = key(ancestor);
+    if (candidates.some(function (item) { return key(item) === originalKey; })) return;
     // why: an existing item's link edit can also explain a new copy, so it still makes the match ambiguous
     if (candidates.filter(function (item) { return thumbnailMatches(ancestor, item); }).length !== 1) return;
     const keys = new Set((it.links || []).map(videoLinkKey).filter(function (k) { return !kept.has(k); }));
-    if (keys.size) removed.set(galleryItemKey(it), keys);
+    if (keys.size) removed.set(key(it), keys);
   });
   return removed;
 }
 
+function sideItemKeys(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): ItemKey {
+  return galleryItemKeys([b && b.moreImages, m.moreImages, t.moreImages]);
+}
+
 export function mergeGalleryThumbnailRemovals(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): boolean {
-  return thumbnailRemovals(b, m, t).size > 0 || thumbnailRemovals(b, t, m).size > 0;
+  const key = sideItemKeys(b, m, t);
+  return thumbnailRemovals(b, m, t, key).size > 0 || thumbnailRemovals(b, t, m, key).size > 0;
 }
 
 export function mergeGalleryField(f: string, b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): VideoLink[] | GalleryItem[] | undefined {
@@ -769,15 +808,16 @@ export function mergeGalleryField(f: string, b: GallerySide | null | undefined, 
   if (f === "imageLinks") {
     list = mergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, mergeLink);
   } else {
-    const items = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, galleryItemKey, function (bi, mi, ti) {
+    const key = sideItemKeys(b, m, t);
+    const items = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, key, function (bi, mi, ti) {
       const out = copy(ti);
       const links = mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, mergeLink);
       if (links.length) out.links = links; else delete out.links;
       return out;
     });
-    const mine = thumbnailRemovals(b, m, t), theirs = thumbnailRemovals(b, t, m);
+    const mine = thumbnailRemovals(b, m, t, key), theirs = thumbnailRemovals(b, t, m, key);
     items.forEach(function (it) {
-      const key = galleryItemKey(it), removedMine = mine.get(key), removedTheirs = theirs.get(key);
+      const k = key(it), removedMine = mine.get(k), removedTheirs = theirs.get(k);
       if (!removedMine && !removedTheirs) return;
       const links = (it.links || []).filter(function (l) { return !removedMine?.has(videoLinkKey(l)) && !removedTheirs?.has(videoLinkKey(l)); });
       if (links.length) it.links = links; else delete it.links;
