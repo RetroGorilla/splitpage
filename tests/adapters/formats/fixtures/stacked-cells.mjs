@@ -44,12 +44,26 @@ export function seeded(seed) {
   return { cell, next };
 }
 
+const CUE_LINES = [
+  '<span class="stage-dir">SFX: tap</span> Hello audience.',
+  '<span class="audio-cue">SFX: boom</span>',
+  '<span class="stage-dir">music:</span> low',
+  '<span class="audio-cue">Music: *theme* [x]</span>',
+  'SFX<span class="stage-dir">: x</span> y'
+];
+
+function withCueLine(audio, i) {
+  const line = CUE_LINES[Math.floor(i / 5) % CUE_LINES.length];
+  if (i % 10 === 0) return line + "<br>" + audio;
+  return i % 10 === 5 ? audio + "<br>" + line : audio;
+}
+
 export function seededStackedRows(seed, count) {
   const g = seeded(seed);
   return Array.from({ length: count }, (_, i) => ({
     id: "r" + i,
     visualText: g.next() < 0.2 ? "" : g.cell(false).replace(/<br>/g, " "),
-    audioText: g.cell(true),
+    audioText: withCueLine(g.cell(true), i),
     status: "todo"
   }));
 }

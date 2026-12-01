@@ -1,11 +1,10 @@
 import type { ImageRef } from "../../core/document/ports.ts";
 import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
 import { audioDirectionsHtml } from "./docx.ts";
-import { stackedMarkdownCell } from "./stacked-markdown.ts";
+import { stackedAudioCell, stackedMarkdownCell } from "./stacked-markdown.ts";
 import { internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
 import { makeId } from "../identity/ids.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
-import { importCues } from "../../core/text/cues.ts";
 import { toHtml } from "../../core/text/html.ts";
 
 interface ImportRow {
@@ -41,7 +40,7 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
       visualText: sanitizeHtml(r.commonMark ? toHtml(stackedMarkdownCell(visual, false)) : legacyMdToHtml(visual)),
       imageRef: importedImageRef(image),
       audioText: r.commonMark
-        ? sanitizeHtml(toHtml(importCues(stackedMarkdownCell(String(r.audioText || ""), true))))
+        ? sanitizeHtml(toHtml(stackedAudioCell(String(r.audioText || ""))))
         : audioDirectionsHtml(sanitizeHtml(legacyMdToHtml(r.audioText || "")))
     };
   });

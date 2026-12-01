@@ -48,17 +48,24 @@ const MD_MARKER_RE = /<sup>\d+<\/sup>/g;
 const MD_VISUAL_LEAD_RE = /^\*Visual —\*\s?/;
 const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
 
+const MD_WRITTEN_BEAT_RE = /^### Beat (?:[A-Z]+\.)?\d+ · (?:[1-9]\d*:)?[0-5]\d:[0-5]\d$/;
+
+function writtenAsCommonMark(lines: readonly string[], title: number): boolean {
+  const meta = lines[title + 2] ?? "";
+  return (lines[title] as string).startsWith("# ") && lines[title + 1] === "" && lines[title + 3] === "" &&
+    MD_BEAT_META_RE.test(meta) && meta.endsWith(STACKED_COMMONMARK + "_") &&
+    (MD_WRITTEN_BEAT_RE.test(lines[title + 4] ?? "") || isStackedSectionHeading(lines, title + 4));
+}
+
 function parseStackedMarkdownExport(text: string) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   let i = 0;
   while (i < lines.length && !(lines[i] as string).trim()) i++;
   if (i === lines.length || !/^#\s+\S/.test((lines[i] as string))) return null;
-  let commonMark = false;
+  const commonMark = writtenAsCommonMark(lines, i);
   for (i++; i < lines.length && !MD_BEAT_HEADING_RE.test((lines[i] as string).trim()); i++) {
     if (isStackedSectionHeading(lines, i)) { i++; continue; }
-    const line = (lines[i] as string).trim();
-    if (line && !MD_BEAT_META_RE.test(line)) return null;
-    if (line.endsWith(STACKED_COMMONMARK + "_")) commonMark = true;
+    if ((lines[i] as string).trim() && !MD_BEAT_META_RE.test((lines[i] as string).trim())) return null;
   }
   if (i === lines.length) return null;
 

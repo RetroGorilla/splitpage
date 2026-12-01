@@ -401,6 +401,17 @@ test("a stacked export reopens multiline and long stage directions as directions
   assert.deepEqual(cells(rows), cells(doc.rows));
 });
 
+test("a stacked export reopens a stage direction that starts a line as a direction, never as a sound cue", () => {
+  const CUE = (inner) => `<span class="audio-cue">${inner}</span>`;
+  const { doc, md, rows } = reopened([
+    { audioText: DIR("SFX: tap") + " Hello audience." },
+    { audioText: "Before<br>" + DIR("Music: low") + " Hello again.<br>" + CUE("SFX: boom") + "<br>after" }
+  ]);
+  assert.ok(md.includes("((SFX: tap)) Hello audience."), md);
+  assert.ok(!rows[0].audioText.includes("audio-cue"), rows[0].audioText);
+  assert.deepEqual(cells(rows), cells(doc.rows));
+});
+
 test("a stacked export reopens seeded cells of Markdown's own characters, links and directions as the same cells", () => {
   for (const seed of [1889, 1902, 7]) {
     const doc = migrateRows({ schema: 2, title: "Seeded", rows: seededStackedRows(seed, 250) });
@@ -426,6 +437,22 @@ test("a stacked export written before CommonMark escapes reopens exactly as it d
   assert.deepEqual(cells(normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml)), [[
     "C:\\props\\_camera", 'Open <a href="https://e.x/" target="_blank" rel="noopener">C:\\</a> and <em>(beat)</em>'
   ]]);
+  const meta = "_1 beat · 0:01 running time · " + STACKED_COMMONMARK + "_";
+  const beat = "### Beat 1 · 00:00\n\n**To do** · Read 0:01\n\nSay C:\\! and *(beat)*\n\n---\n";
+  const lookalikes = [
+    "# Pasted\n\n" + meta + "\n\n### Beat 01\n\nSay C:\\! and *(beat)*\n",
+    "# Pasted\n" + meta + "\n\n" + beat,
+    "# Pasted\n\n" + meta + "\n" + beat,
+    "# Pasted\n\n\n" + meta + "\n\n" + beat,
+    "# Pasted\n\n  " + meta + "\n\n" + beat,
+    "# Pasted\n\n_1 beat · 0:01 running time_\n\n" + meta + "\n\n" + beat,
+    "# Pasted\n\n" + meta.replace("_1 beat", "_1 scene") + "\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n"
+  ];
+  lookalikes.forEach((paste) => {
+    const read = cells(normalizeImportedRows(parseImportRows(paste, "twocolumn"), sanitizeHtml));
+    assert.deepEqual(read, cells(normalizeImportedRows(parseImportRows(paste.replace(STACKED_COMMONMARK, ""), "twocolumn"), sanitizeHtml)), paste);
+    assert.ok(read.length === 1 && read[0][1].includes("C:\\!"), paste + "\n" + JSON.stringify(read));
+  });
 });
 
 test("the two-column export: the meta line and the gutter's columns, reopened as its scenes", () => {
