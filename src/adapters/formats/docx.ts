@@ -1051,7 +1051,7 @@ const VOICEOVER_HEAD = /^voiceovers?$/;
 
 interface TableHeading {
   readonly index: number;
-  readonly expandedPhrase: boolean;
+  readonly qualified: boolean;
   readonly endsWithPeriod: boolean;
 }
 
@@ -1062,17 +1062,16 @@ function firstHeaderPart(cell: string): string {
   return cell;
 }
 
-function headerColumn(head: readonly string[], label: RegExp, extra?: RegExp): TableHeading | null {
+function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: RegExp): TableHeading | null {
   for (const [index, cell] of head.entries()) {
     const first = firstHeaderPart(cell).replace(/\([^()]*\)(?=\s*[:.*]?\s*$)/, "").trimEnd();
     const name = first.replace(/[:.*]$/, "").trimEnd().replace(/\s+\d+$/, "");
     const words = name.split(/\s+/);
     if (words.length > 3 || /[.!?]/.test(name)) continue;
     const keyword = words[0] ?? "";
-    const known = label.test(name);
     const plural = keyword.endsWith("s") && label.test(keyword.slice(0, -1));
-    if (known || plural || extra?.test(keyword)) {
-      return { index, expandedPhrase: !known && words.length > 1, endsWithPeriod: first.endsWith(".") };
+    if (plural || extra?.test(keyword)) {
+      return { index, qualified: words.length > 1, endsWithPeriod: first.endsWith(".") };
     }
   }
   return null;
@@ -1117,11 +1116,15 @@ function exportTailStart(blocks: readonly Element[]): number {
 function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number; ai: number; skipHeader: boolean } | null {
   const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
   if (isBreakdownHeader(head)) return null;
-  const visual = headerColumn(head, VISUAL_HEAD);
-  const audio = headerColumn(head, AUDIO_HEAD, VOICEOVER_HEAD);
-  if (visual && audio && visual.index !== audio.index) {
-    const possibleProse = visual.expandedPhrase && audio.expandedPhrase && (visual.endsWithPeriod || audio.endsWithPeriod);
-    if (!possibleProse || head.includes("#")) return { vi: visual.index, ai: audio.index, skipHeader: true };
+  const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
+  const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
+  const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
+  const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
+  const vi = visual?.index ?? knownVi;
+  const ai = audio?.index ?? knownAi;
+  if (vi !== -1 && ai !== -1 && vi !== ai) {
+    const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
+    if (!possibleProse || head.includes("#")) return { vi, ai, skipHeader: true };
   }
 
   let width = 0;

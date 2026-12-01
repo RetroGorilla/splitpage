@@ -214,20 +214,31 @@ for (const header of [
   ["#", "Visual idea(s)", "Audio"],
   ["#", "Video track", "Audio"],
   ["#", "Video source", "Audio"],
-  ["#", "Video*", "Audio*"]
+  ["#", "Video*", "Audio*"],
+  ["#", "Video", "Audio and sound effects"],
+  ["#", "Visual description of the scene", "Audio"],
+  ["#", "Video", "Voice over and music"],
+  ["#", "Video", "Audio (VO) narration notes"],
+  ["Video\nWhat we see on screen", "Audio\nWhat we hear"],
+  ["#", "Video", "Audio: VO and music bed"],
+  ["#", "Shot description and camera notes", "Narration"],
+  ["Video", "Audio and sound effects"],
+  ["Video notes mention grain.", "Audio track cuts out."],
+  ["Video. Camera turns", "Audio? Next line"]
 ]) {
   test("Word recognizes " + header.join(" | "), async () => {
     const beat = header.length === 2 ? ["Wide shot", "Hello."] : ["1", "Wide shot", "Hello."];
-    const labels = header.map(label => label.replaceAll("&", "&amp;"));
+    const labels = header.map(label => label.replaceAll("&", "&amp;").replaceAll("\n", '</w:t><w:br/><w:t xml:space="preserve">'));
     const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [labels, beat]))));
     assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Hello." }], header.join(" | "));
   });
 }
 
-test("Word preserves the established short header forms across the legacy keywords", async () => {
+test("Word preserves established header forms across the legacy keywords", async () => {
   const visuals = ["Video", "Visual", "Picture", "Image", "Shot", "Shots", "Action", "Camera", "B-roll", "Screen", "Graphic", "Graphics"];
   const audios = ["Audio", "Voice", "VO", "Narration", "Narrator", "Dialogue", "Dialog", "Script", "Line", "Lines", "Copy", "Speech"];
-  const suffixes = ["", " source", " main source", " track 1", " (VO/SFX):", ".", "*", " / notes"];
+  const suffixes = ["", " source", " main source", " track 1", " (VO/SFX):", ".", "*", " / notes",
+    " description for this scene", " (guide) notes for the track", ". More detail here", ": full description for this scene"];
   const headings = suffixes.flatMap(suffix => [
     ...visuals.map(visual => [visual + suffix, "Audio"]),
     ...audios.map(audio => ["Video", audio + suffix])
@@ -240,14 +251,21 @@ test("Word preserves the established short header forms across the legacy keywor
   assert.deepEqual(plainRows(imported.rows), headings.map((_, i) => ({ v: "Shot " + i, a: "Line " + i })));
 });
 
+test("Word keeps the columns main chose when newly supported aliases also appear", async () => {
+  const headings = ["#", "Visuals", "Visual", "Voiceover", "Audio"];
+  const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [
+    headings, ["1", "Other picture", "Wide shot", "Other audio", "Hello."]
+  ]))));
+  assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Hello." }]);
+});
+
 for (const [visual, audio] of [
   ["Videos of the river at dawn", "Voices rise as the sun comes up."],
   ["Screens flash red", "Scripts are on the table."],
   ["Pictures of the family", "Narrators often start like this."],
   ["Screens flash red", "Scripts run."],
   ["Screens flash red:", "Scripts run. (off camera)"],
-  ["Video notes mention grain.", "Audio track cuts out."],
-  ["Video. Camera turns", "Audio? Next line"],
+  ["Screens. Flash red", "Scripts? Run"],
   ["Scene", "Narration"]
 ]) {
   test("Word keeps a data-first table starting with " + visual, async () => {
