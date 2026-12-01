@@ -96,11 +96,89 @@ const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
 
 const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
 const SPACE_CHAR = /\s/;
+const NBSP = String.fromCharCode(160);
+
+const INLINE_FORMAT = new Set(["A", "B", "CODE", "EM", "I", "MARK", "S", "SPAN", "STRONG", "SUB", "SUP", "U"]);
+
+function codePointBefore(cellEl: Element, node: Text, at: number) {
+  const walker = document.createTreeWalker(cellEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  walker.currentNode = node;
+  let text = node.data.slice(0, at).replace(/\u200B/g, "");
+  while (!text) {
+    const prev = walker.previousNode();
+    if (!prev || prev === cellEl) return "";
+    if (prev.nodeType === 3) text = (prev as Text).data.replace(/\u200B/g, "");
+    else if (!INLINE_FORMAT.has((prev as Element).tagName)) return "";
+  }
+  const last = text.charCodeAt(text.length - 1);
+  return last >= 0xDC00 && last <= 0xDFFF ? text.slice(-2) : text.slice(-1);
+}
 
 // why: | and ^ are common in prose (INT | DAY, x^2, a|b|c), so they wrap only words they touch,
 // and only when the opening symbol is not glued to a letter or digit before it
-function innerWrapOpens(data: string, openAt: number) {
-  return !WORD_CHAR.test(data.charAt(openAt - 1)) && !SPACE_CHAR.test(data.charAt(openAt + 1));
+function innerWrapOpens(cellEl: Element, node: Text, openAt: number) {
+  return !SPACE_CHAR.test(node.data.charAt(openAt + 1)) && !WORD_CHAR.test(codePointBefore(cellEl, node, openAt));
+}
+
+type InnerWrapTag = { cat: string; name: string; symbol: string };
+let innerWrapTags = new WeakMap<Element, InnerWrapTag[]>();
+
+function noteInnerWrap(cellEl: Element, wrap: InnerWrapTag) {
+  innerWrapTags.set(cellEl, (innerWrapTags.get(cellEl) || []).concat(wrap).slice(-20));
+}
+
+function innerWrapOf(cellEl: Element, node: Node) {
+  if (node.nodeType !== 1 || !(node as Element).classList.contains("tag-anchor")) return null;
+  const el = node as Element, text = (el.textContent || "").replace(/\u200B/g, "");
+  return (innerWrapTags.get(cellEl) || []).find(function (w) {
+    return w.cat === el.getAttribute("data-tag-cat") && w.name === el.getAttribute("data-tag-name") && w.name === text;
+  }) || null;
+}
+
+// why: on typing, |x| and ^x^ tag at once even after an unclosed [, {, < or ~; when that wrap closes
+// around them, they go back to typed text so the outer wrap tags the whole phrase, as it did before
+function reopenInnerWraps(cellEl: Element, node: Text, offset: number, rule: TagShortcut) {
+  const spans: { el: Element; wrap: InnerWrapTag }[] = [];
+  let text = node.data.slice(0, offset - 1);
+  for (let prev = node.previousSibling; prev && text.length <= AUTO_TAG_MAX_LEN; prev = prev.previousSibling) {
+    if (prev.nodeType === 3) {
+      const data = (prev as Text).data;
+      const openAt = data.lastIndexOf(rule.open);
+      text = data.slice(openAt + 1) + text;
+      if (openAt === -1) continue;
+      if (!spans.length || (rule.open === rule.close && data.charAt(openAt - 1) === rule.open)) return false;
+      if (isBlankTagName(text.trim()) || text.length > AUTO_TAG_MAX_LEN || hasShortcutChar(text)) return false;
+      return restoreInnerWraps(cellEl, spans, node, offset);
+    }
+    const wrap = innerWrapOf(cellEl, prev);
+    if (!wrap) return false;
+    spans.push({ el: prev as Element, wrap: wrap });
+    text = wrap.symbol + wrap.name + wrap.symbol + text;
+  }
+  return false;
+}
+
+function restoreInnerWraps(cellEl: Element, spans: readonly { el: Element; wrap: InnerWrapTag }[], node: Text, offset: number) {
+  let restored = false;
+  (cellEditing as NonNullable<typeof cellEditing>)().edit(cellEl, function (cell) {
+    const closeAt = domToPos(cellEl, node, offset);
+    if (closeAt === null) return null;
+    let next: readonly Run[] = cell, grown = 0;
+    for (const { el, wrap } of spans) {
+      const parent = el.parentNode as Node, at = Array.prototype.indexOf.call(parent.childNodes, el);
+      const from = domToPos(cellEl, parent, at), to = domToPos(cellEl, parent, at + 1);
+      const text = from === null || to === null ? "" : projection(next);
+      if (from === null || to === null || text.slice(from, to) !== wrap.name) return null;
+      // why: a browser keeps the spaces either side of a tag as non-breaking; typed on through they are plain
+      const lead = text.charAt(from - 1) === NBSP ? 1 : 0, trail = text.charAt(to) === NBSP ? 1 : 0;
+      const typed = (lead ? " " : "") + wrap.symbol + wrap.name + wrap.symbol + (trail ? " " : "");
+      next = replaceText(deleteRange(next, from - lead, to + trail), from - lead, from - lead, typed);
+      grown += typed.length - (to + trail - from + lead);
+    }
+    restored = true;
+    return { cell: next as Run[], sel: { from: closeAt + grown, to: closeAt + grown } };
+  });
+  return restored;
 }
 
 function hasShortcutChar(s: string) {
@@ -225,14 +303,18 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   if (isInsideProtectedTagOrLink(node.parentNode as Element | null)) return;
 
   const openAt = node.data.lastIndexOf(rule.open, offset - 2);
-  if (openAt === -1) return;
+  if (openAt === -1) {
+    if (!rule.inner && reopenInnerWraps(cellEl, node, offset, rule)) maybeAutoTagShortcut(e, cellEl);
+    return;
+  }
   if (rule.open === rule.close && node.data.charAt(openAt - 1) === rule.open) return;
-  if (rule.inner && (!innerWrapOpens(node.data, openAt) || SPACE_CHAR.test(node.data.charAt(offset - 2)))) return;
+  if (rule.inner && (!innerWrapOpens(cellEl, node, openAt) || SPACE_CHAR.test(node.data.charAt(offset - 2)))) return;
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
 
   tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
+  if (rule.inner) noteInnerWrap(cellEl, { cat: rule.cat, name: trimmed, symbol: rule.open });
   announceTagged();
 }
 
@@ -296,7 +378,7 @@ export function updateTagGhost(cellEl: Element) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
   for (; openAt >= stop; openAt--) {
     rule = TAG_SHORTCUT_BY_OPEN.get(node.data.charAt(openAt));
-    if (rule?.inner && !innerWrapOpens(node.data, openAt)) rule = undefined;
+    if (rule?.inner && !innerWrapOpens(cellEl, node, openAt)) rule = undefined;
     if (rule) break;
   }
   if (!rule) return;
@@ -332,7 +414,9 @@ export function acceptTagGhost() {
   if (r.startContainer !== g.node || r.startOffset !== g.offset) { hideTagGhost(); return false; }
 
   hideTagGhost();
+  const symbol = g.node.data.charAt(g.openAt);
   tagTextRange(g.cellEl, g.node, g.openAt, g.offset, g.entry.name, g.entry.cat.id, g.entry.name);
+  if (TAG_SHORTCUT_BY_OPEN.get(symbol)?.inner) noteInnerWrap(g.cellEl, { cat: g.entry.cat.id, name: g.entry.name, symbol: symbol });
   announceTagged();
   return true;
 }
@@ -753,6 +837,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
         pendingTag = null;
         taggedListeners = [];
         untaggedList = [];
+        innerWrapTags = new WeakMap();
         idleFlushes = 0;
         if (window.CSS && window.CSS.highlights) window.CSS.highlights.delete(UNTAGGED_HL);
         if (withdrawHook) withdrawHook();

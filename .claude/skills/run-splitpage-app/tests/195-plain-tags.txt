@@ -286,6 +286,9 @@ press  INT | KITCHEN | DAY, E = mc^2 and a^2 + b^2, a|b|c, ~30s of |thunder|
 wait cell(7).querySelectorAll('.tag-anchor').length == 7
 expect JSON.stringify(tags(cell(7)).slice(6)) == ["sound:thunder"]
 expect st(7).indexOf('</span> a ^ b | c INT | KITCHEN | DAY, E = mc^2 and a^2 + b^2, a|b|c, ~30s of <span') !== -1
+press  [dial |up| now] <cue ^Ann^ in>
+wait cell(7).querySelectorAll('.tag-anchor').length == 9
+expect tags(cell(7)).slice(7).join(',') === 'prop:dial |up| now,gear:cue ^Ann^ in'
 
 # --- an item already tracked keeps its spelling; the words keep theirs ------
 press  Prop: Zebra Lamp

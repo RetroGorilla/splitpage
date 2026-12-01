@@ -190,6 +190,89 @@ for (const [typed, cat, name] of [["|rain|", "sound", "rain"], ["^Rita^", "cast"
   });
 }
 
+const escaped = (s) => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const OUTER_WRAPS = WRAPS.filter(([o]) => o !== "|" && o !== "^");
+
+for (const where of ["split", "writer"]) {
+  for (const [open_, close, cat] of OUTER_WRAPS) {
+    for (const inner of ["|", "^"]) {
+      const name = "dial " + inner + "up" + inner + " now";
+      test(`in the ${where} view, ${open_}${name}${close} makes one ${cat} tag, and one Ctrl+Z gives the typed text back`, async () => {
+        await open([{ id: "r1", visualText: "", audioText: "" }]);
+        let el = cellOf("r1", "audioText");
+        if (where === "writer") {
+          writer.openWriter();
+          el = document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
+        }
+        type(el, "Shot " + open_ + name + close);
+        assert.equal(field("r1", "audioText"), "Shot " + tag(cat, escaped(name)));
+        assert.ok(records().some(([c, n]) => c === cat && n === name), "the " + cat + " record is there");
+        undoOwner().undo();
+        assert.equal(field("r1", "audioText"), escaped("Shot " + open_ + name + close));
+      });
+    }
+  }
+}
+
+test("a bracket wrap holding two |sfx| and ^cast^ wraps makes one prop tag with the full text", async () => {
+  await open([{ id: "r1", visualText: "", audioText: "" }]);
+  type(cellOf("r1", "visualText"), "[a |b| c ^d^ e]");
+  assert.equal(field("r1", "visualText"), tag("prop", "a |b| c ^d^ e"));
+});
+
+test("a bracket wrap closed around a |sfx| tag picked with Tab makes one prop tag with the completed name", async () => {
+  await open([{ id: "r1", visualText: "", audioText: "" }, { id: "r2", visualText: tag("sound", "upbeat"), audioText: "" }]);
+  const el = cellOf("r1", "visualText");
+  const proto = window.Range.prototype;
+  const rects = proto.getClientRects;
+  proto.getClientRects = () => [{ right: 0, top: 0 }];
+  try {
+    type(el, "[dial |up");
+    assert.equal(key(el, "Tab").defaultPrevented, true, "Tab takes the completion");
+  } finally { proto.getClientRects = rects; }
+  type(el, " now]");
+  assert.equal(field("r1", "visualText"), tag("prop", "dial |upbeat| now"));
+});
+
+test("the non-breaking spaces a browser keeps beside a |sfx| tag become plain spaces in the bracket tag's name", async () => {
+  const nbsp = String.fromCharCode(160);
+  await open([{ id: "r1", visualText: "", audioText: "" }]);
+  const el = cellOf("r1", "visualText");
+  type(el, "[dial |up|");
+  const before = el.querySelector(".tag-anchor").previousSibling;
+  before.data = before.data.replace(/ $/, nbsp);
+  type(el, nbsp + "now]");
+  assert.equal(field("r1", "visualText"), tag("prop", "dial |up| now"));
+  assert.ok(records().some(([c, n]) => c === "prop" && n === "dial |up| now"));
+});
+
+test("a bracket wrap closed around a tag made some other way leaves both as they are", async () => {
+  await open([{ id: "r1", visualText: "[dial " + tag("sound", "up") + " now", audioText: "" }]);
+  type(cellOf("r1", "visualText"), "]");
+  assert.equal(field("r1", "visualText"), "[dial " + tag("sound", "up") + " now]");
+});
+
+for (const [html, typed] of [["\u{10400}", "|rain|"], ["<strong>a</strong>", "|b|c"], ["<em>mc</em>", "^2 and a^"]]) {
+  test(`typing ${typed} straight after ${html} makes no tag, since the symbol is glued to a letter or digit`, async () => {
+    await open([{ id: "r1", visualText: html, audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    el.appendChild(document.createTextNode(""));
+    type(el, typed);
+    assert.equal(el.querySelector(".tag-anchor"), null);
+    assert.deepEqual(records(), []);
+  });
+}
+
+for (const html of ["<strong>a </strong>", "<strong>(</strong>", "a<br>"]) {
+  test(`typing |rain| straight after ${html} makes a sound tag`, async () => {
+    await open([{ id: "r1", visualText: html, audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    el.appendChild(document.createTextNode(""));
+    type(el, "|rain|");
+    assert.deepEqual(records(), [["sound", "rain"]]);
+  });
+}
+
 test("Ctrl+Z after a |sfx| wrap typed after a lone ~ gives the typed text back in one step", async () => {
   await open([{ id: "r1", visualText: "", audioText: "" }]);
   const el = cellOf("r1", "visualText");
