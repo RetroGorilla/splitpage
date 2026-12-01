@@ -208,7 +208,12 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     if (theirKeys[k] ? mineOwnerWins(b, existing.owner, t.owner, live) : ownerGivesWay(existing.owner, t.owner, live)) {
       existing.owner = (t.owner || "") as string;
     }
-    if (!existing.notes && t.notes) existing.notes = t.notes;
+    const mineNotes = t.notes || "";
+    if (b && theirKeys[k]) {
+      const was = b.notes || "";
+      if (existing.notes === was) existing.notes = mineNotes;
+      else if (mineNotes !== was && mineNotes !== existing.notes) candidates.push({ field: "notes", value: mineNotes });
+    } else if (!existing.notes && mineNotes) existing.notes = mineNotes;
     if (tagStatusRank(t.status) > tagStatusRank(existing.status)) {
       existing.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     }
@@ -230,6 +235,8 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     return false;
   });
 }
+
+const SHOT_TEXT_KEYS = Object.freeze(["notes", "audioRef", "location"]);
 
 export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirShots: ShotList, survives?: PersonSurvives): BrollShotEntry[] {
   const live = survives || everyoneSurvives;
@@ -255,12 +262,15 @@ export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirS
     if (theirIds[b.id] ? mineOwnerWins(baseById[b.id], existing.owner, b.owner, live) : ownerGivesWay(existing.owner, b.owner, live)) {
       existing.owner = b.owner || "";
     }
-    if (!existing.notes && b.notes) existing.notes = b.notes;
-    if (!existing.audioRef && b.audioRef) existing.audioRef = b.audioRef;
-    if (!existing.location && b.location) existing.location = b.location;
+    const base = baseById[b.id];
+    const theirBase = theirIds[b.id] ? base : undefined;
+    SHOT_TEXT_KEYS.forEach(function (key) {
+      const m = b[key] || "", t = existing[key] || "";
+      if (m === t) return;
+      if (theirBase ? t === (theirBase[key] || "") : !t) existing[key] = m;
+    });
     if (b.status === "shot") existing.status = "shot";
     if (b.reshoot) existing.reshoot = true;
-    const base = baseById[b.id];
     existing.props = mergeBrollProps(base ? base.props : null, b.props, existing.props);
   });
   return out;
