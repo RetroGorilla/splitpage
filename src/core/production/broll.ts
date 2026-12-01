@@ -17,8 +17,9 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
-import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
+import { addComment, deleteRange, explode, implode, insertBrollKey, insertText, replaceWithBrollKey, sliceCell, typingMarks } from "../text/edits.ts";
+import type { Char } from "../text/edits.ts";
+import { cleanMarks, cleanText, commentIds, projection, sameMarks, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -301,6 +302,232 @@ export function brollMarkerLines(cell: readonly Run[], restoredKey?: (id: string
     if (marker) out.push({ line: line, index: index, marker: marker });
   });
   return out;
+}
+
+type NameEdit = { from: number; to: number; put: string };
+
+type NameSite = { cell: readonly Run[]; text: string; at: readonly number[]; from: number; to: number; end?: number };
+
+type SiteLine = { text: string; at: number[] };
+
+function siteLine(items: readonly BrollLineItem[]): SiteLine {
+  const out: SiteLine = { text: "", at: [] };
+  items.forEach(function (item) {
+    out.text += item.text;
+    for (let k = 0; k < item.text.length; k++) out.at.push(item.atom ? -1 : item.pos + k);
+  });
+  return out;
+}
+
+function pointsShared(a: string, b: string, fromEnd: boolean): number {
+  const x = Array.from(a), y = Array.from(b);
+  const most = Math.min(x.length, y.length);
+  let n = 0, units = 0;
+  while (n < most && x[fromEnd ? x.length - 1 - n : n] === y[fromEnd ? y.length - 1 - n : n]) {
+    units += (x[fromEnd ? x.length - 1 - n : n] as string).length;
+    n++;
+  }
+  return units;
+}
+
+function nameEdits(was: string, now: string): NameEdit[] {
+  const words = (s: string) => Array.from(s.matchAll(/\S+/g), m => ({ text: m[0], at: m.index ?? 0 }));
+  const a = words(was), b = words(now);
+  const best: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      const row = best[i] as number[], down = best[i + 1] as number[];
+      const same = a[i]?.text === b[j]?.text ? (a[i]?.text.length ?? 0) + (down[j + 1] ?? 0) : 0;
+      row[j] = Math.max(same, down[j] ?? 0, row[j + 1] ?? 0);
+    }
+  }
+  const edits: NameEdit[] = [];
+  let wasAt = 0, nowAt = 0;
+  function gap(wasEnd: number, nowEnd: number): void {
+    const old = was.slice(wasAt, wasEnd), put = now.slice(nowAt, nowEnd);
+    if (old === put) return;
+    const head = pointsShared(old, put, false);
+    const tail = Math.min(pointsShared(old.slice(head), put.slice(head), true), old.length - head, put.length - head);
+    edits.push({ from: wasAt + head, to: wasEnd - tail, put: put.slice(head, put.length - tail) });
+  }
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) {
+    const x = a[i] as { text: string; at: number }, y = b[j] as { text: string; at: number };
+    if (x.text === y.text && (best[i] as number[])[j] === x.text.length + ((best[i + 1] as number[])[j + 1] ?? 0)) {
+      gap(x.at, y.at);
+      wasAt = x.at + x.text.length;
+      nowAt = y.at + y.text.length;
+      i++;
+      j++;
+    } else if (((best[i + 1] as number[])[j] ?? 0) >= ((best[i] as number[])[j + 1] ?? 0)) i++;
+    else j++;
+  }
+  gap(was.length, now.length);
+  return edits;
+}
+
+function slidEdits(text: string, edit: NameEdit, lo: number, hi: number): NameEdit[] {
+  const out = [edit];
+  const half = (c: string | undefined) => c === undefined || /[\uD800-\uDFFF]/.test(c);
+  let left: NameEdit | null = edit, right: NameEdit | null = edit;
+  for (let k = 0; k < 64 && (left || right); k++) {
+    if (left) {
+      const before: string | undefined = text[left.from - 1], joined: string = (before ?? "") + left.put;
+      left = left.from > lo && !half(before) && !half(text[left.to - 1]) && joined.slice(-1) === text[left.to - 1]
+        ? { from: left.from - 1, to: left.to - 1, put: joined.slice(0, -1) } : null;
+      if (left) out.push(left);
+    }
+    if (right) {
+      const after: string | undefined = text[right.to], joined: string = right.put + (after ?? "");
+      right = right.to < hi && !half(after) && !half(text[right.from]) && joined[0] === text[right.from]
+        ? { from: right.from + 1, to: right.to + 1, put: joined.slice(1) } : null;
+      if (right) out.push(right);
+    }
+  }
+  return out;
+}
+
+function cellSpan(at: readonly number[], edit: NameEdit, nameEnd: number): NameEdit | null {
+  if (edit.from < edit.to) {
+    const from = at[edit.from] ?? -1;
+    for (let i = edit.from; i < edit.to; i++) if (at[i] !== from + i - edit.from) return null;
+    return from < 0 ? null : { from, to: from + edit.to - edit.from, put: edit.put };
+  }
+  const before = edit.from > 0 ? at[edit.from - 1] ?? -1 : null, after = edit.from < at.length ? at[edit.from] ?? -1 : null;
+  if (before === null) return after === null || after < 0 ? null : { from: after, to: after, put: edit.put };
+  if (before < 0 || (edit.from !== nameEnd && after !== null && after !== before + 1)) return null;
+  return { from: before + 1, to: before + 1, put: edit.put };
+}
+
+function spliced(cell: readonly Run[], spans: readonly NameEdit[]): Run[] {
+  const chars = explode(cell);
+  for (let k = spans.length - 1; k >= 0; k--) {
+    const span = spans[k] as NameEdit;
+    const first = span.from < span.to ? chars[span.from] : undefined;
+    const marks = cleanMarks((first && !first.atom ? first.marks : undefined) ?? typingMarks(cell, span.from), false);
+    const put: Char[] = [];
+    for (let i = 0; i < span.put.length; i++) put.push({ ch: span.put[i] as string, marks });
+    chars.splice(span.from, span.to - span.from, ...put);
+  }
+  return implode(chars);
+}
+
+function keepsOutside(before: readonly Run[], after: readonly Run[], spans: readonly NameEdit[]): boolean {
+  const was = explode(before), now = explode(after);
+  let shift = 0, s = 0;
+  for (const span of spans) shift += span.put.length - (span.to - span.from);
+  if (now.length !== was.length + shift) return false;
+  shift = 0;
+  for (let i = 0; i < was.length; i++) {
+    while (s < spans.length && (spans[s] as NameEdit).to <= i) {
+      const span = spans[s] as NameEdit;
+      shift += span.put.length - (span.to - span.from);
+      s++;
+    }
+    const open = spans[s];
+    if (open && open.from <= i && i < open.to) continue;
+    if (JSON.stringify(was[i]) !== JSON.stringify(now[i + shift])) return false;
+  }
+  return true;
+}
+
+function oneMarkRun(chars: readonly Char[], span: NameEdit): boolean {
+  const first = chars[span.from];
+  for (let i = span.from + 1; i < span.to && span.put; i++) {
+    const c = chars[i];
+    if (!first || first.atom || !c || c.atom || !sameMarks(first.marks, c.marks)) return false;
+  }
+  return true;
+}
+
+function renamedAt(site: NameSite, now: string): readonly Run[] | null {
+  if (site.end !== undefined) {
+    const span = { from: site.end, to: site.end, put: " " + now };
+    const next = spliced(site.cell, [span]);
+    return keepsOutside(site.cell, next, [span]) ? next : null;
+  }
+  const edits = nameEdits(site.text.slice(site.from, site.to), now)
+    .map(edit => ({ from: edit.from + site.from, to: edit.to + site.from, put: edit.put }));
+  if (!edits.length) return site.cell;
+  const chars = explode(site.cell);
+  const spans: NameEdit[] = [];
+  for (const [k, edit] of edits.entries()) {
+    const lo = k > 0 ? (edits[k - 1] as NameEdit).to : site.from, hi = k < edits.length - 1 ? (edits[k + 1] as NameEdit).from : site.to;
+    const placed = slidEdits(site.text, edit, lo, hi).map(option => cellSpan(site.at, option, site.to)).find(span => {
+      return !!span && oneMarkRun(chars, span) && keepsOutside(site.cell, spliced(site.cell, [span]), [span]);
+    });
+    if (!placed || (spans.length && (spans[spans.length - 1] as NameEdit).to > placed.from)) return null;
+    spans.push(placed);
+  }
+  const next = spliced(site.cell, spans);
+  return keepsOutside(site.cell, next, spans) ? next : null;
+}
+
+function nameSite(cell: readonly Run[], target: BrollMarkerLine, id: string, oldName: string): NameSite | null {
+  const key = target.marker.key?.atom;
+  if (!key || key.id !== id) return null;
+  const line = siteLine(target.line.items);
+  const start = line.text.length - brollLineText(target.marker.rest ?? []).length;
+  const rest = line.text.slice(start), lead = rest.length - rest.trimStart().length;
+  if (!rest.trim()) {
+    const end = line.text.length;
+    return { cell, text: line.text, at: line.at, from: end, to: end, end: target.line.end };
+  }
+  const from = start + lead, to = from + oldName.length;
+  if (!oldName || cappedName(rest, BROLL_NAME_MAX) !== oldName || line.text.slice(from, to) !== oldName) return null;
+  return { cell, text: line.text, at: line.at, from, to };
+}
+
+function heldMarks(marks: Marks | null | undefined): boolean {
+  return !!(marks && (marks.href || marks.tag || marks.innerTags?.length || marks.cmt?.length));
+}
+
+function lineRewritten(cell: readonly Run[], target: BrollMarkerLine, id: string, oldName: string, now: string): readonly Run[] | null {
+  const { start, end } = target.line;
+  const line = explode(cell).slice(start, end);
+  const atoms = line.filter(c => c.atom);
+  const key = atoms[0]?.atom;
+  if (atoms.length !== 1 || key?.atom !== "broll" || key.id !== id) return null;
+  if (cell.filter(run => run.atom === "broll" && run.id === id).length !== 1) return null;
+  const text = brollMarkerText(target.line, target.marker);
+  if (!oldName || cappedName(text, BROLL_NAME_MAX) !== oldName || text.trim() !== oldName) return null;
+  if (line.some(c => heldMarks(c.atom ? c.atom.marks : c.marks))) return null;
+  const cleared = deleteRange(cell, start, end);
+  return insertText(insertBrollKey(cleared, start, id, "B-roll:", {}), start + 1, " " + now, {});
+}
+
+function readsRenamed(cell: readonly Run[], next: readonly Run[], ordinal: number, name: string): boolean {
+  const was = brollInCell(cell), now = brollInCell(next);
+  if (was.length !== now.length) return false;
+  return now.every(function (item, k) {
+    const old = was[k] as BrollItem;
+    if (k !== ordinal) return item.id === old.id && item.name === old.name && item.desc === old.desc;
+    return item.name === name && item.desc === old.desc;
+  });
+}
+
+export function brollNameReplaced(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
+  const now = cleanText(newName);
+  const target = brollMarkerLines(cell)[ordinal];
+  if (now.includes("\n") || !id || !target) return null;
+  let next: readonly Run[] | null, shown: string;
+  if (target.marker.key) {
+    const site = nameSite(cell, target, id, oldName);
+    if (!site) return null;
+    if (site.from === site.to ? !now.trim() : site.text.slice(site.from, site.to) === now) return cell;
+    next = renamedAt(site, now);
+    shown = cappedName(site.from === site.to ? now : now + site.text.slice(site.to), BROLL_NAME_MAX);
+  } else {
+    if (now === oldName) return cell;
+    // why: the panel finds an unkeyed line's record by its name, so an edit in place would detach it.
+    // Rewrite the line with the record's key, as before, and only when nothing else on it would be lost.
+    next = lineRewritten(cell, target, id, oldName, now);
+    shown = cappedName(now, BROLL_NAME_MAX);
+  }
+  if (!next) return null;
+  const grown = explode(next).length - explode(cell).length;
+  const line = { from: target.line.start, to: target.line.end, put: " ".repeat(Math.max(0, target.line.end - target.line.start + grown)) };
+  return keepsOutside(cell, next, [line]) && readsRenamed(cell, next, ordinal, shown) ? next : null;
 }
 
 export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,

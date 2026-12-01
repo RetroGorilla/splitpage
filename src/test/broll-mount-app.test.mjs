@@ -194,3 +194,114 @@ test("records lookup follows the booted instance, replacement and stop", async (
     assert.notEqual(currentBrollRecords(), first);
   }
 });
+
+test("Rename in script changes only the edited characters, keeps the line's tag and comment, and undoes in one step", async () => {
+  const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+  const key = '<span class="broll-key" data-broll-id="b_line" contenteditable="false">B-roll:</span>';
+  const tag = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="toothpick" contenteditable="false">toothpick</span>';
+  const cmt = '<span class="cmt-anchor" data-cmt="c1">shutter</span>';
+  documentTransitions().open({
+    from: { raw: {
+      schema: 2, docId: "d" + "e".repeat(32), title: "B-roll rename",
+      rows: [{ id: "r1", status: "todo", visualText: "Desk<br>" + key + " the " + cmt + " and the " + tag, audioText: "One" }],
+      productionTags: [{ id: "t1", cat: "prop", name: "toothpick", status: "needed" }],
+      comments: [{ id: "c1", rowId: "r1", field: "visualText", text: "Check the light", author: "A", createdAt: "2026-11-30T00:00:00.000Z" }],
+      brollShots: [{ id: "b_line", name: "the shutter and the toothpick", origin: "script", status: "shot", notes: "Soft focus", props: [] }]
+    } },
+    reason: "broll-rename"
+  });
+  render();
+  const visual = () => currentDocument().rows[0].visualText;
+  const before = visual();
+  const owner = mountBrollFeature();
+  try {
+    openBrollPanel();
+    fire(document.querySelector('.broll-row-main[data-id="b_line"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="b_line"] [data-action="broll-menu"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="b_line"] [data-action="broll-rename"]'), "click");
+    const box = document.querySelector('.broll-rename-input[data-id="b_line"]');
+    assert.equal(box.value, "the shutter and the toothpick");
+    box.value = "The shutter and the toothpick";
+    undoOwner().flush();
+    const steps = undoOwner().sizes().undo;
+    fire(document.querySelector('[data-action="broll-rename-save"][data-id="b_line"]'), "click");
+    assert.equal(visual(), before.replace(" the " + cmt, " The " + cmt));
+    const shot = currentDocument().brollShots.find((s) => s.id === "b_line");
+    assert.deepEqual([shot.name, shot.status, shot.notes], ["The shutter and the toothpick", "shot", "Soft focus"]);
+    undoOwner().flush();
+    assert.equal(undoOwner().sizes().undo, steps + 1);
+    undoOwner().undo();
+    assert.equal(visual(), before);
+    assert.equal(currentDocument().brollShots.find((s) => s.id === "b_line").name, "the shutter and the toothpick");
+  } finally {
+    owner.dispose();
+  }
+});
+
+for (const [label, line, oldName, newName] of [
+  ["a bold key", '<b><span class="broll-key" data-broll-id="b_kept" contenteditable="false">B-roll:</span></b> the gulls', "the gulls", "the terns"],
+  ["a bold legacy key", '<b><span class="broll-key" data-broll-id="b_kept" contenteditable="false">B-roll: Wide</span></b> desk', "Wide desk", "Tight desk"],
+  ["a typed marker before a key", 'B-roll:<span class="broll-key" data-broll-id="b_kept" contenteditable="false">B-roll: Mid</span> desk', "B-roll: Mid desk", "B-roll: Mid desks"]
+]) {
+  test("Rename in script on " + label + " keeps the same record, notes and status", async () => {
+    const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
+    documentTransitions().open({
+      from: { raw: {
+        schema: 2, docId: "d" + "f".repeat(32), title: "B-roll bold rename",
+        rows: [{ id: "r1", status: "todo", visualText: "Desk<br>" + line, audioText: "One" }],
+        brollShots: [{ id: "b_kept", name: oldName, origin: "script", status: "shot", notes: "Low tide", props: [] }]
+      } },
+      reason: "broll-rename-bold"
+    });
+    render();
+    const owner = mountBrollFeature();
+    try {
+      openBrollPanel();
+      const panelEntries = () => currentBrollRecords().brollEntries().map((e) => [e.id, e.name, e.status, e.notes, e.rowId]);
+      assert.deepEqual(panelEntries(), [["b_kept", oldName, "shot", "Low tide", "r1"]]);
+      fire(document.querySelector('.broll-row-main[data-id="b_kept"]'), "click");
+      fire(document.querySelector('.broll-card[data-id="b_kept"] [data-action="broll-menu"]'), "click");
+      fire(document.querySelector('.broll-card[data-id="b_kept"] [data-action="broll-rename"]'), "click");
+      const box = document.querySelector('.broll-rename-input[data-id="b_kept"]');
+      assert.equal(box.value, oldName);
+      box.value = newName;
+      fire(document.querySelector('[data-action="broll-rename-save"][data-id="b_kept"]'), "click");
+      assert.deepEqual(panelEntries(), [["b_kept", newName, "shot", "Low tide", "r1"]]);
+      assert.deepEqual(currentDocument().brollShots.map((s) => [s.id, s.name, s.status, s.notes]), [["b_kept", newName, "shot", "Low tide"]]);
+      assert.ok(document.querySelector('#broll-panel .broll-row-main[data-id="b_kept"]'));
+    } finally {
+      owner.dispose();
+    }
+  });
+}
+
+test("a refused Rename in script keeps the box open with the typed name and shows the notice", async () => {
+  const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
+  documentTransitions().open({
+    from: { raw: {
+      schema: 2, docId: "d" + "a".repeat(32), title: "B-roll refused rename",
+      rows: [{ id: "r1", status: "todo", visualText: "Desk<br>B-roll: the gulls", audioText: "One" }],
+      brollShots: []
+    } },
+    reason: "broll-rename-refused"
+  });
+  render();
+  const owner = mountBrollFeature();
+  try {
+    openBrollPanel();
+    const [entry] = currentBrollRecords().brollEntries();
+    const id = entry.id, visual = currentDocument().rows[0].visualText;
+    fire(document.querySelector('.broll-row-main[data-id="' + id + '"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="' + id + '"] [data-action="broll-menu"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="' + id + '"] [data-action="broll-rename"]'), "click");
+    document.querySelector('.broll-rename-input[data-id="' + id + '"]').value = "the terns";
+    fire(document.querySelector('[data-action="broll-rename-save"][data-id="' + id + '"]'), "click");
+    assert.equal(currentDocument().rows[0].visualText, visual);
+    const box = document.querySelector('#broll-panel .broll-rename-input[data-id="' + id + '"]');
+    assert.ok(box, "the rename box stays open");
+    assert.equal(box.value, "the terns");
+    assert.match(document.body.textContent, /This shot's name can't be changed here\. Edit it in the script\./);
+  } finally {
+    owner.dispose();
+  }
+});
