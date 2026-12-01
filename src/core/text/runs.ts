@@ -93,6 +93,10 @@ export function isMediaRun(r: Run | null | undefined): r is MediaRun {
   return !!r && (r.atom === "image" || r.atom === "video");
 }
 
+export function holdsMedia(cell: readonly Run[]): boolean {
+  return cell.some(isMediaRun);
+}
+
 export function isWhoRun(r: Run | null | undefined): r is WhoRun {
   return !!r && r.atom === "who";
 }

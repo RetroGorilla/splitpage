@@ -14,6 +14,6 @@ export const importFormats: ImportFormats = {
   normalize: normalizeImportedRows,
   csv: csvToRows,
   docx: docxToRows,
-  anchorBroll: (doc, rows) => anchorBrollInRows(doc, rows, { readers: text.productionReaders, ids, cellOf: text.cellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined }),
+  anchorBroll: (doc, rows) => anchorBrollInRows(doc, rows, { readers: text.productionReaders, ids, cellOf: text.cellOf, scriptCellOf: text.scriptCellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined }),
   declineBroll: brollAnchoring.decline
 };

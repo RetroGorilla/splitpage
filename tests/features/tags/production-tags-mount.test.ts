@@ -37,7 +37,7 @@ function fixture() {
     refresh: { request: (job) => { jobs.push(job); }, cancel: () => {} },
     stamping: { stamp: () => { throw new Error("No stamp expected"); } },
     text: {
-      cellOf: () => [], productionReaders: migration.ports.readers,
+      cellOf: () => [], scriptCellOf: () => [], productionReaders: migration.ports.readers,
       inertBody: () => win.document.body, sanitizeHtml: (html) => String(html ?? "")
     },
     production: () => index,

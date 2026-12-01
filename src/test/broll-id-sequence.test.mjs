@@ -9,7 +9,7 @@ const { brollEntries } = broll;
 import "./_broll-mounted.mjs";
 import { anchorBrollInRows } from "../adapters/production/broll-anchors.ts";
 import { productionReaders } from "../bootstrap/document-ports.ts";
-import { cellOf } from "../bootstrap/richtext.ts";
+import { cellOf, scriptCellOf } from "../bootstrap/richtext.ts";
 import { inertBody } from "../bootstrap/richtext.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { newBrollRecord } from "../application/commands/production-actions.ts";
@@ -40,7 +40,7 @@ test("entry derives a record id for each b-roll line; entry, reading and anchori
   load([row("r1", "Kettle on.", "B-roll: Steam<br>B-roll: Hands")]);
   assert.deepEqual(shots(), [["Steam", "bs-load-6ee2584e99173334d669e2ca-1"], ["Hands", "bs-load-6ee2584e99173334d669e2ca-2"]]);
   assert.deepEqual(brollEntries().map((e) => e.id), ["bs-load-6ee2584e99173334d669e2ca-1", "bs-load-6ee2584e99173334d669e2ca-2"]);
-  anchorBrollInRows(currentDocument(), undefined, { readers: productionReaders, ids: randomIds, cellOf: cellOf, inertBody: inertBody, sanitize: sanitizeHtml, declined: () => false });
+  anchorBrollInRows(currentDocument(), undefined, { readers: productionReaders, ids: randomIds, cellOf: cellOf, scriptCellOf: scriptCellOf, inertBody: inertBody, sanitize: sanitizeHtml, declined: () => false });
   assert.deepEqual(shots(), [["Steam", "bs-load-6ee2584e99173334d669e2ca-1"], ["Hands", "bs-load-6ee2584e99173334d669e2ca-2"]]);
   assert.equal(currentDocument().rows[0].visualText,
     key("bs-load-6ee2584e99173334d669e2ca-1", "B-roll:") + " Steam<br>" + key("bs-load-6ee2584e99173334d669e2ca-2", "B-roll:") + " Hands");

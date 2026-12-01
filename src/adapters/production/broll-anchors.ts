@@ -2,8 +2,8 @@ import { BROLL_MARKER_RE } from "../../core/document/broll.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { anchorBrollCell, brollAnchorTodo, planBrollAnchorsInState } from "../../core/production/broll.ts";
 import type { BrollState } from "../../core/production/broll.ts";
-import { holdsMedia } from "../../core/production/tags.ts";
 import { toHtml } from "../../core/text/html.ts";
+import { holdsMedia } from "../../core/text/runs.ts";
 
 import type { IdSource } from "../../core/document/ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
@@ -20,6 +20,7 @@ interface BrollAnchorPorts {
   readers: ProductionReaders;
   ids: IdSource;
   cellOf: (html: FieldHtml) => Frozen<Run[]>;
+  scriptCellOf: (html: FieldHtml) => Frozen<Run[]>;
   inertBody: (html: FieldHtml) => HTMLElement;
   sanitize: (html: string) => string;
   declined: (id: string) => boolean;
@@ -147,7 +148,7 @@ export function anchorBrollInGivenRows(state: Pick<BrollState, "rows" | "brollSh
     const todo = brollAnchorTodo(cell, row.id, plan);
     if (!todo.length) return;
     let n = 0;
-    if (holdsMedia(html)) {
+    if (holdsMedia(ports.scriptCellOf(html))) {
       const body = ports.inertBody(html);
       const htmlLines = brollHtmlLines(body);
       todo.forEach(function (t) {
