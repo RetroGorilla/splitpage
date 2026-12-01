@@ -865,12 +865,8 @@ description.
 - **Filter** with **All / To film / Flagged / Filmed**, and group by beat,
   scene or location, or choose **Not grouped**.
 - **Open a shot** to set its location, who's getting it, its props, a note,
-  or **Flag for reshoot**. **⋯** has **Rename in script** for a shot with a
-  line in the script, and **Delete from list** for a shot without one. To
-  remove a shot with a line, delete its line; the shot then shows **No longer
-  in the script** and can be deleted from the list. In a shared script,
-  **Delete from list** also removes a shot whose line was added while the
-  script was shared, and the line stays in the script.
+  or **Flag for reshoot**. **⋯** has **Rename in script** and **Delete from
+  list**.
 - **Props**: a prop tagged in a shot's lines counts for it. Add others with
   **Add prop**.
 - **Several at once**: <kbd>Ctrl</kbd>+click or <kbd>Shift</kbd>+click shots,

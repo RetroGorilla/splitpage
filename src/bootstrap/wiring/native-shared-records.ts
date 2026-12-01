@@ -95,7 +95,6 @@ export function createNativeEditorRecords(
       const state = native.brollClaimState(id);
       return state === undefined || state === "named";
     },
-    hasNamedClaim: id => native.brollClaimState(id) === "named",
     addPerson: raw => {
       const name = cappedText(raw, PERSON_NAME_MAX);
       if (!name) return { run: NOTHING_RAN, id: "" };

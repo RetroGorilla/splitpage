@@ -1042,7 +1042,7 @@ function cancelRename(id: string | null) {
 }
 
 function deletable(e: PanelShot): boolean {
-  return !e.rowId || !!(ports as PanelPortUse).shared.native?.()?.hasNamedClaim(e.id);
+  return !e.rowId;
 }
 
 function deleteShot(id: string | null) {
@@ -1054,7 +1054,7 @@ function deleteShot(id: string | null) {
   menuFor = null;
   Reflect.deleteProperty(selection, (id as string));
   renderBrollViews();
-  (ports as PanelPortUse).notices.show(e.rowId ? "Removed from the list — the line stays in the script." : "Removed from the list.", "ok");
+  (ports as PanelPortUse).notices.show("Removed from the list.", "ok");
 }
 
 function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, exportAs: BrollPanelEventsPorts["exportAs"]) {
