@@ -213,6 +213,7 @@ export function scheduleProductionRefresh() {
 }
 
 const AUTO_TAG_MAX_LEN = 60;
+const TAG_NAME_CHAR = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
 
 export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | null }, cellEl: Element) {
   if (e.inputType !== "insertText" || !e.data) return;
@@ -233,6 +234,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
+  if (rule.inner && !TAG_NAME_CHAR.test(phrase)) return;
 
   tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
   announceTagged();

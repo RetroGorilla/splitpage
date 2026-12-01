@@ -209,3 +209,23 @@ test("^name^ makes the same Cast tag and record as Cast: name and Tab, and as Se
   assert.equal(field("r3", "visualText"), field("r1", "visualText"));
   assert.deepEqual(records(), [["cast", "Maya"]]);
 });
+
+const combining = String.fromCharCode(0x301);
+for (const face of ["^_^", "|-|", "^.^", "|--|", "^-_-^", "x ^_^ y", "|...|", "^" + combining + "^", "|" + combining + combining + "|"]) {
+  test(`typing ${face} makes no tag, since the name has no letter, digit or emoji`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    type(el, face);
+    assert.equal(field("r1", "visualText"), face);
+    assert.deepEqual(records(), []);
+  });
+}
+
+for (const [typed, cat, name] of [["^R2-D2^", "cast", "R2-D2"], ["|9mm|", "sound", "9mm"], ["^Zoe" + combining + "^", "cast", "Zoe" + combining],
+  ["|\u{1F4A5}|", "sound", "\u{1F4A5}"], ["|\u{1F1E8}\u{1F1E6}|", "sound", "\u{1F1E8}\u{1F1E6}"], ["[_]", "prop", "_"], ["~-~", "vfx", "-"]]) {
+  test(`typing ${typed} still makes a ${cat} tag named ${name}`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" }]);
+    type(cellOf("r1", "visualText"), typed);
+    assert.deepEqual(records(), [[cat, name]]);
+  });
+}
