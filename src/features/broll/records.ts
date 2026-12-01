@@ -9,10 +9,8 @@ import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_STATUS_IDS } from "../../core/doc
 import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
-import { escapeHtml } from "../../core/document/text-policy.ts";
-import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollRenamedCell, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
-import { holdsMedia } from "../../core/production/tags.ts";
 import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { projection } from "../../core/text/runs.ts";
@@ -88,25 +86,16 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     const row = doc.rows[rowIndexOf(doc, entry.rowId)];
     if (!row) return [];
     const html = row.visualText;
-    const target = entry.ordinal >= 0 ? brollMarkerLines(ports.text.cellOf(html))[entry.ordinal] : null;
+    const source = ports.scriptCellOf(html);
+    const target = entry.ordinal >= 0 ? brollMarkerLines(source)[entry.ordinal] : null;
     if (!target) return [];
     const keyText = target.marker.key ? (target.marker.key.text || "B-roll:") : "B-roll:";
 
-    if (holdsMedia(html)) {
-      const body = ports.text.inertBody(html);
-      const line = ports.anchors.htmlLines(body)[target.index];
-      if (!line) return [];
-      const holder = document.createElement("div");
-      holder.innerHTML = ports.anchors.keyHtml(entry.id, keyText) + " " + escapeHtml(newName);
-      line.nodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
-      Array.prototype.slice.call(holder.childNodes).forEach(function (n: Node) {
-        body.insertBefore(n, line.br);
-      });
-      return [{ rowId: row.id, field: "visualText", html: ports.text.sanitizeHtml(body.innerHTML) }];
-    }
-
+    const renamed = entry.name === undefined ? null : brollRenamedCell(source, entry.ordinal, entry.id, entry.name, newName);
+    if (renamed) return [{ rowId: row.id, field: "visualText", html: toHtml(renamed) }];
     const at = target.line.start;
-    let cell = deleteRange(ports.text.cellOf(html), at, target.line.end);
+    let cell = source;
+    for (const item of [...target.line.items].reverse()) cell = deleteRange(cell, item.pos, item.pos + (item.atom ? 1 : item.text.length));
     cell = insertBrollKey(cell, at, entry.id, keyText, {});
     cell = insertText(cell, at + 1, " " + newName, {});
     return [{ rowId: row.id, field: "visualText", html: toHtml(cell) }];

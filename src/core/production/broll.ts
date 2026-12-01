@@ -17,8 +17,8 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
-import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
+import { addComment, deleteRange, explode, firstReplacementMarks, insertBrollKey, insertText, replaceWithBrollKey, sliceCell, typingMarks } from "../text/edits.ts";
+import { commentIds, projection, sameMarks, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -301,6 +301,173 @@ export function brollMarkerLines(cell: readonly Run[], restoredKey?: (id: string
     if (marker) out.push({ line: line, index: index, marker: marker });
   });
   return out;
+}
+
+function changedSpan(was: string, now: string): { from: number; tail: number } {
+  const most = Math.min(was.length, now.length);
+  let from = 0;
+  while (from < most && was[from] === now[from]) from++;
+  if (from > 0 && /[\uD800-\uDBFF]/.test(was.charAt(from - 1))) from--;
+  let tail = 0;
+  while (tail < most - from && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  if (tail > 0 && /[\uDC00-\uDFFF]/.test(was.charAt(was.length - tail))) tail--;
+  return { from, tail };
+}
+
+type NameEdit = { from: number; to: number; text: string };
+
+type NameWord = { text: string; from: number; to: number };
+
+function nameWords(text: string, base: number): NameWord[] {
+  return [...text.matchAll(/\S+/g)].map(m => ({ text: m[0], from: base + m.index, to: base + m.index + m[0].length }));
+}
+
+function nameEdits(line: string, from: number, to: number, now: string): NameEdit[] {
+  const old = nameWords(line.slice(from, to), from), neu = nameWords(now, 0);
+  const last = old[old.length - 1];
+  const hidden = last && last.to === to ? (/^\S*/.exec(line.slice(to)) as RegExpExecArray)[0].length : 0;
+  let head = 0, tail = 0;
+  while (head < old.length && head < neu.length && old[head]?.text === neu[head]?.text) head++;
+  while (tail < old.length - head && tail < neu.length - head && old[old.length - 1 - tail]?.text === neu[neu.length - 1 - tail]?.text) tail++;
+  const n = old.length - head - tail, m = neu.length - head - tail;
+  const common = new Array<number>((n + 1) * (m + 1)).fill(0);
+  const lcs = (i: number, j: number) => common[i * (m + 1) + j] as number;
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      common[i * (m + 1) + j] = old[head + i]?.text === neu[head + j]?.text ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1));
+    }
+  }
+  const pairs: [NameWord, NameWord][] = [];
+  for (let k = 0; k < head; k++) pairs.push([old[k] as NameWord, neu[k] as NameWord]);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (old[head + i]?.text === neu[head + j]?.text) pairs.push([old[head + i++] as NameWord, neu[head + j++] as NameWord]);
+    else if (lcs(i + 1, j) >= lcs(i, j + 1)) i++;
+    else j++;
+  }
+  for (let k = tail; k > 0; k--) pairs.push([old[old.length - k] as NameWord, neu[neu.length - k] as NameWord]);
+  // why: a name cut inside a word hides the rest of that word; it is never dropped, and it stays with its word
+  // when that word is unchanged, or is kept apart from a changed one by a space.
+  const kept = hidden > 0 && pairs[pairs.length - 1]?.[0] === last;
+  if (kept) (last as NameWord).to += hidden;
+  const edits: NameEdit[] = [];
+  let was = from, at = 0;
+  const end = kept ? to + hidden : to;
+  for (const [o, w] of [...pairs, [{ text: "", from: end, to: end }, { text: "", from: now.length, to: now.length }] as [NameWord, NameWord]]) {
+    const gone = line.slice(was, o.from);
+    let put = now.slice(at, w.from);
+    if (o.from === to && hidden > 0 && !kept && !/\s$/.test(put)) put += " ";
+    if (gone !== put) {
+      const span = changedSpan(gone, put);
+      edits.push({ from: was + span.from, to: o.from - span.tail, text: put.slice(span.from, put.length - span.tail) });
+    }
+    was = o.to;
+    at = w.to;
+  }
+  return edits;
+}
+
+function lineChars(items: readonly BrollLineItem[]): { at: number[]; marks: Marks[]; text: string } {
+  const at: number[] = [], marks: Marks[] = [];
+  let text = "";
+  for (const item of items) {
+    for (let i = 0; i < item.text.length; i++) {
+      at.push(item.atom ? item.pos : item.pos + i);
+      marks.push(item.marks);
+    }
+    text += item.text;
+  }
+  return { at, marks, text };
+}
+
+function textPieces(at: readonly number[], a: number, b: number): [number, number][] {
+  const held = new Set(at.slice(a, b)), pieces: [number, number][] = [];
+  // why: a picture or video card between the changed words is not part of the name's text, so the edit skips it.
+  for (let p = at[a] as number; p <= (at[b - 1] as number); p++) {
+    const last = pieces[pieces.length - 1];
+    if (!held.has(p)) continue;
+    if (last && last[1] === p) last[1] = p + 1;
+    else pieces.push([p, p + 1]);
+  }
+  return pieces;
+}
+
+export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
+  const target = brollMarkerLines(cell)[ordinal];
+  if (!target) return null;
+  const { line, marker } = target;
+  const { at, marks, text } = lineChars(marker.key ? marker.rest ?? [] : line.items);
+  const label = marker.key ? 0 : marker.strip ?? 0;
+  const lead = text.length - text.slice(label).trimStart().length;
+  if (text.slice(lead, lead + oldName.length) !== oldName) return null;
+  const same = (x: unknown, y: unknown) => x !== undefined && x === y;
+  const joined = (i: number) => i > 0 && i < at.length && at[i - 1] === at[i];
+  const edits = nameEdits(text, lead, lead + oldName.length, newName);
+  // why: a key that runs from the marker into the name becomes text, so the marker can be keyed without losing the name.
+  if (label && joined(label)) edits.unshift({ from: label, to: label, text: "" });
+  const spans: { a: number; b: number; parts: NameEdit[] }[] = [];
+  for (const part of edits) {
+    let a = part.from, b = part.to;
+    while (joined(a)) a--;
+    while (joined(b)) b++;
+    const last = spans[spans.length - 1];
+    if (last && a < last.b) {
+      last.a = Math.min(last.a, a);
+      last.b = Math.max(last.b, b);
+      last.parts.push(part);
+    } else spans.push({ a, b, parts: [part] });
+  }
+  let next: readonly Run[] = cell;
+  for (const { a, b, parts } of spans.reverse()) {
+    let middle = "", from = a;
+    for (const part of parts) {
+      middle += text.slice(from, part.from) + part.text;
+      from = part.to;
+    }
+    middle += text.slice(from, b);
+    if (marker.key && a === 0 && middle && !/^\s/.test(middle)) middle = " " + middle;
+    if (a < b) {
+      const pieces = textPieces(at, a, b), chars = explode(next);
+      const first = pieces[0] as [number, number], end = (pieces[pieces.length - 1] as [number, number])[1];
+      const left = chars[first[0] - 1], right = chars[end];
+      // why: the editor joins touching spans of one tag into one, so its spans with different links or comments
+      // must keep something without the tag between them.
+      const joins = (x: Marks | undefined, y: Marks | undefined) => !!x?.tag && x.tag === y?.tag && !sameMarks(x, y);
+      const head = chars[first[0]];
+      const fill = { ...(firstReplacementMarks(head?.atom ?? head) ?? typingMarks(next, first[0])) };
+      if (middle && joins(fill, right?.marks)) {
+        delete fill.tag;
+        delete fill.innerTags;
+        delete fill.href;
+        delete fill.cmt;
+      }
+      if (!middle && joins(left?.marks, right?.marks) && pieces.length === 1 && left?.ch === chars[end - 1]?.ch) {
+        first[0]--;
+        first[1]--;
+      }
+      for (let k = pieces.length - 1; k >= 0; k--) {
+        const [start, stop] = pieces[k] as [number, number];
+        next = deleteRange(k === 0 && middle ? insertText(next, stop, middle, fill) : next, start, stop);
+      }
+    } else if (middle) {
+      const pos = a > 0 ? (at[a - 1] as number) + 1 : at[0] ?? (marker.key ? marker.key.pos + 1 : line.end);
+      const left = a > label ? marks[a - 1] : undefined, right = marks[a];
+      // why: a tag or a link is one unit in the editor, so text typed inside one joins it instead of splitting it.
+      const inside = left && right && (same(left.tag, right.tag) || same(left.href, right.href)) ? { ...left } : undefined;
+      if (inside && JSON.stringify(left?.cmt) !== JSON.stringify(right?.cmt)) delete inside.cmt;
+      next = insertText(next, pos, middle, inside);
+    }
+  }
+  if (marker.key) {
+    if (marker.id === id) return next;
+    const key = marker.key;
+    return insertBrollKey(deleteRange(next, key.pos, key.pos + 1), key.pos, id, key.text, key.marks);
+  }
+  const edited = brollMarkerLines(next)[ordinal];
+  if (!edited || edited.marker.key || !edited.marker.strip) return null;
+  const pieces = textPieces(lineChars(edited.line.items).at, 0, edited.marker.strip);
+  for (let k = pieces.length - 1; k > 0; k--) next = deleteRange(next, ...(pieces[k] as [number, number]));
+  const [start, end] = pieces[0] as [number, number];
+  return insertText(replaceWithBrollKey(next, start, end, id, "B-roll:").cell, start + 1, " ", {});
 }
 
 export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,

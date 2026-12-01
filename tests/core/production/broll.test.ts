@@ -11,6 +11,7 @@ import {
   brollMarkerLines,
   brollPropsInCell,
   brollPropsRenamed,
+  brollRenamedCell,
   brollSeedLocation,
   brollSeedRef,
   brollSortedForList,
@@ -21,7 +22,7 @@ import {
 import type { BrollShot, BrollState } from "../../../src/core/production/broll.ts";
 import type { RegistryTag } from "../../../src/core/production/tags.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
-import type { Run } from "../../../src/core/text/runs.ts";
+import type { Marks, Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migratedThenSet } from "../migrate-ports.ts";
 import { B, T, countingIds, jsonCopy, mapDecoder, plainTextOf, readersOver, tag } from "./cells.ts";
@@ -390,6 +391,220 @@ test("the shot list sorts by scene and line, then shots outside the script by na
   const copy = jsonCopy(list);
   assert.deepEqual(brollSortedForList(list).map((e) => e.name), ["x", "y", "z", undefined, "a", "b"]);
   assert.deepEqual(jsonCopy(list), copy, "the input keeps its order");
+});
+
+const renamed = (cell: Run[], ordinal: number, id: string, was: string, now: string) => {
+  const out = brollRenamedCell(normalizeCell(cell), ordinal, id, was, now);
+  return out && normalizeCell(out);
+};
+
+test("a rename changes only the words that changed: tags, comments, formatting and the rest of the cell stay", () => {
+  const before = [T("Desk\n"), B("b1"), T(" pencil on "), tag("prop", "toothpick", "the toothpick"), T(" there\nslowly")];
+  assert.deepEqual(renamed(before, 0, "b1", "pencil on the toothpick there", "Pencil on the toothpick there"),
+    normalizeCell([T("Desk\n"), B("b1"), T(" Pencil on "), tag("prop", "toothpick", "the toothpick"), T(" there\nslowly")]));
+  assert.deepEqual(renamed(before, 0, "b1", "pencil on the toothpick there", "pencil on the toothpick there, slow"),
+    normalizeCell([T("Desk\n"), B("b1"), T(" pencil on "), tag("prop", "toothpick", "the toothpick"), T(" there, slow\nslowly")]));
+
+  const commented = [B("b1"), T(" open the "), T("shutter", { cmt: ["c1"] })];
+  assert.deepEqual(renamed(commented, 0, "b1", "open the shutter", "open the shutter (tripod)"),
+    normalizeCell([B("b1"), T(" open the "), T("shutter", { cmt: ["c1"] }), T(" (tripod)")]), "an append after a comment stays out of it");
+  assert.deepEqual(renamed(commented, 0, "b1", "open the shutter", "open the Shutter"),
+    normalizeCell([B("b1"), T(" open the "), T("Shutter", { cmt: ["c1"] })]), "a change inside a comment keeps it");
+
+  const bold = [B("b1", "B-roll:", { cmt: ["c2"] }), T(" a "), T("wide", { b: true }), T(" shot")];
+  assert.deepEqual(renamed(bold, 0, "b1", "a wide shot", "a wide shot of the quay"),
+    normalizeCell([B("b1", "B-roll:", { cmt: ["c2"] }), T(" a "), T("wide", { b: true }), T(" shot of the quay")]), "the key keeps its comment");
+});
+
+test("a rename keeps the line past the name limit, and writes a name onto a bare key with a space", () => {
+  const long = "word ".repeat(60).trim();
+  const shown = long.slice(0, 200).trimEnd();
+  const out = renamed([B("b1"), T(" " + long)], 0, "b1", shown, "Word" + shown.slice(4));
+  assert.deepEqual(out, normalizeCell([B("b1"), T(" Word" + long.slice(4))]));
+  assert.deepEqual(renamed([T("x\n"), B("b1")], 0, "b1", "", "Wide"), normalizeCell([T("x\n"), B("b1"), T(" Wide")]));
+  assert.deepEqual(renamed([B("b1"), T("tight")], 0, "b1", "tight", "loose"), normalizeCell([B("b1"), T(" loose")]));
+});
+
+test("a rename keys a line that had no key, and re-keys one holding another shot's id, keeping its marks", () => {
+  assert.deepEqual(renamed([T("intro\n  B-roll — the gulls")], 0, "bsNew", "the gulls", "the gulls, low"),
+    normalizeCell([T("intro\n"), B("bsNew"), T(" the gulls, low")]));
+  assert.deepEqual(renamed([B("old", "B-roll:", { cmt: ["c3"] }), T(" gulls")], 0, "bsNew", "gulls", "gulls low"),
+    normalizeCell([B("bsNew", "B-roll:", { cmt: ["c3"] }), T(" gulls low")]));
+});
+
+test("a rename that edits a key inside the name replaces that whole key, and one beside an edit keeps it", () => {
+  const inner = [B("b1"), T(" x "), B("b2"), T(" y")];
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "x B-ROLL: y"), normalizeCell([B("b1"), T(" x B-ROLL: y")]));
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "x B-rolls: y"), normalizeCell([B("b1"), T(" x B-rolls: y")]));
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "x B-roll: yz"), normalizeCell([B("b1"), T(" x "), B("b2"), T(" yz")]));
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "xx B-roll: y"), normalizeCell([B("b1"), T(" xx "), B("b2"), T(" y")]));
+});
+
+test("a rename whose edit spans a video card or a picture keeps it and edits only the words around it", () => {
+  const video: Run = { atom: "video", href: "https://youtu.be/x", host: "youtu.be", text: "", marks: {} };
+  const image: Run = { atom: "image", ref: { sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" }, text: "", marks: {} };
+  assert.deepEqual(renamed([B("b1"), T(" drone"), video, T("shot over the pier")], 0, "b1", "droneshot over the pier", "plane over the pier"),
+    normalizeCell([B("b1"), T(" plane"), video, T(" over the pier")]));
+  assert.deepEqual(renamed([B("b1"), T(" wide "), image, T(" shot\nnext")], 0, "b1", "wide  shot", "close"),
+    normalizeCell([B("b1"), T(" close"), image, T("\nnext")]));
+  assert.deepEqual(renamed([B("b1"), T(" a "), video, T(" b "), image, T(" c")], 0, "b1", "a  b  c", "z"),
+    normalizeCell([B("b1"), T(" z"), video, image]));
+  assert.deepEqual(renamed([T("B-roll: x"), video, T("y")], 0, "bsNew", "xy", "q"), normalizeCell([B("bsNew"), T(" q"), video]));
+});
+
+test("a rename that edits words on both sides keeps the marks of the words between them", () => {
+  const before = [B("b1"), T(" wide shot of the "), T("shutter", { cmt: ["c1"] }), T(" with the "), tag("prop", "toothpick", "toothpick"),
+    T(" at "), T("dawn", { b: true })];
+  assert.deepEqual(renamed(before, 0, "b1", "wide shot of the shutter with the toothpick at dawn", "tight shot of the shutter with the toothpick at dusk"),
+    normalizeCell([B("b1"), T(" tight shot of the "), T("shutter", { cmt: ["c1"] }), T(" with the "), tag("prop", "toothpick", "toothpick"),
+      T(" at "), T("dusk", { b: true })]));
+  assert.deepEqual(renamed(before, 0, "b1", "wide shot of the shutter with the toothpick at dawn", "a shot of the shutter and the toothpick, dawn"),
+    normalizeCell([B("b1"), T(" a shot of the "), T("shutter", { cmt: ["c1"] }), T(" and the "), tag("prop", "toothpick", "toothpick"),
+      T(", "), T("dawn", { b: true })]));
+});
+
+test("a rename matches words, never spaces: a word that stays keeps its marks wherever it moves", () => {
+  const shutter = T("shutter", { cmt: ["c1"], b: true });
+  assert.deepEqual(renamed([B("b1"), T(" Wide "), shutter, T(" shot")], 0, "b1", "Wide shutter shot", "Close on shutter"),
+    normalizeCell([B("b1"), T(" Close on "), shutter]));
+  assert.deepEqual(renamed([B("b1"), T(" Wide "), shutter, T(" shot")], 0, "b1", "Wide shutter shot", "A tight shutter"),
+    normalizeCell([B("b1"), T(" A tight "), shutter]));
+});
+
+test("an edit inside a link or tag keeps the marks of the words in it that did not change", () => {
+  const link = "https://e.x/kit";
+  const before = [B("b1"), T(" the "), T("red ", { href: link }), T("camera", { href: link, cmt: ["c1"], b: true }), T(" kit", { href: link })];
+  assert.deepEqual(renamed(before, 0, "b1", "the red camera kit", "the Red camera kit"),
+    normalizeCell([B("b1"), T(" the "), T("Red ", { href: link }), T("camera", { href: link, cmt: ["c1"], b: true }), T(" kit", { href: link })]));
+  assert.deepEqual(renamed(before, 0, "b1", "the red camera kit", "the red camera tripod kit"),
+    normalizeCell([B("b1"), T(" the "), T("red ", { href: link }), T("camera", { href: link, cmt: ["c1"], b: true }), T(" tripod kit", { href: link })]));
+});
+
+test("a name cut inside a word never drops or joins the hidden rest of that word", () => {
+  const lead = "a ".repeat(95);
+  const line = lead + "on the careful after";
+  const shown = line.slice(0, 200);
+  assert.ok(shown.endsWith("the car"));
+  const cell = [B("b1"), T(" " + line)];
+  assert.deepEqual(renamed(cell, 0, "b1", shown, lead + "on shutter"), normalizeCell([B("b1"), T(" " + lead + "on shutter eful after")]));
+  assert.deepEqual(renamed(cell, 0, "b1", shown, shown + " and more"), normalizeCell([B("b1"), T(" " + lead + "on the careful and more after")]));
+  assert.deepEqual(renamed(cell, 0, "b1", shown, lead + "on the"), normalizeCell([B("b1"), T(" " + lead + "on the eful after")]));
+  assert.deepEqual(renamed(cell, 0, "b1", shown, "A " + shown.slice(2)), normalizeCell([B("b1"), T(" A " + line.slice(2))]));
+});
+
+test("a rename never splits a tag or a link: an edit inside one rewrites it whole and it stays one", () => {
+  const before = [B("b1"), T(" the "), tag("prop", "toothpick", "toothpick"), T(" by the "), T("door", { href: "https://e.x/" })];
+  const name = "the toothpick by the door";
+  assert.deepEqual(renamed(before, 0, "b1", name, "the toothp-ick by the door"),
+    normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothp-ick"), T(" by the "), T("door", { href: "https://e.x/" })]));
+  assert.deepEqual(renamed(before, 0, "b1", name, "the toothpck by the dor"),
+    normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothpck"), T(" by the "), T("dor", { href: "https://e.x/" })]));
+  assert.deepEqual(renamed(before, 0, "b1", name, "the toothpicks by the doors"),
+    normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothpick"), T("s by the "), T("door", { href: "https://e.x/" }), T("s")]),
+    "text typed just after a tag or link stays outside it");
+});
+
+test("a rename never joins two spans of one tag that have different links or comments", () => {
+  const u1 = "https://e.x/1", u2 = "https://e.x/2";
+  const desk = (text: string, marks: { href?: string; cmt?: string[] }) => tag("prop", "desk", text, marks);
+  assert.deepEqual(renamed([B("b1"), T(" "), desk("Desk ", { href: u1 }), T("and "), desk("desk", { href: u2 })], 0, "b1", "Desk and desk", "Desk desk"),
+    normalizeCell([B("b1"), T(" "), desk("Desk", { href: u1 }), T(" "), desk("desk", { href: u2 })]));
+  assert.deepEqual(renamed([B("b1"), T(" "), desk("Desk ", { cmt: ["c1"] }), T("and "), desk("desk", {})], 0, "b1", "Desk and desk", "Desk desk"),
+    normalizeCell([B("b1"), T(" "), desk("Desk", { cmt: ["c1"] }), T(" "), desk("desk", {})]));
+});
+
+test("a rename keys an unkeyed line whose old key runs from the marker into the name, keeping the whole new name", () => {
+  const legacy = [T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desk")];
+  assert.deepEqual(renamed(legacy, 0, "bsNew", "Wide Desk", "Tight Desk"), normalizeCell([T("x\n"), B("bsNew"), T(" Tight Desk")]));
+  assert.deepEqual(renamed(legacy, 0, "bsNew", "Wide Desk", "Wide Desks"), normalizeCell([T("x\n"), B("bsNew"), T(" Wide Desks")]));
+});
+
+test("a rename that keys an unkeyed line keeps a video card inside the marker", () => {
+  const video: Run = { atom: "video", href: "https://youtu.be/x", host: "youtu.be", text: "", marks: {} };
+  assert.deepEqual(renamed([T("B-"), video, T("roll: Wide Desk")], 0, "bsNew", "Wide Desk", "Tight Desk"),
+    normalizeCell([B("bsNew"), T(" "), video, T("Tight Desk")]));
+});
+
+test("seeded: a rename keeps the marks of each kept word when words share a tag with different links or comments", () => {
+  let seed = 0x1884b8af, spanned = 0;
+  const rand = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+  const extras: { href?: string; cmt?: string[] }[] = [{}, { href: "https://e.x/1" }, { href: "https://e.x/2" }, { cmt: ["c1"] }, { cmt: ["c2"] }];
+  for (let round = 0; round < 1500; round++) {
+    const count = 2 + rand(6);
+    const words = Array.from({ length: count }, (_, k) => "w" + k);
+    const runs = words.flatMap((word, k) => {
+      const space = k < count - 1 ? " " : "";
+      if (rand(3) === 0) return [T(word + space)];
+      const marks = extras[rand(extras.length)];
+      return rand(2) ? [tag("prop", "p" + rand(2), word + space, marks)] : [tag("prop", "p" + rand(2), word, marks), T(space)];
+    });
+    const cell = normalizeCell([B("b1"), T(" "), ...runs]);
+    const before = cell.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
+    const at = (list: string[], k: number) => 1 + list.slice(0, k).join(" ").length + (k ? 1 : 0);
+    const now: string[] = [], kept: number[] = [];
+    words.forEach((word, k) => {
+      const fate = rand(4);
+      if (fate === 0) return;
+      if (fate === 1) now.push("r" + k);
+      else { kept.push(now.length); now.push(word); }
+    });
+    if (!now.length) continue;
+    const marksOf = (word: string) => before[at(words, words.indexOf(word))] as Marks;
+    if (kept.some((n, k) => {
+      const was = now[kept[k - 1] as number] as string, word = now[n] as string;
+      return k > 0 && n - (kept[k - 1] as number) === 1 && words.indexOf(word) - words.indexOf(was) > 1 &&
+        !!marksOf(word).tag && marksOf(word).tag === marksOf(was).tag && JSON.stringify(marksOf(word)) !== JSON.stringify(marksOf(was));
+    })) spanned++;
+    const out = renamed(cell, 0, "b1", words.join(" "), now.join(" "));
+    assert.ok(out, words.join(" "));
+    const chars = out.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
+    for (const k of kept) {
+      const word = now[k] as string, from = at(words, words.indexOf(word)), to = at(now, k);
+      for (let c = 0; c < word.length; c++) {
+        assert.deepEqual(chars[to + c], before[from + c], JSON.stringify(cell) + " -> " + now.join(" ") + " at " + word);
+      }
+    }
+    assert.equal(out.filter((run) => !run.atom).map((run) => run.text).join(""), " " + now.join(" "));
+  }
+  assert.ok(spanned > 40, "renames that bring two kept words of one tag with different marks together: " + spanned);
+});
+
+test("seeded: a rename keeps every mark on each word it did not change", () => {
+  let seed = 3, spanned = 0;
+  const rand = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+  const looks: { cmt?: string[]; b?: true; href?: string }[] = [{}, {}, { cmt: ["c1"] }, { b: true }, { href: "https://e.x/" }];
+  for (let round = 0; round < 600; round++) {
+    const count = 2 + rand(8);
+    const words = Array.from({ length: count }, (_, k) => "w" + k + "x".repeat(rand(3)));
+    const kinds = words.map(() => rand(looks.length + 1));
+    const runs = words.map((word, k) => (kinds[k] === looks.length ? tag("prop", "p" + k, word) : T(word, looks[kinds[k] as number])));
+    const cell = [B("b1"), ...runs.flatMap((run) => [T(" "), run])];
+    const now: string[] = [], kept: number[] = [];
+    words.forEach((word, k) => {
+      if (rand(4) === 0) now.push("n" + k + "y".repeat(rand(3)));
+      const fate = rand(5);
+      if (fate === 0) return;
+      if (fate === 1) now.push("r" + k);
+      else { kept.push(now.length); now.push(word); }
+    });
+    if (!now.length) continue;
+    if (kept.some((at, k) => k > 0 && at - (kept[k - 1] as number) > 1)) spanned++;
+    const out = renamed(cell, 0, "b1", words.join(" "), now.join(" "));
+    assert.ok(out, words.join(" "));
+    const chars = out.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
+    const starts = now.map((_, k) => 1 + now.slice(0, k).join(" ").length + (k ? 1 : 0));
+    for (const k of kept) {
+      const word = now[k] as string, want = (runs[words.indexOf(word)] as Run).marks;
+      for (let c = 0; c < word.length; c++) assert.deepEqual(chars[(starts[k] as number) + c], want, words.join(" ") + " -> " + now.join(" ") + " at " + word);
+    }
+    assert.equal(out.filter((run) => !run.atom).map((run) => run.text).join(""), " " + now.join(" "));
+  }
+  assert.ok(spanned > 100, "renames with a changed stretch between two kept words: " + spanned);
+});
+
+test("a rename finds nothing to do on a line that is gone or no longer holds the old name", () => {
+  assert.equal(renamed([B("b1"), T(" gulls")], 1, "b1", "gulls", "terns"), null);
+  assert.equal(renamed([B("b1"), T(" gulls")], 0, "b1", "terns", "gulls"), null);
 });
 
 test("brollCountIn counts the items in a row's visual cell and is zero for a row with none", () => {

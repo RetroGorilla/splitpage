@@ -24,7 +24,7 @@ interface BrollAnchorPorts {
   sanitize: (html: string) => string;
   declined: (id: string) => boolean;
 }
-export function brollHtmlLines(body: HTMLElement): HtmlLine[] {
+function brollHtmlLines(body: HTMLElement): HtmlLine[] {
   hoistNestedBrs(body);
   const kids: Node[] = Array.from(body.childNodes);
   const lines: HtmlLine[] = [];
@@ -65,7 +65,7 @@ function brollHtmlLineText(nodes: readonly Node[]): string {
   return nodes.map(function (n) { return n.textContent || ""; }).join("");
 }
 
-export function brollKeyHtml(id: string, text: string): string {
+function brollKeyHtml(id: string, text: string): string {
   return '<span class="broll-key" data-broll-id="' + escapeHtml(id) +
     '" contenteditable="false">' + escapeHtml(text) + '</span>';
 }
