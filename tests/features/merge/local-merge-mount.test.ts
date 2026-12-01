@@ -188,7 +188,7 @@ test("merge review (#1252): a video only in another folder shows both folders an
       text: "Same video in a different folder — the file's location is kept", sides: ["take.mp4 (C:\\Old)", "take.mp4 (D:\\New)"] },
     { base: path("C:\\Old\\take.mp4"), mine: path("D:\\New\\take.mp4"), theirs: path("C:\\Old\\take.mp4"), outcome: "mine",
       text: "Same video in a different folder — your location is kept", sides: ["take.mp4 (D:\\New)", "take.mp4 (C:\\Old)"] },
-    { base: path("C:\\Old\\take.mp4"), mine: { kind: "bundled", name: "take.mp4" }, theirs: path("D:\\New\\take.mp4"), outcome: "mine",
+    { base: path("D:\\New\\take.mp4"), mine: { kind: "bundled", name: "take.mp4" }, theirs: path("D:\\New\\take.mp4"), outcome: "mine",
       text: "Same video in a different folder — the copy beside the script is kept", sides: ["take.mp4 (beside the script)", "take.mp4 (D:\\New)"] }
   ];
   for (const c of cases) {

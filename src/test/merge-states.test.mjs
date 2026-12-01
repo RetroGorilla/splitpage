@@ -660,23 +660,19 @@ test("a picture only one side changed: that side wins, with no conflict", () => 
   assert.notEqual(mergeStates(imgDoc(a), mine, imgDoc(a)).merged.rows[0].imageRef, mine.rows[0].imageRef);
 });
 
-test("both sides changed the picture: theirs is live, mine is a card holding it as imageValue", () => {
+test("both cover replacements stay in the gallery, with the incoming picture first", () => {
   const a = pic(30, 10), b = pic(31, 10), c = pic(32, 10);
-  const res = mergeStates(imgDoc(a), imgDoc(b), imgDoc(c));
-  assert.deepEqual(res.merged.rows[0].imageRef, c);
-  assert.equal(res.conflicts.length, 1);
-  const card = res.merged.comments.find((k) => k.kind === "conflict");
-  assert.equal(card.field, "visualImage", "the comment's field keeps its old name");
-  assert.equal(card.conflictField, "Visual image");
-  assert.deepEqual(card.imageValue, b);
-  assert.equal(card.body, '<img class="comment-img" data-blob="' + b.sha256 + '" data-w="31" data-h="10" data-mime="image/png">');
-  assert.equal(card.emptyValue, false);
-  const again = migrateRows(cloneState(res.merged));
-  assert.deepEqual(again.comments.find((k) => k.id === card.id).imageValue, b);
-  const cleared = mergeStates(imgDoc(a), imgDoc(null), imgDoc(c)).merged.comments.find((k) => k.kind === "conflict");
-  assert.equal(cleared.imageValue, null);
-  assert.equal(cleared.body, "");
-  assert.equal(cleared.emptyValue, true);
+  for (const [mine, theirs] of [[b, c], [c, b]]) {
+    const res = mergeStates(imgDoc(a), imgDoc(mine), imgDoc(theirs));
+    assert.deepEqual(res.merged.rows[0].imageRef, theirs);
+    assert.deepEqual(res.merged.rows[0].moreImages, [{ imageRef: mine }]);
+    assert.deepEqual(res.conflicts, []);
+    assert.deepEqual(res.merged.comments, []);
+    assert.deepEqual(migrateRows(cloneState(res.merged)).rows, res.merged.rows);
+    const cleared = mergeStates(imgDoc(a), imgDoc(null), imgDoc(theirs));
+    assert.deepEqual(cleared.merged.rows[0].imageRef, theirs);
+    assert.deepEqual(cleared.conflicts, []);
+  }
 });
 
 test("a stash carries the pictures the store does not hold, and they come back", () => {

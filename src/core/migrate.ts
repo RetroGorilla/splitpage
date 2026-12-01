@@ -3,7 +3,7 @@ import { normalizeDocId } from "../../shared/doc-id-policy.ts";
 import { BROLL_STATUS_IDS, BROLL_TEXT_MAX, brollStatusId, normalizeBrollProps } from "./document/broll.ts";
 import { SCHEMA_VERSION, STATE_FIELDS } from "./document/fields.ts";
 import type { StateField } from "./document/fields.ts";
-import { gallerySize, normalizeRowGallery } from "./document/gallery.ts";
+import { galleryConflictLabel, gallerySize, normalizeRowGallery } from "./document/gallery.ts";
 import type { GalleryOverflow, GalleryRow, ReportGalleryOverflow } from "./document/gallery.ts";
 import { normalizeDocumentTitle } from "./document/file-title.ts";
 import { deriveDocId, docIdEmbeddedIn } from "./document/ids.ts";
@@ -275,7 +275,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     } else {
       c.rowId = cleanId(c.rowId) || loadIds.id("r-orphan");
       c.anchorId = cleanId(c.anchorId) || c.id;
-      c.field = (c.field === "visualText" || c.field === "visualImage") ? c.field : "audioText";
+      if (c.field !== "visualText" && c.field !== "visualImage" && !(c.kind === "conflict" && galleryConflictLabel(c.field))) c.field = "audioText";
     }
     if (!Array.isArray(c.replies)) c.replies = [];
     c.replies = (c.replies as unknown[]).filter(isObject);

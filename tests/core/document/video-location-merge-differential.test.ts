@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeGalleryField, videoLinkKey } from "../../../src/core/document/gallery.ts";
+import { galleryItemKey, mergeGalleryField, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import type { GallerySide, VideoLink, VideoLocation } from "../../../src/core/document/gallery.ts";
 import { mergeGalleryMoves, mergeGallerySummary } from "../../../src/core/merge/review.ts";
 
@@ -163,23 +163,27 @@ test("merging links (#1252, seeded differential): the head matches main except t
     seen.noBase += b ? 0 : 1;
     seen.more += f === "moreImages" ? 1 : 0;
     seen.removed += linksOf(m, f).size < linksOf(root, f).size || linksOf(t, f).size < linksOf(root, f).size ? 1 : 0;
-    const mine = linksOf(m, f), theirs = linksOf(t, f), merged = linksOf(head, f);
+    const mine = linksOf(m, f), theirs = linksOf(t, f), merged = linksOf(head, f), base = linksOf(b ?? undefined, f);
     mine.forEach((ml, k) => {
       const tl = theirs.get(k);
       if (tl && isBundled(ml) && isBundled(tl) && place(ml) !== place(tl)) seen.bundledNames++;
     });
 
     const moves = mergeGalleryMoves(f, b, m, t);
+    const sameItem = f === "moreImages" || galleryItemKey({ links: m.imageLinks }) === galleryItemKey({ links: t.imageLinks });
+    const baseItem = f === "moreImages" || galleryItemKey({ links: b?.imageLinks }) === galleryItemKey({ links: m.imageLinks });
     const sides = new Set<string>();
     let allBundled = true;
     mine.forEach((ml, k) => {
       const tl = theirs.get(k);
-      if (!tl || place(ml) === place(tl)) {
-        assert.ok(!moves.keys.has(k), "seed " + seed + ": an unmoved link is not a move");
+      if (!sameItem || !tl || place(ml) === place(tl)) {
+        assert.ok(!moves.keys.has(k), "seed " + seed + ": locations are compared only on the same item");
         return;
       }
       assert.ok(moves.keys.has(k), "seed " + seed + ": every moved link is a move");
-      const kept = merged.get(k);
+      const baseLocation = place(baseItem ? base.get(k) : undefined);
+      const competing = ml.location && tl.location && baseLocation !== place(ml) && baseLocation !== place(tl);
+      const kept = competing ? tl : merged.get(k);
       const side = place(kept) === place(ml) ? "mine" : "theirs";
       assert.equal(place(kept), place(side === "mine" ? ml : tl), "seed " + seed + ": the merge keeps one side's location");
       sides.add(side);
@@ -192,7 +196,8 @@ test("merging links (#1252, seeded differential): the head matches main except t
       continue;
     }
     seen.moves++;
-    assert.equal(moves.kept, sides.size > 1 ? "mixed" : [...sides][0], "seed " + seed + ": the header names the side the merge keeps");
+    assert.equal(moves.kept, sides.size > 1 ? "mixed" : [...sides][0],
+      "seed " + seed + ": the header names the side the merge keeps " + JSON.stringify({ f, b, m, t }));
     assert.equal(moves.bundled, allBundled, "seed " + seed + ": the header says a copy beside the script is kept only when it is");
     if ([...mine.keys()].sort().join("|") !== [...theirs.keys()].sort().join("|")) {
       assert.equal(moves.only, false, "seed " + seed + ": a link added or removed too is not a move alone");

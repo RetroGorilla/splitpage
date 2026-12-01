@@ -10,7 +10,7 @@ import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { cloneState } from "../../core/document/clone.ts";
-import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
+import { galleryConflictLabel, galleryContentKey, mergeGallery, mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
 import type { GallerySide } from "../../core/document/gallery.ts";
 import type { MergeReviewControl, MergeReviewPorts } from "./ports.ts";
 import type { Home } from "../../application/location/document-location.ts";
@@ -159,10 +159,15 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const rowOutcome = m && t ? null : bb && rowContentEqual(bb, m || t)
       ? (m ? "theirs" : "mine") : (m ? "mine" : "theirs");
     const entries: MergeReviewEntry[] = [];
+    const mg = m as GallerySide | null, tg = t as GallerySide | null;
+    const gallery = mg && tg && galleryContentKey(mg) !== galleryContentKey(tg)
+      ? mergeGallery(bb as GallerySide | null, mg, tg) : null;
     ROW_FIELDS.forEach(function (f) {
       if (GALLERY_FIELDS[f]) {
-        if (rowFieldKey(m, f) === rowFieldKey(t, f)) return;
-        const moves = m && t ? mergeGalleryMoves(f, bb, m, t) : null;
+        const key = (side: DocumentRow | null) => f === "moreImages"
+          ? galleryContentKey({ moreImages: (side as GallerySide | null)?.moreImages }) : rowFieldKey(side, f);
+        if (key(m) === key(t)) return;
+        const moves = gallery && m && t ? mergeGalleryMoves(f, bb, m, t, gallery) : null;
         const gm = mergeGallerySummary(m, f, moves?.keys), gt = mergeGallerySummary(t, f, moves?.keys);
         const gPair = mergeDiffPairHtml(gm, gt);
         const moved = moves && moves.only && moves.kept ? moves : null;
@@ -178,10 +183,19 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
       }
       if (f === "imageRef") {
         const mi = rowImageKey(m), ti = rowImageKey(t);
-        if (mi === ti) return;
+        if (mi === ti) {
+          if (!mi || !m || !t || m.imageName === t.imageName || gallery?.conflicts.some(c => c.field === "pictureName")) return;
+          const pair = mergeDiffPairHtml(String(m.imageName ?? ""), String(t.imageName ?? ""));
+          entries.push({ label: "Picture name", outcome: gallery?.imageName === m.imageName ? "mine" : "theirs",
+            mineHtml: pair.mine, theirsHtml: pair.theirs });
+          return;
+        }
+        const kept = gallery?.imageRef?.sha256 ?? null;
+        const other = kept === mi ? ti : mi;
+        const both = !!other && gallery?.moreImages?.some(item => item.imageRef?.sha256 === other);
         entries.push({
           label: "Visual image",
-          outcome: rowOutcome ?? mergeFieldOutcome(bb ? rowImageKey(bb) : null, mi, ti),
+          outcome: rowOutcome ?? (both ? "merged" : kept === mi ? "mine" : "theirs"),
           mineHtml: mergeDiffImageHtml(m),
           theirsHtml: mergeDiffImageHtml(t)
         });
@@ -203,6 +217,10 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         theirsHtml: pair.theirs
       });
     });
+    for (const conflict of gallery?.conflicts ?? []) {
+      const pair = mergeDiffPairHtml(conflict.mine, conflict.theirs);
+      entries.push({ label: galleryConflictLabel(conflict.field), outcome: "conflict", mineHtml: pair.mine, theirsHtml: pair.theirs });
+    }
     if (m && t && m.status !== t.status) {
       const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status));
       entries.push({ label: "Status", outcome: "status", mineHtml: statusPair.mine, theirsHtml: statusPair.theirs });
