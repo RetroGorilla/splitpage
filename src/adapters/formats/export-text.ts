@@ -25,7 +25,7 @@ import { beatFacts, scriptSceneFacts, breakdownRows, commentBodyText, commentEnt
 import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { formatDuration, formatTimecode, pad2 } from "../../core/production/timing.ts";
-import { parseBeatLength } from "../../core/document/timing.ts";
+import { normalizeTargetLength } from "../../core/document/timing.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
 import { STACKED_COMMONMARK } from "./markdown-table.ts";
@@ -105,7 +105,8 @@ function stackedBeatHeading(number: string, start: string): string {
 }
 
 function clockSeconds(text: string | undefined): number {
-  return parseBeatLength(text) ?? NaN;
+  const clock = /^(?:(\d+):)?(\d+):([0-5]\d)$/.exec(text ?? "");
+  return clock ? Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]) : NaN;
 }
 
 function writtenMetaFacts(summary: string): MetaFacts | null {
@@ -113,11 +114,15 @@ function writtenMetaFacts(summary: string): MetaFacts | null {
   const date = parts[parts.length - 1];
   if (!date) return null;
   const seconds = clockSeconds(parts[1]?.split(" ")[0]);
+  const beats = Number(parts[0]?.split(" ")[0]), shot = Number(parts[parts.length - 2]?.split(" ")[0]);
+  const target = parts.length > 4 ? clockSeconds(parts[2]?.split(" ")[1]) : null;
+  if (!Number.isInteger(beats) || !Number.isInteger(shot) || shot < 0 || shot > beats) return null;
+  if (target !== null && normalizeTargetLength(target) !== target) return null;
   return {
-    beats: Number(parts[0]?.split(" ")[0]),
+    beats,
     runtime: formatDuration(seconds),
-    target: parts.length > 4 ? exportTarget(seconds, clockSeconds(parts[2]?.split(" ")[1])) : null,
-    status: { shot: Number(parts[parts.length - 2]?.split(" ")[0]) },
+    target: target === null ? null : exportTarget(seconds, target),
+    status: { shot },
     date
   };
 }

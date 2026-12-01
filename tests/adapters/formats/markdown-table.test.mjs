@@ -484,7 +484,8 @@ test("every stacked export the writer makes is read by the CommonMark reader", (
     { schema: 2, title: "Under", targetSeconds: 600, rows: [row("r0"), row("r1", { status: "ready" })] },
     { schema: 2, title: "Sections", rows: [row("r0"), row("r1"), row("r2")],
       sections: [{ id: "h1", name: "Cold *open* \\ [1] · now", firstSceneId: "r0" }, { id: "h2", name: "Two", firstSceneId: "r2" }] },
-    { schema: 2, title: "Late section", rows: [row("r0"), row("r1")], sections: [{ id: "h1", name: "Later", firstSceneId: "r1" }] }
+    { schema: 2, title: "Late section", rows: [row("r0"), row("r1")], sections: [{ id: "h1", name: "Later", firstSceneId: "r1" }] },
+    { schema: 2, title: "Over a day", targetSeconds: 600, rows: [row("r0", { lengthSeconds: 43201 }), row("r1", { lengthSeconds: 43200 })] }
   ];
   const outputs = docs.map((d) => { loadTestDocument(migrateRows(d)); return exportDocumentOf(currentDocument()); })
     .flatMap((doc) => [toMarkdownDoc(doc), toMarkdownDoc(doc, { beats: 1 })]);
@@ -495,6 +496,10 @@ test("every stacked export the writer makes is read by the CommonMark reader", (
     assert.ok(rows.length > 0 && rows.every((r) => r.commonMark === true), md);
   });
   assert.ok(outputs.some((md) => md.includes(" · on target · ")) && outputs.some((md) => /\d:\d\d:\d\d running time/.test(md)));
+  const overADay = outputs.find((md) => md.includes("24:00:01 running time · Target 10:00 · 23:50:01 over · 0 of 2 filmed"));
+  assert.ok(overADay && overADay.includes("\n## A · 24:00:01\n"), overADay);
+  const reopened = cells(normalizeImportedRows(parseImportRows(overADay, "twocolumn"), sanitizeHtml));
+  assert.deepEqual(reopened.map((r) => r[1]), ["Say C:\\! and *stars*", "Say C:\\! and *stars*"]);
 });
 
 test("a paste that differs from the writer's opening in any line reads exactly as main's reader reads it", () => {
@@ -516,6 +521,12 @@ test("a paste that differs from the writer's opening in any line reads exactly a
     ["0:01 running time", "est. 0:01 running time"],
     ["0:01 running time", "00:01 running time"],
     ["0 of 1 filmed", "0 of 2 filmed"],
+    ["0 of 1 filmed", "2 of 1 filmed"],
+    ["0 of 1 filmed", "-1 of 1 filmed"],
+    ["0 of 1 filmed", "0.5 of 1 filmed"],
+    ["_1 beat · 0:01 running time · 0 of 1 filmed", "_1.5 beats · 0:01 running time · 0 of 1.5 filmed"],
+    ["0:01 running time · ", "0:01 running time · Target 0:00 · 0:01 over · "],
+    ["0:01 running time · ", "0:01 running time · Target 24:00:01 · 24:00:00 under · "],
     [" · November 30, 2026", ""],
     [" · November 30, 2026", " · "],
     ["0:01 running time · ", "0:01 running time · Target 0:30 · 0:20 under · "],
