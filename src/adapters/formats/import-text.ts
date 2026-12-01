@@ -109,11 +109,13 @@ function parseTabDelimited(text: string) {
     if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;
     if (idxs.audioIdx !== -1) audioIdx = idxs.audioIdx;
   }
+  const joinAudio = startIdx === 0 ||
+    (visualIdx < audioIdx && !header.slice(audioIdx + 1).some(cell => cell.trim()));
   const out = [];
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i] as string[];
     const v = (row[visualIdx] || "").trim();
-    const a = (startIdx ? (row[audioIdx] || "") : row.slice(1).join(" ")).trim();
+    const a = (joinAudio ? row.slice(audioIdx).join(" ") : row[audioIdx] || "").trim();
     if (v || a) out.push({ visualText: v, audioText: a });
   }
   return out;

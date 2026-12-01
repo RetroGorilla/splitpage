@@ -37,12 +37,27 @@ test("tab-separated import ignores trailing notes and keeps empty audio", () => 
   ]);
 });
 
+for (const text of [
+  "Visual\tAudio\nWide shot\tHello\tthere.",
+  "#\tVisual\tAudio\r\n1\tWide shot\tHello\tthere.",
+  "Visual\tAudio\t \nWide shot\tHello\tthere."
+]) {
+  test("tab-separated import keeps tabs in narration when Audio is the last named column: " + text.split(/\r?\n/)[0], () => {
+    assert.deepEqual(parseImportRows(text, "twocolumn"), [{ visualText: "Wide shot", audioText: "Hello there." }]);
+  });
+}
+
 test("headerless tab-separated text keeps extra tabs in the second column as spaces", () => {
   const text = "Wide shot\tHello there.\t  More\nClose-up\t\tGoodbye.";
   assert.deepEqual(parseImportRows(text, "twocolumn"), [
     { visualText: "Wide shot", audioText: "Hello there.   More" },
     { visualText: "Close-up", audioText: "Goodbye." }
   ]);
+});
+
+test("tab-separated import keeps the inferred Visual column after a lone Audio header", () => {
+  const text = "Audio\t \nHello\tWide shot";
+  assert.deepEqual(parseImportRows(text, "twocolumn"), [{ visualText: "Wide shot", audioText: "Hello" }]);
 });
 
 test("detection keeps its label and delimiter thresholds", () => {
