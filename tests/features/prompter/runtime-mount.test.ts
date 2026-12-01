@@ -1,5 +1,6 @@
 import { dom } from "../../../src/test/_dom.mjs";
 import test from "node:test";
+import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { startPrompter } from "../../../src/features/prompter/prompter.ts";
@@ -186,6 +187,78 @@ for (const skipFilmed of [false, true]) {
     assert.equal(hear, null);
   });
 }
+
+function liveBeatHarness(t: TestContext, initial: { id: string; audioText: string }[], beatMode: boolean) {
+  harness();
+  const rows = (list: typeof initial) => migrateRows({ rows: list }, fakeMigration().ports);
+  const h = fakePrompterPorts(rows(initial));
+  h.flags.prompterSceneMode = beatMode;
+  const words = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+    return 200 + words().indexOf(this) * 100;
+  });
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => 400 + words().length * 100 }
+  });
+  let hear: SessionListener | null = null;
+  const runtime = startPrompter({ ...h.ports, document: { ...h.ports.document, onChange: (listener) => {
+    hear = listener;
+    return () => { hear = null; };
+  } } });
+  const insert = (beat: (typeof initial)[number], list: typeof initial): void => {
+    h.reader.replace(rows(list));
+    hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, rowsInserted: [beat.id] } });
+  };
+  return { runtime, scroller, words, insert };
+}
+
+test("Present stays at the end when a peer restores a long beat above it", (t) => {
+  const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Last." }];
+  const restored = { id: "restored", audioText: "A long restored beat with enough words to move the ending down." };
+  const { runtime, scroller, insert } = liveBeatHarness(t, initial, false);
+  try {
+    runtime.openPrompter();
+    scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+    insert(restored, [restored, ...initial]);
+    assert.equal(scroller.scrollTop, 1400);
+  } finally { runtime.dispose(); }
+});
+
+test("Beat mode keeps the extra reading line from Find when a peer inserts another beat", (t) => {
+  const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Find last." }, { id: "c", audioText: "Next." }];
+  const added = { id: "added", audioText: "Added." };
+  const { runtime, words, insert } = liveBeatHarness(t, initial, true);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  try {
+    runtime.openPrompter();
+    runtime.setSearching(true);
+    const match = words().find(word => word.textContent === "last.");
+    assert.ok(match);
+    const range = document.createRange();
+    range.selectNodeContents(match);
+    range.getClientRects = () => [] as unknown as DOMRectList;
+    runtime.jumpToFind(range);
+    runtime.setSearching(false);
+    insert(added, [added, ...initial]);
+    assert.equal(readout(), "Beat A.3 of 4");
+
+    runtime.setPrompterPlaying(true);
+    const resume = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(resume);
+    resume(0);
+    assert.equal(runtime.playing(), true);
+    assert.equal(readout(), "Beat A.3 of 4");
+
+    const advance = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(advance);
+    advance(2500);
+    assert.equal(runtime.playing(), false);
+    assert.equal(readout(), "Beat A.4 of 4");
+  } finally { runtime.dispose(); }
+});
 
 test("Find pauses voice and playback, cues the matched scene, and resumes voice near a distant match", async () => {
   harness();

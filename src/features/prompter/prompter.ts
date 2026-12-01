@@ -502,11 +502,14 @@ function wordAtPlace(place: WordPlace): number {
 
 function rebuildForBeatChange(): void {
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-  const readingWord = state.promptWords.length ? Math.floor(readingPosition(scroller)) : -1;
+  const readingWord = Math.min(Math.floor(readingPosition(scroller)), state.promptWords.length - 1);
   const reading = wordPlace(readingWord);
   const readingShift = reading ? (state.promptWords[readingWord] as PromptWord).el.offsetTop - scroller.scrollTop : 0;
   const spoken = ports.state.voiceFollowing() ? wordPlace(state.wordCursor) : null;
   const beatRows = state.promptBeatIndex === -1 ? null : state.beatRowIds.slice(state.promptBeatIndex);
+  const lastCuedWord = state.promptWords[(state.beatWordEnd[state.promptBeatIndex] as number) - 1];
+  const extraReading = state.promptBeatEndWordOffset == null || !lastCuedWord ? 0
+    : Math.max(0, state.promptBeatEndWordOffset - lastCuedWord.el.offsetTop);
   const fromReadingLine = voiceFromReadingLine;
   buildPrompterContent();
   voiceFromReadingLine = fromReadingLine;
@@ -523,7 +526,9 @@ function rebuildForBeatChange(): void {
     let beat = kept === -1 ? -1 : findNonEmptyBeatIndex(kept, 1);
     if (beat === -1) beat = findNonEmptyBeatIndex(kept === -1 ? state.beatRowIds.length - 1 : kept, -1);
     state.promptBeatIndex = beat;
-    state.promptBeatEndWordOffset = beat === -1 ? null : (state.promptWords[(state.beatWordEnd[beat] as number) - 1] as PromptWord).el.offsetTop;
+    state.promptBeatEndWordOffset = beat === -1 ? null
+      : (state.promptWords[(state.beatWordEnd[beat] as number) - 1] as PromptWord).el.offsetTop
+        + (state.beatRowIds[beat] === beatRows[0] ? extraReading : 0);
   } else if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateBeatReadout();
   updatePrompterStatus();
