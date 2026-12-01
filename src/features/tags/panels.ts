@@ -32,7 +32,8 @@ import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
 import { idMap } from "../../core/document/id-map.ts";
-import { cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd } from "../../core/production/tags.ts";
 import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
@@ -688,10 +689,11 @@ export function renderProduction() {
 
 let drawingTags = 0;
 
-const TAG_DRAFT_BOXES = ["tag-notes-input", "tag-person-input", "tag-rename-input", "bulk-person-input", "gear-quickadd-input"];
+const TAG_DRAFT_BOXES = ["tag-notes-input", "tag-path-input", "tag-person-input", "tag-rename-input", "bulk-person-input", "gear-quickadd-input"];
 
 const TAG_UNSAVED_WHAT: Record<string, string> = {
-  "tag-notes-input": "notes", "tag-person-input": "new person", "tag-rename-input": "new name", "bulk-person-input": "new person", "gear-quickadd-input": "gear list"
+  "tag-notes-input": "notes", "tag-path-input": "file path", "tag-person-input": "new person", "tag-rename-input": "new name",
+  "bulk-person-input": "new person", "gear-quickadd-input": "gear list"
 };
 
 let drafts: TypedDrafts | null = null;
@@ -1115,19 +1117,30 @@ export function jumpToTag(rowId: string | null, key: string | null) {
   });
 }
 
+export function removeTagLabel(key: string | null): void {
+  const item = findTagByKey(key);
+  if (!item) return;
+  (ports as TagPanelPorts).undo.breakCoalescing();
+  if (sharedRegistryLife()) {
+    (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
+    return;
+  }
+  const n = removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
+  (ports as TagPanelPorts).undo.breakCoalescing();
+  (ports as TagPanelPorts).notices.show("Removed " + item.name + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+}
+
+export function deleteTagFromList(key: string | null): void {
+  const item = findTagByKey(key);
+  if (!item) return;
+  if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
+  (ports as TagPanelPorts).notices.show("Deleted " + item.name + " from the production list", "ok");
+}
+
 export function armRemoveTag(btn: Element, key: string | null) {
   if ((ports as TagPanelPorts).deletion.armedId("tag") === key) {
     (ports as TagPanelPorts).deletion.disarm("tag");
-    const item = findTagByKey(key);
-    if (!item) return;
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    if (sharedRegistryLife()) {
-      (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
-      return;
-    }
-    const n = removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    (ports as TagPanelPorts).notices.show("Removed " + item.name + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+    removeTagLabel(key);
     return;
   }
   let disarm: () => void;
@@ -1153,10 +1166,7 @@ function armButton(btn: Element) {
 export function armDeleteTag(btn: Element, key: string | null) {
   if ((ports as TagPanelPorts).deletion.armedId("tag") === key) {
     (ports as TagPanelPorts).deletion.disarm("tag");
-    const item = findTagByKey(key);
-    if (!item) return;
-    if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
-    (ports as TagPanelPorts).notices.show("Deleted " + item.name + " from the production list", "ok");
+    deleteTagFromList(key);
     return;
   }
   let disarm: () => void;
@@ -1379,6 +1389,61 @@ export function setTagNotes(key: string | null, text: string, resubmit = false) 
     return;
   }
   typed().submit("tag-notes-input", record, text, notesSave(key, record));
+}
+
+function pathSave(key: string, record: string): TypedSave {
+  return (text, quiet) => {
+    const item = sharedRegistryLife() && (record || !(ports as TagPanelPorts).shared.native?.())
+      ? tagByRecord(record) : findTagByKey(key);
+    if (!item) return text.trim() ? "gone" : "saved";
+    return heldWrite(updateTags([item], { path: cappedText(text, PATH_MAX) }, quiet));
+  };
+}
+
+export function setTagPath(key: string | null, text: string, resubmit = false): void {
+  if (drawingTags || key === null) return;
+  const item = findTagByKey(key);
+  if (!item) return;
+  const record = item.id ?? "";
+  if (!resubmit && sharedRegistryLife() && typed().draft("tag-path-input", record) !== null) {
+    typed().revise("tag-path-input", record, text, item.path ?? "");
+    return;
+  }
+  typed().submit("tag-path-input", record, text, pathSave(key, record));
+}
+
+export function tagFieldDraft(field: "notes" | "path", key: string | null): string | null {
+  const item = findTagByKey(key);
+  if (!item || !sharedRegistryLife()) return null;
+  return typed().draft(field === "notes" ? "tag-notes-input" : "tag-path-input", item.id ?? "");
+}
+
+export function addTagItem(cat: TagCategoryId, name: string, path: string): RecordCommandRun {
+  const clean = cappedText(name, 80);
+  if (!clean) return NOTHING_RAN;
+  const p = ports as TagPanelPorts;
+  const change: TagChange = path.trim() ? { path: cappedText(path, PATH_MAX) } : {};
+  const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change)
+    ?? editRecords(shared => updateTagsCommand([{ cat, name: clean }], change, p.ids, shared));
+  if (run.changed) {
+    renderProduction();
+    p.notices.show("Added " + clean, "ok");
+  }
+  return run;
+}
+
+export function setTagsStatus(keys: readonly string[], statusId: string): void {
+  const items = keys.flatMap(key => findTagByKey(key) ?? []);
+  if (!items.length) return;
+  const want = tagStatus(statusId) || (TAG_STATUSES[0] as PanelTagStatus);
+  if (updateTags(items, { status: want.id }).held) return;
+  renderProduction();
+  (ports as TagPanelPorts).notices.show("Marked " + items.length + " item" + (items.length === 1 ? "" : "s") + " " + want.label, "ok");
+}
+
+export function untaggedMentions(key: string | null): number {
+  const item = findTagByKey(key);
+  return item ? untaggedMentionCount(item) : 0;
 }
 
 function personSave(key: string | null): TypedSave {
@@ -1666,6 +1731,21 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
     addPersonForTag: (...args: Parameters<typeof addPersonForTag>) => command(addPersonForTag)(...args) ?? { changed: false, held: false },
     setTagOwner: command(setTagOwner),
     setTagNotes: command(setTagNotes),
+    sheet: Object.freeze({
+      setStatus: command(setTagStatus),
+      setStatusOf: command(setTagsStatus),
+      setOwner: command(setTagOwner),
+      setNotes: command(setTagNotes),
+      setPath: command(setTagPath),
+      draft: (...args: Parameters<typeof tagFieldDraft>) => command(tagFieldDraft)(...args) ?? null,
+      rename: (...args: Parameters<typeof saveTagRename>) => command(saveTagRename)(...args) ?? null,
+      removeLabel: command(removeTagLabel),
+      deleteFromList: command(deleteTagFromList),
+      tagAll: command(tagAllMentions),
+      untagged: (key: string) => command(untaggedMentions)(key) ?? 0,
+      addItem: (...args: Parameters<typeof addTagItem>) => command(addTagItem)(...args) ?? NOTHING_RAN,
+      addPerson: (name: string) => command(addPersonForTag)(null, name) ?? NOTHING_RAN
+    }),
     dispose: function () {
       if (!active) return;
       active = false;
