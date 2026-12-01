@@ -15,6 +15,7 @@ import { TAG_CATEGORY_IDS, TAG_STATUS_IDS, ensureTagIds, normalizeTagName, tagCa
 import type { TagRecord } from "./document/tags.ts";
 import type { ValidatedDocument } from "./document/validated.ts";
 import {
+  PATH_MAX,
   brokenCutOf,
   cappedLongText,
   cappedName,
@@ -341,6 +342,11 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     t.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     t.owner = typeof t.owner === "string" && knownPeople[t.owner] ? t.owner : "";
     t.notes = cappedLongText(plainText(t.notes), 2000);
+    if (Object.hasOwn(t, "path")) {
+      const path = cappedText(t.path, PATH_MAX);
+      if (path) t.path = path;
+      else delete t.path;
+    }
     if (t.sharedFold !== true) delete t.sharedFold;
     if (Object.hasOwn(t, "unmergedEdits")) {
       const edits = unmergedTagEdits(t.unmergedEdits);

@@ -1,5 +1,6 @@
 import type { IdSource } from "../../core/document/ports.ts";
 import { nextTagStatus } from "../../core/document/tags.ts";
+import { PATH_MAX, cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
 import {
   addPerson,
@@ -32,6 +33,7 @@ export interface TagChange {
   readonly status?: string | { readonly next: true } | undefined;
   readonly owner?: OwnerChoice | undefined;
   readonly notes?: string | undefined;
+  readonly path?: string;
 }
 
 export interface DeletedTag extends TagRef {
@@ -156,6 +158,7 @@ function tagEntry(live: DocumentShape, tag: TagRef): { entry: NonNullable<Docume
 }
 
 export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, ids: IdSource, shared?: SharedRecordPorts): Command {
+  const path = change.path === undefined ? undefined : cappedText(change.path, PATH_MAX);
   return {
     name: "update-tags",
     needs: "edit",
@@ -175,6 +178,11 @@ export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, id
           }
           if (owner !== undefined && entry.owner !== owner) { entry.owner = owner; changed = true; }
           if (change.notes !== undefined && entry.notes !== change.notes) { entry.notes = change.notes; changed = true; }
+          if (path !== undefined && entry.path !== (path || undefined)) {
+            if (path) entry.path = path;
+            else delete entry.path;
+            changed = true;
+          }
         });
         return changed;
       }, sharedRecordTrial(doc, shared));

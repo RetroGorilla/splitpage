@@ -15,6 +15,7 @@ export interface TagInput {
   name?: string | undefined;
   owner?: string | undefined;
   notes?: string | undefined;
+  path?: string | undefined;
   status?: string | undefined;
   sharedFold?: true | undefined;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
@@ -25,6 +26,7 @@ export interface TagEntry {
   name: string;
   owner: string;
   notes: string;
+  path?: string | undefined;
   status: string;
   id?: string;
   sharedFold?: true | undefined;
@@ -149,7 +151,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   const idOf = function (t: TagInput): string { return t.id || (t.name ? "key:" + registryKey(t.cat as string, t.name) : ""); };
   const tagPrint = function (t: TagInput): string {
     return JSON.stringify([t.cat || "", t.name || "", t.owner || "", t.notes || "",
-                           tagStatusId(t.status) || TAG_STATUS_IDS[0], t.unmergedEdits]);
+                           tagStatusId(t.status) || TAG_STATUS_IDS[0], t.unmergedEdits, t.path || ""]);
   };
   const dropped = droppedListKeys(baseTags, mineTags, theirTags, idOf, tagPrint);
   const baseById = idMap<TagInput>();
@@ -166,8 +168,10 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     if (edits.length) into.unmergedEdits = edits;
   }
   function primaries(tag: TagInput): UnmergedTagEdit[] {
-    return [{ field: "notes", value: tag.notes || "" }, { field: "owner", value: tag.owner || "" },
+    const edits: UnmergedTagEdit[] = [{ field: "notes", value: tag.notes || "" }, { field: "owner", value: tag.owner || "" },
       { field: "status", value: tagStatusId(tag.status) || TAG_STATUS_IDS[0] }];
+    if (tag.path) edits.push({ field: "path", value: tag.path });
+    return edits;
   }
   function keepDisplacedEdits(into: TagEntry, candidates: UnmergedTagEdit[]): void {
     if (!candidates.length) return;
@@ -179,6 +183,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     const e: TagEntry = { cat: t.cat as string, name: t.name as string, owner: t.owner || "", notes: t.notes || "",
                           status: tagStatusId(t.status) || TAG_STATUS_IDS[0] };
     if (t.id) e.id = t.id;
+    if (t.path) e.path = t.path;
     keepUnmergedEdits(e, t);
     return e;
   }
@@ -224,6 +229,13 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
       }
     } else if (!theirNotes && mineNotes) mergedNotes.set(existing, mineNotes);
     if (!existing.notes && mineNotes) existing.notes = mineNotes;
+    if (b && theirKeys[k] && existing.path === (b.path || undefined)) {
+      if (t.path) existing.path = t.path;
+      else delete existing.path;
+    } else if (t.path && (!b || !theirKeys[k] || t.path !== b.path)) {
+      if (!existing.path) existing.path = t.path;
+      else if (existing.path !== t.path) candidates.push({ field: "path", value: t.path });
+    }
     if (tagStatusRank(t.status) > tagStatusRank(existing.status)) {
       existing.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     }
@@ -248,6 +260,8 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     if (ownerGivesWay(first.owner, e.owner, live)) first.owner = e.owner;
     mergedNotes.set(first, firstNotes || foldedNotes);
     if (!first.notes && e.notes) first.notes = e.notes;
+    if (!first.path && e.path) first.path = e.path;
+    else if (e.path && first.path !== e.path) candidates.push({ field: "path", value: e.path });
     if (tagStatusRank(e.status) > tagStatusRank(first.status)) first.status = e.status;
     keepUnmergedEdits(first, e);
     keepDisplacedEdits(first, candidates);

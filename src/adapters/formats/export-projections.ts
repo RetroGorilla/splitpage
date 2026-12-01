@@ -45,6 +45,7 @@ export interface BreakdownRow {
   status: string;
   statusLabel: string;
   notes: string;
+  path?: string;
   inScript: string;
   beats: string[];
   broll: string[];
@@ -172,6 +173,7 @@ export function breakdownRows(doc: ExportDocument, project = false): BreakdownRo
         status: st.id,
         statusLabel: st.label,
         notes: item.notes || "",
+        ...((g.cat.id === "vfx" || g.cat.id === "sound") && item.path ? { path: item.path } : {}),
         inScript: item.orphaned ? "no" : "yes",
         beats: item.orphaned ? ["not in script"] : beats,
         broll: shotsFor[item.key] || []
@@ -183,12 +185,15 @@ export function breakdownRows(doc: ExportDocument, project = false): BreakdownRo
 
 export function breakdownTable(doc: ExportDocument, services: ExportServices = exportServices()): BreakdownTable {
   const starts = new Map(beatFacts(doc, services).map(f => [f.number, f.start]));
+  const rows = breakdownRows(doc);
+  const hasPath = rows.some(row => row.path);
   const out: BreakdownTable = {
     head: ["Category", "Item", "Status", "Assigned to", "Mentions", "Beats", "In script", "Notes", "B-roll shots",
            "First beat at", "Group"],
     rows: []
   };
-  breakdownRows(doc).forEach(function (r) {
+  if (hasPath) out.head.push("File path / link");
+  rows.forEach(function (r) {
     const first = r.inScript === "no" ? "" : (starts.get(r.beats[0] ?? "") ?? "");
     out.rows.push({ catId: r.catId, status: r.status, cells: [
       r.categoryLabel,
@@ -201,7 +206,8 @@ export function breakdownTable(doc: ExportDocument, services: ExportServices = e
       r.notes,
       r.broll.join("; "),
       first,
-      r.category
+      r.category,
+      ...(hasPath ? [r.path ?? ""] : [])
     ] });
   });
   return out;
@@ -313,7 +319,7 @@ export function commentEntries(doc: ExportDocument, opts?: CommentOptions | null
   for (const [index, tag] of doc.tags.entries()) {
     if (!tag?.unmergedEdits) continue;
     for (const [at, { field, value }] of tag.unmergedEdits.entries()) {
-      const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : "Status";
+      const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : field === "path" ? "File path / link" : "Status";
       const body = field === "owner" ? doc.people.find(person => person.id === value)?.name ?? value
         : field === "status" ? tagStatus(value)?.label ?? value : value;
       entries.push({ id: "tag-conflict:" + index + ":" + at, rowIndex: -1, field: "tag", location: tag.name + " · " + label,

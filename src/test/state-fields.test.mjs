@@ -12,6 +12,7 @@ import "./_merge-started.mjs";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
+import { PATH_MAX } from "../core/document/text-policy.ts";
 
 const SEED = JSON.parse(readFileSync(new URL("../seed-state.json", import.meta.url), "utf8"));
 
@@ -58,6 +59,28 @@ test("a merged document is still a complete document", () => {
 test("a .splitpage save carries every registry field", () => {
   const round = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(migrateRows(JSON.parse(JSON.stringify(SEED)))))));
   assert.deepEqual(missingStateFields(round), []);
+});
+
+test("tag paths and alternatives are normalized and optional through .splitpage save and reopen", () => {
+  const longPath = "🎬".repeat(PATH_MAX);
+  const doc = migrateRows({ ...SEED, productionTags: [
+    { cat: "vfx", name: "Matte", path: "  <b>matte.exr</b>  ", unmergedEdits: [
+      { field: "path", value: "  <b>old.exr</b> " }, { field: "path", value: " " }, { field: "path", value: "old.exr" }
+    ] },
+    { cat: "sound", name: "Ambience", path: longPath + "z" },
+    { cat: "sound", name: "Room tone", path: "  <i></i>  " },
+    { cat: "vfx", name: "Clean plate" }
+  ] });
+  const verify = tags => {
+    assert.deepEqual(tags.slice(0, 4).map(tag => tag.path), ["matte.exr", longPath, undefined, undefined]);
+    assert.deepEqual(tags[0].unmergedEdits, [{ field: "path", value: "old.exr" }]);
+    assert.equal(Object.hasOwn(tags[2], "path"), false);
+    assert.equal(Object.hasOwn(tags[3], "path"), false);
+  };
+  verify(doc.productionTags);
+  const file = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(doc)));
+  verify(file.productionTags);
+  verify(migrateRows(file).productionTags);
 });
 
 test("missingStateFields names what is actually absent", () => {

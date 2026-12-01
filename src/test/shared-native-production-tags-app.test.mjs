@@ -7,6 +7,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
+import { sharedRecordCommands } from "../bootstrap/wiring/ports/shared-commands.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
@@ -330,7 +331,7 @@ test("undoing chips keeps Production fields, and undoing the field edit restores
   await exchange(native, peer);
   const [{ id }] = peer.document().productionTags;
   const set = fields => peer.commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields });
-  assert.equal(set({ notes: "Bring a bulb", status: "have" }).kind, "written");
+  assert.equal(set({ notes: "Bring a bulb", status: "have", path: "assets/lamp.png" }).kind, "written");
   const second = peer.commands.anchorText(target, 5, 9);
   assert.equal(second.kind, "anchored");
   assert.equal(peer.commands.labelVisual(second.range, { cat: "prop", name: "Lamp", words: "Lamp" }).kind, "written");
@@ -340,11 +341,26 @@ test("undoing chips keeps Production fields, and undoing the field edit restores
   assert.equal(peer.commands.undo().kind, "written");
   await exchange(native, peer);
   assert.deepEqual(tags(), []);
-  const fields = () => currentDocument().productionTags.map(tag => [tag.id, tag.notes, tag.status]);
-  assert.deepEqual(fields(), [[id, "Bring a bulb", "have"]]);
+  const fields = () => currentDocument().productionTags.map(tag => [tag.id, tag.notes, tag.status, tag.path]);
+  assert.deepEqual(fields(), [[id, "Bring a bulb", "have", "assets/lamp.png"]]);
   assert.equal(peer.commands.undo().kind, "written");
   await exchange(native, peer);
-  assert.deepEqual(fields(), [[id, "", "needed"]]);
+  assert.deepEqual(fields(), [[id, "", "needed", undefined]]);
+});
+
+test("the app's shared tag editor sends normalized paths and clears them on both peers", async t => {
+  const { native, peer } = await start(t, "Plate");
+  toolbar(0, 5, "vfx");
+  const [{ id, cat, name }] = currentDocument().productionTags;
+  const editor = sharedRecordCommands.native();
+  const update = path => editor.updateTags([{ id, cat, name }], { path });
+  assert.deepEqual(update("  <b>post/plate.exr</b> "), { changed: true, held: false });
+  await exchange(native, peer);
+  assert.equal(peer.document().productionTags[0].path, "post/plate.exr");
+  assert.deepEqual(update(""), { changed: true, held: false });
+  await exchange(native, peer);
+  assert.equal(Object.hasOwn(currentDocument().productionTags[0], "path"), false);
+  assert.equal(Object.hasOwn(peer.document().productionTags[0], "path"), false);
 });
 
 test("a peer field edit stays undoable after another author reuses the tag", async t => {

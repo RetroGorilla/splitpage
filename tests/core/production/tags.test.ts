@@ -250,8 +250,8 @@ test("deriveProductionIndex lists registry entries in order, then the live tags 
   assert.deepEqual(ix.unregistered.map((t) => t.key), ["location kitchen", "sound whistle"]);
   assert.equal(ix.entries[3]?.mentions, ix.unregistered[0]?.mentions);
   assert.equal(ix.rowCount, 2);
-  assert.equal(ix.tagSig.length, 42);
-  assert.deepEqual(ix.tagSig.slice(21, 28), [null, null, null, null, null, null, null]);
+  assert.equal(ix.tagSig.length, 48);
+  assert.deepEqual(ix.tagSig.slice(24, 32), [null, null, null, null, null, null, null, null]);
 });
 
 test("nested Production and Gear entries retain their own records and mentions", () => {
@@ -296,6 +296,10 @@ test("an index is kept through prose edits and goes stale when what it reads cha
   const restatused = jsonCopy(state);
   (restatused.productionTags[0] as RegistryTag).status = "sourcing";
   assert.equal(refreshedProductionIndex(deriveProductionIndex(state, readers), restatused, readers), null);
+  const withPath = jsonCopy(state);
+  (withPath.productionTags[0] as RegistryTag).path = "assets/kettle.png";
+  assert.equal(refreshedProductionIndex(ix, withPath, readers), null);
+  assert.equal(deriveProductionIndex(withPath, readers).entries.find(entry => entry.name === "Kettle")?.path, "assets/kettle.png");
   const conflicted = jsonCopy(state);
   (conflicted.productionTags[0] as RegistryTag).unmergedEdits = [{ field: "notes", value: "Spare" }];
   const conflictIndex = deriveProductionIndex(conflicted, readers);

@@ -31,6 +31,7 @@ export type RegistryTag = {
   name: string;
   owner?: string | undefined;
   notes?: string | undefined;
+  path?: string | undefined;
   status?: string | undefined;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
 };
@@ -56,6 +57,7 @@ export type ProductionEntry = {
   orphaned: boolean;
   owner: string;
   notes: string;
+  path?: string | undefined;
   status: TagStatusId;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
 };
@@ -195,8 +197,8 @@ export function cueCutRenames(rows: readonly ProductionRow[] | null | undefined,
 export function registrySignature(tags: RegistryList): unknown[] {
   const sig: unknown[] = [];
   tags.forEach(function (t) {
-    if (!t) { sig.push(null, null, null, null, null, null, null); return; }
-    sig.push(t.cat, t.name, t.owner, t.notes, t.status, t.id, t.unmergedEdits && JSON.stringify(t.unmergedEdits));
+    if (!t) { sig.push(null, null, null, null, null, null, null, null); return; }
+    sig.push(t.cat, t.name, t.owner, t.notes, t.status, t.id, t.unmergedEdits && JSON.stringify(t.unmergedEdits), t.path);
   });
   return sig;
 }
@@ -212,7 +214,7 @@ function sameFieldTags(a: readonly FieldTag[], b: readonly FieldTag[]): boolean 
 }
 
 const ROW_SIG_SLOTS = 5;
-const TAG_SIG_SLOTS = 7;
+const TAG_SIG_SLOTS = 8;
 
 export function refreshedProductionIndex(ix: ProductionIndex, state: TagState, readers: ProductionReaders): ProductionIndex | null {
   const rows = state.rows, tags = state.productionTags;
@@ -243,7 +245,7 @@ export function refreshedProductionIndex(ix: ProductionIndex, state: TagState, r
     if (!t) { if (ts[j] !== null) return null; continue; }
     if (ts[j] !== t.cat || ts[j + 1] !== t.name || ts[j + 2] !== t.owner ||
         ts[j + 3] !== t.notes || ts[j + 4] !== t.status || ts[j + 5] !== t.id ||
-        ts[j + 6] !== (t.unmergedEdits && JSON.stringify(t.unmergedEdits))) return null;
+        ts[j + 6] !== (t.unmergedEdits && JSON.stringify(t.unmergedEdits)) || ts[j + 7] !== t.path) return null;
   }
   if (!rs) return ix;
   return { entries: ix.entries, unregistered: ix.unregistered, rowCount: ix.rowCount, rowSig: rs, tagSig: ix.tagSig };
@@ -273,6 +275,7 @@ export function deriveProductionIndex(state: Frozen<ValidatedDocument>, readers:
       orphaned: !liveMatch,
       owner: t.owner || "",
       notes: t.notes || "",
+      ...(t.path ? { path: t.path } : {}),
       status: tagStatusId(t.status) || TAG_STATUS_IDS[0],
       ...(t.unmergedEdits?.length ? { unmergedEdits: t.unmergedEdits } : {})
     });

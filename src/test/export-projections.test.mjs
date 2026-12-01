@@ -9,6 +9,9 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import "./_broll-mounted.mjs";
 import { exportComments } from "../adapters/formats/export-kit.ts";
+import { buildBreakdownCsv } from "../adapters/formats/csv.ts";
+import { buildBreakdownXlsx } from "../adapters/formats/xlsx.ts";
+import { zipRead } from "../adapters/formats/zip.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { brollGroups } from "../core/production/broll-view.ts";
 import {
@@ -55,6 +58,37 @@ test("the projections give the same answer after the live document changes, beca
   currentDocument().title = "Changed after the capture";
 
   assert.deepEqual(projections(doc), before);
+});
+
+test("breakdown CSV and XLSX append a text column only when a post tag has a path", async () => {
+  const path = "https://example.org/matte.exr?a=1&b=2";
+  const blank = { cat: "sound", name: "Wind" };
+  const prop = { cat: "prop", name: "Cup", path: "prop-only.png" };
+  const matte = { cat: "vfx", name: "Matte", path };
+  const capture = productionTags => exportDocumentOf(migrateRows({ productionTags }));
+  assert.equal(breakdownTable(capture([blank, prop])).head.includes("File path / link"), false);
+  const doc = capture([blank, prop, matte, { cat: "sound", name: "Rain", path: "=formula.wav" }]);
+  const table = breakdownTable(doc);
+  assert.equal(table.head.at(-1), "File path / link");
+  assert.ok(table.rows.every(row => row.cells.length === table.head.length));
+  assert.equal(table.rows.find(row => row.cells[1] === "Cup").cells.at(-1), "");
+  assert.equal(table.rows.find(row => row.cells[1] === "Wind").cells.at(-1), "");
+  assert.equal(table.rows.find(row => row.cells[1] === "Matte").cells.at(-1), path);
+  const csv = buildBreakdownCsv(doc);
+  assert.match(csv, /,File path \/ link\r\n/);
+  assert.ok(csv.includes(path));
+  assert.ok(csv.includes("'=formula.wav"));
+  assert.equal(csv.includes(prop.path), false);
+  const workbook = await zipRead(buildBreakdownXlsx(doc).buffer);
+  const decoder = new TextDecoder();
+  const sheet = decoder.decode(await workbook.get("xl/worksheets/sheet1.xml"));
+  const strings = decoder.decode(await workbook.get("xl/sharedStrings.xml"));
+  assert.match(sheet, /<dimension ref="A1:L5"\/>/);
+  assert.match(sheet, /<c r="L[34]" s="\d+" t="s">/);
+  assert.match(strings, /File path \/ link/);
+  assert.match(strings, /https:\/\/example.org\/matte\.exr\?a=1&amp;b=2/);
+  assert.match(strings, /<t[^>]*>=formula\.wav<\/t>/);
+  assert.equal(strings.includes(prop.path), false);
 });
 
 test("a comment's time is formatted with the clock the caller names, not the stored preference", () => {

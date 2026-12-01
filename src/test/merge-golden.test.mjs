@@ -106,6 +106,28 @@ const shot = (id, name, extra) => Object.assign({
   props: [], origin: "script"
 }, extra || {});
 
+test("three-way merge keeps changed tag paths, omissions and displaced alternatives", () => {
+  const tagDoc = path => migrateRows(doc({ productionTags: [tagEntry("t_matte", "vfx", "Matte", { path })] }));
+  const merge = (base, mine, theirs) =>
+    mergeStates(tagDoc(base), tagDoc(mine), tagDoc(theirs)).merged.productionTags[0];
+  assert.equal(merge(undefined, "mine.exr", undefined).path, "mine.exr");
+  assert.equal(merge(undefined, "", "their.exr").path, "their.exr");
+  for (const cleared of [merge("base.exr", "", "base.exr"), merge("base.exr", "base.exr", "")]) {
+    assert.equal(Object.hasOwn(cleared, "path"), false);
+    assert.equal(cleared.unmergedEdits, undefined);
+  }
+  const conflict = merge("base.exr", "mine.exr", "their.exr");
+  assert.equal(conflict.path, "their.exr");
+  assert.deepEqual(conflict.unmergedEdits, [{ field: "path", value: "mine.exr" }]);
+  assert.equal(merge("base.exr", "mine.exr", "").path, "mine.exr");
+  const folded = mergeProductionTags([], [tagEntry("t_a", "sound", "Rain", { path: "a.wav" })], [
+    tagEntry("t_b", "sound", "Rain", { path: "b.wav" })
+  ]);
+  assert.equal(folded.length, 1);
+  assert.equal(folded[0].path, "b.wav");
+  assert.deepEqual(folded[0].unmergedEdits, [{ field: "path", value: "a.wav" }]);
+});
+
 const CASES = [
   {
     name: "paragraphs-decided-both", spec: doc(),

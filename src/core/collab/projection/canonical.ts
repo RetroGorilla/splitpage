@@ -8,7 +8,7 @@ function fieldOrder(kind: SharedProjectionKind): readonly string[] {
     row: ["id", "status", "visualText", "audioText", "imageRef", "updatedAt", "updatedBy"],
     comment: ["id", "rowId", "field", "anchorId", "quotedText", "author", "body", "resolved", "resolvedBy", "resolvedAt", "assignee", "createdAt", "updatedAt", "kind", "replies"],
     reply: ["id", "author", "body", "createdAt"], person: ["id", "name"],
-    tag: ["id", "cat", "name", "owner", "notes", "status"],
+    tag: ["id", "cat", "name", "owner", "notes", "status", "path"],
     shot: ["id", "name", "desc", "status", "reshoot", "notes", "owner", "audioRef", "location", "props", "origin"],
     prop: ["id", "name"], section: ["id", "name", "firstSceneId"], gallery: ["imageRef", "name", "links", "annotation"],
     link: ["href", "name", "size", "location", "duration", "poster"], image: ["sha256", "width", "height", "mime"],

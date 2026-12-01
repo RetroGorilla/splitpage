@@ -7,7 +7,9 @@ import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { changedBetween } from "../application/editing/undo/history.ts";
 import { assertGolden, goldenNames, jsonCopy } from "./golden-helpers.mjs";
 import { loadTestDocument } from "./_document.mjs";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, runCommand } from "../bootstrap/wiring/session-owner.ts";
+import { ids } from "../bootstrap/wiring/ports/identity.ts";
+import { updateTagsCommand } from "../application/commands/production-records.ts";
 const flushEdits = () => undoOwner().flush();
 const lastUndoEntry = () => undoOwner().last();
 const noteEdit = () => undoOwner().noteEdit();
@@ -100,4 +102,24 @@ test("undo golden: state-fields", () => {
 
 test("every undo fixture belongs to a test", () => {
   assert.deepEqual(goldenNames("undo-"), ["undo-state-fields"]);
+});
+
+test("editing and clearing a tag path are undoable and redoable", () => {
+  loadTestDocument(fresh());
+  const tag = () => currentDocument().productionTags[0];
+  const change = path => runCommand(updateTagsCommand([{ cat: "prop", name: "Kettle" }], { path }, ids));
+  assert.equal(change("  assets/kettle.png  ").kind, "applied");
+  assert.equal(tag().path, "assets/kettle.png");
+  flushEdits();
+  assert.equal(undo().ok, true);
+  assert.equal(Object.hasOwn(tag(), "path"), false);
+  assert.equal(undoOwner().redo().ok, true);
+  assert.equal(tag().path, "assets/kettle.png");
+  assert.equal(change(" ").kind, "applied");
+  assert.equal(Object.hasOwn(tag(), "path"), false);
+  flushEdits();
+  assert.equal(undo().ok, true);
+  assert.equal(tag().path, "assets/kettle.png");
+  assert.equal(undoOwner().redo().ok, true);
+  assert.equal(Object.hasOwn(tag(), "path"), false);
 });

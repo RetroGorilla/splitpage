@@ -3,11 +3,11 @@ import type { UnmergedTagEdit } from "../../../core/document/validated.ts";
 import type * as Y from "yjs";
 import { decodeNativeValue, nativeFieldKey } from "./values.ts";
 
-export const NATIVE_TAG_FIELDS = { notes: "", owner: "", status: TAG_STATUS_IDS[0] } as const;
+export const NATIVE_TAG_FIELDS = { notes: "", owner: "", status: TAG_STATUS_IDS[0], path: "" } as const;
 
 type NativeTagField = keyof typeof NATIVE_TAG_FIELDS;
 
-export const nativeTagFields = ["notes", "owner", "status"] as const;
+export const nativeTagFields = ["notes", "owner", "status", "path"] as const;
 
 export function nativeTagCounterKey(field: NativeTagField): string {
   return "tag-counter:" + field;

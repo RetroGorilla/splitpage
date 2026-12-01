@@ -134,6 +134,25 @@ test("empty beats convert, read back and keep their place", () => {
   assert.ok(read.rows.some(row => row.audioText === "" && row.visualText === ""));
 });
 
+test("conversion keeps a tag's path and its alternatives and omits absent or empty paths", () => {
+  const source = migrateRows({ productionTags: [
+    { id: "t_matte", cat: "vfx", name: "Matte", path: "post/matte.exr", unmergedEdits: [{ field: "path", value: "post/alt.exr" }] },
+    { id: "t_rain", cat: "sound", name: "Rain" },
+    { id: "t_wind", cat: "sound", name: "Wind" }
+  ] });
+  const expected = structuredClone(source.productionTags);
+  const wind = source.productionTags[2];
+  assert.ok(wind);
+  wind.path = "";
+  const script = convertedScript(source), late = joinedScript(script, 2);
+  try {
+    for (const copy of [script, late]) assert.deepEqual(copy.reader.document().productionTags, expected);
+  } finally {
+    late.doc.destroy();
+    script.doc.destroy();
+  }
+});
+
 test("conversion refuses before writing: a used script, a missing or repeated id", () => {
   const demo = fixture("src/starters/interview.json");
   const used = new Y.Doc(); used.getMap("other").set("x", 1);

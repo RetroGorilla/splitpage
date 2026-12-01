@@ -34,6 +34,17 @@ test("beat clipboard preserves paragraph flags and rejects non-true values throu
   assert.equal(doc.rows[1].paragraphStart, true);
 });
 
+test("beat clipboard carries a tag's file path through the wire payload and paste", () => {
+  const doc = source();
+  doc.productionTags.find(tag => tag.name === "Harbour").path = "assets/harbour.png";
+  const pasted = clip(buildBeatPayload(doc, ["r2", "r3"]));
+  assert.equal(pasted.productionTags.find(tag => tag.name === "Harbour").path, "assets/harbour.png");
+  const state = target();
+  insertBeats(pasted, { state, mint });
+  assert.equal(state.productionTags.find(tag => tag.name === "Harbour").path, "assets/harbour.png");
+  assert.equal(Object.hasOwn(state.productionTags.find(tag => tag.name === "kettle"), "path"), false);
+});
+
 test("beat clipboard materializes internal implicit or omitted starts without changing source rows", () => {
   const doc = source();
   doc.sections = [{ id: "scene", name: "Second scene", firstSceneId: "r2" }];
