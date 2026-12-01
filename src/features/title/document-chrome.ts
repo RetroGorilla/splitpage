@@ -187,7 +187,7 @@ function openClockPopover(focusOn: string) {
   first.focus();
   first.select();
   function commit() {
-    const wpm = Math.round(Number(input.value));
+    const wpm = Number(input.value);
     if (!input.value.trim() || !isFinite(wpm) || wpm < WPM_MIN || wpm > WPM_MAX) {
       input.setAttribute("aria-invalid", "true");
       ports.notices.show("Reading speed unchanged — use " + WPM_MIN + " to " + WPM_MAX + " words a minute.", "error");

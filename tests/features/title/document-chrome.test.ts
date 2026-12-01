@@ -77,7 +77,7 @@ test("WPM and target popovers dispatch the existing commands", () => {
 test("a reading speed outside 60 to 400 keeps the popover open, says so and runs nothing", () => {
   const f = setup();
   f.owner.promptForWpm();
-  for (const value of ["450", "59", "0", ""]) {
+  for (const value of ["450", "59", "0", "", "59.9", "400.1"]) {
     const input = document.getElementById("wpm-input") as HTMLInputElement;
     input.value = value;
     (document.getElementById("wpm-save") as HTMLButtonElement).click();
@@ -85,7 +85,7 @@ test("a reading speed outside 60 to 400 keeps the popover open, says so and runs
     assert.equal(input.getAttribute("aria-invalid"), "true", value);
     assert.deepEqual(f.edits.ran, [], value);
   }
-  assert.deepEqual(f.notices.shown.map((n) => [n.message, n.kind]), Array(4).fill(["Reading speed unchanged — use 60 to 400 words a minute.", "error"]));
+  assert.deepEqual(f.notices.shown.map((n) => [n.message, n.kind]), Array(6).fill(["Reading speed unchanged — use 60 to 400 words a minute.", "error"]));
   const input = document.getElementById("wpm-input") as HTMLInputElement;
   input.value = "400";
   input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
