@@ -63,7 +63,7 @@ interface PrompterOpening {
 export interface PrompterFeaturePorts {
   readonly entry: DocumentEntryAdmission;
   readonly openingActivity: Pick<DocumentOpeningActivity, "track">;
-  readonly document: Pick<DocumentReader, "current" | "numbering">;
+  readonly document: Pick<DocumentReader, "current" | "numbering" | "onChange">;
   readonly text: Pick<TextServices<HTMLElement>, "cellOf"> & {
     readonly productionReaders: Pick<TextServices["productionReaders"], "wordCount">;
   };

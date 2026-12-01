@@ -11,6 +11,7 @@ import type { CommonDocumentSession, DeepReadonly } from "../../application/sess
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { TextServices } from "../../application/text/services.ts";
 import type { IdSource } from "../../core/document/ports.ts";
+import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import type { Run } from "../../core/text/runs.ts";
@@ -39,7 +40,7 @@ export interface BeatClipPorts {
   readonly ids: Pick<IdSource, "id">;
   readonly pictures: Pick<PictureStore, "dataUrlFor" | "internDataUrl" | "queuePersist">;
   readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "fromHtml" | "inertBody">;
-  readonly migrate: (doc: object) => ValidatedDocument;
+  readonly migrate: (doc: object, onGalleryOverflow: ReportGalleryOverflow) => ValidatedDocument;
   readonly tagsInRows: (rows: readonly unknown[]) => readonly BeatTag[];
   readonly recordPastedBroll: (doc: ValidatedDocument | null, rowId: string, cell: readonly Run[], ids: readonly string[]) => void;
 }

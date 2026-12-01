@@ -4,6 +4,7 @@ import type { DocumentReader } from "../session/document-reader.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { DocumentEntry } from "../session/ports.ts";
+import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 
 export interface DocumentDestination {
   readonly kind: string;
@@ -42,7 +43,7 @@ export interface DocumentOpeningActivity {
 }
 
 export interface TransitionPorts<D> {
-  readonly entry: DocumentEntry;
+  readonly entry: (raw: Parameters<DocumentEntry>[0], onGalleryOverflow?: ReportGalleryOverflow) => ReturnType<DocumentEntry>;
   readonly live: LiveDocumentPort;
   readonly destination: DestinationPort<D>;
   readonly identity: IdentityPort;

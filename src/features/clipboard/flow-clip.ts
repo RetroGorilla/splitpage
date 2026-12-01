@@ -4,6 +4,7 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "../../core/flow
 import type { DocumentScene } from "../../core/document/scenes.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
+import { galleryOverflowNotice } from "../../application/effects/gallery-overflow.ts";
 import { beatsOnClipboard, buildBeatPayload, insertBeats, isMove, parseBeatPayload, setLiveCut } from "./beat-clip.ts";
 
 const MIME = "application/x-splitpage-flow";
@@ -71,5 +72,7 @@ export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pi
   const slice: FlowClipboardSlice = { text: input.text, rows, headers, wholeIds: Array.isArray(input.wholeIds) && input.wholeIds.length ? result?.rowIds ?? [] : [] };
   const pasted = pasteFlowRange(doc as FlowDoc, range, slice, ports);
   if (!pasted || !("rows" in pasted) || !slice.wholeIds.length && !headers.length) return pasted;
-  return { ...pasted, clipboard: { comments: state.comments, people: state.people, productionTags: state.productionTags, brollShots: state.brollShots } };
+  const overflow = galleryOverflowNotice(pasted, result?.galleryOverflow ?? []);
+  return { ...pasted, ...(overflow ? { notice: overflow, noticeTone: "warn" as const } : {}),
+    clipboard: { comments: state.comments, people: state.people, productionTags: state.productionTags, brollShots: state.brollShots } };
 }

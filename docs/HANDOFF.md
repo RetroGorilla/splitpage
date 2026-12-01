@@ -921,7 +921,13 @@ lists as sets, both sides' additions kept, never a conflict, #135; a link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);
-`owner`/`notes` merge "filled beats empty".
+`owner` and a tag's `notes` take the side that changed them since the base,
+clearing included. A tag's notes both sides changed keep theirs and carry
+mine as an "Unmerged edit" (`unmergedEdits`). New notes alternatives leave
+the same-name fold's owner and status rules as they were. A shot's `notes`,
+`audioRef` and `location` take a one-sided edit only when the shot ID occurs
+once in the base and each copy. In other cases, filled beats empty and the
+incoming value wins when both values are filled (#1899).
 
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,
