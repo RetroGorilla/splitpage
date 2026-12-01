@@ -263,6 +263,16 @@ for (const [html, typed] of [["\u{10400}", "|rain|"], ["<strong>a</strong>", "|b
   });
 }
 
+for (const [typed, expected] of [["[lamp]|rain|", [["prop", "lamp"], ["sound", "rain"]]], ["|wind|^Rita^", [["sound", "wind"], ["cast", "Rita"]]]]) {
+  test(`typing ${typed} makes both tags, since a finished tag is not a letter the next wrap is glued to`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    type(el, typed);
+    assert.deepEqual([...el.querySelectorAll(".tag-anchor")].map((a) => [a.getAttribute("data-tag-cat"), a.textContent]), expected);
+    assert.deepEqual(records(), expected);
+  });
+}
+
 for (const html of ["<strong>a </strong>", "<strong>(</strong>", "a<br>"]) {
   test(`typing |rain| straight after ${html} makes a sound tag`, async () => {
     await open([{ id: "r1", visualText: html, audioText: "" }]);

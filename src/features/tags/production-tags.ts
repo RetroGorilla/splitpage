@@ -106,6 +106,8 @@ function codePointBefore(cellEl: Element, node: Text, at: number) {
   while (!text) {
     const prev = walker.previousNode();
     if (!prev || prev === cellEl) return "";
+    // why: a finished tag ends a word, so a wrap typed right after it starts fresh, as on main
+    if ((prev.nodeType === 3 ? prev.parentElement : prev as Element)?.closest(".tag-anchor")) return "";
     if (prev.nodeType === 3) text = (prev as Text).data.replace(/\u200B/g, "");
     else if (!INLINE_FORMAT.has((prev as Element).tagName)) return "";
   }
