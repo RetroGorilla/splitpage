@@ -17,8 +17,8 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { addComment, deleteRange, insertBrollKey, insertText, replaceText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
-import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
+import { addComment, deleteRange, explode, firstReplacementMarks, insertBrollKey, insertText, replaceWithBrollKey, sliceCell, typingMarks } from "../text/edits.ts";
+import { commentIds, projection, sameMarks, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -366,26 +366,46 @@ function nameEdits(line: string, from: number, to: number, now: string): NameEdi
   return edits;
 }
 
-export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
-  const target = brollMarkerLines(cell)[ordinal];
-  if (!target) return null;
-  const { line, marker } = target;
+function lineChars(items: readonly BrollLineItem[]): { at: number[]; marks: Marks[]; text: string } {
   const at: number[] = [], marks: Marks[] = [];
   let text = "";
-  for (const item of marker.key ? marker.rest ?? [] : line.items) {
+  for (const item of items) {
     for (let i = 0; i < item.text.length; i++) {
       at.push(item.atom ? item.pos : item.pos + i);
       marks.push(item.marks);
     }
     text += item.text;
   }
+  return { at, marks, text };
+}
+
+function textPieces(at: readonly number[], a: number, b: number): [number, number][] {
+  const held = new Set(at.slice(a, b)), pieces: [number, number][] = [];
+  // why: a picture or video card between the changed words is not part of the name's text, so the edit skips it.
+  for (let p = at[a] as number; p <= (at[b - 1] as number); p++) {
+    const last = pieces[pieces.length - 1];
+    if (!held.has(p)) continue;
+    if (last && last[1] === p) last[1] = p + 1;
+    else pieces.push([p, p + 1]);
+  }
+  return pieces;
+}
+
+export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
+  const target = brollMarkerLines(cell)[ordinal];
+  if (!target) return null;
+  const { line, marker } = target;
+  const { at, marks, text } = lineChars(marker.key ? marker.rest ?? [] : line.items);
   const label = marker.key ? 0 : marker.strip ?? 0;
   const lead = text.length - text.slice(label).trimStart().length;
   if (text.slice(lead, lead + oldName.length) !== oldName) return null;
   const same = (x: unknown, y: unknown) => x !== undefined && x === y;
-  const joined = (i: number) => i > label && i < at.length && at[i - 1] === at[i];
+  const joined = (i: number) => i > 0 && i < at.length && at[i - 1] === at[i];
+  const edits = nameEdits(text, lead, lead + oldName.length, newName);
+  // why: a key that runs from the marker into the name becomes text, so the marker can be keyed without losing the name.
+  if (label && joined(label)) edits.unshift({ from: label, to: label, text: "" });
   const spans: { a: number; b: number; parts: NameEdit[] }[] = [];
-  for (const part of nameEdits(text, lead, lead + oldName.length, newName)) {
+  for (const part of edits) {
     let a = part.from, b = part.to;
     while (joined(a)) a--;
     while (joined(b)) b++;
@@ -406,17 +426,27 @@ export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: stri
     middle += text.slice(from, b);
     if (marker.key && a === 0 && middle && !/^\s/.test(middle)) middle = " " + middle;
     if (a < b) {
-      const held = new Set(at.slice(a, b)), pieces: [number, number][] = [];
-      // why: a picture or video card between the changed words is not part of the name's text, so the edit skips it.
-      for (let p = at[a] as number; p <= (at[b - 1] as number); p++) {
-        const last = pieces[pieces.length - 1];
-        if (!held.has(p)) continue;
-        if (last && last[1] === p) last[1] = p + 1;
-        else pieces.push([p, p + 1]);
+      const pieces = textPieces(at, a, b), chars = explode(next);
+      const first = pieces[0] as [number, number], end = (pieces[pieces.length - 1] as [number, number])[1];
+      const left = chars[first[0] - 1], right = chars[end];
+      // why: the editor joins touching spans of one tag into one, so its spans with different links or comments
+      // must keep something without the tag between them.
+      const joins = (x: Marks | undefined, y: Marks | undefined) => !!x?.tag && x.tag === y?.tag && !sameMarks(x, y);
+      const head = chars[first[0]];
+      const fill = { ...(firstReplacementMarks(head?.atom ?? head) ?? typingMarks(next, first[0])) };
+      if (middle && joins(fill, right?.marks)) {
+        delete fill.tag;
+        delete fill.innerTags;
+        delete fill.href;
+        delete fill.cmt;
+      }
+      if (!middle && joins(left?.marks, right?.marks) && pieces.length === 1 && left?.ch === chars[end - 1]?.ch) {
+        first[0]--;
+        first[1]--;
       }
       for (let k = pieces.length - 1; k >= 0; k--) {
-        const [start, end] = pieces[k] as [number, number];
-        next = k === 0 && middle ? replaceText(next, start, end, middle) : deleteRange(next, start, end);
+        const [start, stop] = pieces[k] as [number, number];
+        next = deleteRange(k === 0 && middle ? insertText(next, stop, middle, fill) : next, start, stop);
       }
     } else if (middle) {
       const pos = a > 0 ? (at[a - 1] as number) + 1 : at[0] ?? (marker.key ? marker.key.pos + 1 : line.end);
@@ -432,8 +462,11 @@ export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: stri
     const key = marker.key;
     return insertBrollKey(deleteRange(next, key.pos, key.pos + 1), key.pos, id, key.text, key.marks);
   }
-  const start = at[0] ?? line.start;
-  const end = label ? (at[label - 1] as number) + 1 : start;
+  const edited = brollMarkerLines(next)[ordinal];
+  if (!edited || edited.marker.key || !edited.marker.strip) return null;
+  const pieces = textPieces(lineChars(edited.line.items).at, 0, edited.marker.strip);
+  for (let k = pieces.length - 1; k > 0; k--) next = deleteRange(next, ...(pieces[k] as [number, number]));
+  const [start, end] = pieces[0] as [number, number];
   return insertText(replaceWithBrollKey(next, start, end, id, "B-roll:").cell, start + 1, " ", {});
 }
 

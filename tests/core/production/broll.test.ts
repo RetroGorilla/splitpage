@@ -22,7 +22,7 @@ import {
 import type { BrollShot, BrollState } from "../../../src/core/production/broll.ts";
 import type { RegistryTag } from "../../../src/core/production/tags.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
-import type { Run } from "../../../src/core/text/runs.ts";
+import type { Marks, Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migratedThenSet } from "../migrate-ports.ts";
 import { B, T, countingIds, jsonCopy, mapDecoder, plainTextOf, readersOver, tag } from "./cells.ts";
@@ -502,6 +502,71 @@ test("a rename never splits a tag or a link: an edit inside one rewrites it whol
   assert.deepEqual(renamed(before, 0, "b1", name, "the toothpicks by the doors"),
     normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothpick"), T("s by the "), T("door", { href: "https://e.x/" }), T("s")]),
     "text typed just after a tag or link stays outside it");
+});
+
+test("a rename never joins two spans of one tag that have different links or comments", () => {
+  const u1 = "https://e.x/1", u2 = "https://e.x/2";
+  const desk = (text: string, marks: { href?: string; cmt?: string[] }) => tag("prop", "desk", text, marks);
+  assert.deepEqual(renamed([B("b1"), T(" "), desk("Desk ", { href: u1 }), T("and "), desk("desk", { href: u2 })], 0, "b1", "Desk and desk", "Desk desk"),
+    normalizeCell([B("b1"), T(" "), desk("Desk", { href: u1 }), T(" "), desk("desk", { href: u2 })]));
+  assert.deepEqual(renamed([B("b1"), T(" "), desk("Desk ", { cmt: ["c1"] }), T("and "), desk("desk", {})], 0, "b1", "Desk and desk", "Desk desk"),
+    normalizeCell([B("b1"), T(" "), desk("Desk", { cmt: ["c1"] }), T(" "), desk("desk", {})]));
+});
+
+test("a rename keys an unkeyed line whose old key runs from the marker into the name, keeping the whole new name", () => {
+  const legacy = [T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desk")];
+  assert.deepEqual(renamed(legacy, 0, "bsNew", "Wide Desk", "Tight Desk"), normalizeCell([T("x\n"), B("bsNew"), T(" Tight Desk")]));
+  assert.deepEqual(renamed(legacy, 0, "bsNew", "Wide Desk", "Wide Desks"), normalizeCell([T("x\n"), B("bsNew"), T(" Wide Desks")]));
+});
+
+test("a rename that keys an unkeyed line keeps a video card inside the marker", () => {
+  const video: Run = { atom: "video", href: "https://youtu.be/x", host: "youtu.be", text: "", marks: {} };
+  assert.deepEqual(renamed([T("B-"), video, T("roll: Wide Desk")], 0, "bsNew", "Wide Desk", "Tight Desk"),
+    normalizeCell([B("bsNew"), T(" "), video, T("Tight Desk")]));
+});
+
+test("seeded: a rename keeps the marks of each kept word when words share a tag with different links or comments", () => {
+  let seed = 0x1884b8af, spanned = 0;
+  const rand = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+  const extras: { href?: string; cmt?: string[] }[] = [{}, { href: "https://e.x/1" }, { href: "https://e.x/2" }, { cmt: ["c1"] }, { cmt: ["c2"] }];
+  for (let round = 0; round < 1500; round++) {
+    const count = 2 + rand(6);
+    const words = Array.from({ length: count }, (_, k) => "w" + k);
+    const runs = words.flatMap((word, k) => {
+      const space = k < count - 1 ? " " : "";
+      if (rand(3) === 0) return [T(word + space)];
+      const marks = extras[rand(extras.length)];
+      return rand(2) ? [tag("prop", "p" + rand(2), word + space, marks)] : [tag("prop", "p" + rand(2), word, marks), T(space)];
+    });
+    const cell = normalizeCell([B("b1"), T(" "), ...runs]);
+    const before = cell.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
+    const at = (list: string[], k: number) => 1 + list.slice(0, k).join(" ").length + (k ? 1 : 0);
+    const now: string[] = [], kept: number[] = [];
+    words.forEach((word, k) => {
+      const fate = rand(4);
+      if (fate === 0) return;
+      if (fate === 1) now.push("r" + k);
+      else { kept.push(now.length); now.push(word); }
+    });
+    if (!now.length) continue;
+    const marksOf = (word: string) => before[at(words, words.indexOf(word))] as Marks;
+    if (kept.some((n, k) => {
+      const was = now[kept[k - 1] as number] as string, word = now[n] as string;
+      return k > 0 && n - (kept[k - 1] as number) === 1 && words.indexOf(word) - words.indexOf(was) > 1 &&
+        !!marksOf(word).tag && marksOf(word).tag === marksOf(was).tag && JSON.stringify(marksOf(word)) !== JSON.stringify(marksOf(was));
+    })) spanned++;
+    const out = renamed(cell, 0, "b1", words.join(" "), now.join(" "));
+    assert.ok(out, words.join(" "));
+    const chars = out.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
+    for (const k of kept) {
+      const word = now[k] as string, from = at(words, words.indexOf(word)), to = at(now, k);
+      for (let c = 0; c < word.length; c++) {
+        assert.deepEqual(chars[to + c], before[from + c], JSON.stringify(cell) + " -> " + now.join(" ") + " at " + word);
+      }
+    }
+    assert.equal(out.filter((run) => !run.atom).map((run) => run.text).join(""), " " + now.join(" "));
+  }
+  assert.ok(spanned > 40, "renames that bring two kept words of one tag with different marks together: " + spanned);
 });
 
 test("seeded: a rename keeps every mark on each word it did not change", () => {
