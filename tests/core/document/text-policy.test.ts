@@ -164,9 +164,18 @@ test("legacyMdToHtml reads the old markdown and the inline tags it allowed", () 
 });
 
 test("legacyMdToHtml keeps a backslash-escaped character as that character", () => {
-  assert.equal(legacyMdToHtml("\\*a\\* \\~\\~b\\~\\~ \\\\ \\<u>"), "&#42;a&#42; &#126;&#126;b&#126;&#126; &#92; &lt;u&gt;");
+  assert.equal(legacyMdToHtml("\\*a\\* \\~\\~b\\~\\~ \\\\ \\<u>"), "&#42;a&#42; &#126;&#126;b&#126;&#126; \\\\ \\&lt;u&gt;");
   assert.equal(legacyMdToHtml("[x\\](y)"), "[x&#93;(y)");
   assert.equal(legacyMdToHtml("C:\\path \\é"), "C:\\path \\é");
+  assert.equal(legacyMdToHtml("C:\\\\*a* \\\\\\*b\\*"), "C:\\<em>a</em> \\&#42;b&#42;");
+});
+
+test("legacyMdToHtml reads a backslash as before unless it stops a character being read as Markdown", () => {
+  for (const text of ["C:\\props\\_camera", "Call \\!", "2 \\* 3", "\\~5 and a\\~b", "C:\\path\\*", "\\[note\\]", "x\\\\y", "\\`code\\`"]) {
+    assert.equal(legacyMdToHtml(text), text.replace(/\n/g, "<br>"), text);
+  }
+  assert.match(legacyMdToHtml("[x](https://e.x/a\\_b)"), /href="https:\/\/e\.x\/a\\_b"/);
+  assert.equal(legacyMdToHtml("*a\\_b* and \\_c\\_"), "<em>a\\_b</em> and \\_c\\_");
 });
 
 test("truncateForPreview cuts at a unit count with an ellipsis and never splits a pair", () => {

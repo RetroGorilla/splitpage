@@ -1004,7 +1004,7 @@ edge can cut one; never on a b-roll key; a tag is all in one or not
 (`normalizeCell`). Its brackets are never stored: the stylesheets in `src/styles/` draw them in the
 editor, the Writer and the prompter, and every text reader adds them —
 `toPlainText` "(beat)" (its `directions: "omit"` and `spokenText()` leave
-them out), `toMarkdown` `*(beat)*`, `toDocxRuns` a `(`/`)` run each side with
+them out), `toMarkdown` `((beat))` (so the stacked export reopens it as one), `toDocxRuns` a `(`/`)` run each side with
 `dir: true` (the .docx writes the `SplitpageDirection` character style,
 which `docxToRows` reads back; the PDF prints them grey italic), and
 `htmlToMarkdown` — the `.md` project's table — `((beat))`, the typing

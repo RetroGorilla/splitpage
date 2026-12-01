@@ -343,6 +343,52 @@ test("a stacked export reopens seeded runs of Markdown's own characters as the s
   });
 });
 
+test("an export or schema-1 script written before escapes reopens its backslashes as typed", () => {
+  const md = "# Old\n\n_1 beat · 0:01 running time_\n\n### Beat 01 · 00:00\n\n**To do** · Read 0:01\n\n*Visual —* C:\\props\\_camera [x](https://e.x/a\\_b)\n\nCall \\! 2 \\* 3 \\~5\n";
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.match(rows[0].visualText, /^C:\\props\\_camera <a href="https:\/\/e\.x\/a\\_b"/);
+  assert.equal(rows[0].audioText, "Call \\! 2 \\* 3 \\~5");
+  const old = migrateRows({ schema: 1, title: "Old", rows: [{ id: "r1", visualText: "C:\\props\\_camera", audioText: "Call \\!", status: "todo" }] });
+  assert.deepEqual(cells(old.rows), [["C:\\props\\_camera", "Call \\!"]]);
+});
+
+test("a stacked export reopens a direction as a direction and italic brackets as italic text", () => {
+  const DIR = (inner) => `<span class="stage-dir">${inner}</span>`;
+  const doc = migrateRows({
+    schema: 2, title: "Directions",
+    rows: [
+      { id: "r1", visualText: "Wide", audioText: "Hello " + DIR("beat") + " and <em>(aside)</em> then " + DIR("shot_01") + ".", status: "todo" },
+      { id: "r2", visualText: "", audioText: "<em>(beat)</em> " + DIR("pause") + " end", status: "todo" }
+    ]
+  });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.deepEqual(rows.map((r) => r.audioText), doc.rows.map((r) => r.audioText));
+});
+
+test("a stacked export reopens seeded Audio with directions among Markdown's own characters as the same text", () => {
+  let seed = 1889;
+  const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = (xs) => xs[Math.floor(next() * xs.length)];
+  const word = (alphabet) => Array.from({ length: 1 + Math.floor(next() * 6) }, () => pick(alphabet)).join("");
+  const loose = ["a", "b", " ", "*", "~", "~~", "\\", "[", "]", "(", ")", "](", "_"];
+  const inner = ["a", "b", " ", "*", "~", "\\", "[", "]", "_"];
+  const cell = () => "q" + Array.from({ length: 1 + Math.floor(next() * 4) }, () => {
+    const k = next(), dir = '<span class="stage-dir">x' + word(inner) + "x</span>";
+    return k < 0.3 ? dir : k < 0.45 ? "<strong>x" + word(loose) + " " + dir + "x</strong>" : k < 0.6 ? "<em>x" + word(loose) + "x</em>" : word(loose);
+  }).join(" ") + "q";
+  const doc = migrateRows({
+    schema: 2, title: "Seeded directions",
+    rows: Array.from({ length: 200 }, (_, i) => ({ id: "r" + i, visualText: "", audioText: cell(), status: "todo" }))
+  });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.equal(rows.length, doc.rows.length);
+  rows.forEach((r, i) => assert.deepEqual(cellOf(r.audioText), cellOf(doc.rows[i].audioText), "row " + i + " " + doc.rows[i].audioText));
+});
+
 test("a thread's marker sits outside a mark that ends with it, inside one that goes on, before a space", () => {
   const cmt = (id, inner) => '<span class="cmt-anchor" data-cmt="' + id + '">' + inner + "</span>";
   const doc = migrateRows({

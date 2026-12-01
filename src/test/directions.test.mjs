@@ -164,10 +164,10 @@ test("plain text brackets a direction; the words said leave it out", () => {
   assert.equal(spokenText([T("a"), D("x"), T("b")]), "a b");
 });
 
-test("Markdown writes one as the script prints it, in italics; the .md table in the typing notation", () => {
+test("Markdown and the .md table both write one in the typing notation, so it reopens as one", () => {
   const cell = fromHtml("Hello " + DIR("beat") + " world");
-  assert.equal(toMarkdown(cell), "Hello *(beat)* world");
-  assert.equal(toMarkdown(fromHtml(DIR("a <strong>b</strong>"))), "*(a **b**)*");
+  assert.equal(toMarkdown(cell), "Hello ((beat)) world");
+  assert.equal(toMarkdown(fromHtml(DIR("a <strong>b</strong>"))), "((a **b**))");
   assert.equal(htmlToMarkdown("Hello " + DIR("beat") + " world"), "Hello ((beat)) world");
 });
 
@@ -280,6 +280,20 @@ test(".md: the table shows ((beat)), an untouched file reopens unchanged, a hand
   }
 });
 
+test(".md: a table cell in the earlier *(…)* form still reads as unchanged", async () => {
+  const s = migrateRows({ schema: 2, title: "Shots", rows: [{ id: "r1", visualText: "Wide", audioText: "Cut to " + DIR("shot_01") + " now.", status: "todo" }] });
+  const md = withState(s, () => buildMarkdownProject(exportDocumentOf(s)));
+  const earlier = md.replace("| Cut to ((shot_01)) now. |", "| Cut to *(shot_01)* now. |");
+  assert.notEqual(earlier, md);
+  loadTestDocument(s);
+  try {
+    const back = await applyMarkdownProject(parseMarkdownProject(earlier), { noAsk: true });
+    assert.equal(back.rows[0].audioText, s.rows[0].audioText);
+  } finally {
+    loadTestDocument(null);
+  }
+});
+
 test("narration export: directions in by default, as (beat); left out when switched off", () => {
   withState(directionDoc(), () => {
     assert.equal(buildNarrationText(liveDoc(), { directions: true }),
@@ -326,9 +340,9 @@ test("a Splitpage .docx reopens with its directions as directions; ((…)) in a 
   assert.equal(rows[1].audioText, "Then (quietly) on.", "single brackets are prose");
 });
 
-test("the other exports print it as (beat)", () => {
+test("the other exports print it as (beat); Markdown as ((beat))", () => {
   withState(directionDoc(), () => {
-    assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. *(beat)* Today, the kettle."));
+    assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. ((beat)) Today, the kettle."));
     assert.ok(buildCsv(liveDoc()).includes("Welcome back. (beat) Today, the kettle."));
   });
 });

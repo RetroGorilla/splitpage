@@ -24,7 +24,7 @@ import { beatFacts, scriptSceneFacts, breakdownRows, commentBodyText, commentEnt
 import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
-import { toMarkdown, toPlainText } from "../../core/text/projections.ts";
+import { toLegacyMarkdown, toMarkdown, toPlainText } from "../../core/text/projections.ts";
 
 type Row = Frozen<DocumentRow>;
 interface MarkdownOptions {
@@ -336,7 +336,7 @@ function capturedRowDataUrl(assets: ExportAssets, row: Row): string | null {
 }
 
 export function mdBeatCellSource(row: Row, i: number, model?: boolean, assets?: ExportAssets | null, services: ExportServices = exportServices(), number?: string) {
-  const toMd = model ? function (html: unknown) { return toMarkdown(services.cellOf(html)); } : services.htmlToMarkdown;
+  const toMd = model ? function (html: unknown) { return toLegacyMarkdown(services.cellOf(html)); } : services.htmlToMarkdown;
   const text = toMd(row.visualText);
   let visual = text;
   const image = assets ? capturedRowDataUrl(assets, row) : rowImageDataUrl(row);

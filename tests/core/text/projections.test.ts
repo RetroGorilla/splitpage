@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
-import { OMIT_CLOSES, spokenText, toDocxRuns, toMarkdown, toPlainText } from "../../../src/core/text/projections.ts";
+import { OMIT_CLOSES, spokenText, toDocxRuns, toLegacyMarkdown, toMarkdown, toPlainText } from "../../../src/core/text/projections.ts";
 import { B, COMBINED_E, GRIN, NBSP, SHALOM, T, TECHNOLOGIST, randomCells } from "./cells.ts";
 
 const RANDOM = randomCells(19, 200);
@@ -37,19 +37,26 @@ test("spoken text leaves out cue lines and directions", () => {
 
 test("Markdown counts characters by code point, so astral and combined characters stay whole", () => {
   assert.equal(toMarkdown([T(GRIN, { b: true }), T(COMBINED_E, { i: true })]), "<strong>" + GRIN + "</strong>*" + COMBINED_E + "*");
-  assert.equal(toMarkdown([T("a "), T(GRIN + " b", { dir: true })]), "a *(" + GRIN + " b)*");
+  assert.equal(toMarkdown([T("a "), T(GRIN + " b", { dir: true })]), "a ((" + GRIN + " b))");
   assert.equal(toMarkdown([T("x " + TECHNOLOGIST + " y", { s: true })]), "~~x " + TECHNOLOGIST + " y~~");
   assert.equal(toMarkdown([T(SHALOM, { b: true }), T(" ok")]), "**" + SHALOM + "** ok");
 });
 
 test("Markdown: links escape their brackets, blank lines collapse, and the ends are trimmed", () => {
-  assert.equal(toMarkdown([T("li]n(k", { href: "https://e.x/a" })]), "[li\\]n\\(k](https://e.x/a)");
+  assert.equal(toMarkdown([T("li]n(k", { href: "https://e.x/a" })]), "[li\\]n(k](https://e.x/a)");
   assert.equal(toMarkdown([T("\n\na\n\n\n\nb\n\n")]), "a\n\nb");
-  assert.equal(toMarkdown([T("*a* ~~b~~ _c_ `d` \\ [e](f) [g]")]), "\\*a\\* \\~\\~b\\~\\~ \\_c\\_ \\`d\\` \\\\ [e\\](f) [g]");
+  assert.equal(toMarkdown([T("*a* ~~b~~ _c_ `d` \\ [e](f) [g]")]), "\\*a\\* \\~\\~b\\~\\~ _c_ `d` \\ \\[e\\](f) \\[g\\]");
+  assert.equal(toMarkdown([T("shot_01, 2 * 3, ~5, C:\\x\\ [g] a](b")]), "shot_01, 2 * 3, ~5, C:\\x\\ [g] a](b");
+  assert.equal(toMarkdown([T("C:\\"), T("x", { i: true }), T(" \\*")]), "C:\\\\*x* \\\\\\*");
   assert.equal(toMarkdown([T("bold ", { b: true }), T("text")]), "**bold** text");
   assert.equal(toMarkdown([T("SFX: rain", { cue: true })]), "*SFX: rain*");
   assert.equal(toMarkdown([T("<u>", { u: true })]), "<u><u></u>");
   assert.equal(toMarkdown([B("bs1"), T(" drone", { hl: true })]), "B-roll: <mark>drone</mark>");
+});
+
+test("Markdown as written before escapes: the form an older .md project table may hold", () => {
+  assert.equal(toLegacyMarkdown([T("li]n(k", { href: "https://e.x/a" })]), "[li\\]n\\(k](https://e.x/a)");
+  assert.equal(toLegacyMarkdown([T("*a* shot_01 "), T("shot_01", { dir: true })]), "*a* shot_01 *(shot_01)*");
 });
 
 test("Markdown: a blank line drops every mark, so no emphasis or link spans a paragraph break", () => {

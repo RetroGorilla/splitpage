@@ -149,11 +149,50 @@ export function escapeHtml(s: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
+const MD_ESCAPABLE = /[*~[\]]/;
+
+// why: a backslash only escapes a character this reader could take as formatting, so text written
+// before escapes existed, such as C:\props\_camera, reads as it always did.
+export function liveMarkdownChars(text: string): boolean[] {
+  const keep: boolean[] = [], at: number[] = [], live: boolean[] = [];
+  let bare = "", escapable = false;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text.charAt(i);
+    if (ch !== "\\") escapable = MD_ESCAPABLE.test(ch);
+    keep[i] = ch !== "\\" || !escapable;
+  }
+  for (let i = 0; i < text.length; i++) {
+    live[i] = false;
+    if (keep[i]) { at.push(i); bare += text.charAt(i); }
+  }
+  const stars = bare.split("*").length > 2, struck = bare.indexOf("~~") !== -1;
+  const linked = /\]\([^)\s]+\)/.test(bare);
+  for (let k = 0; k < bare.length; k++) {
+    const ch = bare.charAt(k);
+    if (ch === "*" ? stars : ch === "~" ? struck : linked && (ch === "[" || ch === "]")) {
+      live[at[k] as number] = true;
+    }
+  }
+  return live;
+}
+
+function unescapeMarkdown(text: string): string {
+  const live = liveMarkdownChars(text);
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    let j = i;
+    while (text.charAt(j) === "\\") j++;
+    if (j === i) { out += text.charAt(i); continue; }
+    if (!live[j]) { out += text.slice(i, j); i = j - 1; continue; }
+    out += text.slice(i, i + ((j - i) >> 1));
+    if ((j - i) % 2) { out += "&#" + text.charCodeAt(j) + ";"; i = j; } else i = j - 1;
+  }
+  return out;
+}
+
 export function legacyMdToHtml(text: unknown): string {
   if (typeof text !== "string") return "";
-  let out = escapeHtml(text).replace(/\\(&(?:amp|lt|gt|quot);|[!-/:-@[-`{-~])/g, function (m: string, ch: string) {
-    return ch.length > 1 ? ch : "&#" + ch.charCodeAt(0) + ";";
-  });
+  let out = unescapeMarkdown(escapeHtml(text));
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
   out = out.replace(/~~([^~]+)~~/g, "<s>$1</s>");

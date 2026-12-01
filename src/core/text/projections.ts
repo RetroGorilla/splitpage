@@ -1,10 +1,11 @@
 import { isDirRun } from "./runs.ts";
-import type { CellInput } from "./runs.ts";
+import type { CellInput, Run } from "./runs.ts";
 import { withoutCues } from "./cues.ts";
 import { withoutWho } from "./who.ts";
 import { buildTree } from "./tree.ts";
 import type { TreeOptions, TreeParent } from "./tree.ts";
 import type { TagName } from "../document/tags.ts";
+import { liveMarkdownChars } from "../document/text-policy.ts";
 
 export type PlainTextOptions = { directions?: string | null | undefined; cues?: string | null | undefined };
 
@@ -94,18 +95,24 @@ const MD_HTML: Partial<Record<MdMark, string>> = { b: "strong", i: "em", s: "s",
 const MD_WS = /[\s\u00a0]/;
 const MD_PUNCT = /[\p{P}\p{S}]/u;
 
-function mdChars(cell: CellInput): MdChar[] {
+function mdChars(cell: CellInput, legacy: boolean): MdChar[] {
   const chars: MdChar[] = [];
   const runs = withoutWho(cell);
   runs.forEach(function (r, ri) {
     const m: MdMarks = {};
     MD_MARKS.forEach(function (k) { if (r.marks[k]) m[k] = r.marks[k]; });
     const dir = isDirRun(r);
-    if (dir) m.i = true;
+    if (dir && legacy) m.i = true;
     if (r.marks.cue) m.i = true;
-    if (dir && !isDirRun(runs[ri - 1])) chars.push({ ch: "(", m: { i: true } });
+    function bracket(ch: string, outside: Run | undefined): void {
+      if (legacy) { chars.push({ ch: ch, m: { i: true } }); return; }
+      const shared: MdMarks = {};
+      MD_MARKS.forEach(function (k) { if (outside && m[k] && outside.marks[k] === m[k]) shared[k] = m[k]; });
+      chars.push({ ch: ch, m: shared }, { ch: ch, m: Object.assign({}, shared) });
+    }
+    if (dir && !isDirRun(runs[ri - 1])) bracket("(", runs[ri - 1]);
     Array.from(r.text).forEach(function (ch) { chars.push({ ch: ch, m: Object.assign({}, m) }); });
-    if (dir && !isDirRun(runs[ri + 1])) chars.push({ ch: ")", m: { i: true } });
+    if (dir && !isDirRun(runs[ri + 1])) bracket(")", runs[ri + 1]);
   });
   const n = chars.length;
   let i: number, j: number;
@@ -139,9 +146,9 @@ function sameMdMarks(a: MdMarks, b: MdMarks): boolean {
   return true;
 }
 
-function mdTokens(cell: CellInput): MdToken[] {
+function mdTokens(cell: CellInput, legacy: boolean): MdToken[] {
   const pieces: MdPiece[] = [];
-  mdChars(cell).forEach(function (c) {
+  mdChars(cell, legacy).forEach(function (c) {
     const last = pieces[pieces.length - 1];
     if (last && sameMdMarks(last.m, c.m)) last.text += c.ch;
     else pieces.push({ text: c.ch, m: c.m });
@@ -184,10 +191,27 @@ function mdClose(open: MdOpen): MdToken {
   return { close: open.k, v: open.v, pair: open.pair };
 }
 
-function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>): string[] {
+function mdEscaped(tokens: readonly MdToken[], strs: readonly string[]): string[] {
+  const all = strs.join(""), live = liveMarkdownChars(all);
+  let from = 0;
+  return strs.map(function (s, n) {
+    const at = from;
+    from += s.length;
+    if ((tokens[n] as MdToken).text === undefined) return s;
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      let j = at + i;
+      if (s.charAt(i) === "\\") while (all.charAt(j) === "\\") j++;
+      out += (live[j] ? "\\" : "") + s.charAt(i);
+    }
+    return out;
+  });
+}
+
+function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>, legacy: boolean): string[] {
   let linkDepth = 0;
-  return tokens.map(function (t) {
-    if (t.text !== undefined) return t.text.replace(linkDepth ? /[\\*_~`[\]()]/g : /[\\*_~`]|\](?=\()/g, "\\$&");
+  const strs = tokens.map(function (t) {
+    if (t.text !== undefined) return legacy && linkDepth ? t.text.replace(/([[\]()])/g, "\\$1") : t.text;
     const k = (t.open || t.close) as MdMark;
     if (k === "href") {
       if (t.open) { linkDepth++; return "["; }
@@ -197,6 +221,7 @@ function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>): str
     if (MD_DELIM[k] && !asHtml[t.pair]) return MD_DELIM[k];
     return t.open ? "<" + MD_HTML[k] + ">" : "</" + MD_HTML[k] + ">";
   });
+  return legacy ? strs : mdEscaped(tokens, strs);
 }
 
 function mdFlank(prev: string | null, next: string | null): MdFlank {
@@ -241,10 +266,10 @@ function mdRuleOf3(a: MdRun, b: MdRun): boolean {
   return (a.both || b.both) && (a.len + b.len) % 3 === 0 && !(a.len % 3 === 0 && b.len % 3 === 0);
 }
 
-function mdSettle(tokens: readonly MdToken[]): string {
+function mdSettle(tokens: readonly MdToken[], legacy: boolean): string {
   const asHtml: Record<number, true> = {};
   for (;;) {
-    const strs = mdRender(tokens, asHtml);
+    const strs = mdRender(tokens, asHtml, legacy);
     const runOf = mdRuns(tokens, strs, asHtml);
     const openRun: Record<number, MdRun> = {}, outer: Record<string, MdRun[]> = { "*": [], "~": [] };
     let bad: number | null = null, badPairing: number | null = null;
@@ -272,7 +297,11 @@ function mdSettle(tokens: readonly MdToken[]): string {
 }
 
 export function toMarkdown(cell: CellInput): string {
-  return mdSettle(mdTokens(cell)).replace(/\n{3,}/g, "\n\n").trim();
+  return mdSettle(mdTokens(cell, false), false).replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function toLegacyMarkdown(cell: CellInput): string {
+  return mdSettle(mdTokens(cell, true), true).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function toDocxRuns(cell: CellInput, opts?: DocxOptions | null): DocxRun[] {
