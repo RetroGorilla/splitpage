@@ -697,6 +697,12 @@ export function closeCommentComposer(cancelled?: boolean) {
   (ports as CommentsRuntimePorts).clearDraftUndo((document.getElementById("comment-body-editable") as HTMLElement));
 }
 
+export function commentComposerHasContent(): boolean {
+  const bodyEl = document.getElementById("comment-body-editable");
+  if (!pendingComment || !bodyEl) return false;
+  return !!bodyEl.textContent.replace(/\u200B/g, "").trim() || /<img|video-embed-card/.test(bodyEl.innerHTML);
+}
+
 export function postComment() {
   if (!pendingComment) return;
   const nameInput = (document.getElementById("comment-name") as HTMLInputElement);
