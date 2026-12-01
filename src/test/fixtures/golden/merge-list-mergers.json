@@ -2974,7 +2974,13 @@
         "owner": "p2",
         "notes": "theirs",
         "status": "needed",
-        "id": "t_b"
+        "id": "t_b",
+        "unmergedEdits": [
+          {
+            "field": "notes",
+            "value": "mine"
+          }
+        ]
       },
       {
         "cat": "prop",
@@ -3358,7 +3364,13 @@
         "owner": "p1",
         "notes": "first mine",
         "status": "have",
-        "id": "t_a"
+        "id": "t_a",
+        "unmergedEdits": [
+          {
+            "field": "notes",
+            "value": "second mine"
+          }
+        ]
       }
     ],
     "inputsUntouched": true
