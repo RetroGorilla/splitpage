@@ -331,8 +331,12 @@ export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILIN
     if (seen[k]) return;
     seen[k] = true;
     if (!isAttachment(l)) {
-      if (kept >= ceiling) { dropped++; return; }
-      kept++;
+      if (kept >= ceiling) {
+        dropped++;
+        if (!l.poster || poster || !kept) return;
+        // why: Losing a video's poster can discard the whole slot, including links under the ceiling.
+        out.splice(out.findLastIndex(link => !isAttachment(link)), 1);
+      } else kept++;
     }
     if (l.poster) { if (poster) delete l.poster; poster = true; }
     out.push(l);

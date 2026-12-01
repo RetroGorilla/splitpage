@@ -173,6 +173,18 @@ test("the ceiling keeps 610 pictures with or without a cover, and a repeat takes
   assert.equal((promoted.moreImages as unknown[]).length, 609);
 });
 
+test("a link ceiling keeps a late poster so the video and its retained links still have a slot", () => {
+  const links = Array.from({ length: 200 }, (_, i) => ({ href: "https://x.test/" + i }));
+  const poster = { href: "https://x.test/video", poster: true };
+  const row: GalleryRow = { imageRef: A, moreImages: [{ links: [...links, poster] }] };
+  const overflow: number[][] = [];
+  assert.equal(migrateGallery(row, recordingImages({}), { onLinkOverflow: (kept, dropped) => overflow.push([kept, dropped]) }), 0);
+  assert.deepEqual(rowSlots(row)[1]?.links, [...links.slice(0, 199), poster]);
+  assert.deepEqual(overflow, [[200, 1]]);
+  assert.equal(migrateGallery(row, recordingImages({}), { onLinkOverflow: (kept, dropped) => overflow.push([kept, dropped]) }), 0);
+  assert.deepEqual(overflow, [[200, 1]]);
+});
+
 const addLimitPoster = { href: "https://example.test/video", poster: true };
 const tryAdds = {
   picture: (row: GalleryRow) => addGalleryPicture(row, B, "new.png") !== -1,
