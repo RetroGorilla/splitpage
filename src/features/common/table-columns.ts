@@ -6,6 +6,8 @@ import {
 } from "../../application/preferences/table-column-layout.ts";
 import { createViewLifetime } from "./view-lifetime.ts";
 
+const RESIZE_DRAG_THRESHOLD_PX = 3;
+
 export interface TableColumnControllerOptions {
   readonly table: HTMLTableElement;
   readonly tableId: string;
@@ -215,8 +217,8 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
 
   lifetime.listen(win, "pointermove", (event) => {
     if (!activeResize || event.pointerId !== activeResize.pointerId) return;
+    if (!activeResize.moved && Math.abs(event.clientX - activeResize.startX) < RESIZE_DRAG_THRESHOLD_PX) return;
     const dx = (event.clientX - activeResize.startX) / activeResize.scaleX;
-    if (!activeResize.moved && dx === 0) return;
     activeResize.moved = true;
     const nextWidth = clampTableColumnWidth(activeResize.startWidth + dx, activeResize.def);
     activeResize.widths[activeResize.colId] = nextWidth;
@@ -233,7 +235,7 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
     finishResize(false);
   });
 
-  lifetime.listen(table, "lostpointercapture", (event) => {
+  lifetime.listen(table.ownerDocument, "lostpointercapture", (event) => {
     if (!activeResize || event.pointerId !== activeResize.pointerId) return;
     finishResize(false);
   });

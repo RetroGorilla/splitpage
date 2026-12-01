@@ -243,14 +243,45 @@ test("full double-click pointer sequence does not commit stretched sibling width
 
   const resizer = must(ths[0]?.querySelector<HTMLElement>(".col-resizer"));
   resizer.dispatchEvent(pointerEvent("pointerdown", 200, 1));
-  window.dispatchEvent(pointerEvent("pointerup", 200, 1));
-  resizer.dispatchEvent(pointerEvent("pointerdown", 200, 2));
-  window.dispatchEvent(pointerEvent("pointerup", 200, 2));
+  window.dispatchEvent(pointerEvent("pointermove", 201, 1));
+  window.dispatchEvent(pointerEvent("pointerup", 201, 1));
+  resizer.dispatchEvent(pointerEvent("pointerdown", 201, 2));
+  window.dispatchEvent(pointerEvent("pointerup", 201, 2));
   assert.equal(committed.length, 0);
 
   resizer.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
   assert.equal(committed.length, 1);
   assert.deepEqual(committed[0]?.widths, { shot: 100, scene: 150, notes: 200 });
+
+  controller.dispose();
+});
+
+test("lostpointercapture on document after handle disconnect rolls back and blocks subsequent pointerup commit", () => {
+  const table = makeTable();
+  const committed: TableColumnLayout[] = [];
+  const th0 = must(table.querySelector<HTMLTableCellElement>("th[data-col-id='shot']"));
+  mockBox(th0, 0, 100);
+
+  const controller = bindTableColumns({
+    table,
+    tableId: "prod",
+    defs: DEFS,
+    layout: defaultTableColumnLayout(DEFS),
+    onCommit: (next) => { committed.push(next); }
+  });
+
+  const resizer = must(th0.querySelector<HTMLElement>(".col-resizer"));
+  resizer.dispatchEvent(pointerEvent("pointerdown", 100, 7));
+  window.dispatchEvent(pointerEvent("pointermove", 150, 7));
+  assert.equal(table.querySelector<HTMLTableColElement>("col[data-col-id='shot']")?.style.width, "150px");
+
+  resizer.remove();
+  document.dispatchEvent(pointerEvent("lostpointercapture", 150, 7));
+  assert.equal(table.classList.contains("col-resizing"), false);
+  assert.equal(table.querySelector<HTMLTableColElement>("col[data-col-id='shot']")?.style.width, "100px");
+
+  window.dispatchEvent(pointerEvent("pointerup", 150, 7));
+  assert.equal(committed.length, 0);
 
   controller.dispose();
 });
