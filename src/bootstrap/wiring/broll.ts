@@ -21,7 +21,7 @@ import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { production as portProduction } from "./ports/production.ts";
 import type { RecordsReconciler } from "../../application/production/broll-records.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
-import { anchorBrollInGivenRows, brollHtmlLines, brollKeyHtml } from "../../adapters/production/broll-anchors.ts";
+import { anchorBrollInGivenRows } from "../../adapters/production/broll-anchors.ts";
 import type { BrollRecordsMount } from "../../features/broll/ports.ts";
 import { createBrollRecords } from "../../features/broll/records.ts";
 import { domToPos } from "../../features/common/cell-dom.ts";
@@ -40,6 +40,7 @@ export function mountBrollFeature(): BrollRecordsMount {
       document: { current: portDocument.current, read: portDocument.read, numbering: portDocument.numbering },
       edits: portEdits,
       shared: sharedRecordCommands,
+      notices: portNotices,
       cells: { edit: (cell, change) => cellEditing().edit(cell, change) },
       paint: { whileShown: (edit) => paintGuard().whileShown(edit) },
       text,
@@ -48,9 +49,7 @@ export function mountBrollFeature(): BrollRecordsMount {
       caretSpot: ensureTrailingCaretSpot,
       position: domToPos,
       anchors: {
-        inRows: (rows) => anchorBrollInGivenRows(portDocument.current(), rows, { readers: text.productionReaders, ids: randomIds, cellOf: text.cellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined }),
-        htmlLines: brollHtmlLines,
-        keyHtml: brollKeyHtml
+        inRows: (rows) => anchorBrollInGivenRows(portDocument.current(), rows, { readers: text.productionReaders, ids: randomIds, cellOf: text.cellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined })
       },
       anchoring: brollAnchoring,
       refresh: requestRefresh

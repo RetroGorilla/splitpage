@@ -17,8 +17,8 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
-import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
+import { addComment, deleteRange, explode, insertBrollKey, insertText, replaceText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
+import { cleanText, commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -301,6 +301,69 @@ export function brollMarkerLines(cell: readonly Run[], restoredKey?: (id: string
     if (marker) out.push({ line: line, index: index, marker: marker });
   });
   return out;
+}
+
+function sharedEnds(a: readonly string[], b: readonly string[], fromEnd: boolean): number {
+  const most = Math.min(a.length, b.length);
+  let n = 0;
+  while (n < most && a[fromEnd ? a.length - 1 - n : n] === b[fromEnd ? b.length - 1 - n : n]) n++;
+  return n;
+}
+
+function unitsIn(points: readonly string[], count: number): number {
+  return points.slice(0, count).join("").length;
+}
+
+function keepsOutside(before: readonly Run[], after: readonly Run[], from: number, to: number, inserted: number): boolean {
+  const was = explode(before), now = explode(after);
+  if (now.length !== was.length - (to - from) + inserted) return false;
+  for (let i = 0; i < was.length; i++) {
+    if (i >= from && i < to) continue;
+    const at = i < from ? i : i - to + from + inserted;
+    if (JSON.stringify(was[i]) !== JSON.stringify(now[at])) return false;
+  }
+  return true;
+}
+
+function namePlace(at: readonly number[], start: number, end: number, nameEnd: number): { from: number; to: number } | null {
+  if (start < end) {
+    const from = at[start] ?? -1;
+    for (let i = start; i < end; i++) if (at[i] !== from + i - start) return null;
+    return from < 0 ? null : { from, to: from + end - start };
+  }
+  const before = start > 0 ? at[start - 1] ?? -1 : null, after = at[start] ?? -1;
+  if (before === null) return after < 0 ? null : { from: after, to: after };
+  if (before < 0 || (start < nameEnd && after !== before + 1)) return null;
+  return { from: before + 1, to: before + 1 };
+}
+
+export function brollNameReplaced(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
+  const target = brollMarkerLines(cell)[ordinal];
+  const key = target?.marker.key?.atom;
+  if (!target?.marker.rest || !key || !id || key.id !== id || !oldName) return null;
+  const at: number[] = [];
+  let text = "";
+  target.marker.rest.forEach(function (item) {
+    text += item.text;
+    for (let k = 0; k < item.text.length; k++) at.push(item.atom ? -1 : item.pos + k);
+  });
+  const lead = text.length - text.trimStart().length;
+  if (cappedName(text, BROLL_NAME_MAX) !== oldName || text.slice(lead, lead + oldName.length) !== oldName) return null;
+  const was = Array.from(oldName), now = Array.from(cleanText(newName));
+  if (was.join("") === now.join("")) return cell;
+  const prefix = sharedEnds(was, now, false);
+  const total = prefix + sharedEnds(was.slice(prefix), now.slice(prefix), true);
+  const tail = sharedEnds(was, now, true);
+  for (let p = prefix; p >= 0 && total - p <= tail; p--) {
+    const s = total - p;
+    const start = unitsIn(was, p), end = unitsIn(was, was.length - s);
+    const place = namePlace(at.slice(lead), start, end, oldName.length);
+    if (!place) continue;
+    const put = now.slice(p, now.length - s).join("");
+    const next = replaceText(cell, place.from, place.to, put);
+    if (keepsOutside(cell, next, place.from, place.to, put.length)) return next;
+  }
+  return null;
 }
 
 export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,

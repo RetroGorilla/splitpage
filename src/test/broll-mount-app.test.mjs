@@ -194,3 +194,46 @@ test("records lookup follows the booted instance, replacement and stop", async (
     assert.notEqual(currentBrollRecords(), first);
   }
 });
+
+test("Rename in script changes only the edited characters, keeps the line's tag and comment, and undoes in one step", async () => {
+  const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+  const key = '<span class="broll-key" data-broll-id="b_line" contenteditable="false">B-roll:</span>';
+  const tag = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="toothpick" contenteditable="false">toothpick</span>';
+  const cmt = '<span class="cmt-anchor" data-cmt="c1">shutter</span>';
+  documentTransitions().open({
+    from: { raw: {
+      schema: 2, docId: "d" + "e".repeat(32), title: "B-roll rename",
+      rows: [{ id: "r1", status: "todo", visualText: "Desk<br>" + key + " the " + cmt + " and the " + tag, audioText: "One" }],
+      productionTags: [{ id: "t1", cat: "prop", name: "toothpick", status: "needed" }],
+      comments: [{ id: "c1", rowId: "r1", field: "visualText", text: "Check the light", author: "A", createdAt: "2026-11-30T00:00:00.000Z" }],
+      brollShots: [{ id: "b_line", name: "the shutter and the toothpick", origin: "script", status: "shot", notes: "Soft focus", props: [] }]
+    } },
+    reason: "broll-rename"
+  });
+  render();
+  const visual = () => currentDocument().rows[0].visualText;
+  const before = visual();
+  const owner = mountBrollFeature();
+  try {
+    openBrollPanel();
+    fire(document.querySelector('.broll-row-main[data-id="b_line"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="b_line"] [data-action="broll-menu"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="b_line"] [data-action="broll-rename"]'), "click");
+    const box = document.querySelector('.broll-rename-input[data-id="b_line"]');
+    assert.equal(box.value, "the shutter and the toothpick");
+    box.value = "The shutter and the toothpick";
+    undoOwner().flush();
+    const steps = undoOwner().sizes().undo;
+    fire(document.querySelector('[data-action="broll-rename-save"][data-id="b_line"]'), "click");
+    assert.equal(visual(), before.replace(" the " + cmt, " The " + cmt));
+    const shot = currentDocument().brollShots.find((s) => s.id === "b_line");
+    assert.deepEqual([shot.name, shot.status, shot.notes], ["The shutter and the toothpick", "shot", "Soft focus"]);
+    undoOwner().flush();
+    assert.equal(undoOwner().sizes().undo, steps + 1);
+    undoOwner().undo();
+    assert.equal(visual(), before);
+    assert.equal(currentDocument().brollShots.find((s) => s.id === "b_line").name, "the shutter and the toothpick");
+  } finally {
+    owner.dispose();
+  }
+});

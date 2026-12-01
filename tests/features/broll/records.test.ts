@@ -10,32 +10,34 @@ import type { BrollRecordsPorts } from "../../../src/features/broll/ports.ts";
 import { brollStatus, createBrollRecords } from "../../../src/features/broll/records.ts";
 import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
 import { htmlToPlainText } from "../../../src/bootstrap/plain-text.ts";
-import { cellOf, inertBody, sanitizeHtml } from "../../../src/bootstrap/richtext.ts";
+import { cellOf } from "../../../src/bootstrap/richtext.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeEdits, fakeStandaloneRecords } from "../fakes.ts";
+import { fakeEdits, fakeNotices, fakeStandaloneRecords } from "../fakes.ts";
 
 function setup(doc: ValidatedDocument | null, shared: BrollRecordsPorts["shared"] = fakeStandaloneRecords()) {
   const edits = fakeEdits({ kind: "applied", generation: 1, changes: { whole: false, cells: [], rowsInserted: [], rowsRemoved: [], rowsMoved: false, runsMoved: false, docFields: [], derive: [], saveNow: false } });
   const cellEdits: CellEdit[] = [];
   const refreshes: string[] = [];
   const anchored: string[] = [];
+  const notices = fakeNotices();
   let next = 0;
   const ports: BrollRecordsPorts = {
     document: { numbering: () => deriveDocumentNumbering(doc ?? { rows: [] }), current: () => doc, read: (select) => select(doc) },
     edits: { ...edits.edits, text: { ...edits.edits.stamps, cells: (html: string) => cellOf(html) } },
     shared,
+    notices: notices.notices,
     cells: { edit: (cell, change) => { cellEdits.push(change); return cell; } },
     paint: { whileShown: (edit) => edit() },
-    text: { cellOf, inertBody, sanitizeHtml, htmlToPlainText, productionReaders },
+    text: { htmlToPlainText, productionReaders },
     scriptCellOf: cellOf,
     ids: { id: (prefix) => prefix + (++next), docId: () => "doc" },
     caretSpot: () => {},
     position: () => 0,
-    anchors: { inRows: (rows) => { anchored.push(...rows.map((r) => r.id)); return 0; }, htmlLines: () => [], keyHtml: (id, text) => id + text },
+    anchors: { inRows: (rows) => { anchored.push(...rows.map((r) => r.id)); return 0; } },
     anchoring: { reset: () => {} },
     refresh: (job) => { refreshes.push(job); }
   };
-  return { edits, cellEdits, refreshes, anchored, owner: createBrollRecords(ports) };
+  return { edits, cellEdits, refreshes, anchored, shown: () => notices.shown.map((n) => [n.message, n.kind]), owner: createBrollRecords(ports) };
 }
 
 function doc(shots: unknown[], visualText = ""): ValidatedDocument {
@@ -95,6 +97,28 @@ test("b-roll records: with no document there are no entries and nothing by prop"
   const { owner } = setup(null);
   assert.deepEqual(owner.brollEntries(), []);
   assert.deepEqual(Object.keys(owner.brollShotsByProp()), []);
+});
+
+test("b-roll records: a rename runs the typing command, and one it can't place is refused with a notice and runs nothing", () => {
+  const withText = (visualText: string) => {
+    const script = doc([{ id: "bs1", name: "Gulls", origin: "script" }]);
+    (script.rows[0] as { visualText: string }).visualText = visualText;
+    return script;
+  };
+  const keyed = setup(withText('<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> Gulls'));
+  const [entry] = keyed.owner.brollEntries();
+  assert.ok(entry);
+  assert.deepEqual(keyed.owner.renameBrollInScript(entry, "Terns"), { changed: true, held: false });
+  assert.deepEqual(keyed.edits.ran.map((c) => c.name), ["set-cell-text"]);
+  assert.deepEqual(keyed.shown(), []);
+
+  const unkeyed = setup(withText("B-roll: Gulls"));
+  const [plain] = unkeyed.owner.brollEntries();
+  assert.ok(plain);
+  assert.deepEqual(unkeyed.owner.renameBrollInScript(plain, "Terns"), { changed: false, held: true });
+  assert.deepEqual(unkeyed.owner.renameBrollInScript(plain, "Terns", true), { changed: false, held: true });
+  assert.deepEqual(unkeyed.edits.ran, []);
+  assert.deepEqual(unkeyed.shown(), [["This shot's name can't be changed here. Edit it in the script.", "warn"]], "a quiet rename shows nothing");
 });
 
 test("adding a shot prop plans the shared registration through isolated feature ports", () => {

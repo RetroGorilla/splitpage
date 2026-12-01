@@ -1,21 +1,18 @@
 import { addShotPropCommand } from "../../application/commands/broll-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import { cellRuns, cellTextCommand } from "../../application/commands/cell-text.ts";
-import { rewriteCellsCommand } from "../../application/commands/document-edit.ts";
-import type { CellRewrite } from "../../application/commands/document-edit.ts";
 import { brollSeedOf } from "../../application/production/broll-records.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_STATUS_IDS } from "../../core/document/broll.ts";
 import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
-import { escapeHtml } from "../../core/document/text-policy.ts";
-import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollNameReplaced, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
-import { holdsMedia } from "../../core/production/tags.ts";
-import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
+import { replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { projection } from "../../core/text/runs.ts";
+import type { Run } from "../../core/text/runs.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
 import type { BrollRecordsMount, BrollRecordsPorts } from "./ports.ts";
 
@@ -23,6 +20,11 @@ interface BrollStatusLook {
   readonly id: BrollStatusId;
   readonly label: string;
   readonly color: string;
+}
+
+interface BrollLineRename {
+  readonly rowId: string;
+  readonly cell: readonly Run[];
 }
 
 const BROLL_STATUS_LOOKS: Record<BrollStatusId, { readonly label: string; readonly color: string }> = {
@@ -84,32 +86,14 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     ports.refresh("broll");
   }
 
-  function brollRenamed(doc: DocumentView, entry: BrollEntry, newName: string): CellRewrite[] {
+  function brollRenamed(doc: DocumentView, entry: BrollEntry, newName: string): BrollLineRename | null | undefined {
     const row = doc.rows[rowIndexOf(doc, entry.rowId)];
-    if (!row) return [];
-    const html = row.visualText;
-    const target = entry.ordinal >= 0 ? brollMarkerLines(ports.text.cellOf(html))[entry.ordinal] : null;
-    if (!target) return [];
-    const keyText = target.marker.key ? (target.marker.key.text || "B-roll:") : "B-roll:";
-
-    if (holdsMedia(html)) {
-      const body = ports.text.inertBody(html);
-      const line = ports.anchors.htmlLines(body)[target.index];
-      if (!line) return [];
-      const holder = document.createElement("div");
-      holder.innerHTML = ports.anchors.keyHtml(entry.id, keyText) + " " + escapeHtml(newName);
-      line.nodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
-      Array.prototype.slice.call(holder.childNodes).forEach(function (n: Node) {
-        body.insertBefore(n, line.br);
-      });
-      return [{ rowId: row.id, field: "visualText", html: ports.text.sanitizeHtml(body.innerHTML) }];
-    }
-
-    const at = target.line.start;
-    let cell = deleteRange(ports.text.cellOf(html), at, target.line.end);
-    cell = insertBrollKey(cell, at, entry.id, keyText, {});
-    cell = insertText(cell, at + 1, " " + newName, {});
-    return [{ rowId: row.id, field: "visualText", html: toHtml(cell) }];
+    if (!row) return undefined;
+    const cell = ports.scriptCellOf(row.visualText);
+    if (entry.ordinal < 0 || !brollMarkerLines(cell)[entry.ordinal]) return undefined;
+    const next = brollNameReplaced(cell, entry.ordinal, entry.id, entry.name ?? "", newName);
+    if (!next) return null;
+    return next === cell ? undefined : { rowId: row.id, cell: next };
   }
 
   return {
@@ -183,10 +167,14 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
         ports.shared.refused({ kind: "rejected", reason: "not shared" });
         return RECORD_REFUSED;
       }
-      const planned = ports.document.read(function (doc) { return doc ? brollRenamed(doc, entry, newName) : []; });
-      if (!planned.length) return NOTHING_RAN;
+      const planned = ports.document.read(function (doc) { return doc ? brollRenamed(doc, entry, newName) : undefined; });
+      if (planned === null) {
+        if (!quiet) ports.notices.show("This shot's name can't be changed here. Edit it in the script.", "warn");
+        return RECORD_REFUSED;
+      }
+      if (!planned) return NOTHING_RAN;
       const records = quiet ? { ports: ports.shared.ports, refused: () => {} } : ports.shared;
-      const run = recordCommandRun(ports.edits, records, () => rewriteCellsCommand("rename-broll-shot", function (doc) { return brollRenamed(doc, entry, newName); }, ports.edits.stamps, { needs: "edit", stamped: false }));
+      const run = recordCommandRun(ports.edits, records, () => cellTextCommand(planned.rowId, "visualText", cellRuns(planned.cell), ports.edits.text));
       return run.held ? run : { changed: true, held: false };
     },
     updateBrollBadge: function () {
