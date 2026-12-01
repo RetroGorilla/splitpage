@@ -112,7 +112,7 @@ assert.equal(step.env.CHECKS, "${{ needs.checks.result }}");
 assert.equal(step.env.CHANGES, "${{ needs.changes.result }}");
 assert.equal(step.env.CODE, "${{ needs.changes.outputs.code }}");
 assert.equal(step.env.ROOT_DUE, "${{ needs.changes.outputs.root_due }}");
-assert.equal(changes.outputs.root_due, "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (steps.classify.outputs.code == 'true' && steps.tested.outputs.tested != 'true') }}");
+assert.equal(changes.outputs.root_due, "${{ steps.classify.outputs.code == 'true' && steps.tested.outputs.tested != 'true' }}");
 assert.equal(step.env.TESTED, "${{ needs.changes.outputs.tested }}");
 assert.equal(checks.if, "needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.tested, "${{ steps.tested.outputs.tested }}");
