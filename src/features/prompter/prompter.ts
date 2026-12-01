@@ -79,6 +79,7 @@ interface PrompterState {
   beatWordEnd: number[];
   promptBeatIndex: number;
   promptBeatEndWordOffset: number | null;
+  promptBeatEndPadding: number;
   promptBeatGuideOffset: number;
   promptSizeDefaultSet: number | null;
   voiceMicName: string;
@@ -118,6 +119,7 @@ function freshState(): PrompterState {
     beatWordEnd: [],
     promptBeatIndex: -1,
     promptBeatEndWordOffset: null,
+    promptBeatEndPadding: 0,
     promptBeatGuideOffset: 0,
     promptSizeDefaultSet: null,
     voiceMicName: "",
@@ -234,6 +236,7 @@ export function buildPrompterContent(): void {
   });
   state.promptBeatIndex = -1;
   state.promptBeatEndWordOffset = null;
+  state.promptBeatEndPadding = 0;
 
   state.beatSeconds = [];
   state.beatStartSec = [];
@@ -453,6 +456,7 @@ function cueBeat(idx: number): boolean {
   state.promptBeatGuideOffset = scroller.clientHeight / 2;
   scroller.scrollTop = Math.max(0, firstWord.offsetTop - state.promptBeatGuideOffset);
   state.promptBeatEndWordOffset = lastWord.offsetTop;
+  state.promptBeatEndPadding = 0;
   updateBeatReadout();
   updatePrompterStatus();
   return true;
@@ -507,9 +511,7 @@ function rebuildForBeatChange(): void {
   const readingShift = reading ? (state.promptWords[readingWord] as PromptWord).el.offsetTop - scroller.scrollTop : 0;
   const spoken = ports.state.voiceFollowing() ? wordPlace(state.wordCursor) : null;
   const beatRows = state.promptBeatIndex === -1 ? null : state.beatRowIds.slice(state.promptBeatIndex);
-  const lastCuedWord = state.promptWords[(state.beatWordEnd[state.promptBeatIndex] as number) - 1];
-  const extraReading = state.promptBeatEndWordOffset == null || !lastCuedWord ? 0
-    : Math.max(0, state.promptBeatEndWordOffset - lastCuedWord.el.offsetTop);
+  const endPadding = state.promptBeatEndPadding;
   const fromReadingLine = voiceFromReadingLine;
   buildPrompterContent();
   voiceFromReadingLine = fromReadingLine;
@@ -526,9 +528,9 @@ function rebuildForBeatChange(): void {
     let beat = kept === -1 ? -1 : findNonEmptyBeatIndex(kept, 1);
     if (beat === -1) beat = findNonEmptyBeatIndex(kept === -1 ? state.beatRowIds.length - 1 : kept, -1);
     state.promptBeatIndex = beat;
+    if (state.beatRowIds[beat] === beatRows[0]) state.promptBeatEndPadding = endPadding;
     state.promptBeatEndWordOffset = beat === -1 ? null
-      : (state.promptWords[(state.beatWordEnd[beat] as number) - 1] as PromptWord).el.offsetTop
-        + (state.beatRowIds[beat] === beatRows[0] ? extraReading : 0);
+      : (state.promptWords[(state.beatWordEnd[beat] as number) - 1] as PromptWord).el.offsetTop + state.promptBeatEndPadding;
   } else if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateBeatReadout();
   updatePrompterStatus();
@@ -540,6 +542,7 @@ function hearsBeatChange(change: ChangeSet): boolean {
 
 function advanceBeatAfterAutoPause(): void {
   const next = findNonEmptyBeatIndex(state.promptBeatIndex + 1, 1);
+  state.promptBeatEndPadding = 0;
   if (next === -1) { state.promptBeatEndWordOffset = null; return; }
   state.promptBeatIndex = next;
   state.promptBeatEndWordOffset = (state.promptWords[(state.beatWordEnd[next] as number) - 1] as PromptWord).el.offsetTop;
@@ -1368,7 +1371,9 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
         const beat = index < 0 ? -1 : state.beatWordEnd.findIndex((end) => end > index);
         state.promptBeatIndex = beat;
         state.promptBeatGuideOffset = scroller.clientHeight / 2;
-        state.promptBeatEndWordOffset = beat < 0 ? null : Math.max(top + state.promptLinePx, (state.promptWords[(state.beatWordEnd[beat] as number) - 1] as PromptWord).el.offsetTop);
+        const lastWordTop = state.promptWords[(state.beatWordEnd[beat] as number) - 1]?.el.offsetTop;
+        state.promptBeatEndPadding = lastWordTop == null ? 0 : Math.max(0, top + state.promptLinePx - lastWordTop);
+        state.promptBeatEndWordOffset = lastWordTop == null ? null : lastWordTop + state.promptBeatEndPadding;
         updateBeatReadout();
       }
       updatePrompterStatus();
