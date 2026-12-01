@@ -405,7 +405,10 @@ function retryThumbnail() {
       return;
     }
     const run = rec && rowOf(rowId) ? (ports as OverlayPortUse).cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }) : null;
-    if (!run?.held && !run?.changed && !hasThumbnail(rowId, key)) (ports as OverlayPortUse).notices.show("Could not get this video’s thumbnail — you may be offline, or the video is private or gone.", "warn");
+    if (!run?.held && !run?.changed && !hasThumbnail(rowId, key)) {
+      (ports as OverlayPortUse).notices.show(run ? "This video’s thumbnail is already a picture in this gallery." :
+        "Could not get this video’s thumbnail — you may be offline, or the video is private or gone.", "warn");
+    }
     if (view && (view as GalleryView).rowId === rowId) refreshGalleryOverlay();
   });
 }

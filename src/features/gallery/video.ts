@@ -149,7 +149,9 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
         inFlightKeys.delete(key);
         if (!rec) { failedKeys.add(key); return; }
         if (!ports.ownership.stillOwns(ctx)) return;
-        if (ports.cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }).changed) ports.viewer.refresh();
+        const run = ports.cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); });
+        if (run.changed) ports.viewer.refresh();
+        else if (!run.held) failedKeys.add(key);
       });
     });
   }

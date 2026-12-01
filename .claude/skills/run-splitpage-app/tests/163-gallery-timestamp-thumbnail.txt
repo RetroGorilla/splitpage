@@ -1,0 +1,28 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+
+eval (function(){ window.F = window.__splitpageFormats; window.V = window.__videoTest; var doc = { schema: 2, title: 'Start times', comments: [], rows: [ { id: 'r1', visualText: 'v1', audioText: 'Beat 1', status: 'todo', imageRef: null, imageLinks: [{ href: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', poster: true }], moreImages: [{ links: [{ href: 'https://youtu.be/aaaaaaaaaaa?t=30', poster: true }] }] } ] }; F.openFile(new File([JSON.stringify(doc)], 'start-times.splitpage')); return true; })()
+wait F.state().title === 'Start times' && document.querySelector('#rows .row[data-id="r1"]')
+eval (function(){ window.row = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.toasts = function(){ return Array.prototype.map.call(document.querySelectorAll('#toast-host .toast:not(.is-leaving)'), function(t){ return t.textContent; }); }; window.clearToasts = function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }; window.media = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"] .visual-media'); }; window.M = function(){ return document.getElementById('gallery-modal'); }; window.closeM = function(){ if (!M().hidden) document.getElementById('gallery-close').click(); return M().hidden; }; window.url = 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg'; window.hits = function(){ return calls.filter(function(c){ return c === url; }).length; }; return true; })()
+
+eval (async function(){ var c = document.createElement('canvas'); c.width = 480; c.height = 360; var g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 480, 360); g.fillStyle = '#2a7'; g.fillRect(0, 45, 480, 270); g.fillStyle = '#fc3'; g.fillRect(60, 100, 140, 120); var b = await new Promise(function(r){ c.toBlob(r, 'image/jpeg', 0.92); }); window.YT_JPEG = new Uint8Array(await b.arrayBuffer()); return YT_JPEG.length; })()
+eval (function(){ window.calls = []; V.setFetch(function(u){ calls.push(u); return Promise.resolve(u === url ? new Response(YT_JPEG, { status: 200 }) : new Response('no such video', { status: 404 })); }); return true; })()
+expect YT_JPEG.length > 0
+
+eval clearToasts()
+click #rows .row[data-id="r1"] .audio-cell .cell-editable
+wait !!row('r1').imageRef && !!row('r1').moreImages[0].imageRef
+expect row('r1').imageRef.sha256 === row('r1').moreImages[0].imageRef.sha256
+expect row('r1').moreImages[0].links[0].href === 'https://youtu.be/aaaaaaaaaaa?t=30'
+wait media('r1').querySelectorAll('.scene-gallery-tile.is-video img').length === 2
+sleep 300
+expect toasts().join(' ').indexOf('Could not get') === -1
+eval document.activeElement && document.activeElement.blur()
+click #rows .row[data-id="r1"] .audio-cell .cell-editable
+sleep 300
+expect hits() === 2
+
+eval (function(){ return F.openFile(new File([F.buildSplitpage()], 'again.splitpage')).then(function(){ return true; }); })()
+wait F.state().title === 'Start times' && (F.state().rows[0].moreImages || []).length === 1
+expect !!F.state().rows[0].imageRef && !!F.state().rows[0].moreImages[0].imageRef && F.state().rows[0].imageRef.sha256 === F.state().rows[0].moreImages[0].imageRef.sha256
+expect JSON.stringify([F.state().rows[0].imageLinks[0].href, F.state().rows[0].moreImages[0].links[0].href]) === JSON.stringify(['https://www.youtube.com/watch?v=aaaaaaaaaaa', 'https://youtu.be/aaaaaaaaaaa?t=30'])

@@ -92,9 +92,9 @@ test("gallery overlay: dispose removes its listeners and its preference subscrip
 const YOUTUBE = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
 const PICTURE: ImageRef = { sha256: "a".repeat(64), mime: "image/jpeg", width: 480, height: 270 };
 
-function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>) {
+function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>, row: Record<string, unknown> = { imageLinks: [{ href: YOUTUBE, poster: true }] }) {
   document.body.innerHTML = MODAL;
-  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: YOUTUBE, poster: true }] }] }, fakeMigration().ports);
+  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", ...row }] }, fakeMigration({ [PICTURE.sha256]: PICTURE }).ports);
   const notes = fakeNotices();
   const ports: GalleryOverlayPorts = {
     document: fakeDocument(doc).document,
@@ -254,6 +254,33 @@ test("gallery overlay: Retry thumbnail still says it could not get one when none
   await settle();
   assert.equal(shown.length, 1);
   assert.match(shown[0]?.message ?? "", /Could not get this video/);
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("gallery overlay: Retry thumbnail on a second link to the same video with a start time shares the first one's thumbnail", async () => {
+  const timed = "https://youtu.be/aaaaaaaaaaa?t=90";
+  const { owner, doc, shown } = retrySetup(() => Promise.resolve(PICTURE),
+    { imageRef: PICTURE, imageLinks: [{ href: YOUTUBE, poster: true }], moreImages: [{ links: [{ href: timed, poster: true }] }] });
+  openGalleryOverlay("r1", 1, false);
+  press("retry-thumb");
+  await settle();
+  assert.deepEqual(shown, []);
+  const more = doc.rows[0]?.["moreImages"] as { imageRef?: ImageRef }[];
+  assert.equal(more[0]?.imageRef?.sha256, PICTURE.sha256);
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("gallery overlay: Retry thumbnail says the thumbnail is already a picture in the gallery, not that it could not get one", async () => {
+  const { owner, shown } = retrySetup(() => Promise.resolve(PICTURE),
+    { imageRef: PICTURE, moreImages: [{ links: [{ href: YOUTUBE, poster: true }] }] });
+  openGalleryOverlay("r1", 1, false);
+  press("retry-thumb");
+  await settle();
+  assert.equal(shown.length, 1);
+  assert.doesNotMatch(shown[0]?.message ?? "", /Could not get|offline/);
+  assert.match(shown[0]?.message ?? "", /already a picture in this gallery/);
   closeGalleryOverlay();
   owner.dispose();
 });
