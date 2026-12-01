@@ -153,6 +153,50 @@ test("Delete from list is offered only for shots with no line in the script, and
   }
 });
 
+const keyed = (id, text = "B-roll:") => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">${text}</span>`;
+
+for (const [label, line, stored, oldName, newName] of [
+  ["a bold key", "<b>" + keyed("b_kept") + "</b> the gulls", "the gulls", "the gulls", "the terns"],
+  ["a bold legacy key", "<b>" + keyed("b_kept", "B-roll: Wide") + "</b> gulls", "Wide gulls", "Wide gulls", "Wide terns"],
+  ["a typed marker before a key", "B-roll: " + keyed("b_kept") + " the gulls", "the gulls", "B-roll: the gulls", "B-roll: the terns"]
+]) {
+  test("editing the name on " + label + " in the script keeps the same record, status and notes", async () => {
+    const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
+    const { cellRuns, cellTextCommand } = await import("../application/commands/cell-text.ts");
+    const { scriptCellOf } = await import("../bootstrap/richtext.ts");
+    const { runCommand, sessionTextPorts } = await import("../bootstrap/wiring/session-owner.ts");
+    documentTransitions().open({
+      from: { raw: {
+        schema: 2, docId: "d" + "f".repeat(32), title: "B-roll script edit",
+        rows: [{ id: "r1", status: "todo", visualText: "Desk<br>" + line, audioText: "One" }],
+        brollShots: [{ id: "b_kept", name: stored, origin: "script", status: "shot", notes: "Low tide", props: [] }]
+      } },
+      reason: "broll-script-edit"
+    });
+    render();
+    const owner = mountBrollFeature();
+    try {
+      openBrollPanel();
+      const panelEntries = () => currentBrollRecords().brollEntries().map((e) => [e.id, e.name, e.status, e.notes, e.rowId]);
+      assert.deepEqual(panelEntries(), [["b_kept", oldName, "shot", "Low tide", "r1"]]);
+      const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+      const visual = currentDocument().rows[0].visualText, shots = JSON.stringify(currentDocument().brollShots);
+      undoOwner().flush();
+      runCommand(cellTextCommand("r1", "visualText", cellRuns(scriptCellOf(visual.replace("gulls", "terns"))), sessionTextPorts));
+      assert.match(currentDocument().rows[0].visualText, /data-broll-id="b_kept"/);
+      assert.deepEqual(panelEntries(), [["b_kept", newName, "shot", "Low tide", "r1"]]);
+      assert.deepEqual(currentDocument().brollShots.map((s) => [s.id, s.name, s.status, s.notes]), [["b_kept", newName, "shot", "Low tide"]]);
+      undoOwner().flush();
+      undoOwner().undo();
+      assert.equal(currentDocument().rows[0].visualText, visual);
+      assert.equal(JSON.stringify(currentDocument().brollShots), shots);
+      assert.deepEqual(panelEntries(), [["b_kept", oldName, "shot", "Low tide", "r1"]]);
+    } finally {
+      owner.dispose();
+    }
+  });
+}
+
 test("export capture keeps the owner's live scope with the panel stopped", async () => {
   const { brollView } = await import("../bootstrap/wiring/ports/preferences.ts");
   const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");

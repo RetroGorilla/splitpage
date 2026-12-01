@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   anchorBrollCell,
+  applyBrollRecords,
   brollAnchorTodo,
   brollCountIn,
   brollCellLines,
@@ -233,6 +234,36 @@ test("a line never takes a shot a keyed line further down holds, and a typed mar
   assert.deepEqual(planBrollRecords(state, readers, countingIds(), plainTextOf, null).rename, [{ at: 1, name: "Drone Sweep", desc: "" }]);
   const plan = planBrollAnchors(state, readers, countingIds("anchor"));
   assert.deepEqual(Object.entries(plan), [[brollLineKey("r0", 0), "bsanchor0001"], [brollLineKey("r0", 1), "bsD"]]);
+});
+
+test("a line whose key is off its start keeps the key's record under a new name, unless another line carries that id", () => {
+  const bold = (id: string, name: string): Run[] => [B(id, "B-roll:", { b: true }), T(" " + name)];
+  const rows = (...cells2: Run[][]) => cells2.map((cell, i) => ({ id: "r" + i, visualText: cells.html(cell), audioText: EMPTY }));
+  const state = (cellRows: ReturnType<typeof rows>) => doc<BrollState>({
+    rows: cellRows,
+    brollShots: [shot("bsA", "the gulls", { status: "shot", notes: "Low tide" }), shot("bsB", "the drone")],
+    productionTags: []
+  });
+  const read = (s: BrollState & ValidatedDocument) => brollEntries(s, readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.status, e.rowId]);
+  const plan = (s: BrollState & ValidatedDocument) => planBrollRecords(s, readers, countingIds(), plainTextOf, null);
+
+  const renamed = state(rows(bold("bsA", "the terns"), [T("B-roll: "), B("bsB"), T(" drone")]));
+  const before = JSON.stringify(renamed);
+  assert.deepEqual(read(renamed), [["bsA", "the terns", "shot", "r0"], ["bsB", "B-roll: drone", "unshot", "r1"]]);
+  assert.deepEqual(plan(renamed), { create: [], rename: [{ at: 0, name: "the terns", desc: "" }, { at: 1, name: "B-roll: drone", desc: "" }] });
+  assert.equal(JSON.stringify(renamed), before);
+  applyBrollRecords(renamed.brollShots as BrollShot[], plan(renamed));
+  assert.deepEqual(Object.entries(planBrollAnchors(renamed, readers, countingIds())), [[brollLineKey("r0", 0), "bsA"], [brollLineKey("r1", 0), "bsB"]]);
+
+  const twice = state(rows(bold("bsA", "the terns"), bold("bsA", "the gulls")));
+  assert.deepEqual(read(twice), [["bsmint0001", "the terns", "unshot", "r0"], ["bsA", "the gulls", "shot", "r1"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(twice).create.map((c) => c.name), ["the terns"]);
+
+  const keyedFirst = state(rows([B("bsA"), T(" the gulls")], bold("bsA", "the terns")));
+  assert.deepEqual(read(keyedFirst), [["bsA", "the gulls", "shot", "r0"], ["bsmint0001", "the terns", "unshot", "r1"], ["bsB", "the drone", "unshot", null]]);
+
+  const twoKeys = state(rows([...bold("bsA", "the terns"), B("bsB")]));
+  assert.deepEqual(read(twoKeys).map((e) => e[0]), ["bsmint0001", "bsA", "bsB"]);
 });
 
 test("anchoring hands a shot to one typed line only: a second line of the same name gets a fresh id", () => {

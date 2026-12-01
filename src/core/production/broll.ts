@@ -40,6 +40,7 @@ type BrollFound = {
   rowIndex: number;
   ordinal: number;
   autoProps: readonly string[];
+  keyId?: string;
 };
 
 type BrollPropRef = { id?: string | undefined; name?: string | undefined };
@@ -310,23 +311,41 @@ export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,
     ? brollInCell(readers.cellOf(html ?? ""), storedName) : lines;
 }
 
+function brollLineKeyIds(cell: readonly Run[]): string[] {
+  return brollMarkerLines(cell).map(function ({ line, marker }) {
+    if (marker.id) return "";
+    const ids = new Set<string>();
+    line.items.forEach(function (it) { if (it.atom?.id) ids.add(it.atom.id); });
+    return ids.size === 1 ? [...ids][0] as string : "";
+  });
+}
+
 export function collectBrollFromRows(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders,
-  storedName?: (id: string) => string | undefined): BrollFound[] {
+  storedName?: (id: string) => string | undefined, lineKeys = false): BrollFound[] {
   const out: BrollFound[] = [];
   const seen: Record<string, boolean> = Object.create(null);
+  const carried: Record<string, number> = Object.create(null);
   (rows || []).forEach(function (row, rowIndex) {
     const props = readers.brollPropsInField(row.visualText);
     const lines = storedName ? brollInStoredField(row.visualText, readers, storedName) : readers.brollInField(row.visualText);
+    const keyIds = lineKeys && lines.some(found => !found.id) ? brollLineKeyIds(readers.cellOf(row.visualText ?? "")) : [];
     lines.forEach(function (found, ordinal) {
       const id = found.id && !seen[found.id] ? found.id : "";
       if (id) seen[id] = true;
+      const keyId = found.id ? "" : keyIds[ordinal] ?? "";
+      const own = found.id || keyId;
+      if (own) carried[own] = (carried[own] ?? 0) + 1;
       out.push({
         id: id, name: found.name, desc: found.desc,
         rowId: row.id, rowIndex: rowIndex, ordinal: ordinal,
-        autoProps: props[ordinal] || []
+        autoProps: props[ordinal] || [],
+        ...(keyId ? { keyId: keyId } : {})
       });
     });
   });
+  // why: a key off the line's start (bold, after a typed marker) ties the line to its record only while no other line
+  // carries that id, so duplicated ids keep the name match they had before
+  for (const found of out) if (found.keyId && carried[found.keyId] !== 1) delete found.keyId;
   return out;
 }
 
@@ -386,7 +405,8 @@ function brollMatchRecord(
   held: Record<string, boolean>,
   shots: readonly BrollShot[]
 ): number {
-  const at = found.id ? byId[found.id] : undefined;
+  const own = found.id || found.keyId;
+  const at = own ? byId[own] : undefined;
   const rec = at === undefined ? null : shots[at] as BrollShot;
   if (rec && !claimed[rec.id]) return at as number;
   const norm = normalizeTagName(found.name);
@@ -401,7 +421,10 @@ function brollMatchRecord(
 
 function brollHeldIds(live: readonly BrollFound[]): Record<string, boolean> {
   const held: Record<string, boolean> = Object.create(null);
-  live.forEach(function (found) { if (found.id) held[found.id] = true; });
+  live.forEach(function (found) {
+    if (found.id) held[found.id] = true;
+    if (found.keyId) held[found.keyId] = true;
+  });
   return held;
 }
 
@@ -512,7 +535,7 @@ export function brollEntries(
   const lines = collectBrollFromRows(state.rows, readers, keepLine ? id => {
     const record = shots[byId[id] ?? -1];
     return record?.origin === "script" ? record.name : undefined;
-  } : undefined);
+  } : undefined, !keepLine);
   const live = keepLine ? lines.filter(({ id }) => keepLine(id)) : lines;
   const claimed: Record<string, boolean> = Object.create(null);
   const held = brollHeldIds(live);
@@ -547,7 +570,7 @@ export function planBrollRecords(
   lines?: LineShotIds,
   drawLineId?: (key: string, shared: string | undefined) => string
 ): BrollPlan {
-  return planBrollRecordsInState(state, readers, ids, plainTextOf, unkeyedIn, lines, drawLineId);
+  return planBrollRecordsInState(state, readers, ids, plainTextOf, unkeyedIn, lines, drawLineId, undefined, true);
 }
 
 export function planBrollRecordsInState(
@@ -558,10 +581,11 @@ export function planBrollRecordsInState(
   unkeyedIn: UnkeyedScope,
   lines?: LineShotIds,
   drawLineId?: (key: string, shared: string | undefined) => string,
-  keepLine?: (id: string) => boolean
+  keepLine?: (id: string) => boolean,
+  lineKeys = false
 ): BrollPlan {
   const shots = state.brollShots;
-  const found = collectBrollFromRows(state.rows, readers);
+  const found = collectBrollFromRows(state.rows, readers, undefined, lineKeys);
   const live = keepLine ? found.filter(({ id }) => keepLine(id)) : found;
   const claimed: Record<string, boolean> = Object.create(null);
   const held = brollHeldIds(found);
