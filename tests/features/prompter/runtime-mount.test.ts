@@ -13,6 +13,9 @@ import { createDesktopRecognition, forgetDesktopVoice } from "../../../src/adapt
 import { restoreDesktop, useDesktopForTest } from "../../../src/adapters/desktop/desktop-port.ts";
 import type { DesktopPort } from "../../../src/adapters/desktop/desktop-port.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
+import { NO_CHANGES } from "../../../src/application/session/change-set.ts";
+import type { ChangeSet } from "../../../src/application/session/change-set.ts";
+import type { SessionListener } from "../../../src/application/session/document-session.ts";
 
 const realm = globalThis as unknown as Record<string, unknown>;
 const win = dom.window;
@@ -140,6 +143,49 @@ test("Beat mode counts every beat in the script while Skip filmed only changes w
     assert.equal(readout(), "Beat A.2 of 4");
   } finally { runtime.dispose(); }
 });
+
+for (const skipFilmed of [false, true]) {
+  test("Beat mode follows beats added and removed while Present is open" + (skipFilmed ? " with Skip filmed" : ""), () => {
+    harness();
+    const rows = (list: { id: string; audioText: string; status?: string }[]) => migrateRows({ rows: list }, fakeMigration().ports);
+    const filmed = { id: "f", audioText: "Filmed.", status: "shot" };
+    const h = fakePrompterPorts(rows([{ id: "a", audioText: "One." }, filmed, { id: "b", audioText: "Two." }, { id: "c", audioText: "Three." }]));
+    h.flags.prompterSceneMode = true;
+    let hear: SessionListener | null = null;
+    const runtime = startPrompter({ ...h.ports, document: { ...h.ports.document, onChange: (listener) => {
+      hear = listener;
+      return () => { hear = null; };
+    } } });
+    const change = (list: { id: string; audioText: string; status?: string }[], part: Partial<ChangeSet>): void => {
+      h.reader.replace(rows(list));
+      hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, ...part } });
+    };
+    const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+    const content = () => document.getElementById("prompter-content")?.textContent ?? "";
+    try {
+      runtime.setSkipShot(skipFilmed);
+      runtime.openPrompter();
+      runtime.stepBeat(1);
+      if (!skipFilmed) runtime.stepBeat(1);
+      assert.equal(readout(), "Beat A.3 of 4");
+      change([{ id: "a", audioText: "One." }, filmed, { id: "b", audioText: "Two." }, { id: "c", audioText: "Three." }, { id: "d", audioText: "Four." }], { rowsInserted: ["d"] });
+      assert.equal(readout(), "Beat A.3 of 5");
+      assert.match(content(), /Four\./);
+      change([{ id: "a", audioText: "One." }, filmed, { id: "c", audioText: "Three." }, { id: "d", audioText: "Four." }], { rowsRemoved: ["b"] });
+      assert.equal(readout(), "Beat A.3 of 4");
+      assert.doesNotMatch(content(), /Two\./);
+      runtime.stepBeat(1);
+      assert.equal(readout(), "Beat A.4 of 4");
+      change([{ id: "a", audioText: "One." }, filmed, { id: "c", audioText: "Three." }], { rowsRemoved: ["d"] });
+      assert.equal(readout(), "Beat A.3 of 3");
+      runtime.stepBeat(1);
+      assert.equal(readout(), "Beat A.3 of 3");
+      runtime.stepBeat(-1);
+      assert.equal(readout(), skipFilmed ? "Beat A.1 of 3" : "Beat A.2 of 3");
+    } finally { runtime.dispose(); }
+    assert.equal(hear, null);
+  });
+}
 
 test("Find pauses voice and playback, cues the matched scene, and resumes voice near a distant match", async () => {
   harness();
