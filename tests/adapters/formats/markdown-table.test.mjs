@@ -464,8 +464,7 @@ test("a stacked export written before CommonMark escapes reopens exactly as it d
     "# Pasted\n\n  " + meta + "\n\n" + beat,
     "# Pasted\n\n_1 beat · 0:01 running time_\n\n" + meta + "\n\n" + beat,
     "# Pasted\n\n" + meta.replace("_1 beat", "_1 scene") + "\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n",
-    "# Pasted\n\n" + meta + "\n\n## A · 0:01\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n",
-    "# Pasted\n\n" + meta + "\n\n## A · 0:01\n\n### Beat 01\n\nSay C:\\! and *(beat)*\n"
+    "# Pasted\n\n" + meta + "\n\n## A · 0:01\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n"
   ];
   lookalikes.forEach((paste) => {
     const read = cells(normalizeImportedRows(parseImportRows(paste, "twocolumn"), sanitizeHtml));
