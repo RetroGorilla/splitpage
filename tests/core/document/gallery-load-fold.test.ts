@@ -107,7 +107,7 @@ test("legacy extra posters become separate videos and alternate names reach the 
   const names = new Set<string>();
   const row: GalleryRow = { imageRef: X, imageName: "First", imageLinks: [video(10), video(20), link(1)],
     moreImages: [{ imageRef: X, name: "Later", links: [video(10)] }] };
-  normalizeRowGallery(row, images, names);
+  normalizeRowGallery(row, images, { otherNames: names });
   assert.deepEqual(row, { imageRef: X, imageName: "First", imageLinks: [video(10), link(1)], moreImages: [{ links: [video(20)] }] });
   assert.deepEqual([...names], ["Later"]);
 });

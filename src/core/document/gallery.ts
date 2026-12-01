@@ -100,6 +100,7 @@ interface GalleryItemInput {
 
 export const MAX_LINKS = 20;
 export const MAX_MORE = 60;
+const GALLERY_LINK_CEILING = MAX_LINKS * 10;
 const MAX_MARKS = 500;
 const MAX_POINTS = 2000;
 const MAX_TEXT = 500;
@@ -317,24 +318,46 @@ export function videoLinkLabel(l: VideoLink | null | undefined): string {
   return s.length > 48 ? unitSafePrefix(s, 45) + "…" : s;
 }
 
-export function normalizeVideoLinks(list: unknown, keepPosters = false): VideoLink[] {
-  const out: VideoLink[] = [], seen: Record<string, boolean> = {};
-  let poster = false;
-  let capped = 0;
-  (Array.isArray(list) ? list as unknown[] : []).forEach(function (x) {
-    const l = normalizeVideoLink(x);
-    if (!l || (!isAttachment(l) && capped >= MAX_LINKS)) return;
-    const k = videoLinkKey(l);
-    if (seen[k]) {
-      if (keepPosters) out.push(l);
-      return;
+function readVideoLinks(list: unknown): VideoLink[] {
+  const links: VideoLink[] = [];
+  for (const input of Array.isArray(list) ? list : []) {
+    const link = normalizeVideoLink(input);
+    if (link) links.push(link);
+  }
+  return links;
+}
+
+function limitVideoLinks(links: VideoLink[], ceiling: number, onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
+  if (links.length <= ceiling) return links;
+  const out: VideoLink[] = [];
+  let kept = 0, dropped = 0;
+  links.forEach(function (l) {
+    if (!isAttachment(l)) {
+      if (kept >= ceiling) {
+        dropped++;
+        if (!l.poster || !kept) return;
+        // why: Losing a video's poster can discard the whole slot, including links under the ceiling.
+        out.splice(out.findLastIndex(link => !isAttachment(link)), 1);
+      } else kept++;
     }
-    seen[k] = true;
-    if (l.poster) { if (poster && !keepPosters) delete l.poster; poster = true; }
-    if (!isAttachment(l)) capped++;
     out.push(l);
   });
+  if (dropped) onOverflow?.(kept, dropped);
   return out;
+}
+
+export function normalizeVideoLinks(list: unknown, ceiling = MAX_LINKS,
+  onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
+  const out: VideoLink[] = [], seen: Record<string, boolean> = {};
+  let poster = false;
+  readVideoLinks(list).forEach(function (l) {
+    const k = videoLinkKey(l);
+    if (seen[k]) return;
+    seen[k] = true;
+    if (l.poster) { if (poster) delete l.poster; poster = true; }
+    out.push(l);
+  });
+  return limitVideoLinks(out, ceiling, onOverflow);
 }
 
 function isAttachment(l: VideoLink | null | undefined): boolean {
@@ -358,7 +381,7 @@ function normalizeGalleryItem(input: unknown, images: ImageSource, files: VideoL
   const legacy = safeImageSrc(it.visualImage);
   const rec = legacy ? images.fromDataUrl(legacy) : null;
   const ref: ImageRef | null = rec || normalizeImageRef(it.imageRef);
-  const all = normalizeVideoLinks(it.links, true);
+  const all = readVideoLinks(it.links);
   all.forEach(function (l) { if (isAttachment(l)) files.push(l); });
   const links = all.filter(function (l) { return !isAttachment(l); });
   if (!ref && !links.some(function (l) { return l.poster; })) return null;
@@ -472,14 +495,21 @@ export interface GalleryOverflow {
   readonly kept: number;
   readonly dropped: number;
   readonly otherNames?: readonly string[];
+  readonly links?: readonly { readonly kept: number; readonly dropped: number }[];
 }
 
 export type ReportGalleryOverflow = (overflow: GalleryOverflow) => void;
 
-export function migrateGallery(r: GalleryRow, images: ImageSource, otherNames?: Set<string>): number {
+interface GalleryMigrationOptions {
+  readonly limit?: boolean;
+  readonly otherNames?: Set<string>;
+  readonly onLinkOverflow?: (kept: number, dropped: number) => void;
+}
+
+export function migrateGallery(r: GalleryRow, images: ImageSource, { limit = true, otherNames, onLinkOverflow }: GalleryMigrationOptions = {}): number {
   const imageName = r.imageRef ? normalizePictureName(r.imageName) : "";
   if (imageName) r.imageName = imageName; else delete r.imageName;
-  const links = normalizeVideoLinks(r.imageLinks, true);
+  const links = readVideoLinks(r.imageLinks);
   if (links.length) r.imageLinks = links; else delete r.imageLinks;
   const ann = normalizeAnnotation(r.imageAnnotation, normalizeImageRef(r.imageRef), images);
   if (ann) r.imageAnnotation = ann; else delete r.imageAnnotation;
@@ -491,6 +521,11 @@ export function migrateGallery(r: GalleryRow, images: ImageSource, otherNames?: 
     if (it) items.push(it);
   });
   const more = foldGalleryItems(cover ? [cover].concat(items) : items, otherNames).map(f => f.item);
+  if (limit) {
+    for (const item of more) {
+      if (item.links) item.links = limitVideoLinks(item.links, GALLERY_LINK_CEILING, onLinkOverflow);
+    }
+  }
   const head = cover ? more.shift() : undefined;
   if (head) {
     if (!r.imageRef && head.imageRef) r.imageRef = head.imageRef;
@@ -512,12 +547,12 @@ export function migrateGallery(r: GalleryRow, images: ImageSource, otherNames?: 
   return dropped;
 }
 
-export function normalizeRowGallery(row: GalleryRow, images: ImageSource, otherNames?: Set<string>): number {
+export function normalizeRowGallery(row: GalleryRow, images: ImageSource, options?: GalleryMigrationOptions): number {
   const legacyImage = safeImageSrc(row.visualImage);
   const interned = legacyImage ? images.fromDataUrl(legacyImage) : null;
   row.imageRef = interned || normalizeImageRef(row.imageRef) || null;
   delete row.visualImage;
-  return migrateGallery(row, images, otherNames);
+  return migrateGallery(row, images, options);
 }
 
 export function rowSlots(row: unknown): Slot[] {
@@ -571,6 +606,20 @@ export function gallerySize(row: unknown): number {
 
 export function morePictureRefs(row: unknown): ImageRef[] {
   return rowSlots(row).slice(1).map(function (s) { return s.ref; }).filter(Boolean) as ImageRef[];
+}
+
+export function galleryLinkCount(slot: Pick<Slot, "links">): number {
+  let count = 0;
+  for (const link of slot.links) if (!isAttachment(link)) count++;
+  return count;
+}
+
+export function galleryJoinRefusal(slots: readonly Slot[]): string | null {
+  if (slots.length > MAX_MORE + 1) return "These beats have too many pictures to join. A beat can hold " + (MAX_MORE + 1) + ".";
+  if (slots.some(slot => galleryLinkCount(slot) > MAX_LINKS)) {
+    return "These beats have too many picture links to join. A gallery item can hold " + MAX_LINKS + ".";
+  }
+  return null;
 }
 
 export function foldGallerySlots(slots: readonly Slot[]): Slot[] {
@@ -852,13 +901,8 @@ function galleryDetailsEqual(base: GalleryItem, candidate: GalleryItem): boolean
     JSON.stringify(base.links || []) === JSON.stringify(candidate.links || []);
 }
 
-// why: the field-by-field merge still matches thumbnail transitions by their old picture keys
-export function galleryMergeItemKey(item: KeyedItem): string {
-  return pictureSha(item) || galleryItemKey(item);
-}
-
 function galleryItemsUnchanged(base: GalleryItem, candidate: GalleryItem): boolean {
-  return galleryMergeItemKey(base) === galleryMergeItemKey(candidate) &&
+  return pictureSha(base) === pictureSha(candidate) &&
     base.imageRef?.width === candidate.imageRef?.width && base.imageRef?.height === candidate.imageRef?.height &&
     base.imageRef?.mime === candidate.imageRef?.mime && galleryDetailsEqual(base, candidate);
 }
@@ -867,17 +911,18 @@ function thumbnailMatches(base: GalleryItem, candidate: GalleryItem): boolean {
   return !!candidate.imageRef && base.imageRef?.sha256 !== candidate.imageRef.sha256 && galleryDetailsEqual(base, candidate);
 }
 
-function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySide, other: GallerySide): Map<string, Set<string>> {
+function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySide, other: GallerySide,
+  key: (item: GalleryItem) => string): Map<string, Set<string>> {
   const removed = new Map<string, Set<string>>();
   const originals = base ? gallerySideItems(base) : [];
-  const baseKeys = new Set(originals.map(galleryMergeItemKey));
+  const baseKeys = new Set(originals.map(key));
   const candidates = gallerySideItems(side).filter(function (it) {
     const at = originals.findIndex(function (bi) { return galleryItemsUnchanged(bi, it); });
     if (at < 0) return true;
     originals.splice(at, 1);
     return false;
   });
-  const successors = candidates.filter(function (it) { return !baseKeys.has(galleryMergeItemKey(it)); });
+  const successors = candidates.filter(function (it) { return !baseKeys.has(key(it)); });
   const kept = new Set((other.imageLinks || []).map(videoLinkKey));
   (other.moreImages || []).forEach(function (it) { (it.links || []).forEach(function (l) { kept.add(videoLinkKey(l)); }); });
   successors.forEach(function (it) {
@@ -887,18 +932,59 @@ function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySi
     });
     const ancestor = ancestors[0];
     if (ancestors.length !== 1 || !ancestor) return;
-    const originalKey = galleryMergeItemKey(ancestor);
-    if (candidates.some(function (item) { return galleryMergeItemKey(item) === originalKey; })) return;
+    const originalKey = key(ancestor);
+    if (candidates.some(function (item) { return key(item) === originalKey; })) return;
     // why: an existing item's link edit can also explain a new copy, so it still makes the match ambiguous
     if (candidates.filter(function (item) { return thumbnailMatches(ancestor, item); }).length !== 1) return;
     const keys = new Set((it.links || []).map(videoLinkKey).filter(function (k) { return !kept.has(k); }));
-    if (keys.size) removed.set(galleryMergeItemKey(it), keys);
+    if (keys.size) removed.set(key(it), keys);
   });
   return removed;
 }
 
 export function mergeGalleryThumbnailRemovals(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): boolean {
-  return thumbnailRemovals(b, m, t).size > 0 || thumbnailRemovals(b, t, m).size > 0;
+  const key = galleryFieldMergeKey(b, m, t);
+  return thumbnailRemovals(b, m, t, key).size > 0 || thumbnailRemovals(b, t, m, key).size > 0;
+}
+
+function galleryFieldMergeKey(base: GallerySide | null | undefined, mine: GallerySide, theirs: GallerySide): (it: GalleryItem) => string {
+  const thumbnails = new Map<string, Set<string>>();
+  const pictures = new Map<string, { posters: Set<string>; standalone: boolean; repeated: boolean; baseVideo: boolean }>();
+  const repeatedPosters = new Set<string>();
+  for (const side of [base, mine, theirs]) {
+    if (!side) continue;
+    const ids = new Set<string>(), refs = new Set<string>();
+    for (const item of gallerySideItems(side)) {
+      const id = galleryItemKey(item), sha = pictureSha(item);
+      const video = !!posterLink(item.links);
+      if (video) {
+        if (ids.has(id)) repeatedPosters.add(id);
+        ids.add(id);
+        const variants = thumbnails.get(id) ?? new Set<string>();
+        variants.add(sha);
+        thumbnails.set(id, variants);
+      }
+      if (!sha) continue;
+      const use = pictures.get(sha) ?? { posters: new Set<string>(), standalone: false, repeated: false, baseVideo: false };
+      if (video) use.posters.add(id); else use.standalone = true;
+      if (video && side === base) use.baseVideo = true;
+      if (refs.has(sha)) use.repeated = true;
+      refs.add(sha);
+      pictures.set(sha, use);
+    }
+  }
+  return item => {
+    const id = galleryItemKey(item), sha = pictureSha(item);
+    const use = pictures.get(sha);
+    if (!use || !posterLink(item.links)) return id;
+    // why: legacy snapshots can reassign a repeated poster onto another existing picture (#1278)
+    if (base && !use.repeated && [...use.posters].some(poster => repeatedPosters.has(poster))) return sha;
+    const separate = use.repeated || use.posters.size > 1 || (use.standalone && !use.baseVideo);
+    // why: keep each changed thumbnail available to #1278 without attributing another video's links to it
+    if ((thumbnails.get(id)?.size ?? 0) > 1) return separate ? "thumbnail:" + sha + ":" + id : sha;
+    if (use.baseVideo && use.standalone && !separate) return sha;
+    return id;
+  };
 }
 
 export function mergeGalleryField(f: string, b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): VideoLink[] | GalleryItem[] | undefined {
@@ -906,15 +992,16 @@ export function mergeGalleryField(f: string, b: GallerySide | null | undefined, 
   if (f === "imageLinks") {
     list = mergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, mergeLink);
   } else {
-    const items = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, galleryMergeItemKey, function (bi, mi, ti) {
+    const itemKey = galleryFieldMergeKey(b, m, t);
+    const items = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, itemKey, function (bi, mi, ti) {
       const out = copy(ti);
       const links = mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, mergeLink);
       if (links.length) out.links = links; else delete out.links;
       return out;
     });
-    const mine = thumbnailRemovals(b, m, t), theirs = thumbnailRemovals(b, t, m);
+    const mine = thumbnailRemovals(b, m, t, itemKey), theirs = thumbnailRemovals(b, t, m, itemKey);
     items.forEach(function (it) {
-      const key = galleryMergeItemKey(it), removedMine = mine.get(key), removedTheirs = theirs.get(key);
+      const key = itemKey(it), removedMine = mine.get(key), removedTheirs = theirs.get(key);
       if (!removedMine && !removedTheirs) return;
       const links = (it.links || []).filter(function (l) { return !removedMine?.has(videoLinkKey(l)) && !removedTheirs?.has(videoLinkKey(l)); });
       if (links.length) it.links = links; else delete it.links;
@@ -929,6 +1016,7 @@ export function galleryFieldKey(row: Readonly<Record<string, unknown>> | null | 
   if (!Array.isArray(v) || !v.length) return null;
   if (f === "imageLinks") return (v as VideoLink[]).map(function (l) { return videoLinkKey(l) + (l.poster ? "*" : "") + locationKey(l); }).join("\n");
   return (v as GalleryItem[]).map(function (it) {
-    return galleryMergeItemKey(it) + "[" + (Array.isArray(it.links) ? it.links.map(function (l) { return videoLinkKey(l) + locationKey(l); }).join("\n") : "") + "]";
+    const thumbnail = it.imageRef && posterLink(it.links) ? "|" + pictureSha(it) : "";
+    return galleryItemKey(it) + thumbnail + "[" + (Array.isArray(it.links) ? it.links.map(function (l) { return videoLinkKey(l) + locationKey(l); }).join("\n") : "") + "]";
   }).join("\n");
 }

@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { gallerySize } from "../../../core/document/gallery.ts";
+import { foldGallerySlots, galleryJoinRefusal, gallerySize, rowSlots } from "../../../core/document/gallery.ts";
 import { sceneBeforeBeat } from "../../../core/document/scenes.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -208,6 +208,9 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     if (!lower || !shownRow(script, checked.value.into)) return;
     if (rowAbove(script, checked.beat) !== checked.value.into) { outcome = refused("above"); return; }
     if (sameJoin(lower.record.get(JOINED), checked.value)) { outcome = UNCHANGED; return; }
+    const upperSlots = rowSlots(script.reader.row(checked.value.into)?.fields);
+    const lowerSlots = rowSlots(script.reader.row(checked.beat)?.fields);
+    if (galleryJoinRefusal(foldGallerySlots(upperSlots.concat(lowerSlots)))) { outcome = refused("full"); return; }
     lower.record.set(JOINED, checked.value);
     outcome = WRITTEN;
   });

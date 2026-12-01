@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, MessageType } from "@hocuspocus/provider";
@@ -35,6 +36,20 @@ function open(source: NativeSessionSource, actor = "Alice", Parser = DOMParser):
 function fromDocument(rows: Record<string, string> = { A: "a", B: "b", C: "c" }, Parser = DOMParser): Session {
   return open({ kind: "document", document: structureScript(rows), conversion }, "Alice", Parser);
 }
+
+test("a gallery written on main reopens both thumbnails and all 21 links in a stored session", () => {
+  const bytes = Buffer.from(readFileSync(new URL("./gallery-main-0322ae67.b64", import.meta.url), "utf8"), "base64");
+  const session = open({ kind: "stored-script", state: bytes });
+  try {
+    assert.equal(session.isStoredScript(), true);
+    const row = session.document().rows[0];
+    const image = (c: string) => ({ sha256: c.repeat(64), width: 1, height: 1, mime: "image/png" });
+    assert.deepEqual(row?.imageRef, image("a"));
+    assert.deepEqual(row?.moreImages, [{ imageRef: image("b") }]);
+    assert.deepEqual(row?.imageLinks, [{ href: "https://example.test/watch?t=10", poster: true },
+      ...Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/" + i }))]);
+  } finally { session.close(); }
+});
 
 function anchor(session: Session, from: number, to = from, target: Parameters<Session["commands"]["anchorText"]>[0] = narration) {
   const result = session.commands.anchorText(target, from, to);

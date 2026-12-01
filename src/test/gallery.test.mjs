@@ -36,6 +36,42 @@ function doc(rows) {
   return migrateRows({ schema: 2, title: "Gallery", comments: [], rows: rows.map((r, i) => Object.assign({ id: "r" + i, visualText: "", audioText: "", status: "todo" }, r)) });
 }
 
+test("a folded 21-link video survives saving and reopening the project", () => {
+  const video = { href: "https://example.test/watch", poster: true };
+  const links = Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/" + i }));
+  const value = doc([{ imageRef: P1, imageLinks: [video, ...links.slice(0, 10)],
+    moreImages: [{ imageRef: P2, links: [video, ...links.slice(10)] }] }]);
+  const reopened = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(value))));
+  assert.deepEqual(reopened.rows[0].imageLinks, [video, ...links]);
+  assert.deepEqual(reopened.rows[0].moreImages, [{ imageRef: P2 }]);
+});
+
+test("merging timestamp twins sharing a thumbnail keeps deletion and separate link edits in both directions", () => {
+  const tile = time => ({ imageRef: P2, links: [{ href: "https://example.test/watch?t=" + time, poster: true }] });
+  const base = doc([{ imageRef: P1, moreImages: [tile(10), tile(20)] }]);
+  const removed = structuredClone(base);
+  removed.rows[0].moreImages.shift();
+  for (const [mine, theirs] of [[base, removed], [removed, base]]) {
+    assert.deepEqual(mergeStates(base, mine, theirs).merged.rows[0].moreImages, [tile(20)]);
+  }
+  const left = structuredClone(base), right = structuredClone(base);
+  left.rows[0].moreImages[0].links.push({ href: "https://example.test/first" });
+  right.rows[0].moreImages[1].links.push({ href: "https://example.test/second" });
+  for (const [mine, theirs] of [[left, right], [right, left]]) {
+    assert.deepEqual(mergeStates(base, mine, theirs).merged.rows[0].moreImages,
+      [left.rows[0].moreImages[0], right.rows[0].moreImages[1]]);
+  }
+  const bare = structuredClone(base);
+  delete bare.rows[0].moreImages[0].imageRef;
+  const survivor = structuredClone(removed);
+  survivor.rows[0].moreImages[0].links.push({ href: "https://example.test/survivor" });
+  for (const [mine, theirs] of [[survivor, base], [base, survivor]]) {
+    const items = mergeStates(bare, mine, theirs).merged.rows[0].moreImages;
+    assert.deepEqual(items.filter(item => item.links), survivor.rows[0].moreImages);
+    assert.deepEqual(items.filter(item => !item.links), [{ imageRef: P2 }]);
+  }
+});
+
 test("mergeStates keeps a video link removed after the other editor sets its thumbnail (#1278)", () => {
   for (const ref of [null, P2]) {
     const base = doc([{ imageRef: P1, moreImages: [{ ...(ref ? { imageRef: ref } : {}), links: [{ name: "take.mp4", size: 3, poster: true }] }] }]);
@@ -47,6 +83,19 @@ test("mergeStates keeps a video link removed after the other editor sets its thu
       assert.deepEqual(result.conflicts, []);
       assert.deepEqual(result.merged.rows[0].moreImages, [{ imageRef: P3 }]);
       assert.equal(rowSlots(migrateRows(structuredClone(result.merged)).rows[0]).some((slot) => slot.links.length), false);
+    }
+  }
+});
+
+test("merging independent picture and video additions preserves both identities when they show the same image", () => {
+  const common = doc([{ imageRef: P1 }]);
+  const picture = doc([{ imageRef: P1, moreImages: [{ imageRef: P2 }] }]);
+  const video = doc([{ imageRef: P1, moreImages: [{ imageRef: P2, links: [{ href: "https://example.test/v", poster: true }] }] }]);
+  for (const base of [common, null]) {
+    for (const [mine, theirs] of [[picture, video], [video, picture]]) {
+      const items = mergeStates(base, mine, theirs).merged.rows[0].moreImages;
+      assert.deepEqual(items.filter(item => item.links), video.rows[0].moreImages);
+      assert.deepEqual(items.filter(item => !item.links), picture.rows[0].moreImages);
     }
   }
 });

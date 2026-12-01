@@ -1,7 +1,7 @@
 import { findAllMatches, findInCell } from "../text/search.ts";
 import { endsSentence } from "../text/sentences.ts";
 import { toPlainText } from "../text/projections.ts";
-import { MAX_LINKS, MAX_MORE, foldGallerySlots, isOtherFileLink, migrateGallery, rowSlots, setRowSlots } from "../document/gallery.ts";
+import { foldGallerySlots, galleryJoinRefusal, migrateGallery, rowSlots, setRowSlots } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
 import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrder, withSceneFirstBeat, newScene } from "../document/scenes.ts";
@@ -548,10 +548,8 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   if (!row || !prev) return null;
   if (sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id)) return { refused: "A beat can't join across a scene header." };
   const pictures = foldGallerySlots(rowSlots(prev).concat(rowSlots(row)));
-  if (pictures.length > MAX_MORE + 1) return { refused: "These beats have too many pictures to join. A beat can hold " + (MAX_MORE + 1) + "." };
-  if (pictures.some(slot => slot.links.filter(link => !isOtherFileLink(link)).length > MAX_LINKS)) {
-    return { refused: "These beats have too many picture links to join. A gallery item can hold " + MAX_LINKS + "." };
-  }
+  const refused = galleryJoinRefusal(pictures);
+  if (refused) return { refused };
   const a = ports.cells(prev.audioText), b = ports.cells(row.audioText);
   const glue = cellLength(a) && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
   ports.trace?.emit({ kind: "join", from: flowIdentity(row.id), into: flowIdentity(prev.id), glue });
