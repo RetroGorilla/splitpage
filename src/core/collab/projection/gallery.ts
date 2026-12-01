@@ -68,5 +68,7 @@ export function projectSharedGroupGallery(root: GalleryBag, members: readonly Ga
       foldLinks(coverLinks, slot);
     } else kept.push(slot);
   }
-  return { row: projectSharedGalleryFields(row, [coverLinks ? { ...cover, links: [...coverLinks.values()] } : cover, ...kept]), overflow };
+  const projected = projectSharedGalleryFields(row, [cover, ...kept]);
+  if (coverLinks) projected.imageLinks = [...coverLinks.values()];
+  return { row: projected, overflow };
 }
