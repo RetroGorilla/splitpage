@@ -516,6 +516,27 @@ Run medians and tails (base / head, p50 then p95):
 
 Shared Split and Writer typing p50 rose by 0.3 ms (1.9 to 2.2 ms, +15.8%) and 0.4 ms (2.1 to 2.5 ms, +19.0%). On 300 beats with a moving peer sending carets near the edits, Split typing p50 moved from 12 to 12.6 ms (+5.0%) and Writer typing p50 moved from 24.5 to 28.6 ms (+16.7%), with wide per-round spread in both base (15.9 to 33.3 ms) and head (16.5 to 31.7 ms). The largest measured change across these three rounds under load is moving-peer Split p95, from 21 to 32.7 ms (+55.7%), with two of three head runs (29.8, 32.7, 34 ms) above the highest base run (30.2 ms). The `Range.getClientRects` calls come from measuring peer caret and selection boxes in the overlay; the short Writer fixture recorded zero overlay rectangle reads because the peer was in a visual field with no matching Writer box open. No shared performance budget is set; both moving-peer limits remain open for the owner.
 
+## Bug-fix batch of 2026-11-30 and 2026-12-01, 7da73d6e6 to 15c8a47f5
+
+Recorded 2026-12-01 on the Windows PC with Node 24.22.1 by `node tools/perf-ab.mjs 7da73d6e6 15c8a47f5 --only short,long --rounds 5`, with smoke.lock and perf.lock held by this run. Base `7da73d6e6` is main just before #1873; head `15c8a47f5` is main after #1923. The range holds 28 bug-fix merges, among them the typing and editing changes #1900 (`|` and `^` wraps tag only the words the symbols touch), #1890 (title fields stop at the length a saved file keeps), #1891 (literal angle brackets in typed titles), #1878 (consecutive stage directions kept separate), #1876 (Find stays on the selected occurrence) and #1893 (undo from a focused button inside the script). Limits are the ones the 2026-11-08 batch used.
+
+### Input latency, median of 5 rounds (ms)
+
+| Case | Base p50 | Head p50 | Base p95 | Head p95 | Limit |
+| --- | --- | --- | --- | --- | --- |
+| short typing | 2.7 | 2.7 | 16.1 | 16.1 | 8 |
+| long typing | 2.8 | 2.8 | 15.9 | 14.5 | 8 |
+| short new scene | 17 | 16.9 | 30.7 | 29.2 | 65 |
+| long new scene | 26.9 | 26.6 | 29.7 | 31.6 | 65 |
+| short undo the delete | 11.2 | 11.3 | 11.2 | 11.3 | 45 |
+| long undo the delete | 27.4 | 27.6 | 27.4 | 27.6 | 70 |
+
+The undo rows have one key, so p95 equals p50. The other cases (short and long split open tag spaces and name, short and long writer open tag spaces and name, short and long delete every scene, long stamp a scene, long hide shot scenes, long display preference, and the six exports) moved between -51.7% and +15.2% at p50 on base values of 0.5 to 16.3 ms. The largest rise is long split open tag spaces, 3.3 to 3.8 ms (+15.2%); the largest fall is short split open tag name, 6 to 2.9 ms (-51.7%). Limits apply to the p50.
+
+### Reading it
+
+No case is slower than its spread, and every head p50 is well inside its limit (the closest is long undo, 27.6 ms against 70). Typing p50 is flat at both fixtures, and new scene and undo move by 0.3 ms or less. The rises above 5% are all open-tag cases of 3 to 10 ms: long split open tag spaces +15.2% (base runs 3.2 to 8.6 ms, head 3 to 6.3 ms), long split open tag name +14.7% (3.4 to 3.9 ms; base 3 to 4.3 ms, head 3.3 to 5.9 ms), long writer open tag spaces +14.3% (6.3 to 7.2 ms; base 3.1 to 13.4 ms) and short writer open tag spaces +9.3% (8.6 to 9.4 ms; base 7.4 to 11.5 ms). Each head p50 sits inside its base runs, and the short and long writer open tag name cases fell. `Range.getClientRects` calls per run are the same in base and head. With no rise beyond its spread, nothing was rerun or bisected. The watch items from the 2026-11-09 batch stay closed: long undo is flat (27.4 to 27.6 ms) and the long exports stay between 2 and 5.4 ms.
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images`, all by default). Each round runs base then head, one browser at a time. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
