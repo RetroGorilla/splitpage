@@ -103,6 +103,7 @@ test("reload stability: all 21 flow transformations retain complete documents th
         const input = fixture(seed);
         Object.assign(input.rows[0] as object, { renameCase: seed - 1 });
         if (name === "finalizeHeading") input.rows[0] = { ...input.rows[0] as typeof input.rows[0], id: "a", audioText: "# Heading", visualText: "" };
+        if (name === "joinWithPrevious") input.rows[0]?.imageLinks?.pop();
         if (name === "sentenceParagraphs") {
           const first = input.rows[0], second = input.rows[1];
           assert.ok(first && second);
