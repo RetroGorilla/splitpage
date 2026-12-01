@@ -1,6 +1,7 @@
 import { createDocumentSession } from "../../application/session/document-session.ts";
 import { captureSessionCapabilities } from "../../application/session/capabilities.ts";
-import type { AbsorbedKind, Command, CommandOutcome, CommonDocumentSession, DocumentSession, DocumentView, Plan, ReloadedContent, Replay, SessionCounters, SessionListener, Stamp, StandaloneDocumentSession } from "../../application/session/document-session.ts";
+import type { AbsorbedKind, Command, CommandOutcome, CommonDocumentSession, DocumentSession, DocumentView, Plan, ReloadedContent, Replay, SessionCounters, SessionListener, SessionPorts, Stamp, StandaloneDocumentSession } from "../../application/session/document-session.ts";
+import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { ChangeSet } from "../../application/session/change-set.ts";
 import type { RecordsReconciler } from "../../application/production/broll-records.ts";
 import type { CapabilityPort, CellTextPorts, DocumentEntry, EditorPort, EffectPort, ReportPort, StampPorts, TimerPort, UndoPort } from "../../application/session/ports.ts";
@@ -26,7 +27,7 @@ export interface SessionUndoPorts {
 }
 
 export interface SessionBridgePorts {
-  readonly entry: DocumentEntry;
+  readonly entry: SessionPorts["entry"];
   readonly undo: SessionUndoPorts;
   readonly effects: EffectPort;
   readonly capability: CapabilityPort;
@@ -265,7 +266,7 @@ const session: DocumentSession = {
   absorbDisk: function (raw: unknown) { return standalone("absorbDisk").absorbDisk(unwrapped(raw)); },
   absorbRecovery: function (raw: unknown) { return standalone("absorbRecovery").absorbRecovery(unwrapped(raw)); },
   absorbMerged: function (kind: "disk" | "recovery", merged: ValidatedDocument | null) { return standalone("absorbMerged").absorbMerged(kind, unwrapped(merged)); },
-  absorbReload: function (content: ReloadedContent) { return standalone("absorbReload").absorbReload(unwrapped(content)); },
+  absorbReload: function (content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow) { return standalone("absorbReload").absorbReload(unwrapped(content), onGalleryOverflow); },
   settle: function (kind: AbsorbedKind) { standalone("settle").settle(kind); },
   run: function (command: Command) {
     if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
@@ -507,8 +508,8 @@ export function noteMerged(kind: "disk" | "recovery", merged: ValidatedDocument 
   return session.absorbMerged(kind, merged);
 }
 
-export function noteReload(content: ReloadedContent): ValidatedDocument | null {
-  return session.absorbReload(content);
+export function noteReload(content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow): ValidatedDocument | null {
+  return session.absorbReload(content, onGalleryOverflow);
 }
 
 export function noteAbsorbedDirty(kind: AbsorbedKind): void {

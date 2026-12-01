@@ -1045,8 +1045,37 @@ function firstEmbedId(el: Element): string | null {
   return blip ? blip.getAttributeNS(R_NS, "embed") : null;
 }
 
-const VISUAL_HEAD = /^(video|visual|picture|image|shot|shots|action|camera|b-?roll|screen|graphics?)\b/;
-const AUDIO_HEAD = /^(audio|voice|vo|narration|narrator|dialogue|dialog|script|line|lines|copy|speech)\b/;
+const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
+const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
+const VOICEOVER_HEAD = /^voiceovers?$/;
+
+interface TableHeading {
+  readonly index: number;
+  readonly qualified: boolean;
+  readonly endsWithPeriod: boolean;
+}
+
+function firstHeaderPart(cell: string): string {
+  for (const match of cell.matchAll(/\([^()]*\)|([/–&,]|\s+-|-\s+)/g)) {
+    if (match[1]) return cell.slice(0, match.index).trimEnd();
+  }
+  return cell;
+}
+
+function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: RegExp): TableHeading | null {
+  for (const [index, cell] of head.entries()) {
+    const first = firstHeaderPart(cell).replace(/\([^()]*\)(?=\s*[:.*]?\s*$)/, "").trimEnd();
+    const name = first.replace(/[:.*]$/, "").trimEnd().replace(/\s+\d+$/, "");
+    const words = name.split(/\s+/);
+    if (words.length > 3 || /[.!?]/.test(name)) continue;
+    const keyword = words[0] ?? "";
+    const plural = keyword.endsWith("s") && label.test(keyword.slice(0, -1));
+    if (plural || extra?.test(keyword)) {
+      return { index, qualified: words.length > 1, endsWithPeriod: first.endsWith(".") };
+    }
+  }
+  return null;
+}
 
 const BREAKDOWN_HEADERS = [
   ["category", "item", "status", "assigned to", "mentions", "scenes", "notes"],
@@ -1087,9 +1116,16 @@ function exportTailStart(blocks: readonly Element[]): number {
 function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number; ai: number; skipHeader: boolean } | null {
   const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
   if (isBreakdownHeader(head)) return null;
-  const vi = head.findIndex(function (t) { return VISUAL_HEAD.test(t); });
-  const ai = head.findIndex(function (t) { return AUDIO_HEAD.test(t); });
-  if (vi !== -1 && ai !== -1 && vi !== ai) return { vi: vi, ai: ai, skipHeader: true };
+  const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
+  const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
+  const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
+  const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
+  const vi = visual?.index ?? knownVi;
+  const ai = audio?.index ?? knownAi;
+  if (vi !== -1 && ai !== -1 && vi !== ai) {
+    const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
+    if (!possibleProse || head.includes("#")) return { vi, ai, skipHeader: true };
+  }
 
   let width = 0;
   rowsText.forEach(function (r) { width = Math.max(width, r.length); });

@@ -197,9 +197,11 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
 
   newRows.forEach(stampRow);
   const openedTitle = newTitle || (file as LocalFileData).name.replace(/\.[^.]+$/, "");
+  const galleryOverflow: GalleryOverflow[] = [];
+  const reportOverflow = (overflow: GalleryOverflow) => { galleryOverflow.push(overflow); };
   if (opts.reload) {
     flushEdits();
-    noteReload({ title: openedTitle, rows: newRows });
+    noteReload({ title: openedTitle, rows: newRows }, reportOverflow);
   }
   const importFields = {
     name: (file as LocalFileData).name,
@@ -210,7 +212,6 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     lastModified: (file as LocalFileData).lastModified || null,
     size: (file as LocalFileData).size || null
   };
-  const galleryOverflow: GalleryOverflow[] = [];
   if (opts.reload) {
     setHome("import", importFields);
   } else {
@@ -221,7 +222,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       keep: "Before opening " + (file as LocalFileData).name,
       destination: NO_DESTINATION,
       writtenOut: false,
-      onGalleryOverflow: overflow => { galleryOverflow.push(overflow); }
+      onGalleryOverflow: reportOverflow
     });
   }
   if (!active) return;
