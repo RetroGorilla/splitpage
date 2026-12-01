@@ -22,7 +22,8 @@ export interface FindPorts {
   readonly sharedCommands: SharedCommandGuard;
   readonly writer?: () => WriterFindAccess | null;
   readonly native?: () => FindNativeAccess | null;
-  readonly document: Pick<DocumentReader, "current" | "read" | "onChange">;
+  readonly document: Pick<DocumentReader, "current" | "read" | "onChange" | "onRefresh">;
+  readonly requestRefresh: (job: string) => void;
   readonly edits: Pick<DocumentEdits, "edit" | "stamps">;
   readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf" | "inertBody" | "sanitizeHtml">;
   readonly shotHiding: () => Pick<ShotHiding, "reveal">;

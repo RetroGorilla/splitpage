@@ -20,7 +20,8 @@ test("rules 73 and 88: Find bulk tagging and Split replace-all refuse once befor
   const fail = () => { assert.fail("bulk tagging reached standalone work"); };
   const mounted = startFind({
     sharedCommands: sharedCommandGuard(() => shared.session.read(doc => doc !== null), notices.notices),
-    document: { current: () => shared.session.read(doc => doc), read: shared.session.read, onChange: shared.session.subscribe },
+    document: { current: () => shared.session.read(doc => doc), read: shared.session.read, onChange: shared.session.subscribe, onRefresh: () => () => {} },
+    requestRefresh: shared.session.refresh,
     edits: { edit: fail, stamps: { clock: { nowIso: () => "now" }, editor: { name: () => "Editor" } } },
     text: { cellOf: () => [], scriptCellOf: () => [], inertBody: () => win.document.body, sanitizeHtml: String },
     shotHiding: () => ({ reveal: fail }), undo: { breakCoalescing: fail }, notices: notices.notices,
@@ -56,6 +57,7 @@ test("find uses owner ports to reveal matches", () => {
     sharedCommands: fakeSharedCommands(),
     native: native.native,
     document: reader.document,
+    requestRefresh: () => {},
     edits: { edit: () => true, stamps: { clock: { nowIso: () => "2026-10-23T00:00:00.000Z" }, editor: { name: () => "Test" } } },
     text: {
       cellOf: (html) => [{ text: String(html || ""), marks: {} }],

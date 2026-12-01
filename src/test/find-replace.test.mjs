@@ -49,7 +49,7 @@ test("find count: occurrences only inside tags are counted, never matched", () =
     { id: "r2", visualText: tagSpan("location", "Gaffer shed", "gaffer shed"), audioText: "" },
   ];
   const all = findInRows(rows, "gaffer", false);
-  assert.deepEqual(all.matches, [{ rowId: "r1", field: "audioText", nth: 0 }]);
+  assert.deepEqual(all.matches, [{ rowId: "r1", field: "audioText", nth: 0, from: 3, to: 9 }]);
   assert.equal(all.inTags, 3);
   const tagged = findInRows(rows, "shed", false);
   assert.deepEqual(tagged.matches, []);
