@@ -306,3 +306,33 @@ test("a focused button inside the script, such as a gallery tile, undoes once, a
   assert.equal(cell.defaultPrevented, false);
   routes.dispose();
 });
+
+test("the window fallback leaves the Writer and IME composition alone, also while a script button is focused", () => {
+  const p = page();
+  const writer = p.byId("writer-doc");
+  writer.setAttribute("contenteditable", "true");
+  writer.setAttribute("data-undo-owner", "document");
+  Object.defineProperty(writer, "isContentEditable", { value: true });
+  const h = harness(p);
+  const routes = h.mount();
+  writer.focus();
+  const composing = (target: EventTarget, key: string, extra: KeyboardEventInit): KeyboardEvent => {
+    const e = new p.win.KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true, ...extra });
+    target.dispatchEvent(e);
+    return e;
+  };
+  for (const e of [
+    composing(writer, "z", { isComposing: true }),
+    composing(writer, "y", { isComposing: true }),
+    composing(writer, "z", { keyCode: 229 }),
+    keydown(p, writer, "z", { ctrlKey: true }),
+    keydown(p, writer, "y", { ctrlKey: true })
+  ]) assert.equal(e.defaultPrevented, false);
+  assert.deepEqual(h.replays, []);
+  const tile = p.doc.createElement("button");
+  p.byId("rows").append(tile);
+  tile.focus();
+  assert.equal(composing(tile, "z", { isComposing: true }).defaultPrevented, false);
+  assert.deepEqual(h.replays, []);
+  routes.dispose();
+});
