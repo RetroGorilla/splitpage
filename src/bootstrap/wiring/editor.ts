@@ -1,3 +1,4 @@
+import { MAX_MORE } from "../../core/document/gallery.ts";
 import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../features/common/tag-completion-keys.ts";
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
@@ -156,6 +157,7 @@ interface PasteAttached {
   readonly pictures: number;
   readonly videos: number;
   readonly files?: number | undefined;
+  readonly full?: number | undefined;
   readonly links?: readonly unknown[];
 }
 
@@ -774,10 +776,15 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
 
 function announceAttached(attached: PasteAttached, rowIndex: number, before: unknown): void {
   function n(count: number, one: string): string { return count === 1 ? one : count + " " + one + "s"; }
+  const beat = numberedDocument.numbering().beats[numberedDocument.current()?.rows[rowIndex]?.id ?? ""]?.full ?? "";
+  if (attached.full) {
+    showToast("Beat " + beat + " is full. A beat can hold " + (MAX_MORE + 1) + " pictures and videos.", "warn");
+    if (!attached.pictures && !attached.videos && !attached.files) return;
+  }
   const parts = ([[attached.pictures, "picture"], [attached.videos, "video"], [attached.files || 0, "file"]] as const)
     .filter(function (p) { return p[0] > 0; }).map(function (p) { return n(p[0], p[1]); });
   const what = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || n(0, "video");
-  const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + (numberedDocument.numbering().beats[numberedDocument.current()?.rows[rowIndex]?.id ?? ""]?.full ?? "");
+  const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat;
   const entry = undoOwner().last();
   if (!entry || entry === before) { showToast(msg, "ok"); return; }
   showActionToast(msg, "ok", "Undo", function () {

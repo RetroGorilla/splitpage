@@ -1,5 +1,5 @@
 import { newBrollShot } from "../../core/document/broll.ts";
-import { addGalleryFile, addGalleryPicture, addGalleryVideo } from "../../core/document/gallery.ts";
+import { MAX_MORE, addGalleryFile, addGalleryPicture, addGalleryVideo, rowSlots } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
 import type { IdSource, ImageRef } from "../../core/document/ports.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
@@ -56,6 +56,7 @@ export interface AttachedCount {
   pictures: number;
   videos: number;
   files?: number;
+  full?: number;
   links: string[];
 }
 
@@ -112,8 +113,8 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
   const out: AttachedCount = { pictures: 0, videos: 0, links: [] };
   attach.forEach(function (item) {
     if (item.kind === "image") {
-      addGalleryPicture(row, item.ref, item.name);
-      out.pictures++;
+      if (addGalleryPicture(row, item.ref, item.name) !== -1) out.pictures++;
+      else out.full = (out.full || 0) + 1;
       return;
     }
     if (item.kind === "file") {
@@ -126,7 +127,7 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     if (addGalleryVideo(row, link, item.kind === "videoFile" ? item.poster || null : null) !== -1) {
       out.videos++;
       if (item.kind === "video") out.links.push(item.href);
-    }
+    } else if (rowSlots(row).length > MAX_MORE) out.full = (out.full || 0) + 1;
   });
   return out;
 }
@@ -265,6 +266,7 @@ export function pasteCommand(request: PasteRequest, ports: ClipboardPorts): Repo
       if (request.attach.length) {
         const probe = attachToGallery(galleryProbe(row), request.attach);
         if (probe.pictures || probe.videos || probe.files) counts = probe;
+        else if (probe.full) attached = probe;
       }
       if (!textChanged && !counts && !shots.length) return null;
       const seed = shots.length ? ports.brollSeed(row) : null;
