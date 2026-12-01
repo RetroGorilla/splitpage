@@ -31,10 +31,37 @@ test("formatVideoLength writes m:ss or h:mm:ss, rounding to the second, and noth
 test("slugify makes a lowercase hyphenated file stem and falls back to splitpage", () => {
   assert.equal(slugify("My Great Script!"), "my-great-script");
   assert.equal(slugify("  --Already--Slugged--  "), "already-slugged");
-  assert.equal(slugify("Café 2"), "caf-2");
+  assert.equal(slugify("Café 2"), "café-2");
   assert.equal(slugify(""), "splitpage");
   assert.equal(slugify(null), "splitpage");
   assert.equal(slugify("!!!"), "splitpage");
+});
+
+test("slugify keeps letters and digits of any script, and nothing a file name may not hold", () => {
+  assert.equal(slugify("Café review"), "café-review");
+  assert.equal(slugify("Cafe\u0301 review"), "café-review");
+  assert.equal(slugify("コーヒーのレビュー"), "コーヒーのレビュー");
+  assert.equal(slugify("Ψυχή: Ελλάδα"), "ψυχή-ελλάδα");
+  assert.equal(slugify("Привет, мир"), "привет-мир");
+  assert.equal(slugify("नमस्ते दुनिया"), "नमस्ते-दुनिया");
+  assert.equal(slugify("سلام دنیا ۲"), "سلام-دنیا-۲");
+  assert.equal(slugify("a<b>c:d\"e/f\\g|h?i*j"), "a-b-c-d-e-f-g-h-i-j");
+  assert.equal(slugify("Ends with dots... "), "ends-with-dots");
+  assert.equal(slugify("tab\tnew\nline\u0000nul\u202eflip"), "tab-new-line-nul-flip");
+  assert.equal(slugify("😀🎬"), "splitpage");
+  for (const name of ["CON", "prn", "Aux", "nul", "COM1", "lpt9", "COM¹", " con ", "con."]) assert.equal(slugify(name), "splitpage", name);
+  assert.equal(slugify("Con game"), "con-game");
+  assert.equal(slugify("console"), "console");
+});
+
+test("slugify keeps a file stem short enough for every file system, cut between whole characters", () => {
+  const bytes = (s) => new TextEncoder().encode(s).length;
+  for (const title of ["a".repeat(300), "あ".repeat(300), "é".repeat(300), "ab ".repeat(100), "𝒜".repeat(300)]) {
+    const slug = slugify(title);
+    assert.ok(bytes(slug) <= 150 && bytes(slug) > 140, title.slice(0, 3) + ": " + bytes(slug));
+    assert.ok(!slug.endsWith("-") && !/\uFFFD/.test(new TextDecoder().decode(new TextEncoder().encode(slug))), slug);
+    assert.ok(title.replace(/ /g, "-").toLowerCase().startsWith(slug), slug);
+  }
 });
 
 test("checksumText is a stable 32-bit FNV-1a hash in hex", () => {
