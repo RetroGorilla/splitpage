@@ -132,6 +132,21 @@ test("coming in: SFX: or Music: inside a stage direction never starts a cue, so 
   assert.equal(spokenText(cell), "Hello audience.");
 });
 
+test("coming in: a direction holding only the SFX: label still starts the cue, as the editor counts it", () => {
+  const dir = (inner) => `<span class="stage-dir">${inner}</span>`;
+  assert.equal(audioDirectionsHtml("((SFX:)) door slam"), CUE(dir("SFX:") + " door slam"));
+  assert.equal(audioDirectionsHtml(dir("SFX:") + " door slam"), CUE(dir("SFX:") + " door slam"));
+  assert.deepEqual(cuesInCell(fromHtml(audioDirectionsHtml(dir("SFX:") + " door slam"))).map((c) => c.name), ["door slam"]);
+  assert.equal(audioDirectionsHtml("((SFX: door)) slam"), dir("SFX: door") + " slam");
+});
+
+test("coming in: a direction on the leading space alone does not stop a plain SFX: line being a cue", () => {
+  const nbsp = String.fromCharCode(0xa0);
+  const cell = fromHtml(audioDirectionsHtml(`<span class="stage-dir">${nbsp}</span>SFX: boom`));
+  assert.deepEqual(cuesInCell(cell).map((c) => c.name), ["boom"]);
+  assert.equal(spokenText(cell), "");
+});
+
 test("the Visual column has none: a pasted one is its words", () => {
   assert.deepEqual(flattenCues(fromHtml(CUE("SFX: a"))), [T("SFX: a")]);
 });

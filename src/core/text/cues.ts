@@ -122,16 +122,25 @@ function directionAt(runs: readonly Run[]): boolean[] {
   return dir;
 }
 
-export function importCues(cell: CellInput): Run[] {
+function opensWithDirectedText(p: string, dir: readonly boolean[], from: number, labelEnd: number, to: number): boolean {
+  let i = from;
+  while (i < labelEnd && /[ \t\u00a0]/.test(p.charAt(i))) i++;
+  if (!dir[i]) return false;
+  for (; i < to && dir[i]; i++) if (i >= labelEnd && !/[\s\u00a0]/.test(p.charAt(i))) return true;
+  return false;
+}
+
+export function importCues(cell: CellInput, marked: readonly boolean[] = []): Run[] {
   let out = normalizeCell(cell);
   const p = projection(out);
   if (!/(sfx|music)[ \t\u00a0]*:/i.test(p)) return out;
   const dir = directionAt(out);
-  cueLines(out).forEach(function (l) {
+  cueLines(out).forEach(function (l, li) {
     if (l.cue) return;
+    if (marked[li]) { out = setMark(out, l.from, l.to, "cue", true); return; }
     const m = CUE_LINE_RE.exec(p.slice(l.from, l.to));
-    // why: a keyword inside a stage direction is direction text, so the words after it stay spoken
-    if (!m || dir.slice(l.from, l.from + m[0].length).some(Boolean)) return;
+    // why: a direction that holds more than the SFX:/Music: label is direction text, so the words after it stay spoken
+    if (!m || opensWithDirectedText(p, dir, l.from, l.from + m[0].length, l.to)) return;
     out = setMark(out, l.from, l.to, "cue", true);
   });
   return out;

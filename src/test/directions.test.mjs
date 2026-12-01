@@ -20,6 +20,7 @@ import { htmlToMarkdown, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { breakLine, insideDirection, joinCells, replaceText, sliceCell, splitCell, typingMarks } from "../core/text/edits.ts";
 import { cellLength, normalizeCell, projection } from "../core/text/runs.ts";
 import { directionRangeAt, directionShortcut, flattenDirections, importDirections, toggleDirection } from "../core/text/directions.ts";
+import { cuesInCell } from "../core/text/cues.ts";
 import { fromHtml } from "../bootstrap/richtext.ts";
 import { mergeCells } from "../core/merge/cells.ts";
 import { spokenText, toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
@@ -334,6 +335,34 @@ test("a Word file's Audio line that opens with ((SFX: …)) keeps its words spok
   const rows = (await docxToRows(new File([file], "mine.docx"))).rows;
   assert.equal(rows[0].audioText, DIR("SFX: tap") + " Hello audience.");
   assert.equal(rows[1].audioText, '<span class="audio-cue">SFX: boom</span>');
+});
+
+test("a Splitpage .docx reopens a cue with a direction on its label or name as the same cue", async () => {
+  const labelOnly = toHtml(normalizeCell([D("SFX:", { cue: true }), T(" door slam", { cue: true })]));
+  const intoName = toHtml(normalizeCell([D("SFX: door", { cue: true }), T(" slam", { cue: true })]));
+  const s = migrateRows({
+    schema: 2, title: "Cues", wordsPerMinute: 150,
+    rows: [
+      { id: "r1", visualText: "Hall", audioText: labelOnly, status: "todo" },
+      { id: "r2", visualText: "Hall", audioText: "Hi.<br>" + intoName, status: "todo" }
+    ]
+  });
+  const bytes = withState(s, () => buildDocx(...liveWithAssets()));
+  assert.ok((await documentXml(bytes)).includes("SplitpageCue"));
+  const parsed = await docxToRows(new File([bytes], "script.docx"));
+  assert.equal(parsed.rows[0].audioText, s.rows[0].audioText);
+  assert.equal(parsed.rows[1].audioText, s.rows[1].audioText);
+  assert.deepEqual(cuesInCell(fromHtml(parsed.rows[0].audioText)).map((c) => c.name), ["door slam"]);
+  assert.deepEqual(cuesInCell(fromHtml(parsed.rows[1].audioText)).map((c) => c.name), ["slam"]);
+
+  const md = withState(s, () => buildMarkdownProject(exportDocumentOf(s)));
+  loadTestDocument(s);
+  try {
+    const back = await applyMarkdownProject(parseMarkdownProject(md), { noAsk: true });
+    assert.deepEqual(cuesInCell(fromHtml(back.rows[0].audioText)).map((c) => c.name), ["door slam"]);
+  } finally {
+    loadTestDocument(null);
+  }
 });
 
 test("the other exports print it as (beat)", () => {
