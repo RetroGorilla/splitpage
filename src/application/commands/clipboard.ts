@@ -57,6 +57,7 @@ export interface AttachedCount {
   videos: number;
   files?: number;
   full?: number;
+  paths?: string[];
   links: string[];
 }
 
@@ -119,7 +120,9 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     }
     if (item.kind === "file") {
       const at = item.path ? { kind: "path", path: item.path } : undefined;
-      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }) !== -1) out.files = (out.files || 0) + 1;
+      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }) === -1) return;
+      out.files = (out.files || 0) + 1;
+      if (item.path) (out.paths = out.paths || []).push(item.path);
       return;
     }
     const link = item.kind === "video" ? { href: item.href }
@@ -127,6 +130,7 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     if (addGalleryVideo(row, link, item.kind === "videoFile" ? item.poster || null : null) !== -1) {
       out.videos++;
       if (item.kind === "video") out.links.push(item.href);
+      else if (item.path) (out.paths = out.paths || []).push(item.path);
     } else if (rowSlots(row).length > MAX_MORE) out.full = (out.full || 0) + 1;
   });
   return out;

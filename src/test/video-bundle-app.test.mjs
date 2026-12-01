@@ -5,6 +5,8 @@ import { confirmSavedNow, saveDoc, setAutoSaveEnabled, unsavedChanges } from "..
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
 import { currentDocument, standaloneSession } from "../bootstrap/wiring/session-owner.ts";
 
+window.Element.prototype.scrollBy = function () {};
+window.Element.prototype.scrollIntoView = function () {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 
@@ -223,6 +225,37 @@ test("a drop that lands while a Save As writes gets no prompt and keeps its path
     assert.deepEqual(bundles, [], "nothing was copied");
     offerBundleAfterDrop("r1", [DROP], null);
     assert.equal(document.getElementById("bundle-modal").hidden, false, "once the save is over, dropping again asks");
+    document.getElementById("bundle-decline").click();
+  } finally {
+    window.__desktopTest.restoreBackend();
+    document.getElementById("toast-host").replaceChildren();
+  }
+});
+
+test("two videos dropped on a beat with one free gallery place offer to move or copy only the one added", async () => {
+  setAutoSaveEnabled(false);
+  const fake = window.__desktopTest.makeFakeBackend();
+  fake._videoPaths = { "first.mp4": "C:\\Drops\\first.mp4", "second.mp4": "C:\\Drops\\second.mp4" };
+  window.__desktopTest.setBackend(fake);
+  const sha = (i) => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
+  const nearlyFull = migrateRows({ schema: 5, title: "Nearly full", docId: ID("9"), rows: [{
+    id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageRef: sha(0),
+    moreImages: Array.from({ length: 59 }, (_, i) => ({ imageRef: sha(i + 1) }))
+  }] });
+  try {
+    await openFromDesktop(fake, nearlyFull, "Nearly full.splitpage");
+    assert.equal(rowSlots(currentDocument().rows[0]).length, 60, "setup: one place is left");
+    const target = document.querySelector('#rows .row[data-id="r1"] .visual-cell');
+    const files = ["first.mp4", "second.mp4"].map((name) => new File([new Uint8Array(9)], name, { type: "video/mp4" }));
+    const event = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"], getData: () => "" } });
+    target.dispatchEvent(event);
+    assert.ok(await until(() => !document.getElementById("bundle-modal").hidden), "the drop asks");
+    const names = rowSlots(currentDocument().rows[0]).flatMap((s) => s.links.map((l) => l.name));
+    assert.deepEqual(names, ["first.mp4"], "setup: only the first video fits");
+    assert.equal(document.getElementById("bundle-move").textContent, "Move it");
+    assert.match(document.getElementById("bundle-detail").textContent, /first\.mp4/);
+    assert.doesNotMatch(document.getElementById("bundle-detail").textContent, /second\.mp4/);
     document.getElementById("bundle-decline").click();
   } finally {
     window.__desktopTest.restoreBackend();

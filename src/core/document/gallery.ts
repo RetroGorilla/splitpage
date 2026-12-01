@@ -518,6 +518,10 @@ function slotsOf(row: GalleryRow): Slot[] {
   });
 }
 
+export function galleryFullText(beat: string): string {
+  return "Beat " + beat + " is full. A beat can hold " + (MAX_MORE + 1) + " pictures and videos.";
+}
+
 export function addGalleryPicture(row: GalleryRow, ref: StoredImageRef, name: unknown): number {
   const slots: Slot<StoredImageRef>[] = slotsOf(row);
   for (let i = 0; i < slots.length; i++) {

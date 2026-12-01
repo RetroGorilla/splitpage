@@ -1,4 +1,4 @@
-import { MAX_MORE } from "../../core/document/gallery.ts";
+import { galleryFullText } from "../../core/document/gallery.ts";
 import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../features/common/tag-completion-keys.ts";
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
@@ -158,6 +158,7 @@ interface PasteAttached {
   readonly videos: number;
   readonly files?: number | undefined;
   readonly full?: number | undefined;
+  readonly paths?: readonly string[] | undefined;
   readonly links?: readonly unknown[];
 }
 
@@ -758,8 +759,10 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
       const entry = undoOwner().last();
       thumbnailsAfterPaste(attachedRowId, res.attached.links, entry === before ? null : entry);
     }
+    const taken = res.attached.paths || [];
     const located = (extra ? extra.attach : []).flatMap(function (item) {
-      return (item.kind === "videoFile" || item.kind === "file") && item.path ? [{ name: item.name, size: item.size, path: item.path }] : [];
+      return (item.kind === "videoFile" || item.kind === "file") && item.path && taken.includes(item.path)
+        ? [{ name: item.name, size: item.size, path: item.path }] : [];
     });
     if (attachedRowId && (res.attached.videos || res.attached.files) && located.length) {
       const entry = undoOwner().last();
@@ -778,7 +781,7 @@ function announceAttached(attached: PasteAttached, rowIndex: number, before: unk
   function n(count: number, one: string): string { return count === 1 ? one : count + " " + one + "s"; }
   const beat = numberedDocument.numbering().beats[numberedDocument.current()?.rows[rowIndex]?.id ?? ""]?.full ?? "";
   if (attached.full) {
-    showToast("Beat " + beat + " is full. A beat can hold " + (MAX_MORE + 1) + " pictures and videos.", "warn");
+    showToast(galleryFullText(beat), "warn");
     if (!attached.pictures && !attached.videos && !attached.files) return;
   }
   const parts = ([[attached.pictures, "picture"], [attached.videos, "video"], [attached.files || 0, "file"]] as const)

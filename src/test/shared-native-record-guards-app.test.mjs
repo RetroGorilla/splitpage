@@ -424,6 +424,20 @@ for (const backend of ["failed", "memory-only"]) test(`a ${backend} picture stor
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+test("a new picture for a full shared beat is refused on both copies with the beat-full warning", async t => {
+  const many = i => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
+  const show = await enter(t, [], [{ id: "r1", visualText: "Look", imageRef: many(0),
+    moreImages: Array.from({ length: 60 }, (_, i) => ({ imageRef: many(i + 1) })) }]);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "isDurable", () => true);
+  t.mock.method(pictures, "persist", async () => []);
+  await nativeEditorRecords().addPictures("r1", [file()]);
+  for (const copy of Object.values(hook.read())) assert.equal(rowSlots(copy.rows[0]).length, 61);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments),
+    [["Beat A.1 is full. A beat can hold 61 pictures and videos.", "warn"]]);
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
 test("an asynchronous picture replacement refuses a slot changed by a peer while storing bytes", async t => {
   const show = await enter(t, [], [{ id: "r1", visualText: "Look", imageRef: ref("a") }]);
   fakeImageDecoder(t);
