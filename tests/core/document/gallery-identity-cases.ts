@@ -110,7 +110,13 @@ function firstItem(row: GalleryRow): { key: string; video: boolean } {
   return { key: head ? galleryItemKey({ imageRef: head.ref, links: head.links }) : "", video: !!head && head.links.some(l => l.poster) };
 }
 
-export function galleryIdentityCase(seed: number): { kind: "load" | "merge"; output: unknown; newFirstVideo?: boolean } {
+export interface GalleryIdentitySides {
+  readonly base: GalleryRow | null;
+  readonly mine: GalleryRow;
+  readonly theirs: GalleryRow;
+}
+
+export function galleryIdentityCase(seed: number): { kind: "load" | "merge"; output: unknown; newFirstVideo?: boolean; sides?: GalleryIdentitySides } {
   const pick = random(seed);
   let serial = seed * 1000;
   const next = (): number => ++serial;
@@ -131,7 +137,7 @@ export function galleryIdentityCase(seed: number): { kind: "load" | "merge"; out
   const hasBase = pick(6) !== 0;
   const a = firstItem(mine), b = firstItem(theirs), was = firstItem(loaded).key;
   return { kind: "merge", output: [merged(hasBase ? [base] : [], [mine], [theirs]), merged(hasBase ? [base] : [], [theirs], [mine])],
-    newFirstVideo: a.key !== was && b.key !== was && a.key !== b.key && (a.video || b.video) };
+    newFirstVideo: a.key !== was && b.key !== was && a.key !== b.key && (a.video || b.video), sides: { base: hasBase ? base : null, mine, theirs } };
 }
 
 export function galleryIdentityHash(output: unknown): string {

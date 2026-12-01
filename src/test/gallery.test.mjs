@@ -424,6 +424,69 @@ test("two copies that each give a later video a different thumbnail keep both pi
   assert.deepEqual(shapes[0], shapes[1], "both merge directions hold the same items");
 });
 
+const urls = (tag) => Array.from({ length: 10 }, (_, i) => ({ href: "https://example.test/" + tag + "/" + i }));
+
+test("an older file with one video on two tiles that each hold ten more links keeps every link through a save", () => {
+  const video = { href: "https://youtu.be/shared", poster: true };
+  const legacy = { schema: 2, title: "Old", comments: [], rows: [{ id: "r0", visualText: "", audioText: "", status: "todo", imageRef: P3, moreImages: [
+    { imageRef: P1, links: [video, ...urls("one")] },
+    { imageRef: P2, links: [video, ...urls("two")] }
+  ] }] };
+  const want = [video, ...urls("one"), ...urls("two")].map(videoLinkKey).sort();
+  const opened = migrateRows(structuredClone(legacy));
+  for (const row of [opened.rows[0], reopen(opened).rows[0], reopen(reopen(opened)).rows[0]]) {
+    assert.deepEqual(linkKeys(row), want);
+    assert.deepEqual(pictureShas(row), [P1, P2, P3].map((p) => p.sha256).sort());
+    assert.equal(posterOf(row, video).length, 1, "the video is one item");
+    assert.ok(rowSlots(row).every((s) => s.links.length <= 20));
+  }
+  assert.deepEqual(reopen(opened).rows[0], opened.rows[0], "a save and reopen changes nothing");
+});
+
+for (const shared of [true, false]) {
+  test("two copies that each put the same video at a different start time first, with ten more links, keep each link on its own video" + (shared ? "" : ", with no shared copy"), () => {
+    const base = doc([{}]);
+    const at10 = { href: "https://youtu.be/same?t=10" }, at20 = { href: "https://youtu.be/same?t=20" };
+    const mine = structuredClone(base), theirs = structuredClone(base);
+    addGalleryVideo(mine.rows[0], at10, P1);
+    addGalleryVideo(theirs.rows[0], at20, P2);
+    mine.rows[0].imageLinks.push(...urls("ten"));
+    theirs.rows[0].imageLinks.push(...urls("twenty"));
+    const shapes = [];
+    for (const [m, t] of [[mine, theirs], [theirs, mine]]) {
+      const result = mergeStates(shared ? base : null, m, t);
+      assert.deepEqual(result.conflicts, []);
+      for (const merged of [result.merged.rows[0], reopen(result.merged).rows[0]]) {
+        assert.deepEqual(posterOf(merged, at10).map((s) => s.links.map(videoLinkKey).sort()), [[at10, ...urls("ten")].map(videoLinkKey).sort()]);
+        assert.deepEqual(posterOf(merged, at20).map((s) => s.links.map(videoLinkKey).sort()), [[at20, ...urls("twenty")].map(videoLinkKey).sort()]);
+      }
+      shapes.push(rowSlots(reopen(result.merged).rows[0]).map((s) => JSON.stringify([s.ref && s.ref.sha256, s.links])).sort());
+    }
+    assert.deepEqual(shapes[0], shapes[1], "both merge directions hold the same items");
+  });
+}
+
+test("one copy taking a later video's link off while the other gives it a thumbnail and a new link keeps the new link on the picture", () => {
+  const extra = { href: "https://example.test/new" };
+  for (const [had, fetched] of [[null, P3], [P2, P3], [P2, P2]]) {
+    const base = doc([{ imageRef: P1 }]);
+    addGalleryVideo(base.rows[0], TAKE1, had);
+    const removed = structuredClone(base), changed = structuredClone(base);
+    assert.equal(removeGalleryLink(removed.rows[0], 1, videoLinkKey(TAKE1)), true);
+    changed.rows[0].moreImages[0].imageRef = fetched;
+    changed.rows[0].moreImages[0].links.push(extra);
+    for (const [m, t] of [[removed, changed], [changed, removed]]) {
+      const result = mergeStates(base, m, t);
+      for (const merged of [result.merged.rows[0], reopen(result.merged).rows[0]]) {
+        assert.equal(posterOf(merged, TAKE1).length, 0, "the video link stays removed");
+        assert.deepEqual(rowSlots(merged).filter((s) => s.links.some((l) => videoLinkKey(l) === videoLinkKey(extra))).map((s) => s.ref && s.ref.sha256),
+          [fetched.sha256], "the new link stays, on the new thumbnail");
+        assert.deepEqual(pictureShas(merged), [P1, had, fetched].filter(Boolean).map((p) => p.sha256).filter((p, i, all) => all.indexOf(p) === i).sort());
+      }
+    }
+  }
+});
+
 test("a new thumbnail on one of two videos that show the same picture is a change to the beat", () => {
   const before = doc([{ imageRef: P1 }]).rows[0];
   addGalleryVideo(before, TAKE1, P3);

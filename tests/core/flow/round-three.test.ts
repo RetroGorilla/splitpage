@@ -46,16 +46,16 @@ test("R3-A session: two real transactions preserve live heading whitespace and f
   h.session.dispose();
 });
 
-test("R3-B: a joined 21st picture link is capped before reload and disclosed", () => {
+test("R3-B: a joined 21st picture link stays on its own copy of the picture instead of being left out", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: Array.from({ length: 20 }, (_, i) => link(i)) },
     { id: "b", imageRef: image, imageLinks: [link(20)] }] });
   const out = edited(joinWithPrevious(doc, "b", rt.ports));
   const next = nextDocument(doc, out);
   assert.deepEqual(rowSlots(next.rows[0]), rowSlots(rt.load(next).rows[0]));
-  assert.equal(rowSlots(next.rows[0])[0]?.links.length, 20);
-  assert.match(out.notice ?? "", /link/i);
-  assert.match(out.notice ?? "", /left out|dropped|removed/i);
+  assert.deepEqual(rowSlots(next.rows[0]).map(slot => [slot.ref?.sha256, slot.links.length]), [[image.sha256, 20], [image.sha256, 1]]);
+  assert.deepEqual(rowSlots(next.rows[0]).flatMap(slot => slot.links.map(l => l.href)), Array.from({ length: 21 }, (_, i) => link(i).href));
+  assert.doesNotMatch(out.notice ?? "", /left out|dropped|removed/i);
 });
 
 test("R3-B: joining two videos that show the same picture keeps both videos, each with its own poster link", () => {

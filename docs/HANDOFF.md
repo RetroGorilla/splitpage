@@ -922,14 +922,18 @@ item that holds a video is matched by its poster link, start time included,
 and any other item by its picture, so two videos may show one thumbnail and
 a thumbnail change keeps the item (`galleryItemKey`); the first item merges
 with the rest by that identity (`mergeGallery`), so moving a video to or from
-the first place keeps the other copy's edits to it, while the first place's own
-links merge as a set and a picture replaced there is still a picture conflict;
-two copies that give one video different thumbnails keep one as its thumbnail
-and the other as a picture of its own; a video one side removed keeps a
-thumbnail the other side gave it as a picture; loading, merging, the Writer
-join and the shared-document fold fold a repeated item into the first only when
-the first then holds all of it (`foldGalleryItems`), so a second picture stays a
-picture and a video kept at two places stays two items; a link
+the first place keeps the other copy's edits to it, a picture replaced there is
+still a picture conflict, and when both copies put a different item first each
+keeps its own links; two copies that give one video different thumbnails keep
+one as its thumbnail and the other as a picture of its own; when one side
+removed an item the other changed, the removal takes only what the base held:
+a new thumbnail and new links stay, on that picture, or with the video when it
+has none; loading, merging, the Writer join and the shared-document fold fold a
+repeated item into an earlier one only when that item then holds all of it
+within the 20-link limit (`foldGalleryItems`), so a second picture stays a
+picture with its own links and a video kept at two places stays two items; a
+merge that would put more than 20 links on one item leaves the other copy's
+links on a second item with the same picture or video (`withinLimit`); a link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);

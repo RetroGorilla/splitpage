@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addGalleryFile, addGalleryPicture, addGalleryVideo, galleryItemKey, moveGallerySlot, normalizeRowGallery, removeGalleryLink, removeGallerySlot,
-  replaceGalleryPicture, rowSlots, setVideoThumbnail, videoLinkKey
+  addGalleryFile, addGalleryPicture, addGalleryVideo, galleryItemKey, isOtherFileLink, moveGallerySlot, normalizeRowGallery, removeGalleryLink,
+  removeGallerySlot, replaceGalleryPicture, rowSlots, setRowSlots, setVideoThumbnail, videoLinkKey
 } from "../../../src/core/document/gallery.ts";
 import type { GalleryRow, VideoLink } from "../../../src/core/document/gallery.ts";
 import type { ImageRef, ImageSource } from "../../../src/core/document/ports.ts";
@@ -35,18 +35,33 @@ function video(pick: Pick): VideoLink {
 }
 
 const plain = (pick: Pick): VideoLink => pick(3) ? { href: "https://example.test/p" + pick(4) } : { name: "notes-" + pick(3) + ".pdf", size: 1 };
+const LIMIT = 20;
+
+function many(pick: Pick, room: number): VideoLink[] {
+  const out = new Map<string, VideoLink>();
+  for (let n = Math.min(room, 6 + pick(16)); n > 0; n--) {
+    const l = { href: "https://example.test/many/" + pick(40) };
+    out.set(l.href, l);
+  }
+  return [...out.values()];
+}
+
+function extras(pick: Pick, room: number): VideoLink[] {
+  const kind = pick(6);
+  return kind === 0 ? many(pick, room) : kind === 1 ? [plain(pick)] : [];
+}
 
 function rawGallery(pick: Pick): GalleryRow {
   const items: Record<string, unknown>[] = [];
   for (let n = pick(7); n > 0; n--) {
     const kind = pick(10);
-    if (kind < 3) items.push({ imageRef: picture(pick(6)), ...(pick(3) ? {} : { name: "Tile " + pick(3) }), ...(pick(4) ? {} : { links: [plain(pick)] }) });
-    else if (kind < 8) items.push({ ...(pick(3) ? { imageRef: picture(pick(6)) } : {}), links: [{ ...video(pick), poster: true }, ...(pick(3) ? [] : [plain(pick)])] });
+    if (kind < 3) items.push({ imageRef: picture(pick(6)), ...(pick(3) ? {} : { name: "Tile " + pick(3) }), ...(pick(3) ? {} : { links: extras(pick, LIMIT) }) });
+    else if (kind < 8) items.push({ ...(pick(3) ? { imageRef: picture(pick(6)) } : {}), links: [{ ...video(pick), poster: true }, ...extras(pick, LIMIT - 1)] });
     else {
       const earlier = items.filter(it => Array.isArray(it.links) && (it.links as VideoLink[]).some(l => l.poster))[0];
       const links = earlier ? (earlier.links as VideoLink[]).filter(l => l.poster).map(l => ({ ...l, ...(pick(2) ? {} : { location: { kind: "bundled", name: "moved-" + pick(2) + ".mp4" } }) })) : [];
-      if (links[0] && !links[0].href) items.push({ imageRef: picture(pick(6)), links: [...links, ...(pick(2) ? [plain(pick)] : [])] });
-      else if (links[0]) items.push({ imageRef: picture(pick(6)), links: [{ href: links[0].href, poster: true }, ...(pick(2) ? [plain(pick)] : [])] });
+      if (links[0] && !links[0].href) items.push({ imageRef: picture(pick(6)), links: [...links, ...extras(pick, LIMIT - 1)] });
+      else if (links[0]) items.push({ imageRef: picture(pick(6)), links: [{ href: links[0].href, poster: true }, ...extras(pick, LIMIT - 1)] });
     }
   }
   const row: GalleryRow = { imageRef: null };
@@ -64,9 +79,21 @@ function slotKey(s: { ref: ImageRef | null; links: VideoLink[] }): string {
   return galleryItemKey({ imageRef: s.ref, links: s.links });
 }
 
+function addLinks(row: GalleryRow, at: number, pick: Pick): boolean {
+  const slots = rowSlots(row), slot = slots[at];
+  if (!slot) return false;
+  const have = new Set(slot.links.map(videoLinkKey));
+  const fresh = many(pick, LIMIT).filter(l => !have.has(videoLinkKey(l)));
+  const room = LIMIT - slot.links.filter(l => !isOtherFileLink(l)).length;
+  if (room <= 0 || !fresh.length) return false;
+  slots[at] = { ...slot, links: slot.links.concat(fresh.slice(0, room)) };
+  setRowSlots(row, slots);
+  return true;
+}
+
 function edit(row: GalleryRow, pick: Pick): void {
   for (let n = pick(5); n > 0; n--) {
-    const slots = rowSlots(row), size = slots.length, at = pick(Math.max(1, size)), op = pick(9);
+    const slots = rowSlots(row), size = slots.length, at = pick(Math.max(1, size)), op = pick(10);
     const videos = slots.flatMap(s => s.links.filter(l => l.poster).map(l => ({ s, l })));
     if (op === 0) addGalleryPicture(row, picture(pick(6)), "Added");
     else if (op === 1) addGalleryVideo(row, video(pick), pick(2) ? picture(pick(6)) : null);
@@ -84,8 +111,19 @@ function edit(row: GalleryRow, pick: Pick): void {
     else if (op === 8 && videos.length) {
       const file = videos.map(v => v.l).filter(l => !l.href)[pick(videos.length)];
       if (file) addGalleryVideo(row, { ...file, location: { kind: "bundled", name: "moved-" + pick(3) + ".mp4" } }, null);
-    }
+    } else if (op === 9 && size) addLinks(row, at, pick);
   }
+}
+
+function race(mine: GalleryRow, theirs: GalleryRow, pick: Pick): boolean {
+  const slots = rowSlots(mine);
+  const at = slots.map((s, i) => s.links.some(l => l.poster) ? i : -1).filter(i => i >= 0)[0];
+  if (at === undefined) return false;
+  const poster = (slots[at] as { links: VideoLink[] }).links.find(l => l.poster) as VideoLink;
+  if (!removeGalleryLink(mine, at, videoLinkKey(poster))) return false;
+  const slot = rowSlots(theirs)[at];
+  if (slot && !slot.ref && pick(2)) setVideoThumbnail(theirs, videoLinkKey(poster), picture(6 + pick(3)));
+  return addLinks(theirs, at, pick);
 }
 
 interface Content {
@@ -94,26 +132,33 @@ interface Content {
   held: Set<string>;
   items: Map<string, string[]>;
   posters: Map<string, string[]>;
+  sizes: Map<string, number>;
   tiles: string[];
+  most: number;
 }
 
 const place = (l: VideoLink): string => JSON.stringify(l.location || null);
 
 function content(row: GalleryRow | null): Content {
-  const out: Content = { pictures: new Set(), links: new Map(), held: new Set(), items: new Map(), posters: new Map(), tiles: [] };
+  const out: Content = { pictures: new Set(), links: new Map(), held: new Set(), items: new Map(), posters: new Map(), sizes: new Map(), tiles: [], most: 0 };
   for (const s of row ? rowSlots(row) : []) {
+    const size = s.links.filter(l => !isOtherFileLink(l)).length;
+    out.most = Math.max(out.most, size);
     const sha = s.ref ? s.ref.sha256 : "";
     if (sha) out.pictures.add(sha);
     const key = slotKey(s);
+    const poster = s.links.find(l => l.poster);
     for (const l of s.links) {
       const k = videoLinkKey(l);
       out.links.set(k, (out.links.get(k) || new Set()).add(place(l)));
-      out.held.add(key + "\n" + k);
+      out.held.add(key + (poster ? "@" + place(poster) : "") + "\n" + k);
     }
     if (key) out.items.set(key, (out.items.get(key) || []).concat(sha));
-    const poster = s.links.find(l => l.poster);
-    if (poster) out.posters.set(videoLinkKey(poster), (out.posters.get(videoLinkKey(poster)) || []).concat(place(poster)));
-    else if (sha) out.tiles.push(sha);
+    if (poster) {
+      const at = videoLinkKey(poster) + "@" + place(poster);
+      out.posters.set(videoLinkKey(poster), (out.posters.get(videoLinkKey(poster)) || []).concat(place(poster)));
+      out.sizes.set(at, (out.sizes.get(at) || 0) + size - 1);
+    } else if (sha) out.tiles.push(sha);
   }
   return out;
 }
@@ -139,31 +184,47 @@ function reopened(row: GalleryRow): GalleryRow {
 }
 
 function noRepeatedVideo(c: Content, what: string): void {
-  c.posters.forEach((places, k) => assert.equal(new Set(places).size, places.length, what + ": video " + k + " is one item per place"));
+  c.posters.forEach((places, k) => {
+    // why: a video stays on two items only when one item could not hold all of its links
+    const over = places.filter((p, i) => places.indexOf(p) !== i).every(p => (c.sizes.get(k + "@" + p) || 0) + 1 > LIMIT);
+    assert.ok(new Set(places).size === places.length || over, what + ": video " + k + " is one item per place");
+  });
+  assert.ok(c.most <= LIMIT, what + ": no item holds more than " + LIMIT + " links");
 }
 
-test("loading keeps every picture, link and place, holds each video once, and reopens unchanged (seeded)", () => {
-  let repeats = 0;
+function keepsAll(before: Content, after: Content, what: string): void {
+  before.pictures.forEach(p => assert.ok(after.pictures.has(p), what + ": picture " + p));
+  before.links.forEach((places, k) => places.forEach(p => assert.ok(after.links.get(k)?.has(p) || (p === "null" && after.links.has(k)), what + ": link " + k + " at " + p)));
+}
+
+test("loading keeps every picture, link and place, holds each video once, and a save and reopen changes nothing (seeded)", () => {
+  let repeats = 0, crowded = 0;
   for (let seed = 1; seed <= 1500; seed++) {
     const raw = rawGallery(random(seed)), loaded = copy(raw);
     assert.equal(normalizeRowGallery(loaded, images), 0);
-    const before = content(raw), after = content(loaded), what = "seed " + seed;
+    const before = content(raw), what = "seed " + seed;
     if ([...before.items.values()].some(p => p.length > 1)) repeats++;
-    before.pictures.forEach(p => assert.ok(after.pictures.has(p), what + ": picture " + p));
-    before.links.forEach((places, k) => places.forEach(p => assert.ok(after.links.get(k)?.has(p) || (p === "null" && after.links.has(k)), what + ": link " + k + " at " + p)));
-    noRepeatedVideo(after, what);
-    assert.deepEqual(reopened(loaded), loaded, what);
+    const links = new Map<string, number>();
+    for (const s of rowSlots(raw)) links.set(slotKey(s), (links.get(slotKey(s)) || 0) + s.links.length);
+    if ([...before.items.entries()].some(([k, p]) => p.length > 1 && (links.get(k) || 0) > LIMIT - 4)) crowded++;
+    const again = reopened(loaded);
+    for (const row of [loaded, again]) {
+      keepsAll(before, content(row), what);
+      noRepeatedVideo(content(row), what);
+    }
+    assert.deepEqual(again, loaded, what);
   }
-  assert.ok(repeats > 200, "a picture or a video repeats in " + repeats + " galleries");
+  assert.ok(repeats > 200 && crowded > 30, "a picture or a video repeats in " + repeats + " galleries, near the link limit in " + crowded);
 });
 
 test("merging keeps what either copy added and both kept, honours removals, holds each video once, and is symmetric (seeded)", () => {
-  const seen = { conflicts: 0, newFirst: 0, tiles: 0, noBase: 0, movedApart: 0, symmetric: 0 };
+  const seen = { conflicts: 0, newFirst: 0, tiles: 0, noBase: 0, movedApart: 0, symmetric: 0, race: 0, crowded: 0, split: 0 };
   for (let seed = 1; seed <= 3000; seed++) {
     const pick = random(seed), what = "seed " + seed;
     const base: GalleryRow = pick(5) ? rawGallery(pick) : { imageRef: null };
     normalizeRowGallery(base, images);
     const mine = copy(base), theirs = copy(base);
+    if (pick(4) === 0 && race(mine, theirs, pick)) seen.race++;
     edit(mine, pick);
     edit(theirs, pick);
     const shared = pick(6) ? base : null;
@@ -186,12 +247,13 @@ test("merging keeps what either copy added and both kept, honours removals, hold
         const mp = M.items.get(k), tp = T.items.get(k);
         if (!mp || !tp || bp.length !== 1 || mp.length !== 1 || tp.length !== 1) return;
         const want = [mp[0], tp[0]].filter(p => p && p !== bp[0]);
-        if (!want.length && bp[0]) want.push(bp[0]);
+        if (!want.length && bp[0] && mp[0] === bp[0] && tp[0] === bp[0]) want.push(bp[0]);
         want.forEach(p => assert.ok(R.pictures.has(p as string), what + ": a picture of " + k + " that both copies kept stays"));
       });
       noRepeatedVideo(R, what);
       assert.deepEqual(reopened(row), row, what);
       if (R.tiles.length > B.tiles.length) seen.tiles++;
+      if (R.most > LIMIT - 4) seen.crowded++;
     }
     const [one, two] = results.map(r => ({ c: content(r.row), held: r.conflicts.map(c => (c.mine as ImageRef | null)?.sha256).filter(Boolean) })) as [{ c: Content; held: string[] }, { c: Content; held: string[] }];
     const all = (x: { c: Content; held: string[] }) => [...x.c.pictures, ...x.held].sort();
@@ -200,7 +262,11 @@ test("merging keeps what either copy added and both kept, honours removals, hold
     const places = (c: Content, k: string) => JSON.stringify([...(c.links.get(k) || [])].sort());
     // why: two copies that moved one video to different places keep the place of theirs (#1252), so that case is one-sided
     const moved = [...M.links.keys()].some(k => T.links.has(k) && places(M, k) !== places(T, k) && places(M, k) !== places(B, k) && places(T, k) !== places(B, k));
+    // why: a video whose links one item cannot hold is split over two items, and which one shows its thumbnail
+    // follows the order of each copy
+    const split = [B, M, T, one.c, two.c].some(c => [...c.posters.values()].some(p => new Set(p).size !== p.length));
     if (moved) seen.movedApart++;
+    else if (split) seen.split++;
     else if (!results[0]?.conflicts.length && !results[1]?.conflicts.length) {
       seen.symmetric++;
       const thumbs = (c: Content) => [...c.items.entries()].filter(([k]) => k.startsWith("v:")).map(([k, p]) => k + "=" + [...p].sort().join()).sort();
@@ -209,5 +275,6 @@ test("merging keeps what either copy added and both kept, honours removals, hold
     }
     if (galleryItemKey({ imageRef: mine.imageRef, links: mine.imageLinks }) !== galleryItemKey({ imageRef: theirs.imageRef, links: theirs.imageLinks })) seen.newFirst++;
   }
-  assert.ok(seen.newFirst > 300 && seen.tiles > 100 && seen.noBase > 300 && seen.conflicts > 10 && seen.symmetric > 2400, JSON.stringify(seen));
+  assert.ok(seen.newFirst > 300 && seen.tiles > 100 && seen.noBase > 300 && seen.conflicts > 10 && seen.symmetric > 2400 && seen.race > 300 &&
+    seen.crowded > 300, JSON.stringify(seen));
 });

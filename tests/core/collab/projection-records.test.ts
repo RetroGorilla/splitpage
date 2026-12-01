@@ -142,17 +142,18 @@ test("pure b-roll callers without stable atom identities are rejected before and
   }
 });
 
-test("gallery folding visits each of 10000 incoming links once", () => {
+test("gallery folding visits each of 10000 incoming links once, and fills each copy of the picture up to the link limit", () => {
   const root = { id: "R1", imageRef: null }, imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
   const records = Array.from({ length: 10000 }, (_, index) => ({ key: String(index).padStart(5, "0"), fields: { beat: "R1", picture: { imageRef },
     links: [{ fields: { href: "https://example.test/" + index } }] } }));
   const original = Map.prototype.get; let visits = 0;
   Map.prototype.get = function (key: unknown) { if (typeof key === "string" && key.startsWith("u:")) visits++; return original.call(this, key) as unknown; };
+  const twenty = (from: number) => Array.from({ length: 20 }, (_, index) => ({ href: "https://example.test/" + (from + index) }));
   try {
     const result = projectSharedGroupGallery(root, [root], records);
-    // why: A failed fold can leave thousands of overflow slots, making the full object diff expensive.
-    assert.equal(result.overflow.length, 0);
-    assert.deepEqual(result, { row: { id: "R1", imageRef, imageLinks: Array.from({ length: 10000 }, (_, index) => ({ href: "https://example.test/" + index })) }, overflow: [] });
+    assert.equal(result.overflow.length, 500 - 61);
+    assert.deepEqual(result.overflow.map(entry => entry.slot), Array.from({ length: 500 - 61 }, (_, index) => ({ imageRef, links: twenty((61 + index) * 20) })));
+    assert.deepEqual(result.row, { id: "R1", imageRef, imageLinks: twenty(0), moreImages: Array.from({ length: 60 }, (_, index) => ({ imageRef, links: twenty((index + 1) * 20) })) });
     assert.equal(visits, 10000);
   } finally { Map.prototype.get = original; }
 });
