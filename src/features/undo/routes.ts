@@ -82,7 +82,7 @@ export function mountUndoRoutes(mount: UndoRoutesMount): UndoRoutes {
   }
 
   function onWindowKeydown(e: Event): void {
-    if (inRoot(e.target)) return;
+    if (inRoot(e.target) && e.target instanceof realm.Element && e.target.closest(".cell-editable")) return;
     key(e as KeyboardEvent);
   }
 

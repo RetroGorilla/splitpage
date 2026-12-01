@@ -289,3 +289,20 @@ test("dispose removes every listener and releases once; a remount replays exactl
   assert.deepEqual(tallies.map((t) => t.added - t.removed), [0, 0, 0]);
   assert.equal(h.state.releases, 2);
 });
+
+test("a focused button inside the script, such as a gallery tile, undoes once, and a cell keeps its own route", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  const tile = p.doc.createElement("button");
+  p.byId("rows").append(tile);
+  tile.focus();
+  const e = keydown(p, tile, "z", { ctrlKey: true });
+  assert.deepEqual(h.replays, ["undo"]);
+  assert.equal(e.defaultPrevented, true);
+  h.replays.length = 0;
+  const cell = keydown(p, p.byId("rows-script"), "z", { ctrlKey: true });
+  assert.deepEqual(h.replays, []);
+  assert.equal(cell.defaultPrevented, false);
+  routes.dispose();
+});

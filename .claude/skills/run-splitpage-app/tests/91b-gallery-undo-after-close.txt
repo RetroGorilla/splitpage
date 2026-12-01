@@ -1,0 +1,20 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.D = window.__desktopTest; window.png = function(w, h, color){ var c = document.createElement('canvas'); c.width = w; c.height = h; var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, w, h); return c.toDataURL('image/png'); }; window.bytesOf = function(u){ var bin = atob(u.slice(u.indexOf(',') + 1)); var b = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return b; }; window.row = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.gal = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"] .scene-gallery'); }; window.tiles = function(id){ return Array.prototype.slice.call(gal(id).querySelectorAll('.scene-gallery-tile')); }; window.lines = function(id){ return Array.prototype.map.call(document.querySelectorAll('#rows .row[data-id="' + id + '"] .scene-gallery-caption .scene-gallery-line'), function(l){ return l.querySelector('.scene-gallery-host').textContent + ' ' + l.querySelector('.scene-gallery-link').textContent; }); }; window.shas = function(id){ var r = row(id); return [r.imageRef ? r.imageRef.sha256 : null].concat((r.moreImages || []).map(function(m){ return m.imageRef.sha256; })); }; window.M = function(){ return document.getElementById('gallery-modal'); }; window.grid = function(){ return Array.prototype.slice.call(M().querySelectorAll('.scene-gallery-grid-tile[data-gact="pick"]')); }; window.toasts = function(){ return Array.prototype.map.call(document.querySelectorAll('#toast-host .toast:not(.is-leaving)'), function(t){ return t.textContent; }); }; window.clearToasts = function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }; return true; })()
+eval (function(){ var colors = ['#c33', '#36c', '#3a3', '#fa0', '#a3a', '#3aa', '#999', '#630', '#06c', '#c60', '#0a6', '#60c']; window.P = colors.map(function(c, i){ return png(40 + i, 30, c); }); function more(from, to, links){ var out = []; for (var i = from; i < to; i++) out.push({ visualImage: P[i], name: 'shot ' + (i + 1) + '.png', links: (links && links[i]) || undefined }); return out; } var doc = { schema: 2, title: 'Gallery', comments: [], rows: [ { id: 'r1', visualText: 'one', audioText: 'A', status: 'todo', visualImage: P[0], imageName: 'wide.png' }, { id: 'r3', visualText: 'three', audioText: 'B', status: 'todo', visualImage: P[0], moreImages: more(1, 3) }, { id: 'r4', visualText: 'four', audioText: 'C', status: 'todo', visualImage: P[0], moreImages: more(1, 4) }, { id: 'r5', visualText: 'five', audioText: 'D', status: 'todo', visualImage: P[0], moreImages: more(1, 5, { 3: [{ href: 'https://vimeo.com/4', poster: true }] }) }, { id: 'r10', visualText: 'ten', audioText: 'E', status: 'todo', visualImage: P[0], imageLinks: [{ name: 'take one.mp4', size: 99, duration: 42, poster: true }], moreImages: more(1, 10, { 2: [{ href: 'https://youtu.be/two' }, { href: 'https://www.loom.com/share/three' }], 5: [{ href: 'https://vimeo.com/five', poster: true }], 7: [{ href: 'https://example.com/clip.mp4' }] }) }, { id: 'r0', visualText: 'none', audioText: 'F', status: 'todo' } ] }; F.openFile(new File([JSON.stringify(doc)], 'gallery.splitpage')); return true; })()
+wait F.state().title === 'Gallery' && gal('r4')
+eval window.__b = shas('r4').join()
+eval gal('r4').scrollIntoView({ block: 'center' })
+click #rows .row[data-id="r4"] .scene-gallery-tile
+wait !M().hidden
+eval grid()[2].click()
+click [data-gact="cover"]
+wait shas('r4')[0] === __b.split(',')[2]
+click #gallery-close
+wait M().hidden
+expect document.activeElement.classList.contains('scene-gallery-tile') && !!document.activeElement.closest('#rows')
+key ctrl KeyZ
+wait shas('r4').join() === __b
+expect document.activeElement.classList.contains('scene-gallery-tile')
+key ctrl KeyY
+wait shas('r4')[0] === __b.split(',')[2]
