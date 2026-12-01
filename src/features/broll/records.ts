@@ -15,6 +15,7 @@ import { projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
 import type { BrollRecordsMount, BrollRecordsPorts } from "./ports.ts";
+import { storedMarksKept } from "./stored-marks.ts";
 
 interface BrollStatusLook {
   readonly id: BrollStatusId;
@@ -93,7 +94,11 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     if (entry.ordinal < 0 || !brollMarkerLines(cell)[entry.ordinal]) return undefined;
     const next = brollNameReplaced(cell, entry.ordinal, entry.id, entry.name ?? "", newName);
     if (!next) return null;
-    return next === cell ? undefined : { rowId: row.id, cell: next };
+    if (next === cell) return undefined;
+    const stored = String(row.visualText ?? ""), canonical = toHtml(cell);
+    // why: INV-10 stores the model's form, so refuse when that form would drop a stored link, tag or comment.
+    if (canonical !== stored && !storedMarksKept(ports.text.inertBody(stored), ports.text.inertBody(canonical))) return null;
+    return { rowId: row.id, cell: next };
   }
 
   return {

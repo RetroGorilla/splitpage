@@ -35,7 +35,7 @@ export interface BrollRecordsPorts {
   readonly notices: Pick<NoticePort, "show">;
   readonly cells: Pick<CellEditing<Element>, "edit">;
   readonly paint: Pick<PaintGuard, "whileShown">;
-  readonly text: Pick<TextServices<HTMLElement>, "htmlToPlainText" | "productionReaders">;
+  readonly text: Pick<TextServices<HTMLElement>, "htmlToPlainText" | "productionReaders" | "inertBody">;
   readonly scriptCellOf: (html: FieldHtml) => readonly Run[];
   readonly ids: IdSource;
   readonly caretSpot: (cell: Element) => void;

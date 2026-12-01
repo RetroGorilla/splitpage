@@ -94,6 +94,44 @@ test("a rename never joins two spans of one tag that carry different links or co
   assert.equal(renamed(glued, "Desk-desk", "Deskdesk"), null, "no placement keeps both links, so the rename is refused");
 });
 
+test("a rename that edits both ends of a name keeps the marks on the unchanged words between, in one result", () => {
+  const u1 = "https://e.x/1";
+  const before = [B("b1"), T(" wide on "), T("shutter", { cmt: ["c1"] }), T(" by the "), tag("prop", "desk", "desk", { href: u1 }), T(" at dawn")];
+  assert.deepEqual(renamed(before, "wide on shutter by the desk at dawn", "tight on shutter by the desk at dusk"),
+    normalizeCell([B("b1"), T(" tight on "), T("shutter", { cmt: ["c1"] }), T(" by the "), tag("prop", "desk", "desk", { href: u1 }), T(" at dusk")]));
+  assert.deepEqual(renamed(before, "wide on shutter by the desk at dawn", "on shutter by a desk"),
+    normalizeCell([B("b1"), T(" on "), T("shutter", { cmt: ["c1"] }), T(" by a "), tag("prop", "desk", "desk", { href: u1 })]));
+});
+
+test("a one-character replacement between two spans of one tag with different links keeps both links", () => {
+  const u1 = "https://e.x/1", u2 = "https://e.x/2";
+  const desk = (text: string, marks: Marks) => tag("prop", "desk", text, marks);
+  assert.deepEqual(renamed([B("b1"), T(" "), desk("Desk", { href: u1 }), T("-"), desk("desk", { href: u2 })], "Desk-desk", "Desk/desk"),
+    normalizeCell([B("b1"), T(" "), desk("Desk", { href: u1 }), T("/"), desk("desk", { href: u2 })]));
+});
+
+test("a formatted key, a legacy key holding part of the name and a typed marker before a key are renamed, keeping the id and marks", () => {
+  assert.deepEqual(renamed([T("x\n"), B("b1", "B-roll:", { b: true }), T(" the gulls")], "the gulls", "the terns"),
+    normalizeCell([T("x\n"), B("b1", "B-roll:", { b: true }), T(" the terns")]), "a bold key");
+  assert.deepEqual(renamed([T("x\n", { b: true }), B("b1", "B-roll:", { b: true }), T(" y", { b: true })], "y", "z"),
+    normalizeCell([T("x\n", { b: true }), B("b1", "B-roll:", { b: true }), T(" z", { b: true })]), "a key inside bold text");
+  const legacy = [T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desk")];
+  assert.deepEqual(renamed(legacy, "Wide Desk", "Tight Desk", 0, "old"),
+    normalizeCell([T("x\n"), B("old", "B-roll:", { b: true }), T(" Tight", { b: true }), T(" Desk")]));
+  assert.deepEqual(renamed(legacy, "Wide Desk", "Wide Desks", 0, "old"), normalizeCell([T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desks")]),
+    "an edit outside the key leaves the key alone");
+  const doubled = [T("B-roll: "), B("b1", "B-roll: Mid"), T(" shot")];
+  assert.equal(brollInCell(normalizeCell(doubled))[0]?.name, "B-roll: Mid shot");
+  assert.deepEqual(renamed(doubled, "B-roll: Mid shot", "B-roll: Wide shot"), normalizeCell([T("B-roll: "), B("b1"), T(" Wide shot")]));
+  assert.deepEqual(renamed(doubled, "B-roll: Mid shot", "Wide shot"), normalizeCell([B("b1"), T(" Wide shot")]));
+  const rest = "w".repeat(230), long = [T("B-roll: "), B("b1", "B-roll: Mid"), T(" " + rest)];
+  const shown = brollInCell(normalizeCell(long))[0]?.name ?? "";
+  assert.equal(shown, ("B-roll: Mid " + rest).slice(0, 200));
+  const out = renamed(long, shown, "Wide " + shown.slice("B-roll: Mid ".length));
+  assert.deepEqual(out, normalizeCell([B("b1"), T(" Wide " + rest)]), "the words past the 200-character name stay");
+  assert.equal(brollInCell(out ?? [])[0]?.id, "b1");
+});
+
 test("a rename leaves the key, the other lines and their links, tags, comments and media as they were", () => {
   const u1 = "https://e.x/1", u2 = "https://e.x/2";
   const before = [
@@ -121,10 +159,14 @@ test("a rename around a picture or video card keeps it, and one that would cross
 test("a rename is refused on a line it cannot read the name of exactly", () => {
   assert.equal(renamed([T("B-roll: the gulls")], "the gulls", "the terns", 0, "bsNew"), null, "an unkeyed line");
   assert.equal(renamed([B("other"), T(" gulls")], "gulls", "terns"), null, "a key holding another shot's id");
-  assert.equal(renamed([T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desk")], "Wide Desk", "Tight Desk", 0, "old"), null,
-    "a legacy key that runs into the name");
+  assert.equal(renamed([T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desk")], "Wide Desk", "Tight Desk", 0, "bsNew"), null,
+    "a legacy key holding another shot's id");
   assert.equal(renamed([T("B-"), VIDEO, T("roll: Wide Desk")], "Wide Desk", "Tight Desk", 0, "bsNew"), null, "a card inside an unkeyed marker");
-  assert.equal(renamed([T("B-roll: "), B("b1", "B-roll: Mid"), T(" shot")], "Mid shot", "Wide shot"), null, "a typed marker before a legacy key");
+  assert.equal(renamed([T("B-roll: "), B("b1", "B-roll: Mid"), T(" shot")], "Mid shot", "Wide shot"), null, "a name that isn't what the line reads");
+  assert.equal(renamed([T("x\n"), B("b1", "B-roll:", { b: true }), T(" gulls\n"), B("b1", "B-roll:", { b: true }), T(" terns")], "gulls", "skuas"), null,
+    "a formatted key whose id is on two keys can't be told apart");
+  assert.equal(renamed([B("b2", "B-roll:", { b: true }), B("b1", "B-roll:", { b: true }), T(" gulls")], "B-roll: gulls", "B-roll: skuas"), null,
+    "a formatted key after another key");
   assert.equal(renamed([B("b1"), T(" gulls")], "terns", "skuas"), null, "the line no longer holds the old name");
   assert.equal(renamed([B("b1"), T(" gulls")], "gulls", "terns", 1), null, "a line that is gone");
   assert.equal(renamed([B("b1"), T(" x "), B("b2"), T(" y")], "x B-roll: y", "x B-rolls: y"), null, "an edit inside another key");

@@ -10,7 +10,7 @@ import type { BrollRecordsPorts } from "../../../src/features/broll/ports.ts";
 import { brollStatus, createBrollRecords } from "../../../src/features/broll/records.ts";
 import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
 import { htmlToPlainText } from "../../../src/bootstrap/plain-text.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
+import { cellOf, inertBody } from "../../../src/bootstrap/richtext.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeEdits, fakeNotices, fakeStandaloneRecords } from "../fakes.ts";
 
@@ -28,7 +28,7 @@ function setup(doc: ValidatedDocument | null, shared: BrollRecordsPorts["shared"
     notices: notices.notices,
     cells: { edit: (cell, change) => { cellEdits.push(change); return cell; } },
     paint: { whileShown: (edit) => edit() },
-    text: { htmlToPlainText, productionReaders },
+    text: { htmlToPlainText, productionReaders, inertBody },
     scriptCellOf: cellOf,
     ids: { id: (prefix) => prefix + (++next), docId: () => "doc" },
     caretSpot: () => {},
