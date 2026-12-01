@@ -12,7 +12,8 @@ test("a removed video link stays removed when the other side only sets its thumb
     const removed: GallerySide = {};
     const changed: GallerySide = { moreImages: [{ imageRef: thumbnail, links: [link] }] };
     for (const [mine, theirs] of [[removed, changed], [changed, removed]]) {
-      assert.equal(mergeGalleryField("moreImages", base, mine as GallerySide, theirs as GallerySide), undefined);
+      assert.deepEqual(mergeGalleryField("moreImages", base, mine as GallerySide, theirs as GallerySide),
+        [{ imageRef: thumbnail }]);
     }
   }
 });

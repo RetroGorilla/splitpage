@@ -1,7 +1,7 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
-import { galleryFieldKey, mergeGalleryField } from "../document/gallery.ts";
-import type { GallerySide } from "../document/gallery.ts";
+import { galleryFieldKey, mergeGallery } from "../document/gallery.ts";
+import type { GallerySide, MergedGallery } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
@@ -124,10 +124,11 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   function mergeRow(b: MergeRow | undefined, m: MergeRow, t: MergeRow): MergeRow {
     const out = jsonCopy(t);
     let tookMine = false, tookTheirs = false;
+    let gallery: MergedGallery | null = null;
     ROW_FIELDS.forEach(function (f) {
-      if (GALLERY_FIELDS[f]) {
-        if (galleryFieldKey(m, f) === galleryFieldKey(t, f)) return;
-        const g = mergeGalleryField(f, b as GallerySide | undefined, m as GallerySide, t as GallerySide);
+      if (GALLERY_FIELDS[f] || f === "imageRef") gallery = gallery || mergeGallery(b as GallerySide | undefined, m as GallerySide, t as GallerySide);
+      if (GALLERY_FIELDS[f] && gallery) {
+        const g = f === "imageLinks" ? gallery.imageLinks : gallery.moreImages;
         const probe: Record<string, unknown> = {};
         probe[f] = g;
         const gk = galleryFieldKey(probe, f);
@@ -146,19 +147,18 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
         if (r.outcome === "conflict") conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });
         return;
       }
-      const mv = rowFieldKey(m, f), tv = rowFieldKey(t, f), bv = b ? rowFieldKey(b, f) : null;
-      if (mv === tv) return;
-      if (b && mv === bv) { tookTheirs = true; return; }
-      if (b && tv === bv) {
-        out[f] = m[f] == null ? null : jsonCopy(m[f]);
-        if (m.imageName) out.imageName = m.imageName; else delete out.imageName;
-        if (m.imageAnnotation) out.imageAnnotation = jsonCopy(m.imageAnnotation);
+      const cover = gallery as MergedGallery | null;
+      if (!cover) return;
+      const gv = rowFieldKey({ imageRef: cover.imageRef }, f);
+      if (gv !== rowFieldKey(t, f)) {
+        out[f] = cover.imageRef ? jsonCopy(cover.imageRef) : null;
+        if (cover.imageName) out.imageName = cover.imageName; else delete out.imageName;
+        if (cover.imageAnnotation) out.imageAnnotation = jsonCopy(cover.imageAnnotation);
         else delete out.imageAnnotation;
         tookMine = true;
-        return;
       }
-      tookTheirs = true;
-      conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });
+      if (gv !== rowFieldKey(m, f)) tookTheirs = true;
+      if (cover.conflict) conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });
     });
     const rank: Record<string, number> = { todo: 0, ready: 1, shot: 2 };
     out.status = (rank[m.status as string] || 0) >= (rank[t.status as string] || 0) ? m.status : t.status;

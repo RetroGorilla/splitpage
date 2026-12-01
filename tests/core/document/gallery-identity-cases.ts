@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  addGalleryFile, addGalleryPicture, addGalleryVideo, moveGallerySlot, normalizeRowGallery, removeGalleryLink, removeGallerySlot, rowSlots, videoLinkKey
+  addGalleryFile, addGalleryPicture, addGalleryVideo, galleryItemKey, moveGallerySlot, normalizeRowGallery, removeGalleryLink, removeGallerySlot,
+  rowSlots, videoLinkKey
 } from "../../../src/core/document/gallery.ts";
 import type { GalleryRow, VideoLink } from "../../../src/core/document/gallery.ts";
 import type { ImageRef, ImageSource } from "../../../src/core/document/ports.ts";
@@ -104,7 +105,12 @@ function merged(base: MergeRow[], mine: MergeRow[], theirs: MergeRow[]): { rows:
   return { rows, conflicts, reopened };
 }
 
-export function galleryIdentityCase(seed: number): { kind: "load" | "merge"; output: unknown } {
+function firstItem(row: GalleryRow): { key: string; video: boolean } {
+  const head = rowSlots(row)[0];
+  return { key: head ? galleryItemKey({ imageRef: head.ref, links: head.links }) : "", video: !!head && head.links.some(l => l.poster) };
+}
+
+export function galleryIdentityCase(seed: number): { kind: "load" | "merge"; output: unknown; newFirstVideo?: boolean } {
   const pick = random(seed);
   let serial = seed * 1000;
   const next = (): number => ++serial;
@@ -123,7 +129,9 @@ export function galleryIdentityCase(seed: number): { kind: "load" | "merge"; out
   edit(mine, pick, next, shared);
   edit(theirs, pick, next, shared);
   const hasBase = pick(6) !== 0;
-  return { kind: "merge", output: [merged(hasBase ? [base] : [], [mine], [theirs]), merged(hasBase ? [base] : [], [theirs], [mine])] };
+  const a = firstItem(mine), b = firstItem(theirs), was = firstItem(loaded).key;
+  return { kind: "merge", output: [merged(hasBase ? [base] : [], [mine], [theirs]), merged(hasBase ? [base] : [], [theirs], [mine])],
+    newFirstVideo: a.key !== was && b.key !== was && a.key !== b.key && (a.video || b.video) };
 }
 
 export function galleryIdentityHash(output: unknown): string {

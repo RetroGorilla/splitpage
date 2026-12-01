@@ -390,6 +390,60 @@ export function galleryItemKey(it: KeyedItem | null | undefined): string {
   return poster ? "v:" + videoLinkKey(poster) : pictureSha(it);
 }
 
+function rowCover(r: GallerySide | GalleryRow): GalleryItem {
+  const it: GalleryItem = {};
+  const ref = r.imageRef as ImageRef | null | undefined;
+  if (ref) it.imageRef = ref;
+  if (ref && typeof r.imageName === "string" && r.imageName) it.name = r.imageName;
+  if (ref && r.imageAnnotation) it.annotation = r.imageAnnotation as Annotation;
+  if (Array.isArray(r.imageLinks) && r.imageLinks.length) it.links = r.imageLinks as VideoLink[];
+  return it;
+}
+
+function placesAgree(kept: readonly VideoLink[], extra: readonly VideoLink[]): boolean {
+  return extra.every(function (l) {
+    const k = kept.filter(function (x) { return videoLinkKey(x) === videoLinkKey(l); })[0];
+    return !k || !k.location || !l.location || locationKey(k) === locationKey(l);
+  });
+}
+
+function pictureTile<Ref extends StoredImageRef>(it: GalleryItem<Ref>): GalleryItem<Ref> {
+  const tile: GalleryItem<Ref> = { imageRef: it.imageRef as Ref };
+  if (it.name) tile.name = it.name;
+  if (it.annotation) tile.annotation = it.annotation;
+  return tile;
+}
+
+export interface GalleryFold<Ref extends StoredImageRef = ImageRef> {
+  readonly from: number;
+  readonly item: GalleryItem<Ref>;
+}
+
+// why: a repeat folds into the first item only when that item can hold all of it; a second picture stays a tile
+export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly GalleryItem<Ref>[]): GalleryFold<Ref>[] {
+  const out: GalleryFold<Ref>[] = [];
+  const at = new Map<string, GalleryItem<Ref>[]>();
+  function place(from: number, item: GalleryItem<Ref>): void {
+    const key = galleryItemKey(item);
+    const same = key ? at.get(key) || [] : [];
+    const kept = same.filter(function (k) { return placesAgree(k.links || [], item.links || []); })[0];
+    if (!kept) {
+      if (key) at.set(key, same.concat([item]));
+      out.push({ from: from, item: item });
+      return;
+    }
+    const links = foldLinks(kept.links || [], item.links || []);
+    if (links.length) kept.links = links;
+    const sha = pictureSha(item);
+    if (sha && pictureSha(kept) && sha !== pictureSha(kept)) { place(from, pictureTile(item)); return; }
+    if (sha && !pictureSha(kept)) kept.imageRef = item.imageRef as Ref;
+    if (!kept.name && item.name) kept.name = item.name;
+    if (!kept.annotation && item.annotation) kept.annotation = item.annotation;
+  }
+  items.forEach(function (item, i) { place(i, copy(item)); });
+  return out;
+}
+
 export interface GalleryOverflow {
   readonly rowId: string;
   readonly kept: number;
@@ -405,21 +459,23 @@ export function migrateGallery(r: GalleryRow, images: ImageSource): number {
   if (links.length) r.imageLinks = links; else delete r.imageLinks;
   const ann = normalizeAnnotation(r.imageAnnotation, normalizeImageRef(r.imageRef), images);
   if (ann) r.imageAnnotation = ann; else delete r.imageAnnotation;
-  const seen: Record<string, boolean> = {};
-  const firstKey = galleryItemKey({ imageRef: r.imageRef, links: r.imageLinks });
-  if (firstKey) seen[firstKey] = true;
-  const more: GalleryItem[] = [];
+  const cover = r.imageRef || r.imageLinks ? rowCover(r) : null;
   const files: VideoLink[] = [];
-  let dropped = 0;
+  const items: GalleryItem[] = [];
   (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (x) {
     const it = normalizeGalleryItem(x, images, files);
-    if (!it) return;
-    const key = galleryItemKey(it);
-    if (seen[key]) return;
-    seen[key] = true;
-    if (more.length >= MAX_MORE) { dropped++; return; }
-    more.push(it);
+    if (it) items.push(it);
   });
+  const more = foldGalleryItems(cover ? [cover].concat(items) : items).map(function (f) { return f.item; });
+  const head = cover ? more.shift() : undefined;
+  if (head) {
+    if (!r.imageRef && head.imageRef) r.imageRef = head.imageRef;
+    if (!r.imageName && head.name) r.imageName = head.name;
+    if (!r.imageAnnotation && head.annotation) r.imageAnnotation = head.annotation;
+    if (head.links && JSON.stringify(head.links) !== JSON.stringify(r.imageLinks || [])) r.imageLinks = head.links;
+  }
+  const dropped = Math.max(0, more.length - MAX_MORE);
+  more.length = Math.min(more.length, MAX_MORE);
   if (!r.imageRef && !r.imageLinks && more.length) {
     const first = more.shift() as GalleryItem;
     r.imageRef = first.imageRef || null;
@@ -740,35 +796,168 @@ function mergeLink(b: VideoLink | undefined, m: VideoLink, t: VideoLink): VideoL
   return out;
 }
 
-function mergeItem(bi: GalleryItem | undefined, mi: GalleryItem, ti: GalleryItem): GalleryItem {
+function takePicture(out: GalleryItem, from: GalleryItem): void {
+  if (from.imageRef) out.imageRef = copy(from.imageRef); else delete out.imageRef;
+  if (from.name) out.name = from.name; else delete out.name;
+  if (from.annotation) out.annotation = copy(from.annotation); else delete out.annotation;
+}
+
+interface KeyedSlot {
+  k: string;
+  it: GalleryItem;
+}
+
+interface ItemMerge {
+  conflict: boolean;
+}
+
+function mergeItem(bi: GalleryItem | undefined, mi: GalleryItem, ti: GalleryItem): GalleryItem[] {
   const out = copy(ti);
-  // why: a video keeps its key when its thumbnail changes, so the side that changed the thumbnail wins
-  if (posterLink(ti.links) && pictureSha(mi) !== pictureSha(ti) && pictureSha(ti) === pictureSha(bi)) {
-    if (mi.imageRef) out.imageRef = copy(mi.imageRef); else delete out.imageRef;
-    if (mi.name) out.name = mi.name; else delete out.name;
-    if (mi.annotation) out.annotation = copy(mi.annotation); else delete out.annotation;
+  const ms = pictureSha(mi), ts = pictureSha(ti), bs = pictureSha(bi);
+  const after: GalleryItem[] = [];
+  if (ms !== ts && !(bi && ms === bs)) {
+    if ((bi && ts === bs) || !ts) takePicture(out, mi);
+    // why: two copies gave one video different thumbnails; one stays its thumbnail, the other its own tile,
+    // chosen the same way whichever copy is mine
+    else if (ms) { if (ms < ts) takePicture(out, mi); after.push(pictureTile(ms < ts ? ti : mi)); }
   }
-  const links = mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, mergeLink);
+  withLinks(out, mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, mergeLink));
+  return [out].concat(after);
+}
+
+function mergeKeyed(b: readonly KeyedSlot[], m: readonly KeyedSlot[], t: readonly KeyedSlot[],
+  both: (b: KeyedSlot | undefined, m: KeyedSlot, t: KeyedSlot) => GalleryItem[], orphan: (b: KeyedSlot, s: KeyedSlot) => GalleryItem | null): GalleryItem[] {
+  const index = function (list: readonly KeyedSlot[]): Map<string, KeyedSlot> {
+    const out = new Map<string, KeyedSlot>();
+    list.forEach(function (x) { if (!out.has(x.k)) out.set(x.k, x); });
+    return out;
+  };
+  const bm = index(b), mm = index(m), tm = index(t);
+  const out: GalleryItem[] = [];
+  function lone(x: KeyedSlot): void {
+    const bx = bm.get(x.k);
+    const kept = bx ? orphan(bx, x) : copy(x.it);
+    if (kept) out.push(kept);
+  }
+  t.forEach(function (x) {
+    const mx = mm.get(x.k);
+    if (tm.get(x.k) !== x) out.push(copy(x.it));
+    else if (mx) out.push(...both(bm.get(x.k), mx, x)); else lone(x);
+  });
+  m.forEach(function (x) {
+    if (mm.get(x.k) !== x) out.push(copy(x.it));
+    else if (!tm.has(x.k)) lone(x);
+  });
+  return out;
+}
+
+function sideFiles(side: GallerySide | null | undefined): VideoLink[] {
+  let out = side ? side.imageLinks || [] : [];
+  ((side && side.moreImages) || []).forEach(function (it) { out = out.concat(it.links || []); });
+  return out.filter(isAttachment);
+}
+
+export interface MergedGallery {
+  imageRef: ImageRef | null;
+  imageName?: string;
+  imageAnnotation?: Annotation;
+  imageLinks?: VideoLink[];
+  moreImages?: GalleryItem[];
+  conflict: boolean;
+}
+
+function withLinks(out: GalleryItem, links: VideoLink[]): GalleryItem {
   if (links.length) out.links = links; else delete out.links;
   return out;
 }
 
-function mergeGalleryLists(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): { imageLinks: VideoLink[]; moreImages: GalleryItem[] } {
-  const head = mergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, mergeLink);
-  const more = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, galleryItemKey, mergeItem);
-  const first = posterLink(head);
-  const firstKey = first ? "v:" + videoLinkKey(first) : "";
-  const items = new Map(more.map(function (it) { return [galleryItemKey(it), it] as const; }));
-  // why: two copies can hold one video as the first item and as a later one; it stays one item, the first,
-  // with the links and places both held
-  const imageLinks = head.filter(function (l) {
-    const later = l.poster && l !== first ? items.get("v:" + videoLinkKey(l)) : undefined;
-    if (later) later.links = foldLinks(later.links || [], [l]);
-    return !later;
+function identityItem(it: GalleryItem): GalleryItem | null {
+  const poster = posterLink(it.links);
+  if (!pictureSha(it) && !poster) return null;
+  const out = pictureSha(it) ? pictureTile(it) : {};
+  if (poster) out.links = [copy(poster)];
+  return out;
+}
+
+// why: the first item is also a place: its links merge as a set whatever item each copy put there, and a copy
+// that put a new item there replaced the old one
+function mergeCover(bc: GalleryItem | undefined, mc: GalleryItem, tc: GalleryItem, state: ItemMerge): GalleryItem[] {
+  const ownB = bc ? galleryItemKey(bc) : null, ownM = galleryItemKey(mc), ownT = galleryItemKey(tc);
+  if (ownM === ownT) return mergeItem(bc, mc, tc);
+  const links = mergeSet(bc && bc.links, mc.links, tc.links, videoLinkKey, mergeLink);
+  const out = copy(tc);
+  const keptT = ownT === ownB || (ownM !== ownB && !ownT && !!posterLink(mc.links));
+  const keptM = !keptT && (ownM === ownB || (!ownM && !!posterLink(tc.links)));
+  if (keptM || keptT) {
+    const changer = keptT ? mc : tc, keeper = keptT ? tc : mc;
+    takePicture(out, changer);
+    withLinks(out, links);
+    const ks = pictureSha(keeper);
+    return ks && ks !== pictureSha(bc) && ks !== pictureSha(changer) ? [out, pictureTile(keeper)] : [out];
+  }
+  const mine = posterLink(mc.links);
+  if (!mine && !posterLink(tc.links)) {
+    state.conflict = true;
+    return [withLinks(out, links)];
+  }
+  withLinks(out, links.filter(function (l) { return l !== mine && (!mine || videoLinkKey(l) !== videoLinkKey(mine)); }));
+  const moved = identityItem(mc);
+  return moved ? [out, moved] : [out];
+}
+
+// why: the first item merges with the rest by identity, so moving a video to or from the cover keeps its edits;
+// a cover replaced in place, or one made on an empty beat, still merges as the same first item
+export function mergeGallery(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): MergedGallery {
+  const bc = b ? rowCover(b) : undefined, mc = rowCover(m), tc = rowCover(t);
+  const kb = bc ? galleryItemKey(bc) : "";
+  const bKeys = new Set((bc ? [bc] : []).concat((b && b.moreImages) || []).map(galleryItemKey));
+  function keyed(cover: GalleryItem, more: readonly GalleryItem[]): KeyedSlot[] {
+    const own = galleryItemKey(cover);
+    const replaces = own !== kb && !bKeys.has(own) && !more.some(function (it) { return galleryItemKey(it) === kb; });
+    return [{ k: replaces ? kb : own, it: cover }].concat(more.map(function (it) { return { k: galleryItemKey(it), it: it }; }));
+  }
+  const bk = bc ? keyed(bc, (b && b.moreImages) || []) : [], mk = keyed(mc, m.moreImages || []), tk = keyed(tc, t.moreImages || []);
+  const repeated = new Set<string>();
+  [bk, mk, tk].forEach(function (list) {
+    const seen = new Set<string>();
+    list.forEach(function (x) { if (seen.has(x.k)) repeated.add(x.k); seen.add(x.k); });
   });
-  const moreImages = more.filter(function (it) { return !firstKey || galleryItemKey(it) !== firstKey; });
-  const twin = firstKey ? items.get(firstKey) : undefined;
-  return { imageLinks: twin ? foldLinks(imageLinks, twin.links || []) : imageLinks, moreImages: moreImages };
+  // why: one video kept at two places is two items, told apart by place
+  [bk, mk, tk].forEach(function (list) {
+    list.forEach(function (x) { if (repeated.has(x.k) && galleryItemKey(x.it) === x.k) x.k += locationKey(posterLink(x.it.links)); });
+  });
+  const state: ItemMerge = { conflict: false };
+  const strays: VideoLink[] = [];
+  const items = mergeKeyed(bk, mk, tk, function (bx, mx, tx) {
+    return mx.it === mc && tx.it === tc ? mergeCover(bx && bx.it, mc, tc, state) : mergeItem(bx && bx.it, mx.it, tx.it);
+  }, function (bx, sx) {
+    if (sx.k === kb && (sx.it === mc || sx.it === tc)) {
+      const had = new Set((bx.it.links || []).map(videoLinkKey));
+      (sx.it.links || []).forEach(function (l) { if (!l.poster && !isAttachment(l) && !had.has(videoLinkKey(l))) strays.push(l); });
+      if (galleryItemKey(sx.it) !== sx.k) return identityItem(sx.it);
+    }
+    const sha = pictureSha(sx.it);
+    return sha && sha !== pictureSha(bx.it) ? pictureTile(sx.it) : null;
+  });
+  const files = mergeSet(sideFiles(b), sideFiles(m), sideFiles(t), videoLinkKey, mergeLink);
+  const first = items[0];
+  const coverless = !!first && !pictureSha(first) && !(first.links && first.links.length);
+  const kept = items.map(function (it, i) {
+    return i && it.links ? withLinks(it, it.links.filter(function (l) { return !isAttachment(l); })) : it;
+  }).filter(function (it, i) { return pictureSha(it) || posterLink(it.links) || (!i && it.links && it.links.length); });
+  const folded = foldGalleryItems(kept).map(function (f) { return f.item; });
+  if (coverless) folded.unshift({});
+  const cover = folded[0];
+  const fileKeys = new Map(files.map(function (l) { return [videoLinkKey(l), l] as const; }));
+  const head = foldLinks((cover && cover.links ? cover.links : []).filter(function (l) { return !isAttachment(l) || fileKeys.has(videoLinkKey(l)); })
+    .map(function (l) { return isAttachment(l) ? fileKeys.get(videoLinkKey(l)) as VideoLink : l; }), strays);
+  const out: MergedGallery = { imageRef: cover && cover.imageRef ? cover.imageRef : null, conflict: state.conflict };
+  if (cover && cover.imageRef && cover.name) out.imageName = cover.name;
+  if (cover && cover.imageRef && cover.annotation) out.imageAnnotation = cover.annotation;
+  const imageLinks = withFiles(head, files);
+  if (imageLinks.length) out.imageLinks = imageLinks;
+  if (folded.length > 1) out.moreImages = folded.slice(1);
+  return out;
 }
 
 function foldLinks(kept: readonly VideoLink[], extra: readonly VideoLink[]): VideoLink[] {
@@ -796,9 +985,8 @@ export function mergeGalleryThumbnailEdits(b: GallerySide | null | undefined, m:
 }
 
 export function mergeGalleryField(f: string, b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): VideoLink[] | GalleryItem[] | undefined {
-  const lists = mergeGalleryLists(b, m, t);
-  const list: VideoLink[] | GalleryItem[] = f === "imageLinks" ? lists.imageLinks : lists.moreImages;
-  return list.length ? list : undefined;
+  const merged = mergeGallery(b, m, t);
+  return f === "imageLinks" ? merged.imageLinks : merged.moreImages;
 }
 
 export function galleryFieldKey(row: Readonly<Record<string, unknown>> | null | undefined, f: string): string | null {

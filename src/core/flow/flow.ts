@@ -1,8 +1,8 @@
 import { findAllMatches, findInCell } from "../text/search.ts";
 import { endsSentence } from "../text/sentences.ts";
 import { toPlainText } from "../text/projections.ts";
-import { MAX_MORE, galleryItemKey, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
-import type { VideoLink } from "../document/gallery.ts";
+import { MAX_MORE, foldGalleryItems, migrateGallery, rowSlots, setRowSlots } from "../document/gallery.ts";
+import type { GalleryItem } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
 import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrder, withSceneFirstBeat, newScene } from "../document/scenes.ts";
@@ -535,26 +535,15 @@ function statusRank(status: unknown): number {
 }
 
 function joinedPictures(prev: FlowRow, row: FlowRow): ReturnType<typeof rowSlots> {
-  const slots: ReturnType<typeof rowSlots> = [];
-  for (const slot of rowSlots(prev).concat(rowSlots(row))) {
-    const key = slot.ref ? galleryItemKey({ imageRef: slot.ref, links: slot.links }) : "";
-    const at = key ? slots.findIndex(item => !!item.ref && galleryItemKey({ imageRef: item.ref, links: item.links }) === key) : -1;
-    const first = slots[at];
-    if (!first) { slots.push(slot); continue; }
-    const byKey = new Map<string, VideoLink>();
-    for (const link of first.links.concat(slot.links)) {
-      const key = videoLinkKey(link);
-      const kept = byKey.get(key);
-      if (!kept) byKey.set(key, { ...link });
-      else {
-        if (link.poster && !kept.poster) kept.poster = true;
-        if (link.location && !kept.location) kept.location = link.location;
-      }
-    }
-    const links = [...byKey.values()];
-    slots[at] = { ...first, name: first.name || slot.name, annotation: first.annotation || slot.annotation, links };
-  }
-  return slots;
+  const slots = rowSlots(prev).concat(rowSlots(row));
+  const items = slots.map(slot => {
+    const item: GalleryItem = { links: slot.links, name: slot.name };
+    if (slot.ref) item.imageRef = slot.ref;
+    if (slot.annotation) item.annotation = slot.annotation;
+    return item;
+  });
+  return foldGalleryItems(items).map(({ from, item }) => ({ ...slots[from], ref: item.imageRef ?? null, name: item.name ?? "",
+    annotation: item.annotation ?? null, links: item.links ?? [] }));
 }
 
 function joinedVisualText(prev: FlowRow, row: FlowRow, ports: FlowPorts): string {

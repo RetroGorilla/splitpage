@@ -69,6 +69,22 @@ test("R3-B: joining two videos that show the same picture keeps both videos, eac
   assert.doesNotMatch(out.notice ?? "", /poster|Combined duplicate/i);
 });
 
+test("R3-B: joining two beats that show one video link with different pictures keeps both pictures and every link", () => {
+  const rt = createFlowLoadRuntime();
+  const other = { ...image, sha256: "c".repeat(64) };
+  for (const first of [image, null]) {
+    const doc = rt.load({ rows: [{ id: "a", imageRef: first, imageLinks: [{ ...link(1), poster: true }, link(2)] },
+      { id: "b", imageRef: other, imageLinks: [{ ...link(1), poster: true }, link(3)] }] });
+    const out = edited(joinWithPrevious(doc, "b", rt.ports));
+    for (const row of [out.rows[0], rt.load(nextDocument(doc, out)).rows[0]]) {
+      const slots = rowSlots(row);
+      assert.deepEqual(slots.map(slot => slot.ref?.sha256).filter(Boolean).sort(), [first?.sha256, other.sha256].filter(Boolean).sort());
+      assert.deepEqual(slots.flatMap(slot => slot.links.map(l => l.href)).sort(), [1, 2, 3].map(n => link(n).href));
+      assert.equal(slots.flatMap(slot => slot.links).filter(l => l.poster).length, 1, "the video is one item");
+    }
+  }
+});
+
 test("reload seed 1: inserted partial rows get stored defaults before entering a session", () => {
   const rt = createFlowLoadRuntime();
   const h = harness(undefined, { entry: rt.load });

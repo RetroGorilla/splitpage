@@ -920,7 +920,16 @@ merges as content (an `imageRef` compared by its sha; the gallery's two
 lists as sets, both sides' additions kept, never a conflict, #135; a gallery
 item that holds a video is matched by its poster link, start time included,
 and any other item by its picture, so two videos may show one thumbnail and
-a thumbnail change keeps the item (`galleryItemKey`); a link
+a thumbnail change keeps the item (`galleryItemKey`); the first item merges
+with the rest by that identity (`mergeGallery`), so moving a video to or from
+the first place keeps the other copy's edits to it, while the first place's own
+links merge as a set and a picture replaced there is still a picture conflict;
+two copies that give one video different thumbnails keep one as its thumbnail
+and the other as a picture of its own; a video one side removed keeps a
+thumbnail the other side gave it as a picture; loading, merging, the Writer
+join and the shared-document fold fold a repeated item into the first only when
+the first then holds all of it (`foldGalleryItems`), so a second picture stays a
+picture and a video kept at two places stays two items; a link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);

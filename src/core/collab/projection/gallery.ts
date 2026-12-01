@@ -1,5 +1,5 @@
-import { MAX_MORE, galleryItemKey, readAnnotation, videoLinkKey } from "../../document/gallery.ts";
-import type { VideoLink } from "../../document/gallery.ts";
+import { MAX_MORE, foldGalleryItems, readAnnotation, videoLinkKey } from "../../document/gallery.ts";
+import type { GalleryItem, VideoLink } from "../../document/gallery.ts";
 import { projectSharedGalleryFields, projectSharedGallerySlots } from "./fields.ts";
 
 type GalleryBag = Readonly<Record<string, unknown>>;
@@ -30,27 +30,20 @@ export function projectSharedGroupGallery(root: GalleryBag, members: readonly Ga
     return { itemId: record.key, beat: String(member.id), slot: slot ?? {} };
   }));
   const ordered = entries.filter(entry => !Object.keys(entry.slot).every(key => key === "imageRef") || !!entry.slot.imageRef);
-  const accumulators: { itemId: string; beat: string; slot: Record<string, unknown>; links: Map<string, VideoLink> }[] = [];
-  const pictures = new Map<string, number>();
   let changed = entries.length !== ordered.length;
-  for (const entry of ordered) {
-    const slot = { ...entry.slot };
+  const slots = ordered.map(entry => {
+    const slot: Record<string, unknown> = { ...entry.slot };
     if (Object.hasOwn(slot, "annotation") && !readAnnotation(slot.annotation)) { delete slot.annotation; changed = true; }
-    const ref = entry.slot.imageRef as { readonly sha256?: string } | null | undefined;
-    const key = ref?.sha256 ? galleryItemKey(entry.slot) : "";
-    const at = key ? pictures.get(key) : undefined, first = at === undefined ? undefined : accumulators[at];
-    if (first && at !== undefined) {
-      if (!first.slot.name && slot.name) first.slot.name = slot.name;
-      if (!first.slot.annotation && slot.annotation) first.slot.annotation = slot.annotation;
-      foldLinks(first.links, slot); changed = true;
-    } else {
-      if (key) pictures.set(key, accumulators.length);
-      const kept = new Map<string, VideoLink>(); foldLinks(kept, slot);
-      accumulators.push({ ...entry, slot, links: kept });
-    }
-  }
-  const folded: SharedProjectionGalleryOverflow[] = accumulators.map(entry => ({ itemId: entry.itemId, beat: entry.beat,
-    slot: entry.links.size ? { ...entry.slot, links: [...entry.links.values()] } : entry.slot }));
+    const kept = new Map<string, VideoLink>(); foldLinks(kept, slot);
+    if (kept.size) slot.links = [...kept.values()];
+    return slot;
+  });
+  const merged = foldGalleryItems(slots as GalleryItem[]);
+  if (merged.length !== slots.length || merged.some(({ from, item }) => JSON.stringify(item) !== JSON.stringify(slots[from]))) changed = true;
+  const folded: SharedProjectionGalleryOverflow[] = merged.map(({ from, item }) => {
+    const entry = ordered[from] as (typeof ordered)[number];
+    return { itemId: entry.itemId, beat: entry.beat, slot: item as GalleryBag };
+  });
   const overflow = folded.slice(MAX_MORE + 1);
   if (members.length === 1 && !changed && !overflow.length) return { row: { ...root }, overflow };
   const row = { ...root };

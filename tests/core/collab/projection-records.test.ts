@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectSharedBrollKeys } from "../../../src/core/collab/projection/broll.ts";
 import { projectSharedGroupGallery } from "../../../src/core/collab/projection/gallery.ts";
+import { rowSlots } from "../../../src/core/document/gallery.ts";
 import type { SharedProjectionUnit } from "../../../src/core/collab/projection/units.ts";
 import { readSharedContentRef } from "../../../src/core/collab/read-operation.ts";
 
@@ -69,6 +70,23 @@ test("folded file links keep the first details and fill a missing location", () 
     imageLinks: [{ name: "clip.mp4", size: 7, duration: 3 }],
     moreImages: [{ imageRef, links: [{ name: "clip.mp4", size: 7, duration: 9, location, poster: true }] }] }, overflow: [] },
     "a picture and a video that shows the same picture stay two items");
+});
+
+test("a group fold of one video link shown with two different pictures keeps both pictures and every link", () => {
+  const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" }, other = { ...imageRef, sha256: "c".repeat(64) };
+  const root = { id: "R1", imageRef: null }, video = { href: "https://example.test/v", poster: true };
+  for (const first of [imageRef, null]) {
+    const records = [
+      { key: "a", fields: { beat: "R1", picture: { imageRef: first }, links: [{ fields: video }, { fields: { href: "https://example.test/one" } }] } },
+      { key: "b", fields: { beat: "R2", picture: { imageRef: other, name: "Other" }, links: [{ fields: video }, { fields: { href: "https://example.test/two" } }] } }
+    ];
+    const slots = rowSlots(projectSharedGroupGallery(root, [root, { id: "R2" }], records).row);
+    assert.deepEqual(slots.map(slot => slot.ref?.sha256).filter(Boolean).sort(), [first?.sha256, other.sha256].filter(Boolean).sort());
+    assert.deepEqual(slots.flatMap(slot => slot.links.map(l => l.href)).sort(),
+      ["https://example.test/one", "https://example.test/two", "https://example.test/v"]);
+    assert.equal(slots.flatMap(slot => slot.links).filter(l => l.poster).length, 1, "the video is one item");
+    assert.ok(slots.some(slot => slot.ref?.sha256 === other.sha256 && slot.name === "Other"), "the picture keeps its name");
+  }
 });
 
 test("gallery rank wins over item ID and a blank placeholder does not take the primary picture", () => {
