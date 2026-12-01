@@ -91,6 +91,33 @@ test("the new sheet reopens as exactly its scenes: no totals, no comments", () =
   });
 });
 
+test("CSV formula prefixes are protected on export and restored on reimport", () => {
+  const beats = [
+    ["- Wide shot of host", "=2+3"],
+    ["+ Wide shot, then close", "@host"],
+    ["'=2+3", "''- Cutaway"],
+    ["Ordinary shot", "'Twas quiet"]
+  ];
+  const rows = beats.map(([visualText, audioText], i) => ({ id: "r" + i, visualText, audioText }));
+  loadTestDocument(migrateRows({ title: "Protected CSV", rows }));
+  const csv = buildCsv(liveDoc());
+  assert.deepEqual(sheet(csv).slice(1, 5).map(row => row.slice(5, 7)), [
+    ["'- Wide shot of host", "'=2+3"],
+    ["'+ Wide shot, then close", "'@host"],
+    ["''=2+3", "'''- Cutaway"],
+    beats[3]
+  ]);
+  assert.deepEqual(csvToRows(csv).map(row => [row.visualText, row.audioText]),
+    beats.map(row => row.map(escapeHtml)));
+});
+
+test("CSV import preserves leading apostrophes in external and older Splitpage sheets", () => {
+  for (const csv of ["Visual,Audio\n'- Wide,'=2+3", HEAD.join(",") + "\r\n1,,Ready,,,'- Wide,'=2+3,,,"]) {
+    assert.deepEqual(csvToRows(csv).map(row => [row.visualText, row.audioText]),
+      [[escapeHtml("'- Wide"), escapeHtml("'=2+3")]]);
+  }
+});
+
 test("a sheet exported before #169's columns reopens as its scenes, its comments left out", () => {
   const old = "﻿" + [
     "Scene,Status,Est. time,Visual,Audio",

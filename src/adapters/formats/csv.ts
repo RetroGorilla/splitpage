@@ -17,8 +17,11 @@ export interface ScriptTable {
   comments: { reply: boolean; resolved: boolean; cells: TableCell[] }[];
 }
 
+const CSV_FORMULA_PREFIX = /^'*[=+@-]/;
+
 function csvEscape(v: unknown): string {
-  const s = String(v == null ? "" : v);
+  const value = String(v == null ? "" : v);
+  const s = CSV_FORMULA_PREFIX.test(value) ? "'" + value : value;
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
@@ -39,6 +42,8 @@ export function buildBrollCsv(doc: ExportDocument, services: ExportServices = ex
 }
 
 const CSV_HEAD = ["Beat", "Start", "Status", "Read", "Read set by hand", "Visual", "Audio", "Tags", "B-roll", "Open comments"];
+// why: A quoted header distinguishes the reversible escape from literal apostrophes in older CSVs.
+const CSV_GUARDED_HEAD = CSV_HEAD.map(label => label === "Visual" ? '"Visual"' : label).join(",");
 
 function beatTagLists(doc: ExportDocument): Record<string, string[]> {
   const byBeat: Record<string, { label: string; names: string[] }[]> = {};
@@ -134,7 +139,8 @@ export function scriptTable(doc: ExportDocument, services: ExportServices = expo
 export function buildCsv(doc: ExportDocument, services: ExportServices = exportServices()): string {
   const t = scriptTable(doc, services);
   const line = function (cells: readonly TableCell[]) { return cells.map(csvEscape).join(","); };
-  const lines = [t.head.join(",")];
+  const guarded = t.beats.some(beat => beat.cells.some(cell => CSV_FORMULA_PREFIX.test(String(cell))));
+  const lines = [guarded ? CSV_GUARDED_HEAD : t.head.join(",")];
   t.beats.forEach(function (s) { lines.push(line(s.cells)); });
   t.summary.forEach(function (cells) { lines.push(line(cells)); });
   if (t.comments.length) {
@@ -146,11 +152,11 @@ export function buildCsv(doc: ExportDocument, services: ExportServices = exportS
   return "﻿" + lines.join("\r\n");
 }
 
-function parseCsv(text: unknown): string[][] {
+function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "", inQuotes = false;
-  const src = String(text || "").replace(/^\uFEFF/, "").split("").filter(function (ch) {
+  const src = text.split("").filter(function (ch) {
     const code = ch.charCodeAt(0);
     return code > 31 || code === 9 || code === 10 || code === 13;
   }).join("");
@@ -185,7 +191,9 @@ function looksLikeIndexColumn(table: readonly (readonly string[])[], from: numbe
 }
 
 export function csvToRows(text: unknown): ImportedRow[] {
-  const table = parseCsv(text);
+  const source = String(text || "").replace(/^\uFEFF/, "");
+  const guarded = source.split(/\r?\n/, 1)[0] === CSV_GUARDED_HEAD;
+  const table = parseCsv(source);
   const first = table[0];
   if (!first) return [];
   let vi: number, ai: number, start = 0;
@@ -213,7 +221,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
     const r = table[i];
     if (!r) throw new Error("Missing CSV row");
     if (ours && (r[0] || "").trim() === "Comments" && r.slice(1).every(function (c) { return !c.trim(); })) break;
-    const v = (r[vi] || "").trim(), a = (r[ai] || "").trim();
+    const v = csvImportCell(r[vi], guarded), a = csvImportCell(r[ai], guarded);
     if (!v && !a) continue;
     out.push({
       id: makeId(),
@@ -223,4 +231,9 @@ export function csvToRows(text: unknown): ImportedRow[] {
     });
   }
   return out;
+}
+
+function csvImportCell(cell: string | undefined, guarded: boolean): string {
+  const text = cell || "";
+  return (guarded && text.startsWith("'") && CSV_FORMULA_PREFIX.test(text) ? text.slice(1) : text).trim();
 }
