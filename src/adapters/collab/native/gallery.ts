@@ -1,4 +1,4 @@
-import { MAX_LINKS, MAX_MORE, galleryItemKey, galleryLinkCount, isOtherFileLink, normalizeRowGallery, rowSlots, withoutVideoLocations } from "../../../core/document/gallery.ts";
+import { galleryItemKey, isOtherFileLink, normalizeRowGallery, rowSlots, withoutVideoLocations } from "../../../core/document/gallery.ts";
 import { NATIVE_GALLERY_FIELDS, decodeNativeValue, encodeNativeValue, nativeGalleryOf, recordBag, sameNativeValue } from "./values.ts";
 
 const NO_IMAGES = { known: () => null, fromDataUrl: () => null };
@@ -23,8 +23,8 @@ export function readNativeGallery(stored: unknown): Readonly<Record<string, unkn
   if (sameNativeValue(value, normalized)) return value;
   const { moreImages, ...head } = value;
   const cover = rowSlots(head)[0];
-  if (!Array.isArray(moreImages) || !moreImages.length || moreImages.length > MAX_MORE ||
-      !cover || galleryLinkCount(cover) > MAX_LINKS || !sameNativeValue(head, normalizeNativeGallery(head))) return null;
+  if (!Array.isArray(moreImages) || !moreImages.length || !cover ||
+      !sameNativeValue(head, normalizeNativeGallery(head))) return null;
   const oldKeys = new Set([galleryItemKey({ imageRef: head.imageRef }) || galleryItemKey({ links: head.imageLinks })]);
   // why: older writers stored independently valid tiles whose thumbnails differed but whose poster links coincide
   for (const item of moreImages) {
@@ -32,7 +32,7 @@ export function readNativeGallery(stored: unknown): Readonly<Record<string, unkn
     const { imageRef, links, name, annotation, ...extra } = item;
     const oldKey = galleryItemKey({ imageRef }) || galleryItemKey(item);
     if (Object.keys(extra).length || imageRef === null || !oldKey || oldKeys.has(oldKey) ||
-        (Array.isArray(links) && (links.length > MAX_LINKS || links.some(isOtherFileLink)))) return null;
+        (Array.isArray(links) && links.some(isOtherFileLink))) return null;
     oldKeys.add(oldKey);
     const tile = { imageRef: imageRef ?? null, ...(links !== undefined && { imageLinks: links }),
       ...(name !== undefined && { imageName: name }), ...(annotation !== undefined && { imageAnnotation: annotation }) };

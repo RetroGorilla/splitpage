@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { gunzipSync } from "node:zlib";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, MessageType } from "@hocuspocus/provider";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { readSyncMessage, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
+import { readNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
 import { NativeScriptReader } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
@@ -49,6 +51,59 @@ test("a gallery written on main reopens both thumbnails and all 21 links in a st
     assert.deepEqual(row?.imageLinks, [{ href: "https://example.test/watch?t=10", poster: true },
       ...Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/" + i }))]);
   } finally { session.close(); }
+});
+
+test("a gallery written by the add-limit release preserves 210 links and both annotations through shared replay", t => {
+  const bytes = gunzipSync(Buffer.from(readFileSync(new URL("./gallery-limits-b5d4be750.b64", import.meta.url), "utf8"), "base64"));
+  const session = open({ kind: "stored-script", state: bytes });
+  const peer = open({ kind: "state", state: bytes }, "Bob");
+  t.after(session.close);
+  t.after(peer.close);
+  const image = (c: string) => ({ sha256: c.repeat(64), width: 1, height: 1, mime: "image/png" });
+  const annotation = (c: string, text: string) => ({ imageRef: image(c),
+    marks: [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text }] });
+  const poster = { href: "https://x.test/watch?t=10", poster: true };
+  const links = [poster, ...Array.from({ length: 209 }, (_, i) => ({ href: "https://x.test/" + i }))];
+  const second = { imageRef: image("b"), annotation: annotation("d", "Second") };
+  const assertGallery = (copy: Session) => {
+    const row = copy.document().rows[0];
+    assert.equal(row?.id, "A");
+    assert.deepEqual(row?.imageRef, image("a"));
+    assert.deepEqual(row?.imageAnnotation, annotation("c", "First"));
+    assert.deepEqual(row?.imageLinks, links);
+    assert.deepEqual(row?.moreImages, [second]);
+  };
+  assert.equal(session.isStoredScript(), true);
+  assertGallery(session);
+  assertGallery(peer);
+
+  unchanged(session, () => session.commands.setField(beatField("A", "imageLinks"), [...links, { href: "https://x.test/extra" }]),
+    { kind: "refused", reason: "value" });
+  const before = session.encodeState();
+  assert.equal(session.commands.joinRow("B", "A", " ").kind, "refused");
+  assert.deepEqual(session.encodeState(), before);
+
+  assert.deepEqual(session.commands.setField(status, "ready"), WRITTEN);
+  Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(session.ydoc, Y.encodeStateVector(peer.ydoc)), "peer");
+  assert.equal(peer.document().rows[0]?.status, "ready");
+  assertGallery(peer);
+  const reopened = open({ kind: "stored-script", state: peer.encodeState() }, "Bob");
+  t.after(reopened.close);
+  assertGallery(reopened);
+
+  const stored = session.ydoc.getMap<Y.Map<unknown>>("beats").get("A")?.get("gallery");
+  assert.equal(typeof stored, "string");
+  const legacy = JSON.parse(String(stored));
+  assert.ok(legacy && typeof legacy === "object" && !Array.isArray(legacy));
+  const tile = { ...second, links: [poster] };
+  for (const malformed of [
+    { ...tile, imageRef: { ...tile.imageRef, width: -1 } },
+    { ...tile, annotation: { ...tile.annotation, marks: [{ kind: "invalid" }] } },
+    { ...tile, imageRef: image("a") },
+    { ...tile, links: [poster, { size: 1, name: "notes.pdf" }] }
+  ]) {
+    assert.equal(readNativeGallery(JSON.stringify({ ...legacy, moreImages: [malformed] })), null);
+  }
 });
 
 function anchor(session: Session, from: number, to = from, target: Parameters<Session["commands"]["anchorText"]>[0] = narration) {
