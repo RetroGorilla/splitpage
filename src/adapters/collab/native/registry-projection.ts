@@ -72,7 +72,8 @@ function foldTags(tags: DocumentShape["productionTags"], roots: NativeRoots) {
         if (value && value !== fallback) values.add(value);
         for (const edit of member.unmergedEdits ?? []) if (edit.field === field) previous.add(edit.value);
       }
-      tag[field] = winner;
+      if (field === "path" && !winner) delete tag.path;
+      else tag[field] = winner;
       for (const alternative of new Set([...values, ...previous])) {
         if (alternative !== winner) edits.push({ field, value: alternative });
       }
@@ -244,6 +245,7 @@ export function projectNativeTags(stored: DocumentShape["productionTags"], roots
   for (const tag of stored) {
     if (!tag) continue;
     if (tag.owner && !people.has(tag.owner)) tag.owner = "";
+    if (tag.path === "") delete tag.path;
     hydrateTagAlternatives(tag, roots.tags);
   }
   const { tags, groups } = foldTags(stored, roots);

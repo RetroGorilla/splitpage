@@ -468,11 +468,12 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const haveTag = Object.create(null) as Record<string, boolean>;
   registry.forEach(function (t) { haveTag[registryKey((t as NonNullable<typeof t>).cat, (t as NonNullable<typeof t>).name)] = true; });
   clip.productionTags.forEach(function (t) {
-    const key = registryKey((t as NonNullable<typeof t>).cat, (t as NonNullable<typeof t>).name);
+    if (!t) return;
+    const key = registryKey(t.cat, t.name);
     if (haveTag[key]) return;
     haveTag[key] = true;
-    registry.push({ id: mintTagId((t as NonNullable<typeof t>).cat, (t as NonNullable<typeof t>).name, registry), cat: (t as NonNullable<typeof t>).cat, name: (t as NonNullable<typeof t>).name,
-                    owner: ownerFor((t as NonNullable<typeof t>).owner), notes: (t as NonNullable<typeof t>).notes || "", status: (t as NonNullable<typeof t>).status });
+    registry.push({ id: mintTagId(t.cat, t.name, registry), cat: t.cat, name: t.name,
+                    owner: ownerFor(t.owner), notes: t.notes || "", status: t.status, ...(t.path ? { path: t.path } : {}) });
   });
 
   const shots = list("brollShots");

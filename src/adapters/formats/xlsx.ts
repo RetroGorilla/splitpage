@@ -334,11 +334,13 @@ function breakdownSheet(doc: ExportDocument, L: Looks, standalone: boolean, serv
     return { cells: r.cells, styles: styles };
   });
   if (!rows.length) rows.push({ cells: ["(nothing labelled yet)"].concat(fill(t.head.length - 1, "")), styles: fill(t.head.length, L.dim) });
+  const cols = [13, 28, 11, 16, 10, 16, 9, 44, 30, 12, 22];
+  if (t.head.length > cols.length) cols.push(44);
   return {
     name: "Breakdown",
     head: t.head,
     headStyles: fill(t.head.length, L.head),
-    cols: [13, 28, 11, 16, 10, 16, 9, 44, 30, 12, 22],
+    cols,
     rows: rows
   };
 }

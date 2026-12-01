@@ -26,7 +26,7 @@ export type DocumentComment = {
   [key: string]: unknown;
 };
 
-export type UnmergedTagEdit = { field: "notes" | "owner" | "status"; value: string };
+export type UnmergedTagEdit = { field: "notes" | "owner" | "status" | "path"; value: string };
 
 export type DocumentTag = {
   id?: string | undefined;
@@ -34,6 +34,7 @@ export type DocumentTag = {
   name: string;
   owner?: string | undefined;
   notes?: string | undefined;
+  path?: string | undefined;
   status?: string | undefined;
   sharedFold?: true | undefined;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;

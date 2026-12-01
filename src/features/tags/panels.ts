@@ -353,7 +353,7 @@ export function tagAllMentions(key: string | null) {
 
 function unmergedTagEditsHtml(item: PresentedProductionEntry): string {
   return (item.unmergedEdits ?? []).map(({ field, value }) => {
-    const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : "Status";
+    const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : field === "path" ? "File path / link" : "Status";
     const text = field === "owner" ? personById(value)?.name ?? value : field === "status" ? tagStatus(value)?.label ?? value : value;
     return '<dt>Unmerged edit · ' + label + '</dt><dd>' + escapeHtml(text).replace(/\n/g, '<br>') + '</dd>';
   }).join("");

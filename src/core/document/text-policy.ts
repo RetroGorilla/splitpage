@@ -1,6 +1,8 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import type { IdSource, ImageRef } from "./ports.ts";
 
+export const PATH_MAX = 1024;
+
 export function safeImageSrc(src: unknown): string | null {
   if (typeof src !== "string") return null;
   return /^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]*$/.test(src) ? src : null;
