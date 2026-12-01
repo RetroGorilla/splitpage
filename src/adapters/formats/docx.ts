@@ -990,6 +990,10 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
           break;
         }
         case "ins":
+        case "moveTo":
+        case "customXml":
+        case "dir":
+        case "bdo":
         case "smartTag":
         case "fldSimple":
           appendRuns(child, href);

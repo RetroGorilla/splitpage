@@ -103,6 +103,39 @@ test("Word import skips deleted runs inside a hyperlink", async () => {
   assert.deepEqual(plainRows(imported.rows), [{ v: "", a: "Kept." }]);
 });
 
+test("Word import keeps moved text only at its destination", async () => {
+  const paragraph = '<w:p><w:r><w:t xml:space="preserve">A </w:t></w:r>' +
+    '<w:moveFrom w:id="1"><w:r><w:t>Old position.</w:t></w:r></w:moveFrom>' +
+    '<w:r><w:t xml:space="preserve">B </w:t></w:r>' +
+    '<w:moveTo w:id="2"><w:r><w:t>New position.</w:t></w:r></w:moveTo></w:p>';
+  const imported = await docxToRows(asFile(foreignDocx(paragraph)));
+  assert.deepEqual(plainRows(imported.rows), [{ v: "", a: "A B New position." }]);
+});
+
+test("Word import preserves wrapped hyperlink text and its destination", async () => {
+  const href = "https://example.com/chapter";
+  const relationshipNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const paragraph = '<w:p><w:hyperlink xmlns:r="' + relationshipNS + '" r:id="rId1">' +
+    '<w:r><w:t>Start</w:t></w:r>' +
+    '<w:moveTo w:id="1"><w:r><w:t xml:space="preserve"> moved</w:t></w:r></w:moveTo>' +
+    '<w:customXml w:element="label"><w:r><w:t xml:space="preserve"> custom</w:t></w:r></w:customXml>' +
+    '<w:dir w:val="rtl"><w:r><w:t xml:space="preserve"> direction</w:t></w:r></w:dir>' +
+    '<w:bdo w:val="ltr"><w:r><w:t xml:space="preserve"> override</w:t></w:r></w:bdo>' +
+    '<w:r><w:t xml:space="preserve"> end</w:t></w:r></w:hyperlink></w:p>';
+  const relationships = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="' + relationshipNS + '/hyperlink" Target="' + href + '" TargetMode="External"/>' +
+    '</Relationships>';
+  const bytes = zipWrite([
+    { name: "word/document.xml", data: strBytes(W_DOC(paragraph)) },
+    { name: "word/_rels/document.xml.rels", data: strBytes(relationships) }
+  ]);
+  const imported = await docxToRows(asFile(bytes));
+  assert.deepEqual(plainRows(imported.rows), [{ v: "", a: "Start moved custom direction override end" }]);
+  const html = new DOMParser().parseFromString(imported.rows[0].audioText, "text/html");
+  assert.deepEqual(Array.from(html.querySelectorAll("a"), link => [link.textContent.trim(), link.getAttribute("href")]),
+    ["Start", "moved", "custom", "direction", "override", "end"].map(text => [text, href]));
+});
+
 test("a user's own Word document with a Comments heading still imports it and what follows", async () => {
   const body = para("My script", "Title") +
     table("TableGrid", [["Visual", "Audio"], ["Opening shot", "Hello there."]]) +
