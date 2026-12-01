@@ -141,6 +141,103 @@ test("shared Split and Writer title editing supports buffered typing, deletes, p
   assert.deepEqual(f.notices(), []);
 });
 
+function pasteText(target, text) {
+  const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { types: ["text/plain"], getData: type => type === "text/plain" ? text : "" } });
+  target.dispatchEvent(paste);
+  return paste.defaultPrevented;
+}
+
+test("shared Split title typing counts UTF-16 units and keeps surrogate pairs whole", async t => {
+  const full = "a".repeat(300);
+  const f = await enter(t, { title: full });
+  const input = docTitle();
+  input.focus();
+  input.setSelectionRange(300, 300);
+  assert.equal(beforeInput(input, "insertText", "x"), true);
+  await wait();
+  assert.equal(input.value, full);
+  assert.equal(hook.read().app.title, full);
+  assert.equal(hook.read().peer.title, full);
+
+  input.setSelectionRange(299, 300);
+  assert.equal(beforeInput(input, "insertText", "\u{1F3AC}"), true);
+  await wait();
+  assert.equal(input.value, full);
+  assert.equal(hook.read().app.title, full);
+  assert.equal(hook.read().peer.title, full);
+
+  input.setSelectionRange(298, 300);
+  assert.equal(beforeInput(input, "insertText", "\u{1F3AC}b"), true);
+  await wait();
+  const emoji = "a".repeat(298) + "\u{1F3AC}";
+  assert.equal(hook.read().app.title, emoji);
+  assert.equal(hook.read().peer.title, emoji);
+  assert.deepEqual(f.notices(), []);
+});
+
+test("shared Writer title paste cuts the inserted text and preserves a space that fits", async t => {
+  const prefix = "a".repeat(294);
+  const f = await enter(t, { title: prefix + "END" });
+  writerControls().openWriter();
+  const wt = writerTitle();
+  wt.focus();
+  wt.setSelectionRange(294, 294);
+  assert.equal(pasteText(wt, "go more"), true);
+  await tick();
+  assert.equal(wt.value, prefix + "go END");
+  assert.equal(hook.read().app.title, wt.value);
+  assert.equal(hook.read().peer.title, wt.value);
+  assert.equal(wt.selectionStart, 297);
+
+  wt.setSelectionRange(0, 300);
+  assert.equal(pasteText(wt, "b".repeat(350) + "END"), true);
+  await tick();
+  assert.equal(wt.value, "b".repeat(300));
+  assert.equal(hook.read().app.title, wt.value);
+  assert.equal(hook.read().peer.title, wt.value);
+  assert.deepEqual(f.notices(), []);
+});
+
+for (const buffered of [false, true]) {
+  test(`shared title composition is capped ${buffered ? "inside a typing draft" : "on its own"}`, async t => {
+    const prefix = "a".repeat(buffered ? 298 : 299);
+    const f = await enter(t, { title: prefix });
+    const input = docTitle();
+    input.focus();
+    input.setSelectionRange(prefix.length, prefix.length);
+    if (buffered) assert.equal(beforeInput(input, "insertText", "b"), true);
+    const original = input.value;
+    input.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, cancelable: true }));
+    input.value = original + "日本";
+    input.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true, data: "日本" }));
+    input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "日本" }));
+    await tick();
+    assert.equal(input.value, original + "日");
+    assert.equal(hook.read().app.title, input.value);
+    assert.equal(hook.read().peer.title, input.value);
+    assert.deepEqual(f.notices(), []);
+  });
+}
+
+test("a shared composition that does not fit leaves the selected title text intact", async t => {
+  const full = "a".repeat(300);
+  const f = await enter(t, { title: full });
+  const input = docTitle();
+  input.focus();
+  input.setSelectionRange(299, 300);
+  const film = "\u{1F3AC}";
+  input.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, cancelable: true }));
+  input.value = full.slice(0, 299) + film;
+  input.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true, data: film }));
+  input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: film }));
+  await tick();
+  assert.equal(input.value, full);
+  assert.equal(hook.read().app.title, full);
+  assert.equal(hook.read().peer.title, full);
+  assert.deepEqual(f.notices(), []);
+});
+
 test("two copies editing the title at once converge and undo/redo independently", async t => {
   const f = await enter(t, { title: "Pilot" });
   const input = docTitle();

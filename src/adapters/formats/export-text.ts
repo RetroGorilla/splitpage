@@ -351,13 +351,17 @@ export function mdBeatCellSource(row: Row, i: number, model?: boolean, assets?: 
   };
 }
 
+export function markdownTitleLine(title: string): string {
+  return "# " + (title || "Untitled Script");
+}
+
 export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions | null, services: ExportServices = exportServices()): string {
   const s = doc.document;
   const exporting = !!(opts && opts.export);
   const limit = exporting ? opts?.beats : undefined;
   const assets = (opts && opts.assets) || null;
   const lines: string[] = [];
-  lines.push("# " + (s.title || "Untitled Script"));
+  lines.push(markdownTitleLine(s.title));
   lines.push("");
   if (exporting && s.rows.length) {
     lines.push("_" + exportMetaLine(exportFacts(doc, services)) + "_");

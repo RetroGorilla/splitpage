@@ -116,6 +116,7 @@ const RESOURCE_ROWS = {
   prompterMicrophone: ["#pp-mic change/B"],
   sceneControls: ["document pointerdown/C", "document pointercancel/B", "window blur/B", "document click/B", "document dragstart/C", "document dragover/C", "document drop/C", "document dragend/C", "document keydown/B"],
   phoneBar: ["#phone-bar click/B"],
+  commentBackdropFocus: ["#comment-modal mousedown/B"],
   sharedTestHook: ["document compositionstart/C", "document compositionend/C"],
   presentChoices: ["#btn-present-more click/B", "#btn-present-more keydown/B", "#present-menu-browser click/B", "#present-menu keydown/B", "#present-split focusout/B"],  writerZoom: ["#writer wheel/B"],
   sharedBanners: [

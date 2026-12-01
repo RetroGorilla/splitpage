@@ -8,6 +8,7 @@ import {
 } from "./beat-clip.ts";
 import { pasteBeatsCommand, removeBeatsCommand } from "../../application/commands/beats.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
+import { galleryOverflowNotice } from "../../application/effects/gallery-overflow.ts";
 import { EVERY_OVERLAY, inFront } from "../../application/screen.ts";
 import { IS_MAC } from "../common/key-chips.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
@@ -467,7 +468,7 @@ function afterCut(w: BeatPayload) {
 function announceCut(w: BeatPayload, entry: ReturnType<BeatSelectPorts["undo"]["last"]>) {
   const msg = count(w.ids.length) + ((ports as BeatSelectPorts).sharing() ? " cut" : " cut — paste them with Ctrl+V");
   if (w.out.leftOut.length) announceLeftOut(msg, w.out.leftOut);
-  else offerUndo(msg, entry);
+  else offerUndo(msg + ".", entry);
 }
 
 function runBeatCommand(command: Command) {
@@ -496,12 +497,12 @@ export function deleteSelectedBeats() {
   if (!ids.length) return;
   closeBeatMenu();
   const entry = takeOut(ids);
-  if (entry !== REFUSED) offerUndo(count(ids.length) + " deleted", entry);
+  if (entry !== REFUSED) offerUndo(count(ids.length) + " deleted.", entry);
 }
 
-function offerUndo(msg: string, entry: ReturnType<BeatSelectPorts["undo"]["last"]>) {
-  if (!entry) { (ports as BeatSelectPorts).notices.show(msg + ".", "ok"); return; }
-  (ports as BeatSelectPorts).notices.showAction(msg + ".", "ok", "Undo", function () {
+function offerUndo(msg: string, entry: ReturnType<BeatSelectPorts["undo"]["last"]>, tone: "ok" | "warn" = "ok") {
+  if (!entry) { (ports as BeatSelectPorts).notices.show(msg, tone); return; }
+  (ports as BeatSelectPorts).notices.showAction(msg, tone, "Undo", function () {
     if ((ports as BeatSelectPorts).undo.last() === entry) (ports as BeatSelectPorts).undo.undo();
     else (ports as BeatSelectPorts).notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
   });
@@ -524,7 +525,8 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   }
   const entry = (ports as BeatSelectPorts).undo.last();
   const msg = opts.message || count((res as NonNullable<typeof res>).rowIds.length) + " pasted";
-  offerUndo(msg, entry === before ? null : entry);
+  const overflow = galleryOverflowNotice((ports as BeatSelectPorts).document.current(), (res as NonNullable<typeof res>).galleryOverflow);
+  offerUndo(overflow || msg + ".", entry === before ? null : entry, overflow ? "warn" : "ok");
   const want = clip.refs.filter(function (sha: string) { return clip.carried.indexOf(sha) === -1; });
   if (want.length) {
     (ports as BeatSelectPorts).pictures.ensureBytes(want).then(function (missing) {

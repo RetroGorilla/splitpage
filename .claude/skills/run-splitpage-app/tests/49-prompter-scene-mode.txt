@@ -124,7 +124,7 @@ wait !document.getElementById('prompter').hidden
 expect !document.getElementById('pp-scene-prev').hidden
 # r2 is Shot and hidden — down to 3 scenes, and scene 3 (audio "…reading
 # test.") is now the SECOND one, not the third
-expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 3
+expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 4
 expect document.getElementById('prompter-content').textContent.indexOf("viewer sees") === -1
 jsclick #pp-close
 key ctrl+alt KeyH

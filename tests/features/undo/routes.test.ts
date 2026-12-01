@@ -289,3 +289,50 @@ test("dispose removes every listener and releases once; a remount replays exactl
   assert.deepEqual(tallies.map((t) => t.added - t.removed), [0, 0, 0]);
   assert.equal(h.state.releases, 2);
 });
+
+test("a focused button inside the script, such as a gallery tile, undoes once, and a cell keeps its own route", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  const tile = p.doc.createElement("button");
+  p.byId("rows").append(tile);
+  tile.focus();
+  const e = keydown(p, tile, "z", { ctrlKey: true });
+  assert.deepEqual(h.replays, ["undo"]);
+  assert.equal(e.defaultPrevented, true);
+  h.replays.length = 0;
+  const cell = keydown(p, p.byId("rows-script"), "z", { ctrlKey: true });
+  assert.deepEqual(h.replays, []);
+  assert.equal(cell.defaultPrevented, false);
+  routes.dispose();
+});
+
+test("the window fallback leaves the Writer and IME composition alone, also while a script button is focused", () => {
+  const p = page();
+  const writer = p.byId("writer-doc");
+  writer.setAttribute("contenteditable", "true");
+  writer.setAttribute("data-undo-owner", "document");
+  Object.defineProperty(writer, "isContentEditable", { value: true });
+  const h = harness(p);
+  const routes = h.mount();
+  writer.focus();
+  const composing = (target: EventTarget, key: string, extra: KeyboardEventInit): KeyboardEvent => {
+    const e = new p.win.KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true, ...extra });
+    target.dispatchEvent(e);
+    return e;
+  };
+  for (const e of [
+    composing(writer, "z", { isComposing: true }),
+    composing(writer, "y", { isComposing: true }),
+    composing(writer, "z", { keyCode: 229 }),
+    keydown(p, writer, "z", { ctrlKey: true }),
+    keydown(p, writer, "y", { ctrlKey: true })
+  ]) assert.equal(e.defaultPrevented, false);
+  assert.deepEqual(h.replays, []);
+  const tile = p.doc.createElement("button");
+  p.byId("rows").append(tile);
+  tile.focus();
+  assert.equal(composing(tile, "z", { isComposing: true }).defaultPrevented, false);
+  assert.deepEqual(h.replays, []);
+  routes.dispose();
+});

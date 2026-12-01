@@ -13,6 +13,7 @@ function setup() {
   let name = "";
   let colour = "";
   const edits = fakeEdits();
+  const notices = fakeNotices();
   const doc = migrateRows({ title: "Test", wordsPerMinute: 120, targetSeconds: 60, rows: [] }, fakeMigration().ports);
   const ports: DocumentChromePorts = {
     document: fakeDocument(doc).document,
@@ -22,10 +23,10 @@ function setup() {
       nameOf: () => "commentAuthor"
     },
     personColors: { personColor: () => PERSON_COLORS[0] ?? "" },
-    edits: edits.edits, notices: fakeNotices().notices
+    edits: edits.edits, notices: notices.notices
   };
   const owner: DocumentChromeControl = startDocumentChrome(ports);
-  return { owner, edits, name: () => name, colour: () => colour };
+  return { owner, edits, notices, name: () => name, colour: () => colour };
 }
 
 test("the identity chip, name and colour controls read and change their named ports", () => {
@@ -71,4 +72,24 @@ test("WPM and target popovers dispatch the existing commands", () => {
   remounted.owner.promptForName();
   assert.equal(document.querySelectorAll("#identity-editor").length, 1);
   remounted.owner.dispose();
+});
+
+test("a reading speed outside 60 to 400 keeps the popover open, says so and runs nothing", () => {
+  const f = setup();
+  f.owner.promptForWpm();
+  for (const value of ["450", "59", "0", "", "59.9", "400.1"]) {
+    const input = document.getElementById("wpm-input") as HTMLInputElement;
+    input.value = value;
+    (document.getElementById("wpm-save") as HTMLButtonElement).click();
+    assert.ok(document.getElementById("wpm-editor"), value);
+    assert.equal(input.getAttribute("aria-invalid"), "true", value);
+    assert.deepEqual(f.edits.ran, [], value);
+  }
+  assert.deepEqual(f.notices.shown.map((n) => [n.message, n.kind]), Array(6).fill(["Reading speed unchanged — use 60 to 400 words a minute.", "error"]));
+  const input = document.getElementById("wpm-input") as HTMLInputElement;
+  input.value = "400";
+  input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.deepEqual(f.edits.ran.map((command) => command.name), ["set-words-per-minute"]);
+  assert.equal(document.getElementById("wpm-editor"), null);
+  f.owner.dispose();
 });

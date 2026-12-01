@@ -1,5 +1,6 @@
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { TransitionPorts } from "./ports.ts";
+import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 
 export type Incoming =
   | { readonly document: ValidatedDocument }
@@ -14,6 +15,7 @@ export interface Arrival<D> {
 
 export interface Opening<D> extends Arrival<D> {
   readonly writtenOut?: boolean | undefined;
+  readonly onGalleryOverflow?: ReportGalleryOverflow;
 }
 
 export interface Restoration {
@@ -41,8 +43,8 @@ export interface Transitions<D> {
 }
 
 export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> {
-  function enter(from: Incoming): ValidatedDocument {
-    return "document" in from ? from.document : ports.entry(from.raw);
+  function enter(from: Incoming, onGalleryOverflow?: ReportGalleryOverflow): ValidatedDocument {
+    return "document" in from ? from.document : ports.entry(from.raw, onGalleryOverflow);
   }
 
   function keep(arrival: Arrival<D>): boolean {
@@ -65,7 +67,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
   }
 
   function open(opening: Opening<D>): Arrived {
-    const doc = enter(opening.from);
+    const doc = enter(opening.from, opening.onGalleryOverflow);
     const kept = keep(opening);
     return settle(opening, doc, opening.writtenOut, arrive(doc, null, kept));
   }

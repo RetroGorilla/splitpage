@@ -12,7 +12,6 @@ import {
   bulkTagCell,
   collectTagsFromRows,
   deriveProductionIndex,
-  holdsMedia,
   missingRegistryTags,
   planQuickAdd,
   planRegistryHealing,
@@ -20,6 +19,7 @@ import {
 } from "../../../src/core/production/tags.ts";
 import type { CueSnapshot, HealingPlan, MediaTagWriter, ProductionIndex, RegistryTag } from "../../../src/core/production/tags.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
+import { holdsMedia } from "../../../src/core/text/runs.ts";
 import { maskTokens, newTokens } from "../../../src/test/golden-helpers.mjs";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migratedThenSet } from "../migrate-ports.ts";
@@ -84,7 +84,7 @@ function anchorAll(doc: Live, ids: IdSource): number {
     const cell = readers.cellOf(row.visualText);
     const todo = brollAnchorTodo(cell, row.id, plan);
     if (!todo.length) return;
-    assert.equal(holdsMedia(row.visualText), false);
+    assert.equal(holdsMedia(stored.decode(row.visualText)), false);
     const res = anchorBrollCell(cell, todo);
     if (res.anchored) row.visualText = toHtml(res.cell);
     total += res.anchored;
@@ -113,7 +113,7 @@ function occurrencesOf(doc: Doc, names: { cat: string; name: string }[]): unknow
     });
     const visualColumnCount = { hits: 0, inTags: 0, skipped: 0 };
     doc.rows.forEach((r) => {
-      const res = bulkTagCell(r.visualText, name, cat, name, false, true, readers, NO_MEDIA);
+      const res = bulkTagCell(r.visualText, name, cat, name, false, true, { cellOf: readers.cellOf, scriptCellOf: stored.decode }, NO_MEDIA);
       visualColumnCount.hits += res.hits;
       visualColumnCount.inTags += res.inTags;
       visualColumnCount.skipped += res.skipped;

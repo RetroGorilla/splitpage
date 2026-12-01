@@ -1,5 +1,6 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
+import { holdsMedia } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { cellRuns, cellTextCommand } from "../commands/cell-text.ts";
 import type { CellRecords } from "../commands/cell-text.ts";
@@ -84,10 +85,6 @@ export interface CellEditing<E, Html = never> {
   readonly moveRow: (rowId: string, targetId: string, after: boolean) => void;
 }
 
-function holdsMedia(html: string): boolean {
-  return html.indexOf("<img") !== -1 || html.indexOf("video-embed-card") !== -1;
-}
-
 function isTextField(field: string | null): field is "visualText" | "audioText" {
   return field === "visualText" || field === "audioText";
 }
@@ -133,7 +130,7 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     const doc = ports.document();
     const row = doc ? doc.rows[idx] : undefined;
     const html = row ? row[at.field] || "" : "";
-    if (holdsMedia(html)) return null;
+    if (holdsMedia(ports.decode.withMedia(html))) return null;
     const sel = page.selection(cell);
     if (separate) ports.undo.breakCoalescing();
     return { rowId: at.rowId as string, field: at.field, html: html, sel: sel };

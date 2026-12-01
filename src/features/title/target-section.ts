@@ -38,13 +38,15 @@ export function wireTargetSection(ports: TargetSectionPorts, wrap: HTMLElement, 
   function commit() {
     const text = (input as HTMLInputElement).value.trim();
     const secs = parseBeatLength(text);
-    if (typeof secs === "number" && isNaN(secs)) {
+    if (typeof secs === "number" && (isNaN(secs) || secs === 0)) {
       (input as HTMLInputElement).setAttribute("aria-invalid", "true");
-      ports.notices.show("That isn’t a length — try 2:00, 90 or 1m30s. Leave it empty for no target.", "error");
+      ports.notices.show(secs === 0
+        ? "A target needs at least 1 second — try 2:00, 90 or 1m30s. Leave it empty for no target."
+        : "That isn’t a length — try 2:00, 90 or 1m30s. Leave it empty for no target.", "error");
       (input as HTMLInputElement).select();
       return;
     }
-    setTargetLength(ports, secs || null);
+    setTargetLength(ports, secs);
     close();
   }
   input.addEventListener("keydown", function (e) {

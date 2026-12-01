@@ -1,6 +1,7 @@
 import type { SharedOperation } from "../../core/collab/operations.ts";
 import type { SharedCommandDescription } from "../../core/collab/undo-record.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
+import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { FlowSelectionPair } from "../../core/flow/flow.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } from "./change-set.ts";
@@ -82,7 +83,7 @@ export interface AttributionPort {
 }
 
 export interface SessionPorts {
-  entry: DocumentEntry;
+  entry: (raw: Parameters<DocumentEntry>[0], onGalleryOverflow?: ReportGalleryOverflow) => ReturnType<DocumentEntry>;
   undo: UndoPort;
   effects: EffectPort;
   capability: CapabilityPort;
@@ -125,7 +126,7 @@ export interface StandaloneDocumentSession {
   absorbDisk: (raw: unknown) => ValidatedDocument | null;
   absorbRecovery: (raw: unknown) => ValidatedDocument | null;
   absorbMerged: (kind: "disk" | "recovery", merged: ValidatedDocument | null) => ValidatedDocument | null;
-  absorbReload: (content: ReloadedContent) => ValidatedDocument | null;
+  absorbReload: (content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow) => ValidatedDocument | null;
   settle: (kind: AbsorbedKind) => void;
   replay: (replay: Replay) => CommandOutcome;
   amend: (amendment: Replay) => CommandOutcome;
@@ -307,10 +308,10 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     return doc;
   }
 
-  function absorbReload(content: ReloadedContent): ValidatedDocument | null {
+  function absorbReload(content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow): ValidatedDocument | null {
     const doc = document;
     if (!doc) return null;
-    const next = ports.entry(copied({ ...doc, title: content.title, rows: content.rows }));
+    const next = ports.entry(copied({ ...doc, title: content.title, rows: content.rows }), onGalleryOverflow);
     takeInPlace(doc, next);
     ports.undo.absorbReload();
     announce(changeOf("reload", WHOLE_DOCUMENT));

@@ -98,7 +98,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     },
     commit,
     undo: dir => { if (isCurrent()) ports.undo.step(dir); },
-    notice: text => { ports.notice(text, "ok"); },
+    notice: (text, tone) => { ports.notice(text, tone ?? "ok"); },
     changed: ports.changed,
     ...(ports.selectionPlaced ? { selectionPlaced: ports.selectionPlaced } : {}),
     selectionMoved: () => { ports.selectionMoved(); visual?.refresh(); },

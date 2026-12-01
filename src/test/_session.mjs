@@ -19,7 +19,7 @@ export function startTestSession(deps) {
   const stopGuard = documentGuardStarted() ? () => {} : startDocumentGuard(false, console.error);
   const stopIndex = wireProductionIndex({ cell: bulkTagCell, stamp: stampRow });
   try {
-    const stopSession = startSessionBridge(legacySessionPorts(Object.assign({ entry: migrateRows }, deps)));
+    const stopSession = startSessionBridge(legacySessionPorts(Object.assign({ entry: (raw, onGalleryOverflow) => migrateRows(raw, undefined, onGalleryOverflow) }, deps)));
     return () => {
       try { stopSession(); } finally { stopIndex(); stopGuard(); }
     };

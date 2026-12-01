@@ -80,6 +80,40 @@ test("media cells retain the exact video card when renaming or unwrapping tags",
   assert.equal(retagMentions(text, doc, [mug]), 1);
 });
 
+test("media cells retain the exact picture when renaming or unwrapping tags", () => {
+  const picture = '<img class="comment-img" data-blob="' + "a".repeat(64) + '">';
+  const doc = documentWith([{ id: "r1", visualText: tag("prop", "Mug", "mug") + " " + picture, audioText: "" }]);
+  assert.deepEqual(retagRewrites(text, [mug], "Cup")(doc), [
+    { rowId: "r1", field: "visualText", html: tag("prop", "Cup", "mug") + " " + picture }
+  ]);
+  assert.deepEqual(retagRewrites(text, [mug], null)(doc), [
+    { rowId: "r1", field: "visualText", html: "mug " + picture }
+  ]);
+});
+
+test("a cell whose text or link address only names a picture or video card keeps its tags and comments (#1912)", () => {
+  const named = '<span class="cmt-anchor" data-cmt="c1">' + tag("prop", "Mug", "video-embed-card &lt;img x&gt;") + "</span>";
+  const linked = '<a href="https://e.x/video-embed-card/&lt;img&gt;" target="_blank" rel="noopener">' + tag("prop", "Mug", "clip") + "</a>";
+  const cue = '<span class="audio-cue">SFX: door slam</span>';
+  const audio = cue + "<br>The " + named + " and " + linked;
+  const doc = documentWith([{ id: "r1", visualText: "", audioText: audio }]);
+  const slam = [{ cat: "sound", name: "door slam" }];
+  assert.deepEqual(retagRewrites(text, slam, "Knock")(doc), [
+    { rowId: "r1", field: "audioText", html: '<span class="audio-cue">SFX: Knock</span>' + audio.slice(cue.length) }
+  ]);
+  assert.deepEqual(retagRewrites(text, slam, null)(doc), [
+    { rowId: "r1", field: "audioText", html: "SFX: door slam" + audio.slice(cue.length) }
+  ]);
+  assert.deepEqual(retagRewrites(text, [mug], "Cup")(doc), [
+    { rowId: "r1", field: "audioText", html: audio.split('data-tag-name="Mug"').join('data-tag-name="Cup"') }
+  ]);
+  assert.deepEqual(retagRewrites(text, [mug], null)(doc), [
+    { rowId: "r1", field: "audioText", html: cue + '<br>The <span class="cmt-anchor" data-cmt="c1">video-embed-card &lt;img x&gt;</span> and ' +
+      '<a href="https://e.x/video-embed-card/&lt;img&gt;" target="_blank" rel="noopener">clip</a>' }
+  ]);
+  assert.equal(retagMentions(text, doc, slam), 1);
+});
+
 test("null documents, absent tags and empty selections return exact empty results", () => {
   const doc = documentWith([{ id: "r1", visualText: "plain", audioText: null }]);
   assert.equal(retagMentions(text, null, [mug]), 0);
