@@ -1,0 +1,41 @@
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+
+await bootApp();
+after(closeApp);
+
+const { migrateRows } = await import("../bootstrap/document-ports.ts");
+const { standaloneHtmlFor } = await import("../adapters/page/standalone-html.ts");
+const { captureExportDocument } = await import("../bootstrap/wiring/export-capture.ts");
+const { parseProjectFileState } = await import("../adapters/formats/project-file.ts");
+const { loadTestDocument } = await import("./_document.mjs");
+const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
+
+function exported(title) {
+  loadTestDocument(migrateRows({
+    docId: "d" + "7".repeat(32), title, titleOrigin: "user",
+    rows: [{ id: "r1", status: "todo", visualText: "Wide", audioText: "<b>Spoken</b> line" }]
+  }));
+  confirmSavedNow();
+  return standaloneHtmlFor(captureExportDocument(), { title: title + " SplitShare", description: "A script" });
+}
+
+function scripts(html) {
+  const doc = new window.DOMParser().parseFromString(html, "text/html");
+  return { doc, list: [...doc.querySelectorAll("script")].map(s => [s.id, s.type, s.getAttribute("src"), s.parentElement.tagName]) };
+}
+
+for (const title of ["a <!--<script b", "Understanding <!--<script> tags -->", "Close </script><script>x()</script>"]) {
+  test(`#1897: a SplitShare export titled ${JSON.stringify(title)} keeps one data script and every app script, and reopens with its title`, async () => {
+    const plain = scripts(exported("Plain title"));
+    const html = exported(title);
+    const parsed = scripts(html);
+    assert.deepEqual(parsed.list, plain.list);
+    assert.equal(parsed.doc.querySelectorAll("#state-data").length, 1);
+    assert.equal(JSON.parse(parsed.doc.getElementById("state-data").textContent).title, title);
+    const opened = await parseProjectFileState(new File([html], "export.html", { lastModified: 1 }));
+    assert.equal(opened.kind, "html");
+    assert.equal(opened.state.title, title);
+  });
+}

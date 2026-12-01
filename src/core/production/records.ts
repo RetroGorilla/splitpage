@@ -1,7 +1,7 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
 import { normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
-import { cappedText } from "../document/text-policy.ts";
+import { cappedLongText, cappedText, codePointPrefix, plainText } from "../document/text-policy.ts";
 import type { DocumentShot, DocumentTag } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
 import { newRegistryTag, registryEntry, registryIndex } from "./tags.ts";
@@ -27,6 +27,8 @@ export interface LiveRecords {
 }
 
 export const PERSON_NAME_MAX = 60;
+
+const TAG_NOTES_MAX = 2000;
 
 export function registryEntryOf(doc: RegistryHolder | null, cat: string, name: unknown): RegistryTag | null {
   return doc ? registryEntry(doc.productionTags, cat, name) : null;
@@ -154,6 +156,47 @@ export function renameBrollProps(doc: LiveRecords, fromId: string | null | undef
   return changed;
 }
 
+export interface MergedTagNotes {
+  readonly notes: string;
+  readonly whole: boolean;
+}
+
+function storedTagNotes(notes: string): string {
+  return cappedLongText(plainText(notes), TAG_NOTES_MAX);
+}
+
+function asLines(notes: string): string {
+  return "\n" + notes.replace(/\r\n?/g, "\n") + "\n";
+}
+
+function graphemePrefix(text: string, room: number): string {
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return codePointPrefix(text, room);
+  let out = "", used = 0;
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    used += [...segment].length;
+    if (used > room) break;
+    out += segment;
+  }
+  return out;
+}
+
+export function mergedTagNotes(kept: string, added: string): MergedTagNotes {
+  if (!added || asLines(kept).includes(asLines(added))) return { notes: kept, whole: true };
+  if (!kept) return { notes: added, whole: true };
+  for (const notes of [kept + "\n" + added, added + "\n" + kept]) {
+    if (storedTagNotes(notes) === notes) return { notes, whole: true };
+  }
+  const room = graphemePrefix(added, Math.max(0, TAG_NOTES_MAX - [...kept].length - 1));
+  // why: a saved note keeps no <...> span, so the added part stops before a ">" after the kept note's "<",
+  // or before a "<" ahead of the kept note's ">"; the order that keeps more of it wins.
+  const after = (kept.includes("<") ? room.split(">")[0] ?? "" : room).trimEnd();
+  const before = (kept.includes(">") ? room.split("<")[0] ?? "" : room).trimEnd();
+  const candidates = [after.trim() ? kept + "\n" + after : kept, before.length > after.length && before.trim() ? before + "\n" + kept : kept]
+    .filter(notes => storedTagNotes(notes) === notes);
+  const notes = candidates.reduce((best, notes) => (notes.length > best.length ? notes : best), kept);
+  return { notes, whole: false };
+}
+
 export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string, newName: string): boolean {
   let merged = false;
   if (registryKey(cat, newName) !== registryKey(cat, oldName)) {
@@ -161,7 +204,8 @@ export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string
     const oldEntry = registryEntry(doc.productionTags, cat, oldName);
     if (collision && oldEntry && collision !== oldEntry) {
       if (!collision.owner && oldEntry.owner) collision.owner = oldEntry.owner;
-      if (!collision.notes && oldEntry.notes) collision.notes = oldEntry.notes;
+      const notes = mergedTagNotes(collision.notes ?? "", oldEntry.notes ?? "").notes;
+      if (notes !== (collision.notes ?? "")) collision.notes = notes;
       if (tagStatusRank(oldEntry.status) > tagStatusRank(collision.status)) collision.status = oldEntry.status;
       const at = doc.productionTags.indexOf(oldEntry);
       if (at !== -1) doc.productionTags.splice(at, 1);

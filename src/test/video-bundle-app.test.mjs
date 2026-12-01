@@ -5,6 +5,8 @@ import { confirmSavedNow, saveDoc, setAutoSaveEnabled, unsavedChanges } from "..
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
 import { currentDocument, standaloneSession } from "../bootstrap/wiring/session-owner.ts";
 
+window.Element.prototype.scrollBy = function () {};
+window.Element.prototype.scrollIntoView = function () {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 
@@ -225,6 +227,100 @@ test("a drop that lands while a Save As writes gets no prompt and keeps its path
     assert.equal(document.getElementById("bundle-modal").hidden, false, "once the save is over, dropping again asks");
     document.getElementById("bundle-decline").click();
   } finally {
+    window.__desktopTest.restoreBackend();
+    document.getElementById("toast-host").replaceChildren();
+  }
+});
+
+test("two videos dropped on a beat with one free gallery place offer to move or copy only the one added", async () => {
+  setAutoSaveEnabled(false);
+  const fake = window.__desktopTest.makeFakeBackend();
+  fake._videoPaths = { "first.mp4": "C:\\Drops\\first.mp4", "second.mp4": "C:\\Drops\\second.mp4" };
+  window.__desktopTest.setBackend(fake);
+  const sha = (i) => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
+  const nearlyFull = migrateRows({ schema: 5, title: "Nearly full", docId: ID("9"), rows: [{
+    id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageRef: sha(0),
+    moreImages: Array.from({ length: 59 }, (_, i) => ({ imageRef: sha(i + 1) }))
+  }] });
+  try {
+    await openFromDesktop(fake, nearlyFull, "Nearly full.splitpage");
+    assert.equal(rowSlots(currentDocument().rows[0]).length, 60, "setup: one place is left");
+    const target = document.querySelector('#rows .row[data-id="r1"] .visual-cell');
+    const files = ["first.mp4", "second.mp4"].map((name) => new File([new Uint8Array(9)], name, { type: "video/mp4" }));
+    const event = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"], getData: () => "" } });
+    target.dispatchEvent(event);
+    assert.ok(await until(() => !document.getElementById("bundle-modal").hidden), "the drop asks");
+    const names = rowSlots(currentDocument().rows[0]).flatMap((s) => s.links.map((l) => l.name));
+    assert.deepEqual(names, ["first.mp4"], "setup: only the first video fits");
+    assert.equal(document.getElementById("bundle-move").textContent, "Move it");
+    assert.match(document.getElementById("bundle-detail").textContent, /first\.mp4/);
+    assert.doesNotMatch(document.getElementById("bundle-detail").textContent, /second\.mp4/);
+    document.getElementById("bundle-decline").click();
+  } finally {
+    window.__desktopTest.restoreBackend();
+    document.getElementById("toast-host").replaceChildren();
+  }
+});
+
+test("a mixed drop offers to move only the video and PDF still linked after the batch", async (t) => {
+  setAutoSaveEnabled(false);
+  const fake = window.__desktopTest.makeFakeBackend();
+  const paths = new Map([
+    [new File(["video"], "take.mp4", { type: "video/mp4" }), "C:\\First\\take.mp4"],
+    [new File(["video"], "take.mp4", { type: "video/mp4" }), "C:\\Second\\take.mp4"],
+    [new File(["video"], "extra.mp4", { type: "video/mp4" }), "C:\\Second\\extra.mp4"],
+    [new File(["picture"], "extra.jpg", { type: "image/jpeg" }), "C:\\Second\\extra.jpg"],
+    [new File(["notes"], "notes.pdf", { type: "application/pdf" }), "C:\\Second\\notes.pdf"]
+  ]);
+  const moved = [];
+  fake.videoFilePath = (file) => paths.get(file) ?? null;
+  fake.grantVideoFile = async (file) => paths.get(file) ?? null;
+  fake.moveVideoFile = async (path) => {
+    moved.push(path);
+    return { ok: true, name: path.split("\\").pop(), outcome: "moved" };
+  };
+  const image = globalThis.Image;
+  globalThis.Image = class {
+    width = 20;
+    height = 20;
+    set src(value) { if (value) queueMicrotask(() => this.onload()); }
+  };
+  t.after(() => { globalThis.Image = image; });
+  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {} }));
+  const jpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 20, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]);
+  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => "data:image/jpeg;base64," + Buffer.from(jpeg).toString("base64"));
+  const sha = (i) => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
+  const nearlyFull = migrateRows({ schema: 5, title: "Mixed drop", docId: ID("9"), rows: [{
+    id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageRef: sha(0),
+    moreImages: Array.from({ length: 59 }, (_, i) => ({ imageRef: sha(i + 1) }))
+  }] });
+  window.__desktopTest.setBackend(fake);
+  try {
+    await openFromDesktop(fake, nearlyFull, "Mixed drop.splitpage");
+    assert.equal(rowSlots(currentDocument().rows[0]).length, 60, "setup: one place is left");
+    const target = document.querySelector('#rows .row[data-id="r1"] .visual-cell');
+    const event = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files: [...paths.keys()], types: ["Files"], getData: () => "" } });
+    target.dispatchEvent(event);
+    assert.ok(await until(() => !document.getElementById("bundle-modal").hidden), "the drop asks");
+    const slots = rowSlots(currentDocument().rows[0]);
+    const videoPath = "C:\\Second\\take.mp4";
+    const pdfPath = "C:\\Second\\notes.pdf";
+    assert.equal(slots.length, 61);
+    assert.equal(slots.filter((slot) => slot.ref).length, 60, "the picture did not take a gallery place");
+    assert.deepEqual(slots.flatMap((slot) => slot.links.map((link) => link.location?.path)).sort(), [pdfPath, videoPath]);
+    const toast = document.getElementById("toast-host").textContent;
+    assert.match(toast, /Beat A\.1 is full/);
+    assert.doesNotMatch(toast, /couldn't be added/);
+    const detail = document.getElementById("bundle-detail").textContent;
+    document.getElementById("bundle-move").click();
+    assert.ok(await until(() => document.getElementById("bundle-progress").hidden), "the moves settled");
+    assert.deepEqual({ count: detail.match(/these (\d+) files/)?.[1], moved }, {
+      count: "2", moved: [videoPath, pdfPath]
+    });
+  } finally {
+    if (!document.getElementById("bundle-modal").hidden) document.getElementById("bundle-decline").click();
     window.__desktopTest.restoreBackend();
     document.getElementById("toast-host").replaceChildren();
   }

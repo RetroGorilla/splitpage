@@ -87,7 +87,7 @@ test("attaching the same file again records its new place on the link it has, in
 test("attachments count separately from pictures and videos", () => {
   const row: GalleryRow = { id: "r1" };
   const got = attachToGallery(row, [{ kind: "file", name: "brief.pdf", size: 9, path: PDF }, { kind: "videoFile", name: "take.mp4", size: 3 }]);
-  assert.deepEqual(got, { pictures: 0, videos: 1, files: 1, links: [] });
+  assert.deepEqual(got, { pictures: 0, videos: 1, files: 1, paths: [PDF], links: [] });
   assert.equal(rowSlots(row).length, 1, "the file joins the video's item");
 });
 

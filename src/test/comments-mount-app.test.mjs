@@ -20,7 +20,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const rootEvents = ["click", "mousedown", "input", "focusout", "paste", "keydown", "focusin", "beforeinput", "compositionstart", "compositionend", "dragstart", "dragend", "drop"];
 const targets = {
   document: ["input", "compositionend"],
-  "comment-modal": [...rootEvents, "click"], "comments-panel": [...rootEvents, "change"],
+  "comment-modal": [...rootEvents, "mousedown", "click"], "comments-panel": [...rootEvents, "change"],
   "btn-comments": ["click"], "comments-panel-close": ["click"], "comments-sort": ["change"],
   "comment-close": ["click"], "comment-cancel": ["click"], "comment-post": ["click"], "comment-image-input": ["change"]
 };
@@ -117,9 +117,9 @@ test("comments app: every document, root and control registration is removed and
       "document:input", "document:compositionend",
       ...rootEvents.map((type) => "comment-modal:" + type), ...rootEvents.map((type) => "comments-panel:" + type),
       "btn-comments:click", "comments-panel-close:click", "comments-panel:change", "comments-sort:change",
-      "comment-close:click", "comment-cancel:click", "comment-post:click", "comment-modal:click", "comment-image-input:change"
+      "comment-close:click", "comment-cancel:click", "comment-post:click", "comment-modal:mousedown", "comment-modal:click", "comment-image-input:change"
     ]);
-    assert.equal(order.length, 37);
+    assert.equal(order.length, 38);
     for (const r of records) assert.deepEqual(r.added, r.expected, r.id);
     owner.dispose(); owner.dispose();
     for (const r of records) assert.equal(r.active.length, 0, r.id);

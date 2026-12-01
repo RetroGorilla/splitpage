@@ -45,6 +45,7 @@ export interface CommentsPorts {
   readonly captureReplies: () => void;
   readonly sort: (value: string) => void;
   readonly closeComposer: (cancelled: boolean) => void;
+  readonly composerHasContent: () => boolean;
   readonly post: () => void;
   readonly captureComposer: () => () => HTMLElement | null;
   readonly compressImage: (file: File, maxDim: number, quality: number) => Promise<string>;
@@ -154,8 +155,11 @@ export function mountComments(mount: { window: Window; ports: CommentsPorts }): 
       listen(doc.getElementById("comment-close"), "click", () => { ports.closeComposer(true); });
       listen(doc.getElementById("comment-cancel"), "click", () => { ports.closeComposer(true); });
       listen(doc.getElementById("comment-post"), "click", ports.post);
+      listen(doc.getElementById("comment-modal"), "mousedown", (event) => {
+        if (event.target.id === "comment-modal" && ports.composerHasContent()) event.preventDefault();
+      });
       listen(doc.getElementById("comment-modal"), "click", (event) => {
-        if (event.target.id === "comment-modal") ports.closeComposer(true);
+        if (event.target.id === "comment-modal" && !ports.composerHasContent()) ports.closeComposer(true);
       });
       listen(doc.getElementById("comment-image-input"), "change", (event) => {
         const file = event.target.files?.[0];

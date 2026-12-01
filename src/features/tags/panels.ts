@@ -39,7 +39,7 @@ import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application
 import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
-import { PERSON_NAME_MAX, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
+import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
 import { retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
 
 import { removeTag, renameTag } from "../../application/commands/production-actions.ts";
@@ -1458,6 +1458,8 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   (ports as TagPanelPorts).undo.breakCoalescing();
   let wrote: TypedWrite = "saved";
   const native = p.shared.native?.();
+  const from = native ? null : registryEntry(item.cat.id, item.name), into = from && clean ? registryEntry(item.cat.id, clean) : null;
+  const shortened = !!(from && into && into !== from && !mergedTagNotes(into.notes ?? "", from.notes ?? "").whole);
   const recordRename = (run: RecordCommandRun) => {
     wrote = heldWrite(run);
     return run.changed;
@@ -1469,7 +1471,8 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   else if (shared) (ports as TagPanelPorts).view.setTagRenaming(null);
   if (changed) {
     (ports as TagPanelPorts).undo.breakCoalescing();
-    (ports as TagPanelPorts).notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()), "ok");
+    (ports as TagPanelPorts).notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
+      (shortened ? " — the merged notes were shortened." : ""), shortened ? "warn" : "ok");
   } else {
     p.view.setTagExpanded(previousExpanded);
     if (notes !== null && movedNotes !== null) prep.renameNotes(movedNotes, notes);

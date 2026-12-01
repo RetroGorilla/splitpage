@@ -1,0 +1,20 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writerFlowTest; window.U = window.__undoTest; window.composeKey = function(code){ var doc = document.getElementById('writer-doc'); var el = doc.contains(document.activeElement) ? document.activeElement : doc; el.dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true,data:''})); var e = new KeyboardEvent('keydown', {key:code === 'KeyZ' ? 'z' : 'y',code:code,ctrlKey:true,isComposing:true,keyCode:229,bubbles:true,cancelable:true}); el.dispatchEvent(e); el.dispatchEvent(new CompositionEvent('compositionend', {bubbles:true,data:''})); return e.defaultPrevented; }; return F.openFile(new File([JSON.stringify({schema:2,title:'Composing undo',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha one.',visualText:''}],comments:[]})],'composing.splitpage')); })()
+wait F.state().title === 'Composing undo'
+click #btn-write
+wait W.on()
+eval (function(){ W.place({anchor:{kind:'beat',rowId:'a',offset:4},head:{kind:'beat',rowId:'a',offset:1}}); return true; })()
+key ctrl KeyB
+expect F.state().rows[0].audioText === 'A<strong>lph</strong>a one.'
+expect composeKey('KeyZ') === false
+expect F.state().rows[0].audioText === 'A<strong>lph</strong>a one.'
+expect U.sizes().undo === 1 && U.sizes().redo === 0
+key ctrl KeyZ
+expect F.state().rows[0].audioText === 'Alpha one.'
+expect composeKey('KeyY') === false
+expect F.state().rows[0].audioText === 'Alpha one.'
+expect U.sizes().undo === 0 && U.sizes().redo === 1
+key ctrl KeyY
+expect F.state().rows[0].audioText === 'A<strong>lph</strong>a one.'
+expect W.check().length === 0
