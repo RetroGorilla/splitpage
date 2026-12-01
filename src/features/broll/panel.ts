@@ -1042,7 +1042,7 @@ function cancelRename(id: string | null) {
 }
 
 function deletable(e: PanelShot): boolean {
-  return !e.rowId || !!(ports as PanelPortUse).shared.native?.();
+  return !e.rowId || !!(ports as PanelPortUse).shared.native?.()?.hasNamedClaim(e.id);
 }
 
 function deleteShot(id: string | null) {

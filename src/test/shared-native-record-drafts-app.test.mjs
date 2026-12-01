@@ -790,3 +790,29 @@ test("a shared script still removes a shot whose line is in the script, on both 
   assert.equal(find(`#broll-panel .broll-row[data-id="${city.id}"]`), null);
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Removed from the list — the line stays in the script.", "ok"]]);
 });
+
+test("a shot keyed before sharing offers no Delete from list, and a stale click changes nothing", async t => {
+  const keyed = '<span class="broll-key" data-broll-id="b3" contenteditable="false">B-roll:</span> Pier';
+  const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText: "Desk<br>" + keyed }, { id: "r2", audioText: "Two" }],
+    brollShots: [{ id: "b2", name: "Harbour", origin: "list" },
+      { id: "b3", name: "Pier", origin: "script", status: "shot", reshoot: true, notes: "Soft focus", props: [] }] });
+  const record = doc => { const { status, reshoot, notes } = shot(doc, "b3") ?? {}; return { status, reshoot, notes }; };
+  const kept = { status: "shot", reshoot: true, notes: "Soft focus" };
+  copies(record, kept);
+  const line = () => currentDocument().rows[0].visualText;
+  const before = line();
+  openBrollPanel();
+  click(shotAction("expand", "b3"));
+  click(shotAction("menu", "b3"));
+  assert.deepEqual([...document.querySelectorAll("#broll-panel .broll-more-menu [data-action]")].map(el => el.getAttribute("data-action")),
+    ["broll-rename"]);
+  const stale = document.createElement("button");
+  stale.setAttribute("data-action", "broll-delete");
+  stale.setAttribute("data-id", "b3");
+  need("#broll-list").appendChild(stale);
+  stale.click();
+  await update();
+  copies(record, kept);
+  assert.equal(line(), before);
+  assert.deepEqual(show.mock.calls, []);
+});
