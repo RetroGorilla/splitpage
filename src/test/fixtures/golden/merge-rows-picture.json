@@ -299,8 +299,18 @@
           "height": 360,
           "mime": "image/png"
         },
-        "updatedAt": "2026-02-06T11:00:00.000Z",
-        "updatedBy": "Their Writer"
+        "updatedAt": "2030-01-02T03:04:05.678Z",
+        "updatedBy": "Merge Editor",
+        "moreImages": [
+          {
+            "imageRef": {
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            }
+          }
+        ]
       },
       {
         "id": "r4",
@@ -318,53 +328,7 @@
         "imageName": "four.png"
       }
     ],
-    "comments": [
-      {
-        "id": "<minted-comment-id-1>",
-        "rowId": "r3",
-        "field": "visualImage",
-        "imageValue": {
-          "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
-          "width": 640,
-          "height": 360,
-          "mime": "image/png"
-        },
-        "anchorId": "<minted-comment-id-1>",
-        "quotedText": "",
-        "author": "Merge Editor",
-        "body": "<img class=\"comment-img\" data-blob=\"1111111111111111111111111111111111111111111111111111111111111111\" data-w=\"640\" data-h=\"360\" data-mime=\"image/png\">",
-        "resolved": false,
-        "createdAt": "2030-01-02T03:04:05.678Z",
-        "updatedAt": "2030-01-02T03:04:05.678Z",
-        "kind": "conflict",
-        "conflictField": "Visual image",
-        "emptyValue": false,
-        "replies": [],
-        "resolvedBy": null,
-        "resolvedAt": null,
-        "assignee": ""
-      },
-      {
-        "id": "<minted-comment-id-2>",
-        "rowId": "r4",
-        "field": "visualImage",
-        "imageValue": null,
-        "anchorId": "<minted-comment-id-2>",
-        "quotedText": "",
-        "author": "Merge Editor",
-        "body": "",
-        "resolved": false,
-        "createdAt": "2030-01-02T03:04:05.678Z",
-        "updatedAt": "2030-01-02T03:04:05.678Z",
-        "kind": "conflict",
-        "conflictField": "Visual image",
-        "emptyValue": true,
-        "replies": [],
-        "resolvedBy": null,
-        "resolvedAt": null,
-        "assignee": ""
-      }
-    ],
+    "comments": [],
     "people": [],
     "productionTags": [],
     "brollShots": [],
@@ -374,38 +338,10 @@
     "lastEditedAt": "2026-02-01T09:00:00.000Z",
     "schema": 2
   },
-  "conflicts": [
-    {
-      "rowId": "r3",
-      "field": "imageRef",
-      "mine": {
-        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
-        "width": 640,
-        "height": 360,
-        "mime": "image/png"
-      },
-      "theirs": {
-        "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
-        "width": 640,
-        "height": 360,
-        "mime": "image/png"
-      }
-    },
-    {
-      "rowId": "r4",
-      "field": "imageRef",
-      "mine": null,
-      "theirs": {
-        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
-        "width": 640,
-        "height": 360,
-        "mime": "image/png"
-      }
-    }
-  ],
+  "conflicts": [],
   "stats": {
-    "rowsFromThem": 3,
-    "rowsFromMe": 1,
+    "rowsFromThem": 2,
+    "rowsFromMe": 2,
     "rowsAddedByMe": 0,
     "rowsAddedByThem": 0
   }
