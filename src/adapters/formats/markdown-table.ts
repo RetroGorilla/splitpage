@@ -59,7 +59,9 @@ export function markdownExportScript(text: unknown): string {
 
 export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: boolean } | null): MarkdownTableRow[] {
   const keepEmpty = !!(opts && opts.keepEmpty);
-  const lines = markdownExportScript(text).replace(/\r\n/g, "\n").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+  const script = markdownExportScript(text).replace(/\r\n/g, "\n");
+  const withoutTitle = script.replace(/^# [^\n]*\n[ \t]*\n/, "");
+  const lines = withoutTitle.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
   const rows: string[][] = [];
   lines.forEach(function (line, at) {
     if (MD_SECTION_HEADING_RE.test(line) && MD_OWN_TABLE_HEADERS.includes(splitTableRowCells(lines[at + 1] ?? "").join("|").toLowerCase())) return;

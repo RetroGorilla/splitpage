@@ -102,6 +102,16 @@ test("a separator row is never data, however it is written", () => {
   assert.deepEqual(cells(out), [["a", "b"], ["c", "d"]]);
 });
 
+test("a pipe in the title is ignored by both Markdown table layouts", () => {
+  const rows = [{ id: "r1", visualText: "Wide shot", audioText: "Hello.", status: "ready" }];
+  for (const title of ["Episode 4 | Coffee review", "| Coffee review", "Episode 4 | Visual | Audio"]) {
+    const doc = exportDocumentOf(migrateRows({ title, rows }));
+    for (const md of [toMarkdownTableDoc(doc, { export: true }), toMarkdownTableDoc(doc)]) {
+      assert.deepEqual(cells(parseImportRows(md, "twocolumn")), [["Wide shot", "Hello."]], md);
+    }
+  }
+});
+
 test("lines with no pipe in them are ignored", () => {
   const out = parseMarkdownTable([
     "# A heading",

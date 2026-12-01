@@ -28,6 +28,19 @@ import { toMarkdownDoc, htmlToPlainScript } from "../adapters/formats/export-tex
 
 initTags();
 
+test("a Markdown project title containing a pipe round-trips without asking about row counts", async () => {
+  const title = "Episode 4 | Coffee review";
+  const source = migrateRows({ title, rows: [
+    { id: "r1", visualText: "Wide shot", audioText: "Hello.", status: "ready" },
+    { id: "r2", visualText: "Close-up", audioText: "Goodbye.", status: "shot" }
+  ] });
+  const project = parseMarkdownProject(buildMarkdownProject(exportDocumentOf(source)));
+  const services = { ...projectFileServices(), askMarkdownRows: async () => assert.fail("the row counts should match") };
+  const back = await applyMarkdownProject(project, null, services);
+  assert.equal(back.title, title);
+  assert.deepEqual(back.rows, source.rows);
+});
+
 test("paragraph fields round-trip in projects, while old files and every text/table export keep their bytes", async () => {
   const old = fixture();
   const split = buildSplitpageFile(exportDocumentOf(old));
