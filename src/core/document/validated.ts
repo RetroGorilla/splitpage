@@ -63,6 +63,7 @@ export type DocumentShape = {
   schema: number;
   targetSeconds?: number | undefined;
   paragraphsDecided?: true | undefined;
+  brollKeys?: true | undefined;
   rows: DocumentRow[];
   comments: DocumentComment[];
   people: { id: string; name: string; [key: string]: unknown }[];

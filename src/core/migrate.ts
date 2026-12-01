@@ -7,7 +7,7 @@ import { gallerySize, normalizeRowGallery } from "./document/gallery.ts";
 import type { GalleryRow, ReportGalleryOverflow } from "./document/gallery.ts";
 import { normalizeDocumentTitle } from "./document/file-title.ts";
 import { deriveDocId, docIdEmbeddedIn } from "./document/ids.ts";
-import { createLoadIds } from "./document/load-ids.ts";
+import { canonicalSourceJson, createLoadIds } from "./document/load-ids.ts";
 import { mediaComments } from "./document/media.ts";
 import type { CellMedia, MediaComment, MediaField, MediaRow } from "./document/media.ts";
 import type { IdSource, ImageSource } from "./document/ports.ts";
@@ -30,9 +30,9 @@ import {
 } from "./document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
 import { scenesInOrder, writeScenes } from "./document/scenes.ts";
-import { applyBrollRecords, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
+import { applyBrollRecords, brollCutRenames, brollNameJoins, inlineBrollNames, legacyBrollKeyRewrites, planBrollRecords } from "./production/broll.ts";
 import type { BrollShot, LineShotIds } from "./production/broll.ts";
-import type { FieldHtml, ProductionReaders, ProductionRow } from "./production/ports.ts";
+import type { ProductionReaders, ProductionRow } from "./production/ports.ts";
 import { TAG_FIELDS, collectTagsFromRows, cueCutRenames, missingRegistryTags, retagMarks } from "./production/tags.ts";
 import { syncCommentAnchors } from "./text/anchors.ts";
 import { toHtml } from "./text/html.ts";
@@ -363,6 +363,30 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   });
   s.brollShots = (s.brollShots as Bag[]).filter(function (b) { return b.name; });
   const readers = ports.readers;
+  const migrateKeys = s.brollKeys !== true;
+  if (migrateKeys) {
+    let scope = normalizeDocId(s.docId);
+    const rewrites = legacyBrollKeyRewrites(s as ValidatedDocument, readers, function (key) {
+      const reserved = loadIds.reserved();
+      const drawn = ports.brollLines?.drawn;
+      const line = "\u0000" + key;
+      const shared = drawn?.get(line);
+      if (shared && !reserved.has(shared)) {
+        reserved.add(shared);
+        return shared;
+      }
+      // why: A repaired marker must agree across separately loaded versions of the same script.
+      scope ||= deriveDocId("splitpage-broll-keys", canonicalSourceJson(s));
+      const id = createLoadIds(() => [scope, line], () => reserved).id("bs");
+      reserved.add(id);
+      if (!shared) drawn?.set(line, id);
+      return id;
+    });
+    if (rewrites.size) {
+      loadIds.reserved();
+      rewrites.forEach((html, row) => { row.visualText = html; });
+    }
+  }
   // why: a saved shot record distinguishes a split shot from an unused label.
   const scriptShotNames = new Map((s.brollShots as BrollShot[]).filter(shot => shot.origin === "script").map(shot => [shot.id, shot.name]));
   const seenKeys = new Set<string>(), repeatedKeys = new Set<string>();
@@ -376,21 +400,19 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
     }
   }
   for (const id of repeatedKeys) scriptShotNames.delete(id);
-  const storedName = (id: string) => scriptShotNames.get(id);
   const knownShot = (id: string) => scriptShotNames.has(id);
   if (scriptShotNames.size) for (const row of (s as ValidatedDocument).rows) {
     const html = row.visualText;
     if (!html?.includes("data-broll-id=") || !html.includes("<br>")) continue;
     const cell = readers.cellOf(html);
-    const joins = brollNameJoins(cell, knownShot, knownShot);
+    const joins = brollNameJoins(cell, knownShot);
     if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
   }
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };
-  const savedReaders = scriptShotNames.size ? { ...readers, brollInField: (html: FieldHtml) =>
-    brollInStoredField(html, readers, storedName) } : readers;
-  applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, savedReaders, shotIds, function (html) {
+  applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, readers, shotIds, function (html) {
     return toPlainText(readers.cellOf(html || ""));
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
+  if (migrateKeys) s.brollKeys = true;
 
   if (duplicateRowIds.size && Array.isArray(s.sections)) {
     s.sections.filter(isObject).forEach(function (scene) {

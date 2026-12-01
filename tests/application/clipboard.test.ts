@@ -252,6 +252,20 @@ test("a cut b-roll key pasted back keeps its id and makes no second record; a ke
   assert.equal(rowOf(h, "r1")?.visualText, KEY("bsNew") + " droneWide");
 });
 
+test("pasted bold and typed-prefix b-roll keys get fresh ids and their own records", () => {
+  for (const decorate of [(key: string) => "<strong>" + key + "</strong>", (key: string) => "B-roll: " + key]) {
+    const h = opened();
+    const p = ports();
+    const paste = pasteCommand(request("r4", "visualText", null, cell(decorate(KEY("bsA")) + " gulls")), p);
+    assert.deepEqual(runConfined(h.session, paste.command), {
+      kind: "applied", generation: 1, changes: pasteChanges("r4", "visualText", { shots: true })
+    });
+    assert.equal(rowOf(h, "r4")?.visualText, decorate(KEY("bsMinted1")) + " gulls");
+    assert.deepEqual(shotIds(h), ["bsA", "bsMinted1"]);
+    assert.equal(h.session.read(doc => doc?.brollShots[1]?.name), "gulls");
+  }
+});
+
 test("a key the paste repeats gets its own fresh id each time, and a minted id that is already taken is skipped", () => {
   const h = opened();
   const clash: Counting = { ...ports(), ids: { id: (function () {

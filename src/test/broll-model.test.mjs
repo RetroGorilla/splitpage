@@ -79,10 +79,34 @@ function brollLineMarker(nodes) {
   var m = BROLL_MARKER_RE.exec(brollLineText(nodes));
   return m ? { id: "", el: null, rest: null, strip: m[0].length } : null;
 }
-function oldBrollInField(html) {
+function matchingDomMarker(nodes) {
+  const pieces = [];
+  function flatten(nodes, formatted = false) {
+    for (const node of nodes) {
+      if (node.nodeType === 3 || node.classList?.contains("broll-key")) {
+        if (node.textContent) pieces.push({ node, formatted });
+      } else if (node.nodeType === 1) {
+        flatten(node.childNodes, formatted || !node.classList.contains("cmt-anchor"));
+      }
+    }
+  }
+  flatten(nodes);
+  const first = pieces.find(({ node, formatted }) => formatted || node.nodeType === 1 || node.textContent.trim());
+  const at = pieces.findIndex(({ node }) => node.nodeType === 1);
+  if (at !== -1) {
+    const key = pieces[at].node;
+    const prefix = brollLineText(pieces.slice(0, at).map(({ node }) => node));
+    if (first?.node === key || (BROLL_MARKER_RE.exec(prefix)?.[0] === prefix && BROLL_MARKER_RE.exec(key.textContent)?.[0] === key.textContent)) {
+      return { id: key.getAttribute("data-broll-id"), el: key, rest: pieces.slice(at + 1).map(({ node }) => node) };
+    }
+  }
+  const marker = BROLL_MARKER_RE.exec(brollLineText(nodes));
+  return marker ? { id: "", el: null, rest: null, strip: marker[0].length } : null;
+}
+function oldBrollInField(html, markerOf = brollLineMarker) {
   var out = [], open = null;
   brollFieldLines(inertBody(html)).forEach(function (line) {
-    var marker = brollLineMarker(line.nodes);
+    var marker = markerOf(line.nodes);
     if (marker) {
       var name = marker.rest
         ? brollLineText(marker.rest)
@@ -150,7 +174,7 @@ function oldAnchor(html, idFor) {
   var body = inertBody(html);
   var ordinal = -1, n = 0;
   brollFieldLines(body).forEach(function (line) {
-    var marker = brollLineMarker(line.nodes);
+    var marker = matchingDomMarker(line.nodes);
     if (!marker) return;
     ordinal++;
     if (marker.el) return;
@@ -164,12 +188,12 @@ function oldRename(html, ordinalWanted, id, newName) {
   var lines = brollFieldLines(body);
   var ordinal = -1, target = null;
   for (var i = 0; i < lines.length && !target; i++) {
-    if (!brollLineMarker(lines[i].nodes)) continue;
+    if (!matchingDomMarker(lines[i].nodes)) continue;
     ordinal++;
     if (ordinal === ordinalWanted) target = lines[i];
   }
   if (!target) return null;
-  var marker = brollLineMarker(target.nodes);
+  var marker = matchingDomMarker(target.nodes);
   var keyText = marker.el ? (marker.el.textContent || "B-roll:") : "B-roll:";
   var holder = document.createElement("div");
   holder.innerHTML = brollKeyHtml(id, keyText) + " " + escapeHtml(newName);
@@ -225,28 +249,17 @@ function commentsAKeyOrBlank(html) {
     (el) => !!el.querySelector(".broll-key") || !(el.textContent || "").trim());
 }
 
-function withoutComments(html) {
-  const body = inertBody(html);
-  body.querySelectorAll(".cmt-anchor").forEach((el) => {
-    while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
-    el.remove();
-  });
-  return body.innerHTML;
-}
-
-test("reading: every stored cell and every b-roll cell reads exactly as the HTML reader read it", () => {
+test("reading: every stored cell and every b-roll cell agrees with the HTML marker oracle", () => {
   let markers = 0, keyed = 0, plain = 0, covered = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
-    const before = oldBrollInField(html);
+    const before = oldBrollInField(html, matchingDomMarker);
     const now = brollInCell(cellOf(html));
+    assert.deepEqual(now, before, html);
     if (commentsAKeyOrBlank(html)) {
-      const bare = oldBrollInField(withoutComments(html));
-      assert.equal(now.length, bare.length, html);
-      assert.deepEqual(now, bare, html);
       const keyIds = Array.prototype.map.call(inertBody(html).querySelectorAll(".broll-key"), (el) => el.getAttribute("data-broll-id"));
       now.forEach((b) => assert.ok(!b.id || keyIds.includes(b.id), html));
       covered++;
-    } else assert.deepEqual(now, before, html);
+    }
     markers += before.length;
     before.forEach((b) => { if (b.id) keyed++; else plain++; });
   }
@@ -311,7 +324,7 @@ function withRow(html, fn) {
   return fn(currentDocument().rows[0], currentDocument());
 }
 
-test("anchoring: every unanchored line gets its key where the old pass put it", () => {
+test("anchoring: every keyless line gets a key while existing marker keys keep their formatting and position", () => {
   let anchored = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = brollInCell(cellOf(html));
@@ -423,7 +436,7 @@ test("anchoring: an unanchored line never takes the record a keyed line further 
   assert.equal(currentDocument().rows[1].visualText, KEY("bsA") + " the gulls");
 });
 
-test("renaming: the line becomes the key and the new name, as the old rename wrote it", () => {
+test("renaming: the recognised line becomes the key and new name, as the HTML rewrite specifies", () => {
   let renamed = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = brollInCell(cellOf(html));

@@ -55,8 +55,9 @@ test("entry keeps a key's id for the first line that holds it and gives a second
   ]);
   assert.deepEqual(shots(), [
     ["Steam", "bs-load-548406f755a0a00f43474f9e-1"], ["Hands", "bs-load-548406f755a0a00f43474f9e-2"], ["Cup", "bskeyed01"],
-    ["Spoon", "bs-load-548406f755a0a00f43474f9e-3"], ["Saucer", "bs-load-548406f755a0a00f43474f9e-4"]
+    ["Spoon", "bs-load-548406f755a0a00f43474f9e-3"], ["Saucer", "bs-load-6a3756a169449f215897aa4f-1"]
   ]);
+  assert.ok(currentDocument().rows[1].visualText.endsWith(key("bs-load-6a3756a169449f215897aa4f-1", "B-roll:") + " Saucer"));
   assert.equal(makeId("probe"), "probef3o9g5mo5vwtxke");
 });
 

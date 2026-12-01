@@ -112,6 +112,10 @@ const CASES = [
     mine: (s) => { s.paragraphsDecided = true; }, theirs: (s) => { s.paragraphsDecided = true; }
   },
   {
+    name: "broll-keys-migrated-on-both-sides", spec: doc(),
+    after: ({ base }) => { delete base.brollKeys; }
+  },
+  {
     name: "file-title-mine-only", spec: doc(),
     mine: (s) => { s.titleOrigin = "file"; s.titleVersion = "v3"; }
   },
