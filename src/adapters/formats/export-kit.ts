@@ -128,15 +128,13 @@ export function exportFacts(doc: ExportDocument, services: ExportServices = expo
     if (!st) throw new Error("Missing row status");
     status[st.id]++;
   });
-  const target = targetLengthOf({ targetSeconds: s.targetSeconds });
-  const clock = target === null ? null : targetClock(seconds, target);
   const when = new Date(doc.capturedAt);
   return {
     title: s.title || "Untitled Script",
     beats: rows.length,
     seconds: seconds,
     runtime: formatDuration(seconds),
-    target: clock ? { seconds: target ?? 0, text: clock.target, delta: clock.delta, over: clock.over } : null,
+    target: exportTarget(seconds, targetLengthOf({ targetSeconds: s.targetSeconds })),
     status: status,
     words: words,
     wpm: typeof s.wordsPerMinute === "number" && s.wordsPerMinute ? s.wordsPerMinute : DEFAULT_WPM,
@@ -145,7 +143,12 @@ export function exportFacts(doc: ExportDocument, services: ExportServices = expo
   };
 }
 
-export function exportSummaryParts(facts: ExportFacts): string[] {
+export function exportTarget(seconds: number, target: number | null): ExportFacts["target"] {
+  const clock = target === null ? null : targetClock(seconds, target);
+  return clock ? { seconds: target ?? 0, text: clock.target, delta: clock.delta, over: clock.over } : null;
+}
+
+export function exportSummaryParts(facts: Pick<ExportFacts, "beats" | "runtime" | "target"> & { status: Pick<ExportFacts["status"], "shot"> }): string[] {
   const out = [plural(facts.beats, "beat"), facts.runtime + " running time"];
   if (facts.target) {
     out.push("Target " + facts.target.text + " · " +

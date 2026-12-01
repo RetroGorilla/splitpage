@@ -422,8 +422,9 @@ test("a stacked export reopens a stage direction that starts a line as a directi
 });
 
 test("a stacked export's sound-cue lines reopen with the italics main's reader gives them", () => {
-  const md = "# Cues\n\n_1 beat · 0:01 running time · 0 of 1 filmed · " + STACKED_COMMONMARK + "_\n\n## A · 0:01\n\n### Beat A.1 · 00:00\n\n" +
+  const md = "# Cues\n\n_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026" + STACKED_COMMONMARK + "_\n\n## A · 0:01\n\n### Beat A.1 · 00:00\n\n" +
     "**To do** · Read 0:01\n\n*SFX: boom*  \nSFX: *boom*  \nMusic: low\n\n---\n";
+  assert.ok(parseImportRows(md, "twocolumn")[0].commonMark);
   const read = cells(normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml));
   assert.deepEqual(read, cells(normalizeImportedRows(parseImportRows(md.replace(STACKED_COMMONMARK, ""), "twocolumn"), sanitizeHtml)));
   assert.equal((read[0][1].match(/<em>/g) || []).length, 2, read[0][1]);
@@ -470,6 +471,72 @@ test("a stacked export written before CommonMark escapes reopens exactly as it d
     const read = cells(normalizeImportedRows(parseImportRows(paste, "twocolumn"), sanitizeHtml));
     assert.deepEqual(read, cells(normalizeImportedRows(parseImportRows(paste.replace(STACKED_COMMONMARK, ""), "twocolumn"), sanitizeHtml)), paste);
     assert.ok(read.length === 1 && read[0][1].includes("C:\\!"), paste + "\n" + JSON.stringify(read));
+  });
+});
+
+test("every stacked export the writer makes is read by the CommonMark reader", () => {
+  const row = (id, extra) => ({ id, visualText: "Wide", audioText: "Say C:\\! and *stars*", status: "todo", ...extra });
+  const docs = [
+    { schema: 2, title: "", rows: [row("r0")] },
+    { schema: 2, title: "Plain", rows: [row("r0", { status: "shot" }), row("r1")] },
+    { schema: 2, title: "# Hash *title* \\ here", targetSeconds: 30, rows: [row("r0", { lengthSeconds: 30 })] },
+    { schema: 2, title: "Over", targetSeconds: 20, rows: [row("r0", { lengthSeconds: 3725 }), row("r1")] },
+    { schema: 2, title: "Under", targetSeconds: 600, rows: [row("r0"), row("r1", { status: "ready" })] },
+    { schema: 2, title: "Sections", rows: [row("r0"), row("r1"), row("r2")],
+      sections: [{ id: "h1", name: "Cold *open* \\ [1] · now", firstSceneId: "r0" }, { id: "h2", name: "Two", firstSceneId: "r2" }] },
+    { schema: 2, title: "Late section", rows: [row("r0"), row("r1")], sections: [{ id: "h1", name: "Later", firstSceneId: "r1" }] }
+  ];
+  const outputs = docs.map((d) => { loadTestDocument(migrateRows(d)); return exportDocumentOf(currentDocument()); })
+    .flatMap((doc) => [toMarkdownDoc(doc), toMarkdownDoc(doc, { beats: 1 })]);
+  demo();
+  outputs.push(toMarkdownDoc(exportDocumentOf(currentDocument())));
+  outputs.forEach((md) => {
+    const rows = parseImportRows(md, "twocolumn");
+    assert.ok(rows.length > 0 && rows.every((r) => r.commonMark === true), md);
+  });
+  assert.ok(outputs.some((md) => md.includes(" · on target · ")) && outputs.some((md) => /\d:\d\d:\d\d running time/.test(md)));
+});
+
+test("a paste that differs from the writer's opening in any line reads exactly as main's reader reads it", () => {
+  const written = "# Pasted\n\n_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026" + STACKED_COMMONMARK + "_\n\n" +
+    "## A · 0:01\n\n### Beat A.1 · 00:00\n\n**To do** · Read 0:01\n\nSay C:\\! and *(beat)*\n\n---\n";
+  const read = (md) => cells(normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml));
+  assert.ok(parseImportRows(written, "twocolumn")[0].commonMark, "the control is the writer's own shape");
+  assert.deepEqual(read(written), [["", "Say C:! and <em>(beat)</em>"]]);
+  const nearMisses = [
+    ["### Beat A.1 · 00:00", "### Beat 01 · 00:00"],
+    ["### Beat A.1 · 00:00", "### Beat 1 · 00:00"],
+    ["### Beat A.1 · 00:00", "### Beat A.2 · 00:00"],
+    ["### Beat A.1 · 00:00", "### Beat A.1 · 00:01"],
+    ["### Beat A.1 · 00:00", "### Beat A.1 · 0:00"],
+    ["### Beat A.1 · 00:00", "### Scene A.1 · 00:00"],
+    ["### Beat A.1 · 00:00", "### Scene 1 · 00:00"],
+    ["_1 beat · ", "_1 scene · "],
+    ["_1 beat · ", "_1 beats · "],
+    ["0:01 running time", "est. 0:01 running time"],
+    ["0:01 running time", "00:01 running time"],
+    ["0 of 1 filmed", "0 of 2 filmed"],
+    [" · November 30, 2026", ""],
+    [" · November 30, 2026", " · "],
+    ["0:01 running time · ", "0:01 running time · Target 0:30 · 0:20 under · "],
+    ["## A · 0:01\n\n", ""],
+    ["## A · 0:01", "## B · 0:01"],
+    ["## A · 0:01", "## Scene A · 0:01"],
+    ["## A · 0:01", "## A · 01"],
+    ["## A · 0:01", "## A · 00:01"],
+    ["## A · 0:01", "## A \\x · 0:01"],
+    ["# Pasted\n\n", "# Pasted\n\n\n"],
+    ["_\n\n## A", "_\n\n\n## A"],
+    ["0:01\n\n### Beat", "0:01\n\n\n### Beat"],
+    ["_\n\n## A", "_\n## A"],
+    ["\n\n_1 beat", "\n\n _1 beat"]
+  ];
+  nearMisses.forEach(([from, to]) => {
+    const paste = written.replace(from, to);
+    assert.notEqual(paste, written, from);
+    const parsed = parseImportRows(paste, "twocolumn");
+    assert.ok(parsed.every((r) => !("commonMark" in r)), paste);
+    assert.ok(read(paste).some((r) => r.join("\n").includes("C:\\!")), paste + "\n" + JSON.stringify(read(paste)));
   });
 });
 

@@ -18,12 +18,15 @@ import {
   exportBrollBeats,
   exportComments,
   exportFacts,
-  exportSummaryParts
+  exportSummaryParts,
+  exportTarget
 } from "./export-kit.ts";
 import { beatFacts, scriptSceneFacts, breakdownRows, commentBodyText, commentEntries } from "./export-projections.ts";
 import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
-import { pad2 } from "../../core/production/timing.ts";
+import { formatDuration, formatTimecode, pad2 } from "../../core/production/timing.ts";
+import { parseBeatLength } from "../../core/document/timing.ts";
+import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
 import { STACKED_COMMONMARK } from "./markdown-table.ts";
 
@@ -83,8 +86,54 @@ function appendMarkdownTail(lines: string[], doc: ExportDocument, opts: Markdown
   }
 }
 
-export function exportMetaLine(facts: ExportFacts): string {
+type MetaFacts = Parameters<typeof exportSummaryParts>[0] & Pick<ExportFacts, "date">;
+
+export function exportMetaLine(facts: MetaFacts): string {
   return exportSummaryParts(facts).concat(facts.date).join(" · ");
+}
+
+function stackedMetaLine(facts: MetaFacts): string {
+  return "_" + exportMetaLine(facts) + STACKED_COMMONMARK + "_";
+}
+
+function markdownSectionHeading(name: string, total: string): string {
+  return "## " + markdownSectionName(name) + " · " + total;
+}
+
+function stackedBeatHeading(number: string, start: string): string {
+  return "### Beat " + number + " · " + start;
+}
+
+function clockSeconds(text: string | undefined): number {
+  return parseBeatLength(text) ?? NaN;
+}
+
+function writtenMetaFacts(summary: string): MetaFacts | null {
+  const parts = summary.split(" · ");
+  const date = parts[parts.length - 1];
+  if (!date) return null;
+  const seconds = clockSeconds(parts[1]?.split(" ")[0]);
+  return {
+    beats: Number(parts[0]?.split(" ")[0]),
+    runtime: formatDuration(seconds),
+    target: parts.length > 4 ? exportTarget(seconds, clockSeconds(parts[2]?.split(" ")[1])) : null,
+    status: { shot: Number(parts[parts.length - 2]?.split(" ")[0]) },
+    date
+  };
+}
+
+export function writtenAsStackedCommonMark(lines: readonly string[], at: number): boolean {
+  const first = deriveDocumentNumbering({ rows: [{ id: "first" }] }).beats["first"];
+  const title = lines[at] ?? "", meta = lines[at + 2] ?? "", section = lines[at + 4] ?? "";
+  const facts = writtenMetaFacts(meta.slice(1, -(STACKED_COMMONMARK.length + 1)));
+  const split = section.lastIndexOf(" · ");
+  const sectionName = section.slice(3, split).replace(/\\(.)/g, "$1");
+  return !!first && !!facts && split > 0 &&
+    title === markdownTitleLine(title.slice(2)) && lines[at + 1] === "" &&
+    meta === stackedMetaLine(facts) && lines[at + 3] === "" &&
+    (sectionName === first.scene.letter || sectionName.startsWith(first.scene.letter + " ")) &&
+    section === markdownSectionHeading(sectionName, formatDuration(clockSeconds(section.slice(split + 3)))) && lines[at + 5] === "" &&
+    lines[at + 6] === stackedBeatHeading(first.full, formatTimecode(0));
 }
 
 function mdBeatFactsLine(f: BeatFacts): string {
@@ -267,21 +316,21 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   const headings = new Map(scriptSceneFacts(doc, beats).map(group => [group.start, group]));
   const nums = doc.commentNumbers;
   const lines: string[] = [];
-  lines.push("# " + facts.title);
+  lines.push(markdownTitleLine(facts.title));
   lines.push("");
   if (!doc.beats.length) {
     lines.push("_No beats yet._");
     lines.push("");
   } else {
-    lines.push("_" + exportMetaLine(facts) + STACKED_COMMONMARK + "_");
+    lines.push(stackedMetaLine(facts));
     lines.push("");
   }
   (limit ? doc.beats.slice(0, limit) : doc.beats).forEach(function (row, i) {
     const heading = headings.get(i);
-    if (heading) lines.push("## " + markdownSectionName(heading.name) + " · " + heading.total, "");
+    if (heading) lines.push(markdownSectionHeading(heading.name, heading.total), "");
     const f = beats[i];
     if (!f) throw new Error("Missing scene facts");
-    lines.push("### Beat " + f.number + " · " + f.start);
+    lines.push(stackedBeatHeading(f.number, f.start));
     lines.push("");
     lines.push(mdBeatFactsLine(f));
     lines.push("");
@@ -376,7 +425,7 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
     const headings = new Map(scriptSceneFacts(doc, beats).map(group => [group.start, group]));
     (limit ? s.rows.slice(0, limit) : s.rows).forEach(function (row, i) {
       const heading = headings.get(i);
-      if (heading) lines.push("", "## " + markdownSectionName(heading.name) + " · " + heading.total, "");
+      if (heading) lines.push("", markdownSectionHeading(heading.name, heading.total), "");
       if (i === 0 || heading) lines.push("| # | Start | Status | Visual | Audio | Read |", "| --- | --- | --- | --- | --- | --- |");
       const f = beats[i];
       if (!f) throw new Error("Missing scene facts");
