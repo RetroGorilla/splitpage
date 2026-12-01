@@ -122,3 +122,39 @@ test("shots group by location, or by person, in name order with the ungrouped la
     ["none", "Unassigned", true, ["b", "d"]]
   ]);
 });
+
+test("shots group by prop with multi-prop membership, case-insensitive merging, alphabetical order, and a trailing no-prop group", () => {
+  const prop = (name: string) => ({ key: "n:" + name, id: "", name, status: "" });
+  const shots = [
+    entry("a", { props: [prop("Kettle")] }),
+    entry("b", { props: [prop("Rope"), prop("  kettle  "), prop("ROPE")] }),
+    entry("c", { props: [] }),
+    entry("d", { props: [prop("   ")] }),
+    entry("e", { props: [prop("Anchor")] })
+  ];
+  const groups = brollGroups(shots, "prop", { rows: [], people: PEOPLE });
+  assert.deepEqual(groups.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
+    ["prop:anchor", "prop", "Anchor", false, ["e"]],
+    ["prop:kettle", "prop", "Kettle", false, ["a", "b"]],
+    ["prop:rope", "prop", "Rope", false, ["b"]],
+    ["__none__", "prop", "No prop set", true, ["c", "d"]]
+  ]);
+});
+
+test("grouping by prop handles __proto__ and __none__ safely, omits the no-prop group when empty, and returns empty for no shots", () => {
+  const prop = (name: string) => ({ key: "n:" + name, id: "", name, status: "" });
+  const groups = brollGroups([entry("a", { props: [prop("__proto__"), prop("Lantern")] })], "prop", { rows: [], people: PEOPLE });
+  assert.deepEqual(groups.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
+    ["prop:__proto__", "prop", "__proto__", false, ["a"]],
+    ["prop:lantern", "prop", "Lantern", false, ["a"]]
+  ]);
+  const noneCollision = brollGroups([
+    entry("tagged", { props: [prop("__none__")] }),
+    entry("untagged", { props: [] })
+  ], "prop", { rows: [], people: PEOPLE });
+  assert.deepEqual(noneCollision.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
+    ["prop:__none__", "prop", "__none__", false, ["tagged"]],
+    ["__none__", "prop", "No prop set", true, ["untagged"]]
+  ]);
+  assert.deepEqual(brollGroups([], "prop", { rows: [], people: PEOPLE }), []);
+});
