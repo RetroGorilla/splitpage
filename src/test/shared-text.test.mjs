@@ -64,6 +64,31 @@ test("slugify keeps a file stem short enough for every file system, cut between 
   }
 });
 
+test("slugify cuts a long title between whole graphemes, never inside a syllable", () => {
+  assert.equal(slugify("a".repeat(146) + " कि"), "a".repeat(146));
+  assert.equal(slugify("a".repeat(140) + " कि"), "a".repeat(140) + "-कि");
+});
+
+const ZWJ = String.fromCharCode(0x200d);
+const ZWNJ = String.fromCharCode(0x200c);
+const ACUTE = String.fromCharCode(0x301);
+const PLANE = String.fromCharCode(0x2708, 0xfe0f);
+
+test("slugify keeps a joiner between kept letters and drops one that joins nothing", () => {
+  assert.equal(slugify("क्" + ZWJ + "ष"), "क्" + ZWJ + "ष");
+  assert.equal(slugify("می" + ZWNJ + "خواهم"), "می" + ZWNJ + "خواهم");
+  assert.equal(slugify("a" + ZWJ + " b"), "a-b");
+  assert.equal(slugify(ZWNJ + "ab" + ZWNJ), "ab");
+  assert.equal(slugify(["👨", "👩", "👧"].join(ZWJ) + " family"), "family");
+});
+
+test("slugify drops marks whose base character was removed, so an emoji-only title falls back", () => {
+  assert.equal(slugify(PLANE), "splitpage");
+  assert.equal(slugify(PLANE + " trip"), "trip");
+  assert.equal(slugify(ACUTE + "abc"), "abc");
+  assert.equal(slugify("a " + ACUTE + "b"), "a-b");
+});
+
 test("checksumText is a stable 32-bit FNV-1a hash in hex", () => {
   assert.equal(checksumText(""), "811c9dc5");
   assert.equal(checksumText("a"), "e40c292c");

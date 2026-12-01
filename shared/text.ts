@@ -20,19 +20,33 @@ function formatVideoLength(sec: number | undefined) {
 const SLUG_MAX_BYTES = 150;
 const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/;
 
-function utf8Length(ch: string) {
-  const code = ch.codePointAt(0) as number;
-  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+const SLUG_BASE = /^[\p{L}\p{N}]/u;
+const SLUG_KEPT = /[\p{L}\p{N}\p{M}\u200C\u200D]/u;
+
+function utf8Length(text: string) {
+  let bytes = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) as number;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
 }
 
 function slugify(s: unknown) {
-  let bytes = 0, cut = "";
-  for (const ch of String(s || "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-+/, "")) {
-    bytes += utf8Length(ch);
-    if (bytes > SLUG_MAX_BYTES) break;
-    cut += ch;
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  let marked = "";
+  for (const { segment } of graphemes.segment(String(s || "").normalize("NFC").toLowerCase())) {
+    if (!SLUG_BASE.test(segment)) marked += "-";
+    else for (const ch of segment) marked += SLUG_KEPT.test(ch) ? ch : "-";
   }
-  const slug = cut.replace(/-+$/, "");
+  const joined = marked.replace(/[-\u200C\u200D]*-[-\u200C\u200D]*/g, "-").replace(/^[-\u200C\u200D]+/, "");
+  let bytes = 0, cut = "";
+  for (const { segment } of graphemes.segment(joined)) {
+    bytes += utf8Length(segment);
+    if (bytes > SLUG_MAX_BYTES) break;
+    cut += segment;
+  }
+  const slug = cut.replace(/[-\u200C\u200D]+$/, "");
   return slug && !WINDOWS_DEVICE_NAME.test(slug) ? slug : "splitpage";
 }
 
