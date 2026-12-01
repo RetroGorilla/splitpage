@@ -120,6 +120,18 @@ test("coming in: a line starting SFX: or Music: in the Audio column becomes one;
   assert.equal(audioDirectionsHtml("Nothing here"), "Nothing here");
 });
 
+test("coming in: SFX: or Music: inside a stage direction never starts a cue, so the words after it stay spoken", () => {
+  const dir = (inner) => `<span class="stage-dir">${inner}</span>`;
+  assert.equal(audioDirectionsHtml("((SFX: tap)) Hello audience."), dir("SFX: tap") + " Hello audience.");
+  assert.equal(audioDirectionsHtml("Hi<br>  ((Music: sting)) On we go.<br>SFX: boom"),
+    "Hi<br>  " + dir("Music: sting") + " On we go.<br>" + CUE("SFX: boom"));
+  assert.equal(audioDirectionsHtml(dir("SFX: tap") + " Hello."), dir("SFX: tap") + " Hello.");
+  assert.equal(audioDirectionsHtml("SFX: boom ((loud))"), CUE("SFX: boom " + dir("loud")));
+  const cell = fromHtml(audioDirectionsHtml("((SFX: tap)) Hello audience."));
+  assert.deepEqual(cuesInCell(cell), []);
+  assert.equal(spokenText(cell), "Hello audience.");
+});
+
 test("the Visual column has none: a pasted one is its words", () => {
   assert.deepEqual(flattenCues(fromHtml(CUE("SFX: a"))), [T("SFX: a")]);
 });

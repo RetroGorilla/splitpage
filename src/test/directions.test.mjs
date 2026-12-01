@@ -326,6 +326,16 @@ test("a Splitpage .docx reopens with its directions as directions; ((…)) in a 
   assert.equal(rows[1].audioText, "Then (quietly) on.", "single brackets are prose");
 });
 
+test("a Word file's Audio line that opens with ((SFX: …)) keeps its words spoken; a bare SFX: line is still a cue", async () => {
+  const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
+  const p = (t) => '<w:p><w:r><w:t xml:space="preserve">' + t + "</w:t></w:r></w:p>";
+  const file = zipWrite([{ name: "word/document.xml", data: strBytes(W(p("((SFX: tap)) Hello audience.") + p("SFX: boom"))) }]);
+  const rows = (await docxToRows(new File([file], "mine.docx"))).rows;
+  assert.equal(rows[0].audioText, DIR("SFX: tap") + " Hello audience.");
+  assert.equal(rows[1].audioText, '<span class="audio-cue">SFX: boom</span>');
+});
+
 test("the other exports print it as (beat)", () => {
   withState(directionDoc(), () => {
     assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. *(beat)* Today, the kettle."));
