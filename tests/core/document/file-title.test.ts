@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileTitleChange } from "../../../src/core/document/file-title.ts";
+import { readFileSync } from "node:fs";
+import { TITLE_MAX, fileTitleChange } from "../../../src/core/document/file-title.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../migrate-ports.ts";
 import { diffStates } from "../../../src/application/editing/undo/history.ts";
@@ -66,4 +67,12 @@ test("file naming fields normalize without adding fields to old scripts, and par
   assert.equal(Object.hasOwn(invalid, "titleVersion"), false);
   const named = migrate({ ...old, titleOrigin: "file", titleVersion: "v3" });
   assert.deepEqual(diffStates(old, named).map((s) => s.op === "docField" ? s.key : s.op).sort(), ["titleOrigin", "titleVersion"]);
+});
+
+test("both title fields stop at the length a saved file keeps", () => {
+  const page = readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8");
+  for (const id of ["doc-title", "writer-title"]) {
+    const field = page.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0] ?? "";
+    assert.match(field, new RegExp('maxlength="' + TITLE_MAX + '"'), id);
+  }
 });

@@ -1,0 +1,16 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:2,title:'T',rows:[{id:'a',audioText:'Hello.',visualText:'Shot',status:'todo'}]})],'t.splitpage')); true
+wait F.state().title === 'T'
+eval window.long = 'abcdefghij'.repeat(35); var el = document.getElementById('doc-title'); el.focus(); el.select(); true
+type abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+wait F.state().title.length === 300
+expect document.getElementById('doc-title').value === long.slice(0, 300)
+expect JSON.parse(F.buildSplitpage()).title === F.state().title
+click #btn-write
+wait W.on()
+eval var el = document.getElementById('writer-title'); el.focus(); el.select(); true
+type zyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrqzyxwvutsrq
+wait F.state().title.indexOf('zyx') === 0 && F.state().title.length === 300
+expect document.getElementById('writer-title').value === F.state().title
+expect JSON.parse(F.buildSplitpage()).title === F.state().title
