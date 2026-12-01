@@ -89,6 +89,19 @@ test("slugify drops marks whose base character was removed, so an emoji-only tit
   assert.equal(slugify("a " + ACUTE + "b"), "a-b");
 });
 
+test("slugify keeps letters and digits after a prepended format character", () => {
+  assert.equal(slugify("\u0600١٢٣"), "١٢٣");
+  assert.equal(slugify("\u070fܐܒ"), "ܐܒ");
+});
+
+test("slugify works without Intl.Segmenter", (t) => {
+  t.mock.property(Intl, "Segmenter", undefined);
+  assert.equal(slugify("Café review"), "café-review");
+  assert.equal(slugify("नमस्ते दुनिया 𝒜"), "नमस्ते-दुनिया-𝒜");
+  assert.equal(slugify("a " + PLANE + " trip"), "a-trip");
+  assert.equal(slugify("𝒜".repeat(38)), "𝒜".repeat(37));
+});
+
 test("checksumText is a stable 32-bit FNV-1a hash in hex", () => {
   assert.equal(checksumText(""), "811c9dc5");
   assert.equal(checksumText("a"), "e40c292c");
