@@ -1,7 +1,7 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
 import { normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
-import { cappedLongText, cappedText } from "../document/text-policy.ts";
+import { cappedLongText, cappedText, codePointPrefix, plainText } from "../document/text-policy.ts";
 import type { DocumentShot, DocumentTag } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
 import { newRegistryTag, registryEntry, registryIndex } from "./tags.ts";
@@ -156,6 +156,29 @@ export function renameBrollProps(doc: LiveRecords, fromId: string | null | undef
   return changed;
 }
 
+export interface MergedTagNotes {
+  readonly notes: string;
+  readonly whole: boolean;
+}
+
+function storedTagNotes(notes: string): string {
+  return cappedLongText(plainText(notes), TAG_NOTES_MAX);
+}
+
+export function mergedTagNotes(kept: string, added: string): MergedTagNotes {
+  if (!added || ("\n" + kept + "\n").includes("\n" + added + "\n")) return { notes: kept, whole: true };
+  if (!kept) return { notes: added, whole: true };
+  for (const notes of [kept + "\n" + added, added + "\n" + kept]) {
+    if (storedTagNotes(notes) === notes) return { notes, whole: true };
+  }
+  let part = codePointPrefix(added, Math.max(0, TAG_NOTES_MAX - [...kept].length - 1));
+  // why: a saved note keeps no <...> span, so after a kept "<" the added note must stop before its first ">".
+  if (kept.includes("<")) part = part.split(">")[0] ?? "";
+  part = part.trimEnd();
+  const notes = part.trim() ? kept + "\n" + part : kept;
+  return { notes: storedTagNotes(notes) === notes ? notes : kept, whole: false };
+}
+
 export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string, newName: string): boolean {
   let merged = false;
   if (registryKey(cat, newName) !== registryKey(cat, oldName)) {
@@ -163,9 +186,8 @@ export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string
     const oldEntry = registryEntry(doc.productionTags, cat, oldName);
     if (collision && oldEntry && collision !== oldEntry) {
       if (!collision.owner && oldEntry.owner) collision.owner = oldEntry.owner;
-      if (oldEntry.notes && oldEntry.notes !== collision.notes) {
-        collision.notes = cappedLongText(collision.notes ? collision.notes + "\n" + oldEntry.notes : oldEntry.notes, TAG_NOTES_MAX);
-      }
+      const notes = mergedTagNotes(collision.notes ?? "", oldEntry.notes ?? "").notes;
+      if (notes !== (collision.notes ?? "")) collision.notes = notes;
       if (tagStatusRank(oldEntry.status) > tagStatusRank(collision.status)) collision.status = oldEntry.status;
       const at = doc.productionTags.indexOf(oldEntry);
       if (at !== -1) doc.productionTags.splice(at, 1);

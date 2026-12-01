@@ -7,6 +7,7 @@ import {
   addBrollProp,
   addPerson,
   addRegistryTag,
+  mergedTagNotes,
   peopleOf,
   personById,
   personNamed,
@@ -20,6 +21,9 @@ import {
   renameRegistryTag
 } from "../../../src/core/production/records.ts";
 import type { LiveRecords } from "../../../src/core/production/records.ts";
+import { cappedLongText, plainText } from "../../../src/core/document/text-policy.ts";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration } from "../migrate-ports.ts";
 import { countingIds } from "./cells.ts";
 
 function tagged(cat: string, name: string, extra?: Partial<DocumentTag>): DocumentTag {
@@ -190,6 +194,76 @@ test("a merge writes notes the two entries share once, and keeps joined notes wi
   const long = records({ productionTags: [tagged("prop", "Mug", { notes: "a".repeat(1500) }), tagged("prop", "Cup", { notes: "b".repeat(1500) })] });
   assert.equal(renameRegistryTag(long, "prop", "Cup", "Mug"), true);
   assert.equal(long.productionTags[0]?.notes, "a".repeat(1500) + "\n" + "b".repeat(499));
+});
+
+function mergedNotesOf(kept: string, added: string): string | undefined {
+  const doc = records({ productionTags: [tagged("prop", "Mug", { notes: kept }), tagged("prop", "Cup", { notes: added })] });
+  assert.equal(renameRegistryTag(doc, "prop", "Cup", "Mug"), true);
+  return doc.productionTags[0]?.notes;
+}
+
+function reopenedNotes(notes: string): unknown {
+  const doc = migrateRows({ schema: 2, rows: [], comments: [], people: [], brollShots: [], productionTags: [tagged("prop", "Mug", { notes })] }, fakeMigration().ports);
+  return (doc.productionTags[0] as { notes?: unknown } | undefined)?.notes;
+}
+
+test("merged notes with a < in one and a > in the other read back the same after a save and reopen", () => {
+  for (const [kept, added] of [["Keep aperture < f/4", "Budget > $100"], ["Budget > $100", "Keep aperture < f/4"]] as const) {
+    const notes = mergedNotesOf(kept, added) ?? "";
+    assert.ok(notes.split("\n").includes(kept) && notes.split("\n").includes(added), notes);
+    assert.equal(reopenedNotes(notes), notes);
+  }
+  assert.deepEqual(mergedTagNotes("a > b < c", "d > e < f"), { notes: "a > b < c\nd", whole: false },
+    "when neither order reads back whole, the kept note stays and the added one stops before its first >");
+  assert.equal(reopenedNotes("a > b < c\nd"), "a > b < c\nd");
+});
+
+test("a merge keeps as much of the added notes as fits the limit and says when it shortened them", () => {
+  const kept = "a".repeat(1995);
+  assert.deepEqual(mergedTagNotes(kept, "Spare tape"), { notes: kept + "\nSpar", whole: false });
+  assert.deepEqual(mergedTagNotes("a".repeat(2000), "Spare"), { notes: "a".repeat(2000), whole: false });
+  assert.deepEqual(mergedTagNotes("a".repeat(1993), "Spare"), { notes: "a".repeat(1993) + "\nSpare", whole: true });
+  assert.deepEqual(mergedTagNotes("a".repeat(1995) + "\u{1F600}", "\u{1F600}\u{1F600}\u{1F600}x"),
+    { notes: "a".repeat(1995) + "\u{1F600}\n\u{1F600}\u{1F600}\u{1F600}", whole: false });
+  assert.equal(mergedNotesOf(kept, "Spare tape"), kept + "\nSpar");
+});
+
+test("a merge does not add notes the surviving entry already has as a line", () => {
+  const doc = records({ productionTags: [
+    tagged("prop", "Mug", { notes: "First" }), tagged("prop", "Cup", { notes: "Spare" }), tagged("prop", "Bowl", { notes: "Spare" })
+  ] });
+  assert.equal(renameRegistryTag(doc, "prop", "Cup", "Mug"), true);
+  assert.equal(renameRegistryTag(doc, "prop", "Bowl", "Mug"), true);
+  assert.equal(doc.productionTags[0]?.notes, "First\nSpare");
+  assert.deepEqual(mergedTagNotes("First\nSpare tape\nLast", "Spare tape\nLast"), { notes: "First\nSpare tape\nLast", whole: true });
+  assert.deepEqual(mergedTagNotes("First\nSpare tape", "Spare"), { notes: "First\nSpare tape\nSpare", whole: true }, "part of a line is not the line");
+  assert.deepEqual(mergedTagNotes("", "Spare"), { notes: "Spare", whole: true });
+  assert.deepEqual(mergedTagNotes("First", ""), { notes: "First", whole: true });
+});
+
+test("seeded: merged notes always read back unchanged, keep the surviving notes, and say whether all the added notes are in", () => {
+  let seed = 7;
+  const rand = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const pieces = ["a", "b", " ", "<", ">", "\n", "\u{1F600}", "<b>", "x"];
+  const note = (): string => {
+    let s = "";
+    for (let n = rand(rand(4) === 0 ? 1200 : 30); n > 0; n--) s += pieces[rand(pieces.length)];
+    return cappedLongText(plainText(s), 2000);
+  };
+  for (let i = 0; i < 3000; i++) {
+    const kept = note(), added = note();
+    const out = mergedTagNotes(kept, added);
+    assert.equal(reopenedNotes(out.notes), out.notes, JSON.stringify([kept, added]));
+    const keptAtStart = out.notes === kept || out.notes.startsWith(kept + "\n");
+    if (out.whole) {
+      const lines = "\n" + out.notes + "\n";
+      assert.ok(!added || lines.includes("\n" + added + "\n"), JSON.stringify([kept, added]));
+      assert.ok(!kept || lines.includes("\n" + kept + "\n"), JSON.stringify([kept, added]));
+    } else {
+      assert.ok(keptAtStart, JSON.stringify([kept, added]));
+      assert.ok(added.startsWith(out.notes.slice(kept.length + 1)), JSON.stringify([kept, added]));
+    }
+  }
 });
 
 test("a merge in another category leaves a shot's untracked prop of the same name alone", () => {
