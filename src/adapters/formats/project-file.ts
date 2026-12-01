@@ -1,5 +1,6 @@
-import type { InertElement, ProjectFileServices } from "../../application/formats/project-file-services.ts";
+import type { InertElement, OpenedProjectState, ProjectFileServices } from "../../application/formats/project-file-services.ts";
 import { projectFileServices } from "../../application/formats/project-file-services.ts";
+import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { DocumentRow, DocumentTag, ValidatedDocument } from "../../core/document/validated.ts";
 import { cloneState } from "../../core/document/clone.ts";
@@ -27,7 +28,7 @@ export interface MarkdownProject {
 type ProjectFileKind = "splitpage" | "html" | "md";
 
 type ParsedProjectFile =
-  | { readonly state: ValidatedDocument; readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean }
+  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean })
   | { readonly error: "unreadable" }
   | { readonly error: "not-splitpage" };
 
@@ -118,7 +119,8 @@ function findMarkdownDataBlock(text: unknown): { readonly json: string; readonly
   };
 }
 
-export function parseMarkdownProject(text: unknown, services: ProjectFileServices = projectFileServices()): MarkdownProject | null {
+export function parseMarkdownProject(text: unknown, services: ProjectFileServices = projectFileServices(),
+  onGalleryOverflow?: ReportGalleryOverflow): MarkdownProject | null {
   const block = findMarkdownDataBlock(text);
   if (!block) return null;
   let parsed: unknown;
@@ -127,7 +129,7 @@ export function parseMarkdownProject(text: unknown, services: ProjectFileService
   const beatScene = block.before.split(/^##\s/m)[0] ?? "";
   const docIdEmbedded = docIdEmbeddedIn(parsed);
   return {
-    state: services.migrateDocument(docIdEmbedded ? parsed : JSON.parse(canonicalSourceJson(parsed)), { kind: "file" }),
+    state: services.migrateDocument(docIdEmbedded ? parsed : JSON.parse(canonicalSourceJson(parsed)), { kind: "file" }, onGalleryOverflow),
     docIdEmbedded: docIdEmbedded,
     table: parseMarkdownTable(beatScene, { keepEmpty: true }),
     title: markdownHeadingTitle(block.before)
@@ -326,6 +328,12 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
     return { error: "unreadable" };
   }
 
+  const galleryOverflow: GalleryOverflow[] = [];
+  const reportOverflow: ReportGalleryOverflow = overflow => { galleryOverflow.push(overflow); };
+  function opened(state: ValidatedDocument, kind: ProjectFileKind, docIdEmbedded: boolean): ParsedProjectFile {
+    return galleryOverflow.length ? { state, kind, docIdEmbedded, galleryOverflow } : { state, kind, docIdEmbedded };
+  }
+
   if (kind === "splitpage") {
     let native: unknown;
     try {
@@ -334,7 +342,7 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
       return { error: "not-splitpage" };
     }
     const nativeEmbedded = docIdEmbeddedIn(native);
-    return { state: services.migrateDocument(native, { kind: "file" }), kind: "splitpage", docIdEmbedded: nativeEmbedded };
+    return opened(services.migrateDocument(native, { kind: "file" }, reportOverflow), "splitpage", nativeEmbedded);
   }
 
   if (kind === "html") {
@@ -349,16 +357,16 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
     }
     if (!isDocumentObject(legacy)) return { error: "not-splitpage" };
     const legacyEmbedded = docIdEmbeddedIn(legacy);
-    return { state: services.migrateDocument(legacy, { kind: "file" }), kind: "html", docIdEmbedded: legacyEmbedded };
+    return opened(services.migrateDocument(legacy, { kind: "file" }, reportOverflow), "html", legacyEmbedded);
   }
 
   let project: MarkdownProject | null;
   try {
-    project = parseMarkdownProject(text, services);
+    project = parseMarkdownProject(text, services, reportOverflow);
   } catch {
     project = null;
   }
   if (!project) return null;
   const reconciled = await applyMarkdownProject(project, opts, services);
-  return { state: reconciled, kind: "md", docIdEmbedded: !!project.docIdEmbedded };
+  return opened(reconciled, "md", project.docIdEmbedded);
 }

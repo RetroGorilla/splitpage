@@ -3,14 +3,15 @@ import { documentTransitions } from "../wiring/transition-owners.ts";
 import { withDocumentPorts, migrateRows } from "../document-ports.ts";
 import { migrateDocument as migrateDocumentWith } from "../../core/migrate.ts";
 import type { DocumentOrigin } from "../../core/migrate.ts";
+import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import { STATE_FIELDS } from "../../core/merge/state-fields.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { neverWrittenOut } from "../../application/recovery/pristine.ts";
 import { defaultState } from "../../adapters/page/page-shell.ts";
 
-export function migrateDocument(raw: unknown, origin?: DocumentOrigin | null) {
+export function migrateDocument(raw: unknown, origin?: DocumentOrigin | null, onGalleryOverflow?: ReportGalleryOverflow) {
   return withDocumentPorts(STATE_FIELDS, function (ports) {
-    return migrateDocumentWith(raw, origin, ports);
+    return migrateDocumentWith(raw, origin, onGalleryOverflow ? { ...ports, onGalleryOverflow } : ports);
   });
 }
 

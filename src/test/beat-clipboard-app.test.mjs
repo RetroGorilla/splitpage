@@ -20,6 +20,9 @@ const { currentDocument, liveSession } = await import("../bootstrap/wiring/sessi
 const writer = await import("../features/writer/writer.ts");
 const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { rowSlots } = await import("../core/document/gallery.ts");
+const { zipWrite } = await import("../adapters/formats/zip.ts");
+const { strBytes } = await import("../adapters/formats/bytes.ts");
 
 after(closeApp);
 
@@ -89,6 +92,65 @@ function cutEvent(clipboardData) {
 }
 
 beforeEach(() => { clock += 10_000; });
+
+const videos = (length) => Array.from({ length }, (_, i) => ({ href: "https://example.com/video/" + i, poster: true }));
+const beatWithGallery = (id, length) => {
+  const [cover, ...more] = videos(length);
+  return { id, visualText: "Wide", audioText: "A beat with videos.", imageLinks: [cover], moreImages: more.map(link => ({ links: [link] })) };
+};
+const galleryLinks = (row) => rowSlots(row).map(slot => slot.links[0].href);
+const overflowToasts = () => Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)"), el => el.firstChild.textContent)
+  .filter(text => text.includes("gallery items"));
+
+test("pasting a whole beat warns once about gallery overflow and names the inserted beat", async () => {
+  await open();
+  const payload = { format: "splitpage-scenes", version: 1, rows: [beatWithGallery("large", 64)] };
+  const cd = clipboardWith({ [BEATS_MIME]: JSON.stringify(payload) });
+
+  assert.equal(pasteBeatsAt(cd, cellOf("r3", "audioText")), true);
+  assert.deepEqual(galleryLinks(currentDocument().rows.at(-1)), videos(61).map(link => link.href));
+  assert.deepEqual(overflowToasts(), [
+    "Beat A.4 kept 61 of 64 gallery items. A beat can hold 61 pictures and videos."
+  ]);
+});
+
+test("opening a project warns once with the counts for every overflowing beat", async () => {
+  document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
+  const raw = { schema: 5, title: "Overflow", rows: [beatWithGallery("r1", 64), beatWithGallery("r2", 61), beatWithGallery("r3", 62)] };
+  const file = new File([JSON.stringify(raw)], "overflow.splitpage", { lastModified: ++opened });
+
+  await openDocument({ kind: "file", file, handle: null, options: { skipSnapshot: true } });
+  assert.deepEqual(currentDocument().rows.map(galleryLinks), raw.rows.map(() => videos(61).map(link => link.href)));
+  assert.deepEqual(overflowToasts(), [
+    "Beat A.1 kept 61 of 64 gallery items. Beat A.3 kept 61 of 62 gallery items. A beat can hold 61 pictures and videos."
+  ]);
+});
+
+test("opening a Word table with a gallery warns about the items lost during import", async () => {
+  document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
+  const para = text => "<w:p><w:r><w:t>" + text + "</w:t></w:r></w:p>";
+  const links = videos(64);
+  const gallery = links.map(({ href }, i) => '<w:p><w:r><w:t xml:space="preserve">▶ </w:t></w:r>' +
+    '<w:hyperlink r:id="rId' + i + '"><w:r><w:t>' + href + "</w:t></w:r></w:hyperlink></w:p>").join("");
+  const documentXml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:tbl>' +
+    "<w:tr><w:tc>" + para("Visual") + "</w:tc><w:tc>" + para("Audio") + "</w:tc></w:tr>" +
+    "<w:tr><w:tc>" + para("Wide") + gallery + "</w:tc><w:tc>" + para("Hello.") + "</w:tc></w:tr>" +
+    "</w:tbl></w:body></w:document>";
+  const relationships = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + links.map(({ href }, i) =>
+    '<Relationship Id="rId' + i + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" ' +
+    'Target="' + href + '" TargetMode="External"/>').join("") + "</Relationships>";
+  const file = new File([zipWrite([
+    { name: "word/document.xml", data: strBytes(documentXml) },
+    { name: "word/_rels/document.xml.rels", data: strBytes(relationships) }
+  ])], "overflow.docx");
+
+  await openDocument({ kind: "file", file, handle: null });
+  assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.slice(0, 60).map(link => link.href));
+  assert.deepEqual(overflowToasts(), [
+    "Beat A.1 kept 60 of 64 gallery items. A beat can hold 61 pictures and videos."
+  ]);
+});
 
 test("pasting copied scenes is one paste-scenes transaction: one generation, one edit, one undo entry, and the scenes and their comments in its change set", async () => {
   await open();

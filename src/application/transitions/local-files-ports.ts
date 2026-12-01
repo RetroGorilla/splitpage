@@ -13,16 +13,16 @@ import type { TextServices } from "../text/services.ts";
 import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort } from "./ports.ts";
 import type { DocumentSource } from "./sources.ts";
 import type { Transitions } from "./transitions.ts";
-import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { DraftParsedFile } from "../recovery/drafts-ports.ts";
 import type { ImportFormats, ImportedRow } from "../formats/import-formats.ts";
+import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import type { DesktopIpcArgs, DesktopIpcResult } from "../../../shared/desktop-contract.d.ts";
 
 export interface LocalFileOpening {
   readonly kind: string;
   readonly file?: LocalFileData | null | undefined;
   readonly handle?: LocalFileReference | null;
-  readonly parsed?: { readonly state: ValidatedDocument; readonly kind: string };
+  readonly parsed?: OpenedProjectState;
   readonly options?: { readonly skipSnapshot?: boolean; readonly silent?: boolean; readonly resumed?: boolean; readonly reload?: boolean } | null;
 }
 

@@ -5,6 +5,7 @@ import { randomIds } from "../adapters/identity/ids.ts";
 import { createRichText } from "../adapters/richtext/richtext.ts";
 import type { RichText } from "../adapters/richtext/richtext.ts";
 import type { StateField } from "../core/document/fields.ts";
+import type { ReportGalleryOverflow } from "../core/document/gallery.ts";
 import { createImageIngestion } from "../core/document/media.ts";
 import type { ImageIngestion } from "../core/document/media.ts";
 import type { MigratePorts } from "../core/migrate.ts";
@@ -52,9 +53,9 @@ export function withDocumentPorts<T>(fields: readonly StateField[], pass: (ports
   }
 }
 
-export function migrateRows(s: unknown, brollLines?: LineShotIds) {
+export function migrateRows(s: unknown, brollLines?: LineShotIds, onGalleryOverflow?: ReportGalleryOverflow) {
   return withDocumentPorts(STATE_FIELDS, function (ports) {
-    return migrateRowsWith(s, brollLines ? Object.assign({}, ports, { brollLines: brollLines }) : ports);
+    return migrateRowsWith(s, brollLines || onGalleryOverflow ? { ...ports, brollLines, onGalleryOverflow } : ports);
   });
 }
 
