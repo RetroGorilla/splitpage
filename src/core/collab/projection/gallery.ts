@@ -1,4 +1,4 @@
-import { MAX_MORE, readAnnotation, videoLinkKey } from "../../document/gallery.ts";
+import { MAX_MORE, isOtherFileLink, readAnnotation, videoLinkKey } from "../../document/gallery.ts";
 import type { VideoLink } from "../../document/gallery.ts";
 import { projectSharedGalleryFields, projectSharedGallerySlots } from "./fields.ts";
 
@@ -55,5 +55,18 @@ export function projectSharedGroupGallery(root: GalleryBag, members: readonly Ga
   const row = { ...root };
   delete row.imageRef; delete row.imageName; delete row.imageAnnotation; delete row.imageLinks; delete row.moreImages;
   if (Object.hasOwn(root, "imageRef")) row.imageRef = null;
-  return { row: projectSharedGalleryFields(row, folded.slice(0, MAX_MORE + 1).map(entry => entry.slot)), overflow };
+  const visible = folded.slice(0, MAX_MORE + 1).map(entry => entry.slot);
+  const [cover, ...later] = visible;
+  if (!cover) return { row, overflow };
+  let coverLinks: Map<string, VideoLink> | undefined;
+  const kept: GalleryBag[] = [];
+  for (const slot of later) {
+    const own = links(slot);
+    if (!slot.imageRef && own.some(link => !isOtherFileLink(link)) && !own.some(link => link.poster)) {
+      // why: A links-only cover cannot be stored as a later tile after a join.
+      if (!coverLinks) { coverLinks = new Map(); foldLinks(coverLinks, cover); }
+      foldLinks(coverLinks, slot);
+    } else kept.push(slot);
+  }
+  return { row: projectSharedGalleryFields(row, [coverLinks ? { ...cover, links: [...coverLinks.values()] } : cover, ...kept]), overflow };
 }

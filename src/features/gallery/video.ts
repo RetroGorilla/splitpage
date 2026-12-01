@@ -1,6 +1,6 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { fetchVideoThumbnail, parseVideoLink, playerUrl, videoRef } from "../../../shared/video-embed.ts";
-import { normalizeVideoLink, rowSlots, setVideoThumbnail, videoLinkKey } from "../../core/document/gallery.ts";
+import { galleryAtAddLimit, normalizeVideoLink, rowSlots, setVideoThumbnail, videoLinkKey } from "../../core/document/gallery.ts";
 import { slotPoster } from "../common/gallery.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { startVideoBundles, touchesGallery } from "./video-bundles.ts";
@@ -105,8 +105,16 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     }).then(null, function () { return null; });
   }
 
+  function slotsWithThumbnailRoom(rowId: string | null) {
+    return ports.document.read(function (doc) {
+      const idx = doc ? rowIndexOf(doc, rowId) : -1;
+      const slots = doc && idx !== -1 ? rowSlots(doc.rows[idx]) : [];
+      return galleryAtAddLimit(slots) ? [] : slots;
+    });
+  }
+
   function thumbnailsAfterPaste(rowId: string | null, hrefs: readonly unknown[] | null | undefined, entry: unknown) {
-    if (!ports.document.current() || !hrefs || !hrefs.length || !thumbnailsAllowed()) return;
+    if (!hrefs?.length || !thumbnailsAllowed() || !slotsWithThumbnailRoom(rowId).length) return;
     const ctx = ports.ownership.capture();
     hrefs.forEach(function (href) {
       const link = normalizeVideoLink({ href: href });
@@ -127,19 +135,14 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
 
   function thumbnailsOnBeatClick(rowId: string | null) {
     if (!rowId || !thumbnailsAllowed() || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
-    const wanted = ports.document.read(function (doc) {
-      const out: VideoLink[] = [];
-      const idx = doc ? rowIndexOf(doc, rowId) : -1;
-      if (!doc || idx === -1) return out;
-      rowSlots(doc.rows[idx]).forEach(function (slot) {
-        const poster = slotPoster(slot);
-        if (!poster || !poster.href || slot.ref || slot.dataUrl || !parseVideoLink(poster.href)) return;
-        const key = videoLinkKey(poster);
-        if (failedKeys.has(key) || inFlightKeys.has(key)) return;
-        inFlightKeys.add(key);
-        out.push(poster);
-      });
-      return out;
+    const wanted: VideoLink[] = [];
+    slotsWithThumbnailRoom(rowId).forEach(function (slot) {
+      const poster = slotPoster(slot);
+      if (!poster || !poster.href || slot.ref || slot.dataUrl || !parseVideoLink(poster.href)) return;
+      const key = videoLinkKey(poster);
+      if (failedKeys.has(key) || inFlightKeys.has(key)) return;
+      inFlightKeys.add(key);
+      wanted.push(poster);
     });
     if (!wanted.length) return;
     const ctx = ports.ownership.capture();

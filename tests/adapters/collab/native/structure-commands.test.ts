@@ -34,6 +34,22 @@ test("the shared reader keeps all 30 links when a joined group folds duplicate p
   }
 });
 
+test("a shared joined group keeps a following links-only cover on the first picture", () => {
+  const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const links = Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/link/" + i }));
+  const source = migrateRows({ rows: [{ id: "A", audioText: "First", imageRef }, { id: "B", audioText: "Second", imageLinks: links }] });
+  const { all: [copy] } = copiesOf(source, [2]);
+  assert.ok(copy);
+  try {
+    join(copy, "B", "A");
+    assert.deepEqual(copy.reader.row("A")?.fields.imageRef, imageRef);
+    assert.deepEqual(copy.reader.row("A")?.fields.imageLinks, links);
+    assert.equal(copy.reader.row("A")?.fields.moreImages, undefined);
+  } finally {
+    closeNativeScript(copy);
+  }
+});
+
 function one(rows: Record<string, string>, visuals: Record<string, string> = {}) {
   const { all: [copy] } = copiesOf(structureScript(rows, visuals), [2]);
   assert.ok(copy);

@@ -102,13 +102,18 @@ const beatWithGallery = (id, length) => {
   const [cover, ...more] = videos(length);
   return { id, visualText: "Wide", audioText: "A beat with videos.", imageLinks: [cover], moreImages: more.map(link => ({ links: [link] })) };
 };
+const malformedGallery = (id, length) => {
+  const beat = beatWithGallery(id, length);
+  beat.moreImages.push(null);
+  return beat;
+};
 const galleryLinks = (row) => rowSlots(row).map(slot => slot.links[0].href);
 const overflowToasts = () => Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)"), el => el.firstChild.textContent)
   .filter(text => text.includes("gallery items"));
 
 test("pasting a whole beat warns once about gallery overflow and names the inserted beat", async () => {
   await open();
-  const payload = { format: "splitpage-scenes", version: 1, rows: [beatWithGallery("large", 613)] };
+  const payload = { format: "splitpage-scenes", version: 1, rows: [malformedGallery("large", 613)] };
   const cd = clipboardWith({ [BEATS_MIME]: JSON.stringify(payload) });
 
   assert.equal(pasteBeatsAt(cd, cellOf("r3", "audioText")), true);
@@ -120,9 +125,9 @@ test("pasting a whole beat warns once about gallery overflow and names the inser
 
 test("opening a project warns once with the counts for every overflowing beat", async () => {
   document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
-  const raw = { schema: 5, title: "Overflow", rows: [beatWithGallery("r1", 613), beatWithGallery("r2", 64), beatWithGallery("r3", 611)] };
+  const raw = { schema: 5, title: "Overflow", rows: [malformedGallery("r1", 613), beatWithGallery("r2", 64), malformedGallery("r3", 611)] };
   const cover = raw.rows[1].imageLinks;
-  cover.push(...Array.from({ length: 200 }, (_, i) => ({ href: "https://example.test/extra/" + i })));
+  cover.push(...Array.from({ length: 200 }, (_, i) => ({ href: "https://example.test/extra/" + i })), null);
   const file = new File([JSON.stringify(raw)], "overflow.splitpage", { lastModified: ++opened });
 
   await openDocument({ kind: "file", file, handle: null, options: { skipSnapshot: true } });
@@ -151,18 +156,16 @@ function galleryDocx(links) {
   ])], "overflow.docx");
 }
 
-test("opening a Word table with a gallery warns about the items lost during import", async () => {
+test("opening a Word table keeps its 613 valid gallery items without a ceiling notice", async () => {
   document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
   const links = videos(613);
 
   await openDocument({ kind: "file", file: galleryDocx(links), handle: null });
-  assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.slice(0, 610).map(link => link.href));
-  assert.deepEqual(overflowToasts(), [
-    "Beat A.1 kept 610 of 613 gallery items."
-  ]);
+  assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.map(link => link.href));
+  assert.deepEqual(overflowToasts(), []);
 });
 
-test("reloading an imported Word table with a gallery warns about the items lost during import", async () => {
+test("reloading an imported Word table still keeps its 613 valid gallery items", async () => {
   const links = videos(613);
   const file = galleryDocx(links);
   const handle = { kind: "file", name: file.name, getFile: async () => file };
@@ -171,14 +174,12 @@ test("reloading an imported Word table with a gallery warns about the items lost
   document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
 
   await localFilesOwner().reloadFileFromDisk();
-  assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.slice(0, 610).map(link => link.href));
-  assert.deepEqual(overflowToasts(), [
-    "Beat A.1 kept 610 of 613 gallery items."
-  ]);
+  assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.map(link => link.href));
+  assert.deepEqual(overflowToasts(), []);
 });
 
 test("restoring a draft onto its project file warns about the gallery items the file lost", async () => {
-  const raw = { schema: 5, title: "Overflow draft", docId: "d" + "4".repeat(32), rows: [beatWithGallery("r1", 613)] };
+  const raw = { schema: 5, title: "Overflow draft", docId: "d" + "4".repeat(32), rows: [malformedGallery("r1", 613)] };
   const mine = migrateRows(structuredClone(raw), undefined, () => {});
   useDesktopForTest({
     readFile: async () => ({ name: "overflow-draft.splitpage", bytes: strBytes(JSON.stringify(raw)), lastModified: 2 }),

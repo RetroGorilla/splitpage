@@ -48,7 +48,7 @@ test("opening a standalone app reports links dropped at the file ceiling", async
   try {
     state.textContent = JSON.stringify({
       schema: 5, rev: 1, title: "Gallery file", docId: "d" + "7".repeat(32),
-      rows: [{ id: "r1", audioText: "Spoken line", imageLinks: links }]
+      rows: [{ id: "r1", audioText: "Spoken line", imageLinks: [...links, null] }]
     });
     const doc = await loadInitialState(false);
     assert.deepEqual(doc.rows[0].imageLinks, links.slice(0, 200));

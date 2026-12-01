@@ -65,3 +65,10 @@ eval clearToasts()
 expect dropFile(gal('r1'), new File(['notes'], 'notes.txt', {type: 'text/plain'}))
 wait toasts().join('|').includes('Beat A.1 is full. An item can hold 20 links.')
 expect shas('r1').length === 1 && row('r1').imageLinks.length === 20 && row('r1').imageLinks.every(function(link){return !link.name && !link.poster;})
+eval (function(){ var doc = JSON.parse(F.buildSplitpage()); doc.title = 'Room for a file'; doc.rows[0].imageLinks.pop(); doc.rows[0].imageLinks.push({name: 'existing.pdf', size: 7}); return F.openFile(new File([JSON.stringify(doc)], 'room-for-file.splitpage')); })()
+wait F.state().title === 'Room for a file'
+eval clearToasts()
+expect dropFile(gal('r1'), new File(['notes'], 'notes.pdf', {type: 'application/pdf'}))
+wait row('r1').imageLinks.length === 21
+expect row('r1').imageLinks.filter(function(link){return !!link.href;}).length === 19 && row('r1').imageLinks.at(-1).name === 'notes.pdf'
+expect toasts().join('|').includes('File added to beat A.1') && !toasts().join('|').includes('is full')

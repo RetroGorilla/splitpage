@@ -83,7 +83,7 @@ test("gallery rank wins over item ID and a blank placeholder does not take the p
 
 test("video-only gallery items retain distinct slots after a join", () => {
   const root = { id: "R1" }, child = { id: "R2" };
-  const first = { href: "https://example.test/one" }, second = { href: "https://example.test/two" };
+  const first = { href: "https://example.test/one", poster: true }, second = { href: "https://example.test/two", poster: true };
   const records = [
     { key: "first", fields: { beat: "R1", picture: { imageRef: null }, links: [{ fields: first }] } },
     { key: "second", fields: { beat: "R2", picture: { imageRef: null }, links: [{ fields: second }] } }
@@ -106,6 +106,20 @@ test("gallery overflow starts with the first item past the 61 visible slots", ()
     overflow: [{ itemId: "61", beat: "R1", slot: slots[61] }, { itemId: "62", beat: "R1", slot: slots[62] }]
   });
 });
+
+test("a links-only cover beyond the shared gallery limit stays in recovery", () => {
+  const root = { id: "R1" }, child = { id: "R2" };
+  const pictures = Array.from({ length: 61 }, (_, i) => ({
+    key: String(i).padStart(2, "0"),
+    fields: { beat: "R1", picture: { imageRef: { sha256: i.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" } } }
+  }));
+  const link = { href: "https://example.test/overflow" };
+  const linksOnly = { key: "child-cover", fields: { beat: "R2", picture: { imageRef: null }, links: [{ fields: link }] } };
+  const result = projectSharedGroupGallery(root, [root, child], [...pictures, linksOnly]);
+  assert.deepEqual(result.row, projectSharedGroupGallery(root, [root, child], pictures).row);
+  assert.deepEqual(result.overflow, [{ itemId: "child-cover", beat: "R2", slot: { imageRef: null, links: [link] } }]);
+});
+
 test("pure b-roll callers without stable atom identities are rejected before and after unrelated typing", () => {
   const id = readSharedContentRef("S1"); assert.ok(id);
   const unit: SharedProjectionUnit = freeze({ value: { atom: "broll", id, text: "B-roll:" }, marks: [] });

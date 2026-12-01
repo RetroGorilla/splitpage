@@ -13,6 +13,7 @@ import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { projectSharedGroupGallery } from "../core/collab/projection/gallery.ts";
 import { addGalleryPicture, rowSlots, setRowSlots } from "../core/document/gallery.ts";
+import { image } from "./golden-helpers.mjs";
 
 const picture = n => ({ sha256: n.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
 const pictures = (first, length) => Array.from({ length }, (_, i) => ({ imageRef: picture(first + i) }));
@@ -66,22 +67,38 @@ test("F1: a shared group folded by picture keeps all 30 links on that picture th
   assert.deepEqual(reopen(doc), doc);
 });
 
-test("merging and saving galleries can exceed the malformed-file ceilings without cutting content", () => {
-  const same = { imageRef: picture(0) };
-  const mine = load({ ...same, imageLinks: links(0, 110), moreImages: pictures(1, 310) });
-  const theirs = load({ ...same, imageLinks: links(110, 110), moreImages: pictures(311, 310) });
+test("a valid merged file reopens with all 621 pictures and 220 links", () => {
+  const images = Array.from({ length: 621 }, (_, i) => image("png", i + 1, 1));
+  const same = { visualImage: images[0].dataUrl };
+  const more = images.slice(1).map(({ dataUrl }) => ({ visualImage: dataUrl }));
+  const mine = load({ ...same, imageLinks: links(0, 110), moreImages: more.slice(0, 310) });
+  const theirs = load({ ...same, imageLinks: links(110, 110), moreImages: more.slice(310) });
   const { merged } = mergeStates(load(same), mine, theirs);
-  assert.deepEqual(shas(merged), pictures(0, 621).map(item => item.imageRef.sha256).sort());
+  assert.deepEqual(shas(merged), images.map(item => item.sha256).sort());
   assert.deepEqual(hrefs(merged, 0), links(0, 220).map(link => link.href).sort());
   assert.deepEqual(migrateRows(structuredClone(merged)), merged);
   const saved = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(merged)));
-  assert.equal(saved.rows[0].moreImages.length, 620);
+  assert.deepEqual([saved.rows[0].visualImage, ...saved.rows[0].moreImages.map(item => item.visualImage)].sort(),
+    images.map(item => item.dataUrl).sort());
   assert.equal(saved.rows[0].imageLinks.length, 220);
   const overflow = [];
   const opened = migrateDocument(saved, { kind: "file" }, notice => overflow.push(notice));
+  assert.deepEqual(opened, merged);
+  assert.deepEqual(overflow, []);
+});
+
+test("malformed gallery arrays still have a safety ceiling and report all entries dropped for it", () => {
+  const file = raw({
+    imageRef: picture(0),
+    moreImages: [...pictures(1, 620), null],
+    imageLinks: [...links(0, 220), null]
+  });
+  const overflow = [];
+  const opened = migrateDocument(parseSplitpageFile(JSON.stringify(file)), { kind: "file" }, notice => overflow.push(notice));
   assert.equal(rowSlots(opened.rows[0]).length, 610);
   assert.equal(opened.rows[0].imageLinks.length, 200);
   assert.deepEqual(overflow, [{ rowId: "r1", kept: 610, dropped: 11, links: [{ kept: 200, dropped: 20 }] }]);
+  assert.deepEqual(reopen(opened), opened);
 });
 
 function random(seed) {

@@ -110,7 +110,7 @@ test("video links are deduplicated by key, keep one poster and stop at the file 
   const links = Array.from({ length: 201 }, (_, i) => ({ href: "https://x.test/" + i }));
   const attachment = { name: "notes.pdf", size: 10 };
   const overflow: number[][] = [];
-  assert.deepEqual(normalizeVideoLinks([...links, links[200], attachment], undefined, (kept, dropped) => overflow.push([kept, dropped])),
+  assert.deepEqual(normalizeVideoLinks([...links, links[200], attachment, null], undefined, (kept, dropped) => overflow.push([kept, dropped])),
     [...links.slice(0, 200), attachment]);
   assert.deepEqual(overflow, [[200, 1]]);
   assert.deepEqual(normalizeVideoLinks(null), []);
@@ -161,13 +161,13 @@ test("the ceiling keeps 610 pictures with or without a cover, and a repeat takes
   const atLimit: GalleryRow = { imageRef: A, moreImages: Array.from({ length: 609 }, (_, i) => distinct(i)) };
   migrateGallery(atLimit, recordingImages({}));
   assert.equal((atLimit.moreImages as unknown[]).length, 609);
-  const over: GalleryRow = { imageRef: A, moreImages: [{ imageRef: A }, ...Array.from({ length: 610 }, (_, i) => distinct(i))] };
+  const over: GalleryRow = { imageRef: A, moreImages: [{ imageRef: A }, ...Array.from({ length: 610 }, (_, i) => distinct(i)), null] };
   migrateGallery(over, recordingImages({}));
   const kept = over.moreImages as { imageRef: ImageRef }[];
   assert.equal(kept.length, 609);
   assert.equal(kept[608]?.imageRef.sha256, distinct(608).imageRef.sha256);
   assert.equal(kept.some((it) => it.imageRef.sha256 === distinct(609).imageRef.sha256), false);
-  const promoted: GalleryRow = { imageRef: null, moreImages: Array.from({ length: 611 }, (_, i) => distinct(i)) };
+  const promoted: GalleryRow = { imageRef: null, moreImages: [...Array.from({ length: 611 }, (_, i) => distinct(i)), null] };
   assert.equal(migrateGallery(promoted, recordingImages({})), 1);
   assert.deepEqual(promoted.imageRef, distinct(0).imageRef);
   assert.equal((promoted.moreImages as unknown[]).length, 609);
@@ -176,7 +176,7 @@ test("the ceiling keeps 610 pictures with or without a cover, and a repeat takes
 test("a link ceiling keeps a late poster so the video and its retained links still have a slot", () => {
   const links = Array.from({ length: 200 }, (_, i) => ({ href: "https://x.test/" + i }));
   const poster = { href: "https://x.test/video", poster: true };
-  const row: GalleryRow = { imageRef: A, moreImages: [{ links: [...links, poster] }] };
+  const row: GalleryRow = { imageRef: A, moreImages: [{ links: [...links, poster, null] }] };
   const overflow: number[][] = [];
   assert.equal(migrateGallery(row, recordingImages({}), { onLinkOverflow: (kept, dropped) => overflow.push([kept, dropped]) }), 0);
   assert.deepEqual(rowSlots(row)[1]?.links, [...links.slice(0, 199), poster]);

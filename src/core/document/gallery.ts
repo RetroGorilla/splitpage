@@ -322,16 +322,18 @@ export function videoLinkLabel(l: VideoLink | null | undefined): string {
 export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILING,
   onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
   const out: VideoLink[] = [], seen: Record<string, boolean> = {};
+  const source = Array.isArray(list) ? list as unknown[] : [];
+  const limit = source.length > ceiling && source.some(link => !normalizeVideoLink(link)) ? ceiling : Infinity;
   let poster = false;
   let kept = 0, dropped = 0;
-  (Array.isArray(list) ? list as unknown[] : []).forEach(function (x) {
+  source.forEach(function (x) {
     const l = normalizeVideoLink(x);
     if (!l) return;
     const k = videoLinkKey(l);
     if (seen[k]) return;
     seen[k] = true;
     if (!isAttachment(l)) {
-      if (kept >= ceiling) {
+      if (kept >= limit) {
         dropped++;
         if (!l.poster || poster || !kept) return;
         // why: Losing a video's poster can discard the whole slot, including links under the ceiling.
@@ -381,6 +383,16 @@ function normalizeGalleryItem(input: unknown, images: ImageSource, files: VideoL
   return out;
 }
 
+function hasGalleryItemContent(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  if (rowImage(input)) return true;
+  const links = (input as GalleryItemInput).links;
+  return Array.isArray(links) && links.some(link => {
+    const normalized = normalizeVideoLink(link);
+    return normalized?.poster || isAttachment(normalized);
+  });
+}
+
 interface KeyedItem {
   imageRef?: unknown;
   links?: unknown;
@@ -404,12 +416,12 @@ export interface GalleryOverflow {
 export type ReportGalleryOverflow = (overflow: GalleryOverflow) => void;
 
 interface GalleryMigrationOptions {
-  readonly limit?: boolean;
+  readonly limitMalformed?: boolean;
   readonly onLinkOverflow?: (kept: number, dropped: number) => void;
 }
 
-export function migrateGallery(r: GalleryRow, images: ImageSource, { limit = true, onLinkOverflow }: GalleryMigrationOptions = {}): number {
-  const linkCeiling = limit ? GALLERY_LINK_CEILING : Infinity;
+export function migrateGallery(r: GalleryRow, images: ImageSource, { limitMalformed = true, onLinkOverflow }: GalleryMigrationOptions = {}): number {
+  const linkCeiling = limitMalformed ? GALLERY_LINK_CEILING : Infinity;
   const imageName = r.imageRef ? normalizePictureName(r.imageName) : "";
   if (imageName) r.imageName = imageName; else delete r.imageName;
   const links = normalizeVideoLinks(r.imageLinks, linkCeiling, onLinkOverflow);
@@ -421,14 +433,16 @@ export function migrateGallery(r: GalleryRow, images: ImageSource, { limit = tru
   if (firstKey) seen[firstKey] = true;
   const more: GalleryItem[] = [];
   const files: VideoLink[] = [];
-  const moreCeiling = limit ? GALLERY_ITEM_CEILING - Number(!!r.imageRef || !!r.imageLinks) : Infinity;
+  const stored = Array.isArray(r.moreImages) ? r.moreImages as unknown[] : [];
+  const ceiling = GALLERY_ITEM_CEILING - Number(!!r.imageRef || !!r.imageLinks);
+  const moreCeiling = limitMalformed && stored.length > ceiling && stored.some(item => !hasGalleryItemContent(item)) ? ceiling : Infinity;
   const itemOverflow = { kept: 0, dropped: 0 };
   const recordLinkOverflow = onLinkOverflow && function (kept: number, dropped: number) {
     itemOverflow.kept = kept;
     itemOverflow.dropped = dropped;
   };
   let dropped = 0;
-  (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (x) {
+  stored.forEach(function (x) {
     itemOverflow.dropped = 0;
     const it = normalizeGalleryItem(x, images, files, linkCeiling, recordLinkOverflow);
     if (!it) return;
@@ -664,7 +678,6 @@ export function addGalleryFile(row: GalleryRow, link: unknown, startingItemCount
   if (galleryAtAddLimit(slots, startingItemCount)) return -1;
   const head = slots[0];
   if (!head) slots.push({ ref: null, links: [l], name: "" });
-  else if (head.links.length >= MAX_LINKS) return -1;
   else head.links = head.links.concat([l]);
   setRowSlots(row, slots);
   return 0;
