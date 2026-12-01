@@ -55,6 +55,30 @@ test("target: an unreadable length shows an error notice and runs nothing", () =
   owner.dispose();
 });
 
+test("target: a length that rounds to nothing keeps the target, says so and runs nothing; empty still clears it", () => {
+  const { edits, notices, owner } = setup(90);
+  for (const value of ["0", "0.4s", "0:00"]) {
+    let closed = 0;
+    const wrap = popover(owner.section.html());
+    owner.section.wire(wrap, () => { closed++; });
+    const input = wrap.querySelector("#target-input") as HTMLInputElement;
+    input.value = value;
+    (wrap.querySelector("#target-save") as HTMLElement).click();
+    assert.equal(input.getAttribute("aria-invalid"), "true", value);
+    assert.equal(closed, 0, value);
+    assert.deepEqual(edits.ran, [], value);
+  }
+  assert.deepEqual(notices.shown.map((n) => [n.message, n.kind]), Array(3).fill(["A target needs at least 1 second — try 2:00, 90 or 1m30s. Leave it empty for no target.", "error"]));
+  let closed = 0;
+  const wrap = popover(owner.section.html());
+  owner.section.wire(wrap, () => { closed++; });
+  (wrap.querySelector("#target-input") as HTMLInputElement).value = "";
+  (wrap.querySelector("#target-save") as HTMLElement).click();
+  assert.deepEqual(edits.ran.map((c) => c.name), ["set-target-length"]);
+  assert.equal(closed, 1);
+  owner.dispose();
+});
+
 test("target: dispose empties the section and the overlay stops painting", () => {
   const { owner } = setup(60);
   owner.dispose();
