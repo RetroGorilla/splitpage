@@ -42,6 +42,19 @@ function recordingImages(map: Record<string, ImageRef>): ImageSource & { calls: 
   };
 }
 
+test("gallery migration reports each distinct item lost to the cap and keeps the same first 61", () => {
+  const refs = Array.from({ length: 64 }, (_, i) => ({ ...A, sha256: i.toString(16).padStart(64, "0") }));
+  const row: GalleryRow = {
+    imageRef: refs[0],
+    moreImages: [...refs.slice(1).map(imageRef => ({ imageRef })), { imageRef: refs[63] }, { imageRef: refs[0] }, {}]
+  };
+  const images = recordingImages({});
+  const dropped = migrateGallery(row, images);
+  assert.deepEqual(rowSlots(row).map(slot => slot.ref), refs.slice(0, 61));
+  assert.equal(dropped, 3);
+  assert.equal(migrateGallery(row, images), 0);
+});
+
 test("marks keep the palette colours, clamp to the picture and round to four places", () => {
   assert.deepEqual(normalizeMarks([
     { kind: "pen", color: RED.toUpperCase(), width: 0.5, points: [-1, 0.123456, 2, 0.5, 0.7] },

@@ -1,11 +1,13 @@
 import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import type { GalleryOverflow } from "../../core/document/gallery.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
+import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
+import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import { createAdoptionCompletion } from "../save/save-completion.ts";
 import { NO_DESTINATION } from "./ports.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import type { LocalFileData, LocalFileHandle, LocalFileReference } from "../files/local-file-access.ts";
-import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { ImportedRow } from "../formats/import-formats.ts";
 
 type FileOptions = NonNullable<LocalFileOpening["options"]>;
@@ -52,7 +54,7 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
       if (!active || ports.entry.before()) return false;
       return ports.opening.track(() => {
         const parsed = opening.parsed;
-        if (parsed) return adoptProjectState(parsed.state, opening.file, opening.handle || null, parsed.kind, opening.options);
+        if (parsed) return adoptProjectState(parsed, opening.file, opening.handle || null, opening.options);
         return openProjectFile(opening.file, opening.handle || null, opening.options);
       });
     }
@@ -74,15 +76,16 @@ async function openProjectFile(file: LocalFileData | null | undefined, handle: L
     showToast((file as LocalFileData).name + " doesn't look like a Splitpage file.", "error");
     return false;
   }
-  return adoptProjectState(parsed.state, file, handle, parsed.kind, opts);
+  return adoptProjectState(parsed, file, handle, opts);
 }
 
-function adoptProjectState(newState: ValidatedDocument, file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, kind: string, opts?: FileOptions | null) {
+function adoptProjectState(project: OpenedProjectState, file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null) {
   if (!active) return false;
   if (ports.entry.before()) return false;
   opts = opts || {};
   sidePanels().close("newtab-page");
 
+  const { state: newState, kind } = project;
   resetProductionPanelState();
   documentTransitions().open({
     from: { document: newState },
@@ -98,7 +101,9 @@ function adoptProjectState(newState: ValidatedDocument, file: LocalFileData | nu
   if (!active) return false;
   const commentNote = (currentDocument() as CurrentFileDocument).comments.length
     ? ", " + (currentDocument() as CurrentFileDocument).comments.length + " comment" + ((currentDocument() as CurrentFileDocument).comments.length === 1 ? "" : "s") : "";
-  if (!opts.silent) showToast((opts.resumed ? "Resumed " : "Opened ") + ((currentDocument() as CurrentFileDocument).title || (file as LocalFileData).name) + " — " +
+  const overflow = galleryOverflowNotice(currentDocument(), project.galleryOverflow ?? []);
+  if (overflow) showToast(overflow, "warn");
+  else if (!opts.silent) showToast((opts.resumed ? "Resumed " : "Opened ") + ((currentDocument() as CurrentFileDocument).title || (file as LocalFileData).name) + " — " +
     (currentDocument() as CurrentFileDocument).rows.length + " row" + ((currentDocument() as CurrentFileDocument).rows.length === 1 ? "" : "s") + commentNote, "ok");
 
   if (active && handle) rememberLastFileHandle(handle);
@@ -205,6 +210,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     lastModified: (file as LocalFileData).lastModified || null,
     size: (file as LocalFileData).size || null
   };
+  const galleryOverflow: GalleryOverflow[] = [];
   if (opts.reload) {
     setHome("import", importFields);
   } else {
@@ -214,7 +220,8 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       reason: "loadFileIntoEditor: the imported document as it was just read",
       keep: "Before opening " + (file as LocalFileData).name,
       destination: NO_DESTINATION,
-      writtenOut: false
+      writtenOut: false,
+      onGalleryOverflow: overflow => { galleryOverflow.push(overflow); }
     });
   }
   if (!active) return;
@@ -225,7 +232,9 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   if (imported) completion.importOpened(imported);
   sidePanels().close("newtab-page");
   if (typeof syncDocIdentity === "function") syncDocIdentity();
-  showToast(opts.reload
+  const overflow = galleryOverflowNotice(currentDocument(), galleryOverflow);
+  if (overflow) showToast(overflow, "warn");
+  else showToast(opts.reload
     ? "Reloaded " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s")
     : "Opened " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s") +
       " — as a new document", "ok");

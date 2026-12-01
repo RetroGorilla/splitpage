@@ -1,4 +1,5 @@
 import type { NoticePort } from "../effects/ports.ts";
+import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import type { DocumentPlace } from "../location/document-place.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
@@ -38,7 +39,7 @@ export interface DraftFileHandle {
 }
 
 export type DraftParsedFile =
-  | { readonly state: ValidatedDocument; readonly kind: string; readonly docIdEmbedded: boolean; readonly error?: undefined }
+  | (OpenedProjectState & { readonly docIdEmbedded: boolean; readonly error?: undefined })
   | { readonly error: "unreadable" }
   | { readonly error: "not-splitpage" };
 

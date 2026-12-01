@@ -382,7 +382,15 @@ export function galleryItemKey(it: KeyedItem | null | undefined): string {
   return poster ? "v:" + videoLinkKey(poster) : "";
 }
 
-export function migrateGallery(r: GalleryRow, images: ImageSource): void {
+export interface GalleryOverflow {
+  readonly rowId: string;
+  readonly kept: number;
+  readonly dropped: number;
+}
+
+export type ReportGalleryOverflow = (overflow: GalleryOverflow) => void;
+
+export function migrateGallery(r: GalleryRow, images: ImageSource): number {
   const imageName = r.imageRef ? normalizePictureName(r.imageName) : "";
   if (imageName) r.imageName = imageName; else delete r.imageName;
   const links = normalizeVideoLinks(r.imageLinks);
@@ -394,10 +402,14 @@ export function migrateGallery(r: GalleryRow, images: ImageSource): void {
   if (firstKey) seen[firstKey] = true;
   const more: GalleryItem[] = [];
   const files: VideoLink[] = [];
+  let dropped = 0;
   (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (x) {
     const it = normalizeGalleryItem(x, images, files);
-    if (!it || seen[galleryItemKey(it)] || more.length >= MAX_MORE) return;
-    seen[galleryItemKey(it)] = true;
+    if (!it) return;
+    const key = galleryItemKey(it);
+    if (seen[key]) return;
+    seen[key] = true;
+    if (more.length >= MAX_MORE) { dropped++; return; }
     more.push(it);
   });
   if (!r.imageRef && !r.imageLinks && more.length) {
@@ -409,14 +421,15 @@ export function migrateGallery(r: GalleryRow, images: ImageSource): void {
   }
   if (files.length) r.imageLinks = withFiles(Array.isArray(r.imageLinks) ? r.imageLinks as VideoLink[] : [], files);
   if (more.length) r.moreImages = more; else delete r.moreImages;
+  return dropped;
 }
 
-export function normalizeRowGallery(row: GalleryRow, images: ImageSource): void {
+export function normalizeRowGallery(row: GalleryRow, images: ImageSource): number {
   const legacyImage = safeImageSrc(row.visualImage);
   const interned = legacyImage ? images.fromDataUrl(legacyImage) : null;
   row.imageRef = interned || normalizeImageRef(row.imageRef) || null;
   delete row.visualImage;
-  migrateGallery(row, images);
+  return migrateGallery(row, images);
 }
 
 export function rowSlots(row: unknown): Slot[] {
@@ -519,7 +532,11 @@ function slotsOf(row: GalleryRow): Slot[] {
 }
 
 export function galleryFullText(beat: string): string {
-  return "Beat " + beat + " is full. A beat can hold " + (MAX_MORE + 1) + " pictures and videos.";
+  return "Beat " + beat + " is full. " + galleryCapacityText();
+}
+
+export function galleryCapacityText(): string {
+  return "A beat can hold " + (MAX_MORE + 1) + " pictures and videos.";
 }
 
 export function addGalleryPicture(row: GalleryRow, ref: StoredImageRef, name: unknown): number {

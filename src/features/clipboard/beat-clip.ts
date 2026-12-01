@@ -16,6 +16,7 @@ interface ParsedBeatClipboard extends BeatWireData {
   source: BeatWirePayload["source"];
   carried: string[];
   refs: string[];
+  galleryOverflow: readonly GalleryOverflow[];
   preserveBrollDetails?: boolean;
   headers?: readonly { index: number; scene: { name: string } }[];
 }
@@ -47,6 +48,7 @@ import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import { isBlankBeat } from "../../application/commands/rows.ts";
 import { scenesInOrder } from "../../core/document/scenes.ts";
+import type { GalleryOverflow } from "../../core/document/gallery.ts";
 
 export const BEATS_MIME = "application/x-splitpage-scenes";
 export const BEATS_ATTR = "data-splitpage-scenes";
@@ -234,7 +236,7 @@ function parseFlowBeats(json: string | null): ParsedBeatClipboard | null {
     headers.push({ index: header.index as number, scene: { name: header.scene.name } });
   }
   const clip = wire.beats ? parseBeatPayload(wire.beats) : { rows: [], comments: [], people: [], productionTags: [], brollShots: [],
-    cut: null, source: { docId: null, title: "" }, carried: [], refs: [] };
+    cut: null, source: { docId: null, title: "" }, carried: [], refs: [], galleryOverflow: [] };
   return clip && clip.rows.length === rawRows.length ? { ...clip, headers, preserveBrollDetails: true } : null;
 }
 
@@ -252,6 +254,7 @@ export function parseBeatPayload(json: unknown): ParsedBeatClipboard | null {
   });
   if (carried.length) (ports as BeatClipPorts).pictures.queuePersist(carried);
   const list = function (v: unknown) { return Array.isArray(v) ? clone(v as unknown[]) : []; };
+  const galleryOverflow: GalleryOverflow[] = [];
   const doc = (ports as BeatClipPorts).migrate({
     schema: SCHEMA_VERSION,
     title: "",
@@ -260,7 +263,7 @@ export function parseBeatPayload(json: unknown): ParsedBeatClipboard | null {
     people: list(p.people),
     productionTags: list(p.productionTags),
     brollShots: list(p.brollShots)
-  });
+  }, overflow => { galleryOverflow.push(overflow); });
   if (!doc.rows.length) return null;
   const source = p.source && typeof p.source === "object" ? p.source as Record<string, unknown> : {};
   return {
@@ -275,7 +278,8 @@ export function parseBeatPayload(json: unknown): ParsedBeatClipboard | null {
       title: typeof source.title === "string" ? cappedLongText(source.title, 300) : ""
     },
     carried: carried,
-    refs: refsIn(doc)
+    refs: refsIn(doc),
+    galleryOverflow
   };
 }
 
@@ -503,6 +507,7 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
 
   return {
     rowIds: rows.map(function (r) { return r.id; }),
+    galleryOverflow: clip.galleryOverflow.map(overflow => ({ ...overflow, rowId: rowMap[overflow.rowId] as string })),
     comments: added.length,
     broll: { kept: kept, minted: minted }
   };

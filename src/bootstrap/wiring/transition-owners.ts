@@ -71,7 +71,7 @@ export function startTransitions(ports: LegacyTransitionPorts): () => void {
     }
   });
   const original = createTransitions<DocumentDestination>({
-    entry: migrateRows,
+    entry: (raw, onGalleryOverflow) => migrateRows(raw, undefined, onGalleryOverflow),
     live: ports.live,
     destination: ports.destination,
     identity: ports.identity,

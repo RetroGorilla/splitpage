@@ -3,8 +3,8 @@ import { normalizeDocId } from "../../shared/doc-id-policy.ts";
 import { BROLL_STATUS_IDS, BROLL_TEXT_MAX, brollStatusId, normalizeBrollProps } from "./document/broll.ts";
 import { SCHEMA_VERSION, STATE_FIELDS } from "./document/fields.ts";
 import type { StateField } from "./document/fields.ts";
-import { normalizeRowGallery } from "./document/gallery.ts";
-import type { GalleryRow } from "./document/gallery.ts";
+import { gallerySize, normalizeRowGallery } from "./document/gallery.ts";
+import type { GalleryRow, ReportGalleryOverflow } from "./document/gallery.ts";
 import { normalizeDocumentTitle } from "./document/file-title.ts";
 import { deriveDocId, docIdEmbeddedIn } from "./document/ids.ts";
 import { createLoadIds } from "./document/load-ids.ts";
@@ -52,6 +52,7 @@ export interface MigratePorts {
   ids: IdSource;
   fields?: readonly StateField[] | undefined;
   brollLines?: LineShotIds | undefined;
+  onGalleryOverflow?: ReportGalleryOverflow | undefined;
 }
 
 export interface DocumentOrigin {
@@ -234,7 +235,8 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
     if (r.paragraphStart !== true) delete r.paragraphStart;
     r.visualText = sanitize(legacy ? legacyMdToHtml(r.visualText || "") : textOf(r.visualText || ""));
     r.audioText = sanitize(legacy ? legacyMdToHtml(r.audioText || "") : textOf(r.audioText || ""));
-    normalizeRowGallery(r as GalleryRow, ports.images);
+    const dropped = normalizeRowGallery(r as GalleryRow, ports.images);
+    if (dropped && ports.onGalleryOverflow) ports.onGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped });
     if (!r.updatedAt) r.updatedAt = "";
     r.updatedBy = r.updatedBy ? plainName(r.updatedBy) : null;
     MEDIA_FIELDS.forEach(function (field) {

@@ -69,6 +69,7 @@ export interface FlowEdit {
   readonly removedComments: readonly string[];
   readonly selection: FlowRange;
   readonly notice?: string | undefined;
+  readonly noticeTone?: "warn";
   readonly clipboard?: Pick<DocumentShape, "comments" | "people" | "productionTags" | "brollShots">;
 }
 
