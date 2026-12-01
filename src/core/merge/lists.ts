@@ -236,7 +236,11 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   });
 }
 
-const SHOT_TEXT_KEYS = Object.freeze(["notes", "audioRef", "location"]);
+function mineTextWins(base: object | undefined, was: unknown, theirs: unknown, mine: unknown): boolean {
+  const m = mine || "", t = theirs || "";
+  if (m === t) return false;
+  return base ? t === (was || "") : !t;
+}
 
 export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirShots: ShotList, survives?: PersonSurvives): BrollShotEntry[] {
   const live = survives || everyoneSurvives;
@@ -264,11 +268,9 @@ export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirS
     }
     const base = baseById[b.id];
     const theirBase = theirIds[b.id] ? base : undefined;
-    SHOT_TEXT_KEYS.forEach(function (key) {
-      const m = b[key] || "", t = existing[key] || "";
-      if (m === t) return;
-      if (theirBase ? t === (theirBase[key] || "") : !t) existing[key] = m;
-    });
+    if (mineTextWins(theirBase, theirBase && theirBase.notes, existing.notes, b.notes)) existing.notes = b.notes || "";
+    if (mineTextWins(theirBase, theirBase && theirBase.audioRef, existing.audioRef, b.audioRef)) existing.audioRef = b.audioRef || "";
+    if (mineTextWins(theirBase, theirBase && theirBase.location, existing.location, b.location)) existing.location = b.location || "";
     if (b.status === "shot") existing.status = "shot";
     if (b.reshoot) existing.reshoot = true;
     existing.props = mergeBrollProps(base ? base.props : null, b.props, existing.props);
