@@ -6,13 +6,16 @@ import "./_merge-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
+import * as Y from "yjs";
+import { openNativeScript } from "../adapters/collab/native/script.ts";
+import { buildSplitpageFile, parseProjectFileState } from "../adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
+import { captureExportDocument } from "../application/save/capture.ts";
 import { mergeIncoming } from "../application/session/merge-incoming.ts";
 import { migrateRows, productionReaders } from "../bootstrap/document-ports.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
-import { applyBrollRecords, brollEntries, brollLineKey, legacyBrollRecordIds, planBrollAnchors, planBrollRecords } from "../core/production/broll.ts";
+import { applyBrollRecords, brollEntries, brollLineKey, brollMarkerLines, legacyBrollRecordIds, planBrollAnchors, planBrollRecords } from "../core/production/broll.ts";
 import { isDocumentObject } from "../core/migrate.ts";
 import { toPlainText } from "../core/text/projections.ts";
 import { rng } from "./_stored-cells.mjs";
@@ -116,6 +119,59 @@ test("load re-keys leading markers with missing records to the shots already sho
   ]);
 });
 
+for (const space of ["&nbsp;", "\u2003"]) {
+  test("a newly recognised marker after " + JSON.stringify(space) + " does not take the next source line's record", () => {
+    const doc = migrateRows(script([
+      row("r1", space + bold(key("bs-pier")) + " Pier<br>" + gullKey + " Gull")
+    ], [shot(gull.id, "Gull", { status: "shot", notes: "Low tide" })]));
+    assert.deepEqual(panel(doc).map(e => [e.name, e.id, e.status, e.notes]), [
+      ["Pier", "bs-pier", "unshot", ""], ["Gull", gull.id, "shot", "Low tide"]
+    ]);
+  });
+}
+
+test("load repairs a truncated legacy record name before assigning the formatted key", () => {
+  const name = "a".repeat(199) + "\u{1f600}";
+  const doc = migrateRows(script([
+    row("r1", bold(key("bs-detached")) + " " + name)
+  ], [
+    shot("bs-detached", "Detached"),
+    shot(gull.id, name.slice(0, 200), { status: "shot", notes: "Low tide" })
+  ]));
+  assert.equal(doc.rows[0].visualText, bold(gullKey) + " " + name);
+  assert.deepEqual(panel(doc).map(e => [e.rowId, e.name, e.id, e.status, e.notes]), [
+    ["r1", name, gull.id, "shot", "Low tide"], [null, "Detached", "bs-detached", "unshot", ""]
+  ]);
+});
+
+for (const [label, wrapper] of [
+  ["stage direction", '<span class="stage-dir">'],
+  ["audio cue", '<span class="audio-cue">'],
+  ["prop tag", '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Cup &amp; lid" contenteditable="false">']
+]) {
+  test("re-keying preserves the " + label + " wrapper and adjacent key through save and reopen", () => {
+    const missing = key("bs-missing");
+    const html = wrapper + missing + "</span> Gull &amp; pier " + missing + " detail";
+    const name = "Gull & pier B-roll: detail";
+    const records = [shot(gull.id, name, { status: "shot", notes: "Low tide" })];
+    const raw = () => script([row("r1", html)], structuredClone(records));
+    const control = migrateRows(script([row("r1", html)], [shot("bs-missing", name, { status: "shot", notes: "Low tide" })]));
+    const reopenedControl = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(control))));
+    for (const saved of [control, reopenedControl]) {
+      assert.equal(saved.rows[0].visualText, html);
+      assert.deepEqual(panel(saved).map(e => [e.name, e.id, e.status, e.notes]), [[name, "bs-missing", "shot", "Low tide"]]);
+    }
+    const expected = html.replace('data-broll-id="bs-missing"', 'data-broll-id="' + gull.id + '"');
+    const doc = migrateRows(raw());
+    const file = buildSplitpageFile(exportDocumentOf(doc));
+    const reopened = migrateRows(parseSplitpageFile(file));
+    for (const saved of [doc, reopened]) {
+      assert.equal(saved.rows[0].visualText, expected);
+      assert.deepEqual(panel(saved).map(e => [e.name, e.id, e.status, e.notes]), [[name, gull.id, "shot", "Low tide"]]);
+    }
+  });
+}
+
 test("a marked file creates a record for the usable key instead of taking a same-named record", () => {
   const loaded = migrateRows({ ...script([row("r1", key("bs-missing") + " Gull")], [shot("bs-gull", "Gull", { status: "shot" })]), brollKeys: true });
   assert.deepEqual(panel(loaded).map(e => [e.rowId, e.id, e.status]), [["r1", "bs-missing", "unshot"], [null, "bs-gull", "shot"]]);
@@ -133,6 +189,44 @@ test("a .splitpage save and reopen keep the migration marker and the keyed shot 
   const reopened = migrateRows(file);
   assert.deepEqual(reopened.rows, state.rows);
   assert.deepEqual(panel(reopened), panel(state));
+});
+
+test("saving an old native room without an edit preserves both Gull records on reopen", async () => {
+  const doc = new Y.Doc();
+  try {
+    const native = openNativeScript(doc);
+    const update = readFileSync(new URL("./fixtures/native-broll-before-key-migration.yjs", import.meta.url));
+    Y.applyUpdate(doc, update, "remote");
+    const version = Y.encodeStateAsUpdate(doc);
+    const state = native.reader.document();
+    const associations = doc => panel(doc).map(e => [e.rowId, e.id, e.status, e.notes]);
+    const expected = [
+      ["r1", "bs-load-a6fb13fbdd5f91e4111f5193-1", "unshot", ""],
+      ["r2", "bs-gull", "shot", "Low tide"]
+    ];
+    assert.equal(state.brollKeys, undefined);
+    assert.deepEqual(associations(state), expected);
+    const capture = captureExportDocument({
+      read: fn => fn(state),
+      readModels: current => ({ production: [], commentNumbers: {}, broll: panel(current) }),
+      clock: { nowIso: () => "2026-11-30T00:00:00Z" }
+    });
+    const bytes = buildSplitpageFile(capture);
+    const reopened = await parseProjectFileState({ name: "Gull.splitpage", text: async () => bytes });
+    assert.equal(reopened.kind, "splitpage");
+    assert.deepEqual(associations(reopened.state), expected);
+    assert.deepEqual(reopened.state.rows.map(r => r.visualText), state.rows.map(r => r.visualText));
+    assert.equal(reopened.state.brollKeys, true);
+    const legacy = await parseProjectFileState({ name: "Gull.splitpage", text: async () => JSON.stringify(state) });
+    assert.equal(legacy.kind, "splitpage");
+    assert.deepEqual(associations(legacy.state), [
+      ["r1", "bs-gull", "shot", "Low tide"],
+      ["r2", "bs-load-a6fb13fbdd5f91e4111f5193-1", "unshot", ""]
+    ]);
+    assert.deepEqual(Y.encodeStateAsUpdate(doc), version);
+  } finally {
+    doc.destroy();
+  }
 });
 
 test("mergeIncoming gives a repaired keyed line the same new id on all three sides", () => {
@@ -167,6 +261,25 @@ test("mergeIncoming gives a repaired keyed line the same new id on all three sid
   assert.equal(merged.rows[1].audioText, "Their audio.");
   assert.deepEqual(panel(merged).map(entry => [entry.rowId, entry.id, entry.name]), [
     ["r1", "bs-gull", "Gull"], ["r2", id, "Tern at sunset"], ["r3", "bs-pier", "Pier"]
+  ]);
+});
+
+test("mergeIncoming keeps the filmed repair when their legacy beat gains an earlier unrelated shot", () => {
+  const legacy = () => script([row("r1", gullKey + " Gull<br>" + gullKey + " Tern")],
+    [shot(gull.id, "Gull", { status: "shot", notes: "Low tide" })]);
+  const mine = migrateRows(legacy());
+  const repaired = mine.brollShots.find(record => record.name === "Tern");
+  assert.ok(repaired && repaired.id !== gull.id);
+  repaired.status = "shot";
+  repaired.notes = "Backlight";
+  const theirs = legacy();
+  theirs.rows[0].visualText = key("bs-pier") + " Pier<br>" + theirs.rows[0].visualText;
+  const { merged, conflicts } = mergeIncoming({ base: legacy(), mine, theirs }, isDocumentObject, { entry: migrateRows, merge: mergeStates });
+  assert.deepEqual(conflicts, []);
+  assert.deepEqual(panel(merged).map(e => [e.rowId, e.name, e.id, e.status, e.notes]), [
+    ["r1", "Pier", "bs-pier", "unshot", ""],
+    ["r1", "Gull", gull.id, "shot", "Low tide"],
+    ["r1", "Tern", repaired.id, "shot", "Backlight"]
   ]);
 });
 
@@ -205,7 +318,18 @@ function lineIds(doc, known) {
 }
 
 function checkLoad(raw) {
-  const before = legacyBrollRecordIds(raw, productionReaders);
+  const legacy = legacyBrollRecordIds(raw, productionReaders);
+  const before = new Map();
+  for (const row of raw.rows) {
+    for (const [ordinal, line] of brollMarkerLines(productionReaders.cellOf(row.visualText || "")).entries()) {
+      const id = legacy.get(brollLineKey(row.id, line.index));
+      if (id) {
+        before.set(brollLineKey(row.id, ordinal), id);
+        legacy.delete(brollLineKey(row.id, line.index));
+      }
+    }
+  }
+  assert.equal(legacy.size, 0, JSON.stringify(raw));
   const known = new Set(raw.brollShots.map(record => record.id));
   const loaded = migrateRows(structuredClone(raw));
   const after = lineIds(loaded, known);

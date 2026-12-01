@@ -168,9 +168,9 @@ function retagRenamedSounds(rows: readonly Bag[], renames: Record<string, string
   });
 }
 
-function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], readers: ProductionReaders): (string | undefined)[] | undefined {
+function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], readers: ProductionReaders, legacy: boolean): (string | undefined)[] | undefined {
   if (!shots.length) return undefined;
-  const renames = brollCutRenames(rows, readers, shots.map(function (b) { return b.id as string; }));
+  const renames = brollCutRenames(rows, readers, shots.map(function (b) { return b.id as string; }), legacy);
   if (!renames.lines.length) return undefined;
   const wanted: (string | undefined)[] = shots.map(function () { return undefined; });
   const texts = shots.map(textOfName), named: Record<string, boolean> = Object.create(null);
@@ -348,7 +348,8 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   s.brollShots = (s.brollShots as unknown[]).filter(isObject);
   const shots = s.brollShots as Bag[];
   shots.forEach(function (b) { b.id = cleanId(b.id) || loadIds.id("bs"); });
-  const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
+  const migrateKeys = s.brollKeys !== true;
+  const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers, migrateKeys));
   shots.forEach(function (b, at) {
     b.name = shotNames[at];
     b.desc = cappedLongText(plainText(b.desc), BROLL_TEXT_MAX);
@@ -363,7 +364,6 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   });
   s.brollShots = (s.brollShots as Bag[]).filter(function (b) { return b.name; });
   const readers = ports.readers;
-  const migrateKeys = s.brollKeys !== true;
   if (migrateKeys) {
     let scope = normalizeDocId(s.docId);
     const rewrites = legacyBrollKeyRewrites(s as ValidatedDocument, readers, function (key) {
