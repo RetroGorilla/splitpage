@@ -210,7 +210,7 @@ export function createNativeEditorRecords(
         full = refs.filter(({ ref, name }) => addGalleryPicture(row, ref, name) === -1).length;
         return full < refs.length;
       }, slot === undefined ? shas : undefined);
-      if (full) notices.show(galleryFullText(number), "warn");
+      if (full) notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)), "warn");
     } catch {
       notices.show("Could not use that image.", "error");
     }

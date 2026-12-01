@@ -1,5 +1,5 @@
 import { newBrollShot } from "../../core/document/broll.ts";
-import { MAX_MORE, addGalleryFile, addGalleryPicture, addGalleryVideo, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
+import { addGalleryFile, addGalleryPicture, addGalleryVideo, galleryAtAddLimit, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
 import type { IdSource, ImageRef } from "../../core/document/ports.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
@@ -121,7 +121,10 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     }
     if (item.kind === "file") {
       const at = item.path ? { kind: "path", path: item.path } : undefined;
-      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }) === -1) return;
+      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }) === -1) {
+        if (galleryAtAddLimit(rowSlots(row))) out.full = (out.full || 0) + 1;
+        return;
+      }
       out.files = (out.files || 0) + 1;
       if (item.path) acceptedPaths.push(item.path);
       return;
@@ -132,7 +135,7 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
       out.videos++;
       if (item.kind === "video") out.links.push(item.href);
       else if (item.path) acceptedPaths.push(item.path);
-    } else if (rowSlots(row).length > MAX_MORE) out.full = (out.full || 0) + 1;
+    } else if (galleryAtAddLimit(rowSlots(row))) out.full = (out.full || 0) + 1;
   });
   if (acceptedPaths.length) {
     const linkedPaths = new Set(rowVideoLinks(row).flatMap((link) => link.location?.kind === "path" ? [link.location.path] : []));

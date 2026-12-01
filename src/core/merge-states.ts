@@ -21,7 +21,7 @@ export function mergeStates(
   const r = mergeStateFields(base, mine, theirs, ports);
   const migrate: MigratePorts = Object.assign({}, ports.migrate, { fields: ports.fields });
   return {
-    merged: migrateRows(r.merged, migrate),
+    merged: migrateRows(r.merged, migrate, false),
     conflicts: r.conflicts,
     stats: r.stats
   };

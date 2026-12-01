@@ -6,10 +6,33 @@ import { closeNativeScript } from "../../../../src/adapters/collab/native/script
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { shown } from "./helpers.ts";
 import { caret, copiesOf, join, remove, rowsOf, split, stateOf, storedOf, structureScript, unjoin } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
+
+test("the shared reader keeps all 30 links when a joined group folds duplicate pictures", () => {
+  const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const links = Array.from({ length: 30 }, (_, i) => ({ href: "https://example.test/link/" + i }));
+  const source = migrateRows({ rows: [
+    { id: "A", audioText: "First", imageRef, imageLinks: links.slice(0, 15) },
+    { id: "B", audioText: "Second", imageRef, imageLinks: links.slice(15) }
+  ] });
+  const { net, all: [a, b] } = copiesOf(source);
+  assert.ok(a && b);
+  try {
+    join(a, "B", "A");
+    net.settle();
+    for (const copy of [a, b]) {
+      assert.deepEqual(copy.reader.row("A")?.fields.imageLinks, links);
+      assert.equal(copy.reader.row("A")?.fields.moreImages, undefined);
+    }
+  } finally {
+    closeNativeScript(a);
+    closeNativeScript(b);
+  }
+});
 
 function one(rows: Record<string, string>, visuals: Record<string, string> = {}) {
   const { all: [copy] } = copiesOf(structureScript(rows, visuals), [2]);

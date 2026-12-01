@@ -1,7 +1,7 @@
 import { findAllMatches, findInCell } from "../text/search.ts";
 import { endsSentence } from "../text/sentences.ts";
 import { toPlainText } from "../text/projections.ts";
-import { MAX_MORE, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
+import { MAX_LINKS, MAX_MORE, galleryLinkCount, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
 import type { VideoLink } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
@@ -572,19 +572,22 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   if (sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id)) return { refused: "A beat can't join across a scene header." };
   const pictures = joinedPictures(prev, row);
   if (pictures.length > MAX_MORE + 1) return { refused: "These beats have too many pictures to join. A beat can hold " + (MAX_MORE + 1) + "." };
+  const merged: Record<string, unknown> = { ...prev };
+  if (rowSlots(row).length) setRowSlots(merged, pictures);
+  const beforeGallery = rowSlots(merged);
+  if (beforeGallery.some(slot => galleryLinkCount(slot) > MAX_LINKS)) {
+    return { refused: "These beats have too many picture links to join. An item can hold " + MAX_LINKS + " links." };
+  }
   const a = ports.cells(prev.audioText), b = ports.cells(row.audioText);
   const glue = cellLength(a) && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
   ports.trace?.emit({ kind: "join", from: flowIdentity(row.id), into: flowIdentity(prev.id), glue });
-  const merged: Record<string, unknown> = { ...prev, audioText: toHtml(joinCells(a, b, glue)), visualText: joinedVisualText(prev, row, ports) };
-  if (rowSlots(row).length) setRowSlots(merged, pictures);
-  const beforeGallery = rowSlots(merged);
-  migrateGallery(merged, { known: () => null, fromDataUrl: () => null });
+  merged.audioText = toHtml(joinCells(a, b, glue));
+  merged.visualText = joinedVisualText(prev, row, ports);
+  migrateGallery(merged, { known: () => null, fromDataUrl: () => null }, { limit: false });
   const afterGallery = rowSlots(merged);
-  const droppedLinks = beforeGallery.reduce((sum, slot) => sum + slot.links.length, 0) - afterGallery.reduce((sum, slot) => sum + slot.links.length, 0);
   const posterChanges = beforeGallery.some((slot, index) => slot.links.filter(link => link.poster).length > 1
     && afterGallery[index]?.links.filter(link => link.poster).length === 1);
   const galleryNotices: string[] = [];
-  if (droppedLinks) galleryNotices.push("Left out " + plural(droppedLinks, "picture link") + " under the saved gallery limits.");
   if (posterChanges) galleryNotices.push("Kept one poster link per picture under the saved gallery limits.");
   if (beforeGallery.length !== afterGallery.length) galleryNotices.push("Removed duplicate or invalid gallery entries under the saved limits.");
   if (beforeGallery.some((slot, index) => slot.name !== afterGallery[index]?.name)) galleryNotices.push("Normalized picture names to the saved limits.");

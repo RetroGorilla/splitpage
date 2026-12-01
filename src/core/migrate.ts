@@ -4,7 +4,7 @@ import { BROLL_STATUS_IDS, BROLL_TEXT_MAX, brollStatusId, normalizeBrollProps } 
 import { SCHEMA_VERSION, STATE_FIELDS } from "./document/fields.ts";
 import type { StateField } from "./document/fields.ts";
 import { gallerySize, normalizeRowGallery } from "./document/gallery.ts";
-import type { GalleryRow, ReportGalleryOverflow } from "./document/gallery.ts";
+import type { GalleryOverflow, GalleryRow, ReportGalleryOverflow } from "./document/gallery.ts";
 import { normalizeDocumentTitle } from "./document/file-title.ts";
 import { deriveDocId, docIdEmbeddedIn } from "./document/ids.ts";
 import { createLoadIds } from "./document/load-ids.ts";
@@ -191,7 +191,7 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   return wanted;
 }
 
-export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocument {
+export function migrateRows(input: unknown, ports: MigratePorts, limitGallery = !!ports.onGalleryOverflow): ValidatedDocument {
   const s: Bag = isDocumentObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
   const fields = ports.fields || STATE_FIELDS;
   const ids = ports.ids;
@@ -214,6 +214,8 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
   const usedRowIds = new Set<string>();
   const duplicateRowIds = new Set<string>();
   const rowIdSuffixes = new Map<string, number>();
+  const galleryOptions = { limit: limitGallery };
+  const reportGalleryOverflow = ports.onGalleryOverflow;
   let movedMedia: MediaComment[] = [];
   (s.rows as Bag[]).forEach(function (r, at) {
     let id = originalRowIds[at] || loadIds.id("r");
@@ -235,8 +237,14 @@ export function migrateRows(input: unknown, ports: MigratePorts): ValidatedDocum
     if (r.paragraphStart !== true) delete r.paragraphStart;
     r.visualText = sanitize(legacy ? legacyMdToHtml(r.visualText || "") : textOf(r.visualText || ""));
     r.audioText = sanitize(legacy ? legacyMdToHtml(r.audioText || "") : textOf(r.audioText || ""));
-    const dropped = normalizeRowGallery(r as GalleryRow, ports.images);
-    if (dropped && ports.onGalleryOverflow) ports.onGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped });
+    if (reportGalleryOverflow && limitGallery) {
+      const links: NonNullable<GalleryOverflow["links"]>[number][] = [];
+      const dropped = normalizeRowGallery(r as GalleryRow, ports.images, {
+        ...galleryOptions,
+        onLinkOverflow: (kept, dropped) => links.push({ kept, dropped })
+      });
+      if (dropped || links.length) reportGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped, ...(links.length ? { links } : {}) });
+    } else normalizeRowGallery(r as GalleryRow, ports.images, galleryOptions);
     if (!r.updatedAt) r.updatedAt = "";
     r.updatedBy = r.updatedBy ? plainName(r.updatedBy) : null;
     MEDIA_FIELDS.forEach(function (field) {
@@ -425,7 +433,7 @@ export function migrateDocument(raw: unknown, origin: DocumentOrigin | null | un
   if (!embedded) {
     try { seed = String(JSON.stringify(raw)); } catch { seed = ""; }
   }
-  const s = migrateRows(raw, ports);
+  const s = migrateRows(raw, ports, from.kind === "file" || !!ports.onGalleryOverflow);
   if (embedded) return s;
   if (from.kind === "file") {
     s.docId = deriveDocId("splitpage-file", seed);

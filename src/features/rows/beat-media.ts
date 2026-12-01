@@ -70,7 +70,10 @@ function addPicture(rowId: string, file: File, slot?: number) {
       full = addGalleryPicture(row, rec, file.name) === -1;
       return !full;
     });
-    if (full) (ports as BeatMediaPortUse).notices.show(galleryFullText(number), "warn");
+    if (full) {
+      const row = (ports as BeatMediaPortUse).document.read(doc => doc?.rows[idx]);
+      (ports as BeatMediaPortUse).notices.show(galleryFullText(number, row), "warn");
+    }
   }).catch(function () { (ports as BeatMediaPortUse).notices.show("Could not use that image.", "error"); });
 }
 

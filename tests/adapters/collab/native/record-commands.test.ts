@@ -436,6 +436,21 @@ test("the core gallery rules refuse excess links, duplicate pictures and legacy 
   script.doc.destroy();
 });
 
+test("shared gallery writes can reduce a stored link overage and refuse increasing it again", () => {
+  const links = Array.from({ length: 22 }, (_, index) => ({ href: "https://example.test/" + index }));
+  const source = migrateRows({ rows: [{ id: "A", audioText: "A", imageRef: IMAGE, imageLinks: links }] });
+  const script = convertedScript(source);
+  try {
+    assert.deepEqual(script.reader.row("A")?.fields.imageLinks, links);
+    const target = { kind: "gallery", id: "A" } as const;
+    assert.deepEqual(setNativeField(script, target, { imageRef: IMAGE, imageLinks: links.slice(0, 21) }), WRITTEN);
+    unchangedRecord(script, () => setNativeField(script, target, { imageRef: IMAGE, imageLinks: links }), "value");
+    assert.deepEqual(script.reader.row("A")?.fields.imageLinks, links.slice(0, 21));
+  } finally {
+    script.doc.destroy();
+  }
+});
+
 test("a gallery write replaces malformed stored values with a valid gallery", () => {
   const { scripts: [script] } = recordCopies([5]);
   assert.ok(script);
