@@ -1,5 +1,5 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
-import { addGalleryPicture, isOtherFileLink, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
+import { addGalleryPicture, galleryFullText, isOtherFileLink, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
 
 import type { PastePlace, BeatMedia, BeatMediaPorts } from "./ports.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
@@ -64,11 +64,13 @@ function addPicture(rowId: string, file: File, slot?: number) {
     (ports as BeatMediaPortUse).pictures.persist([rec.sha256]);
     const replacing = typeof slot === "number";
     const number = (ports as BeatMediaPortUse).document.numbering().beats[rowId]?.full ?? "";
+    let full = false;
     (ports as BeatMediaPortUse).cells.editGallery(rowId, "Picture " + (replacing ? "replaced in" : "added to") + " beat " + number, function (row) {
-      if (replacing && !replaceGalleryPicture(row, slot, rec, file.name)) return false;
-      if (!replacing) addGalleryPicture(row, rec, file.name);
-      return true;
+      if (replacing) return replaceGalleryPicture(row, slot, rec, file.name);
+      full = addGalleryPicture(row, rec, file.name) === -1;
+      return !full;
     });
+    if (full) (ports as BeatMediaPortUse).notices.show(galleryFullText(number), "warn");
   }).catch(function () { (ports as BeatMediaPortUse).notices.show("Could not use that image.", "error"); });
 }
 
