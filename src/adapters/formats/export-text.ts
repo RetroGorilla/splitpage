@@ -141,6 +141,11 @@ function mdHardBreaks(md: string): string {
   return md.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 }
 
+function mdCellMarkdown(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices): string {
+  // why: a cell line starting with "#" would read back as a beat, section or tail heading and end the beat.
+  return mdHardBreaks(markdownWithMarkers(html, nums, services)).replace(/^(\s*)#/gm, "$1\\#");
+}
+
 function mdLine(value: unknown): string {
   return String(value == null ? "" : value).replace(/\s*(\r\n|\r|\n)\s*/g, " ").trim();
 }
@@ -268,7 +273,7 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   const nums = doc.commentNumbers;
   const lines: string[] = [];
   let metaAt = -1;
-  lines.push("# " + facts.title);
+  lines.push("# " + (mdLine(facts.title) || "Untitled Script"));
   lines.push("");
   if (!doc.beats.length) {
     lines.push("_No beats yet._");
@@ -303,12 +308,12 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
         : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_"));
     });
     if (vlinks.length) lines.push("");
-    const vmd = mdHardBreaks(markdownWithMarkers(row.visualText, nums, services));
+    const vmd = mdCellMarkdown(row.visualText, nums, services);
     if (vmd) {
       lines.push("*Visual —* " + vmd);
       lines.push("");
     }
-    const amd = mdHardBreaks(markdownWithMarkers(row.audioText, nums, services));
+    const amd = mdCellMarkdown(row.audioText, nums, services);
     if (amd) {
       lines.push(amd);
       lines.push("");

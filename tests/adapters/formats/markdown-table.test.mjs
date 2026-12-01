@@ -8,7 +8,7 @@ import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { mountProductionTagsFeature as initTags } from "../../../src/bootstrap/wiring/production-tags.ts";
 import { detectTwoColumnFormat, parseImportRows } from "../../../src/adapters/formats/import-text.ts";
 import { parseMarkdownTable } from "../../../src/adapters/formats/markdown-table.ts";
-import { signStackedMarkdown } from "../../../src/adapters/formats/stacked-markdown.ts";
+import { signStackedMarkdown, signedAsStackedCommonMark } from "../../../src/adapters/formats/stacked-markdown.ts";
 import { cellOf, sanitizeHtml } from "../../../src/bootstrap/richtext.ts";
 import { normalizeImportedRows } from "../../../src/adapters/formats/import-rows.ts";
 import { escapeCommonMark, toCommonMark } from "../../../src/core/text/projections.ts";
@@ -16,7 +16,7 @@ import { toHtml } from "../../../src/core/text/html.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { seededStackedRows } from "./fixtures/stacked-cells.mjs";
+import { seeded, seededStackedRows } from "./fixtures/stacked-cells.mjs";
 import { NEAR_MISSES, NEAR_MISS_BASE, nearMissPastes, oneCharacterEdits, readingDigest } from "./fixtures/stacked-edits.mjs";
 import { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } from "../../../src/adapters/formats/export-text.ts";
 import { LONG_DEMO } from "../../../src/starters/index.ts";
@@ -603,6 +603,97 @@ test("a stacked export whose beats hold table-like, tail-heading and rule lines 
     assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
     assert.deepEqual(readCells(md), cells(doc.rows), md);
   }
+});
+
+const exportOf = (title, rows, comments = [], sections) => {
+  const doc = migrateRows({ schema: 2, title, rows: rows.map((r, i) => ({ id: "r" + i, visualText: "", status: "todo", ...r })), comments, sections });
+  loadTestDocument(doc);
+  const captured = exportDocumentOf(currentDocument());
+  return { doc, md: toMarkdownDoc(captured), preview: toMarkdownDoc(captured, { beats: 1 }) };
+};
+
+test("a stacked export of a script whose title is only spaces, or runs over lines, reopens through the CommonMark reader", () => {
+  for (const [title, line] of [["   ", "# Untitled Script"], ["\n\t", "# Untitled Script"], ["One\nTwo  \n", "# One Two"]]) {
+    const { doc, md } = exportOf(title, [{ audioText: "Say C:\\!" }]);
+    assert.equal(md.split("\n")[0], line, JSON.stringify(title));
+    assert.ok(signedAsStackedCommonMark(md) && parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+    assert.deepEqual(readCells(md), cells(doc.rows), md);
+    assert.deepEqual(readCells(md), [["", "Say C:\\!"]]);
+  }
+});
+
+test("a beat holding a rule paragraph followed by a tail heading paragraph keeps the whole script", () => {
+  const rows = [
+    { audioText: "Before<br><br>---<br><br>## Comments<br><br>after" },
+    { visualText: "Wide<br>---", audioText: "## Production breakdown<br><br>x<br><br>---<br><br>## B-roll shot list" },
+    { visualText: "---", audioText: "## B-roll shot list" },
+    { audioText: "Two" }
+  ];
+  for (const comments of [[], [noteOn("r0")]]) {
+    const { doc, md } = exportOf("Rules", rows, comments);
+    assert.ok(md.includes("\n---\n\n\\## Comments\n"), md);
+    assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+    assert.deepEqual(readCells(md), cells(doc.rows), md);
+    assert.equal(readCells(md)[0][1], "Before<br><br>---<br><br>## Comments<br><br>after");
+  }
+});
+
+test("a file whose checksum matches but which the stacked reader refuses is read by main's reader", () => {
+  const md = signed("#   \n\n_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026_\n\n### Beat 1 · 00:00\n\n**To do** · Read 0:01\n\nSay C:\\!\n\n---\n");
+  assert.ok(signedAsStackedCommonMark(md));
+  assert.ok(readByMain(md), md);
+  const hex = SIGNED_MARKER_RE.exec(md)[0].slice(23, 87);
+  const other = hex.replace(/^./, (c) => (c === "0" ? "1" : "0"));
+  assert.ok(!signedAsStackedCommonMark(md.replace(hex, other)));
+  assert.equal(JSON.stringify(readCells(md)).replace(hex, other), JSON.stringify(readCells(md.replace(hex, other))));
+});
+
+const ODD_HEX = "ab".repeat(32);
+const ODD_NAMES = ["", "   ", "\t \n ", "Line one\nLine two", "\n\nAfter blanks\n", "*x* _y_ ~~z~~ \\ [a](b) `c` <u>", "#", "# Hash", "## Comments",
+  "<!--", "<!-- CommonMark sha256:" + ODD_HEX + " -->_", "_1 beat · 0:01 running time_", "| a | b |", "---", "C:\\!", "### Beat 2 · 00:10"];
+const ODD_LINES = ["---", "## Comments", "## Production breakdown", "## B-roll shot list", "  ## Comments", "### Beat 2 · 00:10", "### Scene 3",
+  "## A · 0:30", "# Title", "#", "\\#", TABLE_LINE, "| # | Start | Status | Visual | Audio | Read |", "| --- | --- | --- | --- |",
+  "<!-- CommonMark sha256:" + ODD_HEX + " -->", "_x<!-- CommonMark sha256:" + ODD_HEX + " -->_", "<!-- CommonMark -->", "C:\\!", "\\", "back\\", "\\\\",
+  "---\n\n## Comments", "---\n\n## Production breakdown\n\nx", "---\n\n## B-roll shot list", "---\n\n## A · 0:30\n\n### Beat 2 · 00:10"];
+const asHtml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+
+const oddDocuments = (seed, count) => {
+  const g = seeded(seed);
+  const pick = (xs) => xs[Math.floor(g.next() * xs.length)];
+  const oddLine = (audio) => (audio ? asHtml(pick(ODD_LINES)) : asHtml(pick(ODD_LINES)).replace(/(<br>)+/g, "<br>"));
+  const cell = (audio) => {
+    const parts = Array.from({ length: 1 + Math.floor(g.next() * 4) }, () =>
+      g.next() < 0.55 ? oddLine(audio) : audio ? g.cell(true) : g.cell(false).replace(/<br>/g, " "));
+    if (/^\s/.test(parts[0])) parts[0] = "q" + parts[0];
+    return parts.map((p, i) => (i ? (audio && g.next() < 0.5 ? "<br><br>" : "<br>") : "") + p).join("");
+  };
+  return Array.from({ length: count }, () => {
+    const rows = Array.from({ length: 1 + Math.floor(g.next() * 4) }, (_, i) => ({
+      id: "r" + i, status: "todo", visualText: g.next() < 0.25 ? "" : cell(false), audioText: g.next() < 0.1 ? "" : cell(true)
+    }));
+    const sections = rows.filter(() => g.next() < 0.4).map((r, k) => ({ id: "h" + k, name: pick(ODD_NAMES), firstSceneId: r.id }));
+    return { title: pick(ODD_NAMES), rows, sections, comments: g.next() < 0.4 ? [noteOn(pick(rows).id)] : [] };
+  });
+};
+
+test("every stacked export of odd titles, section names and heading-, rule-, table- and marker-like cell lines reopens exactly through the CommonMark reader", () => {
+  const seen = { title: false, section: false, tail: false };
+  for (const seed of [1923, 4, 77]) {
+    oddDocuments(seed, 60).forEach((d, n) => {
+      const { doc, md, preview } = exportOf(d.title, d.rows, d.comments, d.sections);
+      [[md, doc.rows], [preview, doc.rows.slice(0, 1)]].forEach(([text, want]) => {
+        const where = "seed " + seed + " document " + n + "\n" + text;
+        assert.ok(signedAsStackedCommonMark(text), where);
+        const parsed = parseImportRows(text, "twocolumn");
+        assert.ok(parsed.length === want.length && parsed.every((r) => r.commonMark === true), where);
+        assert.deepEqual(readCells(text), writtenCells(want), where);
+      });
+      seen.title ||= !d.title.trim();
+      seen.section ||= d.sections.some((s) => /\n/.test(s.name));
+      seen.tail ||= md.includes("---\n\n\\## Comments\n");
+    });
+  }
+  assert.deepEqual(seen, { title: true, section: true, tail: true });
 });
 
 test("the two-column export: the meta line and the gutter's columns, reopened as its scenes", () => {

@@ -785,7 +785,9 @@ until step 4.
      table still uses it. The stacked export writes
      `toCommonMark(escapeCommonMark(cell))` instead: the same settling, with
      literal Markdown punctuation backslash-escaped per CommonMark and a
-     direction as `((beat))`. Its meta line ends in
+     direction as `((beat))`. A cell line starting with `#` is written
+     `\#`, so it never reads back as a heading, and the title is one line
+     (`Untitled Script` when blank). Its meta line ends in
      `<!-- CommonMark sha256:<hex> -->`, the SHA-256 of the whole export
      (line endings as LF, ends trimmed) with that marker written as
      `<!-- CommonMark -->`. Open… and Paste a script… read a file with
