@@ -106,6 +106,53 @@ test("b-roll app: remount adds once, and disposal clears menus, selection and pa
   }
 });
 
+test("Delete from list is offered only for shots with no line in the script, and never resets a scripted shot", () => {
+  const key = (id) => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
+  documentTransitions().open({
+    from: { raw: {
+      schema: 2, docId: "dccccccccccccccccccccccccccccccc", title: "B-roll delete",
+      rows: [{ id: "r1", status: "todo", visualText: "Desk<br>" + key("b_line") + " the toothpick lifting", audioText: "One" }],
+      brollShots: [
+        { id: "b_line", name: "the toothpick lifting", origin: "script", status: "shot", reshoot: true, notes: "Soft focus", props: [] },
+        { id: "b_list", name: "Typed in the list", origin: "list", status: "unshot", notes: "", props: [] },
+        { id: "b_gone", name: "Line deleted", origin: "script", status: "unshot", notes: "", props: [] }
+      ]
+    } },
+    reason: "broll-delete"
+  });
+  render();
+  const owner = mountBrollFeature();
+  try {
+    openBrollPanel();
+    const menuOf = (id) => {
+      fire(document.querySelector(`.broll-row-main[data-id="${id}"]`), "click");
+      fire(document.querySelector(`.broll-card[data-id="${id}"] [data-action="broll-menu"]`), "click");
+      return [...document.querySelectorAll(`.broll-card[data-id="${id}"] .broll-more-menu [data-action]`)].map((el) => el.getAttribute("data-action"));
+    };
+    assert.deepEqual(menuOf("b_line"), ["broll-rename"]);
+    assert.deepEqual(menuOf("b_list"), ["broll-delete"]);
+    assert.deepEqual(menuOf("b_gone"), ["broll-delete"]);
+
+    const before = JSON.stringify(currentDocument());
+    const stale = document.createElement("button");
+    stale.setAttribute("data-action", "broll-delete");
+    stale.setAttribute("data-id", "b_line");
+    document.getElementById("broll-list").appendChild(stale);
+    fire(stale, "click");
+    assert.equal(JSON.stringify(currentDocument()), before, "a scripted shot keeps its record");
+
+    const toasts = () => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")].map((el) => el.textContent);
+    menuOf("b_list");
+    fire(document.querySelector('.broll-card[data-id="b_list"] [data-action="broll-delete"]'), "click");
+    assert.deepEqual(currentDocument().brollShots.map((shot) => shot.id), ["b_line", "b_gone"]);
+    assert.ok(toasts().includes("Removed from the list."), toasts().join(" | "));
+    const line = currentDocument().brollShots[0];
+    assert.deepEqual([line.status, line.reshoot, line.notes], ["shot", true, "Soft focus"]);
+  } finally {
+    owner.dispose();
+  }
+});
+
 test("export capture keeps the owner's live scope with the panel stopped", async () => {
   const { brollView } = await import("../bootstrap/wiring/ports/preferences.ts");
   const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");

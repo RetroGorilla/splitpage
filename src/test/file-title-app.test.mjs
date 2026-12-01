@@ -119,6 +119,25 @@ test("typed titles including a typed default are never replaced, and their tags 
   assert.equal(currentDocument().titleVersion, "v3");
 });
 
+for (const ext of ["splitpage", "md"]) {
+  test("a title typed with literal angle brackets survives Save As and reopen in ." + ext, async () => {
+    fresh();
+    const title = "Understanding <div> and <span> tags";
+    const input = document.getElementById("doc-title");
+    input.value = title;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    assert.equal(currentDocument().title, title);
+    const file = target("Angle brackets." + ext);
+    await saveDoc({ saveAs: true });
+    const saved = await file.handle.getFile();
+    assert.ok((await saved.text()).includes('"title": ' + JSON.stringify(title)), "the saved project record retains the title");
+    fresh({ title: "Another script" });
+    await openDocument({ kind: "file", file: saved, handle: file.handle, options: { skipSnapshot: true, silent: true } });
+    assert.equal(currentDocument().title, title);
+    assert.equal(currentDocument().titleOrigin, "user");
+  });
+}
+
 test("a title typed while the write waits wins and remains dirty after save completion", async () => {
   fresh();
   const file = target("Headset v3.md");

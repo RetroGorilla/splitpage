@@ -288,3 +288,15 @@ test("merging edits to two videos that share a first frame keeps each edit on it
     assert.deepEqual(rowSlots(merged)[1].links[0].location, { kind: "bundled", name: "take1.webm" });
   }
 });
+
+test("a full gallery refuses another picture or video, so a save never drops one", () => {
+  const pictures = Array.from({ length: 62 }, (_, i) => intern(jpegBytes(50 + i, 40, i)));
+  const row = doc([{ imageRef: pictures[0], moreImages: pictures.slice(1, 61).map((imageRef) => ({ imageRef })) }]).rows[0];
+  assert.equal(rowSlots(row).length, 61);
+  assert.equal(addGalleryPicture(row, pictures[61], "extra.png"), -1);
+  assert.equal(addGalleryVideo(row, { href: "https://youtu.be/full" }, null), -1);
+  assert.equal(addGalleryPicture(row, pictures[5]), 5, "a picture already there is still found");
+  assert.equal(rowSlots(row).length, 61);
+  const saved = migrateRows(JSON.parse(JSON.stringify({ schema: 2, title: "Full", comments: [], rows: [row] })));
+  assert.deepEqual(rowSlots(saved.rows[0]).map((s) => s.ref.sha256), rowSlots(row).map((s) => s.ref.sha256));
+});

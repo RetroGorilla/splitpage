@@ -551,6 +551,10 @@ function slotsOf(row: GalleryRow): Slot[] {
   });
 }
 
+export function galleryFullText(beat: string): string {
+  return "Beat " + beat + " is full. A beat can hold " + (MAX_MORE + 1) + " pictures and videos.";
+}
+
 export function addGalleryPicture(row: GalleryRow, ref: StoredImageRef, name: unknown): number {
   const slots: Slot<StoredImageRef>[] = slotsOf(row);
   for (let i = 0; i < slots.length; i++) {
@@ -562,6 +566,7 @@ export function addGalleryPicture(row: GalleryRow, ref: StoredImageRef, name: un
   const head = slots[0] as Slot<StoredImageRef>;
   if (!slots.length) { slots.push({ ref: ref, links: [], name: clean }); at = 0; }
   else if (!head.ref && !isVideoSlot(head)) { head.ref = ref; head.name = clean; at = 0; }
+  else if (slots.length > MAX_MORE) return -1;
   else { slots.push({ ref: ref, links: [], name: clean }); at = slots.length - 1; }
   setRowSlots(row, slots);
   return at;
@@ -594,6 +599,7 @@ export function addGalleryVideo(row: GalleryRow, link: unknown, poster?: ImageRe
     setRowSlots(row, slots);
     return 0;
   }
+  if (slots.length > MAX_MORE) return -1;
   slots.push(slot);
   setRowSlots(row, slots);
   return slots.length - 1;

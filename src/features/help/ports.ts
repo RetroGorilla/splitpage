@@ -19,7 +19,7 @@ export interface HelpPorts {
   readonly preferences: Pick<Preferences, "tourFinished">;
   readonly viewFlags: Pick<ViewFlags, "setTourOpen">;
   readonly notices: NoticePort;
-  readonly sidePanels: Pick<SidePanels, "closeAll">;
+  readonly sidePanels: Pick<SidePanels, "closeAll" | "close">;
 }
 
 export interface HelpActionPorts {
