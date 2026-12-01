@@ -41,6 +41,21 @@ test("a Markdown project title containing a pipe round-trips without asking abou
   assert.deepEqual(back.rows, source.rows);
 });
 
+test("a Markdown project keeps an empty title, and spaces round a title, exactly as a .splitpage does", async () => {
+  for (const title of ["", "  Spaced out  ", "   ", "Untitled Script"]) {
+    const source = migrateRows({ title, rows: [{ id: "r1", visualText: "Wide", audioText: "Hello.", status: "ready" }] });
+    assert.equal(migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(source)))).title, title);
+    const back = await applyMarkdownProject(parseMarkdownProject(buildMarkdownProject(exportDocumentOf(source))), { noAsk: true });
+    assert.equal(back.title, title, JSON.stringify(title));
+  }
+});
+
+test("a title edited in a Markdown project's heading is the title it opens with", async () => {
+  const source = migrateRows({ title: "", rows: [{ id: "r1", visualText: "Wide", audioText: "Hello.", status: "ready" }] });
+  const md = buildMarkdownProject(exportDocumentOf(source)).replace(/^# .*$/m, "#  Renamed by hand ");
+  assert.equal((await applyMarkdownProject(parseMarkdownProject(md), { noAsk: true })).title, "Renamed by hand");
+});
+
 test("paragraph fields round-trip in projects, while old files and every text/table export keep their bytes", async () => {
   const old = fixture();
   const split = buildSplitpageFile(exportDocumentOf(old));
