@@ -445,7 +445,7 @@ export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly Gal
   }
   const roots: Entry[] = [];
   const identities = new Map<string, Entry>();
-  let standalonePictures: Set<string> | undefined;
+  let standalonePictures: Map<string, Annotation | undefined> | undefined;
   function add(item: GalleryItem<Ref>, from: number, order: Entry[]): Entry {
     const key = galleryItemKey(item);
     let entry = key ? identities.get(key) : undefined;
@@ -456,18 +456,27 @@ export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly Gal
     } else {
       if (item.name && entry.item.name && entry.item.name !== item.name) otherNames?.add(item.name);
       if (!entry.item.name && item.name) entry.item.name = item.name;
-      if (!entry.item.annotation && item.annotation) entry.item.annotation = item.annotation;
-      if (!entry.item.imageRef && item.imageRef) entry.item.imageRef = item.imageRef;
-      else if (item.imageRef && pictureSha(item) !== pictureSha(entry.item)) {
-        standalonePictures ??= new Set(items.filter(candidate => !posterLink(candidate.links)).map(pictureSha));
-        if (!standalonePictures.has(item.imageRef.sha256)) add(pictureTile(item), from, entry.after);
+      if (item.imageRef && entry.item.imageRef && pictureSha(item) !== pictureSha(entry.item)) {
+        standalonePictures ??= new Map(items.filter(candidate => !posterLink(candidate.links))
+          .map(candidate => [pictureSha(candidate), undefined]));
+        const sha = item.imageRef.sha256;
+        if (!standalonePictures.has(sha)) add(pictureTile(item), from, entry.after);
+        else if (item.annotation) {
+          const picture = identities.get(sha);
+          if (picture) picture.item.annotation ??= item.annotation;
+          else if (!standalonePictures.get(sha)) standalonePictures.set(sha, item.annotation);
+        }
+      } else {
+        if (!entry.item.imageRef && item.imageRef) entry.item.imageRef = item.imageRef;
+        if (!entry.item.annotation && item.annotation) entry.item.annotation = item.annotation;
       }
     }
     return entry;
   }
   items.forEach((item, from) => {
     const first = posterLink(item.links);
-    const entry = add(item, from, roots);
+    const annotation = !first && standalonePictures?.get(pictureSha(item));
+    const entry = add(annotation ? { ...item, annotation } : item, from, roots);
     for (const link of item.links ?? []) {
       const extraPoster = link.poster && link !== first && videoLinkKey(link) !== videoLinkKey(first);
       const target = extraPoster ? add({ links: [link] }, from, entry.after) : entry;
