@@ -29,7 +29,8 @@ import type { ProjectFileServices } from "../application/formats/project-file-se
 import type { CommonDocumentSession, DocumentView } from "../application/session/document-session.ts";
 import type { ChangeSet, SessionChange } from "../application/session/change-set.ts";
 import type { ValidatedDocument } from "../core/document/validated.ts";
-import type { Capability, DocumentEntry, ReportPort, TimerPort, UndoPort } from "../application/session/ports.ts";
+import type { ReportGalleryOverflow } from "../core/document/gallery.ts";
+import type { Capability, ReportPort, TimerPort, UndoPort } from "../application/session/ports.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import type { Operations } from "../application/session/operation.ts";
 import { startPageEffects } from "./effects.ts";
@@ -56,7 +57,7 @@ import { exposeTestHook } from "../features/common/test-hooks.ts";
 import { capabilities, entryCapabilities } from "./wiring/ports/capabilities.ts";
 
 export interface WiringDeps {
-  readonly entry: DocumentEntry;
+  readonly entry: SessionBridgePorts["entry"];
   readonly effects: SessionEffects;
   readonly editorName: () => string;
   readonly refresh: (jobs: ReadonlySet<string>) => void;
@@ -342,7 +343,7 @@ export type SessionPortDeps = Pick<WiringDeps, "entry" | "effects" | "editorName
 export function legacySessionPorts(deps: SessionPortDeps): SessionBridgePorts {
   const effects = deps.effects;
   return Object.freeze({
-    entry: function (raw: unknown) { return deps.entry(raw); },
+    entry: function (raw: unknown, onGalleryOverflow?: ReportGalleryOverflow) { return deps.entry(raw, onGalleryOverflow); },
     undo: deps.undo ?? Object.freeze({ adapter: undoSessionPort(), ...LEGACY_UNDO }),
     effects: Object.freeze({
       dirty: function (change: SessionChange) { effects.dirty(change); },

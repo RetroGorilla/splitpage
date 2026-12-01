@@ -55,7 +55,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     entry: documentEntry,
     capability: entryCapabilities,
     document: documentReader,
-    session: { noteAbsorbedDirty, noteReload: (content) => { noteReload(content as Parameters<typeof noteReload>[0]); } },
+    session: { noteAbsorbedDirty, noteReload: (content, onGalleryOverflow) => { noteReload(content as Parameters<typeof noteReload>[0], onGalleryOverflow); } },
     transitions,
     history,
     saving: confirmation,

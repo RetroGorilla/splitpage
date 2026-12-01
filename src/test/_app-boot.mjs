@@ -107,7 +107,7 @@ export async function appWiringDeps() {
   const html = await import("../adapters/page/standalone-html.ts");
   const fileSaving = exporting.wireFileSaving({ copyHistory: (...args) => docId.documentIdentityOwner().copyDocHistorySafe(...args), syncIdentity: (...args) => docId.documentIdentityOwner().syncDocIdentity(...args), setBaseline: sync.setBaseState });
   return {
-    entry: migrateRows,
+    entry: (raw, onGalleryOverflow) => migrateRows(raw, undefined, onGalleryOverflow),
     effects: effects.sessionEffects(),
     editorName: getEditorName,
     refresh: (await import("../bootstrap/wiring/production-tags.ts")).wireTagProduction().refresh,

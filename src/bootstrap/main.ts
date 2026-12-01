@@ -55,7 +55,7 @@ function failStartup(error: unknown): void {
 let wiring: ReturnType<typeof wireLegacyApp> | null = null;
 try {
   wiring = wireLegacyApp({
-    entry: migrateRows,
+    entry: (raw, onGalleryOverflow) => migrateRows(raw, undefined, onGalleryOverflow),
     records: derivedRecordsPlan,
     recovery: draftRecoveryPorts,
     keyTarget: window

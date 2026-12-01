@@ -23,6 +23,10 @@ const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts"
 const { rowSlots } = await import("../core/document/gallery.ts");
 const { zipWrite } = await import("../adapters/formats/zip.ts");
 const { strBytes } = await import("../adapters/formats/bytes.ts");
+const { setHome } = await import("../bootstrap/wiring/location-owner.ts");
+const { localFilesOwner } = await import("../bootstrap/wiring/local-files.ts");
+const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
+const { restoreDesktop, useDesktopForTest } = await import("../adapters/desktop/desktop-port.ts");
 
 after(closeApp);
 
@@ -126,10 +130,8 @@ test("opening a project warns once with the counts for every overflowing beat", 
   ]);
 });
 
-test("opening a Word table with a gallery warns about the items lost during import", async () => {
-  document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
+function galleryDocx(links) {
   const para = text => "<w:p><w:r><w:t>" + text + "</w:t></w:r></w:p>";
-  const links = videos(64);
   const gallery = links.map(({ href }, i) => '<w:p><w:r><w:t xml:space="preserve">▶ </w:t></w:r>' +
     '<w:hyperlink r:id="rId' + i + '"><w:r><w:t>' + href + "</w:t></w:r></w:hyperlink></w:p>").join("");
   const documentXml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
@@ -140,15 +142,61 @@ test("opening a Word table with a gallery warns about the items lost during impo
   const relationships = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + links.map(({ href }, i) =>
     '<Relationship Id="rId' + i + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" ' +
     'Target="' + href + '" TargetMode="External"/>').join("") + "</Relationships>";
-  const file = new File([zipWrite([
+  return new File([zipWrite([
     { name: "word/document.xml", data: strBytes(documentXml) },
     { name: "word/_rels/document.xml.rels", data: strBytes(relationships) }
   ])], "overflow.docx");
+}
 
-  await openDocument({ kind: "file", file, handle: null });
+test("opening a Word table with a gallery warns about the items lost during import", async () => {
+  document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
+  const links = videos(64);
+
+  await openDocument({ kind: "file", file: galleryDocx(links), handle: null });
   assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.slice(0, 60).map(link => link.href));
   assert.deepEqual(overflowToasts(), [
     "Beat A.1 kept 60 of 64 gallery items. A beat can hold 61 pictures and videos."
+  ]);
+});
+
+test("reloading an imported Word table with a gallery warns about the items lost during import", async () => {
+  const links = videos(64);
+  const file = galleryDocx(links);
+  const handle = { kind: "file", name: file.name, getFile: async () => file };
+  await openDocument({ kind: "file", file, handle, options: { skipSnapshot: true } });
+  setHome("import", { name: file.name, handle, format: "docx", dirty: false, lastModified: 1 });
+  document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
+
+  await localFilesOwner().reloadFileFromDisk();
+  assert.deepEqual(galleryLinks(currentDocument().rows[0]), links.slice(0, 60).map(link => link.href));
+  assert.deepEqual(overflowToasts(), [
+    "Beat A.1 kept 60 of 64 gallery items. A beat can hold 61 pictures and videos."
+  ]);
+});
+
+test("restoring a draft onto its project file warns about the gallery items the file lost", async () => {
+  const raw = { schema: 5, title: "Overflow draft", docId: "d" + "4".repeat(32), rows: [beatWithGallery("r1", 64)] };
+  const mine = migrateRows(structuredClone(raw));
+  useDesktopForTest({
+    readFile: async () => ({ name: "overflow-draft.splitpage", bytes: strBytes(JSON.stringify(raw)), lastModified: 2 }),
+    setDocumentState: () => {},
+    draftRestoreDone: () => {}
+  });
+  document.querySelectorAll("#toast-host .toast").forEach(el => el.remove());
+  try {
+    await applyTakenDraft({
+      header: { origin: { kind: "file", fileName: "overflow-draft.splitpage" }, docIdWrittenOut: true },
+      file: { id: "f1", name: "overflow-draft.splitpage" },
+      stateJson: JSON.stringify(mine),
+      baseJson: JSON.stringify(mine)
+    });
+  } finally {
+    restoreDesktop();
+  }
+  assert.equal(currentDocument().title, "Overflow draft");
+  assert.deepEqual(galleryLinks(currentDocument().rows[0]), videos(61).map(link => link.href));
+  assert.deepEqual(overflowToasts(), [
+    "Beat A.1 kept 61 of 64 gallery items. A beat can hold 61 pictures and videos."
   ]);
 });
 
