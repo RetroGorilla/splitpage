@@ -19,6 +19,32 @@ test("empty input produces no rows in every mode", () => {
   for (const mode of ["paragraph", "line", "sentence", "twocolumn"]) assert.deepEqual(parseImportRows(" \r\n ", mode), []);
 });
 
+test("tab-separated import skips a leading index column and keeps empty visuals", () => {
+  const text = "#\tVisual\tAudio\r\n1\tWide shot\tHello there.\r\n2\t\tGoodbye.";
+  assert.equal(detectTwoColumnFormat(text), "tab");
+  assert.deepEqual(parseImportRows(text, "twocolumn"), [
+    { visualText: "Wide shot", audioText: "Hello there." },
+    { visualText: "", audioText: "Goodbye." }
+  ]);
+});
+
+test("tab-separated import ignores trailing notes and keeps empty audio", () => {
+  const text = "Visual\tAudio\tNotes\nWide shot\tHello there.\tReview\nClose-up\t\tMaybe";
+  assert.equal(detectTwoColumnFormat(text), "tab");
+  assert.deepEqual(parseImportRows(text, "twocolumn"), [
+    { visualText: "Wide shot", audioText: "Hello there." },
+    { visualText: "Close-up", audioText: "" }
+  ]);
+});
+
+test("headerless tab-separated text keeps extra tabs in the second column as spaces", () => {
+  const text = "Wide shot\tHello there.\t  More\nClose-up\t\tGoodbye.";
+  assert.deepEqual(parseImportRows(text, "twocolumn"), [
+    { visualText: "Wide shot", audioText: "Hello there.   More" },
+    { visualText: "Close-up", audioText: "Goodbye." }
+  ]);
+});
+
 test("detection keeps its label and delimiter thresholds", () => {
   assert.equal(detectTwoColumnFormat("Visual: Forest\nAudio: Hello"), "labels");
   assert.equal(detectTwoColumnFormat("Introduction\nVisual: Forest\nAudio: Hello"), null);

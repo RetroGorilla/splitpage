@@ -98,9 +98,7 @@ function parseTabDelimited(text: string) {
   const rows: string[][] = [];
   lines.forEach(function (line) {
     if (line.trim() === "") return;
-    const idx = line.indexOf("\t");
-    if (idx === -1) { rows.push([line.trim(), ""]); return; }
-    rows.push([line.slice(0, idx).trim(), line.slice(idx + 1).replace(/\t/g, " ").trim()]);
+    rows.push(line.split("\t"));
   });
   if (!rows.length) return [];
   let visualIdx = 0, audioIdx = 1, startIdx = 0;
@@ -113,7 +111,9 @@ function parseTabDelimited(text: string) {
   }
   const out = [];
   for (let i = startIdx; i < rows.length; i++) {
-    const v = (rows[i] as string[])[visualIdx] || "", a = (rows[i] as string[])[audioIdx] || "";
+    const row = rows[i] as string[];
+    const v = (row[visualIdx] || "").trim();
+    const a = (startIdx ? (row[audioIdx] || "") : row.slice(1).join(" ")).trim();
     if (v || a) out.push({ visualText: v, audioText: a });
   }
   return out;
