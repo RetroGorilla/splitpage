@@ -112,6 +112,20 @@ test("title routes: with no document open nothing runs and the box is left alone
   assert.deepEqual(h.published, []);
 });
 
+test("title routes: the accepted input value and caret are left to the browser", () => {
+  const p = page();
+  const t = opened(p);
+  t.mount();
+  const title = "a".repeat(299) + " END";
+  p.writer.value = title;
+  p.writer.setSelectionRange(300, 300);
+  p.writer.dispatchEvent(new p.win.Event("input", { bubbles: true }));
+  assert.equal(t.title(), title);
+  assert.equal(p.writer.value, title);
+  assert.equal(p.main.value, title);
+  assert.equal(p.writer.selectionStart, 300);
+});
+
 test("title routes: dispose removes both registrations, and a remount handles each input once", () => {
   const p = page();
   const t = opened(p);

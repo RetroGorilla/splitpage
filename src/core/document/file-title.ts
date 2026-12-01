@@ -22,6 +22,13 @@ export function normalizeDocumentTitle(value: unknown, origin: unknown): string 
   return cappedLongText(title, TITLE_MAX);
 }
 
+export function titleInsertion(title: string, from: number, to: number, text: string): string {
+  const room = Math.max(0, TITLE_MAX - (title.length - (to - from)));
+  if (text.length <= room) return text;
+  const cutsPair = room > 0 && (text.codePointAt(room - 1) ?? 0) > 0xffff;
+  return text.slice(0, cutsPair ? room - 1 : room);
+}
+
 export function normalizeTitleOrigin(value: unknown): "file" | "user" | undefined {
   return value === "file" || value === "user" ? value : undefined;
 }
