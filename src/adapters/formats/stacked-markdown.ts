@@ -1,0 +1,149 @@
+import markdownit from "markdown-it";
+import type { MarkdownIt, StateInline, Token } from "markdown-it";
+import { sha256Hex } from "../../core/document/ids.ts";
+import { safeHref } from "../../core/document/text-policy.ts";
+import { importCues } from "../../core/text/cues.ts";
+import { normalizeCell } from "../../core/text/runs.ts";
+import type { Marks, Run } from "../../core/text/runs.ts";
+
+type CountedMark = "b" | "i" | "s" | "u" | "hl";
+
+type Piece =
+  | { kind: "text"; text: string }
+  | { kind: "mark"; mark: CountedMark; on: boolean; literal: string }
+  | { kind: "link"; href: string | null; on: boolean }
+  | { kind: "dir"; on: boolean; literal: string };
+
+const TOKEN_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({
+  strong_open: "b", strong_close: "b", em_open: "i", em_close: "i", s_open: "s", s_close: "s"
+});
+
+const HTML_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({ strong: "b", em: "i", s: "s", u: "u", mark: "hl" });
+
+const HTML_TAG_RE = /^<(\/?)(strong|em|s|u|mark)>$/i;
+
+function lineBreakKeepingSpaces(state: StateInline, silent: boolean): boolean {
+  if (state.src.charCodeAt(state.pos) !== 0x0a) return false;
+  if (!silent) state.push("softbreak", "br", 0);
+  state.pos++;
+  return true;
+}
+
+function stackedParser(): MarkdownIt {
+  const md = markdownit("default", { html: true, linkify: false, typographer: false });
+  md.disable(["linkify", "backticks", "image", "autolink", "entity", "text_join"]);
+  // why: a cell keeps the spaces round its line breaks; CommonMark's paragraph rule would drop them.
+  md.inline.ruler.at("newline", lineBreakKeepingSpaces);
+  md.normalizeLink = function (url: string): string { return url; };
+  md.validateLink = function (url: string): boolean { return safeHref(url) !== null; };
+  return md;
+}
+
+let parser: MarkdownIt | null = null;
+
+function inlineTokens(md: string): Token[] {
+  parser = parser || stackedParser();
+  const block = parser.parseInline(md, {})[0];
+  return block && block.children ? block.children : [];
+}
+
+function splitDirections(text: string, pieces: Piece[], state: { inDir: boolean }): void {
+  let rest = text;
+  for (;;) {
+    const marker = state.inDir ? "))" : "((";
+    const at = rest.indexOf(marker);
+    if (at < 0) break;
+    if (at) pieces.push({ kind: "text", text: rest.slice(0, at) });
+    pieces.push({ kind: "dir", on: !state.inDir, literal: marker });
+    state.inDir = !state.inDir;
+    rest = rest.slice(at + 2);
+  }
+  if (rest) pieces.push({ kind: "text", text: rest });
+}
+
+function tokenPieces(tokens: readonly Token[], directions: boolean): Piece[] {
+  const pieces: Piece[] = [];
+  const state = { inDir: false };
+  tokens.forEach(function (t) {
+    const mark = TOKEN_MARKS[t.type];
+    if (mark) { pieces.push({ kind: "mark", mark: mark, on: t.nesting > 0, literal: "" }); return; }
+    if (t.type === "text") {
+      if (directions) splitDirections(t.content, pieces, state);
+      else pieces.push({ kind: "text", text: t.content });
+      return;
+    }
+    if (t.type === "softbreak" || t.type === "hardbreak") { pieces.push({ kind: "text", text: "\n" }); return; }
+    if (t.type === "link_open") { pieces.push({ kind: "link", href: safeHref(t.attrGet("href")), on: true }); return; }
+    if (t.type === "link_close") { pieces.push({ kind: "link", href: null, on: false }); return; }
+    const tag = t.type === "html_inline" ? HTML_TAG_RE.exec(t.content) : null;
+    if (tag) {
+      pieces.push({ kind: "mark", mark: HTML_MARKS[(tag[2] as string).toLowerCase()] as CountedMark, on: !tag[1], literal: t.content });
+      return;
+    }
+    if (t.content) pieces.push({ kind: "text", text: t.content });
+  });
+  return pieces;
+}
+
+function unpairedAsText(pieces: Piece[]): void {
+  const open: Record<string, number[]> = {};
+  pieces.forEach(function (p, at) {
+    if (p.kind !== "dir" && !(p.kind === "mark" && p.literal)) return;
+    const key = p.kind === "dir" ? "dir" : p.literal.replace(/[</>]/g, "").toLowerCase();
+    const stack = open[key] || (open[key] = []);
+    if (p.on) stack.push(at);
+    else if (stack.length) stack.pop();
+    else pieces[at] = { kind: "text", text: p.literal };
+  });
+  Object.keys(open).forEach(function (key) {
+    (open[key] as number[]).forEach(function (at) {
+      const p = pieces[at] as Piece;
+      if (p.kind === "dir" || p.kind === "mark") pieces[at] = { kind: "text", text: p.literal };
+    });
+  });
+}
+
+export function stackedAudioCell(md: string): Run[] {
+  return importCues(stackedMarkdownCell(md, true), true);
+}
+
+const UNSIGNED_MARKER = "<!-- CommonMark -->";
+const SIGNED_META_RE = /^(_.*)<!-- CommonMark sha256:([0-9a-f]{64}) -->_$/;
+
+function bodyDigest(lines: readonly string[]): string {
+  return sha256Hex(lines.join("\n").trim());
+}
+
+export function signStackedMarkdown(lines: readonly string[], metaAt: number): string {
+  const meta = (lines[metaAt] ?? "").replace(/_$/, "");
+  const digest = bodyDigest(lines.map((l, i) => (i === metaAt ? meta + UNSIGNED_MARKER + "_" : l)));
+  return lines.map((l, i) => (i === metaAt ? meta + "<!-- CommonMark sha256:" + digest + " -->_" : l)).join("\n");
+}
+
+export function signedAsStackedCommonMark(text: string): boolean {
+  if (text.indexOf("<!-- CommonMark sha256:") < 0) return false;
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const at = lines.findIndex((l) => SIGNED_META_RE.test(l));
+  const signed = SIGNED_META_RE.exec(lines[at] ?? "");
+  if (!signed) return false;
+  return bodyDigest(lines.map((l, i) => (i === at ? signed[1] + UNSIGNED_MARKER + "_" : l))) === signed[2];
+}
+
+export function stackedMarkdownCell(md: string, directions: boolean): Run[] {
+  const pieces = tokenPieces(inlineTokens(md), directions);
+  unpairedAsText(pieces);
+  const counts: Record<CountedMark, number> = { b: 0, i: 0, s: 0, u: 0, hl: 0 };
+  let href: string | null = null, dir = 0;
+  const runs: Run[] = [];
+  pieces.forEach(function (p) {
+    if (p.kind === "mark") { counts[p.mark] = Math.max(0, counts[p.mark] + (p.on ? 1 : -1)); return; }
+    if (p.kind === "link") { href = p.on ? p.href : null; return; }
+    if (p.kind === "dir") { dir += p.on ? 1 : -1; return; }
+    const marks: Marks = {};
+    (Object.keys(counts) as CountedMark[]).forEach(function (k) { if (counts[k] > 0) marks[k] = true; });
+    if (href) marks.href = href;
+    if (dir > 0) marks.dir = true;
+    runs.push({ text: p.text, marks: marks });
+  });
+  return normalizeCell(runs);
+}

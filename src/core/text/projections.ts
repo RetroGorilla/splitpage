@@ -1,5 +1,5 @@
 import { isDirRun } from "./runs.ts";
-import type { CellInput } from "./runs.ts";
+import type { CellInput, Run } from "./runs.ts";
 import { withoutCues } from "./cues.ts";
 import { withoutWho } from "./who.ts";
 import { buildTree } from "./tree.ts";
@@ -66,7 +66,7 @@ export function spokenText(cell: CellInput): string {
   return toPlainText(cell, { directions: "omit", cues: "omit" });
 }
 
-const MD_MARKS = ["href", "hl", "u", "b", "i", "s"] as const;
+const MD_MARKS = ["dir", "href", "hl", "u", "b", "i", "s"] as const;
 
 type MdMark = (typeof MD_MARKS)[number];
 
@@ -92,20 +92,25 @@ type MdFlank = { left: boolean; right: boolean };
 const MD_DELIM: Partial<Record<MdMark, string>> = { b: "**", i: "*", s: "~~" };
 const MD_HTML: Partial<Record<MdMark, string>> = { b: "strong", i: "em", s: "s", u: "u", hl: "mark" };
 const MD_WS = /[\s\u00a0]/;
+const CM_WS = /[\t\n\v\f\r\p{Zs}]/u;
 const MD_PUNCT = /[\p{P}\p{S}]/u;
+const CM_ALNUM = /[\p{L}\p{N}]/u;
+const CM_ASCII_PUNCT = /[!-/:-@[-`{-~]/;
+const CM_TAG_START = /[A-Za-z/!?]/;
 
-function mdChars(cell: CellInput): MdChar[] {
+function mdChars(cell: CellInput, cm: boolean): MdChar[] {
   const chars: MdChar[] = [];
   const runs = withoutWho(cell);
   runs.forEach(function (r, ri) {
     const m: MdMarks = {};
-    MD_MARKS.forEach(function (k) { if (r.marks[k]) m[k] = r.marks[k]; });
+    MD_MARKS.forEach(function (k) { if (k !== "dir" && r.marks[k]) m[k] = r.marks[k]; });
     const dir = isDirRun(r);
-    if (dir) m.i = true;
     if (r.marks.cue) m.i = true;
-    if (dir && !isDirRun(runs[ri - 1])) chars.push({ ch: "(", m: { i: true } });
+    if (dir && cm) m.dir = true;
+    else if (dir) m.i = true;
+    if (dir && !cm && !isDirRun(runs[ri - 1])) chars.push({ ch: "(", m: { i: true } });
     Array.from(r.text).forEach(function (ch) { chars.push({ ch: ch, m: Object.assign({}, m) }); });
-    if (dir && !isDirRun(runs[ri + 1])) chars.push({ ch: ")", m: { i: true } });
+    if (dir && !cm && !isDirRun(runs[ri + 1])) chars.push({ ch: ")", m: { i: true } });
   });
   const n = chars.length;
   let i: number, j: number;
@@ -114,10 +119,11 @@ function mdChars(cell: CellInput): MdChar[] {
     j = i + 1;
     while (j < n && ((chars[j] as MdChar).ch === " " || (chars[j] as MdChar).ch === "\t")) j++;
     if (j < n && (chars[j] as MdChar).ch === "\n") {
-      for (let k = i; k <= j; k++) (chars[k] as MdChar).m = {};
+      for (let k = i; k <= j; k++) (chars[k] as MdChar).m = (chars[k] as MdChar).m.dir ? { dir: true } : {};
     }
   }
   MD_MARKS.forEach(function (key) {
+    if (key === "dir") return;
     for (i = 0; i < n;) {
       if (!(chars[i] as MdChar).m[key]) { i++; continue; }
       j = i;
@@ -139,9 +145,9 @@ function sameMdMarks(a: MdMarks, b: MdMarks): boolean {
   return true;
 }
 
-function mdTokens(cell: CellInput): MdToken[] {
+function mdTokens(cell: CellInput, cm: boolean): MdToken[] {
   const pieces: MdPiece[] = [];
-  mdChars(cell).forEach(function (c) {
+  mdChars(cell, cm).forEach(function (c) {
     const last = pieces[pieces.length - 1];
     if (last && sameMdMarks(last.m, c.m)) last.text += c.ch;
     else pieces.push({ text: c.ch, m: c.m });
@@ -184,28 +190,35 @@ function mdClose(open: MdOpen): MdToken {
   return { close: open.k, v: open.v, pair: open.pair };
 }
 
-function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>): string[] {
+function cmDestination(href: string): string {
+  const entity = /&(?=#?[A-Za-z0-9]+;)/g;
+  if (!href || /[\s<>\p{Cc}]/u.test(href)) return "<" + href.replace(/[\\<>]/g, "\\$&").replace(entity, "\\&") + ">";
+  return href.replace(/[\\()]/g, "\\$&").replace(entity, "\\&");
+}
+
+function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>, cm: boolean): string[] {
   let linkDepth = 0;
   return tokens.map(function (t) {
-    if (t.text !== undefined) return linkDepth ? t.text.replace(/([[\]()])/g, "\\$1") : t.text;
+    if (t.text !== undefined) return linkDepth && !cm ? t.text.replace(/([[\]()])/g, "\\$1") : t.text;
     const k = (t.open || t.close) as MdMark;
+    if (k === "dir") return t.open ? "((" : "))";
     if (k === "href") {
       if (t.open) { linkDepth++; return "["; }
       linkDepth--;
-      return "](" + t.v + ")";
+      return "](" + (cm ? cmDestination(t.v as string) : t.v) + ")";
     }
     if (MD_DELIM[k] && !asHtml[t.pair]) return MD_DELIM[k];
     return t.open ? "<" + MD_HTML[k] + ">" : "</" + MD_HTML[k] + ">";
   });
 }
 
-function mdFlank(prev: string | null, next: string | null): MdFlank {
-  const wsPrev = prev === null || MD_WS.test(prev), wsNext = next === null || MD_WS.test(next);
+function mdFlank(prev: string | null, next: string | null, ws: RegExp): MdFlank {
+  const wsPrev = prev === null || ws.test(prev), wsNext = next === null || ws.test(next);
   const pPrev = !wsPrev && MD_PUNCT.test(prev as string), pNext = !wsNext && MD_PUNCT.test(next as string);
   return { left: !wsNext && (!pNext || wsPrev || pPrev), right: !wsPrev && (!pPrev || wsNext || pNext) };
 }
 
-function mdRuns(tokens: readonly MdToken[], strs: readonly string[], asHtml: Record<number, true>): MdRun[] {
+function mdRuns(tokens: readonly MdToken[], strs: readonly string[], asHtml: Record<number, true>, ws: RegExp): MdRun[] {
   const runOf: MdRun[] = [];
   for (let i = 0; i < tokens.length;) {
     const ti = tokens[i] as MdToken;
@@ -223,8 +236,8 @@ function mdRuns(tokens: readonly MdToken[], strs: readonly string[], asHtml: Rec
     }
     const prev = i > 0 ? (/[\s\S]$/u.exec(strs[i - 1] as string) as RegExpExecArray)[0] : null;
     const next = j < strs.length ? (/^[\s\S]/u.exec(strs[j] as string) as RegExpExecArray)[0] : null;
-    const asText = mdFlank(prev, next);
-    const asBr = mdFlank(prev === "\n" ? ">" : prev, next === "\n" ? "<" : next);
+    const asText = mdFlank(prev, next, ws);
+    const asBr = mdFlank(prev === "\n" ? ">" : prev, next === "\n" ? "<" : next, ws);
     const run: MdRun = {
       ch: ch, len: len, closes: closes,
       left: asText.left && asBr.left,
@@ -241,11 +254,11 @@ function mdRuleOf3(a: MdRun, b: MdRun): boolean {
   return (a.both || b.both) && (a.len + b.len) % 3 === 0 && !(a.len % 3 === 0 && b.len % 3 === 0);
 }
 
-function mdSettle(tokens: readonly MdToken[]): string {
+function mdSettle(tokens: readonly MdToken[], cm: boolean): string {
   const asHtml: Record<number, true> = {};
   for (;;) {
-    const strs = mdRender(tokens, asHtml);
-    const runOf = mdRuns(tokens, strs, asHtml);
+    const strs = mdRender(tokens, asHtml, cm);
+    const runOf = mdRuns(tokens, strs, asHtml, cm ? CM_WS : MD_WS);
     const openRun: Record<number, MdRun> = {}, outer: Record<string, MdRun[]> = { "*": [], "~": [] };
     let bad: number | null = null, badPairing: number | null = null;
     for (let i = 0; i < tokens.length && bad === null; i++) {
@@ -272,7 +285,39 @@ function mdSettle(tokens: readonly MdToken[]): string {
 }
 
 export function toMarkdown(cell: CellInput): string {
-  return mdSettle(mdTokens(cell)).replace(/\n{3,}/g, "\n\n").trim();
+  return mdSettle(mdTokens(cell, false), false).replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export type CommonMarkRuns = { readonly runs: readonly Run[] };
+
+function cmEscapes(c: string, prev: string | undefined, next: string | undefined, r: Run): boolean {
+  switch (c) {
+    case "\\": return next === undefined || CM_ASCII_PUNCT.test(next) || MD_WS.test(next);
+    case "*": return true;
+    case "[": return !!r.marks.href;
+    case "]": return !!r.marks.href || next === undefined || next === "(";
+    case "_": return !(prev && next && CM_ALNUM.test(prev) && CM_ALNUM.test(next));
+    case "~": return !prev || !next || prev === "~" || next === "~" || MD_WS.test(prev) || MD_WS.test(next);
+    case "<": return next === undefined || CM_TAG_START.test(next);
+    case "(": return !isDirRun(r) && (next === undefined || next === "(");
+    case ")": return isDirRun(r) && (next === undefined || next === ")" || MD_WS.test(next));
+    default: return false;
+  }
+}
+
+export function escapeCommonMark(cell: CellInput): CommonMarkRuns {
+  return {
+    runs: withoutWho(cell).map(function (r): Run {
+      if (r.atom) return r;
+      const chars = Array.from(r.text);
+      const text = chars.map(function (c, i) { return (cmEscapes(c, chars[i - 1], chars[i + 1], r) ? "\\" : "") + c; }).join("");
+      return { text: text, marks: r.marks };
+    })
+  };
+}
+
+export function toCommonMark(escaped: CommonMarkRuns): string {
+  return mdSettle(mdTokens(escaped.runs, true), true).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function toDocxRuns(cell: CellInput, opts?: DocxOptions | null): DocxRun[] {

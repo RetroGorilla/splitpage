@@ -8,8 +8,16 @@ import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { mountProductionTagsFeature as initTags } from "../../../src/bootstrap/wiring/production-tags.ts";
 import { detectTwoColumnFormat, parseImportRows } from "../../../src/adapters/formats/import-text.ts";
 import { parseMarkdownTable } from "../../../src/adapters/formats/markdown-table.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
-import { toMarkdown } from "../../../src/core/text/projections.ts";
+import { signStackedMarkdown } from "../../../src/adapters/formats/stacked-markdown.ts";
+import { cellOf, sanitizeHtml } from "../../../src/bootstrap/richtext.ts";
+import { normalizeImportedRows } from "../../../src/adapters/formats/import-rows.ts";
+import { escapeCommonMark, toCommonMark } from "../../../src/core/text/projections.ts";
+import { toHtml } from "../../../src/core/text/html.ts";
+import { normalizeCell } from "../../../src/core/text/runs.ts";
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
+import { seededStackedRows } from "./fixtures/stacked-cells.mjs";
+import { NEAR_MISSES, NEAR_MISS_BASE, nearMissPastes, oneCharacterEdits, readingDigest } from "./fixtures/stacked-edits.mjs";
 import { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } from "../../../src/adapters/formats/export-text.ts";
 import { LONG_DEMO } from "../../../src/starters/index.ts";
 import { exportDocumentOf } from "../../../src/bootstrap/wiring/export-capture.ts";
@@ -19,6 +27,7 @@ import { loadTestDocument } from "../../../src/test/_document.mjs";
 initTags();
 
 const cells = (rows) => rows.map((r) => [r.visualText, r.audioText]);
+const stackedMd = (html) => toCommonMark(escapeCommonMark(cellOf(html)));
 
 test("stacked imports distinguish scene headers from legacy Scene and current Beat rows", () => {
   for (const word of ["Scene", "Beat"]) {
@@ -200,8 +209,8 @@ test("the stacked Markdown export of the long demo reads back as its 30 scenes",
   const out = parseImportRows(md, "twocolumn");
   assert.equal(out.length, 30);
   out.forEach((r, i) => {
-    assert.equal(r.visualText, toMarkdown(cellOf(orig[i].visualText)), "scene " + (i + 1) + " Visual");
-    assert.equal(r.audioText, toMarkdown(cellOf(orig[i].audioText)), "scene " + (i + 1) + " Audio");
+    assert.equal(r.visualText, stackedMd(orig[i].visualText), "scene " + (i + 1) + " Visual");
+    assert.equal(r.audioText, stackedMd(orig[i].audioText), "scene " + (i + 1) + " Audio");
   });
 });
 
@@ -235,8 +244,9 @@ test("the stacked export of the long demo: meta line, scene headings, status and
   const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
   const lines = md.split("\n");
   assert.equal(lines[0], "# " + LONG_DEMO.state.title);
-  assert.equal(lines[2], "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument()))) + "_");
-  assert.match(lines[2], /^_30 beats · 9:44 running time · Target 9:00 · 0:44 over · 13 of 30 filmed · .*2026_$/);
+  const meta = "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument())));
+  assert.ok(lines[2].startsWith(meta + "<!-- CommonMark sha256:"), lines[2]);
+  assert.match(lines[2], /^_30 beats · 9:44 running time · Target 9:00 · 0:44 over · 13 of 30 filmed · .*2026<!-- CommonMark sha256:[0-9a-f]{64} -->_$/);
   assert.ok(md.includes("### Beat A.1 · 00:00\n\n**Filmed** · Read 0:10\n\n*Visual —* Cold open"));
   assert.ok(md.includes("### Beat A.4 · 01:03\n\n**Filmed** · Read 0:37\n"));
   assert.ok(md.includes("### Beat A.10 · 02:48\n\n**Ready** · Read 0:38\n"));
@@ -298,8 +308,8 @@ test("the new stacked export reads back as exactly its scenes, and nothing round
   const out = parseImportRows(md, "twocolumn");
   assert.equal(out.length, 30);
   out.forEach((r, i) => {
-    assert.equal(r.visualText, toMarkdown(cellOf(s.rows[i].visualText)), "scene " + (i + 1) + " Visual");
-    assert.equal(r.audioText, toMarkdown(cellOf(s.rows[i].audioText)), "scene " + (i + 1) + " Audio");
+    assert.equal(r.visualText, stackedMd(s.rows[i].visualText), "scene " + (i + 1) + " Visual");
+    assert.equal(r.audioText, stackedMd(s.rows[i].audioText), "scene " + (i + 1) + " Audio");
     assert.ok(!/<sup>|· Read |^\*\*Shot\*\*/.test(r.visualText + r.audioText));
   });
 });
@@ -325,7 +335,7 @@ test("a thread's marker sits outside a mark that ends with it, inside one that g
   assert.ok(md.includes("Say (1) and gone too."), "resolved: no marker");
   const out = parseImportRows(md, "twocolumn");
   assert.deepEqual(out.map((r) => [r.visualText, r.audioText]),
-    doc.rows.map((r) => [toMarkdown(cellOf(r.visualText)), toMarkdown(cellOf(r.audioText))]));
+    doc.rows.map((r) => [stackedMd(r.visualText), stackedMd(r.audioText)]));
   assert.equal(out[1].visualText, "Look one two [1] stays");
 });
 
@@ -352,6 +362,207 @@ test("a stacked export written before #169's look still reads back as its scenes
     ["", ""],
     ["", "Just audio."]
   ]);
+});
+
+const DIR = (inner) => `<span class="stage-dir">${inner}</span>`;
+
+const reopened = (rows) => {
+  const doc = migrateRows({ schema: 2, title: "Reopened", rows: rows.map((r, i) => ({ id: "r" + i, visualText: "", status: "todo", ...r })) });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  return { doc, md, rows: normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml) };
+};
+
+const withCueItalics = (html) => {
+  const runs = cellOf(html);
+  if (!runs.some((r) => r.marks.cue)) return html;
+  return toHtml(normalizeCell(runs.map((r) => (r.marks.cue ? { ...r, marks: { ...r.marks, i: true } } : r))));
+};
+const writtenCells = (rows) => rows.map((r) => [r.visualText, withCueItalics(r.audioText)]);
+
+test("a stacked export reopens typed Markdown characters as the text that was typed", () => {
+  const typed = ["*stars*", "~~gone~~", "**two**", "a_b_c", "C:\\path\\*", "`tick`", "[x](https://e.x/)", "<u>x</u>", "&amp;", "((aside))"];
+  const { doc, rows } = reopened(typed.map((t) => ({
+    visualText: "See " + t.replace(/&/g, "&amp;").replace(/</g, "&lt;"),
+    audioText: "Say <strong>" + t.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</strong> end"
+  })));
+  assert.deepEqual(cells(rows), cells(doc.rows));
+});
+
+test("a stacked export reopens a link whose label ends in a backslash", () => {
+  const { doc, md, rows } = reopened([{ audioText: 'Open <a href="https://e.x/">C:\\</a> now' }]);
+  assert.ok(md.includes("[C:\\\\](https://e.x/)"), md);
+  assert.deepEqual(cells(rows), cells(doc.rows));
+});
+
+test("a stacked export reopens bold inside link-shaped text as bold, not as visible stars", () => {
+  const { doc, rows } = reopened([{ visualText: "[draft](<strong>today</strong>)", audioText: "Read [draft](<strong>today</strong>) and [x](<em>y</em>)" }]);
+  assert.deepEqual(cells(rows), cells(doc.rows));
+  assert.ok(!rows[0].audioText.includes("**"));
+});
+
+test("a stacked export reopens multiline and long stage directions as directions", () => {
+  const long = Array.from({ length: 50 }, (_, i) => "beat" + i).join(" ");
+  const { doc, md, rows } = reopened([
+    { audioText: "Before " + DIR("first line<br>second line") + " after" },
+    { audioText: DIR(long) + " then " + DIR("hold (quietly) <strong>now</strong>") },
+    { audioText: DIR("(already bracketed)") + " and <em>(aside)</em> " + DIR("a\\") }
+  ]);
+  assert.ok(long.length > 200);
+  assert.ok(md.includes("Before ((first line  \nsecond line)) after"), md);
+  assert.deepEqual(cells(rows), cells(doc.rows));
+});
+
+test("a stacked export reopens a stage direction that starts a line as a direction, never as a sound cue", () => {
+  const CUE = (inner) => `<span class="audio-cue">${inner}</span>`;
+  const { doc, md, rows } = reopened([
+    { audioText: DIR("SFX: tap") + " Hello audience." },
+    { audioText: "Before<br>" + DIR("Music: low") + " Hello again.<br>" + CUE("SFX: boom") + "<br>after" }
+  ]);
+  assert.ok(md.includes("((SFX: tap)) Hello audience."), md);
+  assert.ok(!rows[0].audioText.includes("audio-cue"), rows[0].audioText);
+  assert.deepEqual(cells(rows), writtenCells(doc.rows));
+});
+
+const OLD_MARKER = "<!-- CommonMark -->";
+const SIGNED_MARKER_RE = /<!-- CommonMark sha256:[0-9a-f]{64} -->/;
+const signed = (md) => {
+  const lines = md.split("\n");
+  return signStackedMarkdown(lines, lines.findIndex((l) => l.startsWith("_")));
+};
+const readCells = (md) => cells(normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml));
+const readByMain = (md) => {
+  const parsed = parseImportRows(md, "twocolumn");
+  return parsed.every((r) => !("commonMark" in r));
+};
+
+test("a stacked export's sound-cue lines reopen with the italics main's reader gives them", () => {
+  const md = signed("# Cues\n\n_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026_\n\n## A · 0:01\n\n### Beat A.1 · 00:00\n\n" +
+    "**To do** · Read 0:01\n\n*SFX: boom*  \nSFX: *boom*  \nMusic: low\n\n---\n");
+  assert.ok(parseImportRows(md, "twocolumn")[0].commonMark);
+  const read = readCells(md);
+  assert.deepEqual(read, readCells(md.replace(SIGNED_MARKER_RE, "")));
+  assert.equal((read[0][1].match(/<em>/g) || []).length, 2, read[0][1]);
+});
+
+test("a stacked export reopens seeded cells of Markdown's own characters, links and directions as the same cells", () => {
+  for (const seed of [1889, 1902, 7]) {
+    const doc = migrateRows({ schema: 2, title: "Seeded", rows: seededStackedRows(seed, 250) });
+    loadTestDocument(doc);
+    const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+    const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+    assert.equal(rows.length, doc.rows.length);
+    rows.forEach((r, i) => {
+      assert.equal(r.visualText, doc.rows[i].visualText, "seed " + seed + " row " + i + " Visual");
+      assert.equal(r.audioText, withCueItalics(doc.rows[i].audioText), "seed " + seed + " row " + i + " Audio");
+    });
+  }
+});
+
+test("a stacked export written before CommonMark escapes reopens exactly as it did then", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/stacked-markdown-main.json", import.meta.url), "utf8"));
+  assert.ok(!fixture.markdown.includes("<!-- CommonMark"));
+  const rows = normalizeImportedRows(parseImportRows(fixture.markdown, "twocolumn"), sanitizeHtml);
+  assert.equal(rows.length, fixture.count);
+  assert.deepEqual(cells(rows), fixture.read);
+  const md = "# Old\n\n_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026_\n\n### Beat A.1 · 00:00\n\n**To do** · Read 0:01\n\n" +
+    "*Visual —* C:\\props\\_camera\n\nOpen [C:\\](https://e.x/) and *(beat)*\n\n---\n";
+  assert.deepEqual(cells(normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml)), [[
+    "C:\\props\\_camera", 'Open <a href="https://e.x/" target="_blank" rel="noopener">C:\\</a> and <em>(beat)</em>'
+  ]]);
+  const meta = "_1 beat · 0:01 running time · " + OLD_MARKER + "_";
+  const beat = "### Beat 1 · 00:00\n\n**To do** · Read 0:01\n\nSay C:\\! and *(beat)*\n\n---\n";
+  const lookalikes = [
+    "# Pasted\n\n" + meta + "\n\n### Beat 01\n\nSay C:\\! and *(beat)*\n",
+    "# Pasted\n" + meta + "\n\n" + beat,
+    "# Pasted\n\n" + meta + "\n" + beat,
+    "# Pasted\n\n\n" + meta + "\n\n" + beat,
+    "# Pasted\n\n  " + meta + "\n\n" + beat,
+    "# Pasted\n\n_1 beat · 0:01 running time_\n\n" + meta + "\n\n" + beat,
+    "# Pasted\n\n" + meta.replace("_1 beat", "_1 scene") + "\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n",
+    "# Pasted\n\n" + meta + "\n\n## A · 0:01\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n"
+  ];
+  lookalikes.forEach((paste) => {
+    const read = readCells(paste);
+    assert.ok(readByMain(paste), paste);
+    assert.deepEqual(read, readCells(paste.replace(OLD_MARKER, "")), paste);
+    assert.ok(read.length === 1 && read[0][1].includes("C:\\!"), paste + "\n" + JSON.stringify(read));
+  });
+});
+
+test("every stacked export the writer makes is read by the CommonMark reader", () => {
+  const row = (id, extra) => ({ id, visualText: "Wide", audioText: "Say C:\\! and *stars*", status: "todo", ...extra });
+  const docs = [
+    { schema: 2, title: "", rows: [row("r0")] },
+    { schema: 2, title: "Plain", rows: [row("r0", { status: "shot" }), row("r1")] },
+    { schema: 2, title: "# Hash *title* \\ here", targetSeconds: 30, rows: [row("r0", { lengthSeconds: 30 })] },
+    { schema: 2, title: "Over", targetSeconds: 20, rows: [row("r0", { lengthSeconds: 3725 }), row("r1")] },
+    { schema: 2, title: "Under", targetSeconds: 600, rows: [row("r0"), row("r1", { status: "ready" })] },
+    { schema: 2, title: "Sections", rows: [row("r0"), row("r1"), row("r2")],
+      sections: [{ id: "h1", name: "Cold *open* \\ [1] · now", firstSceneId: "r0" }, { id: "h2", name: "Two", firstSceneId: "r2" }] },
+    { schema: 2, title: "Late section", rows: [row("r0"), row("r1")], sections: [{ id: "h1", name: "Later", firstSceneId: "r1" }] },
+    { schema: 2, title: "Over a day", targetSeconds: 600, rows: [row("r0", { lengthSeconds: 43201 }), row("r1", { lengthSeconds: 43200 })] }
+  ];
+  const outputs = docs.map((d) => { loadTestDocument(migrateRows(d)); return exportDocumentOf(currentDocument()); })
+    .flatMap((doc) => [toMarkdownDoc(doc), toMarkdownDoc(doc, { beats: 1 })]);
+  demo();
+  const demoExport = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  outputs.forEach((md) => {
+    const rows = parseImportRows(md, "twocolumn");
+    assert.ok(rows.length > 0 && rows.every((r) => r.commonMark === true), md);
+    assert.match(md.split("\n")[2], /<!-- CommonMark sha256:[0-9a-f]{64} -->_$/);
+    assert.deepEqual(readCells(md), rows.map(() => ["Wide", "Say C:\\! and *stars*"]), md);
+  });
+  assert.ok(parseImportRows(demoExport, "twocolumn").every((r) => r.commonMark === true));
+  assert.ok(outputs.some((md) => md.startsWith("# Untitled Script\n")), "no title");
+  assert.ok(outputs.some((md) => md.includes(" · on target · ")) && outputs.some((md) => /\d:\d\d:\d\d running time/.test(md)));
+  const overADay = outputs.find((md) => md.includes("24:00:01 running time · Target 10:00 · 23:50:01 over · 0 of 2 filmed"));
+  assert.ok(overADay && overADay.includes("\n## A · 24:00:01\n"), overADay);
+});
+
+test("a stacked export copied with CRLF line endings, or without its last line break, still opens with the CommonMark reader", () => {
+  const { doc, md } = reopened([{ visualText: "Wide C:\\x", audioText: "Say C:\\! and *stars*<br>" + DIR("beat") + " on" }, { audioText: "Two" }]);
+  const variants = [md.replace(/\n/g, "\r\n"), md.replace(/\n/g, "\r"), md.trimEnd(), "\n\n" + md + "\n\n", md.replace(/\n/g, "\r\n").trimEnd() + "\r\n\r\n"];
+  variants.forEach((text) => {
+    assert.ok(parseImportRows(text, "twocolumn").every((r) => r.commonMark === true), JSON.stringify(text.slice(0, 120)));
+    assert.deepEqual(readCells(text), cells(doc.rows));
+  });
+});
+
+test("any one-character edit to a stacked export, with its marker kept, reads exactly as main reads the edited file", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/stacked-markdown-edits-main.json", import.meta.url), "utf8"));
+  assert.ok(parseImportRows(fixture.markdown, "twocolumn").every((r) => r.commonMark === true), "the unedited export is the writer's");
+  assert.deepEqual(readCells(fixture.markdown)[0][1].includes("Say C:\\! and *stars*"), true);
+  const edits = oneCharacterEdits(fixture.markdown, fixture.seed);
+  assert.equal(edits.length, fixture.read.length);
+  const marker = SIGNED_MARKER_RE.exec(fixture.markdown)[0];
+  assert.ok(edits.length >= fixture.markdown.length - marker.length - 4, "an edit at every position outside the marker, but white space at the ends");
+  edits.forEach((e, i) => {
+    const where = e.kind + " " + JSON.stringify(e.ch) + " at " + e.at;
+    assert.ok(e.text.includes(marker), where);
+    assert.ok(readByMain(e.text), where);
+    assert.equal(readingDigest(readCells(e.text)), fixture.read[i], where);
+  });
+  assert.equal(new Set(edits.map((e) => e.kind)).size, 3);
+});
+
+test("a paste that differs from the writer's output anywhere, its marker kept, reads exactly as main's reader reads it", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/stacked-markdown-edits-main.json", import.meta.url), "utf8"));
+  const written = fixture.nearMissBase;
+  const read = readCells;
+  assert.equal(written, signed(NEAR_MISS_BASE));
+  assert.ok(parseImportRows(written, "twocolumn")[0].commonMark, "the control is the writer's own shape");
+  assert.deepEqual(read(written), [["", "Say C:! and <em>(beat)</em>"]]);
+  assert.ok(readByMain(written.replace(SIGNED_MARKER_RE, OLD_MARKER)), "the unsigned marker");
+  assert.ok(readByMain(written.replace(/sha256:[0-9a-f]/, "sha256:" + (written.match(/sha256:([0-9a-f])/)[1] === "0" ? "1" : "0"))), "a wrong checksum");
+  const pastes = nearMissPastes(written);
+  assert.equal(pastes.length, fixture.nearMissRead.length);
+  pastes.forEach((paste, i) => {
+    assert.notEqual(paste, written, NEAR_MISSES[i][0]);
+    assert.ok(readByMain(paste), paste);
+    assert.equal(readingDigest(read(paste)), fixture.nearMissRead[i], paste);
+    assert.ok(read(paste).some((r) => r.join("\n").includes("C:\\!")), paste + "\n" + JSON.stringify(read(paste)));
+  });
 });
 
 test("the two-column export: the meta line and the gutter's columns, reopened as its scenes", () => {
