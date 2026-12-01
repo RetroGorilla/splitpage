@@ -1352,8 +1352,20 @@ function onBrollKeydown(e: PanelEvent, root: HTMLElement) {
   }
 }
 
+function syncSiblingBoxes(box: PanelInput): void {
+  const key = draftKeyOf(box);
+  const root = box.closest<HTMLElement>("#broll-panel, #broll-page");
+  if (!key || !root) return;
+  for (const other of root.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) {
+    if (other === box || draftKeyOf(other) !== key) continue;
+    other.value = box.value;
+    other.toggleAttribute("data-unsaved", other.value !== other.defaultValue);
+  }
+}
+
 function onBrollInput(e: PanelEvent & Partial<Pick<InputEvent, "inputType">>) {
   const box = e.target as HTMLTextAreaElement;
+  syncSiblingBoxes(box);
   if (sharedRegistryLife() && sameSharedLife()) reviseBox(box);
   if (box.tagName === "TEXTAREA" && box.classList.contains("ev-field")) fitTextarea(box);
   if (box.classList && box.classList.contains("broll-prop-input") &&

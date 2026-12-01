@@ -240,6 +240,8 @@ test("clearing a rename draft in the second prop group is not resurrected by the
   assert.equal(afterHeld[1]?.value, "Temporary draft");
   assert.equal(win.document.activeElement, afterHeld[1]);
   (afterHeld[1] as HTMLInputElement).value = "Old name";
+  afterHeld[1]?.dispatchEvent(new win.Event("input", { bubbles: true }));
+  win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-rename-save"][data-id="s1"]')[1]?.focus();
   state.openBrollPanel();
   const afterRestore = win.document.querySelectorAll<HTMLInputElement>('.broll-rename-input[data-id="s1"]');
   assert.equal(afterRestore[0]?.value, "Old name");
