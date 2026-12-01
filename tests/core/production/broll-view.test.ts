@@ -122,3 +122,31 @@ test("shots group by location, or by person, in name order with the ungrouped la
     ["none", "Unassigned", true, ["b", "d"]]
   ]);
 });
+
+test("shots group by prop with multi-prop membership, case-insensitive merging, alphabetical order, and a trailing no-prop group", () => {
+  const prop = (name: string) => ({ key: "n:" + name, id: "", name, status: "" });
+  const shots = [
+    entry("a", { props: [prop("Kettle")] }),
+    entry("b", { props: [prop("Rope"), prop("  kettle  "), prop("ROPE")] }),
+    entry("c", { props: [] }),
+    entry("d", { props: [prop("   ")] }),
+    entry("e", { props: [prop("Anchor")] })
+  ];
+  const groups = brollGroups(shots, "prop", { rows: [], people: PEOPLE });
+  assert.deepEqual(groups.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
+    ["anchor", "prop", "Anchor", false, ["e"]],
+    ["kettle", "prop", "Kettle", false, ["a", "b"]],
+    ["rope", "prop", "Rope", false, ["b"]],
+    ["__none__", "prop", "No prop set", true, ["c", "d"]]
+  ]);
+});
+
+test("grouping by prop handles __proto__ safely, omits the no-prop group when empty, and returns empty for no shots", () => {
+  const prop = (name: string) => ({ key: "n:" + name, id: "", name, status: "" });
+  const groups = brollGroups([entry("a", { props: [prop("__proto__"), prop("Lantern")] })], "prop", { rows: [], people: PEOPLE });
+  assert.deepEqual(groups.map((g) => [g.key, g.kind, g.label, g.none, g.items.map((e) => e.id)]), [
+    ["__proto__", "prop", "__proto__", false, ["a"]],
+    ["lantern", "prop", "Lantern", false, ["a"]]
+  ]);
+  assert.deepEqual(brollGroups([], "prop", { rows: [], people: PEOPLE }), []);
+});

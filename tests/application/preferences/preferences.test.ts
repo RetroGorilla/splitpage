@@ -58,6 +58,18 @@ test("a legacy B-roll grouping moves into the per-panel preference without dupli
   assert.deepEqual(JSON.parse(storage.items.get("splitpage-panel-grouping") || ""), { broll: "location" });
 });
 
+test("B-roll panel grouping accepts prop alongside existing modes and migrates legacy prop grouping", () => {
+  const { prefs, storage } = setup();
+  prefs.setPanelGrouping("broll", "prop");
+  assert.equal(prefs.panelGrouping("broll"), "prop");
+  const legacy = setup();
+  legacy.storage.items.set("splitpage-broll-view", '{"filter":"all","group":"prop","pageGroup":"prop"}');
+  assert.equal(legacy.prefs.panelGrouping("broll"), "prop");
+  assert.deepEqual(JSON.parse(legacy.storage.items.get("splitpage-broll-view") || ""), { filter: "all", pageGroup: "prop" });
+  assert.deepEqual(JSON.parse(legacy.storage.items.get("splitpage-panel-grouping") || ""), { broll: "prop" });
+  assert.equal(storage.items.get("splitpage-panel-grouping"), '{"broll":"prop"}');
+});
+
 test("the stored keys keep the 3.x names, and each key maps back to its preference", () => {
   const { prefs } = setup();
   assert.equal(prefs.nameOf("splitpage-autosave"), "autosave");

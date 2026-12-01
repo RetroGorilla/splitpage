@@ -286,7 +286,7 @@ export function createPreferences(ports: PreferencePorts): Preferences {
     const view = readJson(BROLL_VIEW_KEY);
     if (!isPlainObject(view) || !Object.hasOwn(view, "group")) return;
     const mode = view["group"];
-    if (mode !== "scene" && mode !== "location" && mode !== "flat" && mode !== "by-scene") return;
+    if (mode !== "scene" && mode !== "location" && mode !== "flat" && mode !== "by-scene" && mode !== "prop") return;
     const raw = read(KEYS.panelGrouping);
     const local = raw === null ? {} : readJson(KEYS.panelGrouping);
     if (!isPlainObject(local)) return;
