@@ -12,7 +12,6 @@ import { normalizeTagName } from "../../core/document/tags.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollRenamedCell, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
-import { holdsMedia } from "../../core/production/tags.ts";
 import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { projection } from "../../core/text/runs.ts";
@@ -24,6 +23,8 @@ interface BrollStatusLook {
   readonly label: string;
   readonly color: string;
 }
+
+const MEDIA_ELEMENT_RE = /<img[\s>]|<a\s[^>]*class=["'][^"']*\bvideo-embed-card\b/i;
 
 const BROLL_STATUS_LOOKS: Record<BrollStatusId, { readonly label: string; readonly color: string }> = {
   unshot: { label: "To film", color: "var(--text-dim)" },
@@ -92,7 +93,7 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     if (!target) return [];
     const keyText = target.marker.key ? (target.marker.key.text || "B-roll:") : "B-roll:";
 
-    if (holdsMedia(html)) {
+    if (MEDIA_ELEMENT_RE.test(html || "")) {
       const body = ports.text.inertBody(html);
       const line = ports.anchors.htmlLines(body)[target.index];
       if (!line) return [];

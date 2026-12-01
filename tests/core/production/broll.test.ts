@@ -440,6 +440,58 @@ test("a rename that edits a key inside the name replaces that whole key, and one
   assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "xx B-roll: y"), normalizeCell([B("b1"), T(" xx "), B("b2"), T(" y")]));
 });
 
+test("a rename that edits words on both sides keeps the marks of the words between them", () => {
+  const before = [B("b1"), T(" wide shot of the "), T("shutter", { cmt: ["c1"] }), T(" with the "), tag("prop", "toothpick", "toothpick"),
+    T(" at "), T("dawn", { b: true })];
+  assert.deepEqual(renamed(before, 0, "b1", "wide shot of the shutter with the toothpick at dawn", "tight shot of the shutter with the toothpick at dusk"),
+    normalizeCell([B("b1"), T(" tight shot of the "), T("shutter", { cmt: ["c1"] }), T(" with the "), tag("prop", "toothpick", "toothpick"),
+      T(" at "), T("dusk", { b: true })]));
+  assert.deepEqual(renamed(before, 0, "b1", "wide shot of the shutter with the toothpick at dawn", "a shot of the shutter and the toothpick, dawn"),
+    normalizeCell([B("b1"), T(" a shot of the "), T("shutter", { cmt: ["c1"] }), T(" and the "), tag("prop", "toothpick", "toothpick"),
+      T(", "), T("dawn", { b: true })]));
+});
+
+test("a rename never splits a tag or a link: an edit inside one rewrites it whole and it stays one", () => {
+  const before = [B("b1"), T(" the "), tag("prop", "toothpick", "toothpick"), T(" by the "), T("door", { href: "https://e.x/" })];
+  const name = "the toothpick by the door";
+  assert.deepEqual(renamed(before, 0, "b1", name, "the toothp-ick by the door"),
+    normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothp-ick"), T(" by the "), T("door", { href: "https://e.x/" })]));
+  assert.deepEqual(renamed(before, 0, "b1", name, "the toothpck by the dor"),
+    normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothpck"), T(" by the "), T("dor", { href: "https://e.x/" })]));
+  assert.deepEqual(renamed(before, 0, "b1", name, "the toothpicks by the doors"),
+    normalizeCell([B("b1"), T(" the "), tag("prop", "toothpick", "toothpick"), T("s by the "), T("door", { href: "https://e.x/" }), T("s")]),
+    "text typed just after a tag or link stays outside it");
+});
+
+test("seeded: a rename keeps every mark on each word it did not change", () => {
+  let seed = 3, spanned = 0;
+  const rand = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+  const looks: { cmt?: string[]; b?: true; href?: string }[] = [{}, {}, { cmt: ["c1"] }, { b: true }, { href: "https://e.x/" }];
+  for (let round = 0; round < 400; round++) {
+    const count = 2 + rand(8);
+    const words = Array.from({ length: count }, (_, k) => "w" + k + "x".repeat(rand(3)));
+    const kinds = words.map(() => rand(looks.length + 1));
+    const runs = words.map((word, k) => (kinds[k] === looks.length ? tag("prop", "p" + k, word) : T(word, looks[kinds[k] as number])));
+    const cell = [B("b1"), ...runs.flatMap((run) => [T(" "), run])];
+    const changed = words.map(() => rand(3) === 0);
+    if (changed.indexOf(true) < changed.lastIndexOf(true) - 1 && changed.slice(changed.indexOf(true), changed.lastIndexOf(true)).includes(false)) spanned++;
+    const now = words.map((word, k) => (changed[k] ? "n" + k : word));
+    const out = renamed(cell, 0, "b1", words.join(" "), now.join(" "));
+    assert.ok(out, words.join(" "));
+    const chars = out.flatMap((run) => (run.atom ? [] : [...run.text].map(() => run.marks)));
+    let at = 1;
+    now.forEach((word, k) => {
+      if (!changed[k]) {
+        const want = (runs[k] as Run).marks;
+        for (let c = 0; c < word.length; c++) assert.deepEqual(chars[at + c], want, words.join(" ") + " -> " + now.join(" ") + " at " + k);
+      }
+      at += word.length + 1;
+    });
+    assert.equal(out.filter((run) => !run.atom).map((run) => run.text).join(""), " " + now.join(" "));
+  }
+  assert.ok(spanned > 50, "renames with an unchanged word between two changed ones: " + spanned);
+});
+
 test("a rename finds nothing to do on a line that is gone or no longer holds the old name", () => {
   assert.equal(renamed([B("b1"), T(" gulls")], 1, "b1", "gulls", "terns"), null);
   assert.equal(renamed([B("b1"), T(" gulls")], 0, "b1", "terns", "gulls"), null);

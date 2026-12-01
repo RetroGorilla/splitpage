@@ -477,6 +477,18 @@ test("anchoring and renaming in a cell still holding a video card keep the card"
   });
 });
 
+test("renaming in a cell that only mentions a video card in its words keeps the line's tags", () => {
+  const toothpick = tagSpan("prop", "toothpick", "toothpick");
+  for (const words of ["Show the video-embed-card setting", "a &lt;img&gt; note", 'class="video-embed-card"']) {
+    withRow(sanitizeHtml(words + "<br>" + KEY("b1") + " Wide on the " + toothpick), () => {
+      assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "b1", name: "Wide on the toothpick" }, "Tight on the toothpick"),
+        { changed: true, held: false });
+      assert.equal(currentDocument().rows[0].visualText, sanitizeHtml(words + "<br>" + KEY("b1") + " Tight on the " + toothpick));
+      assert.deepEqual(brollPropsInCell(cellOf(currentDocument().rows[0].visualText)), [["toothpick"]]);
+    });
+  }
+});
+
 test("a pasted key's record is a new shot seeded from its scene; a moved one keeps the record it had", () => {
   const moved = { id: "bsMoved", name: "old name", desc: "", status: "shot", reshoot: false, notes: "got it", owner: "", audioRef: "", location: "", origin: "script" };
   const doc = {

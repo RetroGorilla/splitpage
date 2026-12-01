@@ -314,33 +314,93 @@ function changedSpan(was: string, now: string): { from: number; tail: number } {
   return { from, tail };
 }
 
+const NAME_TOKEN_RE = /\s+|[\p{L}\p{M}\p{N}_]+|./gsu;
+
+type NameEdit = { from: number; to: number; text: string };
+
+function nameEdits(was: string, now: string): NameEdit[] {
+  const old = was.match(NAME_TOKEN_RE) ?? [], neu = now.match(NAME_TOKEN_RE) ?? [];
+  let head = 0, tail = 0;
+  while (head < old.length && head < neu.length && old[head] === neu[head]) head++;
+  while (tail < old.length - head && tail < neu.length - head && old[old.length - 1 - tail] === neu[neu.length - 1 - tail]) tail++;
+  const n = old.length - head - tail, m = neu.length - head - tail;
+  const common = new Array<number>((n + 1) * (m + 1)).fill(0);
+  const lcs = (i: number, j: number) => common[i * (m + 1) + j] as number;
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      common[i * (m + 1) + j] = old[head + i] === neu[head + j] ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1));
+    }
+  }
+  const offsets = (tokens: readonly string[]) => tokens.reduce((list, token) => (list.push((list[list.length - 1] as number) + token.length), list), [0]);
+  const oldAt = offsets(old), newAt = offsets(neu);
+  const edits: NameEdit[] = [];
+  const add = (i: number, j: number, i2: number, j2: number) => {
+    if (i === i2 && j === j2) return;
+    const was2 = was.slice(oldAt[i], oldAt[i2]), text = now.slice(newAt[j], newAt[j2]);
+    const { from, tail: end } = changedSpan(was2, text);
+    edits.push({ from: (oldAt[i] as number) + from, to: (oldAt[i2] as number) - end, text: text.slice(from, text.length - end) });
+  };
+  let i = 0, j = 0, si = 0, sj = 0;
+  while (i < n && j < m) {
+    if (old[head + i] === neu[head + j]) {
+      add(head + si, head + sj, head + i, head + j);
+      i++; j++; si = i; sj = j;
+    } else if (lcs(i + 1, j) >= lcs(i, j + 1)) i++;
+    else j++;
+  }
+  add(head + si, head + sj, head + n, head + m);
+  return edits;
+}
+
 export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
   const target = brollMarkerLines(cell)[ordinal];
   if (!target) return null;
   const { line, marker } = target;
-  const at: number[] = [];
+  const at: number[] = [], marks: Marks[] = [];
   let text = "";
   for (const item of marker.key ? marker.rest ?? [] : line.items) {
-    for (let i = 0; i < item.text.length; i++) at.push(item.atom ? item.pos : item.pos + i);
+    for (let i = 0; i < item.text.length; i++) {
+      at.push(item.atom ? item.pos : item.pos + i);
+      marks.push(item.marks);
+    }
     text += item.text;
   }
   const label = marker.key ? 0 : marker.strip ?? 0;
   const lead = text.length - text.slice(label).trimStart().length;
   if (text.slice(lead, lead + oldName.length) !== oldName) return null;
-  const { from, tail } = changedSpan(oldName, newName);
-  const nameEnd = lead + oldName.length;
-  let a = lead + from, b = nameEnd - tail;
-  while (a > lead && a < at.length && at[a - 1] === at[a]) a--;
-  while (b > a && b < nameEnd && at[b - 1] === at[b]) b++;
-  let middle = newName.slice(a - lead, newName.length - (nameEnd - b));
-  if (marker.key && a === 0 && middle && !/^\s/.test(middle)) middle = " " + middle;
+  const same = (x: unknown, y: unknown) => x !== undefined && x === y;
+  // why: a key, a tag or a link is one unit in the editor; an edit inside one takes it whole, never splitting it.
+  const joined = (i: number) => i > label && i < at.length &&
+    (at[i - 1] === at[i] || same(marks[i - 1]?.tag, marks[i]?.tag) || same(marks[i - 1]?.href, marks[i]?.href));
+  const spans: { a: number; b: number; parts: NameEdit[] }[] = [];
+  for (const edit of nameEdits(oldName, newName)) {
+    let a = lead + edit.from, b = lead + edit.to;
+    while (joined(a)) a--;
+    while (joined(b)) b++;
+    const last = spans[spans.length - 1];
+    const part = { from: lead + edit.from, to: lead + edit.to, text: edit.text };
+    if (last && a < last.b) {
+      last.a = Math.min(last.a, a);
+      last.b = Math.max(last.b, b);
+      last.parts.push(part);
+    } else spans.push({ a, b, parts: [part] });
+  }
   let next: readonly Run[] = cell;
-  if (a < b) {
-    const start = at[a] as number, end = (at[b - 1] as number) + 1;
-    next = middle ? replaceText(next, start, end, middle) : deleteRange(next, start, end);
-  } else if (middle) {
-    const pos = a > 0 ? (at[a - 1] as number) + 1 : at[0] ?? (marker.key ? marker.key.pos + 1 : line.end);
-    next = insertText(next, pos, middle);
+  for (const { a, b, parts } of spans.reverse()) {
+    let middle = "", from = a;
+    for (const part of parts) {
+      middle += text.slice(from, part.from) + part.text;
+      from = part.to;
+    }
+    middle += text.slice(from, b);
+    if (marker.key && a === 0 && middle && !/^\s/.test(middle)) middle = " " + middle;
+    if (a < b) {
+      const start = at[a] as number, end = (at[b - 1] as number) + 1;
+      next = middle ? replaceText(next, start, end, middle) : deleteRange(next, start, end);
+    } else if (middle) {
+      const pos = a > 0 ? (at[a - 1] as number) + 1 : at[0] ?? (marker.key ? marker.key.pos + 1 : line.end);
+      next = insertText(next, pos, middle);
+    }
   }
   if (marker.key) {
     if (marker.id === id) return next;
