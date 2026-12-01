@@ -1126,7 +1126,9 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
     const input = root.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]');
     if (input) { input.focus(); input.select(); }
   } else if (action === "broll-rename-save") {
-    renameShot(id, root.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]'));
+    const scope = btn.closest(".broll-card-rename, .broll-card, .broll-row") || root;
+    renameShot(id, scope.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]') ||
+      root.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]'));
   } else if (action === "broll-rename-cancel") {
     cancelRename(renamingId);
     renderBrollViews();
@@ -1153,7 +1155,9 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
     const pi = root.querySelector<HTMLInputElement>('.broll-person-input[data-id="' + cssAttr(id) + '"]');
     if (pi) pi.focus();
   } else if (action === "broll-person-save") {
-    const nameBox = root.querySelector<HTMLInputElement>('.broll-person-input[data-id="' + cssAttr(id) + '"]');
+    const scope = btn.closest(".broll-owner-row, .broll-card, .broll-row") || root;
+    const nameBox = scope.querySelector<HTMLInputElement>('.broll-person-input[data-id="' + cssAttr(id) + '"]') ||
+      root.querySelector<HTMLInputElement>('.broll-person-input[data-id="' + cssAttr(id) + '"]');
     if (!sharedRegistryLife()) addingPersonFor = null;
     (ports as PanelPortUse).undo.breakCoalescing();
     if (isHeld(typed().submit("broll-person-input", id as string, nameBox ? nameBox.value : "", personSave(id as string)))) return;
@@ -1282,7 +1286,9 @@ function onBrollKeydown(e: PanelEvent, root: HTMLElement) {
     renameShot(t.getAttribute("data-id"), t);
   } else if (t.classList.contains("broll-person-input")) {
     e.preventDefault();
-    const add = root.querySelector<HTMLInputElement>('[data-action="broll-person-save"][data-id="' + cssAttr(t.getAttribute("data-id")) + '"]');
+    const scope = t.closest(".broll-owner-row, .broll-card, .broll-row") || root;
+    const add = scope.querySelector<HTMLInputElement>('[data-action="broll-person-save"][data-id="' + cssAttr(t.getAttribute("data-id")) + '"]') ||
+      root.querySelector<HTMLInputElement>('[data-action="broll-person-save"][data-id="' + cssAttr(t.getAttribute("data-id")) + '"]');
     if (add) add.click();
   } else if (t.id === "broll-bulk-input") {
     e.preventDefault();

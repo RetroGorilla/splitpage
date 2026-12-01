@@ -125,3 +125,63 @@ test("retained B-roll state controls do nothing after disposal and cannot operat
   assert.deepEqual(next.calls, ["open:broll-panel"]);
   assert.deepEqual(next.view.printView(), { filter: "shot", group: "scene" });
 });
+
+test("renaming a multi-prop shot from its second group form saves the edited name", () => {
+  const h = fixture();
+  storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));
+  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
+  const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
+  doc.broll = { s1: { name: "Old name", props: [] } };
+  const renamed: [string, string][] = [];
+  const shot = {
+    id: "s1",
+    name: "Old name",
+    desc: "",
+    rowId: "r1",
+    rowIndex: 0,
+    ordinal: 0,
+    status: "unshot",
+    reshoot: false,
+    notes: "",
+    owner: "",
+    audioRef: "",
+    location: "",
+    beatNumber: "A.1",
+    shotNumber: "A.1.1",
+    orphaned: false,
+    props: [
+      { key: "n:anchor", id: "", name: "Anchor", status: "" },
+      { key: "n:kettle", id: "", name: "Kettle", status: "" }
+    ]
+  };
+  const state = startBrollPanel({
+    ...h.ports,
+    document: fakeDocument(doc).document,
+    preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
+    records: {
+      brollEntries: () => [shot],
+      renameBrollInScript: (entry, name) => { renamed.push([entry.id, name]); return { changed: true, held: false }; },
+      updateBrollBadge: () => {}
+    }
+  });
+  const mounted = mountBrollPanel({ exportAs: () => {} });
+  state.openBrollPanel();
+  const rows = win.document.querySelectorAll<HTMLElement>('.broll-row-main[data-id="s1"]');
+  assert.equal(rows.length, 2);
+  rows[1]?.click();
+  const menuBtns = win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-menu"][data-id="s1"]');
+  assert.equal(menuBtns.length, 2);
+  menuBtns[1]?.click();
+  const renameBtns = win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-rename"][data-id="s1"]');
+  assert.equal(renameBtns.length, 2);
+  renameBtns[1]?.click();
+  const inputs = win.document.querySelectorAll<HTMLInputElement>('.broll-rename-input[data-id="s1"]');
+  const saveBtns = win.document.querySelectorAll<HTMLButtonElement>('[data-action="broll-rename-save"][data-id="s1"]');
+  assert.equal(inputs.length, 2);
+  assert.equal(saveBtns.length, 2);
+  (inputs[1] as HTMLInputElement).value = "Edited in second group";
+  saveBtns[1]?.click();
+  assert.deepEqual(renamed, [["s1", "Edited in second group"]]);
+  mounted.dispose();
+  state.dispose();
+});
