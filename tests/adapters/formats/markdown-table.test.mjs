@@ -565,6 +565,46 @@ test("a paste that differs from the writer's output anywhere, its marker kept, r
   });
 });
 
+const TABLE_LINE = "| # | Visual | Audio | Status |";
+const noteOn = (rowId) => ({ id: "c-" + rowId, rowId, field: "visualText", author: "Ann", body: "note", resolved: false, createdAt: "2026-09-01T10:00:00Z", replies: [] });
+const exported = (rows, comments) => {
+  const doc = migrateRows({ schema: 2, title: "Lines", rows: rows.map((r, i) => ({ id: "r" + i, visualText: "", status: "todo", ...r })), comments });
+  loadTestDocument(doc);
+  return { doc, md: toMarkdownDoc(exportDocumentOf(currentDocument())) };
+};
+
+test("an untouched stacked export with a comments tail and a table-like line in a beat reopens without extra backslashes", () => {
+  const { doc, md } = exported([{ visualText: "Wide", audioText: "Say C:\\!<br>" + TABLE_LINE }], [noteOn("r0")]);
+  assert.ok(md.includes("\n## Comments\n") && md.includes("\n" + TABLE_LINE + "\n"), md);
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true));
+  const read = readCells(md);
+  assert.deepEqual(read, cells(doc.rows));
+  assert.ok(read[0][1].startsWith("Say C:\\!<br>"), read[0][1]);
+});
+
+test("a stacked export with a table-like line in a beat and a comments section added by hand reads as main reads it", () => {
+  const { md } = exported([{ visualText: "Wide", audioText: "Say C:\\!<br>" + TABLE_LINE }], []);
+  assert.ok(!md.includes("## Comments") && parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  const edited = md + "\n## Comments\n\nAdded by hand\n";
+  assert.ok(readByMain(edited), edited);
+  assert.deepEqual(readCells(edited), readCells(edited.replace(SIGNED_MARKER_RE, "")));
+});
+
+test("a stacked export whose beats hold table-like, tail-heading and rule lines reopens exactly", () => {
+  const rows = [
+    { visualText: "Wide<br>" + TABLE_LINE + "<br>| --- | --- | --- | --- |", audioText: "## Comments<br>Say C:\\!<br>---" },
+    { visualText: "---", audioText: "Intro<br><br>## Production breakdown<br><br>| # | Start | Status | Visual | Audio | Read |<br><br>---<br><br>end" },
+    { audioText: "## B-roll shot list" },
+    { visualText: "## Comments", audioText: "---<br>## Comments" }
+  ];
+  for (const comments of [[], [noteOn("r0"), noteOn("r3")]]) {
+    const { doc, md } = exported(rows, comments);
+    assert.equal(md.includes("\n## Comments\n\n**"), comments.length > 0, md);
+    assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+    assert.deepEqual(readCells(md), cells(doc.rows), md);
+  }
+});
+
 test("the two-column export: the meta line and the gutter's columns, reopened as its scenes", () => {
   const s = demo();
   const md = toMarkdownTableDoc(exportDocumentOf(currentDocument()), { export: true });
