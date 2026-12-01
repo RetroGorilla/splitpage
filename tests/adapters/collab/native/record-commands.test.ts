@@ -19,6 +19,21 @@ import { anchorNativeText } from "../../../../src/adapters/collab/native/text-co
 
 const WRITTEN = { kind: "written" };
 
+test("a native join refuses when two galleries union to 21 links on one video", () => {
+  const { scripts: [script] } = recordCopies([7]);
+  assert.ok(script);
+  try {
+    const poster = { href: "https://example.test/watch", poster: true };
+    for (const id of ["A", "B"]) {
+      assert.deepEqual(setNativeField(script, { kind: "gallery", id }, { imageRef: IMAGE, imageLinks: [poster,
+        ...Array.from({ length: 10 }, (_, i) => ({ href: "https://example.test/" + id + i }))] }), WRITTEN);
+    }
+    const bytes = Y.encodeStateAsUpdate(script.doc);
+    assert.equal(joinNativeRow(script, "B", "A", " ").kind, "refused");
+    assert.deepEqual(Y.encodeStateAsUpdate(script.doc), bytes);
+  } finally { script.doc.destroy(); }
+});
+
 test("an editor status updates the joined members and refuses a duration, status or gallery write aimed at a hidden member", () => {
   const { scripts: [script] } = recordCopies([7]);
   assert.ok(script);

@@ -34,29 +34,29 @@ test("R4-1: a whitespace-only heading rename is a no-op before further input", (
   h.session.dispose();
 });
 
-test("R4-2: a duplicate link carries the later poster marker without claiming a poster was dropped", () => {
+test("R4-2: a picture holding a link and the video of that link, showing the same picture, stay two items", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: [{ href }] }, { id: "b", imageRef: image, imageLinks: [{ href, poster: true }] }] });
   const out = edited(joinWithPrevious(doc, "b", rt.ports));
-  const slot = rowSlots(out.rows[0])[0];
-  assert.ok(slot);
-  assert.equal(slot.links.length, 1);
-  assert.equal(slot.links.filter(link => link.poster).length, 1);
-  assert.equal(slotPoster(slot)?.href, href);
-  assert.equal(slotPoster(slot)?.poster, true);
-  assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out.*link/);
-  assert.match(out.notice ?? "", /Combined duplicate pictures/);
+  const slots = rowSlots(out.rows[0]);
+  assert.equal(slots.length, 2);
+  assert.deepEqual(slots[0]?.links, [{ href }]);
+  assert.equal(slotPoster(slots[0] as typeof slots[number]), null);
+  assert.equal(slotPoster(slots[1] as typeof slots[number])?.href, href);
+  assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out.*link|Combined duplicate/);
 });
 
-test("R4-2: Writer refuses a join whose duplicate picture would have 21 links", () => {
+test("R4-2: a video joined to a picture full of links is its own item, and no link is left out", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: Array.from({ length: 20 }, (_, i) => ({ href: "https://example.com/" + i })) },
     { id: "b", imageRef: image, imageLinks: [{ href, poster: true }] }] });
-  const before = structuredClone(doc);
-  assert.deepEqual(joinWithPrevious(doc, "b", rt.ports), {
-    refused: "These beats have too many picture links to join. An item can hold 20 links."
-  });
-  assert.deepEqual(doc, before);
+  const out = edited(joinWithPrevious(doc, "b", rt.ports));
+  const slots = rowSlots(out.rows[0]);
+  assert.equal(slots.length, 2);
+  assert.equal(slots[0]?.links.length, 20);
+  assert.equal(slotPoster(slots[0] as typeof slots[number]), null);
+  assert.equal(slotPoster(slots[1] as typeof slots[number])?.href, href);
+  assert.doesNotMatch(out.notice ?? "", /Left out|Kept one poster/);
 });
 
 test("R4-3: every supplied inserted flag is absent unless it is literal true", () => {

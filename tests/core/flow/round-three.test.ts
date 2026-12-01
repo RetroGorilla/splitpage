@@ -81,13 +81,13 @@ test("a Writer join refuses 21 links on a following links-only cover and retains
   assert.deepEqual(rt.load(next).rows, next.rows);
 });
 
-test("R3-B: joining two poster links applies the single-poster policy and discloses changed details", () => {
+test("R3-B: joining two different posters keeps both videos", () => {
   const rt = createFlowLoadRuntime();
   const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: [{ ...link(1), poster: true }] },
     { id: "b", imageRef: image, imageLinks: [{ ...link(2), poster: true }] }] });
   const out = edited(joinWithPrevious(doc, "b", rt.ports));
   assert.deepEqual(rowSlots(out.rows[0]), rowSlots(rt.load(nextDocument(doc, out)).rows[0]));
-  assert.match(out.notice ?? "", /poster/i);
+  assert.deepEqual(rowSlots(out.rows[0]).map(slot => slot.links), [[{ ...link(1), poster: true }], [{ ...link(2), poster: true }]]);
 });
 
 test("reload seed 1: inserted partial rows get stored defaults before entering a session", () => {

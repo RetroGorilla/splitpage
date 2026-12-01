@@ -140,8 +140,8 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
       const poster = slotPoster(slot);
       if (!poster || !poster.href || slot.ref || slot.dataUrl || !parseVideoLink(poster.href)) return;
       const key = videoLinkKey(poster);
-      if (failedKeys.has(key) || inFlightKeys.has(key)) return;
-      inFlightKeys.add(key);
+      if (failedKeys.has(key) || inFlightKeys.has(rowId + "\n" + key)) return;
+      inFlightKeys.add(rowId + "\n" + key);
       wanted.push(poster);
     });
     if (!wanted.length) return;
@@ -149,7 +149,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     wanted.forEach(function (link) {
       const key = videoLinkKey(link);
       fetchThumbnailRecord(link.href as string).then(function (rec) {
-        inFlightKeys.delete(key);
+        inFlightKeys.delete(rowId + "\n" + key);
         if (!rec) { failedKeys.add(key); return; }
         if (!ports.ownership.stillOwns(ctx)) return;
         if (ports.cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }).changed) ports.viewer.refresh();

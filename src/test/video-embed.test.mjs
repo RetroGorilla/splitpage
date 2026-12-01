@@ -8,7 +8,7 @@ import { settingsAppData } from "../application/preferences/preferences.ts";
 import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
-import { addGalleryPicture, addGalleryVideo, setVideoThumbnail, videoLinkKey } from "../core/document/gallery.ts";
+import { addGalleryPicture, addGalleryVideo, rowSlots, setVideoThumbnail, videoLinkKey } from "../core/document/gallery.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import * as videoEmbed from "../../shared/video-embed.ts";
 import { loadTestDocument } from "./_document.mjs";
@@ -256,11 +256,26 @@ test("setVideoThumbnail gives a video with no picture its thumbnail, once, first
   assert.deepEqual(row.imageLinks, [{ href: "https://youtu.be/dQw4w9WgXcQ", poster: true }]);
   assert.equal(setVideoThumbnail(row, yt, T2), false);
   assert.equal(row.imageRef.sha256, T1.sha256);
-  assert.equal(setVideoThumbnail(row, vm, T1), false);
-  assert.equal(setVideoThumbnail(row, vm, T2), true);
-  assert.equal(row.moreImages[1].imageRef.sha256, T2.sha256);
+  assert.equal(setVideoThumbnail(row, vm, T1), true, "another video's thumbnail may be shown again");
+  assert.equal(setVideoThumbnail(row, vm, T2), false);
+  assert.equal(row.moreImages[1].imageRef.sha256, T1.sha256);
   assert.equal(row.moreImages[1].links[0].href, "https://vimeo.com/76979871");
   assert.equal(setVideoThumbnail(row, "u:https://nowhere.example/", T2), false);
+});
+
+test("a YouTube video linked again with a start time is its own item and may share the first link's thumbnail", () => {
+  const plain = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  const timed = "https://youtu.be/dQw4w9WgXcQ?t=30";
+  const row = { id: "r1", imageRef: null };
+  assert.equal(addGalleryVideo(row, { href: plain }), 0);
+  assert.equal(addGalleryVideo(row, { href: timed }), 1);
+  assert.equal(addGalleryVideo(row, { href: timed }), 1, "the same start time again is the same item");
+  assert.equal(addGalleryVideo(row, { href: plain }), 0, "the same link without a start time again is the same item");
+  assert.equal(setVideoThumbnail(row, videoLinkKey({ href: plain }), T1), true);
+  assert.equal(setVideoThumbnail(row, videoLinkKey({ href: timed }), T1), true);
+  const reopened = migrateRows(JSON.parse(JSON.stringify({ schema: 2, title: "Clips", comments: [], rows: [row] }))).rows[0];
+  assert.deepEqual(rowSlots(reopened).map((s) => [s.ref && s.ref.sha256, s.links.map((l) => l.href)]),
+    [[T1.sha256, [plain]], [T1.sha256, [timed]]]);
 });
 
 function freshDoc() {

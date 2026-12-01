@@ -64,41 +64,52 @@ test("R4 property 1: 60 shrink-pad-blank rename sequences retain later edits and
   t.diagnostic("480 rename/edit transactions and reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..60");
 });
 
-test("R4 property 2: 120 gallery joins preserve duplicate-link posters by identity and honest notices", t => {
+test("R4 property 2: 140 gallery joins keep videos distinct, fold equal items, and reject new over-limit unions", t => {
   const rt = createFlowLoadRuntime();
   const covered = new Set<string>();
-  for (let seed = 1; seed <= 120; seed++) {
-    const mode = (seed - 1) % 6, count = 1 + Math.floor((seed - 1) / 6);
+  for (let seed = 1; seed <= 140; seed++) {
+    const mode = (seed - 1) % 7, count = 1 + Math.floor((seed - 1) / 7);
     covered.add(mode + ":" + count);
     const same = mode < 4;
     const secondHref = "https://example.com/" + (same ? mode === 3 ? 1 : 0 : count);
-    const firstPoster = mode !== 1 && mode !== 4;
-    const secondPoster = mode !== 0;
+    const firstPoster = mode !== 1 && mode !== 4 && mode !== 6;
+    const secondPoster = mode !== 0 && mode !== 6;
     const links = Array.from({ length: count }, (_, i) => ({ href: "https://example.com/" + i, ...(i === 0 && firstPoster ? { poster: true } : {}) }));
     const second = { href: secondHref, ...(secondPoster ? { poster: true } : {}) };
     const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: links }, { id: "b", imageRef: image, imageLinks: [second] }] });
+    const firstVideo = links.find(link => link.poster)?.href, secondVideo = second.poster ? second.href : undefined;
     const ids = [...new Set(links.concat([second]).map(link => link.href))];
-    const result = joinWithPrevious(doc, "b", rt.ports);
-    if (ids.length > 20) {
-      assert.deepEqual(result, { refused: "These beats have too many picture links to join. An item can hold 20 links." }, "refusal seed=" + seed);
+    const before = structuredClone(doc);
+    const joined = joinWithPrevious(doc, "b", rt.ports);
+    if (firstVideo === secondVideo && ids.length > 20) {
+      assert.deepEqual(joined, { refused: "These beats have too many picture links to join. An item can hold 20 links." }, "refusal seed=" + seed);
+      assert.deepEqual(doc, before, "unchanged beat seed=" + seed);
       continue;
     }
-    const out = edited(result);
+    const out = edited(joined);
     const slot = rowSlots(out.rows[0])[0];
     assert.ok(slot, "gallery seed=" + seed);
+    if (firstVideo !== secondVideo) {
+      assert.deepEqual(rowSlots(out.rows[0]).map(s => s.links.map(link => link.href + (link.poster ? "*" : ""))),
+        [links.map(link => link.href + (link.poster ? "*" : "")), [second.href + (second.poster ? "*" : "")]],
+        "a picture and a video, or two different videos, stay two items seed=" + seed);
+      assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out/, "notice seed=" + seed);
+      const kept = { ...doc, rows: out.rows, sections: out.sections };
+      assert.deepEqual(rowSlots(rt.load(kept).rows[0]), rowSlots(out.rows[0]), "gallery reload seed=" + seed);
+      continue;
+    }
     const posters = new Set(links.concat([second]).filter(link => link.poster).map(link => link.href));
     const expectedPosters = ids.some(id => posters.has(id)) ? 1 : 0;
     assert.equal(slot.links.filter(link => link.poster).length, expectedPosters, "poster seed=" + seed);
     assert.equal(!!slotPoster(slot), expectedPosters > 0, "slotPoster seed=" + seed);
     assert.equal(slotPoster(slot)?.href ?? null, ids.find(id => posters.has(id)) ?? null, "poster identity seed=" + seed);
-    if (posters.size <= 1 || expectedPosters === 0) assert.doesNotMatch(out.notice ?? "", /Kept one poster/, "notice seed=" + seed);
-    else assert.match(out.notice ?? "", /Kept one poster/, "notice seed=" + seed);
+    assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out/, "notice seed=" + seed);
     assert.deepEqual(slot.links.map(link => link.href), ids, "link ids seed=" + seed);
     const live = { ...doc, rows: out.rows, sections: out.sections };
     assert.deepEqual(rowSlots(rt.load(live).rows[0]), rowSlots(out.rows[0]), "gallery reload seed=" + seed);
   }
-  assert.equal(covered.size, 120, "all six poster modes must cover link counts 1..20");
-  t.diagnostic("120 gallery identity/poster cases; seeds 1..120");
+  assert.equal(covered.size, 140, "all seven poster modes must cover link counts 1..20");
+  t.diagnostic("140 gallery identity/poster cases; seeds 1..140");
 });
 
 test("R4 property 3: 120 supplied-row flag combinations persist only literal true through session reload", t => {

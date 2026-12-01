@@ -151,9 +151,9 @@ test("range operations reproduce rows, sections and removed comments over retain
       }
     }
   }
-  for (let seed = 1; seed <= 120; seed++) {
+  for (let seed = 1; seed <= 140; seed++) {
     const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
-    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 6", "    const ids = ", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
+    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 7", "    const firstVideo = ", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
     exercise(doc, { anchor: flow.beatPos("a", 0), head: flow.beatPos("b", 0) }, "round-four:" + seed, seed);
   }
   const rich: Run[] = [{ text: "SFX: Red\u{1f600}\n", marks: { cue: true, b: true, cmt: ["quote"], href: "https://example.com/", tag: "t:props:Box", innerTags: ["t:props:Red"] } },
@@ -195,7 +195,7 @@ test("range operations reproduce rows, sections and removed comments over retain
     assert.ok(row);
     assert.deepEqual([...kinds.get(name) ?? []].sort(), row[2].split(" | ").filter(part => part !== "whole-field today, needs package 9" && part !== "move-in-shared-session").flatMap(part => part.split(",")).sort(), name + " exact kinds");
     assert.ok((edits.get(name) ?? 0) >= floors[name], name + " changing edit floor");
-    assert.equal(counts.get(name), name === "replaceFlowMatches" ? 2482 : name === "setMarkAcross" ? 2415 : name === "pasteFlowRange" ? 2407 : name === "typeWithMarks" ? 2403 : name === "moveBeats" ? 2404 : name === "insertBeats" ? 2403 : 2402, name + " call count");
+    assert.equal(counts.get(name), name === "replaceFlowMatches" ? 2502 : name === "setMarkAcross" ? 2435 : name === "pasteFlowRange" ? 2427 : name === "typeWithMarks" ? 2423 : name === "moveBeats" ? 2424 : name === "insertBeats" ? 2423 : 2422, name + " call count");
     t.diagnostic(name + ": " + counts.get(name) + " calls, " + edits.get(name) + " changing edits, 0 mismatches");
   }
 });

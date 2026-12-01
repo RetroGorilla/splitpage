@@ -319,15 +319,15 @@ export function videoLinkLabel(l: VideoLink | null | undefined): string {
   return s.length > 48 ? unitSafePrefix(s, 45) + "…" : s;
 }
 
-export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILING,
+function readVideoLinks(list: unknown, keepPosters: boolean, ceiling: number,
   onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
+  const parsed = (Array.isArray(list) ? list as unknown[] : []).map(normalizeVideoLink);
+  const limit = parsed.length > ceiling && parsed.includes(null) ? ceiling : Infinity;
+  if (keepPosters && limit === Infinity) return parsed.filter(link => link !== null);
   const out: VideoLink[] = [], seen: Record<string, boolean> = {};
-  const source = Array.isArray(list) ? list as unknown[] : [];
-  const limit = source.length > ceiling && source.some(link => !normalizeVideoLink(link)) ? ceiling : Infinity;
   let poster = false;
   let kept = 0, dropped = 0;
-  source.forEach(function (x) {
-    const l = normalizeVideoLink(x);
+  parsed.forEach(function (l) {
     if (!l) return;
     const k = videoLinkKey(l);
     if (seen[k]) return;
@@ -340,11 +340,16 @@ export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILIN
         out.splice(out.findLastIndex(link => !isAttachment(link)), 1);
       } else kept++;
     }
-    if (l.poster) { if (poster) delete l.poster; poster = true; }
+    if (l.poster) { if (poster && !keepPosters) delete l.poster; poster = true; }
     out.push(l);
   });
   if (dropped) onOverflow?.(kept, dropped);
   return out;
+}
+
+export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILING,
+  onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
+  return readVideoLinks(list, false, ceiling, onOverflow);
 }
 
 function isAttachment(l: VideoLink | null | undefined): boolean {
@@ -369,7 +374,7 @@ function normalizeGalleryItem(input: unknown, images: ImageSource, files: VideoL
   const legacy = safeImageSrc(it.visualImage);
   const rec = legacy ? images.fromDataUrl(legacy) : null;
   const ref: ImageRef | null = rec || normalizeImageRef(it.imageRef);
-  const all = normalizeVideoLinks(it.links, linkCeiling, onLinkOverflow);
+  const all = readVideoLinks(it.links, true, linkCeiling, onLinkOverflow);
   all.forEach(function (l) { if (isAttachment(l)) files.push(l); });
   const links = all.filter(function (l) { return !isAttachment(l); });
   if (!ref && !links.some(function (l) { return l.poster; })) return null;
@@ -398,18 +403,111 @@ interface KeyedItem {
   links?: unknown;
 }
 
+function posterLink(links: unknown): VideoLink | undefined {
+  return Array.isArray(links) ? (links as VideoLink[]).find(link => link?.poster) : undefined;
+}
+
+function pictureSha(it: KeyedItem | null | undefined): string {
+  const ref = it ? it.imageRef as { sha256?: unknown } | null | undefined : null;
+  return ref && typeof ref.sha256 === "string" ? ref.sha256 : "";
+}
+
+// why: a video is named by its link, so two videos may show one thumbnail (owner decision 2026-11-30)
 export function galleryItemKey(it: KeyedItem | null | undefined): string {
   if (!it) return "";
-  const ref = it.imageRef as { sha256?: unknown } | null | undefined;
-  if (ref && ref.sha256) return ref.sha256 as string;
-  const poster = (Array.isArray(it.links) ? it.links as (VideoLink | null | undefined)[] : []).filter(function (l) { return l && l.poster; })[0];
-  return poster ? "v:" + videoLinkKey(poster) : "";
+  const poster = posterLink(it.links);
+  return poster ? "v:" + videoLinkKey(poster) : pictureSha(it);
+}
+
+function rowCover(r: GallerySide | GalleryRow): GalleryItem {
+  const it: GalleryItem = {};
+  const ref = r.imageRef as ImageRef | null | undefined;
+  if (ref) it.imageRef = ref;
+  if (ref && typeof r.imageName === "string" && r.imageName) it.name = r.imageName;
+  if (ref && r.imageAnnotation) it.annotation = r.imageAnnotation as Annotation;
+  if (Array.isArray(r.imageLinks) && r.imageLinks.length) it.links = r.imageLinks as VideoLink[];
+  return it;
+}
+
+function pictureTile<Ref extends StoredImageRef>(it: GalleryItem<Ref>): GalleryItem<Ref> {
+  const tile: GalleryItem<Ref> = { imageRef: it.imageRef as Ref };
+  if (it.name) tile.name = it.name;
+  if (it.annotation) tile.annotation = it.annotation;
+  return tile;
+}
+
+export interface GalleryFold<Ref extends StoredImageRef = ImageRef> {
+  readonly from: number;
+  readonly item: GalleryItem<Ref>;
+}
+
+export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly GalleryItem<Ref>[], otherNames?: Set<string>): GalleryFold<Ref>[] {
+  interface Entry extends GalleryFold<Ref> {
+    links: Map<string, VideoLink>;
+    after: Entry[];
+  }
+  const roots: Entry[] = [];
+  const identities = new Map<string, Entry>();
+  let standalonePictures: Map<string, Annotation | undefined> | undefined;
+  function add(item: GalleryItem<Ref>, from: number, order: Entry[]): Entry {
+    const key = galleryItemKey(item);
+    let entry = key ? identities.get(key) : undefined;
+    if (!entry) {
+      entry = { item: { ...item }, from, links: new Map(), after: [] };
+      order.push(entry);
+      if (key) identities.set(key, entry);
+    } else {
+      if (item.name && entry.item.name && entry.item.name !== item.name) otherNames?.add(item.name);
+      if (!entry.item.name && item.name) entry.item.name = item.name;
+      if (item.imageRef && entry.item.imageRef && pictureSha(item) !== pictureSha(entry.item)) {
+        standalonePictures ??= new Map(items.filter(candidate => !posterLink(candidate.links))
+          .map(candidate => [pictureSha(candidate), undefined]));
+        const sha = item.imageRef.sha256;
+        if (!standalonePictures.has(sha)) add(pictureTile(item), from, entry.after);
+        else if (item.annotation) {
+          const picture = identities.get(sha);
+          if (picture) picture.item.annotation ??= item.annotation;
+          else if (!standalonePictures.get(sha)) standalonePictures.set(sha, item.annotation);
+        }
+      } else {
+        if (!entry.item.imageRef && item.imageRef) entry.item.imageRef = item.imageRef;
+        if (!entry.item.annotation && item.annotation) entry.item.annotation = item.annotation;
+      }
+    }
+    return entry;
+  }
+  items.forEach((item, from) => {
+    const first = posterLink(item.links);
+    const annotation = !first && standalonePictures?.get(pictureSha(item));
+    const cover = !first && !item.imageRef ? roots[0] : undefined;
+    const entry = cover ?? add(annotation ? { ...item, annotation } : item, from, roots);
+    for (const link of item.links ?? []) {
+      const extraPoster = link.poster && link !== first && videoLinkKey(link) !== videoLinkKey(first);
+      const target = extraPoster ? add({ links: [link] }, from, entry.after) : entry;
+      const key = videoLinkKey(link), previous = target.links.get(key);
+      if (!previous) target.links.set(key, link);
+      else {
+        const merged = mergeLink(undefined, link, previous);
+        if (link.poster) merged.poster = true;
+        target.links.set(key, merged);
+      }
+    }
+  });
+  const result: GalleryFold<Ref>[] = [];
+  function emit(entry: Entry): void {
+    if (entry.links.size) entry.item.links = [...entry.links.values()];
+    result.push({ from: entry.from, item: entry.item });
+    entry.after.forEach(emit);
+  }
+  roots.forEach(emit);
+  return result;
 }
 
 export interface GalleryOverflow {
   readonly rowId: string;
   readonly kept: number;
   readonly dropped: number;
+  readonly otherNames?: readonly string[];
   readonly links?: readonly { readonly kept: number; readonly dropped: number }[];
 }
 
@@ -417,42 +515,38 @@ export type ReportGalleryOverflow = (overflow: GalleryOverflow) => void;
 
 interface GalleryMigrationOptions {
   readonly limitMalformed?: boolean;
+  readonly otherNames?: Set<string>;
   readonly onLinkOverflow?: (kept: number, dropped: number) => void;
 }
 
-export function migrateGallery(r: GalleryRow, images: ImageSource, { limitMalformed = true, onLinkOverflow }: GalleryMigrationOptions = {}): number {
+export function migrateGallery(r: GalleryRow, images: ImageSource, { limitMalformed = true, otherNames, onLinkOverflow }: GalleryMigrationOptions = {}): number {
   const linkCeiling = limitMalformed ? GALLERY_LINK_CEILING : Infinity;
   const imageName = r.imageRef ? normalizePictureName(r.imageName) : "";
   if (imageName) r.imageName = imageName; else delete r.imageName;
-  const links = normalizeVideoLinks(r.imageLinks, linkCeiling, onLinkOverflow);
+  const links = readVideoLinks(r.imageLinks, true, linkCeiling, onLinkOverflow);
   if (links.length) r.imageLinks = links; else delete r.imageLinks;
   const ann = normalizeAnnotation(r.imageAnnotation, normalizeImageRef(r.imageRef), images);
   if (ann) r.imageAnnotation = ann; else delete r.imageAnnotation;
-  const seen: Record<string, boolean> = {};
-  const firstKey = galleryItemKey({ imageRef: r.imageRef, links: r.imageLinks });
-  if (firstKey) seen[firstKey] = true;
-  const more: GalleryItem[] = [];
+  const cover = r.imageRef || r.imageLinks ? rowCover(r) : null;
   const files: VideoLink[] = [];
+  const items: GalleryItem[] = [];
   const stored = Array.isArray(r.moreImages) ? r.moreImages as unknown[] : [];
   const ceiling = GALLERY_ITEM_CEILING - Number(!!r.imageRef || !!r.imageLinks);
   const moreCeiling = limitMalformed && stored.length > ceiling && stored.some(item => !hasGalleryItemContent(item)) ? ceiling : Infinity;
-  const itemOverflow = { kept: 0, dropped: 0 };
-  const recordLinkOverflow = onLinkOverflow && function (kept: number, dropped: number) {
-    itemOverflow.kept = kept;
-    itemOverflow.dropped = dropped;
-  };
-  let dropped = 0;
   stored.forEach(function (x) {
-    itemOverflow.dropped = 0;
-    const it = normalizeGalleryItem(x, images, files, linkCeiling, recordLinkOverflow);
-    if (!it) return;
-    const key = galleryItemKey(it);
-    if (seen[key]) return;
-    seen[key] = true;
-    if (more.length >= moreCeiling) { dropped++; return; }
-    more.push(it);
-    if (itemOverflow.dropped) onLinkOverflow?.(itemOverflow.kept, itemOverflow.dropped);
+    const it = normalizeGalleryItem(x, images, files, linkCeiling, onLinkOverflow);
+    if (it) items.push(it);
   });
+  const more = foldGalleryItems(cover ? [cover].concat(items) : items, otherNames).map(f => f.item);
+  const head = cover ? more.shift() : undefined;
+  if (head) {
+    if (!r.imageRef && head.imageRef) r.imageRef = head.imageRef;
+    if (!r.imageName && head.name) r.imageName = head.name;
+    if (!r.imageAnnotation && head.annotation) r.imageAnnotation = head.annotation;
+    if (head.links) r.imageLinks = head.links;
+  }
+  const dropped = Math.max(0, more.length - moreCeiling);
+  if (dropped) more.length = moreCeiling;
   if (!r.imageRef && !r.imageLinks && more.length) {
     const first = more.shift() as GalleryItem;
     r.imageRef = first.imageRef || null;
@@ -514,12 +608,28 @@ function isVideoSlot(s: Slot<StoredImageRef>): boolean {
   return s.links.some(function (l) { return l.poster; });
 }
 
+function slotKey(s: Slot<StoredImageRef>): string {
+  return galleryItemKey({ imageRef: s.ref, links: s.links });
+}
+
 export function gallerySize(row: unknown): number {
   return rowSlots(row).length;
 }
 
 export function morePictureRefs(row: unknown): ImageRef[] {
   return rowSlots(row).slice(1).map(function (s) { return s.ref; }).filter(Boolean) as ImageRef[];
+}
+
+export function foldGallerySlots(slots: readonly Slot[]): Slot[] {
+  const items: GalleryItem[] = [];
+  for (const slot of slots) {
+    const item: GalleryItem = { links: slot.links, name: slot.name };
+    if (slot.ref) item.imageRef = slot.ref;
+    if (slot.annotation) item.annotation = slot.annotation;
+    items.push(item);
+  }
+  return foldGalleryItems(items).map(({ item }) => ({ ref: item.imageRef ?? null, dataUrl: null, name: item.name ?? "",
+    annotation: item.annotation ?? null, links: item.links ?? [] }));
 }
 
 export function rowVideoLinks(row: unknown): VideoLink[] {
@@ -625,7 +735,7 @@ export function addGalleryPicture(row: GalleryRow, ref: StoredImageRef, name: un
   const slots: Slot<StoredImageRef>[] = slotsOf(row);
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i] as Slot<StoredImageRef>;
-    if (s.ref && s.ref.sha256 === ref.sha256) return i;
+    if (s.ref && !isVideoSlot(s) && s.ref.sha256 === ref.sha256) return i;
   }
   if (galleryAtAddLimit(slots)) return -1;
   let at;
@@ -646,7 +756,7 @@ export function addGalleryVideo(row: GalleryRow, link: unknown, poster?: ImageRe
   const slots = slotsOf(row);
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i] as Slot;
-    const had = s.links.filter(function (x) { return videoLinkKey(x) === key; })[0];
+    const had = s.links.find(x => x.poster && videoLinkKey(x) === key);
     if (!had) continue;
     if (l.location && locationKey(had) !== locationKey(l)) {
       const moved: VideoLink = Object.assign({}, had, { location: l.location });
@@ -661,7 +771,7 @@ export function addGalleryVideo(row: GalleryRow, link: unknown, poster?: ImageRe
   const slot: Slot = { ref: poster || null, links: [l], name: "" };
   const head = slots[0] as Slot;
   if (slots.length === 1 && !head.ref && !isVideoSlot(head)) {
-    slot.links = head.links.concat([l]);
+    slot.links = head.links.filter(x => videoLinkKey(x) !== key).concat([l]);
     slots[0] = slot;
     setRowSlots(row, slots);
     return 0;
@@ -698,7 +808,7 @@ export function addGalleryFile(row: GalleryRow, link: unknown, startingItemCount
 
 export function setVideoThumbnail(row: GalleryRow, key: string, ref: ImageRef | null | undefined): boolean {
   const slots = slotsOf(row);
-  if (!ref || galleryAtAddLimit(slots) || slots.some(function (s) { return s.ref && s.ref.sha256 === ref.sha256; })) return false;
+  if (!ref || galleryAtAddLimit(slots)) return false;
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i] as Slot;
     if (s.ref || !s.links.some(function (l) { return l.poster && videoLinkKey(l) === key; })) continue;
@@ -713,7 +823,8 @@ export function replaceGalleryPicture(row: GalleryRow, i: number, ref: ImageRef,
   const slots = slotsOf(row);
   const slot = slots[i];
   if (!slot) return false;
-  if (slots.some(function (s, k) { return k !== i && s.ref && s.ref.sha256 === ref.sha256; })) {
+  const key = galleryItemKey({ imageRef: ref, links: slot.links });
+  if (slots.some(function (s, k) { return k !== i && slotKey(s) === key; })) {
     dropSlot(slots, i);
   } else {
     slot.ref = ref;
@@ -732,7 +843,7 @@ export function annotateGallerySlot(row: GalleryRow, i: number, flat: unknown, o
   const clean = normalizeMarks(marks);
   const ref: ImageRef | null = clean.length ? normalizeImageRef(flat) : orig;
   if (!ref || (clean.length && ref.sha256 === orig.sha256)) return false;
-  if (slots.some(function (o, k) { return k !== i && o.ref && o.ref.sha256 === ref.sha256; })) return false;
+  if (slots.some(function (o, k) { return k !== i && slotKey(o) === ref.sha256; })) return false;
   s.ref = ref;
   s.annotation = clean.length ? { imageRef: orig, marks: clean } : null;
   setRowSlots(row, slots);
@@ -761,10 +872,11 @@ export function removeGalleryLink(row: GalleryRow, i: number, key: string): bool
   const slot = slots[i];
   if (!slot) return false;
   const before = slot.links.length;
+  const removedPoster = slot.links.some(link => link.poster && videoLinkKey(link) === key);
   slot.links = slot.links.filter(function (l) { return videoLinkKey(l) !== key; });
   if (slot.links.length === before) return false;
   if (!slot.ref && !slot.links.length) slots.splice(i, 1);
-  setRowSlots(row, slots);
+  setRowSlots(row, removedPoster ? foldGallerySlots(slots) : slots);
   return true;
 }
 
@@ -825,7 +937,7 @@ function galleryDetailsEqual(base: GalleryItem, candidate: GalleryItem): boolean
 }
 
 function galleryItemsUnchanged(base: GalleryItem, candidate: GalleryItem): boolean {
-  return galleryItemKey(base) === galleryItemKey(candidate) &&
+  return pictureSha(base) === pictureSha(candidate) &&
     base.imageRef?.width === candidate.imageRef?.width && base.imageRef?.height === candidate.imageRef?.height &&
     base.imageRef?.mime === candidate.imageRef?.mime && galleryDetailsEqual(base, candidate);
 }
@@ -834,17 +946,18 @@ function thumbnailMatches(base: GalleryItem, candidate: GalleryItem): boolean {
   return !!candidate.imageRef && base.imageRef?.sha256 !== candidate.imageRef.sha256 && galleryDetailsEqual(base, candidate);
 }
 
-function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySide, other: GallerySide): Map<string, Set<string>> {
+function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySide, other: GallerySide,
+  key: (item: GalleryItem) => string): Map<string, Set<string>> {
   const removed = new Map<string, Set<string>>();
   const originals = base ? gallerySideItems(base) : [];
-  const baseKeys = new Set(originals.map(galleryItemKey));
+  const baseKeys = new Set(originals.map(key));
   const candidates = gallerySideItems(side).filter(function (it) {
     const at = originals.findIndex(function (bi) { return galleryItemsUnchanged(bi, it); });
     if (at < 0) return true;
     originals.splice(at, 1);
     return false;
   });
-  const successors = candidates.filter(function (it) { return !baseKeys.has(galleryItemKey(it)); });
+  const successors = candidates.filter(function (it) { return !baseKeys.has(key(it)); });
   const kept = new Set((other.imageLinks || []).map(videoLinkKey));
   (other.moreImages || []).forEach(function (it) { (it.links || []).forEach(function (l) { kept.add(videoLinkKey(l)); }); });
   successors.forEach(function (it) {
@@ -854,18 +967,59 @@ function thumbnailRemovals(base: GallerySide | null | undefined, side: GallerySi
     });
     const ancestor = ancestors[0];
     if (ancestors.length !== 1 || !ancestor) return;
-    const originalKey = galleryItemKey(ancestor);
-    if (candidates.some(function (item) { return galleryItemKey(item) === originalKey; })) return;
+    const originalKey = key(ancestor);
+    if (candidates.some(function (item) { return key(item) === originalKey; })) return;
     // why: an existing item's link edit can also explain a new copy, so it still makes the match ambiguous
     if (candidates.filter(function (item) { return thumbnailMatches(ancestor, item); }).length !== 1) return;
     const keys = new Set((it.links || []).map(videoLinkKey).filter(function (k) { return !kept.has(k); }));
-    if (keys.size) removed.set(galleryItemKey(it), keys);
+    if (keys.size) removed.set(key(it), keys);
   });
   return removed;
 }
 
 export function mergeGalleryThumbnailRemovals(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): boolean {
-  return thumbnailRemovals(b, m, t).size > 0 || thumbnailRemovals(b, t, m).size > 0;
+  const key = galleryFieldMergeKey(b, m, t);
+  return thumbnailRemovals(b, m, t, key).size > 0 || thumbnailRemovals(b, t, m, key).size > 0;
+}
+
+function galleryFieldMergeKey(base: GallerySide | null | undefined, mine: GallerySide, theirs: GallerySide): (it: GalleryItem) => string {
+  const thumbnails = new Map<string, Set<string>>();
+  const pictures = new Map<string, { posters: Set<string>; standalone: boolean; repeated: boolean; baseVideo: boolean }>();
+  const repeatedPosters = new Set<string>();
+  for (const side of [base, mine, theirs]) {
+    if (!side) continue;
+    const ids = new Set<string>(), refs = new Set<string>();
+    for (const item of gallerySideItems(side)) {
+      const id = galleryItemKey(item), sha = pictureSha(item);
+      const video = !!posterLink(item.links);
+      if (video) {
+        if (ids.has(id)) repeatedPosters.add(id);
+        ids.add(id);
+        const variants = thumbnails.get(id) ?? new Set<string>();
+        variants.add(sha);
+        thumbnails.set(id, variants);
+      }
+      if (!sha) continue;
+      const use = pictures.get(sha) ?? { posters: new Set<string>(), standalone: false, repeated: false, baseVideo: false };
+      if (video) use.posters.add(id); else use.standalone = true;
+      if (video && side === base) use.baseVideo = true;
+      if (refs.has(sha)) use.repeated = true;
+      refs.add(sha);
+      pictures.set(sha, use);
+    }
+  }
+  return item => {
+    const id = galleryItemKey(item), sha = pictureSha(item);
+    const use = pictures.get(sha);
+    if (!use || !posterLink(item.links)) return id;
+    // why: legacy snapshots can reassign a repeated poster onto another existing picture (#1278)
+    if (base && !use.repeated && [...use.posters].some(poster => repeatedPosters.has(poster))) return sha;
+    const separate = use.repeated || use.posters.size > 1 || (use.standalone && !use.baseVideo);
+    // why: keep each changed thumbnail available to #1278 without attributing another video's links to it
+    if ((thumbnails.get(id)?.size ?? 0) > 1) return separate ? "thumbnail:" + sha + ":" + id : sha;
+    if (use.baseVideo && use.standalone && !separate) return sha;
+    return id;
+  };
 }
 
 export function mergeGalleryField(f: string, b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): VideoLink[] | GalleryItem[] | undefined {
@@ -873,15 +1027,16 @@ export function mergeGalleryField(f: string, b: GallerySide | null | undefined, 
   if (f === "imageLinks") {
     list = mergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, mergeLink);
   } else {
-    const items = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, galleryItemKey, function (bi, mi, ti) {
+    const itemKey = galleryFieldMergeKey(b, m, t);
+    const items = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, itemKey, function (bi, mi, ti) {
       const out = copy(ti);
       const links = mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, mergeLink);
       if (links.length) out.links = links; else delete out.links;
       return out;
     });
-    const mine = thumbnailRemovals(b, m, t), theirs = thumbnailRemovals(b, t, m);
+    const mine = thumbnailRemovals(b, m, t, itemKey), theirs = thumbnailRemovals(b, t, m, itemKey);
     items.forEach(function (it) {
-      const key = galleryItemKey(it), removedMine = mine.get(key), removedTheirs = theirs.get(key);
+      const key = itemKey(it), removedMine = mine.get(key), removedTheirs = theirs.get(key);
       if (!removedMine && !removedTheirs) return;
       const links = (it.links || []).filter(function (l) { return !removedMine?.has(videoLinkKey(l)) && !removedTheirs?.has(videoLinkKey(l)); });
       if (links.length) it.links = links; else delete it.links;
@@ -896,6 +1051,7 @@ export function galleryFieldKey(row: Readonly<Record<string, unknown>> | null | 
   if (!Array.isArray(v) || !v.length) return null;
   if (f === "imageLinks") return (v as VideoLink[]).map(function (l) { return videoLinkKey(l) + (l.poster ? "*" : "") + locationKey(l); }).join("\n");
   return (v as GalleryItem[]).map(function (it) {
-    return galleryItemKey(it) + "[" + (Array.isArray(it.links) ? it.links.map(function (l) { return videoLinkKey(l) + locationKey(l); }).join("\n") : "") + "]";
+    const thumbnail = it.imageRef && posterLink(it.links) ? "|" + pictureSha(it) : "";
+    return galleryItemKey(it) + thumbnail + "[" + (Array.isArray(it.links) ? it.links.map(function (l) { return videoLinkKey(l) + locationKey(l); }).join("\n") : "") + "]";
   }).join("\n");
 }

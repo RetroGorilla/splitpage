@@ -317,7 +317,7 @@ const COMPUTED: readonly Site[] = [
   ["core/collab/projection/fields.ts#projectSharedCommentFields", "open 1", "comment-stamp-read", "stored-read"],
   ["core/collab/projection/fields.ts#projectSharedGalleryFields", "open 2", "stored-read"],
   ["core/collab/projection/fields.ts#projectSharedGallerySlots", "open 2", "stored-read"],
-  ["core/collab/projection/gallery.ts#projectSharedGroupGallery", "open 4", "stored-read"],
+  ["core/collab/projection/gallery.ts#projectSharedGroupGallery", "open 2", "stored-read"],
   ["core/collab/projection/joins.ts#projectSharedJoinedFields", "open 1", "stored-read"],
   ["core/collab/projection/joins.ts#projectSharedSections", "open 1", "stored-read"],
   ["core/document/broll.ts#newBrollShot", "brollShots 1", "record-stated"],

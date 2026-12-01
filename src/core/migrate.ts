@@ -237,13 +237,15 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     if (r.paragraphStart !== true) delete r.paragraphStart;
     r.visualText = sanitize(legacy ? legacyMdToHtml(r.visualText || "") : textOf(r.visualText || ""));
     r.audioText = sanitize(legacy ? legacyMdToHtml(r.audioText || "") : textOf(r.audioText || ""));
-    if (reportGalleryOverflow && limitMalformedGallery) {
+    if (reportGalleryOverflow) {
+      const otherNames = new Set<string>();
       const links: NonNullable<GalleryOverflow["links"]>[number][] = [];
       const dropped = normalizeRowGallery(r as GalleryRow, ports.images, {
-        ...galleryOptions,
+        ...galleryOptions, otherNames,
         onLinkOverflow: (kept, dropped) => links.push({ kept, dropped })
       });
-      if (dropped || links.length) reportGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped, ...(links.length ? { links } : {}) });
+      if (dropped || links.length || otherNames.size) reportGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped,
+        ...(links.length ? { links } : {}), ...(otherNames.size ? { otherNames: [...otherNames] } : {}) });
     } else normalizeRowGallery(r as GalleryRow, ports.images, galleryOptions);
     if (!r.updatedAt) r.updatedAt = "";
     r.updatedBy = r.updatedBy ? plainName(r.updatedBy) : null;

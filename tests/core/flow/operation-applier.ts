@@ -180,9 +180,13 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
       ])), visualText: !cells(from.visualText).length ? into.visualText ?? "" : !cells(into.visualText).length ? from.visualText ?? ""
         : (into.visualText ?? "") + "<br>" + (from.visualText ?? "") };
       const pictures: ReturnType<typeof rowSlots> = [];
+      const identity = (item: (typeof pictures)[number]) => {
+        const poster = item.links.find(link => link.poster);
+        return poster ? videoLinkKey(poster) : item.ref?.sha256;
+      };
       for (const slot of [...rowSlots(into), ...rowSlots(from)]) {
-        const found = slot.ref ? pictures.find(item => item.ref?.sha256 === slot.ref?.sha256) :
-          slot.links.some(link => link.poster) ? undefined : pictures[0];
+        const key = identity(slot);
+        const found = key ? pictures.find(item => identity(item) === key) : pictures[0];
         if (!found) { pictures.push(structuredClone(slot)); continue; }
         found.name ||= slot.name;
         found.annotation ||= slot.annotation;

@@ -1,8 +1,7 @@
 import { findAllMatches, findInCell } from "../text/search.ts";
 import { endsSentence } from "../text/sentences.ts";
 import { toPlainText } from "../text/projections.ts";
-import { galleryJoinRefusal, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../document/gallery.ts";
-import type { VideoLink } from "../document/gallery.ts";
+import { foldGallerySlots, galleryJoinRefusal, migrateGallery, rowSlots, setRowSlots } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
 import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrder, withSceneFirstBeat, newScene } from "../document/scenes.ts";
@@ -534,28 +533,6 @@ function statusRank(status: unknown): number {
   return typeof status === "string" ? STATUS_RANK[status] ?? 0 : 0;
 }
 
-function joinedPictures(prev: FlowRow, row: FlowRow): ReturnType<typeof rowSlots> {
-  const slots: ReturnType<typeof rowSlots> = [];
-  for (const slot of rowSlots(prev).concat(rowSlots(row))) {
-    const at = slot.ref ? slots.findIndex(item => item.ref?.sha256 === slot.ref?.sha256) : slot.links.some(link => link.poster) ? -1 : 0;
-    const first = slots[at];
-    if (!first) { slots.push(slot); continue; }
-    const byKey = new Map<string, VideoLink>();
-    for (const link of first.links.concat(slot.links)) {
-      const key = videoLinkKey(link);
-      const kept = byKey.get(key);
-      if (!kept) byKey.set(key, { ...link });
-      else {
-        if (link.poster && !kept.poster) kept.poster = true;
-        if (link.location && !kept.location) kept.location = link.location;
-      }
-    }
-    const links = [...byKey.values()];
-    slots[at] = { ...first, name: first.name || slot.name, annotation: first.annotation || slot.annotation, links };
-  }
-  return slots;
-}
-
 function joinedVisualText(prev: FlowRow, row: FlowRow, ports: FlowPorts): string {
   const first = prev.visualText ?? "", second = row.visualText ?? "";
   if (!cellLength(ports.cells(second))) return first;
@@ -570,23 +547,18 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   const row = doc.rows[index], prev = doc.rows[index - 1];
   if (!row || !prev) return null;
   if (sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id)) return { refused: "A beat can't join across a scene header." };
-  const pictures = joinedPictures(prev, row);
-  const refusal = galleryJoinRefusal(pictures);
-  if (refusal) return { refused: refusal };
-  const merged: Record<string, unknown> = { ...prev };
-  if (rowSlots(row).length) setRowSlots(merged, pictures);
-  const beforeGallery = rowSlots(merged);
+  const pictures = foldGallerySlots(rowSlots(prev).concat(rowSlots(row)));
+  const refused = galleryJoinRefusal(pictures);
+  if (refused) return { refused };
   const a = ports.cells(prev.audioText), b = ports.cells(row.audioText);
   const glue = cellLength(a) && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
   ports.trace?.emit({ kind: "join", from: flowIdentity(row.id), into: flowIdentity(prev.id), glue });
-  merged.audioText = toHtml(joinCells(a, b, glue));
-  merged.visualText = joinedVisualText(prev, row, ports);
+  const merged: Record<string, unknown> = { ...prev, audioText: toHtml(joinCells(a, b, glue)), visualText: joinedVisualText(prev, row, ports) };
+  if (rowSlots(row).length) setRowSlots(merged, pictures);
+  const beforeGallery = rowSlots(merged);
   migrateGallery(merged, { known: () => null, fromDataUrl: () => null }, { limitMalformed: false });
   const afterGallery = rowSlots(merged);
-  const posterChanges = beforeGallery.some((slot, index) => slot.links.filter(link => link.poster).length > 1
-    && afterGallery[index]?.links.filter(link => link.poster).length === 1);
   const galleryNotices: string[] = [];
-  if (posterChanges) galleryNotices.push("Kept one poster link per picture under the saved gallery limits.");
   if (beforeGallery.length !== afterGallery.length) galleryNotices.push("Removed duplicate or invalid gallery entries under the saved limits.");
   if (beforeGallery.some((slot, index) => slot.name !== afterGallery[index]?.name)) galleryNotices.push("Normalized picture names to the saved limits.");
   if (beforeGallery.some((slot, index) => JSON.stringify(slot.annotation) !== JSON.stringify(afterGallery[index]?.annotation))) galleryNotices.push("Normalized annotation details to the saved limits.");

@@ -313,12 +313,14 @@ test("adding a video makes a poster slot, joins a lone link-only slot, and finds
 
 test("a video's thumbnail fills its poster slot once", () => {
   const row: GalleryRow = { imageRef: A, moreImages: [{ links: [{ href: "https://x.test/w", poster: true }] }] };
-  assert.equal(setVideoThumbnail(row, "u:https://x.test/w", A), false, "a picture already in the gallery");
   assert.equal(setVideoThumbnail(row, "u:https://x.test/nope", B), false);
   assert.equal(setVideoThumbnail(row, "u:https://x.test/w", null), false);
   assert.equal(setVideoThumbnail(row, "u:https://x.test/w", B), true);
   assert.deepEqual(row.moreImages, [{ imageRef: B, links: [{ href: "https://x.test/w", poster: true }] }]);
   assert.equal(setVideoThumbnail(row, "u:https://x.test/w", C), false);
+  const shared: GalleryRow = { imageRef: A, moreImages: [{ links: [{ href: "https://x.test/w", poster: true }] }] };
+  assert.equal(setVideoThumbnail(shared, "u:https://x.test/w", A), true, "a video may show a picture the gallery already holds");
+  assert.deepEqual(shared.moreImages, [{ imageRef: A, links: [{ href: "https://x.test/w", poster: true }] }]);
 });
 
 test("replacing a picture clears its annotation, or drops the slot when the picture is already elsewhere", () => {
