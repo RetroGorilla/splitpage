@@ -11,6 +11,8 @@ import { STACKED_COMMONMARK, parseMarkdownTable } from "../../../src/adapters/fo
 import { cellOf, sanitizeHtml } from "../../../src/bootstrap/richtext.ts";
 import { normalizeImportedRows } from "../../../src/adapters/formats/import-rows.ts";
 import { escapeCommonMark, toCommonMark } from "../../../src/core/text/projections.ts";
+import { toHtml } from "../../../src/core/text/html.ts";
+import { normalizeCell } from "../../../src/core/text/runs.ts";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { seededStackedRows } from "./fixtures/stacked-cells.mjs";
@@ -368,6 +370,13 @@ const reopened = (rows) => {
   return { doc, md, rows: normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml) };
 };
 
+const withCueItalics = (html) => {
+  const runs = cellOf(html);
+  if (!runs.some((r) => r.marks.cue)) return html;
+  return toHtml(normalizeCell(runs.map((r) => (r.marks.cue ? { ...r, marks: { ...r.marks, i: true } } : r))));
+};
+const writtenCells = (rows) => rows.map((r) => [r.visualText, withCueItalics(r.audioText)]);
+
 test("a stacked export reopens typed Markdown characters as the text that was typed", () => {
   const typed = ["*stars*", "~~gone~~", "**two**", "a_b_c", "C:\\path\\*", "`tick`", "[x](https://e.x/)", "<u>x</u>", "&amp;", "((aside))"];
   const { doc, rows } = reopened(typed.map((t) => ({
@@ -409,7 +418,15 @@ test("a stacked export reopens a stage direction that starts a line as a directi
   ]);
   assert.ok(md.includes("((SFX: tap)) Hello audience."), md);
   assert.ok(!rows[0].audioText.includes("audio-cue"), rows[0].audioText);
-  assert.deepEqual(cells(rows), cells(doc.rows));
+  assert.deepEqual(cells(rows), writtenCells(doc.rows));
+});
+
+test("a stacked export's sound-cue lines reopen with the italics main's reader gives them", () => {
+  const md = "# Cues\n\n_1 beat · 0:01 running time · 0 of 1 filmed · " + STACKED_COMMONMARK + "_\n\n## A · 0:01\n\n### Beat A.1 · 00:00\n\n" +
+    "**To do** · Read 0:01\n\n*SFX: boom*  \nSFX: *boom*  \nMusic: low\n\n---\n";
+  const read = cells(normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml));
+  assert.deepEqual(read, cells(normalizeImportedRows(parseImportRows(md.replace(STACKED_COMMONMARK, ""), "twocolumn"), sanitizeHtml)));
+  assert.equal((read[0][1].match(/<em>/g) || []).length, 2, read[0][1]);
 });
 
 test("a stacked export reopens seeded cells of Markdown's own characters, links and directions as the same cells", () => {
@@ -421,7 +438,7 @@ test("a stacked export reopens seeded cells of Markdown's own characters, links 
     assert.equal(rows.length, doc.rows.length);
     rows.forEach((r, i) => {
       assert.equal(r.visualText, doc.rows[i].visualText, "seed " + seed + " row " + i + " Visual");
-      assert.equal(r.audioText, doc.rows[i].audioText, "seed " + seed + " row " + i + " Audio");
+      assert.equal(r.audioText, withCueItalics(doc.rows[i].audioText), "seed " + seed + " row " + i + " Audio");
     });
   }
 });
@@ -446,7 +463,9 @@ test("a stacked export written before CommonMark escapes reopens exactly as it d
     "# Pasted\n\n\n" + meta + "\n\n" + beat,
     "# Pasted\n\n  " + meta + "\n\n" + beat,
     "# Pasted\n\n_1 beat · 0:01 running time_\n\n" + meta + "\n\n" + beat,
-    "# Pasted\n\n" + meta.replace("_1 beat", "_1 scene") + "\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n"
+    "# Pasted\n\n" + meta.replace("_1 beat", "_1 scene") + "\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n",
+    "# Pasted\n\n" + meta + "\n\n## A · 0:01\n\n### Scene 1 · 00:00\n\nSay C:\\! and *(beat)*\n",
+    "# Pasted\n\n" + meta + "\n\n## A · 0:01\n\n### Beat 01\n\nSay C:\\! and *(beat)*\n"
   ];
   lookalikes.forEach((paste) => {
     const read = cells(normalizeImportedRows(parseImportRows(paste, "twocolumn"), sanitizeHtml));

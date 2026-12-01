@@ -1,8 +1,7 @@
 import markdownit from "markdown-it";
 import type { MarkdownIt, StateInline, Token } from "markdown-it";
 import { safeHref } from "../../core/document/text-policy.ts";
-import { cueLines, importCues } from "../../core/text/cues.ts";
-import { setMark } from "../../core/text/edits.ts";
+import { importCues } from "../../core/text/cues.ts";
 import { normalizeCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 
@@ -104,12 +103,7 @@ function unpairedAsText(pieces: Piece[]): void {
 }
 
 export function stackedAudioCell(md: string): Run[] {
-  let out = importCues(stackedMarkdownCell(md, true), true);
-  cueLines(out).forEach(function (l) {
-    // why: the writer sets every sound-cue line in italics, so the italics belong to the cue, not to the text.
-    if (l.cue) out = setMark(out, l.from, l.to, "i", false);
-  });
-  return out;
+  return importCues(stackedMarkdownCell(md, true), true);
 }
 
 export function stackedMarkdownCell(md: string, directions: boolean): Run[] {

@@ -54,7 +54,8 @@ function writtenAsCommonMark(lines: readonly string[], title: number): boolean {
   const meta = lines[title + 2] ?? "";
   return (lines[title] as string).startsWith("# ") && lines[title + 1] === "" && lines[title + 3] === "" &&
     MD_BEAT_META_RE.test(meta) && meta.endsWith(STACKED_COMMONMARK + "_") &&
-    (MD_WRITTEN_BEAT_RE.test(lines[title + 4] ?? "") || isStackedSectionHeading(lines, title + 4));
+    (MD_WRITTEN_BEAT_RE.test(lines[title + 4] ?? "") ||
+      (isStackedSectionHeading(lines, title + 4) && MD_WRITTEN_BEAT_RE.test(lines[title + 6] ?? "")));
 }
 
 function parseStackedMarkdownExport(text: string) {
