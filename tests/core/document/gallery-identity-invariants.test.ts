@@ -122,7 +122,7 @@ function merge(base: GalleryRow | null, mine: GalleryRow, theirs: GalleryRow): {
   const row = (r: GalleryRow): MergeRow => ({ id: "r1", visualText: "", audioText: "", status: "todo", ...copy(r) });
   const ports = fakePorts(() => []);
   const conflicts: MergeConflict[] = [];
-  const sides = { base: { rows: base ? [row(base)] : [] }, mine: { rows: [row(mine)] }, theirs: { rows: [row(theirs)] } };
+  const sides = { base: { rows: base ? [row(base)] : [], productionTags: [] }, mine: { rows: [row(mine)], productionTags: [] }, theirs: { rows: [row(theirs)], productionTags: [] } };
   const rows = mergeRows(sides.base, sides.mine, sides.theirs, {
     ...ports, text: textMergeContext(ports.decode, sides.base, sides.mine, sides.theirs), conflicts,
     stats: { rowsFromMe: 0, rowsFromThem: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 }
