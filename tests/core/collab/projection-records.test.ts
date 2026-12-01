@@ -64,7 +64,7 @@ test("folded file links keep the first details and fill a missing location", () 
   ];
   assert.deepEqual(projectSharedGroupGallery(root, [root, { id: "R2" }], records), { row: { id: "R1", imageRef,
     imageLinks: [{ name: "clip.mp4", size: 7, duration: 3, poster: true, location }] }, overflow: [] });
-  const picture = [{ key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3 } }] } }, records[1]];
+  const picture = [{ key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3 } }] } }, ...records.slice(1)];
   assert.deepEqual(projectSharedGroupGallery(root, [root, { id: "R2" }], picture), { row: { id: "R1", imageRef,
     imageLinks: [{ name: "clip.mp4", size: 7, duration: 3 }],
     moreImages: [{ imageRef, links: [{ name: "clip.mp4", size: 7, duration: 9, location, poster: true }] }] }, overflow: [] },
