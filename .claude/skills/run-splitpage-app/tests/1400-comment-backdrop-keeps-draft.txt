@@ -20,9 +20,18 @@ sleep 150
 expect !modal().hidden
 expect body().textContent === 'keep these words'
 expect anchors() === window.__na + 1
+expect document.activeElement === body()
+type , more
+expect body().textContent === 'keep these words, more'
+eval selText(body(), 4, 4)
+mouse click backdrop()
+sleep 150
+expect document.activeElement === body() && getSelection().isCollapsed && body().contains(getSelection().anchorNode)
+type  all
+expect body().textContent === 'keep all these words, more'
 jsclick #comment-post
 wait F.state().comments.length === window.__nc + 1
-expect modal().hidden && F.state().comments[F.state().comments.length - 1].body.indexOf('keep these words') !== -1
+expect modal().hidden && F.state().comments[F.state().comments.length - 1].body.indexOf('keep all these words, more') !== -1
 expect anchors() === window.__na + 1
 
 # ---- an empty composer: a backdrop click closes it and drops the anchor -----

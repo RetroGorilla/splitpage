@@ -155,6 +155,9 @@ export function mountComments(mount: { window: Window; ports: CommentsPorts }): 
       listen(doc.getElementById("comment-close"), "click", () => { ports.closeComposer(true); });
       listen(doc.getElementById("comment-cancel"), "click", () => { ports.closeComposer(true); });
       listen(doc.getElementById("comment-post"), "click", ports.post);
+      listen(doc.getElementById("comment-modal"), "mousedown", (event) => {
+        if (event.target.id === "comment-modal" && ports.composerHasContent()) event.preventDefault();
+      });
       listen(doc.getElementById("comment-modal"), "click", (event) => {
         if (event.target.id === "comment-modal" && !ports.composerHasContent()) ports.closeComposer(true);
       });

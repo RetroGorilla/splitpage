@@ -8,7 +8,7 @@ type Realm = Window & typeof globalThis;
 const rootEvents = ["click", "mousedown", "input", "focusout", "paste", "keydown", "focusin", "beforeinput", "compositionstart", "compositionend", "dragstart", "dragend", "drop"];
 const targets: Record<string, string[]> = {
   document: ["input", "compositionend"],
-  "comment-modal": [...rootEvents, "click"],
+  "comment-modal": [...rootEvents, "mousedown", "click"],
   "comments-panel": [...rootEvents, "change"],
   "btn-comments": ["click"], "comments-panel-close": ["click"],
   "comments-sort": ["change"], "comment-close": ["click"],
@@ -105,7 +105,7 @@ function harness() {
   return { win, doc, el, ports, state, pending, calls, order, records, mount, fire };
 }
 
-test("comments: all 37 registrations retain order, bubble phase and multiplicity after dispose and remount", () => {
+test("comments: all 38 registrations retain order, bubble phase and multiplicity after dispose and remount", () => {
   const h = harness();
   let owner = h.mount();
   assert.deepEqual(h.order, [
@@ -113,9 +113,9 @@ test("comments: all 37 registrations retain order, bubble phase and multiplicity
     ...rootEvents.map((type) => "comment-modal:" + type),
     ...rootEvents.map((type) => "comments-panel:" + type),
     "btn-comments:click", "comments-panel-close:click", "resize:init", "comments-panel:change", "sort:init", "comments-sort:change",
-    "comment-close:click", "comment-cancel:click", "comment-post:click", "comment-modal:click", "comment-image-input:change"
+    "comment-close:click", "comment-cancel:click", "comment-post:click", "comment-modal:mousedown", "comment-modal:click", "comment-image-input:change"
   ]);
-  assert.equal(h.records.reduce((total, r) => total + r.active.length, 0), 37);
+  assert.equal(h.records.reduce((total, r) => total + r.active.length, 0), 38);
   owner.mountRoots(); owner.mountControls();
   for (const r of h.records) assert.deepEqual(r.added, r.expected, r.id);
   owner.dispose(); owner.dispose();
@@ -166,7 +166,12 @@ test("comments: a backdrop click closes an empty composer and leaves one holding
   h.fire(h.el("comment-modal"), "click");
   assert.deepEqual(h.calls, ["click", "close:true"]);
   h.calls.length = 0;
+  assert.equal(h.fire(h.el("comment-modal"), "mousedown").defaultPrevented, false);
+  h.calls.length = 0;
   h.state.typed = true;
+  assert.equal(h.fire(h.el("comment-modal"), "mousedown").defaultPrevented, true);
+  assert.equal(h.fire(h.el("comment-body-editable"), "mousedown").defaultPrevented, false);
+  h.calls.length = 0;
   h.fire(h.el("comment-modal"), "click");
   assert.deepEqual(h.calls, ["click"]);
   h.fire(h.el("comment-cancel"), "click");
@@ -312,10 +317,10 @@ test("comments: disposal removes every listener newest first and silences retain
   }
   const owner = h.mount();
   try {
-    assert.equal(added.length, 37);
+    assert.equal(added.length, 38);
     owner.dispose();
     owner.dispose();
-    assert.equal(removed.length, 37);
+    assert.equal(removed.length, 38);
     assert.deepEqual(removed, [...added].reverse());
     h.calls.length = 0;
     for (const entry of added) {
