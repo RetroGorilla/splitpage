@@ -3,14 +3,16 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { migrateRows } from "../../../../src/core/migrate.ts";
+import { fakeMigration } from "../../../core/migrate-ports.ts";
 import { convertedScript } from "./helpers.ts";
 import { noticeCopy, noticeDeliver } from "./notice-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const TITLE = { beat: "", cell: "title" } as const;
 
-function makeSeed(title = "Draft", rows: Record<string, string> = { A: "Alpha" }): Uint8Array {
-  const doc = { ...structureScript(rows), title };
+function makeSeed(title = "Draft", rows: Record<string, string> = { A: "Alpha" }, fields: Record<string, unknown> = {}): Uint8Array {
+  const doc = { ...structureScript(rows), title, ...fields };
   const script = convertedScript(doc);
   try {
     return Y.encodeStateAsUpdate(script.doc);
@@ -186,3 +188,21 @@ test("title writes respect the session size limit while deletions remain allowed
   assert.equal(copy.commands.deleteTitle(titleRange(copy, 5, 405)).kind, "written");
   assert.equal(copy.document().title, "Draft");
 });
+
+for (const edit of ["typeTitle", "replaceTitle"] as const) {
+  test(`#1896: a title typed with ${edit} in a shared script is marked as typed, so landing keeps its angle brackets`, t => {
+    const seed = makeSeed("lesson", { A: "Alpha" }, { titleOrigin: "file" });
+    const copy = noticeCopy(seed, 2), peer = noticeCopy(seed, 3);
+    t.after(() => { copy.close(); peer.close(); });
+    assert.equal(copy.document().titleOrigin, "file");
+    const typed = "Understanding <div> tags";
+    const result = edit === "typeTitle" ? copy.commands.typeTitle(titleRange(copy, 0, 6), typed)
+      : copy.commands.replaceTitle(titleRange(copy, 0, 6), typed);
+    assert.equal(result.kind, "written");
+    noticeDeliver(copy, peer);
+    for (const side of [copy, peer]) {
+      assert.equal(migrateRows(structuredClone(side.document()), fakeMigration().ports).title, typed);
+      assert.equal(side.document().titleOrigin, "user");
+    }
+  });
+}

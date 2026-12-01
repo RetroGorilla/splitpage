@@ -646,6 +646,13 @@ export function deleteNativeText(script: NativeScript, range: NativeTextRange, s
   return replaceNativeText(script, range, [], stamp, undefined, false, undefined, placement);
 }
 
+function markNativeTitleTyped(script: NativeScript): void {
+  const meta = script.roots.meta, stored = meta.get("extra");
+  const extra = stored === undefined ? {} : decodeNativeValue(stored)?.value;
+  if (!recordBag(extra) || extra.titleOrigin === "user") return;
+  meta.set("extra", encodeNativeValue({ ...extra, titleOrigin: "user" }));
+}
+
 export function editNativeTitle(
   script: NativeScript,
   range: NativeTextRange,
@@ -670,6 +677,7 @@ export function editNativeTitle(
     beforeWrite?.(checked.target, live);
     if (text) live.text.insert(live.from, text, {});
     if (live.until > live.from) live.text.delete(live.from + text.length, live.until - live.from);
+    markNativeTitleTyped(script);
     const end = live.from + text.length;
     if (afterWrite) {
       const anchor = undoEndpoint(checked.target, live.text, end, 0);
