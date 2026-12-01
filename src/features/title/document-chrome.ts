@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { wordsPerMinuteCommand } from "../../application/commands/document-settings.ts";
+import { WPM_MAX, WPM_MIN, wordsPerMinuteCommand } from "../../application/commands/document-settings.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { getSavedAuthorName } from "../../application/comment-author.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
@@ -187,12 +187,20 @@ function openClockPopover(focusOn: string) {
   first.focus();
   first.select();
   function commit() {
-    runDocumentEdit(wordsPerMinuteCommand(Number(input.value)));
+    const wpm = Math.round(Number(input.value));
+    if (!input.value.trim() || !isFinite(wpm) || wpm < WPM_MIN || wpm > WPM_MAX) {
+      input.setAttribute("aria-invalid", "true");
+      ports.notices.show("Reading speed unchanged — use " + WPM_MIN + " to " + WPM_MAX + " words a minute.", "error");
+      input.select();
+      return;
+    }
+    runDocumentEdit(wordsPerMinuteCommand(wpm));
     closeAnchorPopover();
   }
   (document.getElementById("wpm-save") as HTMLElement).addEventListener("click", commit);
   input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    if (e.key === "Enter") { e.preventDefault(); commit(); return; }
+    if (e.key !== "Escape") input.removeAttribute("aria-invalid");
   });
 }
 
