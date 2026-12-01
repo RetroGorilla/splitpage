@@ -22,7 +22,7 @@ interface UndoGolden {
 const UNDO_GOLDEN = JSON.parse(readFileSync(new URL("../../../src/test/fixtures/golden/undo-state-fields.json", import.meta.url), "utf8")) as UndoGolden;
 
 const KEYS = [
-  "title", "titleOrigin", "titleVersion", "docId", "rows", "comments", "people", "productionTags", "brollShots",
+  "title", "titleOrigin", "titleVersion", "docId", "rows", "comments", "people", "productionTags", "brollShots", "brollKeys",
   "wordsPerMinute", "rev", "lastEditedBy", "lastEditedAt", "personColors", "targetSeconds", "sections", "paragraphsDecided", "schema"
 ];
 
@@ -51,7 +51,7 @@ test("every field names a merge strategy from the closed list", () => {
   assert.deepEqual(Object.fromEntries(STATE_FIELDS.map((f) => [f.key, f.merge])), {
     title: "title", titleOrigin: "optional-changed-side-wins", titleVersion: "optional-changed-side-wins",
     docId: "doc-id", rows: "rows", comments: "comments",
-    people: "list-union-with-base", productionTags: "list-union-with-base", brollShots: "list-union-with-base",
+    people: "list-union-with-base", productionTags: "list-union-with-base", brollShots: "list-union-with-base", brollKeys: "true-if-either",
     wordsPerMinute: "changed-side-wins", rev: "max-plus-one", lastEditedBy: "theirs-wins", lastEditedAt: "theirs-wins",
     personColors: "person-colors", targetSeconds: "target-length", sections: "sections", paragraphsDecided: "true-if-either", schema: "constant"
   });
@@ -67,10 +67,12 @@ test("defaults are fresh values, and only the fields a document always has carry
   assert.notEqual(rows?.def?.(), rows?.def?.());
 });
 
-test("normalize: eight fields carry one, and undefined from it means the field goes", () => {
+test("normalize: nine fields carry one, and undefined from it means the field goes", () => {
   assert.deepEqual(STATE_FIELDS.filter((f) => f.normalize).map((f) => f.key),
-    ["titleOrigin", "titleVersion", "wordsPerMinute", "lastEditedBy", "personColors", "targetSeconds", "sections", "paragraphsDecided"]);
+    ["titleOrigin", "titleVersion", "brollKeys", "wordsPerMinute", "lastEditedBy", "personColors", "targetSeconds", "sections", "paragraphsDecided"]);
   const norm = (key: string, v: unknown) => (STATE_FIELDS.find((f) => f.key === key)?.normalize as (v: unknown) => unknown)(v);
+  assert.equal(norm("brollKeys", true), true);
+  assert.equal(norm("brollKeys", "true"), undefined);
   assert.equal(norm("wordsPerMinute", "212.5"), 213);
   assert.equal(norm("wordsPerMinute", undefined), DEFAULT_WPM);
   assert.equal(norm("wordsPerMinute", 401), DEFAULT_WPM);
@@ -98,7 +100,7 @@ test("a field is undone as a document field exactly when the undo golden records
   assert.deepEqual(STATE_FIELDS.filter((f) => f.undo).map((f) => f.key), KEYS.filter((k) => recorded.has(k)));
   assert.deepEqual(UNDO_GOLDEN.notUndone.filter((k) => STATE_FIELDS.find((f) => f.key === k)?.undo !== false), []);
   assert.deepEqual(STATE_FIELDS.filter((f) => !f.undo).map((f) => f.key),
-    ["docId", "rows", "rev", "lastEditedBy", "lastEditedAt", "personColors", "schema"]);
+    ["docId", "rows", "brollKeys", "rev", "lastEditedBy", "lastEditedAt", "personColors", "schema"]);
 });
 
 test("rows are undone scene by scene, not as one document field", () => {

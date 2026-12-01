@@ -15,7 +15,7 @@ try {
   const command = fileURLToPath(new URL("projection-reference.mjs", import.meta.url));
   const good = spawnSync(process.execPath, [command, "--check"], { encoding: "utf8", timeout: 60000, windowsHide: true });
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout, /292 fixtures, manifest matches/);
+  assert.match(good.stdout, /296 fixtures, manifest matches/);
   writeFileSync(stale, original + " ");
   const bad = spawnSync(process.execPath, [command, "--check", "--manifest", stale], { encoding: "utf8", timeout: 60000, windowsHide: true });
   assert.equal(bad.status, 1);
