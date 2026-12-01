@@ -30,7 +30,7 @@ import type { CommonDocumentSession, DocumentView } from "../application/session
 import type { ChangeSet, SessionChange } from "../application/session/change-set.ts";
 import type { ValidatedDocument } from "../core/document/validated.ts";
 import type { ReportGalleryOverflow } from "../core/document/gallery.ts";
-import type { Capability, ReportPort, TimerPort, UndoPort } from "../application/session/ports.ts";
+import type { Capability, EditedTextBefore, ReportPort, TimerPort, UndoPort } from "../application/session/ports.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import type { Operations } from "../application/session/operation.ts";
 import { startPageEffects } from "./effects.ts";
@@ -353,7 +353,7 @@ export function legacySessionPorts(deps: SessionPortDeps): SessionBridgePorts {
     }),
     capability: createSessionCapabilities("standalone", { edit: function () { return effects.edit(); }, comment: function () { return COMMENT_ALLOWED; } }),
     editor: Object.freeze({ name: function () { return deps.editorName(); } }),
-    records: Object.assign(function (doc: ValidatedDocument, changes: ChangeSet) { return deps.records(doc, changes); }, {
+    records: Object.assign(function (doc: ValidatedDocument, changes: ChangeSet, before?: EditedTextBefore) { return deps.records(doc, changes, before); }, {
       resync: function (doc: ValidatedDocument | null) { if (deps.records.resync) deps.records.resync(doc); }
     }),
     attribution: Object.freeze({ attribute: function (doc: DocumentView) { return effects.attribute(doc); } }),

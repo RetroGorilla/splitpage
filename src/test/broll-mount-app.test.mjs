@@ -157,8 +157,7 @@ const keyed = (id, text = "B-roll:") => `<span class="broll-key" data-broll-id="
 
 for (const [label, line, stored, oldName, newName] of [
   ["a bold key", "<b>" + keyed("b_kept") + "</b> the gulls", "the gulls", "the gulls", "the terns"],
-  ["a bold legacy key", "<b>" + keyed("b_kept", "B-roll: Wide") + "</b> gulls", "Wide gulls", "Wide gulls", "Wide terns"],
-  ["a typed marker before a key", "B-roll: " + keyed("b_kept") + " the gulls", "the gulls", "B-roll: the gulls", "B-roll: the terns"]
+  ["a bold legacy key", "<b>" + keyed("b_kept", "B-roll: Wide") + "</b> gulls", "Wide gulls", "Wide gulls", "Wide terns"]
 ]) {
   test("editing the name on " + label + " in the script keeps the same record, status and notes", async () => {
     const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
@@ -196,6 +195,72 @@ for (const [label, line, stored, oldName, newName] of [
     }
   });
 }
+
+async function renameInScript(raw, from, to) {
+  const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
+  const { cellRuns, cellTextCommand } = await import("../application/commands/cell-text.ts");
+  const { scriptCellOf } = await import("../bootstrap/richtext.ts");
+  const { runCommand, sessionTextPorts } = await import("../bootstrap/wiring/session-owner.ts");
+  documentTransitions().open({ from: { raw }, reason: "broll-script-edit" });
+  render();
+  const owner = mountBrollFeature();
+  try {
+    openBrollPanel();
+    const panel = () => currentBrollRecords().brollEntries().map((e) => [e.id, e.name, e.status, e.notes, e.rowId]);
+    const opened = { panel: panel(), doc: JSON.parse(JSON.stringify(currentDocument())) };
+    const visual = currentDocument().rows[0].visualText;
+    runCommand(cellTextCommand("r1", "visualText", cellRuns(scriptCellOf(visual.replace(from, to))), sessionTextPorts));
+    return { opened, panel: panel(), doc: JSON.parse(JSON.stringify(currentDocument())) };
+  } finally {
+    owner.dispose();
+  }
+}
+
+const shotsOf = (doc) => doc.brollShots.map((s) => [s.id, s.name, s.status, s.notes]);
+
+test("renaming a line whose key names a record the line is not on leaves that record alone, through a merge and a reopen", async () => {
+  const { mergeStates } = await import("../bootstrap/wiring/document-merge.ts");
+  const { migrateRows } = await import("../bootstrap/document-ports.ts");
+  const { opened, panel, doc } = await renameInScript({
+    schema: 2, docId: "d" + "e".repeat(32), title: "Saved with a renamed key line",
+    rows: [{ id: "r1", status: "todo", visualText: "Desk<br><b>" + keyed("bsGull") + "</b> Tern", audioText: "One" }],
+    brollShots: [
+      { id: "bsGull", name: "Gull", origin: "script", status: "shot", notes: "Low tide", props: [] },
+      { id: "bsTern", name: "Tern", origin: "script", status: "unshot", notes: "Tide table", props: [] }
+    ]
+  }, "Tern", "Egret");
+  assert.deepEqual(opened.panel, [["bsTern", "Tern", "unshot", "Tide table", "r1"], ["bsGull", "Gull", "shot", "Low tide", null]]);
+  assert.match(doc.rows[0].visualText, /data-broll-id="bsGull"/);
+  const shots = shotsOf(doc), egret = panel[0]?.[0];
+  assert.deepEqual(shots, [["bsGull", "Gull", "shot", "Low tide"], ["bsTern", "Tern", "unshot", "Tide table"]]);
+  assert.ok(egret !== "bsGull" && egret !== "bsTern");
+  assert.deepEqual(panel, [[egret, "Egret", "unshot", "", "r1"], ["bsGull", "Gull", "shot", "Low tide", null], ["bsTern", "Tern", "unshot", "Tide table", null]]);
+  const theirs = migrateRows({ ...opened.doc, rows: [{ ...opened.doc.rows[0], audioText: "Two" }] });
+  const { merged } = mergeStates(migrateRows(opened.doc), migrateRows(doc), theirs);
+  assert.equal(merged.rows[0].visualText, doc.rows[0].visualText);
+  assert.equal(merged.rows[0].audioText, "Two");
+  const stored = shotsOf(merged), egretRecord = stored[2]?.[0];
+  assert.deepEqual(stored, [...shots, [egretRecord, "Egret", "unshot", ""]]);
+  assert.ok(egretRecord !== "bsGull" && egretRecord !== "bsTern");
+  assert.deepEqual(shotsOf(migrateRows(JSON.parse(JSON.stringify(merged)))), stored);
+});
+
+test("a key whose id is also in an audio cell does not carry its record across a rename", async () => {
+  const { opened, panel, doc } = await renameInScript({
+    schema: 2, docId: "d" + "c".repeat(32), title: "A key in the audio",
+    rows: [
+      { id: "r1", status: "todo", visualText: "Desk<br><b>" + keyed("b_dup") + "</b> the gulls", audioText: "One" },
+      { id: "r2", status: "todo", visualText: "Shore", audioText: "Two " + keyed("b_dup") }
+    ],
+    brollShots: [{ id: "b_dup", name: "the gulls", origin: "script", status: "shot", notes: "Low tide", props: [] }]
+  }, "gulls", "terns");
+  assert.deepEqual(opened.panel, [["b_dup", "the gulls", "shot", "Low tide", "r1"]]);
+  assert.match(doc.rows[1].audioText, /data-broll-id="b_dup"/);
+  const terns = panel[0]?.[0];
+  assert.deepEqual(shotsOf(doc), [["b_dup", "the gulls", "shot", "Low tide"]]);
+  assert.notEqual(terns, "b_dup");
+  assert.deepEqual(panel, [[terns, "the terns", "unshot", "", "r1"], ["b_dup", "the gulls", "shot", "Low tide", null]]);
+});
 
 test("export capture keeps the owner's live scope with the panel stopped", async () => {
   const { brollView } = await import("../bootstrap/wiring/ports/preferences.ts");

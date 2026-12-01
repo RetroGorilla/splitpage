@@ -8,6 +8,7 @@ import {
   brollCellLines,
   brollEntries,
   brollInCell,
+  brollKeyCarries,
   brollLineKey,
   brollMarkerLines,
   brollPropsInCell,
@@ -237,37 +238,64 @@ test("a line never takes a shot a keyed line further down holds, and a typed mar
   assert.deepEqual(Object.entries(plan), [[brollLineKey("r0", 0), "bsanchor0001"], [brollLineKey("r0", 1), "bsD"]]);
 });
 
-test("a line whose key is off its start keeps the key's record under a new name, unless another line carries that id", () => {
+test("a script edit carries a key's record across a rename only when that line was on that record just before", () => {
   const bold = (id: string, name: string): Run[] => [B(id, "B-roll:", { b: true }), T(" " + name)];
-  const rows = (...cells2: Run[][]) => cells2.map((cell, i) => ({ id: "r" + i, visualText: cells.html(cell), audioText: EMPTY }));
-  const state = (cellRows: ReturnType<typeof rows>) => doc<BrollState>({
-    rows: cellRows,
-    brollShots: [shot("bsA", "the gulls", { status: "shot", notes: "Low tide" }), shot("bsB", "the drone")],
+  type Cells = { visual: Run[]; audio?: Run[] };
+  const state = (shots: BrollShot[], ...cellRows: Cells[]) => doc<BrollState>({
+    rows: cellRows.map((c, i) => ({ id: "r" + i, visualText: cells.html(c.visual), audioText: cells.html(c.audio ?? []) })),
+    brollShots: shots,
     productionTags: []
   });
+  const gulls = () => [shot("bsA", "the gulls", { status: "shot", notes: "Low tide" }), shot("bsB", "the drone")];
+  const edit = (s: BrollState & ValidatedDocument, rowId: string, visual: Run[]) => {
+    const row = s.rows.find((r) => r.id === rowId) as { visualText: string };
+    const was = { visualText: row.visualText };
+    row.visualText = cells.html(visual);
+    return [...brollKeyCarries(s, readers, new Map([[rowId, was]]))];
+  };
   const read = (s: BrollState & ValidatedDocument) => brollEntries(s, readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.status, e.rowId]);
-  const plan = (s: BrollState & ValidatedDocument) => planBrollRecords(s, readers, countingIds(), plainTextOf, null);
+  const plan = (s: BrollState & ValidatedDocument, carries: [string, string][]) =>
+    planBrollRecords(s, readers, countingIds(), plainTextOf, null, undefined, undefined, new Map(carries));
 
-  const renamed = state(rows(bold("bsA", "the terns"), [T("B-roll: "), B("bsB"), T(" drone")]));
+  const renamed = state(gulls(), { visual: bold("bsA", "the gulls") });
+  assert.deepEqual(read(renamed), [["bsA", "the gulls", "shot", "r0"], ["bsB", "the drone", "unshot", null]]);
+  const carried = edit(renamed, "r0", bold("bsA", "the terns"));
+  assert.deepEqual(carried, [["bsA", "r0"]]);
   const before = JSON.stringify(renamed);
-  assert.deepEqual(read(renamed), [["bsA", "the terns", "shot", "r0"], ["bsB", "B-roll: drone", "unshot", "r1"]]);
-  assert.deepEqual(plan(renamed), { create: [], rename: [{ at: 0, name: "the terns", desc: "" }, { at: 1, name: "B-roll: drone", desc: "" }] });
+  assert.deepEqual(plan(renamed, carried), { create: [], rename: [{ at: 0, name: "the terns", desc: "" }] });
+  assert.deepEqual(plan(renamed, []).rename, []);
   assert.equal(JSON.stringify(renamed), before);
-  applyBrollRecords(renamed.brollShots as BrollShot[], plan(renamed));
-  assert.deepEqual(Object.entries(planBrollAnchors(renamed, readers, countingIds())), [[brollLineKey("r0", 0), "bsA"], [brollLineKey("r1", 0), "bsB"]]);
+  applyBrollRecords(renamed.brollShots as BrollShot[], plan(renamed, carried));
+  assert.deepEqual(read(renamed), [["bsA", "the terns", "shot", "r0"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(Object.entries(planBrollAnchors(renamed, readers, countingIds())), [[brollLineKey("r0", 0), "bsA"]]);
+  const again = edit(renamed, "r0", bold("bsA", "the cliffs"));
+  assert.deepEqual(again, [["bsA", "r0"]]);
+  assert.deepEqual(plan(renamed, again), { create: [], rename: [{ at: 0, name: "the cliffs", desc: "" }] });
 
-  const twice = state(rows(bold("bsA", "the terns"), bold("bsA", "the gulls")));
-  assert.deepEqual(read(twice), [["bsmint0001", "the terns", "unshot", "r0"], ["bsA", "the gulls", "shot", "r1"], ["bsB", "the drone", "unshot", null]]);
-  assert.deepEqual(plan(twice).create.map((c) => c.name), ["the terns"]);
+  const onOther = state([shot("bsGull", "Gull", { status: "shot", notes: "Low tide" }), shot("bsTern", "Tern", { notes: "Tide table" })],
+    { visual: bold("bsGull", "Tern") });
+  assert.deepEqual(read(onOther), [["bsTern", "Tern", "unshot", "r0"], ["bsGull", "Gull", "shot", null]]);
+  assert.deepEqual(edit(onOther, "r0", bold("bsGull", "Egret")), []);
 
-  const keyedFirst = state(rows([B("bsA"), T(" the gulls")], bold("bsA", "the terns")));
-  assert.deepEqual(read(keyedFirst), [["bsA", "the gulls", "shot", "r0"], ["bsmint0001", "the terns", "unshot", "r1"], ["bsB", "the drone", "unshot", null]]);
+  const onNone = state(gulls(), { visual: bold("bsA", "the cliffs") });
+  assert.deepEqual(edit(onNone, "r0", bold("bsA", "the terns")), []);
 
-  const twoKeys = state(rows([...bold("bsA", "the terns"), B("bsB")]));
-  assert.deepEqual(read(twoKeys).map((e) => e[0]), ["bsmint0001", "bsA", "bsB"]);
+  const typed = state(gulls(), { visual: [T("B-roll: "), B("bsB"), T(" the drone")] });
+  assert.deepEqual(read(typed)[0], ["bsmint0001", "B-roll: the drone", "unshot", "r0"]);
+  assert.deepEqual(edit(typed, "r0", [T("B-roll: "), B("bsB"), T(" the drones")]), []);
+
+  const inAudio = state(gulls(), { visual: bold("bsA", "the gulls") }, { visual: [T("Desk")], audio: [B("bsA")] });
+  assert.deepEqual(read(inAudio)[0], ["bsA", "the gulls", "shot", "r0"]);
+  assert.deepEqual(edit(inAudio, "r0", bold("bsA", "the terns")), []);
+
+  const twice = state(gulls(), { visual: bold("bsA", "the gulls") }, { visual: bold("bsA", "the cliffs") });
+  assert.deepEqual(edit(twice, "r0", bold("bsA", "the terns")), []);
+
+  const twoKeys = state(gulls(), { visual: [...bold("bsA", "the gulls"), B("bsB")] });
+  assert.deepEqual(edit(twoKeys, "r0", [...bold("bsA", "the terns"), B("bsB")]), []);
 });
 
-test("a key off a line's start keeps its record only as the document's one copy of that id and its line's one key, never past a name match", () => {
+test("with no edit to carry from, a key off a line's start never moves a record: duplicates, two keys and crossed names match by name", () => {
   const bold = (id: string): Run => B(id, "B-roll:", { b: true });
   const state = (nameA: string, ...cellRows: Run[][]) => doc<BrollState>({
     rows: cellRows.map((cell, i) => ({ id: "r" + i, visualText: cells.html(cell), audioText: EMPTY })),

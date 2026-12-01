@@ -4,7 +4,7 @@ import type { GalleryRow } from "../../core/document/gallery.ts";
 import type { IdSource, ImageRef } from "../../core/document/ports.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
-import { brollInCell } from "../../core/production/broll.ts";
+import { brollInCell, brollKeyIdsIn } from "../../core/production/broll.ts";
 import type { CellDecoder } from "../../core/text/ports.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
@@ -152,7 +152,7 @@ export function takenBrollIds(
 ): Record<string, true> {
   const taken: Record<string, true> = Object.create(null) as Record<string, true>;
   function keysOf(cell: readonly Run[]): void {
-    cell.forEach(function (r) { if (r.atom === "broll" && r.id) taken[r.id] = true; });
+    brollKeyIdsIn(cell).forEach(function (id) { taken[id] = true; });
   }
   ((scope as BrollScope).rows || []).forEach(function (row) {
     if (!row) return;
@@ -188,12 +188,6 @@ export function freshBrollIds(
     return id === r.id ? r : Object.assign({}, r, { id: id });
   });
   return { cell: out, minted: minted };
-}
-
-function brollKeyIds(cell: readonly Run[]): string[] {
-  const ids: string[] = [];
-  cell.forEach(function (r) { if (r.atom === "broll" && r.id) ids.push(r.id); });
-  return ids;
 }
 
 function textOf(row: DeepReadonly<DocumentRow>, field: string | null): string {
@@ -265,7 +259,7 @@ export function pasteCommand(request: PasteRequest, ports: ClipboardPorts): Repo
           }
           if (field === "visualText") piece = flattenCues(flattenDirections(piece));
           next = insertCell(rest, from, piece).cell;
-          ids = brollKeyIds(piece);
+          ids = brollKeyIdsIn(piece);
         }
         caret = from + cellLength(next) - cellLength(rest);
         if (field === "visualText") shots = pastedShots(next, ids, doc.brollShots);
