@@ -511,7 +511,22 @@ export function brollEntries(
 ): BrollEntry[] {
   const shots = state.brollShots;
   const byId = shotIndexById(shots);
-  const lines = collectBrollFromRows(state.rows, readers);
+  const previewReaders: ProductionReaders = keepLine ? {
+    ...readers,
+    brollInField: html => {
+      const found = readers.brollInField(html);
+      const named = (id: string) => {
+        const shot = shots[byId[id] ?? -1];
+        return shot?.origin === "script" && !!shot.name;
+      };
+      if (!found.some(line => !line.name && line.desc && named(line.id))) return found;
+      // why: Shared previews show the same name that leaving the beat will join.
+      const cell = readers.cellOf(html ?? "");
+      const joins = brollNameJoins(cell, named);
+      return joins.size ? brollInCell(inlineBrollNames(cell, joins)) : found;
+    }
+  } : readers;
+  const lines = collectBrollFromRows(state.rows, previewReaders);
   const live = keepLine ? lines.filter(({ id }) => keepLine(id)) : lines;
   const claimed: Record<string, boolean> = Object.create(null);
   const held = brollHeldIds(live);

@@ -48,6 +48,7 @@ const EDITS = [
       location: "", props: [], origin: "list"
     });
   }],
+  ["brollKeys", "removed", (s) => { delete s.brollKeys; }],
   ["wordsPerMinute", "changed", (s) => { s.wordsPerMinute = 180; }],
   ["rev", "changed", (s) => { s.rev = 4; }],
   ["lastEditedBy", "changed", (s) => { s.lastEditedBy = "Ada"; }],

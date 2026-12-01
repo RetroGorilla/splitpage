@@ -31,11 +31,11 @@ test("there are three starters, with the ids, names and lines the page shows", (
 for (const starter of STARTERS) {
   const doc = starter.state;
 
-  test(`${starter.id}: passes through migrateRows unchanged`, () => {
+  test(`${starter.id}: passes through migrateRows with only a new docId and B-roll migration marker`, () => {
     const migrated = migrateRows(copy(doc));
     assert.match(migrated.docId, /^d[0-9a-f]{32}$/);
     delete migrated.docId;
-    assert.deepEqual(migrated, doc);
+    assert.deepEqual(migrated, { ...doc, brollKeys: true });
   });
 
   test(`${starter.id}: has no missing STATE_FIELDS and no docId`, () => {
