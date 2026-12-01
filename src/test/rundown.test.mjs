@@ -326,6 +326,28 @@ test("the length label goes after the script's end on the rest layout", () => {
   assert.ok(last.left + last.width < p.left);
 });
 
+test("a script whose every beat reads 0:00 gives each beat an equal slot across the strip, with its length at the right edge", () => {
+  const beats = [0, 0, 0, 0, 0].map(() => ({ seconds: 0, status: "todo" }));
+  const p = rundownLengthPlace(0, 0, 1400, [40]);
+  assert.equal(p.pinned, true);
+  assert.equal(p.left, 1400 - 40);
+  const lay = rundownRestLayout(beats, 0, 0, p.width, 5);
+  const slot = p.width / beats.length;
+  assert.deepEqual(lay.knots.map((k) => Math.round(k * 10) / 10), [0, 1, 2, 3, 4, 5, 5].map((i) => Math.round(i * slot * 10) / 10));
+  lay.blocks.forEach((b, i) => {
+    assert.ok(Math.abs(b.left - i * slot) < 0.1);
+    assert.ok(Math.abs(b.width - (slot - 2)) < 0.1);
+  });
+  for (let x = 1; x < p.width; x += 7) assert.equal(Math.floor(lensIndexAt(lay.knots, x)), Math.floor(x / slot));
+  assert.equal(lay.x(0), 0);
+  assert.ok(Math.abs(lay.x(30) - 30 * lay.pxPerSecond) < 1e-9, "the ruler and the target keep their time scale");
+  const lensed = rundownLensIndex(lay.knots, 2.5, mid(lay.knots, 2));
+  assert.ok(ordered(lensed));
+  assert.ok(lensed[0] <= 0 && lensed[lensed.length - 2] >= p.width - 0.1, "the lens leaves no gap at either end");
+  const one = rundownRestLayout([{ seconds: 0 }], 0, 0, 900, 5);
+  assert.deepEqual(one.knots, [0, 900, 900]);
+});
+
 const mid = (K, i) => (K[i] + K[i + 1]) / 2;
 
 test("a script whose scenes are all wide already is not changed by the lens", () => {

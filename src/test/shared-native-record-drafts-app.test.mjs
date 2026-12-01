@@ -768,3 +768,92 @@ test("B-roll bulk Mark filmed keeps the selected shot on refusal and saves on re
   assert.equal(hook.nativePeer.step("undo").kind, "written");
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
+
+async function keepsScriptedShot(id, show) {
+  show.mock.resetCalls();
+  const before = hook.read();
+  assert.deepEqual(before.app, before.peer);
+  assert.ok(shot(before.app, id), id);
+  openBrollPanel();
+  click(shotAction("expand", id));
+  click(shotAction("menu", id));
+  assert.deepEqual([...document.querySelectorAll("#broll-panel .broll-more-menu [data-action]")].map(el => el.getAttribute("data-action")),
+    ["broll-rename"]);
+  const stale = document.createElement("button");
+  stale.setAttribute("data-action", "broll-delete");
+  stale.setAttribute("data-id", id);
+  need("#broll-list").appendChild(stale);
+  stale.click();
+  await update();
+  assert.deepEqual(hook.read(), before);
+  assert.deepEqual(show.mock.calls, []);
+}
+
+const sharedRows = { brollShots: [{ id: "b2", name: "Harbour", origin: "list" }] };
+const keyOf = visualText => /data-broll-id="([^"]+)"/.exec(visualText)?.[1];
+
+async function closeSharedLine() {
+  assert.equal(hook.nativePeer.type("r1", 4, "\nB-roll: City", "visualText").kind, "written");
+  assert.equal(hook.nativePeer.closeBroll("r1").kind, "written");
+  await update();
+  const id = keyOf(currentDocument().rows[0].visualText);
+  assert.ok(id, currentDocument().rows[0].visualText);
+  return id;
+}
+
+test("a shot whose line was added while shared offers no Delete from list, and a stale click changes neither copy", async t => {
+  const show = await enter(t, { ...sharedRows, rows: [{ id: "r1", audioText: "One", visualText: "Desk" }, { id: "r2", audioText: "Two" }] });
+  await keepsScriptedShot(await closeSharedLine(), show);
+});
+
+test("a claim left by a removed shared line does not offer Delete from list for a new line with the same name", async t => {
+  const show = await enter(t, { ...sharedRows, rows: [{ id: "r1", audioText: "One", visualText: "Desk" }, { id: "r2", audioText: "Two" }] });
+  const id = await closeSharedLine();
+  await peerRegistry({ kind: "set", collection: "shots", ids: [id], fields: { notes: "Soft focus" } });
+  assert.equal(hook.nativePeer.delete("r1", 4, "Desk\n".length + " City".length + 1, "visualText").kind, "written");
+  assert.equal(hook.nativePeer.type("r1", 4, "\nB-roll: City", "visualText").kind, "written");
+  await update();
+  assert.equal(currentDocument().rows[0].visualText, "Desk<br>B-roll: City");
+  await keepsScriptedShot(id, show);
+});
+
+test("a concurrent unnamed claim on the same marker does not make a shared line's shot deletable from the list", async t => {
+  const show = await enter(t, { ...sharedRows, rows: [{ id: "r1", audioText: "One", visualText: "Desk<br>B-roll:" }, { id: "r2", audioText: "Two" }] });
+  hook.nativePeer.hold("updates");
+  assert.equal(hook.nativePeer.type("r1", "Desk\nB-roll:".length, " City", "visualText").kind, "written");
+  assert.equal(hook.nativePeer.closeBroll("r1").kind, "written");
+  need('#rows .cell-editable[data-id="r1"][data-field="visualText"]').focus();
+  need('#rows .cell-editable[data-id="r2"][data-field="audioText"]').focus();
+  await new Promise(setImmediate);
+  hook.nativePeer.release("forward");
+  await new Promise(setImmediate);
+  const id = currentDocument().brollShots.find(entry => entry.name === "City")?.id;
+  assert.ok(id, JSON.stringify(currentDocument().brollShots));
+  await keepsScriptedShot(id, show);
+});
+
+test("a shot keyed before sharing offers no Delete from list, and a stale click changes nothing", async t => {
+  const keyed = '<span class="broll-key" data-broll-id="b3" contenteditable="false">B-roll:</span> Pier';
+  const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText: "Desk<br>" + keyed }, { id: "r2", audioText: "Two" }],
+    brollShots: [{ id: "b2", name: "Harbour", origin: "list" },
+      { id: "b3", name: "Pier", origin: "script", status: "shot", reshoot: true, notes: "Soft focus", props: [] }] });
+  const record = doc => { const { status, reshoot, notes } = shot(doc, "b3") ?? {}; return { status, reshoot, notes }; };
+  const kept = { status: "shot", reshoot: true, notes: "Soft focus" };
+  copies(record, kept);
+  const line = () => currentDocument().rows[0].visualText;
+  const before = line();
+  openBrollPanel();
+  click(shotAction("expand", "b3"));
+  click(shotAction("menu", "b3"));
+  assert.deepEqual([...document.querySelectorAll("#broll-panel .broll-more-menu [data-action]")].map(el => el.getAttribute("data-action")),
+    ["broll-rename"]);
+  const stale = document.createElement("button");
+  stale.setAttribute("data-action", "broll-delete");
+  stale.setAttribute("data-id", "b3");
+  need("#broll-list").appendChild(stale);
+  stale.click();
+  await update();
+  copies(record, kept);
+  assert.equal(line(), before);
+  assert.deepEqual(show.mock.calls, []);
+});

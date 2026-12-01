@@ -20,7 +20,7 @@ export function buildPublishHtml(stateJson: unknown) {
   const openEnd = start + openTag.length;
   const close = PAGE_SHELL.indexOf(CLOSE_SCRIPT, openEnd);
   if (close === -1) throw new Error("state-data closing tag missing from the page shell");
-  const safeJson = String(stateJson).replace(/<\//g, "<\\/");
+  const safeJson = String(stateJson).replace(/</g, "\\u003c");
   return PAGE_SHELL.slice(0, openEnd) + "\n" + safeJson + "\n" + PAGE_SHELL.slice(close);
 }
 
