@@ -1025,8 +1025,12 @@ function firstEmbedId(el: Element): string | null {
   return blip ? blip.getAttributeNS(R_NS, "embed") : null;
 }
 
-const VISUAL_HEAD = /^(video|visual|picture|image|shot|action|camera|b-?roll|screen|graphic)s?\b/;
-const AUDIO_HEAD = /^(audio|voice|voice-?over|vo|narration|narrator|dialogue|dialog|script|line|copy|speech)s?\b/;
+const VISUAL_HEAD = /^(?:video|visual|picture|image|shot|action|camera|b-?roll|screen|graphic)s?(?:\s+description)?$/;
+const AUDIO_HEAD = /^(?:audio|voice(?:[ -]?over)?|vo|narration|narrator|dialogue|dialog|script|line|copy|speech)s?(?:\s+text)?$/;
+
+function headerColumnIndex(head: readonly string[], label: RegExp): number {
+  return head.findIndex(cell => cell.split(/\s*\/\s*/).every(part => label.test(part)));
+}
 
 const BREAKDOWN_HEADERS = [
   ["category", "item", "status", "assigned to", "mentions", "scenes", "notes"],
@@ -1067,9 +1071,8 @@ function exportTailStart(blocks: readonly Element[]): number {
 function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number; ai: number; skipHeader: boolean } | null {
   const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
   if (isBreakdownHeader(head)) return null;
-  let vi = head.findIndex(function (t) { return VISUAL_HEAD.test(t); });
-  if (vi === -1) vi = head.findIndex(function (t) { return /^scenes?$/.test(t); });
-  const ai = head.findIndex(function (t) { return AUDIO_HEAD.test(t); });
+  const vi = headerColumnIndex(head, VISUAL_HEAD);
+  const ai = headerColumnIndex(head, AUDIO_HEAD);
   if (vi !== -1 && ai !== -1 && vi !== ai) return { vi: vi, ai: ai, skipHeader: true };
 
   let width = 0;

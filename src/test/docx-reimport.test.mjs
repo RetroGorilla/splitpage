@@ -121,11 +121,25 @@ for (const header of [
   ["Scene", "Visuals", "Narration"],
   ["#", "Video", "Voiceover"],
   ["#", "Pictures", "Narrations"],
-  ["#", "Screens", "Scripts"]
+  ["#", "Screens", "Scripts"],
+  ["#", "Video description", "Audio / VO"]
 ]) {
   test("Word recognizes " + header.join(" | "), async () => {
     const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [header, ["1", "Wide shot", "Hello."]]))));
     assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Hello." }], header.join(" | "));
+  });
+}
+
+for (const [visual, audio] of [
+  ["Videos of the river at dawn", "Voices rise as the sun comes up."],
+  ["Screens flash red", "Scripts are on the table."],
+  ["Pictures of the family", "Narrators often start like this."],
+  ["Screens flash red", "Scripts run."],
+  ["Scene", "Narration"]
+]) {
+  test("Word keeps a data-first table starting with " + visual, async () => {
+    const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [[visual, audio], ["Close-up", "Next."]]))));
+    assert.deepEqual(plainRows(imported.rows), [{ v: visual, a: audio }, { v: "Close-up", a: "Next." }]);
   });
 }
 
