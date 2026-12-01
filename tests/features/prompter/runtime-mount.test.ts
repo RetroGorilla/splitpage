@@ -114,6 +114,33 @@ test("prompter runtime uses fake document, preferences, panels and tag container
   }
 });
 
+test("Beat mode counts every beat in the script while Skip filmed only changes which beats it steps through", () => {
+  harness();
+  const doc = migrateRows({ rows: [
+    { id: "a", audioText: "One.", status: "shot" }, { id: "b", audioText: "Two." },
+    { id: "c", audioText: "Three.", status: "shot" }, { id: "d", audioText: "Four." }
+  ] }, fakeMigration().ports);
+  const h = fakePrompterPorts(doc);
+  h.flags.prompterSceneMode = true;
+  const runtime = startPrompter(h.ports);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  try {
+    runtime.setSkipShot(true);
+    runtime.openPrompter();
+    assert.equal(readout(), "Beat A.2 of 4");
+    runtime.stepBeat(1);
+    assert.equal(readout(), "Beat A.4 of 4");
+    runtime.stepBeat(1);
+    assert.equal(readout(), "Beat A.4 of 4");
+    runtime.setSkipShot(false);
+    runtime.buildPrompterContent();
+    runtime.cueBeatForCurrentPosition();
+    assert.equal(readout(), "Beat A.1 of 4");
+    runtime.stepBeat(1);
+    assert.equal(readout(), "Beat A.2 of 4");
+  } finally { runtime.dispose(); }
+});
+
 test("Find pauses voice and playback, cues the matched scene, and resumes voice near a distant match", async () => {
   harness();
   const words = Array.from({ length: 220 }, (_, i) => "word" + i);
