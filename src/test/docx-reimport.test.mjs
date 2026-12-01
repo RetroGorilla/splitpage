@@ -197,7 +197,24 @@ for (const header of [
   ["#", "Video Clip", "Audio"],
   ["#", "Visual cues", "Audio"],
   ["#", "Video", "Audio – VO"],
-  ["#", "Video", "Audio, VO"]
+  ["#", "Video", "Audio, VO"],
+  ["#", "Video clips", "Audio cues"],
+  ["#", "Camera angle", "Audio cue"],
+  ["#", "Camera directions", "Audio track 1"],
+  ["#", "Shot list", "Audio content"],
+  ["#", "Video footage", "Audio source"],
+  ["#", "Visual elements", "Audio description"],
+  ["#", "B-roll footage", "Dialogue lines"],
+  ["#", "Video 1", "Audio 1"],
+  ["#", "Video.", "Audio."],
+  ["#", "Camera shot", "Script lines"],
+  ["#", "Camera movement", "VO lines"],
+  ["#", "Screen text", "Audio"],
+  ["#", "Screen recording", "Audio"],
+  ["#", "Visual idea(s)", "Audio"],
+  ["#", "Video track", "Audio"],
+  ["#", "Video source", "Audio"],
+  ["#", "Video*", "Audio*"]
 ]) {
   test("Word recognizes " + header.join(" | "), async () => {
     const beat = header.length === 2 ? ["Wide shot", "Hello."] : ["1", "Wide shot", "Hello."];
@@ -207,6 +224,22 @@ for (const header of [
   });
 }
 
+test("Word preserves the established short header forms across the legacy keywords", async () => {
+  const visuals = ["Video", "Visual", "Picture", "Image", "Shot", "Shots", "Action", "Camera", "B-roll", "Screen", "Graphic", "Graphics"];
+  const audios = ["Audio", "Voice", "VO", "Narration", "Narrator", "Dialogue", "Dialog", "Script", "Line", "Lines", "Copy", "Speech"];
+  const suffixes = ["", " source", " main source", " track 1", " (VO/SFX):", ".", "*", " / notes"];
+  const headings = suffixes.flatMap(suffix => [
+    ...visuals.map(visual => [visual + suffix, "Audio"]),
+    ...audios.map(audio => ["Video", audio + suffix])
+  ]);
+  const body = headings.map(([visual, audio], i) => table("TableGrid", [
+    i % 2 ? ["#", visual, audio] : [visual, audio],
+    i % 2 ? ["1", "Shot " + i, "Line " + i] : ["Shot " + i, "Line " + i]
+  ])).join("");
+  const imported = await docxToRows(asFile(foreignDocx(body)));
+  assert.deepEqual(plainRows(imported.rows), headings.map((_, i) => ({ v: "Shot " + i, a: "Line " + i })));
+});
+
 for (const [visual, audio] of [
   ["Videos of the river at dawn", "Voices rise as the sun comes up."],
   ["Screens flash red", "Scripts are on the table."],
@@ -214,6 +247,7 @@ for (const [visual, audio] of [
   ["Screens flash red", "Scripts run."],
   ["Screens flash red:", "Scripts run. (off camera)"],
   ["Video notes mention grain.", "Audio track cuts out."],
+  ["Video. Camera turns", "Audio? Next line"],
   ["Scene", "Narration"]
 ]) {
   test("Word keeps a data-first table starting with " + visual, async () => {
