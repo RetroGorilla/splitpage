@@ -768,3 +768,25 @@ test("B-roll bulk Mark filmed keeps the selected shot on refusal and saves on re
   assert.equal(hook.nativePeer.step("undo").kind, "written");
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
+
+test("a shared script still removes a shot whose line is in the script, on both copies, and leaves the line alone", async t => {
+  const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText: "Desk<br>B-roll: City" }, { id: "r2", audioText: "Two" }],
+    brollShots: [{ id: "b2", name: "Harbour", origin: "list" }] });
+  assert.equal(hook.nativePeer.closeBroll("r1").kind, "written");
+  await update();
+  const line = () => currentDocument().rows[0].visualText;
+  const before = line();
+  const city = { id: /data-broll-id="([^"]+)"/.exec(before)?.[1] };
+  assert.ok(city.id, before);
+  openBrollPanel();
+  click(shotAction("expand", city.id));
+  click(shotAction("menu", city.id));
+  assert.deepEqual([...document.querySelectorAll("#broll-panel .broll-more-menu [data-action]")].map(el => el.getAttribute("data-action")),
+    ["broll-rename", "broll-delete"]);
+  click(shotAction("delete", city.id));
+  await update();
+  copies(doc => doc.brollShots.some(entry => entry.id === city.id), false);
+  assert.equal(line(), before);
+  assert.equal(find(`#broll-panel .broll-row[data-id="${city.id}"]`), null);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Removed from the list — the line stays in the script.", "ok"]]);
+});
