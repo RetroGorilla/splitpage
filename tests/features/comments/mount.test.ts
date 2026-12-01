@@ -26,7 +26,7 @@ function harness() {
   el("comments-panel").innerHTML = '<div id="reply" class="cell-editable"></div><select id="comments-assignee-filter"><option value="Ada">Ada</option></select><select id="assignee" class="comment-assignee-select" data-id="c1"><option value="Ada">Ada</option></select>';
   const calls: string[] = [];
   const order: string[] = [];
-  const state = { epoch: 1, composer: 1, marks: false };
+  const state = { epoch: 1, composer: 1, marks: false, typed: false };
   const pending: { resolve: (value: string) => void; reject: (reason: Error) => void }[] = [];
   const log = (name: string) => (): void => { calls.push(name); };
   const idLog = (name: string) => (id: string | null): void => { calls.push(name + ":" + id); };
@@ -50,6 +50,7 @@ function harness() {
     sortMode: () => { order.push("sort:init"); return "position"; },
     captureReplies: log("capture-replies"), sort: (value) => { calls.push("sort:" + value); },
     closeComposer: (cancelled) => { calls.push("close:" + cancelled); }, post: log("post"),
+    composerHasContent: () => state.typed,
     captureComposer: () => {
       calls.push("capture-composer");
       const epoch = state.epoch;
@@ -153,6 +154,23 @@ test("comments: author limits wait for composition and controls retain capture-b
   h.fire(h.el("assignee"), "change");
   h.fire(h.el("comments-sort"), "change");
   assert.deepEqual(h.calls, ["open-panel", "close-panel", "close:true", "close:true", "post", "filter-assignee:Ada", "assignee:c1:Ada", "capture-replies", "sort:position"]);
+  owner.dispose(); h.win.close();
+});
+
+test("comments: a backdrop click closes an empty composer and leaves one holding typed text open", () => {
+  const h = harness();
+  const owner = h.mount();
+  h.fire(h.el("comment-body-editable"), "click");
+  assert.deepEqual(h.calls, ["click"]);
+  h.calls.length = 0;
+  h.fire(h.el("comment-modal"), "click");
+  assert.deepEqual(h.calls, ["click", "close:true"]);
+  h.calls.length = 0;
+  h.state.typed = true;
+  h.fire(h.el("comment-modal"), "click");
+  assert.deepEqual(h.calls, ["click"]);
+  h.fire(h.el("comment-cancel"), "click");
+  assert.deepEqual(h.calls, ["click", "close:true"]);
   owner.dispose(); h.win.close();
 });
 
