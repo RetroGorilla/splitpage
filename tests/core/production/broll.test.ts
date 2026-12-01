@@ -24,7 +24,8 @@ import type { RegistryTag } from "../../../src/core/production/tags.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { migratedThenSet } from "../migrate-ports.ts";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration, migratedThenSet } from "../migrate-ports.ts";
 import { B, T, countingIds, jsonCopy, mapDecoder, plainTextOf, readersOver, tag } from "./cells.ts";
 
 const cells = mapDecoder();
@@ -264,6 +265,52 @@ test("a line whose key is off its start keeps the key's record under a new name,
 
   const twoKeys = state(rows([...bold("bsA", "the terns"), B("bsB")]));
   assert.deepEqual(read(twoKeys).map((e) => e[0]), ["bsmint0001", "bsA", "bsB"]);
+});
+
+test("a key off a line's start keeps its record only as the document's one copy of that id and its line's one key, never past a name match", () => {
+  const bold = (id: string): Run => B(id, "B-roll:", { b: true });
+  const state = (nameA: string, ...cellRows: Run[][]) => doc<BrollState>({
+    rows: cellRows.map((cell, i) => ({ id: "r" + i, visualText: cells.html(cell), audioText: EMPTY })),
+    brollShots: [shot("bsA", nameA, { status: "shot", notes: "Low tide" }), shot("bsB", "the drone")],
+    productionTags: []
+  });
+  const read = (s: BrollState & ValidatedDocument) => brollEntries(s, readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.status, e.rowId]);
+  const plan = (s: BrollState & ValidatedDocument) => planBrollRecords(s, readers, countingIds(), plainTextOf, null);
+
+  const pairFirst = state("the gulls B-roll:", [bold("bsA"), T(" the gulls "), bold("bsB")], [bold("bsA"), T(" the terns")]);
+  assert.deepEqual(read(pairFirst),
+    [["bsA", "the gulls B-roll:", "shot", "r0"], ["bsmint0001", "the terns", "unshot", "r1"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(pairFirst).rename, []);
+  assert.deepEqual(plan(pairFirst).create.map((c) => c.name), ["the terns"]);
+
+  const sameTwice = state("the gulls", [bold("bsA"), bold("bsA"), T(" the terns")]);
+  assert.deepEqual(read(sameTwice),
+    [["bsmint0001", "B-roll: the terns", "unshot", "r0"], ["bsA", "the gulls", "shot", null], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(sameTwice).rename, []);
+
+  const crossed = state("the gulls", [bold("bsA"), T(" the cliffs")], [bold("bsB"), T(" the gulls")]);
+  assert.deepEqual(read(crossed),
+    [["bsmint0001", "the cliffs", "unshot", "r0"], ["bsA", "the gulls", "shot", "r1"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(crossed).rename, []);
+});
+
+test("reopening a document saved with a renamed key line keeps the line on the record that already has its name", () => {
+  const f = fakeMigration();
+  const notes = "Check the tide table";
+  const saved = {
+    schema: 2, docId: "d" + "f".repeat(32),
+    rows: [{ id: "r0", visualText: f.cell([B("bsGull", "B-roll:", { b: true }), T(" Tern")]), audioText: "" }],
+    brollShots: [
+      shot("bsGull", "Gull", { status: "shot", notes: "Low tide" }),
+      shot("bsTern", "Tern", { notes: notes })
+    ]
+  };
+  const reopened = migrateRows(jsonCopy(saved), f.ports) as BrollState & ValidatedDocument;
+  assert.deepEqual(reopened.brollShots.map((s) => [s.id, s.name, s.status, s.notes]),
+    [["bsGull", "Gull", "shot", "Low tide"], ["bsTern", "Tern", "unshot", notes]]);
+  assert.deepEqual(brollEntries(reopened, f.ports.readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.notes, e.rowId]),
+    [["bsTern", "Tern", notes, "r0"], ["bsGull", "Gull", "Low tide", null]]);
+  assert.deepEqual(planBrollRecords(reopened, f.ports.readers, countingIds(), plainTextOf, null), { create: [], rename: [] });
 });
 
 test("anchoring hands a shot to one typed line only: a second line of the same name gets a fresh id", () => {
