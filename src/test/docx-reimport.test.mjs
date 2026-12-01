@@ -181,10 +181,28 @@ for (const header of [
   ["#", "Visual (B-roll)", "Audio (VO)"],
   ["#", "Video", "Audio narration"],
   ["#", "Video:", "Audio (VO)"],
-  ["#", "Video: (B-roll)", "Audio (VO):"]
+  ["#", "Video: (B-roll)", "Audio (VO):"],
+  ["#", "Video", "Audio / SFX"],
+  ["#", "Video", "Audio - VO"],
+  ["#", "Video notes", "Audio notes"],
+  ["#", "Visual", "Narration script"],
+  ["#", "Video", "Audio track"],
+  ["Visual", "Audio / SFX"],
+  ["#", "Video", "VO/SFX"],
+  ["#", "Video", "Audio & VO"],
+  ["#", "Video", "Audio (VO) / SFX"],
+  ["#", "Camera direction", "Audio"],
+  ["#", "Shot type", "Audio"],
+  ["#", "Video & Graphics", "Audio"],
+  ["#", "Video Clip", "Audio"],
+  ["#", "Visual cues", "Audio"],
+  ["#", "Video", "Audio – VO"],
+  ["#", "Video", "Audio, VO"]
 ]) {
   test("Word recognizes " + header.join(" | "), async () => {
-    const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [header, ["1", "Wide shot", "Hello."]]))));
+    const beat = header.length === 2 ? ["Wide shot", "Hello."] : ["1", "Wide shot", "Hello."];
+    const labels = header.map(label => label.replaceAll("&", "&amp;"));
+    const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [labels, beat]))));
     assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Hello." }], header.join(" | "));
   });
 }
@@ -195,6 +213,7 @@ for (const [visual, audio] of [
   ["Pictures of the family", "Narrators often start like this."],
   ["Screens flash red", "Scripts run."],
   ["Screens flash red:", "Scripts run. (off camera)"],
+  ["Video notes mention grain.", "Audio track cuts out."],
   ["Scene", "Narration"]
 ]) {
   test("Word keeps a data-first table starting with " + visual, async () => {

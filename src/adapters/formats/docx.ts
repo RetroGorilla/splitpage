@@ -1045,13 +1045,19 @@ function firstEmbedId(el: Element): string | null {
   return blip ? blip.getAttributeNS(R_NS, "embed") : null;
 }
 
-const VISUAL_HEAD = /^(?:video|visual|picture|image|shot|action|camera|b-?roll|screen|graphic)s?(?:\s+description)?$/;
-const AUDIO_HEAD = /^(?:audio(?:\s+narration)?|voice(?:[ -]?over)?|vo|narration|narrator|dialogue|dialog|script|line|copy|speech)s?(?:\s+text)?$/;
+const VISUAL_HEAD = /^(?:video|visual|picture|image|shot|action|camera|b-?roll|screen|graphic)s?(?:\s+(?:description|notes|cues|direction|clip|type))?$/;
+const AUDIO_HEAD = /^(?:audio(?:\s+narration)?|voice(?:[ -]?over)?|vo|narration|narrator|dialogue|dialog|script|line|copy|speech)s?(?:\s+(?:text|notes|track|script))?$/;
 
 function headerColumnIndex(head: readonly string[], label: RegExp): number {
   return head.findIndex(cell => {
-    const name = cell.replace(/\([^()]*\)\s*:?$/, "").trimEnd().replace(/:$/, "").trimEnd();
-    return name.split(/\s*\/\s*/).every(part => label.test(part));
+    let first = cell;
+    for (const match of cell.matchAll(/\([^()]*\)|([/–&,]|\s+-|-\s+)/g)) {
+      if (!match[1]) continue;
+      first = cell.slice(0, match.index);
+      break;
+    }
+    const name = first.trimEnd().replace(/\([^()]*\)\s*:?$/, "").trimEnd().replace(/:$/, "").trimEnd();
+    return label.test(name);
   });
 }
 
