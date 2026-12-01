@@ -1202,7 +1202,8 @@ function conflictCardHtml(c: CommentRenderRecord) {
       '</div>' +
       '<ol class="comment-thread" aria-label="Your version">' +
         commentEntryHtml(c.author, c.createdAt,
-          '<div class="conflict-body">' + (c.emptyValue ? "<em>(you had cleared this)</em>" : conflictBodyHtml(c)) + '</div>', false) +
+          '<div class="conflict-body' + (gallery ? ' is-plain' : '') + '">' +
+            (c.emptyValue ? "<em>(you had cleared this)</em>" : conflictBodyHtml(c)) + '</div>', false) +
       '</ol>' +
       '<div class="comment-actions comment-foot">' +
         (gallery ? '' : '<button type="button" class="btn-outline" data-action="restore-conflict" data-id="' + c.id + '"' +

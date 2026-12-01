@@ -127,12 +127,13 @@ wait document.getElementById('file-conflict-modal').hidden
 
 # --- pictures: both sides replaced the cover -----------------------------
 eval (function(){ Array.prototype.forEach.call(document.querySelectorAll('#toast-host .toast'), function(t){ t.remove(); }); window.B = window.__blobsTest; window.px = function(col){ var c = document.createElement('canvas'); c.width = 40; c.height = 30; var g = c.getContext('2d'); g.fillStyle = col; g.fillRect(0, 0, 40, 30); return c.toDataURL('image/png'); }; window.PA = B.internDataUrl(px('#a00')); window.PB = B.internDataUrl(px('#0a0')); window.PC = B.internDataUrl(px('#00a')); var s = F.clone(F.state()); s.rows[0].imageRef = PA; window.__pb = { name: 'pics.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ return { write: async function(d){ window.__pb._body = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){} }; }, getFile: async function(){ return new File([window.__pb._body], 'pics.md', { type: 'text/markdown', lastModified: window.__pb._mtime }); } }; return !!(PA && PB && PC); })()
+eval (function(){ var s = F.clone(F.state()); s.rows[0].imageRef = PA; s.rows[1].imageLinks = [{ name: 'take.mp4', size: 3, poster: true, location: { kind: 'path', path: 'C:\\Original\\take.mp4' } }]; __pb._body = F.buildMarkdown(s); window.__mineVideoPath = 'C:\\My  Cut\\take.mp4'; return true; })()
 eval (function(){ return F.openFile(new File([__pb._body], 'pics.md', { type: 'text/markdown', lastModified: __pb._mtime }), __pb).then(function(){ return true; }); })()
 wait F.docFile().name === 'pics.md'
 expect F.state().rows[0].imageRef.sha256 === PA.sha256 && F.hasDiskBase() === true
 # the file carries the picture inline, twice (table cell and data block)
 expect __pb._body.split(B.dataUrlForSync(PA.sha256)).length === 3
-eval (function(){ var t = F.clone(F.state()); t.rows[0].imageRef = PB; __pb._body = F.buildMarkdown(t); __pb._mtime = Date.now() + 100000; F.state().rows[0].imageRef = PC; window.__renderTest.render(); return true; })()
+eval (function(){ var t = F.clone(F.state()); t.rows[0].imageRef = PB; t.rows[1].imageLinks[0].location.path = 'D:\\Archive\\take.mp4'; __pb._body = F.buildMarkdown(t); __pb._mtime = Date.now() + 100000; F.state().rows[0].imageRef = PC; F.state().rows[1].imageLinks[0].location.path = __mineVideoPath; window.__renderTest.render(); return true; })()
 eval (function(){ F.save(); return true; })()
 wait !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
@@ -147,6 +148,13 @@ expect F.state().rows[0].moreImages.length === 1 && F.state().rows[0].moreImages
 expect !F.state().comments.some(function(c){ return c.kind === 'conflict' && c.field === 'visualImage'; })
 expect JSON.stringify(F.state()).indexOf('data:image') === -1
 expect document.querySelector('#rows .row .visual-media img').getAttribute('data-blob') === PB.sha256
+expect F.state().comments.some(c => c.field === 'videoLocation' && c.body === __mineVideoPath)
+jsclick #merge-review
+wait !!document.querySelector('#comments-panel .conflict-body')
+eval window.__pathBody = [...document.querySelectorAll('#comments-panel .conflict-body')].find(el => el.textContent === __mineVideoPath); !!__pathBody
+eval (function(){ var sel = getSelection(), range = document.createRange(); range.selectNodeContents(__pathBody); sel.removeAllRanges(); sel.addRange(range); return sel.toString(); })()
+expect getSelection().toString() === __mineVideoPath
+jsclick #comments-panel-close
 eval (function(){ document.getElementById('merge-banner').hidden = true; Array.prototype.forEach.call(document.querySelectorAll('#toast-host .toast'), function(t){ t.remove(); }); return true; })()
 
 # --- one cell, a different word changed on each side (#85) ----------------
