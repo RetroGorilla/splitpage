@@ -1151,9 +1151,14 @@ function storedGallery(items: GalleryItem[], files: VideoLink[], conflicts: Gall
   return copy(result);
 }
 
-function coverReplacement(base: ReadonlyMap<string, GalleryItem>, items: GalleryItem[]): string {
-  const id = itemIdentity(items[0]);
-  return base.has("c:") && id && !base.has(id) && !items.some(item => itemIdentity(item) === "c:") ? id : "";
+function coverReplacement(base: ReadonlyMap<string, GalleryItem>, side: ReadonlyMap<string, GalleryItem>, baseLinks: ReadonlySet<string>): string {
+  if (!base.has("c:") || side.has("c:")) return "";
+  const additions = [...side].filter(([id]) => !base.has(id));
+  const inherited = additions.filter(([, item]) => item.links?.some(link => baseLinks.has(videoLinkKey(link))));
+  if (inherited.length === 1) return inherited[0]?.[0] ?? "";
+  const onlyAddition = additions[0]?.[0];
+  const first = side.keys().next().value;
+  return !inherited.length && additions.length === 1 && onlyAddition === first ? onlyAddition ?? "" : "";
 }
 
 function repeatedPoster(items: GalleryItem[]): boolean {
@@ -1173,9 +1178,9 @@ export function mergeGallery(b: GallerySide | null | undefined, m: GallerySide, 
   const bm = new Map(base.map(item => [itemIdentity(item), item]));
   const mm = new Map(mine.map(item => [itemIdentity(item), item]));
   const tm = new Map(theirs.map(item => [itemIdentity(item), item]));
-  const cm = coverReplacement(bm, mine), ct = coverReplacement(bm, theirs);
   const baseCover = bm.get("c:");
   const coverLinks = new Set(baseCover?.links?.map(videoLinkKey));
+  const cm = coverReplacement(bm, mm, coverLinks), ct = coverReplacement(bm, tm, coverLinks);
   const conflicts: GalleryConflict[] = [];
   const mergeLinks = (bi: GalleryItem | undefined, mi: GalleryItem | undefined, ti: GalleryItem | undefined) =>
     mergeSet(bi?.links, mi?.links, ti?.links, videoLinkKey, (bl, ml, tl) => mergeLocatedLink(conflicts, bl, ml, tl));

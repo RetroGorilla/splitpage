@@ -137,6 +137,34 @@ test("filling the links-only cover uses its base links for picture and video rep
   }
 });
 
+test("a picture that filled the links-only cover keeps its base links after a video moves above it", () => {
+  const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
+  const poster = { href: "https://example.test/watch", poster: true };
+  const base = doc([{ imageLinks: [gone, kept], moreImages: [{ imageRef: P2, links: [poster, gone] }] }]);
+  const filled = structuredClone(base), edited = structuredClone(base);
+  assert.equal(addGalleryPicture(filled.rows[0], P1, "Former cover"), 0);
+  assert.equal(moveGallerySlot(filled.rows[0], 1, 0), true);
+  assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(gone)), true);
+  for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+    const result = mergeStates(base, mine, theirs);
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(rowSlots(reopened.rows[0]).map(slot => [slot.ref, slot.links]), [[P2, [poster, gone]], [P1, [kept]]]);
+  }
+});
+
+test("links shared by two new pictures cannot identify which one filled the links-only cover", () => {
+  const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
+  const base = doc([{ imageLinks: [gone, kept] }]);
+  const edited = structuredClone(base);
+  assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(gone)), true);
+  const filled = doc([{ imageRef: P1, imageLinks: [gone, kept], moreImages: [{ imageRef: P2, links: [gone, kept] }] }]);
+  for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]), [[P1, [gone, kept]], [P2, [gone, kept]]]);
+  }
+});
+
 test("rename-only edits follow picture identity in both positions, and competing names survive as cards", () => {
   const base = doc([{ imageRef: P1, imageName: "One", moreImages: [{ imageRef: P2, name: "Two" }] }]);
   const renamed = structuredClone(base), renamedAgain = structuredClone(base);
