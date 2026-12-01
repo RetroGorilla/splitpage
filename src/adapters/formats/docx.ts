@@ -917,6 +917,11 @@ function docxFlag(props: Element | null | undefined, name: string): boolean {
   return !(v === "0" || v === "false" || v === "none" || v === "off");
 }
 
+function docxVal(props: Element, name: string): string | null {
+  const el = props.getElementsByTagNameNS(W_NS, name)[0];
+  return el ? el.getAttributeNS(W_NS, "val") || el.getAttribute("w:val") : null;
+}
+
 function runStyleName(rEl: Element): string {
   const props = rEl.getElementsByTagNameNS(W_NS, "rPr")[0];
   const rs = props && props.getElementsByTagNameNS(W_NS, "rStyle")[0];
@@ -939,7 +944,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
   function runToHtml(rEl: Element, href: string | null | undefined): string {
     if (isDroppedRun(rEl)) return "";
     const props = rEl.getElementsByTagNameNS(W_NS, "rPr")[0];
-    let b = false, i = false, u = false, s = false, mark = false, dir = false, chip = false;
+    let b = false, i = false, u = false, s = false, mark = false, dir = false, cue = false, chip = false;
     if (props) {
       b = docxFlag(props, "b");
       i = docxFlag(props, "i");
@@ -948,6 +953,9 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       mark = docxFlag(props, "highlight");
       const rsv = runStyleName(rEl);
       if (rsv === DIRECTION_STYLE.toLowerCase()) { dir = true; i = false; }
+      if (rsv === CUE_STYLE.toLowerCase()) cue = true;
+      // why: the export styles a cue run that is also a direction as a direction, but always gives a cue run CUE_SIZE
+      if (dir && own && docxVal(props, "sz") === String(CUE_SIZE)) cue = true;
       if (rsv === BROLL_STYLE.toLowerCase()) { b = false; chip = true; }
       if (u && own && colouredUnderline(props)) u = false;
     }
@@ -967,6 +975,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
     if (i) piece = "<em>" + piece + "</em>";
     if (b) piece = "<strong>" + piece + "</strong>";
     if (dir) piece = '<span class="stage-dir">' + piece + "</span>";
+    if (cue) piece = '<span class="audio-cue">' + piece + "</span>";
     const safe = href ? safeHref(href) : null;
     if (safe) piece = '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener">' + piece + "</a>";
     return piece;
@@ -1322,8 +1331,24 @@ export function audioDirectionsHtml(html: string): string {
   if (!dirs && !cues) return html;
   let c = exportServices().fromHtml(html);
   if (dirs) c = importDirections(c);
-  if (cues) c = importCues(c);
+  // why: a Word export brackets a direction as (SFX: door), so the cue mark is lost on decode until the brackets go
+  if (cues) c = importCues(c, html.indexOf("audio-cue") === -1 ? [] : markedCueLines(html));
   return toHtml(c);
+}
+
+function markedCueLines(html: string): boolean[] {
+  const lines = [false];
+  const root = exportServices().inertBody(html);
+  if (!(root instanceof Element)) return lines;
+  (function walk(node: Node, cue: boolean): void {
+    node.childNodes.forEach(function (child) {
+      if (child.nodeType === 3) { if (cue && child.nodeValue) lines[lines.length - 1] = true; return; }
+      if (!(child instanceof Element)) return;
+      if (child.tagName === "BR") { lines.push(false); return; }
+      walk(child, cue || child.classList.contains("audio-cue"));
+    });
+  })(root, false);
+  return lines;
 }
 
 function noDirectionsHtml(html: string): string {

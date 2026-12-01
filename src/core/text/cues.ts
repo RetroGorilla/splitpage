@@ -113,12 +113,35 @@ export function cueShortcut(cell: CellInput, pos: number): Run[] | null {
   return range ? setMark(cell, range.from, range.to, "cue", true) : null;
 }
 
-export function importCues(cell: CellInput): Run[] {
+function directionAt(runs: readonly Run[]): boolean[] {
+  const dir: boolean[] = [];
+  runs.forEach(function (r) {
+    if (r.atom) { dir.push(false); return; }
+    for (let i = 0; i < r.text.length; i++) dir.push(!!r.marks.dir);
+  });
+  return dir;
+}
+
+function opensWithDirectedText(p: string, dir: readonly boolean[], from: number, labelEnd: number, to: number): boolean {
+  let i = from;
+  while (i < labelEnd && /[ \t\u00a0]/.test(p.charAt(i))) i++;
+  if (!dir[i]) return false;
+  for (; i < to && dir[i]; i++) if (i >= labelEnd && !/[\s\u00a0]/.test(p.charAt(i))) return true;
+  return false;
+}
+
+export function importCues(cell: CellInput, marked: readonly boolean[] = []): Run[] {
   let out = normalizeCell(cell);
   const p = projection(out);
   if (!/(sfx|music)[ \t\u00a0]*:/i.test(p)) return out;
-  cueLines(out).forEach(function (l) {
-    if (!l.cue && CUE_LINE_RE.test(p.slice(l.from, l.to))) out = setMark(out, l.from, l.to, "cue", true);
+  const dir = directionAt(out);
+  cueLines(out).forEach(function (l, li) {
+    if (l.cue) return;
+    if (marked[li]) { out = setMark(out, l.from, l.to, "cue", true); return; }
+    const m = CUE_LINE_RE.exec(p.slice(l.from, l.to));
+    // why: a direction that holds more than the SFX:/Music: label is direction text, so the words after it stay spoken
+    if (!m || opensWithDirectedText(p, dir, l.from, l.from + m[0].length, l.to)) return;
+    out = setMark(out, l.from, l.to, "cue", true);
   });
   return out;
 }
