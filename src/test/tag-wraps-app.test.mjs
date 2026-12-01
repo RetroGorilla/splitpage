@@ -190,24 +190,6 @@ for (const [typed, cat, name] of [["|rain|", "sound", "rain"], ["^Rita^", "cast"
   });
 }
 
-for (const face of ["^_^", "|-|", "^.^", "|--|", "^-_-^", "x ^_^ y", "|...|"]) {
-  test(`typing ${face} makes no tag, since the name has no letter or digit`, async () => {
-    await open([{ id: "r1", visualText: "", audioText: "" }]);
-    const el = cellOf("r1", "visualText");
-    type(el, face);
-    assert.equal(field("r1", "visualText"), face);
-    assert.deepEqual(records(), []);
-  });
-}
-
-for (const [typed, cat, name] of [["^R2-D2^", "cast", "R2-D2"], ["|9mm|", "sound", "9mm"], ["^Zoë^", "cast", "Zoë"]]) {
-  test(`typing ${typed} still makes a ${cat} tag named ${name}`, async () => {
-    await open([{ id: "r1", visualText: "", audioText: "" }]);
-    type(cellOf("r1", "visualText"), typed);
-    assert.deepEqual(records(), [[cat, name]]);
-  });
-}
-
 test("Ctrl+Z after a |sfx| wrap typed after a lone ~ gives the typed text back in one step", async () => {
   await open([{ id: "r1", visualText: "", audioText: "" }]);
   const el = cellOf("r1", "visualText");

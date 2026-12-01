@@ -231,7 +231,6 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
-  if (rule.inner && !WORD_CHAR.test(phrase)) return;
 
   tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
   announceTagged();
