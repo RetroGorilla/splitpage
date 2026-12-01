@@ -1,0 +1,48 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.cell = function(){ return document.querySelector('#rows .row .audio-cell .cell-editable'); }; window.body = function(){ return document.getElementById('comment-body-editable'); }; window.modal = function(){ return document.getElementById('comment-modal'); }; window.anchors = function(){ return document.querySelectorAll('#rows .cmt-anchor').length; }; window.selText = function(el, a, b){ var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null); var n, seen = 0, sn = null, so = 0, en = null, eo = 0; while ((n = w.nextNode())) { var len = n.nodeValue.length; if (!sn && a <= seen + len) { sn = n; so = a - seen; } if (!en && b <= seen + len) { en = n; eo = b - seen; } seen += len; } el.focus(); var r = document.createRange(); r.setStart(sn, so); r.setEnd(en, eo); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return r.toString(); }; window.backdrop = function(){ return { x: 4, y: 4 }; }; window.__nc = F.state().comments.length; window.__na = anchors(); return true; })()
+expect document.elementFromPoint(4, 4) === document.getElementById('comment-modal') || modal().hidden
+
+eval selText(cell(), 0, 5)
+jsclick #rows .row .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !modal().hidden
+wait document.activeElement === body()
+expect anchors() === window.__na + 1
+type keep these words
+expect body().textContent === 'keep these words'
+expect document.elementFromPoint(4, 4) === modal()
+mouse click backdrop()
+sleep 150
+expect !modal().hidden
+expect body().textContent === 'keep these words'
+expect anchors() === window.__na + 1
+expect document.activeElement === body()
+type , more
+expect body().textContent === 'keep these words, more'
+eval selText(body(), 4, 4)
+mouse click backdrop()
+sleep 150
+expect document.activeElement === body() && getSelection().isCollapsed && body().contains(getSelection().anchorNode)
+type  all
+expect body().textContent === 'keep all these words, more'
+jsclick #comment-post
+wait F.state().comments.length === window.__nc + 1
+expect modal().hidden && F.state().comments[F.state().comments.length - 1].body.indexOf('keep all these words, more') !== -1
+expect anchors() === window.__na + 1
+
+eval window.__na = anchors(); window.__nc = F.state().comments.length; selText(cell(), 6, 10)
+jsclick #rows .row .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !modal().hidden
+expect anchors() === window.__na + 1
+mouse click backdrop()
+wait modal().hidden
+expect anchors() === window.__na && F.state().comments.length === window.__nc
+
+eval selText(cell(), 6, 10)
+jsclick #rows .row .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !modal().hidden
+wait document.activeElement === body()
+type gone
+key Escape
+wait modal().hidden
+expect anchors() === window.__na && F.state().comments.length === window.__nc

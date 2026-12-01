@@ -29,7 +29,8 @@ function finder(session: Reading, notices: Notices, matchCase = false, read: typ
   document.body.innerHTML = BAR;
   const mounted = startFind({
     sharedCommands: { refuseUnsupported: () => false },
-    document: { current: () => session.read(doc => doc), read: session.read, onChange: session.subscribe },
+    document: { current: () => session.read(doc => doc), read: session.read, onChange: session.subscribe, onRefresh: () => () => {} },
+    requestRefresh: () => {},
     edits: { edit: command => session.run(command).kind === "applied", stamps: bufferStamps("Alice", () => FIND_AT) },
     text: { cellOf, scriptCellOf: read, inertBody, sanitizeHtml },
     shotHiding: () => ({ reveal: () => {} }), undo: { breakCoalescing: () => {} }, notices: notices.notices,

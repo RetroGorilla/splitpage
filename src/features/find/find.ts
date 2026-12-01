@@ -10,12 +10,13 @@ type FindDocumentView = { readonly rows: DocumentView["rows"]; readonly producti
 type FindRuntimePorts = Omit<FindPorts, "document"> & {
   readonly document: {
     readonly onChange: FindPorts["document"]["onChange"];
+    readonly onRefresh: FindPorts["document"]["onRefresh"];
     readonly current: () => FindDocumentView | null;
     readonly read: <T>(select: (doc: FindDocumentView | null) => T) => T;
   };
 };
 
-type FindMatch = { rowId: string; field: string; nth: number };
+type FindMatch = { rowId: string; field: "visualText" | "audioText"; nth: number; from: number; to: number };
 
 import { domRangeFor } from "../common/find-dom.ts";
 import { mountFind } from "./mount.ts";
@@ -31,7 +32,7 @@ import { beatPos } from "../../core/flow/flow.ts";
 import { escapeHtml, withoutLoneSurrogates } from "../../core/document/text-policy.ts";
 import { replaceText } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { isMediaRun, projection } from "../../core/text/runs.ts";
+import { cleanText, isMediaRun, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { presentFindRanges } from "./present-ranges.ts";
 import { captureFindEscape } from "./keyboard-lock.ts";
@@ -41,6 +42,8 @@ import type { WriterFindAccess } from "../common/writer-find.ts";
 let ports: FindRuntimePorts | null = null;
 
 let findMatches: FindMatch[] = [];
+let splitMatchHtml: string | null = null;
+let splitFindDirty = false;
 let findIndex = -1;
 let findInTags = 0;
 let presentRanges: Range[] = [];
@@ -111,7 +114,7 @@ export function findInRows(rows: readonly DocumentRow[] | null | undefined, need
     (["visualText", "audioText"] as const).forEach(function (field) {
       const pieces = searchablePieces(read(row[field] as string));
       matchesInPieces(pieces, needle, matchCase).forEach((hit, nth) => {
-        matches.push({ rowId: row.id, field, nth });
+        matches.push({ rowId: row.id, field, nth, ...hit });
         nativeHits?.push(field === "visualText" ? { kind: "visual", rowId: row.id, ...hit }
           : { kind: "narration", range: { anchor: beatPos(row.id, hit.from), head: beatPos(row.id, hit.to) } });
       });
@@ -155,6 +158,7 @@ export function replaceInHtml(html: string, needle: string, replacement: unknown
 }
 
 function refreshFindMatches(keepIndex: boolean) {
+  splitFindDirty = false;
   const native = (ports as FindRuntimePorts).native?.();
   const needle = findNeedle(), matchCase = (ports as FindRuntimePorts).options.matchesCase();
   nativeReplace = null;
@@ -218,9 +222,7 @@ function currentMatchRange() {
   if (idx === -1) return null;
   const html = (((ports as FindRuntimePorts).document.current() as FindDocumentView).rows[idx] as DocumentRow)[m.field] as string;
   const model = cellReader()(html);
-  const hit = findInCell(model, findNeedle(), (ports as FindRuntimePorts).options.matchesCase())[m.nth];
-  if (!hit) return null;
-  const range = domRangeFor(cell, domOffset(model, hit.from), domOffset(model, hit.to), projection((ports as FindRuntimePorts).text.cellOf(html)));
+  const range = domRangeFor(cell, domOffset(model, m.from), domOffset(model, m.to), projection((ports as FindRuntimePorts).text.cellOf(html)));
   return range ? { cell: cell, range: range } : null;
 }
 
@@ -256,13 +258,14 @@ function revealFindMatch(navigate = true) {
     return;
   }
   const m = (findMatches[findIndex] as FindMatch);
-  if (m) (ports as FindRuntimePorts).shotHiding().reveal(m.rowId);
+  splitMatchHtml = m ? splitMatchSource(m) : null;
+  if (m && navigate) (ports as FindRuntimePorts).shotHiding().reveal(m.rowId);
   const hit = currentMatchRange();
   if (highlightsSupported()) {
     if (hit) CSS.highlights.set(FIND_HL, new Highlight(hit.range));
     else CSS.highlights.delete(FIND_HL);
   }
-  if (!hit) return;
+  if (!hit || !navigate) return;
   const row = hit.cell.closest(".row");
   if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -273,6 +276,7 @@ export function findQueryChanged() {
 }
 
 function stepFind(dir: number) {
+  flushSplitFind();
   const count = matchCount();
   if (!count) return;
   findIndex = (findIndex + dir + count) % count;
@@ -281,10 +285,50 @@ function stepFind(dir: number) {
   if (findingInPresent()) (ports as FindRuntimePorts).present.jump(presentRanges[findIndex] as Range);
 }
 
+function splitMatchSource(match: FindMatch) {
+  const rows = (ports as FindRuntimePorts).document.current()?.rows ?? [];
+  return rows.find(row => row.id === match.rowId)?.[match.field] ?? null;
+}
+
+function splitIndexFrom(match: FindMatch, offset: number) {
+  const rows = (ports as FindRuntimePorts).document.current()?.rows ?? [];
+  const rowIdx = rows.findIndex(row => row.id === match.rowId);
+  if (rowIdx < 0) return findIndex;
+  return splitIndexInRows(rows, rowIdx, match.field, offset);
+}
+
+function flushSplitFind() {
+  if (!splitFindDirty || writerFind || findingInPresent()) return;
+  const match = findMatches[findIndex];
+  const before = splitMatchHtml;
+  refreshFindMatches(true);
+  if (match && findMatches.length) {
+    const after = splitMatchSource(match);
+    let from = match.from;
+    if (before !== null && after !== null && before !== after) {
+      const read = cellReader();
+      const oldText = projection(read(before)), newText = projection(read(after));
+      if (!newText.startsWith(oldText.slice(0, match.to)) && newText.endsWith(oldText.slice(match.from))) {
+        from += newText.length - oldText.length;
+      }
+    }
+    findIndex = splitIndexFrom(match, from);
+    updateFindCount();
+  }
+  revealFindMatch(!!document.getElementById("findbar")?.contains(document.activeElement));
+}
+
+function advanceSplitAfterReplace(match: FindMatch, replacement: string) {
+  if (!findMatches.length) return;
+  findIndex = splitIndexFrom(match, match.from + cleanText(replacement).length);
+  updateFindCount();
+}
+
 function replaceCurrent() {
   if (findingInPresent()) return;
   if ((ports as FindRuntimePorts).native?.()) { replaceNativeMatches(false); return; }
   if (writerFind) { replaceWriterMatches(false); return; }
+  flushSplitFind();
   const needle = findNeedle();
   if (!needle || findIndex < 0 || !findMatches[findIndex]) return;
   revealFindMatch();
@@ -301,6 +345,7 @@ function replaceCurrent() {
   }
   if (!(ports as FindRuntimePorts).edits.edit(rewriteCellsCommand("replace-match", replaced, (ports as FindRuntimePorts).edits.stamps, { needs: "edit", stamped: true }))) return;
   refreshFindMatches(true);
+  advanceSplitAfterReplace(m, replacement);
   revealFindMatch();
 }
 
@@ -359,20 +404,42 @@ function replaceWriterMatches(all: boolean) {
   finally { writerFindUpdating = false; }
   if (!changed) return;
   refreshFindMatches(!all);
+  if (!all && matches[0]) advanceWriterAfterReplace(matches[0], replacement);
   revealFindMatch();
   if (all) (ports as FindRuntimePorts).notices.show("Replaced " + matches.length + " match" + (matches.length === 1 ? "" : "es"), "ok");
+}
+
+function advanceWriterAfterReplace(match: WriterSearchMatch, replacement: string) {
+  if (!writerFind || !writerMatches.length) return;
+  const length = cleanText(replacement).length;
+  const end = match.kind === "visual" ? beatPos(match.rowId, 0)
+    : { ...match.range.anchor, offset: match.range.anchor.offset + length };
+  const index = writerFind.firstFrom(writerMatches, { anchor: end, head: end });
+  let next = index;
+  while (next < writerMatches.length) {
+    const candidate = writerMatches[next];
+    if (candidate?.kind !== "visual" || end.kind !== "beat" || end.offset !== 0 || candidate.rowId !== end.rowId) break;
+    if (match.kind === "visual" && candidate.from >= match.from + length) break;
+    next++;
+  }
+  findIndex = next < writerMatches.length ? next : 0;
+  updateFindCount();
 }
 
 function replaceNativeMatches(all: boolean) {
   if (!nativeReplace || !findNeedle() || !all && findIndex < 0) return;
   const replacement = (document.getElementById("replace-input") as HTMLInputElement).value || "";
   const inTags = findInTags;
+  const writerMatch = writerFind && !all ? writerMatches[findIndex] : undefined;
+  const splitMatch = !writerFind && !all ? findMatches[findIndex] : undefined;
   writerFindUpdating = true;
   let changed;
   try { changed = nativeReplace(all ? null : findIndex, replacement); }
   finally { writerFindUpdating = false; }
   if (changed === null) return;
   refreshFindMatches(!all);
+  if (changed && writerMatch) advanceWriterAfterReplace(writerMatch, replacement);
+  if (changed && splitMatch) advanceSplitAfterReplace(splitMatch, replacement);
   revealFindMatch();
   if (!all) return;
   if (!changed) {
@@ -588,18 +655,29 @@ export function openFindBar() {
   bar.classList.toggle("is-writer", !!writerFind);
   if (writerFind) mountWriterFindEvents();
   if (!stopSplitFindChanges) {
+    const runtime = ports as FindRuntimePorts;
     let active = true, queued = false;
-    const stop = (ports as FindRuntimePorts).document.onChange(() => {
-      if (queued || writerFind || writerFindUpdating || findingInPresent() || !(ports as FindRuntimePorts).native?.()) return;
+    const stopRefresh = runtime.document.onRefresh(jobs => {
+      if (jobs.has("find")) flushSplitFind();
+    });
+    const stop = runtime.document.onChange(({ changes }) => {
+      if (queued || writerFind || writerFindUpdating || findingInPresent() || !findNeedle()) return;
+      if (!runtime.native?.()) {
+        if (!changes.whole && !changes.cells.some(cell => cell.field === "audioText" || cell.field === "visualText" || !cell.field) &&
+            !changes.rowsInserted.length && !changes.rowsRemoved.length && !changes.rowsMoved && !changes.docFields.includes("rows")) return;
+        splitFindDirty = true;
+        runtime.requestRefresh("find");
+        return;
+      }
       queued = true;
       queueMicrotask(() => {
         queued = false;
-        if (!active || writerFind || findingInPresent()) return;
+        if (!active || writerFind || findingInPresent() || !findNeedle()) return;
         refreshFindMatches(true);
         revealFindMatch();
       });
     });
-    stopSplitFindChanges = () => { active = false; stop(); };
+    stopSplitFindChanges = () => { active = false; stop(); stopRefresh(); };
   }
   paintFindVisuals();
   bar.classList.toggle("is-present", present);
@@ -646,12 +724,16 @@ function firstMatchFrom(range: Range | null) {
     if (r && r.compareBoundaryPoints(Range.START_TO_START, range) >= 0) break;
     nth++;
   }
+  return splitIndexInRows(rows, rowIdx, field, hits[nth]?.from ?? Infinity);
+}
+
+function splitIndexInRows(rows: readonly DocumentRow[], rowIdx: number, field: string, from: number) {
   const order = idMap<number>();
   rows.forEach(function (row, i) { order[row.id] = i; });
   const at = field === "visualText" ? 0 : 1;
   for (let i = 0; i < findMatches.length; i++) {
     const m = (findMatches[i] as FindMatch), mi = (order[m.rowId] as number), mf = m.field === "visualText" ? 0 : 1;
-    if (mi > rowIdx || (mi === rowIdx && (mf > at || (mf === at && m.nth >= nth)))) return i;
+    if (mi > rowIdx || (mi === rowIdx && (mf > at || (mf === at && m.from >= from)))) return i;
   }
   return 0;
 }
@@ -681,6 +763,8 @@ export function closeFindBar() {
   document.getElementById("findbar")?.classList.remove("is-writer");
   paintFindVisuals();
   findMatches = [];
+  splitMatchHtml = null;
+  splitFindDirty = false;
   findIndex = -1;
   findInTags = 0;
   closeBulkTag();
@@ -698,6 +782,7 @@ function leaveFindAtMatch() {
     writer.leave(match);
     return;
   }
+  flushSplitFind();
   const hit = currentMatchRange();
   closeFindBar();
   if (!hit) return;
@@ -733,6 +818,8 @@ export function startFind(given: FindPorts): FindControls {
         given.present.setSearching(false);
         (ports as FindRuntimePorts).flags.setFindOpen(false);
         findMatches = [];
+        splitMatchHtml = null;
+        splitFindDirty = false;
         findIndex = -1;
         findInTags = 0;
         if (highlightsSupported()) CSS.highlights.delete(FIND_HL);

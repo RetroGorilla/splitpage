@@ -122,3 +122,14 @@ test("disposal removes listeners, clears tour state, and permits a fresh mount",
     h.dispose();
   }
 });
+
+test("starting the tour takes the New Tab page down, since the tour points at the script beneath it", () => {
+  const h = setup();
+  try {
+    h.loaded();
+    h.mount();
+    assert.equal(h.registry.invoke("tour", "command-menu").kind, "ran");
+    assert.equal(h.viewFlags.tourOpen(), true);
+    assert.deepEqual(h.panels.closedPanels, ["newtab-page"]);
+  } finally { h.dispose(); }
+});

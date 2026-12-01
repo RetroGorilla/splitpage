@@ -1,0 +1,15 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:2,title:'Writer replace progress',paragraphsDecided:true,rows:[{id:'a',audioText:'Ann met Ann'}]})],'writer-replace-progress.splitpage'))
+wait F.state().title === 'Writer replace progress'
+click #btn-write
+wait W.on()
+key ctrl KeyF
+eval window.count=()=>document.getElementById('find-count').textContent; var input=document.getElementById('find-input'); input.value='Ann'; input.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('replace-input').value='Anna'
+click #find-replace
+expect F.state().rows[0].audioText === 'Anna met Ann'
+expect count() === '2 of 2'
+click #find-replace
+expect F.state().rows[0].audioText === 'Anna met Anna'
+expect count() === '1 of 2'
+quit
