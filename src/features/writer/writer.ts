@@ -189,7 +189,10 @@ export function openWriter(keepMark?: number | null) {
   const el = (document.getElementById("writer") as HTMLElement);
   writerUndoMark = keepMark == null ? (undoMark as WriterFeaturePorts["undo"]["mark"])() : keepMark;
   reopenOnRedo = null;
-  (sidePanels as WriterFeaturePorts["panels"])().open("comments-panel");
+  const panels = (sidePanels as WriterFeaturePorts["panels"])();
+  // why: a phone has no room beside the narration, so an open panel would cover the page being written
+  if (window.matchMedia?.("(max-width: 760px)").matches) panels.closeAll();
+  else panels.open("comments-panel");
   if ((viewFlags as WriterFeaturePorts["view"])().findOpen()) (appActions as WriterFeaturePorts["actions"]).invoke("find", "button", "close");
   (document.getElementById("writer-title") as HTMLInputElement).value = ((currentDocument as WriterCurrentDocument)() as WriterDocument).title || "";
   applyWriterSize(readWriterSize(), false);

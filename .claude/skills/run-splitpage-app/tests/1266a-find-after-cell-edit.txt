@@ -1,0 +1,18 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; F.openFile(new File([JSON.stringify({schema:2,title:'Find after edit',paragraphsDecided:true,rows:[{id:'a',audioText:'the cat sat on the mat'}]})],'find-after-edit.splitpage'))
+wait F.state().title === 'Find after edit' && document.querySelector('#rows .row[data-id="a"]')
+key ctrl KeyF
+eval window.count=()=>document.getElementById('find-count').textContent; var input=document.getElementById('find-input'); input.value='at'; input.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('replace-input').value='og'
+click #find-next
+click #find-next
+expect count() === '3 of 3'
+caret #rows .row[data-id="a"] .cell-editable[data-field="audioText"]
+key Home
+press A flat
+wait F.state().rows[0].audioText === 'A flatthe cat sat on the mat'
+wait count() === '4 of 4'
+click #find-replace
+expect F.state().rows[0].audioText === 'A flatthe cat sat on the mog'
+expect count() === '1 of 3'
+quit

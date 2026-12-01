@@ -316,4 +316,27 @@ wait document.getElementById('tour-overlay').hidden == false
 jsclick #tour-skip
 expect document.getElementById('tour-overlay').hidden == true
 
+eval window.__newTab.open()
+wait document.getElementById('newtab-page').hidden == false
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type Take the tour
+key Enter
+wait document.getElementById('tour-overlay').hidden == false
+expect document.getElementById('newtab-page').hidden == true
+jsclick #tour-skip
+eval window.__newTab.open()
+wait document.getElementById('newtab-page').hidden == false
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type Getting started
+key Enter
+wait document.getElementById('onboarding-modal').hidden == false
+jsclick #onboarding-modal [data-onboard-action="next"]
+jsclick #onboarding-modal [data-onboard-action="next"]
+jsclick #onboarding-modal [data-onboard-action="finish-tour"]
+wait document.getElementById('tour-overlay').hidden == false
+expect document.getElementById('newtab-page').hidden == true
+jsclick #tour-skip
+
 quit

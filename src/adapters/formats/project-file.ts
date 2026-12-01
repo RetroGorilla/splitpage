@@ -3,9 +3,10 @@ import { projectFileServices } from "../../application/formats/project-file-serv
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { DocumentRow, DocumentTag, ValidatedDocument } from "../../core/document/validated.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import { normalizeDocumentTitle } from "../../core/document/file-title.ts";
 import { docIdEmbeddedIn } from "../../core/document/ids.ts";
 import { canonicalSourceJson } from "../../core/document/load-ids.ts";
-import { cappedLongText, legacyMdToHtml, plainText, safeImageSrc } from "../../core/document/text-policy.ts";
+import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { inlineStateImages, internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
@@ -233,7 +234,7 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
 
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null, services: ProjectFileServices = projectFileServices()): Promise<ValidatedDocument> {
   const s = proj.state;
-  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = cappedLongText(plainText(proj.title), 300);
+  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
 
   if (proj.table.length === s.rows.length) {
     reconcileMarkdownRows(s, proj.table, services);

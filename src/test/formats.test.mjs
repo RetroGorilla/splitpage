@@ -490,6 +490,15 @@ test("the .md title heading beats the block's title", () => {
   });
 });
 
+test("an edited .md heading in a user-titled project keeps literal angle brackets", async () => {
+  const s = migrateRows({ ...fixture(), titleOrigin: "user" });
+  const title = "Understanding <div> and <span> tags";
+  const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v))).replace("# Round Trip", "# " + title);
+  const proj = parseMarkdownProject(md);
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.equal(back.title, title);
+});
+
 function storedDocument() {
   const rows = [];
   for (let k = 0; k + 1 < STORED.length; k += 2) {

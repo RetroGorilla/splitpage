@@ -1,5 +1,5 @@
 import type { ActionDefinition } from "../../application/actions.ts";
-import { documentReader as portDocument } from "./ports/document.ts";
+import { documentReader as portDocument, refresh } from "./ports/document.ts";
 import { edits as portEdits, undoControl as portUndo } from "./ports/editing.ts";
 import { text as portText } from "./ports/text.ts";
 import { notices as portNotices } from "./ports/effects.ts";
@@ -27,6 +27,7 @@ export function mountFindFeature(): FindControls {
       writer: () => writerControls()?.writerFlowControl()?.find ?? null,
       native: nativeEditorFind,
       document: portDocument,
+      requestRefresh: refresh.request,
       edits: portEdits,
       text: portText,
       shotHiding: () => shotHiding,

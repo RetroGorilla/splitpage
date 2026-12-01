@@ -59,8 +59,15 @@ open /index.html?newtab=1
 wait !document.getElementById('newtab-page').hidden
 eval window.__desktopTest.runMenuCommand('tour')
 wait !document.getElementById('tour-overlay').hidden
-key Escape
+expect document.getElementById('newtab-page').hidden
+jsclick #tour-skip
 wait document.getElementById('tour-overlay').hidden
+eval window.__newTab.open()
+wait !document.getElementById('newtab-page').hidden
+eval window.__desktopTest.runMenuCommand('about')
+wait !document.getElementById('about-modal').hidden
+key Escape
+wait document.getElementById('about-modal').hidden
 expect !document.getElementById('newtab-page').hidden
 key Escape
 wait document.getElementById('newtab-page').hidden
