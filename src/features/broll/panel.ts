@@ -113,7 +113,7 @@ let editingRefFor: string | null = null;
 let menuFor: string | null = null;
 let groupMenuOpen = false;
 let selection: Record<string, boolean> = Object.create(null);
-let selectionAnchor: string | null = null;
+let selectionAnchor: { id: string; groupKey: string | null } | null = null;
 let bulkInput: string | null = null;
 
 const ICONS: Record<string, string> = {
@@ -607,6 +607,18 @@ function bulkBarHtml(entries: readonly PanelShot[]) {
       : '');
 }
 
+function groupKeyOf(el: Element | null): string | null {
+  return el?.closest("[data-group-key]")?.getAttribute("data-group-key") ?? null;
+}
+
+function queryInGroup(root: HTMLElement, groupKey: string | null, selector: string): HTMLInputElement | null {
+  if (groupKey !== null) {
+    const found = root.querySelector<HTMLInputElement>('[data-group-key="' + cssAttr(groupKey) + '"] ' + selector);
+    if (found) return found;
+  }
+  return root.querySelector<HTMLInputElement>(selector);
+}
+
 function focusKey(el: Element | null) {
   if (!el || el === document.body) return null;
   if (el.id) return "#" + cssAttr(el.id) + (el.getAttribute("data-kind") ? '[data-kind="' + cssAttr(el.getAttribute("data-kind")) + '"]' : "");
@@ -617,7 +629,8 @@ function focusKey(el: Element | null) {
     const v = el.getAttribute(a);
     if (v !== null) sel += "[" + a + '="' + cssAttr(v) + '"]';
   });
-  return sel;
+  const groupKey = groupKeyOf(el);
+  return groupKey !== null ? '[data-group-key="' + cssAttr(groupKey) + '"] ' + sel : sel;
 }
 
 const RECORD_INPUTS: { cls: string; field: "notes" | "audioRef" | "location" }[] = [
@@ -679,6 +692,13 @@ function draftBoxes(container: HTMLElement, draft: TypedDraft, includeHidden = f
   return Array.from(container.querySelectorAll<PanelInput>(selector)).filter(box => includeHidden || !box.closest("[hidden]"));
 }
 
+function draftKeyOf(box: PanelInput): string | null {
+  const kind = box.id === "broll-bulk-input" ? box.id : BROLL_BOXES.find(name => box.id === name || box.classList.contains(name));
+  if (!kind) return null;
+  const record = kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "";
+  return kind + "\0" + record;
+}
+
 function reviseBox(box: PanelInput): void {
   const kind = box.id === "broll-bulk-input" ? box.id : BROLL_BOXES.find(name => box.id === name || box.classList.contains(name));
   if (!kind) return;
@@ -690,7 +710,20 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
   const keeping = sameSharedLife(), shared = sharedRegistryLife() !== null;
   const active = document.activeElement as PanelInput | null;
   if (shared && !keeping) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
-  if (keeping) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) reviseBox(box);
+  if (keeping) {
+    const boxes = Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])'));
+    const dirty = new Set<string>();
+    for (const box of boxes) {
+      if (box.value === box.defaultValue) continue;
+      const key = draftKeyOf(box);
+      if (key) dirty.add(key);
+    }
+    for (const box of boxes) {
+      const key = draftKeyOf(box);
+      if (box.value === box.defaultValue && key && dirty.has(key)) continue;
+      reviseBox(box);
+    }
+  }
   let kept = null;
   if (active && container.contains(active)) {
     const typedBox = active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.type === "text");
@@ -760,7 +793,7 @@ export function renderBroll() {
     const starts = beatStarts();
     listEl.innerHTML = datalistsHtml() + (shown.length
       ? brollGroups(shown, (ports as PanelPortUse).view.current().group).map(function (g) {
-          return '<div class="broll-group" role="group" aria-label="' + escapeHtml(g.label || "Shots") + '">' +
+          return '<div class="broll-group" role="group" data-group-key="' + escapeHtml(g.key) + '" aria-label="' + escapeHtml(g.label || "Shots") + '">' +
             groupHeadHtml(g, starts) + g.items.map(function (e) { return rowHtml(e, starts); }).join("") + '</div>';
         }).join("")
       : emptyListHtml(entries));
@@ -922,23 +955,37 @@ function pruneSelection(entries: readonly PanelShot[]) {
   if (!Object.keys(selection).length) bulkInput = null;
 }
 
-function selectWithModifier(e: Partial<Pick<MouseEvent, "shiftKey">>, id: string, orderIds: string[]) {
-  if (e.shiftKey && selectionAnchor && orderIds.indexOf(selectionAnchor) !== -1) {
-    const a = orderIds.indexOf(selectionAnchor), b = orderIds.indexOf(id);
+function orderIndex(order: readonly { id: string; groupKey: string | null }[], id: string, groupKey: string | null): number {
+  if (groupKey !== null) {
+    const exact = order.findIndex(item => item.id === id && item.groupKey === groupKey);
+    if (exact !== -1) return exact;
+  }
+  return order.findIndex(item => item.id === id);
+}
+
+function selectWithModifier(
+  e: Partial<Pick<MouseEvent, "shiftKey">>,
+  id: string,
+  groupKey: string | null,
+  order: readonly { id: string; groupKey: string | null }[]
+) {
+  const a = selectionAnchor ? orderIndex(order, selectionAnchor.id, selectionAnchor.groupKey) : -1;
+  const b = orderIndex(order, id, groupKey);
+  if (e.shiftKey && a !== -1 && b !== -1) {
     const lo = Math.min(a, b), hi = Math.max(a, b);
-    for (let i = lo; i <= hi; i++) selection[(orderIds[i] as string)] = true;
+    for (let i = lo; i <= hi; i++) selection[(order[i] as { id: string }).id] = true;
   } else {
     if (selection[id]) Reflect.deleteProperty(selection, id); else selection[id] = true;
-    selectionAnchor = id;
+    selectionAnchor = { id, groupKey };
   }
   const sel = window.getSelection();
   if (sel && sel.removeAllRanges) sel.removeAllRanges();
 }
 
-function shownOrder(container: HTMLElement): string[] {
+function shownOrder(container: HTMLElement): { id: string; groupKey: string | null }[] {
   return Array.prototype.map.call(container.querySelectorAll(".broll-row[data-id]"), function (r: Element) {
-    return r.getAttribute("data-id");
-  }) as string[];
+    return { id: r.getAttribute("data-id") as string, groupKey: groupKeyOf(r) };
+  }) as { id: string; groupKey: string | null }[];
 }
 
 function addSave(text: string, quiet: boolean): TypedWrite {
@@ -1078,7 +1125,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
   } else if (action === "broll-expand") {
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      selectWithModifier(e, (id as string), shownOrder(root));
+      selectWithModifier(e, (id as string), groupKeyOf(btn), shownOrder(root));
       renderBrollViews();
       return;
     }
@@ -1119,11 +1166,12 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
     menuFor = menuFor === id ? null : id;
     renderBrollViews();
   } else if (action === "broll-rename") {
+    const groupKey = groupKeyOf(btn);
     menuFor = null;
     renamingId = id;
     openId = id;
     renderBrollViews();
-    const input = root.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]');
+    const input = queryInGroup(root, groupKey, '.broll-rename-input[data-id="' + cssAttr(id) + '"]');
     if (input) { input.focus(); input.select(); }
   } else if (action === "broll-rename-save") {
     const scope = btn.closest(".broll-card-rename, .broll-card, .broll-row") || root;
@@ -1135,14 +1183,16 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
   } else if (action === "broll-delete") {
     deleteShot(id);
   } else if (action === "broll-loc-edit") {
+    const groupKey = groupKeyOf(btn);
     editingLocFor = id;
     renderBrollViews();
-    const loc = root.querySelector<HTMLInputElement>('.broll-loc-input[data-id="' + cssAttr(id) + '"]');
+    const loc = queryInGroup(root, groupKey, '.broll-loc-input[data-id="' + cssAttr(id) + '"]');
     if (loc) { loc.focus(); loc.select(); }
   } else if (action === "broll-ref-edit") {
+    const groupKey = groupKeyOf(btn);
     editingRefFor = id;
     renderBrollViews();
-    const ref = root.querySelector<HTMLInputElement>('.broll-ref-input[data-id="' + cssAttr(id) + '"]');
+    const ref = queryInGroup(root, groupKey, '.broll-ref-input[data-id="' + cssAttr(id) + '"]');
     if (ref) ref.focus();
   } else if (action === "broll-prop-remove") {
     const ref = btn.getAttribute("data-ref") as string;
@@ -1150,9 +1200,10 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
     if (native ? native.held : !removeBrollProp(id as string, ref, shotEditPorts)) return;
     renderBrollViews();
   } else if (action === "broll-person-new") {
+    const groupKey = groupKeyOf(btn);
     addingPersonFor = id;
     renderBrollViews();
-    const pi = root.querySelector<HTMLInputElement>('.broll-person-input[data-id="' + cssAttr(id) + '"]');
+    const pi = queryInGroup(root, groupKey, '.broll-person-input[data-id="' + cssAttr(id) + '"]');
     if (pi) pi.focus();
   } else if (action === "broll-person-save") {
     const scope = btn.closest(".broll-owner-row, .broll-card, .broll-row") || root;
