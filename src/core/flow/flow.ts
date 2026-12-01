@@ -569,7 +569,7 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   rows.splice(index - 1, 2, merged as FlowRow);
   const bothVisuals = ports.hasVisual(prev) && ports.hasVisual(row);
   const originals = rowSlots(prev).concat(rowSlots(row));
-  const duplicateDetails = originals.length > pictures.length
+  const duplicateDetails = originals.filter(slot => slot.ref).length > pictures.filter(slot => slot.ref).length
     ? " Combined duplicate pictures and their links; kept the first available name and annotations. Names: " + originals.map(slot => slot.name || "unnamed").join(", ") + "." : "";
   const notice = duplicateDetails || galleryNotices.length ? "Joined the beats." + duplicateDetails + (galleryNotices.length ? " " + galleryNotices.join(" ") : "") : bothVisuals ? "Joined the beats and kept both visuals." : undefined;
   return edit(doc, rows, caretAt(beatPos(prev.id, cellLength(a) + glue.length)), notice ? { notice } : undefined);

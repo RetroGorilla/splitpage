@@ -82,11 +82,13 @@ test("A3 A6 A8 seeded load, reopen, join and shared fold preserve the recorded p
     const first = { href: href + 10, poster: true }, second = { href: href + 20, poster: true };
     const path = { name: "clip.mp4", size: pick(9), location: { kind: "path" as const, path: "C:/clips/clip.mp4" } };
     const bundled = { ...path, location: { kind: "bundled" as const, name: "clip.mp4" } };
-    const extras = Array.from({ length: pick(4) }, (_, i) => link(seed + i));
-    const left = [{ imageRef: thumb, links: [first, path] }, { imageRef: thumb, links: [second] }];
+    const extras = Array.from({ length: seed % 12 === 0 ? 18 : pick(4) }, (_, i) => link(seed + i));
+    const files = Array.from({ length: pick(3) }, (_, i) => ({ name: "notes-" + i + ".pdf", size: i + 1 }));
+    const later = Array.from({ length: seed % 16 === 0 ? 51 + pick(7) : pick(4) }, (_, i) => ({ imageRef: picture(20 + i) }));
+    const left = [{ imageRef: thumb, links: [first, path, ...files] }, { imageRef: thumb, links: [second] }, ...later];
     const right = [{ imageRef: spare, links: [first, bundled, ...extras] }, { imageRef: thumb }];
-    const expected = rawGallery([{ imageRef: thumb, links: [first, bundled, ...extras] }, { imageRef: spare },
-      { imageRef: thumb, links: [second] }, { imageRef: thumb }]);
+    const expected = rawGallery([{ imageRef: thumb, links: [first, bundled, ...files, ...extras] }, { imageRef: spare },
+      { imageRef: thumb, links: [second] }, ...later, { imageRef: thumb }]);
     const items = [...left, ...right];
     const label = "seed " + seed;
     assert.deepEqual(load(rawGallery(items)), expected, label);
@@ -96,7 +98,7 @@ test("A3 A6 A8 seeded load, reopen, join and shared fold preserve the recorded p
     const joined = joinWithPrevious(doc, "b", runtime.ports);
     assert.ok(joined && "rows" in joined, label);
     assert.deepEqual(joined.rows[0]?.["moreImages"], expected.moreImages, label);
-    assert.deepEqual(joined.rows[0]?.["imageLinks"], expected.imageLinks, label);
+    assert.deepEqual(joined.rows[0]?.["imageLinks"], [first, bundled, ...extras, ...files], label);
     assert.deepEqual(joined.rows[0]?.["imageRef"], expected.imageRef, label);
   }
 });

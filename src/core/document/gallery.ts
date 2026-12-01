@@ -425,11 +425,11 @@ export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly Gal
   let standalonePictures: Set<string> | undefined;
   function add(item: GalleryItem<Ref>, from: number, order: Entry[]): Entry {
     const key = galleryItemKey(item);
-    let entry = identities.get(key);
+    let entry = key ? identities.get(key) : undefined;
     if (!entry) {
       entry = { item: { ...item }, from, links: new Map(), after: [] };
       order.push(entry);
-      identities.set(key, entry);
+      if (key) identities.set(key, entry);
     } else {
       if (item.name && entry.item.name && entry.item.name !== item.name) otherNames?.add(item.name);
       if (!entry.item.name && item.name) entry.item.name = item.name;
@@ -444,7 +444,7 @@ export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly Gal
   }
   items.forEach((item, from) => {
     const first = posterLink(item.links);
-    const entry = !first && !item.imageRef && roots[0] ? roots[0] : add(item, from, roots);
+    const entry = add(item, from, roots);
     for (const link of item.links ?? []) {
       const extraPoster = link.poster && link !== first && videoLinkKey(link) !== videoLinkKey(first);
       const target = extraPoster ? add({ links: [link] }, from, entry.after) : entry;
@@ -574,13 +574,18 @@ export function morePictureRefs(row: unknown): ImageRef[] {
 }
 
 export function foldGallerySlots(slots: readonly Slot[]): Slot[] {
-  const items = slots.map(slot => {
+  const items: GalleryItem[] = [];
+  for (const slot of slots) {
+    if (!slot.ref && !isVideoSlot(slot) && items[0]) {
+      items[0].links = (items[0].links ?? []).concat(slot.links);
+      continue;
+    }
     const item: GalleryItem = { links: slot.links, name: slot.name };
     if (slot.ref) item.imageRef = slot.ref;
     if (slot.annotation) item.annotation = slot.annotation;
-    return item;
-  });
-  return foldGalleryItems(items).map(({ from, item }) => ({ ...slots[from], ref: item.imageRef ?? null, name: item.name ?? "",
+    items.push(item);
+  }
+  return foldGalleryItems(items).map(({ item }) => ({ ref: item.imageRef ?? null, dataUrl: null, name: item.name ?? "",
     annotation: item.annotation ?? null, links: item.links ?? [] }));
 }
 

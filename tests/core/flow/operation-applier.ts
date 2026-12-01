@@ -5,7 +5,7 @@ import type { Char } from "../../../src/core/text/edits.ts";
 import { commentIds, projection, withTagStack, tagStack, OBJ } from "../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../src/core/text/runs.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
-import { galleryItemKey, migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../../../src/core/document/gallery.ts";
+import { migrateGallery, rowSlots, setRowSlots, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import { scenesInOrder } from "../../../src/core/document/scenes.ts";
 import { cappedText } from "../../../src/core/document/text-policy.ts";
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
@@ -180,9 +180,13 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
       ])), visualText: !cells(from.visualText).length ? into.visualText ?? "" : !cells(into.visualText).length ? from.visualText ?? ""
         : (into.visualText ?? "") + "<br>" + (from.visualText ?? "") };
       const pictures: ReturnType<typeof rowSlots> = [];
+      const identity = (item: (typeof pictures)[number]) => {
+        const poster = item.links.find(link => link.poster);
+        return poster ? videoLinkKey(poster) : item.ref?.sha256;
+      };
       for (const slot of [...rowSlots(into), ...rowSlots(from)]) {
-        const key = (item: typeof slot) => item.ref ? galleryItemKey({ imageRef: item.ref, links: item.links }) : "";
-        const found = key(slot) && pictures.find(item => key(item) === key(slot));
+        const key = identity(slot);
+        const found = key && pictures.find(item => identity(item) === key);
         if (!found) { pictures.push(structuredClone(slot)); continue; }
         found.name ||= slot.name;
         found.annotation ||= slot.annotation;
