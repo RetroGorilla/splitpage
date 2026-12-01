@@ -115,3 +115,31 @@ test("createTableColumnLayouts recovers from corrupt JSON in storage", () => {
   const layouts = createTableColumnLayouts({ storage: () => storage });
   assert.deepEqual(layouts.read("prod", DEFS), defaultTableColumnLayout(DEFS));
 });
+
+test("createTableColumnLayouts round-trips __proto__ as both table ID and column ID", () => {
+  const protoDefs: readonly TableColumnDef[] = [
+    { id: "__proto__", label: "Proto", defaultWidth: 100, minWidth: 50 },
+    { id: "notes", label: "Notes", defaultWidth: 200, minWidth: 80 }
+  ];
+  const storage = memoryStorage();
+  const layouts = createTableColumnLayouts({ storage: () => storage });
+
+  const widths: Record<string, number> = {};
+  Object.defineProperty(widths, "__proto__", { value: 180, enumerable: true, writable: true, configurable: true });
+  widths["notes"] = 200;
+
+  const saved = layouts.write("__proto__", { order: ["notes", "__proto__"], widths }, protoDefs);
+  assert.deepEqual(saved.order, ["notes", "__proto__"]);
+  assert.equal(saved.widths["__proto__"], 180);
+  assert.equal(isTableColumnLayoutCustom(saved, protoDefs), true);
+
+  const reread = layouts.read("__proto__", protoDefs);
+  assert.deepEqual(reread.order, ["notes", "__proto__"]);
+  assert.equal(reread.widths["__proto__"], 180);
+  assert.equal(Object.prototype.hasOwnProperty.call(reread.widths, "__proto__"), true);
+
+  const afterReset = layouts.reset("__proto__", protoDefs);
+  assert.deepEqual(afterReset.order, ["__proto__", "notes"]);
+  assert.equal(afterReset.widths["__proto__"], 100);
+  assert.equal(storage.getItem(TABLE_COLUMN_LAYOUTS_KEY), null);
+});

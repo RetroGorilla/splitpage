@@ -31,6 +31,31 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true
+  });
+}
+
+function copyRecord<T>(source: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [k, v] of Object.entries(source)) {
+    setOwn(out, k, v);
+  }
+  return out;
+}
+
+function omitKey(map: Record<string, unknown>, keyToDrop: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k !== keyToDrop) setOwn(out, k, v);
+  }
+  return out;
+}
+
 export function clampTableColumnWidth(width: unknown, def: TableColumnDef): number {
   const min = Math.max(1, Math.round(def.minWidth));
   const max = Math.max(min, TABLE_COLUMN_WIDTH_MAX);
@@ -44,7 +69,7 @@ export function defaultTableColumnLayout(defs: readonly TableColumnDef[]): Table
   const widths: Record<string, number> = {};
   for (const def of defs) {
     order.push(def.id);
-    widths[def.id] = clampTableColumnWidth(def.defaultWidth, def);
+    setOwn(widths, def.id, clampTableColumnWidth(def.defaultWidth, def));
   }
   return { order, widths };
 }
@@ -75,7 +100,7 @@ export function normalizeTableColumnLayout(raw: unknown, defs: readonly TableCol
     const candidate = rawWidths && Object.prototype.hasOwnProperty.call(rawWidths, def.id)
       ? rawWidths[def.id]
       : undefined;
-    widths[def.id] = clampTableColumnWidth(candidate, def);
+    setOwn(widths, def.id, clampTableColumnWidth(candidate, def));
   }
 
   return { order, widths };
@@ -87,17 +112,10 @@ export function isTableColumnLayoutCustom(layout: TableColumnLayout, defs: reado
     const def = defs[i];
     if (!def || layout.order[i] !== def.id) return true;
     const expected = clampTableColumnWidth(def.defaultWidth, def);
-    if (layout.widths[def.id] !== expected) return true;
+    const actual = Object.prototype.hasOwnProperty.call(layout.widths, def.id) ? layout.widths[def.id] : undefined;
+    if (actual !== expected) return true;
   }
   return false;
-}
-
-function omitKey(map: Record<string, unknown>, keyToDrop: string): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(map)) {
-    if (k !== keyToDrop) out[k] = v;
-  }
-  return out;
 }
 
 export function createTableColumnLayouts(ports: TableColumnLayoutPorts): TableColumnLayouts {
@@ -106,7 +124,7 @@ export function createTableColumnLayouts(ports: TableColumnLayoutPorts): TableCo
       const raw = ports.storage()?.getItem(TABLE_COLUMN_LAYOUTS_KEY);
       if (typeof raw !== "string" || !raw) return {};
       const parsed: unknown = JSON.parse(raw);
-      return isPlainRecord(parsed) ? { ...parsed } : {};
+      return isPlainRecord(parsed) ? copyRecord(parsed) : {};
     } catch {
       return {};
     }
@@ -137,7 +155,7 @@ export function createTableColumnLayouts(ports: TableColumnLayoutPorts): TableCo
       const normalized = normalizeTableColumnLayout(layout, defs);
       let map = readMap();
       if (isTableColumnLayoutCustom(normalized, defs)) {
-        map[tableId] = { order: [...normalized.order], widths: { ...normalized.widths } };
+        setOwn(map, tableId, { order: [...normalized.order], widths: copyRecord(normalized.widths) });
       } else {
         map = omitKey(map, tableId);
       }

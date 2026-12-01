@@ -26,14 +26,11 @@ interface ActiveResize {
   readonly def: TableColumnDef;
   readonly startX: number;
   readonly startWidth: number;
+  readonly scaleX: number;
   readonly widths: Record<string, number>;
   readonly pointerId: number;
   readonly resizer: HTMLElement;
-}
-
-interface DropTarget {
-  readonly colId: string;
-  readonly place: "before" | "after";
+  moved: boolean;
 }
 
 function closestElement(target: EventTarget | null, selector: string): HTMLElement | null {
@@ -55,6 +52,13 @@ function findHeader(target: EventTarget | null, table: HTMLTableElement, tableId
   const th = closestElement(target, "th[data-col-tbl][data-col-id]") as HTMLTableCellElement | null;
   if (!th || !table.contains(th) || th.dataset["colTbl"] !== tableId) return null;
   return th;
+}
+
+function horizontalScale(el: HTMLElement): number {
+  const layoutW = el.offsetWidth;
+  const rectW = el.getBoundingClientRect().width;
+  if (layoutW > 0 && rectW > 0) return rectW / layoutW;
+  return 1;
 }
 
 export function applyTableColumnWidths(
@@ -105,7 +109,6 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
   let current = normalizeTableColumnLayout(options.layout, defs);
   let activeResize: ActiveResize | null = null;
   let dragColId: string | null = null;
-  let dropTarget: DropTarget | null = null;
 
   function syncHeaders(): void {
     const doc = table.ownerDocument;
@@ -125,7 +128,6 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
     for (const th of headerCells(table, tableId)) {
       th.classList.remove("drop-before", "drop-after", "col-dragging");
     }
-    dropTarget = null;
   }
 
   function clearResizeState(): void {
@@ -136,7 +138,7 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
     try { resizer.releasePointerCapture?.(pointerId); } catch { }
   }
 
-  function snapshotWidths(): Record<string, number> {
+  function snapshotWidths(scaleX: number): Record<string, number> {
     const widths: Record<string, number> = { ...current.widths };
     const cellById = new Map<string, HTMLTableCellElement>();
     for (const th of headerCells(table, tableId)) {
@@ -147,7 +149,15 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
       const def = defMap.get(id);
       if (!def) continue;
       const th = cellById.get(id);
-      const rendered = th ? th.getBoundingClientRect().width : 0;
+      let rendered = 0;
+      if (th) {
+        if (th.offsetWidth > 0) {
+          rendered = th.offsetWidth;
+        } else {
+          const rectW = th.getBoundingClientRect().width;
+          if (rectW > 0) rendered = rectW / scaleX;
+        }
+      }
       widths[id] = rendered > 0
         ? clampTableColumnWidth(rendered, def)
         : clampTableColumnWidth(current.widths[id], def);
@@ -157,13 +167,14 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
 
   function finishResize(commit: boolean): void {
     if (!activeResize) return;
-    const finalWidths = { ...activeResize.widths };
+    const { widths, moved } = activeResize;
+    const finalWidths = { ...widths };
     clearResizeState();
-    if (commit) {
+    if (commit && moved) {
       current = normalizeTableColumnLayout({ order: current.order, widths: finalWidths }, defs);
       applyTableColumnWidths(table, current, defs);
       onCommit(current);
-    } else {
+    } else if (moved) {
       applyTableColumnWidths(table, current, defs);
     }
   }
@@ -172,48 +183,58 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
   applyTableColumnWidths(table, current, defs);
 
   lifetime.listen(table, "pointerdown", (event) => {
+    if (activeResize || event.button !== 0) return;
     const resizer = closestElement(event.target, ".col-resizer");
     if (!resizer) return;
     const th = findHeader(resizer, table, tableId);
     const colId = th?.dataset["colId"];
-    if (!colId) return;
+    if (!th || !colId) return;
     const def = defMap.get(colId);
     if (!def) return;
 
     event.preventDefault();
     event.stopPropagation();
 
-    const widths = snapshotWidths();
+    const scaleX = horizontalScale(th);
+    const widths = snapshotWidths(scaleX);
     const startWidth = widths[colId] ?? clampTableColumnWidth(def.defaultWidth, def);
     activeResize = {
       colId,
       def,
       startX: event.clientX,
       startWidth,
+      scaleX,
       widths,
       pointerId: event.pointerId,
-      resizer
+      resizer,
+      moved: false
     };
     table.classList.add("col-resizing");
     try { resizer.setPointerCapture?.(event.pointerId); } catch { }
-    applyTableColumnWidths(table, { order: current.order, widths }, defs);
   });
 
   lifetime.listen(win, "pointermove", (event) => {
-    if (!activeResize) return;
-    const nextWidth = clampTableColumnWidth(
-      activeResize.startWidth + (event.clientX - activeResize.startX),
-      activeResize.def
-    );
+    if (!activeResize || event.pointerId !== activeResize.pointerId) return;
+    const dx = (event.clientX - activeResize.startX) / activeResize.scaleX;
+    if (!activeResize.moved && dx === 0) return;
+    activeResize.moved = true;
+    const nextWidth = clampTableColumnWidth(activeResize.startWidth + dx, activeResize.def);
     activeResize.widths[activeResize.colId] = nextWidth;
     applyTableColumnWidths(table, { order: current.order, widths: activeResize.widths }, defs);
   });
 
-  lifetime.listen(win, "pointerup", () => {
+  lifetime.listen(win, "pointerup", (event) => {
+    if (!activeResize || event.pointerId !== activeResize.pointerId) return;
     finishResize(true);
   });
 
-  lifetime.listen(win, "pointercancel", () => {
+  lifetime.listen(win, "pointercancel", (event) => {
+    if (!activeResize || event.pointerId !== activeResize.pointerId) return;
+    finishResize(false);
+  });
+
+  lifetime.listen(table, "lostpointercapture", (event) => {
+    if (!activeResize || event.pointerId !== activeResize.pointerId) return;
     finishResize(false);
   });
 
@@ -261,10 +282,7 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
       cell.classList.remove("drop-before", "drop-after");
     }
     const targetId = th?.dataset["colId"];
-    if (!th || !targetId || targetId === dragColId) {
-      dropTarget = null;
-      return;
-    }
+    if (!th || !targetId || targetId === dragColId) return;
     event.preventDefault();
     const dt = (event as unknown as DragEvent).dataTransfer;
     if (dt) dt.dropEffect = "move";
@@ -272,7 +290,6 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
     const rect = th.getBoundingClientRect();
     const place: "before" | "after" = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
     th.classList.add(place === "before" ? "drop-before" : "drop-after");
-    dropTarget = { colId: targetId, place };
   });
 
   lifetime.listen(table, "dragleave", (event) => {
@@ -288,24 +305,21 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
     event.preventDefault();
     const sourceId = dragColId;
     const th = findHeader(event.target, table, tableId);
-    const targetId = th?.dataset["colId"] ?? dropTarget?.colId ?? null;
-    let place: "before" | "after" = dropTarget?.place ?? "before";
-    if (th && targetId && targetId !== sourceId && (!dropTarget || dropTarget.colId !== targetId)) {
-      const rect = th.getBoundingClientRect();
-      place = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
-    }
+    const targetId = th?.dataset["colId"] ?? null;
 
     dragColId = null;
     clearDropIndicators();
 
-    if (!targetId || targetId === sourceId) return;
+    if (!th || !targetId || targetId === sourceId) return;
+    const rect = th.getBoundingClientRect();
+    const place: "before" | "after" = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
+
     const nextOrder = current.order.filter((id) => id !== sourceId);
     const targetIndex = nextOrder.indexOf(targetId);
     if (targetIndex === -1) return;
     nextOrder.splice(place === "before" ? targetIndex : targetIndex + 1, 0, sourceId);
 
     current = normalizeTableColumnLayout({ order: nextOrder, widths: current.widths }, defs);
-    applyTableColumnWidths(table, current, defs);
     onCommit(current);
   });
 
@@ -322,7 +336,7 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
       applyTableColumnWidths(table, current, defs);
     },
     dispose(): void {
-      clearResizeState();
+      finishResize(false);
       dragColId = null;
       clearDropIndicators();
       lifetime.dispose();
