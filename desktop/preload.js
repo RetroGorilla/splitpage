@@ -186,6 +186,10 @@ if (location.origin === "splitpage://app") {
     openVideoPath(storedPath, size) {
       return Number.isSafeInteger(size) ? invoke("splitpage:video-path-open", String(storedPath || ""), size) : invoke("splitpage:video-path-open", String(storedPath || ""));
     },
+    revealPath(storedPath) {
+      return typeof storedPath != "string" ? Promise.resolve({ ok: !1, code: "REFUSED" }) : invoke("splitpage:reveal-path", storedPath);
+    },
+    pickAssetPath: () => invoke("splitpage:pick-asset-path"),
     bundleVideoFile(token, job, onProgress) {
       const id = String(job || "");
       return bundleJob(id, onProgress, () => invoke("splitpage:bundle-file", String(token || ""), id));

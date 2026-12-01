@@ -303,6 +303,11 @@ if (location.origin === "splitpage://app") {
       if (Number.isSafeInteger(size)) return invoke("splitpage:video-path-open", String(storedPath || ""), size);
       return invoke("splitpage:video-path-open", String(storedPath || ""));
     },
+    revealPath(storedPath) {
+      if (typeof storedPath !== "string") return Promise.resolve({ ok: false, code: "REFUSED" });
+      return invoke("splitpage:reveal-path", storedPath);
+    },
+    pickAssetPath: () => invoke("splitpage:pick-asset-path"),
 
     bundleVideoFile(token, job, onProgress) {
       const id = String(job || "");
