@@ -6,6 +6,7 @@ import { buildTree } from "./tree.ts";
 import type { TreeOptions, TreeParent } from "./tree.ts";
 import type { TagName } from "../document/tags.ts";
 import { liveMarkdownChars } from "../document/text-policy.ts";
+import type { MarkdownLinkSpan } from "../document/text-policy.ts";
 
 export type PlainTextOptions = { directions?: string | null | undefined; cues?: string | null | undefined };
 
@@ -67,7 +68,7 @@ export function spokenText(cell: CellInput): string {
   return toPlainText(cell, { directions: "omit", cues: "omit" });
 }
 
-const MD_MARKS = ["href", "hl", "u", "b", "i", "s"] as const;
+const MD_MARKS = ["dir", "href", "hl", "u", "b", "i", "s"] as const;
 
 type MdMark = (typeof MD_MARKS)[number];
 
@@ -98,19 +99,30 @@ const MD_PUNCT = /[\p{P}\p{S}]/u;
 function mdChars(cell: CellInput, legacy: boolean): MdChar[] {
   const chars: MdChar[] = [];
   const runs = withoutWho(cell);
+  let directionSpan = false;
   runs.forEach(function (r, ri) {
     const m: MdMarks = {};
-    MD_MARKS.forEach(function (k) { if (r.marks[k]) m[k] = r.marks[k]; });
+    MD_MARKS.forEach(function (k) { if (k !== "dir" && r.marks[k]) m[k] = r.marks[k]; });
     const dir = isDirRun(r);
+    const starts = dir && !isDirRun(runs[ri - 1]);
+    if (starts && !legacy) {
+      directionSpan = false;
+      for (let i = ri; isDirRun(runs[i]); i++) {
+        if (/[()]/.test((runs[i] as Run).text)) { directionSpan = true; break; }
+      }
+    }
+    if (dir && directionSpan) m.dir = true;
     if (dir && legacy) m.i = true;
     if (r.marks.cue) m.i = true;
     function bracket(ch: string, outside: Run | undefined): void {
       if (legacy) { chars.push({ ch: ch, m: { i: true } }); return; }
       const shared: MdMarks = {};
       MD_MARKS.forEach(function (k) { if (outside && m[k] && outside.marks[k] === m[k]) shared[k] = m[k]; });
-      chars.push({ ch: ch, m: shared }, { ch: ch, m: Object.assign({}, shared) });
+      if (directionSpan) shared.dir = true;
+      chars.push({ ch: ch, m: shared });
+      if (!directionSpan) chars.push({ ch: ch, m: Object.assign({}, shared) });
     }
-    if (dir && !isDirRun(runs[ri - 1])) bracket("(", runs[ri - 1]);
+    if (starts) bracket("(", runs[ri - 1]);
     Array.from(r.text).forEach(function (ch) { chars.push({ ch: ch, m: Object.assign({}, m) }); });
     if (dir && !isDirRun(runs[ri + 1])) bracket(")", runs[ri + 1]);
   });
@@ -192,8 +204,18 @@ function mdClose(open: MdOpen): MdToken {
 }
 
 function mdEscaped(tokens: readonly MdToken[], strs: readonly string[]): string[] {
-  const all = strs.join(""), live = liveMarkdownChars(all);
+  const all = strs.join("");
+  const links: MarkdownLinkSpan[] = [];
+  let open = 0;
   let from = 0;
+  strs.forEach(function (s, n) {
+    const token = tokens[n] as MdToken;
+    if (token.open === "href") open = from;
+    if (token.close === "href") links.push({ open, close: from, end: from + s.length });
+    from += s.length;
+  });
+  const live = liveMarkdownChars(all, links);
+  from = 0;
   return strs.map(function (s, n) {
     const at = from;
     from += s.length;
@@ -213,6 +235,7 @@ function mdRender(tokens: readonly MdToken[], asHtml: Record<number, true>, lega
   const strs = tokens.map(function (t) {
     if (t.text !== undefined) return legacy && linkDepth ? t.text.replace(/([[\]()])/g, "\\$1") : t.text;
     const k = (t.open || t.close) as MdMark;
+    if (k === "dir") return t.open ? '<span class="stage-dir">' : "</span>";
     if (k === "href") {
       if (t.open) { linkDepth++; return "["; }
       linkDepth--;
@@ -268,6 +291,16 @@ function mdRuleOf3(a: MdRun, b: MdRun): boolean {
 
 function mdSettle(tokens: readonly MdToken[], legacy: boolean): string {
   const asHtml: Record<number, true> = {};
+  if (!legacy) {
+    // why: literal delimiters must not force a reader to decode backslashes outside the runs they delimit.
+    const stars = tokens.some(function (t) { return t.text?.includes("*"); });
+    const tildes = tokens.some(function (t) { return t.text?.includes("~"); });
+    for (const token of tokens) {
+      if ((stars && (token.open === "b" || token.open === "i")) || (tildes && token.open === "s")) {
+        asHtml[token.pair] = true;
+      }
+    }
+  }
   for (;;) {
     const strs = mdRender(tokens, asHtml, legacy);
     const runOf = mdRuns(tokens, strs, asHtml);

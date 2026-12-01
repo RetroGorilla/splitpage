@@ -176,6 +176,9 @@ test("legacyMdToHtml reads a backslash as before unless it stops a character bei
   }
   assert.match(legacyMdToHtml("[x](https://e.x/a\\_b)"), /href="https:\/\/e\.x\/a\\_b"/);
   assert.equal(legacyMdToHtml("*a\\_b* and \\_c\\_"), "<em>a\\_b</em> and \\_c\\_");
+  assert.equal(legacyMdToHtml("*x\\*y* and C:\\temp\\* ~~z~~ and C:\\temp\\~"),
+    "<em>x&#42;y</em> and C:\\temp\\* <s>z</s> and C:\\temp\\~");
+  assert.equal(legacyMdToHtml("\\*x\\* then C:\\temp\\*"), "&#42;x&#42; then C:\\temp\\*");
 });
 
 test("truncateForPreview cuts at a unit count with an ellipsis and never splits a pair", () => {

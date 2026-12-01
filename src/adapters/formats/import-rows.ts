@@ -36,7 +36,7 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
       id: makeId(),
       visualText: sanitizeHtml(legacyMdToHtml(visual)),
       imageRef: importedImageRef(image),
-      audioText: audioDirectionsHtml(sanitizeHtml(legacyMdToHtml(r.audioText || "")))
+      audioText: audioDirectionsHtml(sanitizeHtml(legacyMdToHtml(r.audioText || "", true)))
     };
   });
 }

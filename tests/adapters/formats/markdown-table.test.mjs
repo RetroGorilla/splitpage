@@ -352,6 +352,39 @@ test("an export or schema-1 script written before escapes reopens its backslashe
   assert.deepEqual(cells(old.rows), [["C:\\props\\_camera", "Call \\!"]]);
 });
 
+test("a stacked export keeps backslashes in link destinations", () => {
+  const href = String.raw`https://e.x/?q=a\]b&x=1&literal=\[*a*~~b~~`;
+  const doc = migrateRows({ schema: 2, title: "Links", rows: [
+    { id: "r1", visualText: "", audioText: 'C:\\temp\\] <a href="' + href.replaceAll("&", "&amp;") + '">go ] now [\\</a>', status: "todo" }
+  ] });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  assert.ok(md.includes(href));
+  assert.ok(md.includes(String.raw`C:\temp\]`));
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.deepEqual(cells(rows), cells(doc.rows));
+});
+
+test("a link in an earlier stacked export or schema-1 script leaves unrelated backslashes alone", () => {
+  const text = String.raw`C:\temp\] [go](https://e.x/?q=a\]b)`;
+  const expected = String.raw`C:\temp\] <a href="https://e.x/?q=a\]b" target="_blank" rel="noopener">go</a>`;
+  const md = "# Old\n\n_1 beat · 0:01 running time_\n\n### Beat 01 · 00:00\n\n**To do** · Read 0:01\n\n" + text + "\n";
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  const old = migrateRows({ schema: 1, title: "Old", rows: [{ id: "r1", visualText: "", audioText: text, status: "todo" }] });
+  assert.deepEqual([rows[0].audioText, old.rows[0].audioText], [expected, expected]);
+});
+
+test("a stacked export reopens directions that contain parentheses", () => {
+  const doc = migrateRows({ schema: 2, title: "Directions", rows: [
+    { id: "r1", visualText: "", audioText: 'Hello <span class="stage-dir">hold <strong>(quietly)</strong></span> now.', status: "todo" },
+    { id: "r2", visualText: "", audioText: 'Go <span class="stage-dir">C:\\temp\\(pause)\\</span> then <span class="stage-dir">beat</span>.', status: "todo" }
+  ] });
+  loadTestDocument(doc);
+  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
+  const rows = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.deepEqual(rows.map((r) => cellOf(r.audioText)), doc.rows.map((r) => cellOf(r.audioText)));
+});
+
 test("a stacked export reopens a direction as a direction and italic brackets as italic text", () => {
   const DIR = (inner) => `<span class="stage-dir">${inner}</span>`;
   const doc = migrateRows({
@@ -373,7 +406,7 @@ test("a stacked export reopens seeded Audio with directions among Markdown's own
   const pick = (xs) => xs[Math.floor(next() * xs.length)];
   const word = (alphabet) => Array.from({ length: 1 + Math.floor(next() * 6) }, () => pick(alphabet)).join("");
   const loose = ["a", "b", " ", "*", "~", "~~", "\\", "[", "]", "(", ")", "](", "_"];
-  const inner = ["a", "b", " ", "*", "~", "\\", "[", "]", "_"];
+  const inner = ["a", "b", " ", "*", "~", "\\", "[", "]", "_", "(", ")"];
   const cell = () => "q" + Array.from({ length: 1 + Math.floor(next() * 4) }, () => {
     const k = next(), dir = '<span class="stage-dir">x' + word(inner) + "x</span>";
     return k < 0.3 ? dir : k < 0.45 ? "<strong>x" + word(loose) + " " + dir + "x</strong>" : k < 0.6 ? "<em>x" + word(loose) + "x</em>" : word(loose);

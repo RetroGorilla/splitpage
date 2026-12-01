@@ -149,37 +149,123 @@ export function escapeHtml(s: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
-const MD_ESCAPABLE = /[*~[\]]/;
 
-// why: a backslash only escapes a character this reader could take as formatting, so text written
-// before escapes existed, such as C:\props\_camera, reads as it always did.
-export function liveMarkdownChars(text: string): boolean[] {
-  const keep: boolean[] = [], at: number[] = [], live: boolean[] = [];
-  let bare = "", escapable = false;
-  for (let i = text.length - 1; i >= 0; i--) {
-    const ch = text.charAt(i);
-    if (ch !== "\\") escapable = MD_ESCAPABLE.test(ch);
-    keep[i] = ch !== "\\" || !escapable;
-  }
-  for (let i = 0; i < text.length; i++) {
-    live[i] = false;
-    if (keep[i]) { at.push(i); bare += text.charAt(i); }
-  }
-  const stars = bare.split("*").length > 2, struck = bare.indexOf("~~") !== -1;
-  const linked = /\]\([^)\s]+\)/.test(bare);
-  for (let k = 0; k < bare.length; k++) {
-    const ch = bare.charAt(k);
-    if (ch === "*" ? stars : ch === "~" ? struck : linked && (ch === "[" || ch === "]")) {
-      live[at[k] as number] = true;
+export type MarkdownLinkSpan = { open: number; close: number; end: number };
+
+function markdownLinkSpans(text: string, known: readonly MarkdownLinkSpan[]): MarkdownLinkSpan[] {
+  const spans: MarkdownLinkSpan[] = [];
+  function scan(from: number, to: number): void {
+    const gap = text.slice(from, to);
+    if (!gap.includes("](")) return;
+    let start = 0;
+    function escapedClosers(end: number): void {
+      for (const match of gap.slice(start, end).matchAll(/\[[^[\]]+\\\](\([^\s)]+\))/g)) {
+        const open = from + start + match.index, end = open + match[0].length;
+        spans.push({ open, close: end - (match[1] as string).length - 1, end });
+      }
     }
+    for (const match of gap.matchAll(/\[(?:\\[\\[\]]|[^\\[\]]|\\(?![\\[\]]))+\](\([^\s)]+\))/g)) {
+      escapedClosers(match.index);
+      const open = from + match.index, end = open + match[0].length;
+      spans.push({ open, close: end - (match[1] as string).length - 1, end });
+      start = end - from;
+    }
+    escapedClosers(gap.length);
+  }
+  let from = 0;
+  for (const link of known) {
+    scan(from, link.open);
+    spans.push(link);
+    from = link.end;
+  }
+  scan(from, text.length);
+  return spans;
+}
+
+function markdownDestinations(text: string, links: readonly MarkdownLinkSpan[]): boolean[] {
+  const destinations: boolean[] = Array(text.length).fill(false);
+  for (const { close, end } of links) destinations.fill(true, close + 1, end);
+  return destinations;
+}
+
+function markdownDelimiters(
+  text: string, links: readonly MarkdownLinkSpan[], destinations: readonly boolean[], writing: boolean
+): boolean[] {
+  const live: boolean[] = Array(text.length).fill(false);
+  for (const { open, close } of links) {
+    for (let i = open; i <= close; i++) live[i] = /[[\]]/.test(text.charAt(i));
+  }
+  if (!/[*~]/.test(text)) return live;
+  const bare: string[] = [], visible: string[] = [], escaped: string[] = [];
+  const at: number[] = [];
+  let slashes = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (destinations[i]) continue;
+    const ch = text.charAt(i);
+    if (ch === "\\") {
+      slashes++;
+      continue;
+    }
+    const delimiter = ch === "*" || ch === "~";
+    if (!delimiter && slashes) {
+      bare.push("\\");
+      visible.push("\\");
+      escaped.push("\\");
+      at.push(i - 1);
+    }
+    bare.push(ch);
+    visible.push(delimiter && slashes % 2 ? " " : ch);
+    escaped.push(delimiter && !(slashes % 2) ? " " : ch);
+    at.push(i);
+    slashes = 0;
+  }
+  const literal = bare.join(""), markup = visible.join(""), masked = escaped.join("");
+  for (const [delimiter, pairs, potential] of [
+    ["*", /\*{3}[^*\n]+\*{3}|\*\*[^*]+\*\*|\*[^*\n]+\*/g, /\*+[^*\n]+\*+|\*{2,}[^*]+\*{2,}|\*{2,}/g],
+    ["~", /~~[^~]+~~/g, /~~[\s\S]*~~/g]
+  ] as const) {
+    function mark(from: number, to: number): void {
+      for (let i = from; i < to; i++) if (literal.charAt(i) === delimiter) live[at[i] as number] = true;
+    }
+    function markPotential(text: string, from: number, to: number): void {
+      for (const match of text.slice(from, to).matchAll(potential)) {
+        mark(from + match.index, from + match.index + match[0].length);
+      }
+    }
+    if (writing) {
+      markPotential(literal, 0, literal.length);
+      continue;
+    }
+    let from = 0;
+    for (const match of markup.matchAll(pairs)) {
+      markPotential(masked, from, match.index);
+      from = match.index + match[0].length;
+      mark(match.index, from);
+    }
+    markPotential(masked, from, literal.length);
   }
   return live;
 }
 
+export function liveMarkdownChars(text: string, known: readonly MarkdownLinkSpan[]): boolean[] {
+  const links = markdownLinkSpans(text, known);
+  return markdownDelimiters(text, links, markdownDestinations(text, links), true);
+}
+
 function unescapeMarkdown(text: string): string {
-  const live = liveMarkdownChars(text);
+  const links = markdownLinkSpans(text, []);
+  const destinations = markdownDestinations(text, links);
+  const live = markdownDelimiters(text, links, destinations, false);
   let out = "";
   for (let i = 0; i < text.length; i++) {
+    if (destinations[i]) {
+      const from = i;
+      while (destinations[i + 1]) i++;
+      out += text.slice(from, i + 1).replace(/[*~[\]]|&lt;|&gt;/g, function (ch) {
+        return ch === "&lt;" ? "&#60;" : ch === "&gt;" ? "&#62;" : "&#" + ch.charCodeAt(0) + ";";
+      });
+      continue;
+    }
     let j = i;
     while (text.charAt(j) === "\\") j++;
     if (j === i) { out += text.charAt(i); continue; }
@@ -190,7 +276,7 @@ function unescapeMarkdown(text: string): string {
   return out;
 }
 
-export function legacyMdToHtml(text: unknown): string {
+export function legacyMdToHtml(text: unknown, directions = false): string {
   if (typeof text !== "string") return "";
   let out = unescapeMarkdown(escapeHtml(text));
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -202,10 +288,13 @@ export function legacyMdToHtml(text: unknown): string {
     out = out.replace(new RegExp("&lt;" + tag + "&gt;([\\s\\S]*?)&lt;\\/" + tag + "&gt;", "gi"), "<" + tag + ">$1</" + tag + ">");
   });
   out = out.replace(/&lt;br\s*\/?&gt;/gi, "<br>");
-  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m: string, label: string, url: string) {
+  out = out.replace(/\[([^[\]]+)\]\(([^)\s]+)\)/g, function (m: string, label: string, url: string) {
     const safe = safeHref(url);
     return safe ? '<a href="' + safe + '" target="_blank" rel="noopener">' + label + '</a>' : m;
   });
+  if (directions) {
+    out = out.replace(/&lt;span class=&quot;stage-dir&quot;&gt;([\s\S]+?)&lt;\/span&gt;/g, '<span class="stage-dir">$1</span>');
+  }
   out = out.replace(/\n/g, "<br>");
   return out;
 }
