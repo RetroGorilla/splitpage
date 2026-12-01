@@ -1,6 +1,6 @@
 import { isDirRun, normalizeCell, projection } from "./runs.ts";
 import type { CellInput, Run } from "./runs.ts";
-import { clamp, clampRange, deleteRange, explode, isDirChar, markThroughout, setMark } from "./edits.ts";
+import { clamp, clampRange, deleteRange, explode, insertText, isDirChar, markThroughout, setMark } from "./edits.ts";
 import type { EditedCell, TextSpan, Char, TextChar } from "./edits.ts";
 
 type DirectionToggle = { from: number; to: number; off: boolean };
@@ -50,8 +50,15 @@ export function directionShortcut(cell: CellInput, pos: number): EditedCell | nu
   }
   const lead = inner.length - inner.replace(/^\s+/, "").length;
   const trail = inner.length - inner.replace(/\s+$/, "").length;
-  const next = deleteRange(deleteRange(cell, pos - 2, pos), open, open + 2);
-  return { cell: setMark(next, open + lead, pos - 4 - trail, "dir", true), end: pos - 4 };
+  let next = deleteRange(deleteRange(cell, pos - 2, pos), open, open + 2);
+  let from = open + lead, end = pos - 4;
+  if (!trail && isDirChar(chars[pos])) next = insertText(next, end, " ", {});
+  if (!lead && isDirChar(chars[open - 1])) {
+    next = insertText(next, from, " ", {});
+    from++;
+    end++;
+  }
+  return { cell: setMark(next, from, end - trail, "dir", true), end };
 }
 
 export function importDirections(cell: CellInput): Run[] {
