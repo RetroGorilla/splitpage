@@ -1,5 +1,5 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
-import { MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import { MD_EXPORT_TAIL_RE, STACKED_COMMONMARK, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
 
 function splitImportText(text: string, mode: string) {
   const norm = String(text || "").replace(/\r\n/g, "\n").trim();
@@ -53,9 +53,12 @@ function parseStackedMarkdownExport(text: string) {
   let i = 0;
   while (i < lines.length && !(lines[i] as string).trim()) i++;
   if (i === lines.length || !/^#\s+\S/.test((lines[i] as string))) return null;
+  let commonMark = false;
   for (i++; i < lines.length && !MD_BEAT_HEADING_RE.test((lines[i] as string).trim()); i++) {
     if (isStackedSectionHeading(lines, i)) { i++; continue; }
-    if ((lines[i] as string).trim() && !MD_BEAT_META_RE.test((lines[i] as string).trim())) return null;
+    const line = (lines[i] as string).trim();
+    if (line && !MD_BEAT_META_RE.test(line)) return null;
+    if (line.endsWith(STACKED_COMMONMARK + "_")) commonMark = true;
   }
   if (i === lines.length) return null;
 
@@ -86,10 +89,11 @@ function parseStackedMarkdownExport(text: string) {
       for (k++; k < sc.length && (sc[k] as string).trim(); k++) visual.push((sc[k] as string));
     }
     const audio = sc.slice(k).join("\n").trim();
-    return {
+    const row = {
       visualText: cellText(visual.join("\n")).trim(),
       audioText: /^(?:_\(blank scene\)_|_\(blank beat\)_)$/.test(audio) ? "" : cellText(audio)
     };
+    return commonMark ? { ...row, commonMark: true } : row;
   });
 }
 

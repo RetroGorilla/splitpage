@@ -326,9 +326,9 @@ test("a Splitpage .docx reopens with its directions as directions; ((…)) in a 
   assert.equal(rows[1].audioText, "Then (quietly) on.", "single brackets are prose");
 });
 
-test("the other exports print it as (beat)", () => {
+test("the other exports print it as (beat); the stacked Markdown as ((beat)), so it reopens as one", () => {
   withState(directionDoc(), () => {
-    assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. *(beat)* Today, the kettle."));
+    assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. ((beat)) Today, the kettle."));
     assert.ok(buildCsv(liveDoc()).includes("Welcome back. (beat) Today, the kettle."));
   });
 });
