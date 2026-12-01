@@ -24,7 +24,8 @@ import { beatFacts, scriptSceneFacts, breakdownRows, commentBodyText, commentEnt
 import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
-import { toMarkdown, toPlainText } from "../../core/text/projections.ts";
+import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
+import { signStackedMarkdown } from "./stacked-markdown.ts";
 
 type Row = Frozen<DocumentRow>;
 interface MarkdownOptions {
@@ -102,8 +103,9 @@ function mdMarkerRun(numbers: number[], marks: Marks): Run {
 }
 
 function markdownWithMarkers(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices): string {
-  const cell = services.cellOf(html);
-  if (!cell.some(function (r) { return r.marks && r.marks.cmt; })) return toMarkdown(cell);
+  const escaped = escapeCommonMark(services.cellOf(html));
+  const cell = escaped.runs;
+  if (!cell.some(function (r) { return r.marks && r.marks.cmt; })) return toCommonMark(escaped);
   const out: Run[] = [];
   cell.forEach(function (r, i) {
     const ids = r.marks && r.marks.cmt;
@@ -132,11 +134,16 @@ function markdownWithMarkers(html: unknown, nums: Readonly<Record<string, number
     carry("dir"); carry("cue"); carry("href");
     out.push(mdMarkerRun(ending, carried));
   });
-  return toMarkdown(out);
+  return toCommonMark({ runs: out });
 }
 
 function mdHardBreaks(md: string): string {
   return md.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
+}
+
+function mdCellMarkdown(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices): string {
+  // why: a cell line starting with "#" would read back as a beat, section or tail heading and end the beat.
+  return mdHardBreaks(markdownWithMarkers(html, nums, services)).replace(/^(\s*)#/gm, "$1\\#");
 }
 
 function mdLine(value: unknown): string {
@@ -265,12 +272,14 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   const headings = new Map(scriptSceneFacts(doc, beats).map(group => [group.start, group]));
   const nums = doc.commentNumbers;
   const lines: string[] = [];
-  lines.push("# " + facts.title);
+  let metaAt = -1;
+  lines.push("# " + (mdLine(facts.title) || "Untitled Script"));
   lines.push("");
   if (!doc.beats.length) {
     lines.push("_No beats yet._");
     lines.push("");
   } else {
+    metaAt = lines.length;
     lines.push("_" + exportMetaLine(facts) + "_");
     lines.push("");
   }
@@ -299,12 +308,12 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
         : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_"));
     });
     if (vlinks.length) lines.push("");
-    const vmd = mdHardBreaks(markdownWithMarkers(row.visualText, nums, services));
+    const vmd = mdCellMarkdown(row.visualText, nums, services);
     if (vmd) {
       lines.push("*Visual —* " + vmd);
       lines.push("");
     }
-    const amd = mdHardBreaks(markdownWithMarkers(row.audioText, nums, services));
+    const amd = mdCellMarkdown(row.audioText, nums, services);
     if (amd) {
       lines.push(amd);
       lines.push("");
@@ -316,7 +325,7 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
     lines.push("");
   });
   if (!limit) appendMarkdownTail(lines, doc, { export: true }, services);
-  return lines.join("\n");
+  return metaAt < 0 ? lines.join("\n") : signStackedMarkdown(lines, metaAt);
 }
 
 function markdownSectionName(name: string): string {

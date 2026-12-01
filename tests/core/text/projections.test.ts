@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
-import { OMIT_CLOSES, spokenText, toDocxRuns, toMarkdown, toPlainText } from "../../../src/core/text/projections.ts";
+import { OMIT_CLOSES, escapeCommonMark, spokenText, toCommonMark, toDocxRuns, toMarkdown, toPlainText } from "../../../src/core/text/projections.ts";
 import { B, COMBINED_E, GRIN, NBSP, SHALOM, T, TECHNOLOGIST, randomCells } from "./cells.ts";
 
 const RANDOM = randomCells(19, 200);
@@ -49,6 +49,26 @@ test("Markdown: links escape their brackets, blank lines collapse, and the ends 
   assert.equal(toMarkdown([T("SFX: rain", { cue: true })]), "*SFX: rain*");
   assert.equal(toMarkdown([T("<u>", { u: true })]), "<u><u></u>");
   assert.equal(toMarkdown([B("bs1"), T(" drone", { hl: true })]), "B-roll: <mark>drone</mark>");
+});
+
+const cm = (cell: Parameters<typeof escapeCommonMark>[0]): string => toCommonMark(escapeCommonMark(cell));
+
+test("CommonMark: the stacked export escapes only what CommonMark would read as Markdown", () => {
+  assert.equal(cm([T("*a* ~~b~~ a_b _c_ 2~3 C:\\Users C:\\ [1] [x](y) <u> < 5 (laughs) & `t` !")]),
+    "\\*a\\* \\~\\~b\\~\\~ a_b \\_c\\_ 2~3 C:\\Users C:\\\\ [1] [x\\](y) \\<u> < 5 (laughs) & `t` !");
+  assert.equal(cm([T("C:\\"), T("x", { i: true })]), "C:\\\\*x*");
+  assert.equal(cm([T("go [1]", { href: "https://e.x/a_(b)&amp;\\" })]), "[go \\[1\\]](https://e.x/a_\\(b\\)\\&amp;\\\\)");
+  assert.equal(cm([T("go", { href: "https://e.x/a b<c>" })]), "[go](<https://e.x/a b\\<c\\>>)");
+});
+
+test("CommonMark: a direction is written ((…)), its own brackets escaped where they would end or start one", () => {
+  assert.equal(cm([T("Hello "), T("beat", { dir: true }), T(" world")]), "Hello ((beat)) world");
+  assert.equal(cm([T("x("), T("y)", { dir: true }), T(")")]), "x\\(((y\\))))");
+  assert.equal(cm([T("((typed)) (a) b) ((")]), "\\((typed)) (a) b) \\(\\(");
+  assert.equal(cm([T("hold (quietly) ok", { dir: true })]), "((hold (quietly\\) ok))");
+  assert.equal(cm([T("hold (quietly)ok", { dir: true })]), "((hold (quietly)ok))");
+  assert.equal(cm([T("one\n\ntwo", { dir: true })]), "((one\n\ntwo))");
+  assert.equal(cm([T("a ", { dir: true }), T("b", { dir: true, b: true })]), "((a **b**))");
 });
 
 test("Markdown: a blank line drops every mark, so no emphasis or link spans a paragraph break", () => {

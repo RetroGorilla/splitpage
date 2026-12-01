@@ -780,9 +780,25 @@ until step 4.
      `toMarkdown`'s for none in a table cell and 4–5 as paragraphs — each
      a line starting with four spaces after a blank line, an indented code
      block, which the HTML walker wrote the same — and never for a cell
-     the old one rendered right. Text is written as it is, as before: an
-     asterisk typed into a cell is not escaped. Import reads the three
-     fallback elements back (`legacyMdToHtml`).
+     the old one rendered right. `toMarkdown` writes text as it is: an
+     asterisk typed into a cell is not escaped, and the `.md` project's
+     table still uses it. The stacked export writes
+     `toCommonMark(escapeCommonMark(cell))` instead: the same settling, with
+     literal Markdown punctuation backslash-escaped per CommonMark and a
+     direction as `((beat))`. A cell line starting with `#` is written
+     `\#`, so it never reads back as a heading, and the title is one line
+     (`Untitled Script` when blank). Its meta line ends in
+     `<!-- CommonMark sha256:<hex> -->`, the SHA-256 of the whole export
+     (line endings as LF, ends trimmed) with that marker written as
+     `<!-- CommonMark -->`. The writer and the check share one function for
+     that text, and the export is written with LF line endings only, so a
+     carriage return in any field (a comment author, a note) cannot break
+     the checksum. Open… and Paste a script… read a file with
+     markdown-it (`stackedMarkdownCell`,
+     `src/adapters/formats/stacked-markdown.ts`) only when the marker's
+     checksum matches, so every cell reads back as it was written. Any
+     other file, including a hand-edited export, is read as before
+     (`legacyMdToHtml`).
    - **The production index** (`tagsInField`) counts one mention per
      stretch of one tag in the model, not per tag span. On shapes older
      copies of the app stored they differ — two spans of one tag side by
