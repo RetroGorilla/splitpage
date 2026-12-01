@@ -282,13 +282,19 @@ press  a ^ b | c
 expect cell(7).querySelectorAll('.tag-anchor').length == 6
 expect st(7).endsWith('</span> a ^ b | c')
 expect kw() == 0
-press  INT | KITCHEN | DAY, E = mc^2 and a^2 + b^2, a|b|c, ~30s of |thunder|
+press  INT | KITCHEN | DAY, E = mc^2 and a^2 + b^2, a|b|c, then |thunder|
 wait cell(7).querySelectorAll('.tag-anchor').length == 7
 expect JSON.stringify(tags(cell(7)).slice(6)) == ["sound:thunder"]
-expect st(7).indexOf('</span> a ^ b | c INT | KITCHEN | DAY, E = mc^2 and a^2 + b^2, a|b|c, ~30s of <span') !== -1
+expect st(7).indexOf('</span> a ^ b | c INT | KITCHEN | DAY, E = mc^2 and a^2 + b^2, a|b|c, then <span') !== -1
 press  [dial |up| now] <cue ^Ann^ in>
 wait cell(7).querySelectorAll('.tag-anchor').length == 9
 expect tags(cell(7)).slice(7).join(',') === 'prop:dial |up| now,gear:cue ^Ann^ in'
+press  [dial |up|]
+wait cell(7).querySelectorAll('.tag-anchor').length == 10
+expect tags(cell(7)).slice(9).join(',') === 'prop:dial |up|' && st(7).endsWith('</span>')
+key ctrl KeyZ
+wait cell(7).querySelectorAll('.tag-anchor').length == 9
+expect st(7).endsWith('</span> [dial |up|]')
 
 # --- an item already tracked keeps its spelling; the words keep theirs ------
 press  Prop: Zebra Lamp

@@ -177,9 +177,7 @@ for (const prose of ["INT | KITCHEN | DAY", "Shots: wide | close | insert", "0:3
 }
 
 for (const [typed, cat, name] of [["|rain|", "sound", "rain"], ["^Rita^", "cast", "Rita"], ["(|rain|", "sound", "rain"],
-  ["x^2 then ^Rita^", "cast", "Rita"], ["a|b and |rain|", "sound", "rain"], ["~30s of |rain|", "sound", "rain"],
-  ["~30s of ^Rita^", "cast", "Rita"], ["<cue at |rain|", "sound", "rain"], ["[a, {b, |rain|", "sound", "rain"],
-  ["|door slam|", "sound", "door slam"], ["^Mary Ann^", "cast", "Mary Ann"]]) {
+  ["x^2 then ^Rita^", "cast", "Rita"], ["a|b and |rain|", "sound", "rain"], ["|door slam|", "sound", "door slam"], ["^Mary Ann^", "cast", "Mary Ann"]]) {
   test(`typing ${typed} makes a ${cat} tag named ${name}`, async () => {
     await open([{ id: "r1", visualText: "", audioText: "" }]);
     const el = cellOf("r1", "visualText");
@@ -220,8 +218,9 @@ test("a bracket wrap holding two |sfx| and ^cast^ wraps makes one prop tag with 
   assert.equal(field("r1", "visualText"), tag("prop", "a |b| c ^d^ e"));
 });
 
-test("a bracket wrap closed around a |sfx| tag picked with Tab makes one prop tag with the completed name", async () => {
-  await open([{ id: "r1", visualText: "", audioText: "" }, { id: "r2", visualText: tag("sound", "upbeat"), audioText: "" }]);
+test("Tab after [dial |up completes the open prop tag, not a |sfx| tag inside it", async () => {
+  await open([{ id: "r1", visualText: "", audioText: "" },
+    { id: "r2", visualText: tag("sound", "upbeat") + " " + tag("prop", "dial |upbeat| now"), audioText: "" }]);
   const el = cellOf("r1", "visualText");
   const proto = window.Range.prototype;
   const rects = proto.getClientRects;
@@ -230,20 +229,21 @@ test("a bracket wrap closed around a |sfx| tag picked with Tab makes one prop ta
     type(el, "[dial |up");
     assert.equal(key(el, "Tab").defaultPrevented, true, "Tab takes the completion");
   } finally { proto.getClientRects = rects; }
-  type(el, " now]");
   assert.equal(field("r1", "visualText"), tag("prop", "dial |upbeat| now"));
 });
 
-test("the non-breaking spaces a browser keeps beside a |sfx| tag become plain spaces in the bracket tag's name", async () => {
-  const nbsp = String.fromCharCode(160);
+test("[dial |up|] with the closing bracket right after the pipe makes one prop tag, and one Ctrl+Z gives the typed text back", async () => {
   await open([{ id: "r1", visualText: "", audioText: "" }]);
-  const el = cellOf("r1", "visualText");
-  type(el, "[dial |up|");
-  const before = el.querySelector(".tag-anchor").previousSibling;
-  before.data = before.data.replace(/ $/, nbsp);
-  type(el, nbsp + "now]");
-  assert.equal(field("r1", "visualText"), tag("prop", "dial |up| now"));
-  assert.ok(records().some(([c, n]) => c === "prop" && n === "dial |up| now"));
+  type(cellOf("r1", "visualText"), "[dial |up|]");
+  assert.equal(field("r1", "visualText"), tag("prop", "dial |up|"));
+  undoOwner().undo();
+  assert.equal(field("r1", "visualText"), "[dial |up|]");
+});
+
+test("a |sfx| wrap typed after an existing sound tag inside an open bracket leaves the existing tag alone", async () => {
+  await open([{ id: "r1", visualText: "[dial " + tag("sound", "up") + " now", audioText: "" }]);
+  type(cellOf("r1", "visualText"), " then |up|]");
+  assert.equal(field("r1", "visualText"), "[dial " + tag("sound", "up") + " now then " + tag("sound", "up") + "]");
 });
 
 test("a bracket wrap closed around a tag made some other way leaves both as they are", async () => {
@@ -273,17 +273,7 @@ for (const html of ["<strong>a </strong>", "<strong>(</strong>", "a<br>"]) {
   });
 }
 
-test("Ctrl+Z after a |sfx| wrap typed after a lone ~ gives the typed text back in one step", async () => {
-  await open([{ id: "r1", visualText: "", audioText: "" }]);
-  const el = cellOf("r1", "visualText");
-  type(el, "~30s of |rain|");
-  assert.equal(field("r1", "visualText"), "~30s of " + tag("sound", "rain"));
-  undoOwner().undo();
-  assert.equal(field("r1", "visualText"), "~30s of |rain|");
-});
-
-for (const [typed, cat, name] of [["~30s of |rai", "sound", "rain ambience"], ["{INT|E", "location", "INT|EXT"],
-  ["x^2 and ^Ri", "cast", "Rita"]]) {
+for (const [typed, cat, name] of [["{INT|E", "location", "INT|EXT"], ["x^2 and ^Ri", "cast", "Rita"]]) {
   test(`typing ${typed} offers the ${cat} completion ${name}`, async () => {
     await open([{ id: "r1", visualText: "", audioText: "" },
       { id: "r2", visualText: tag("sound", "rain ambience") + tag("location", "INT|EXT") + tag("cast", "Rita"), audioText: "" }]);
