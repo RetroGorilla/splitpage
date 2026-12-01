@@ -19,7 +19,7 @@ export function mountHelpFeature(): HelpMount {
       notices: portNotices,
       preferences: { tourFinished: () => preferences().tourFinished() },
       viewFlags: { setTourOpen: (open) => viewFlags().setTourOpen(open) },
-      sidePanels: { closeAll: () => sidePanels().closeAll() }
+      sidePanels: { closeAll: () => sidePanels().closeAll(), close: (id) => sidePanels().close(id) }
     };
     const mounted: HelpMount = mountHelp(ports);
     return mounted;
