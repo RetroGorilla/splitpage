@@ -56,7 +56,7 @@
       {
         "id": "r2",
         "status": "todo",
-        "visualText": "<span class=\"broll-key\" data-broll-id=\"bs_keep\" contenteditable=\"false\">B-roll:</span> the gulls again<br><strong>B-roll:</strong> The Harbour",
+        "visualText": "<span class=\"broll-key\" data-broll-id=\"bs-load-901d3c05a29643a8b1695da0-1\" contenteditable=\"false\">B-roll:</span> the gulls again<br><strong>B-roll:</strong> The Harbour",
         "audioText": "Boats.",
         "imageRef": null,
         "updatedAt": "2026-03-01T09:00:00.000Z",
@@ -182,7 +182,8 @@
     ],
     "comments": [],
     "wordsPerMinute": 150,
-    "rev": 0
+    "rev": 0,
+    "brollKeys": true
   },
   "entries": [
     {
@@ -385,20 +386,20 @@
           "status": "unshot",
           "props": [],
           "origin": "script",
-          "id": "<minted-broll-id-3>",
+          "id": "bs-load-901d3c05a29643a8b1695da0-1",
           "name": "the gulls again",
           "desc": "",
           "audioRef": "Boats.",
           "location": ""
         }
       },
-      "id": "<minted-broll-id-3>",
+      "id": "bs-load-901d3c05a29643a8b1695da0-1",
       "name": "the gulls again",
       "desc": "",
       "rowId": "r2",
       "rowIndex": 1,
       "ordinal": 0,
-      "markerless": true,
+      "markerless": false,
       "orphaned": false,
       "status": "unshot",
       "reshoot": false,
@@ -463,14 +464,14 @@
           "status": "unshot",
           "props": [],
           "origin": "script",
-          "id": "<minted-broll-id-4>",
+          "id": "<minted-broll-id-3>",
           "name": "new wording",
           "desc": "",
           "audioRef": "Quiet quay now.",
           "location": "Quay"
         }
       },
-      "id": "<minted-broll-id-4>",
+      "id": "<minted-broll-id-3>",
       "name": "new wording",
       "desc": "",
       "rowId": "r3",
@@ -667,7 +668,7 @@
       "rec": {
         "stored": 6
       },
-      "id": "<minted-broll-id-5>",
+      "id": "<minted-broll-id-4>",
       "name": "drone sweep",
       "desc": "low and slow",
       "rowId": "r1",
@@ -691,7 +692,7 @@
       "rec": {
         "stored": 7
       },
-      "id": "<minted-broll-id-6>",
+      "id": "<minted-broll-id-5>",
       "name": "kettle steam rising",
       "desc": "",
       "rowId": "r1",
@@ -726,13 +727,13 @@
       "rec": {
         "stored": 8
       },
-      "id": "<minted-broll-id-7>",
+      "id": "bs-load-901d3c05a29643a8b1695da0-1",
       "name": "the gulls again",
       "desc": "",
       "rowId": "r2",
       "rowIndex": 1,
       "ordinal": 0,
-      "markerless": true,
+      "markerless": false,
       "orphaned": false,
       "status": "unshot",
       "reshoot": false,
@@ -795,7 +796,7 @@
       "rec": {
         "stored": 9
       },
-      "id": "<minted-broll-id-8>",
+      "id": "<minted-broll-id-6>",
       "name": "new wording",
       "desc": "",
       "rowId": "r3",
@@ -1040,7 +1041,7 @@
       "origin": "list"
     },
     {
-      "id": "<minted-broll-id-5>",
+      "id": "<minted-broll-id-4>",
       "name": "drone sweep",
       "desc": "low and slow",
       "status": "unshot",
@@ -1053,7 +1054,7 @@
       "origin": "script"
     },
     {
-      "id": "<minted-broll-id-6>",
+      "id": "<minted-broll-id-5>",
       "name": "kettle steam rising",
       "desc": "",
       "status": "unshot",
@@ -1066,7 +1067,7 @@
       "origin": "script"
     },
     {
-      "id": "<minted-broll-id-7>",
+      "id": "bs-load-901d3c05a29643a8b1695da0-1",
       "name": "the gulls again",
       "desc": "",
       "status": "unshot",
@@ -1079,7 +1080,7 @@
       "origin": "script"
     },
     {
-      "id": "<minted-broll-id-8>",
+      "id": "<minted-broll-id-6>",
       "name": "new wording",
       "desc": "",
       "status": "unshot",
@@ -1092,11 +1093,11 @@
       "origin": "script"
     }
   ],
-  "anchored": 5,
+  "anchored": 4,
   "visualAfterAnchoring": [
-    "<span class=\"broll-key\" data-broll-id=\"bs_keep\" contenteditable=\"false\">B-roll:</span> the gulls<br>over the pier<br><span class=\"broll-key\" data-broll-id=\"<minted-broll-id-5>\" contenteditable=\"false\">B-roll:</span> drone sweep<br>low and slow<br><span class=\"broll-key\" data-broll-id=\"<minted-broll-id-6>\" contenteditable=\"false\">b roll-</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">kettle</span> steam rising",
-    "<span class=\"broll-key\" data-broll-id=\"<minted-broll-id-7>\" contenteditable=\"false\">B-roll:</span> the gulls again<br><span class=\"broll-key\" data-broll-id=\"bs_harbour\" contenteditable=\"false\">B-roll:</span> The Harbour",
-    "<span class=\"broll-key\" data-broll-id=\"<minted-broll-id-8>\" contenteditable=\"false\">B-roll:</span> new wording<br><span class=\"broll-key\" data-broll-id=\"bs_held\" contenteditable=\"false\">B-roll:</span> held line",
+    "<span class=\"broll-key\" data-broll-id=\"bs_keep\" contenteditable=\"false\">B-roll:</span> the gulls<br>over the pier<br><span class=\"broll-key\" data-broll-id=\"<minted-broll-id-4>\" contenteditable=\"false\">B-roll:</span> drone sweep<br>low and slow<br><span class=\"broll-key\" data-broll-id=\"<minted-broll-id-5>\" contenteditable=\"false\">b roll-</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">kettle</span> steam rising",
+    "<span class=\"broll-key\" data-broll-id=\"bs-load-901d3c05a29643a8b1695da0-1\" contenteditable=\"false\">B-roll:</span> the gulls again<br><span class=\"broll-key\" data-broll-id=\"bs_harbour\" contenteditable=\"false\">B-roll:</span> The Harbour",
+    "<span class=\"broll-key\" data-broll-id=\"<minted-broll-id-6>\" contenteditable=\"false\">B-roll:</span> new wording<br><span class=\"broll-key\" data-broll-id=\"bs_held\" contenteditable=\"false\">B-roll:</span> held line",
     "Intro <span class=\"broll-key\" data-broll-id=\"bs_mid\" contenteditable=\"false\">B-roll:</span> mid-line key<br><span class=\"broll-key\" data-broll-id=\"bs_renamed\" contenteditable=\"false\">B-roll:</span> fresh name<br>with <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Tripod\" contenteditable=\"false\">the tripod</span>"
   ],
   "brollAfterAnchoring": [
@@ -1131,7 +1132,7 @@
       "rec": {
         "stored": 6
       },
-      "id": "<minted-broll-id-5>",
+      "id": "<minted-broll-id-4>",
       "name": "drone sweep",
       "desc": "low and slow",
       "rowId": "r1",
@@ -1155,7 +1156,7 @@
       "rec": {
         "stored": 7
       },
-      "id": "<minted-broll-id-6>",
+      "id": "<minted-broll-id-5>",
       "name": "kettle steam rising",
       "desc": "",
       "rowId": "r1",
@@ -1190,7 +1191,7 @@
       "rec": {
         "stored": 8
       },
-      "id": "<minted-broll-id-7>",
+      "id": "bs-load-901d3c05a29643a8b1695da0-1",
       "name": "the gulls again",
       "desc": "",
       "rowId": "r2",
@@ -1259,7 +1260,7 @@
       "rec": {
         "stored": 9
       },
-      "id": "<minted-broll-id-8>",
+      "id": "<minted-broll-id-6>",
       "name": "new wording",
       "desc": "",
       "rowId": "r3",

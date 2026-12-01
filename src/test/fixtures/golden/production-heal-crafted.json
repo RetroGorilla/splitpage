@@ -83,7 +83,8 @@
     "comments": [],
     "brollShots": [],
     "wordsPerMinute": 150,
-    "rev": 0
+    "rev": 0,
+    "brollKeys": true
   },
   "edited": [
     {
