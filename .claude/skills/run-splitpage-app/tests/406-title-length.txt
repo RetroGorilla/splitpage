@@ -15,8 +15,8 @@ eval var el = document.getElementById('doc-title'); el.focus(); el.select(); tru
 type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa tail
 wait F.state().title === 'a'.repeat(299)
 expect document.getElementById('doc-title').value === 'a'.repeat(299)
-eval F.openFile(new File([JSON.stringify({schema:2,title:film.repeat(151),rows:[{id:'a',audioText:'Hello.',visualText:'Shot',status:'todo'}]})],'e.splitpage')); true
-wait F.state().title === film.repeat(151)
+eval document.getElementById('doc-title').blur(); F.openFile(new File([JSON.stringify({schema:2,title:film.repeat(151),rows:[{id:'a',audioText:'Hello.',visualText:'Shot',status:'todo'}]})],'e.splitpage')); true
+wait F.state().title === film.repeat(151) && document.getElementById('doc-title').value === film.repeat(151)
 eval var el = document.getElementById('doc-title'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); true
 type x
 wait F.state().title === film.repeat(151) + 'x'
