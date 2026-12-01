@@ -8,7 +8,7 @@ import { test } from "node:test";
 const require = createRequire(import.meta.url);
 const { createShellIpc } = require("../ipc-shell.ts");
 
-function shellIpc({ script, testMode = false, pickLocalAsset = async () => null } = {}) {
+function shellIpc({ script, testMode = false, pickLocalAsset = async () => null, pathStyle } = {}) {
   const handlers = new Map();
   const testPathReveals = [];
   const revealed = [];
@@ -22,7 +22,7 @@ function shellIpc({ script, testMode = false, pickLocalAsset = async () => null 
       openPath: (target) => { opened.push(target); return Promise.resolve(""); }
     },
     pickLocalAsset, testMode, testPathReveals
-  });
+  }, pathStyle);
   registerShellIpc({ ipcHandle: (name, handler) => { handlers.set(name, handler); }, ipcOn() {}, ipcOnSync() {} });
   return {
     reveal: (target) => handlers.get("splitpage:reveal-path")(event, target),
@@ -88,11 +88,74 @@ test("refused paths never reach the shell", async (t) => {
   for (const target of [
     null, false, 42, { path: file }, "", "   ", "edit/gfx/\ttitle-card.mogrt", "bad\u007fname",
     "\\\\server\\share\\sound.wav", "//server/share/sound.wav", "/\\server/share/sound.wav",
-    "\\\\?\\C:\\sound.wav", "\\\\.\\C:\\sound.wav", "//?/C:/sound.wav",
-    "C:sound.wav", file + ":alternate", "edit/gfx/title-card.mogrt:alternate", "file:///sound.wav"
+    "\\\\?\\C:\\sound.wav", "\\\\.\\C:\\sound.wav", "//?/C:/sound.wav"
   ]) {
     assert.deepEqual(await ipc.reveal(target), { ok: false, code: "REFUSED" }, JSON.stringify(target));
   }
+  assert.deepEqual(ipc.revealed, []);
+  assert.deepEqual(ipc.opened, []);
+});
+
+test("Windows rejects drive-relative paths, alternate data streams, and URL-like input", async () => {
+  const ipc = shellIpc({ script: "C:\\post\\episode.splitpage", pathStyle: "win32" });
+  for (const target of ["C:sound.wav", "C:\\post\\sound.wav:alternate", "edit/sound.wav:alternate", "file:///sound.wav"]) {
+    assert.deepEqual(await ipc.reveal(target), { ok: false, code: "REFUSED" }, target);
+  }
+  assert.deepEqual(ipc.revealed, []);
+  assert.deepEqual(ipc.opened, []);
+});
+
+test("a mapped drive can reveal its resolved share while direct share input is refused", async (t) => {
+  const mapped = "Z:\\clips\\sound.wav";
+  const resolved = "\\\\server\\share\\clips\\sound.wav";
+  const realpath = t.mock.method(fs, "realpath", async (target) => {
+    assert.equal(target, mapped);
+    return resolved;
+  });
+  t.mock.method(fs, "stat", async (target) => {
+    assert.equal(target, resolved);
+    return { isFile: () => true, isDirectory: () => false };
+  });
+  const ipc = shellIpc({ pathStyle: "win32", pickLocalAsset: async () => mapped });
+  assert.equal(await ipc.pick(), mapped);
+  assert.deepEqual(await ipc.reveal(mapped), { ok: true });
+  assert.deepEqual(await ipc.reveal(resolved), { ok: false, code: "REFUSED" });
+  assert.equal(realpath.mock.callCount(), 1);
+  assert.deepEqual(ipc.revealed, [resolved]);
+  assert.deepEqual(ipc.opened, []);
+});
+
+test("POSIX preserves a timecode colon when picking and revealing an asset", async (t) => {
+  const script = "/post/episode.splitpage";
+  const file = "/post/edit/take 10:30.wav";
+  t.mock.method(fs, "realpath", async (target) => {
+    assert.equal(target, file);
+    return file;
+  });
+  t.mock.method(fs, "stat", async (target) => {
+    assert.equal(target, file);
+    return { isFile: () => true, isDirectory: () => false };
+  });
+  const ipc = shellIpc({ script, pathStyle: "posix", pickLocalAsset: async () => file });
+  const picked = await ipc.pick();
+  assert.equal(picked, "edit/take 10:30.wav");
+  assert.deepEqual(await ipc.reveal(picked), { ok: true });
+  assert.deepEqual(ipc.revealed, [file]);
+  assert.deepEqual(ipc.opened, []);
+});
+
+test("the resolved target still rejects control characters and special file types", async (t) => {
+  const resolved = ["/post/bad\u007fname.wav", "/dev/null"];
+  t.mock.method(fs, "realpath", async () => resolved.shift());
+  const stat = t.mock.method(fs, "stat", async (target) => {
+    assert.equal(target, "/dev/null");
+    return { isFile: () => false, isDirectory: () => false };
+  });
+  const ipc = shellIpc({ pathStyle: "posix" });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await ipc.reveal("/post/link.wav"), { ok: false, code: "REFUSED" });
+  }
+  assert.equal(stat.mock.callCount(), 1);
   assert.deepEqual(ipc.revealed, []);
   assert.deepEqual(ipc.opened, []);
 });
@@ -138,6 +201,13 @@ test("the picker preserves absolute paths outside the script directory or with a
   const { script, outside, file } = await assets(t);
   assert.equal(await shellIpc({ script, pickLocalAsset: async () => outside }).pick(), outside);
   assert.equal(await shellIpc({ pickLocalAsset: async () => file }).pick(), file);
+});
+
+test("the Windows picker keeps the absolute path when the script and asset are on different drives", async () => {
+  const script = "C:\\post\\episode.splitpage";
+  const file = "Z:\\post\\edit\\sound.wav";
+  const ipc = shellIpc({ script, pathStyle: "win32", pickLocalAsset: async () => file });
+  assert.equal(await ipc.pick(), file);
 });
 
 test("the picker returns null on cancellation, unsafe selection or a changed script", async (t) => {
