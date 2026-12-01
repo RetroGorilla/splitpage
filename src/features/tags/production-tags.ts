@@ -95,7 +95,7 @@ const TAG_SHORTCUTS: readonly TagShortcut[] = [
 const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
 const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
 
-const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 const SPACE_CHAR = /\s/;
 
 const INLINE_FORMAT = new Set(["A", "B", "CODE", "DEL", "EM", "I", "MARK", "S", "STRIKE", "STRONG", "SUB", "SUP", "U"]);
@@ -111,23 +111,54 @@ function crossesFormattingOnly(cellEl: Element, node: Node) {
   return true;
 }
 
-function codePointBefore(cellEl: Element, node: Text, at: number) {
-  const walker = document.createTreeWalker(cellEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  walker.currentNode = node;
-  let text = node.data.slice(0, at).replace(/\u200B/g, "");
-  while (!text) {
-    const prev = walker.previousNode();
-    if (!prev || prev === cellEl || !crossesFormattingOnly(cellEl, prev)) return "";
-    if (prev.nodeType === 3) text = (prev as Text).data.replace(/\u200B/g, "");
-  }
-  const last = text.charCodeAt(text.length - 1);
-  return last >= 0xDC00 && last <= 0xDFFF ? text.slice(-2) : text.slice(-1);
+const COMBINING = /\p{M}/u;
+const fromCode = String.fromCodePoint;
+const ZERO_WIDTH_SPACE = fromCode(0x200B);
+// why: joiners, variation selectors, skin tones and emoji tags only decorate the character before them,
+// so the word test reads that base character, and an emoji-style sequence never counts as a word
+const DECORATION_RANGES: readonly (readonly [number, number])[] =
+  [[0x200C, 0x200D], [0xFE00, 0xFE0F], [0xE0100, 0xE01EF], [0x1F3FB, 0x1F3FF], [0xE0020, 0xE007F]];
+const EMOJI_STYLE = new Set([fromCode(0xFE0F), fromCode(0x20E3)]);
+
+function isDecoration(ch: string) {
+  const code = ch.codePointAt(0) as number;
+  return COMBINING.test(ch) || DECORATION_RANGES.some(function (range) { return code >= range[0] && code <= range[1]; });
 }
 
-// why: | and ^ are common in prose (INT | DAY, x^2, a|b|c), so they wrap only words they touch,
-// and only when the opening symbol is not glued to a letter or digit before it
-function innerWrapOpens(cellEl: Element, node: Text, openAt: number) {
-  return !SPACE_CHAR.test(node.data.charAt(openAt + 1)) && !WORD_CHAR.test(codePointBefore(cellEl, node, openAt));
+function lastCodePoint(text: string) {
+  const last = text.charCodeAt(text.length - 1);
+  return last >= 0xDC00 && last <= 0xDFFF && text.length > 1 ? text.slice(-2) : text.slice(-1);
+}
+
+// why: | and ^ are common in prose (x^2, a|b|c), so a wrap does not open when its symbol is glued
+// to a letter or digit before it
+function gluedToWord(cellEl: Element, node: Text, at: number) {
+  const walker = document.createTreeWalker(cellEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  walker.currentNode = node;
+  let text = node.data.slice(0, at), emoji = false;
+  for (;;) {
+    text = text.split(ZERO_WIDTH_SPACE).join("");
+    while (text) {
+      const ch = lastCodePoint(text);
+      if (!isDecoration(ch)) return !emoji && WORD_CHAR.test(ch);
+      if (EMOJI_STYLE.has(ch)) emoji = true;
+      text = text.slice(0, -ch.length);
+    }
+    const prev = walker.previousNode();
+    if (!prev || prev === cellEl || !crossesFormattingOnly(cellEl, prev)) return false;
+    if (prev.nodeType === 3) text = (prev as Text).data;
+  }
+}
+
+function baseIsSpace(chars: readonly string[]) {
+  for (const ch of chars) if (!isDecoration(ch)) return SPACE_CHAR.test(ch);
+  return false;
+}
+
+// why: | and ^ are common in prose (INT | DAY), so they wrap only words they touch on both sides
+function touchesWords(phrase: string) {
+  const chars = Array.from(phrase);
+  return !baseIsSpace(chars) && !baseIsSpace(chars.reverse());
 }
 
 function insideOpenWrap(data: string, before: number, offset: number) {
@@ -266,7 +297,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   if (openAt === -1) return;
   if (rule.open === rule.close && node.data.charAt(openAt - 1) === rule.open) return;
   if (rule.inner && insideOpenWrap(node.data, openAt - 1, offset)) return;
-  if (rule.inner && (!innerWrapOpens(cellEl, node, openAt) || SPACE_CHAR.test(node.data.charAt(offset - 2)))) return;
+  if (rule.inner && (gluedToWord(cellEl, node, openAt) || !touchesWords(node.data.slice(openAt + 1, offset - 1)))) return;
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
@@ -335,7 +366,8 @@ export function updateTagGhost(cellEl: Element) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
   for (; openAt >= stop; openAt--) {
     rule = TAG_SHORTCUT_BY_OPEN.get(node.data.charAt(openAt));
-    if (rule?.inner && (insideOpenWrap(node.data, openAt - 1, offset) || !innerWrapOpens(cellEl, node, openAt))) rule = undefined;
+    if (rule?.inner && (insideOpenWrap(node.data, openAt - 1, offset) || gluedToWord(cellEl, node, openAt) ||
+      baseIsSpace(Array.from(node.data.slice(openAt + 1, offset))))) rule = undefined;
     if (rule) break;
   }
   if (!rule) return;
