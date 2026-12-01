@@ -16,6 +16,7 @@ const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { cancelPlainTag } = await import("../features/tags/plain-tags.ts");
 const { setCellSelection } = await import("../features/common/cell-selection.ts");
+const productionTags = await import("../features/tags/production-tags.ts");
 
 after(closeApp);
 
@@ -162,6 +163,57 @@ test("a typed pair that is not a wrap stays plain text and adds no record", asyn
   assert.equal(field("r1", "visualText"), "x a ^ b | c");
   assert.deepEqual(records(), []);
 });
+
+for (const prose of ["INT | KITCHEN | DAY", "Shots: wide | close | insert", "0:30 | Intro | Hook", "a|b|c", "x | y|",
+  "E = mc^2 and a^2 + b^2", "3^2 = 9 and 2^3 = 8", "a ^ b ^ c", "x ^ y^", "x ^Rita ^", "x |rain |"]) {
+  test(`typing ${prose} keeps it as plain text with no tag`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    type(el, prose);
+    assert.equal(el.querySelector(".tag-anchor"), null);
+    assert.equal(field("r1", "visualText"), prose);
+    assert.deepEqual(records(), []);
+  });
+}
+
+for (const [typed, cat, name] of [["|rain|", "sound", "rain"], ["^Rita^", "cast", "Rita"], ["(|rain|", "sound", "rain"],
+  ["x^2 then ^Rita^", "cast", "Rita"], ["a|b and |rain|", "sound", "rain"], ["~30s of |rain|", "sound", "rain"],
+  ["~30s of ^Rita^", "cast", "Rita"], ["<cue at |rain|", "sound", "rain"], ["[a, {b, |rain|", "sound", "rain"],
+  ["|door slam|", "sound", "door slam"], ["^Mary Ann^", "cast", "Mary Ann"]]) {
+  test(`typing ${typed} makes a ${cat} tag named ${name}`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" }]);
+    const el = cellOf("r1", "visualText");
+    type(el, typed);
+    const anchors = [...el.querySelectorAll(".tag-anchor")];
+    assert.deepEqual(anchors.map((a) => [a.getAttribute("data-tag-cat"), a.textContent]), [[cat, name]]);
+    assert.deepEqual(records(), [[cat, name]]);
+  });
+}
+
+test("Ctrl+Z after a |sfx| wrap typed after a lone ~ gives the typed text back in one step", async () => {
+  await open([{ id: "r1", visualText: "", audioText: "" }]);
+  const el = cellOf("r1", "visualText");
+  type(el, "~30s of |rain|");
+  assert.equal(field("r1", "visualText"), "~30s of " + tag("sound", "rain"));
+  undoOwner().undo();
+  assert.equal(field("r1", "visualText"), "~30s of |rain|");
+});
+
+for (const [typed, cat, name] of [["~30s of |rai", "sound", "rain ambience"], ["{INT|E", "location", "INT|EXT"],
+  ["x^2 and ^Ri", "cast", "Rita"]]) {
+  test(`typing ${typed} offers the ${cat} completion ${name}`, async () => {
+    await open([{ id: "r1", visualText: "", audioText: "" },
+      { id: "r2", visualText: tag("sound", "rain ambience") + tag("location", "INT|EXT") + tag("cast", "Rita"), audioText: "" }]);
+    const proto = window.Range.prototype;
+    const rects = proto.getClientRects;
+    proto.getClientRects = () => [{ right: 0, top: 0 }];
+    try {
+      type(cellOf("r1", "visualText"), typed);
+      assert.equal(productionTags.tagGhost?.entry.name, name);
+      assert.equal(productionTags.tagGhost?.entry.cat.id, cat);
+    } finally { proto.getClientRects = rects; }
+  });
+}
 
 test("the Tag button's category menu shows each category's wrap, and typing that wrap makes that category", async () => {
   await open([{ id: "r1", visualText: "", audioText: "" }]);

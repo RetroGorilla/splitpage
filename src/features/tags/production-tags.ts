@@ -94,15 +94,13 @@ const TAG_SHORTCUTS: readonly TagShortcut[] = [
 const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
 const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
 
-function insideOpenWrap(data: string, before: number, offset: number) {
-  const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
-  for (let i = before; i >= stop; i--) {
-    const c = data.charAt(i);
-    if ((TAG_SHORTCUT_CHARS as NonNullable<typeof TAG_SHORTCUT_CHARS>).indexOf(c) === -1) continue;
-    const rule = TAG_SHORTCUT_BY_OPEN.get(c);
-    return !!rule && !(rule.open === rule.close && data.charAt(i - 1) === c);
-  }
-  return false;
+const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+const SPACE_CHAR = /\s/;
+
+// why: | and ^ are common in prose (INT | DAY, x^2, a|b|c), so they wrap only words they touch,
+// and only when the opening symbol is not glued to a letter or digit before it
+function innerWrapOpens(data: string, openAt: number) {
+  return !WORD_CHAR.test(data.charAt(openAt - 1)) && !SPACE_CHAR.test(data.charAt(openAt + 1));
 }
 
 function hasShortcutChar(s: string) {
@@ -229,7 +227,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const openAt = node.data.lastIndexOf(rule.open, offset - 2);
   if (openAt === -1) return;
   if (rule.open === rule.close && node.data.charAt(openAt - 1) === rule.open) return;
-  if (rule.inner && insideOpenWrap(node.data, openAt - 1, offset)) return;
+  if (rule.inner && (!innerWrapOpens(node.data, openAt) || SPACE_CHAR.test(node.data.charAt(offset - 2)))) return;
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
@@ -298,7 +296,7 @@ export function updateTagGhost(cellEl: Element) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
   for (; openAt >= stop; openAt--) {
     rule = TAG_SHORTCUT_BY_OPEN.get(node.data.charAt(openAt));
-    if (rule?.inner && insideOpenWrap(node.data, openAt - 1, offset)) rule = undefined;
+    if (rule?.inner && !innerWrapOpens(node.data, openAt)) rule = undefined;
     if (rule) break;
   }
   if (!rule) return;
