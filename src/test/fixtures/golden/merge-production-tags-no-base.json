@@ -45,7 +45,8 @@
       "wordsPerMinute": 150,
       "rev": 4,
       "lastEditedBy": "Base Writer",
-      "lastEditedAt": "2026-02-01T09:00:00.000Z"
+      "lastEditedAt": "2026-02-01T09:00:00.000Z",
+      "brollKeys": true
     },
     "theirs": {
       "schema": 2,
@@ -83,7 +84,8 @@
       "wordsPerMinute": 150,
       "rev": 4,
       "lastEditedBy": "Base Writer",
-      "lastEditedAt": "2026-02-01T09:00:00.000Z"
+      "lastEditedAt": "2026-02-01T09:00:00.000Z",
+      "brollKeys": true
     }
   },
   "inputsUntouched": true,
@@ -127,6 +129,7 @@
       }
     ],
     "brollShots": [],
+    "brollKeys": true,
     "wordsPerMinute": 150,
     "rev": 5,
     "lastEditedBy": "Base Writer",

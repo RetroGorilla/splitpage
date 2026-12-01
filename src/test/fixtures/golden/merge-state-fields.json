@@ -54,6 +54,12 @@
     "listMerger": true
   },
   {
+    "key": "brollKeys",
+    "merge": "true-if-either",
+    "default": null,
+    "listMerger": false
+  },
+  {
     "key": "wordsPerMinute",
     "merge": "changed-side-wins",
     "default": 150,

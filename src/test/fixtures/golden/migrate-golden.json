@@ -267,6 +267,7 @@
         "productionTags": [],
         "brollShots": [],
         "rev": 0,
+        "brollKeys": true,
         "docId": "{minted:docId}"
       },
       "registry": {
@@ -590,7 +591,8 @@
         "lastEditedAt": "2026-05-02T00:00:00.000Z",
         "unknownField": {
           "kept": true
-        }
+        },
+        "brollKeys": true
       },
       "registry": {
         "25514e4eb625c08187400415466bb7877773e7e337ef1529513666f68a1b28fd": {
@@ -735,6 +737,7 @@
         ],
         "wordsPerMinute": 150,
         "rev": 0,
+        "brollKeys": true,
         "docId": "{minted:docId}"
       },
       "registry": {},
@@ -788,6 +791,7 @@
         "brollShots": [],
         "wordsPerMinute": 150,
         "rev": 0,
+        "brollKeys": true,
         "docId": "{minted:docId}"
       },
       "registry": {},
@@ -804,7 +808,8 @@
         "brollShots": [],
         "wordsPerMinute": 150,
         "rev": 0,
-        "docId": "{minted:docId}"
+        "docId": "{minted:docId}",
+        "brollKeys": true
       },
       "registry": {},
       "persisted": []
@@ -819,6 +824,7 @@
         "brollShots": [],
         "wordsPerMinute": 150,
         "rev": 0,
+        "brollKeys": true,
         "docId": "{minted:docId}",
         "schema": 2
       },
@@ -850,6 +856,7 @@
         "brollShots": [],
         "wordsPerMinute": 150,
         "rev": 0,
+        "brollKeys": true,
         "docId": "d8a05e953bc1b23e2783d5244f6801b26",
         "schema": 2
       },

@@ -87,8 +87,8 @@ test("a key carrying a comment still reads as a key, with its id", () => {
     [{ id: "b1", name: "gulls", desc: "desc" }]);
 });
 
-test("a key carrying a comment and another mark still reads as a typed marker, with no id", () => {
-  assert.deepEqual(read([B("b1", "B-roll:", { b: true, cmt: ["c1"] }), T(" gulls")]), [{ id: "", name: "gulls", desc: "" }]);
+test("a key carrying a comment and another mark still reads as a key, with its id", () => {
+  assert.deepEqual(read([B("b1", "B-roll:", { b: true, cmt: ["c1"] }), T(" gulls")]), [{ id: "b1", name: "gulls", desc: "" }]);
 });
 
 test("a commented key opens an item for the props tagged on its lines, and is collected with its id", () => {

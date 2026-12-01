@@ -64,7 +64,10 @@ const MD_DATA_NOTE = "<!-- splitpage: everything below is Splitpage's own record
 const RAW_TEXT_ELEMENTS: Readonly<Record<string, number>> = Object.freeze({ script: 1, style: 1, textarea: 1, title: 1, xmp: 1, iframe: 1, noembed: 1, noframes: 1 });
 
 function fileStateFor(doc: ExportDocument, services: ProjectFileServices): ValidatedDocument {
-  const copy = services.migrateRows(cloneState(doc.document));
+  const capture = cloneState(doc.document);
+  // why: old native rooms already use the current reader even when their projection has no marker.
+  capture.brollKeys = true;
+  const copy = services.migrateRows(capture);
   inlineStateImages(copy);
   return copy;
 }

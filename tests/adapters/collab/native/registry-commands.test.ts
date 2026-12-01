@@ -430,7 +430,12 @@ test("shot creation allows a separate list entry with the same name as a keyed s
     assert.deepEqual(document, registryReload(document));
     script.roots.shots.delete("bs1");
     script.roots.shots.delete(written.created);
-    unchanged(script, { ...name, fields: { name: "Wide", desc: "Does not match the line" } }, "value");
+    const detached = changeNativeRegistry(script, { ...name, fields: { name: "Wide", desc: "Separate list shot" } });
+    assert.ok("created" in detached);
+    const reloaded = registryReload(script.reader.document());
+    assert.deepEqual(reloaded.brollShots.map(shot => [shot.id, shot.desc]), [
+      ["bs2", ""], ["bs3", ""], [detached.created, "Separate list shot"], ["bs1", ""]
+    ]);
   } finally { script.doc.destroy(); }
 });
 

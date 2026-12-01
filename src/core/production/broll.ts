@@ -15,7 +15,7 @@ import type { DocumentNumbering } from "../document/numbering.ts";
 import { canShareLoadId } from "../document/load-ids.ts";
 import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
-import type { ValidatedDocument } from "../document/validated.ts";
+import type { DocumentRow, ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
 import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
 import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
@@ -128,7 +128,7 @@ type BrollAnchoring = { cell: readonly Run[]; anchored: number };
 
 type BrollPropsChange = { at: number; props: BrollProp[] };
 
-type BrollDraft = { id: string; name: string; desc: string[]; continuationHasKey?: boolean };
+type BrollDraft = { id: string; name: string; desc: string[] };
 
 export type BrollNameJoin = { from: number; to: number; after: number; blankEnd: number; space: boolean };
 
@@ -169,37 +169,51 @@ function carriesOnlyComments(marks: Marks | null | undefined): boolean {
   return !marks || Object.keys(marks).every(function (name) { return name === "cmt"; });
 }
 
-function brollLineMarker(items: BrollLineItem[], restoredKey?: (id: string) => boolean): BrollMarker | null {
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i] as BrollLineItem;
-    if (!it.atom && carriesOnlyComments(it.marks) && !it.text.trim()) continue;
-    if (it.atom && carriesOnlyComments(it.marks)) return { id: it.atom.id || "", key: it, rest: items.slice(i + 1) };
-    break;
-  }
-  const restored = restoredKey ? items.findIndex(item => item.atom && restoredKey(item.atom.id)) : -1;
-  if (restored > 0) {
-    const key = items[restored] as BrollLineItem;
-    const prefix = brollLineText(items.slice(0, restored));
-    if (BROLL_MARKER_RE.exec(prefix)?.[0] === prefix && BROLL_MARKER_RE.exec(key.text)?.[0] === key.text) {
-      return { id: key.atom?.id ?? "", key, rest: items.slice(restored + 1) };
-    }
-  }
+function firstBrollItem(items: readonly BrollLineItem[]): number {
+  return items.findIndex(it => it.atom || !carriesOnlyComments(it.marks) || it.text.trim());
+}
+
+function typedBrollMarker(items: readonly BrollLineItem[]): BrollMarker | null {
   const m = BROLL_MARKER_RE.exec(brollLineText(items));
   return m ? { id: "", key: null, rest: null, strip: m[0].length } : null;
+}
+
+function brollLineMarker(items: BrollLineItem[]): BrollMarker | null {
+  const first = firstBrollItem(items);
+  const leading = items[first];
+  if (leading?.atom) return { id: leading.atom.id, key: leading, rest: items.slice(first + 1) };
+  const typed = typedBrollMarker(items);
+  if (!typed) return null;
+  const at = items.findIndex(item => item.atom);
+  const key = items[at];
+  if (key?.atom && at > 0) {
+    const prefix = brollLineText(items.slice(0, at));
+    if (BROLL_MARKER_RE.exec(prefix)?.[0] === prefix && BROLL_MARKER_RE.exec(key.text)?.[0] === key.text) {
+      return { id: key.atom.id, key, rest: items.slice(at + 1) };
+    }
+  }
+  return typed;
+}
+
+function legacyBrollLineMarker(items: BrollLineItem[]): BrollMarker | null {
+  const first = firstBrollItem(items);
+  const leading = items[first];
+  return leading?.atom && carriesOnlyComments(leading.marks)
+    ? { id: leading.atom.id, key: leading, rest: items.slice(first + 1) }
+    : typedBrollMarker(items);
 }
 
 function brollMarkerText(line: BrollLine, marker: BrollMarker): string {
   return marker.rest ? brollLineText(marker.rest) : brollLineText(line.items).slice(marker.strip);
 }
 
-export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boolean,
-  restoredKey?: (id: string) => boolean): ReadonlyMap<number, BrollNameJoin> {
+export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boolean): ReadonlyMap<number, BrollNameJoin> {
   const joins = new Map<number, BrollNameJoin>();
   if (!cell.some(run => !run.atom && run.text.includes("\n"))) return joins;
   const lines = brollCellLines(cell);
   let text: string | undefined;
   for (const [index, line] of lines.entries()) {
-    const marker = brollLineMarker(line.items, restoredKey);
+    const marker = brollLineMarker(line.items);
     if (!marker || !accept(marker.id) || brollMarkerText(line, marker).trim()) continue;
     text ??= projection(cell);
     const labelEnd = marker.key ? marker.key.pos + 1 : line.start + (marker.strip ?? 0);
@@ -207,7 +221,7 @@ export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boo
     let at = index + 1;
     let next = lines[at];
     while (next && !text.slice(next.start, next.end).trim()) next = lines[++at];
-    if (!next || next.items.some(item => item.atom) || brollLineMarker(next.items, restoredKey)) continue;
+    if (!next || next.items.some(item => item.atom) || brollLineMarker(next.items)) continue;
     const name = cappedName(brollLineText(next.items), BROLL_NAME_MAX);
     if (!name) continue;
     const nextText = text.slice(next.start, next.end);
@@ -235,34 +249,23 @@ export function inlineBrollNames(cell: readonly Run[], joins: ReadonlyMap<number
   return cell;
 }
 
-export function brollInCell(cell: readonly Run[], storedName?: (id: string) => string | undefined,
-  restoredKey = storedName && ((id: string) => !!storedName(id))): BrollItem[] {
+export function brollInCell(cell: readonly Run[]): BrollItem[] {
+  return readBrollCell(cell, brollLineMarker);
+}
+
+function readBrollCell(cell: readonly Run[], markerOf: (items: BrollLineItem[]) => BrollMarker | null): BrollItem[] {
   const out: BrollDraft[] = [];
   let open: BrollDraft | null = null;
   brollCellLines(cell).forEach(function (line) {
-    const marker = brollLineMarker(line.items, restoredKey);
+    const marker = markerOf(line.items);
     if (marker) {
       open = { id: marker.id, name: cappedName(brollMarkerText(line, marker), BROLL_NAME_MAX), desc: [] };
       out.push(open);
       return;
     }
-    if (open) {
-      const text = brollLineText(line.items);
-      if (storedName && !open.name && open.continuationHasKey === undefined && text.trim()) {
-        open.continuationHasKey = line.items.some(item => item.atom);
-      }
-      open.desc.push(text);
-    }
+    if (open) open.desc.push(brollLineText(line.items));
   });
   return out.map(function (item) {
-    const savedName = !item.name && item.id ? storedName?.(item.id) : undefined;
-    if (savedName && !item.continuationHasKey) {
-      const first = item.desc.findIndex(line => !!line.trim());
-      if (first !== -1) {
-        item.name = cappedName(item.desc[first] ?? "", BROLL_NAME_MAX);
-        item.desc.splice(first, 1);
-      }
-    }
     return { id: item.id, name: item.name, desc: cappedLongText(item.desc.join("\n").replace(/\s+$/, ""), BROLL_TEXT_MAX) };
   });
 }
@@ -294,29 +297,25 @@ export function brollPropsInCell(cell: readonly Run[]): string[][] {
   return out;
 }
 
-export function brollMarkerLines(cell: readonly Run[], restoredKey?: (id: string) => boolean): BrollMarkerLine[] {
+export function brollMarkerLines(cell: readonly Run[]): BrollMarkerLine[] {
+  return markerLines(cell, brollLineMarker);
+}
+
+function markerLines(cell: readonly Run[], markerOf: (items: BrollLineItem[]) => BrollMarker | null): BrollMarkerLine[] {
   const out: BrollMarkerLine[] = [];
   brollCellLines(cell).forEach(function (line, index) {
-    const marker = brollLineMarker(line.items, restoredKey);
+    const marker = markerOf(line.items);
     if (marker) out.push({ line: line, index: index, marker: marker });
   });
   return out;
 }
 
-export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,
-  storedName: (id: string) => string | undefined): readonly BrollItem[] {
-  const lines = readers.brollInField(html);
-  return lines.some(line => line.id ? !line.name && storedName(line.id) : BROLL_MARKER_RE.test(line.name))
-    ? brollInCell(readers.cellOf(html ?? ""), storedName) : lines;
-}
-
-export function collectBrollFromRows(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders,
-  storedName?: (id: string) => string | undefined): BrollFound[] {
+export function collectBrollFromRows(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders): BrollFound[] {
   const out: BrollFound[] = [];
   const seen: Record<string, boolean> = Object.create(null);
   (rows || []).forEach(function (row, rowIndex) {
     const props = readers.brollPropsInField(row.visualText);
-    const lines = storedName ? brollInStoredField(row.visualText, readers, storedName) : readers.brollInField(row.visualText);
+    const lines = readers.brollInField(row.visualText);
     lines.forEach(function (found, ordinal) {
       const id = found.id && !seen[found.id] ? found.id : "";
       if (id) seen[id] = true;
@@ -334,8 +333,8 @@ type BrollCutRename = { key: string | null; name: string };
 
 type BrollCutRenames = { held: Record<string, boolean>; lines: BrollCutRename[] };
 
-export function brollCutRenames(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders, shotIds: readonly string[]): BrollCutRenames {
-  const live = collectBrollFromRows(rows, readers);
+export function brollCutRenames(rows: readonly ProductionRow[] | null | undefined, readers: ProductionReaders, shotIds: readonly string[], legacy: boolean): BrollCutRenames {
+  const live = collectBrollFromRows(rows, legacy ? legacyBrollReaders(readers) : readers);
   const stored: Record<string, boolean> = Object.create(null);
   shotIds.forEach(function (id) { stored[id] = true; });
   const lines: BrollCutRename[] = [];
@@ -345,7 +344,8 @@ export function brollCutRenames(rows: readonly ProductionRow[] | null | undefine
     if (found.name.length < BROLL_NAME_MAX) { lines.push({ key: null, name: found.name }); return; }
     if (!texts[found.rowIndex]) {
       const row = (rows as readonly ProductionRow[])[found.rowIndex] as ProductionRow;
-      texts[found.rowIndex] = brollMarkerLines(readers.cellOf(row.visualText as string)).map(function (m) { return brollMarkerText(m.line, m.marker); });
+      const markerOf = legacy ? legacyBrollLineMarker : brollLineMarker;
+      texts[found.rowIndex] = markerLines(readers.cellOf(row.visualText as string), markerOf).map(function (m) { return brollMarkerText(m.line, m.marker); });
     }
     const text = (texts[found.rowIndex] as string[])[found.ordinal] as string;
     const old = unitCutName(text, BROLL_NAME_MAX);
@@ -388,7 +388,13 @@ function brollMatchRecord(
 ): number {
   const at = found.id ? byId[found.id] : undefined;
   const rec = at === undefined ? null : shots[at] as BrollShot;
-  if (rec && !claimed[rec.id]) return at as number;
+  if (found.id) return rec && !claimed[rec.id] ? at as number : -1;
+  return brollMatchByName(found, claimed, held, shots);
+}
+
+function brollMatchByName(
+  found: BrollFound, claimed: Record<string, boolean>, held: Record<string, boolean>, shots: readonly BrollShot[]
+): number {
   const norm = normalizeTagName(found.name);
   for (let i = 0; i < shots.length && norm; i++) {
     const cand = shots[i] as BrollShot;
@@ -509,10 +515,22 @@ export function brollEntries(
 ): BrollEntry[] {
   const shots = state.brollShots;
   const byId = shotIndexById(shots);
-  const lines = collectBrollFromRows(state.rows, readers, keepLine ? id => {
-    const record = shots[byId[id] ?? -1];
-    return record?.origin === "script" ? record.name : undefined;
-  } : undefined);
+  const previewReaders: ProductionReaders = keepLine ? {
+    ...readers,
+    brollInField: html => {
+      const found = readers.brollInField(html);
+      const named = (id: string) => {
+        const shot = shots[byId[id] ?? -1];
+        return shot?.origin === "script" && !!shot.name;
+      };
+      if (!found.some(line => !line.name && line.desc && named(line.id))) return found;
+      // why: Shared previews show the same name that leaving the beat will join.
+      const cell = readers.cellOf(html ?? "");
+      const joins = brollNameJoins(cell, named);
+      return joins.size ? brollInCell(inlineBrollNames(cell, joins)) : found;
+    }
+  } : readers;
+  const lines = collectBrollFromRows(state.rows, previewReaders);
   const live = keepLine ? lines.filter(({ id }) => keepLine(id)) : lines;
   const claimed: Record<string, boolean> = Object.create(null);
   const held = brollHeldIds(live);
@@ -633,6 +651,83 @@ export function applyBrollRecords(shots: BrollShot[], plan: BrollPlan): void {
 
 export function brollLineKey(rowId: string, ordinal: number): string {
   return rowId + "\u0000" + ordinal;
+}
+
+function legacyBrollReaders(readers: ProductionReaders): ProductionReaders {
+  return {
+    ...readers,
+    brollInField: html => html?.includes("data-broll-id=")
+      ? readBrollCell(readers.cellOf(html), legacyBrollLineMarker)
+      : readers.brollInField(html)
+  };
+}
+
+export function legacyBrollRecordIds(state: BrollState, readers: ProductionReaders): Map<string, string> {
+  const lines = collectBrollFromRows(state.rows, legacyBrollReaders(readers));
+  const claimed: Record<string, boolean> = Object.create(null);
+  const held = brollHeldIds(lines);
+  const shots = state.brollShots;
+  const byId = shotIndexById(shots);
+  const shown = new Map<string, string>();
+  const sourceLines = new Map<number, BrollMarkerLine[]>();
+  for (const found of lines) {
+    const at = brollMatchRecord(found, claimed, byId, held, shots);
+    const record = shots[at === -1 && found.id ? brollMatchByName(found, claimed, held, shots) : at];
+    if (!record) continue;
+    claimed[record.id] = true;
+    let markers = sourceLines.get(found.rowIndex);
+    if (!markers) {
+      markers = markerLines(readers.cellOf(state.rows[found.rowIndex]?.visualText || ""), legacyBrollLineMarker);
+      sourceLines.set(found.rowIndex, markers);
+    }
+    const line = markers[found.ordinal];
+    if (line) shown.set(brollLineKey(found.rowId, line.index), record.id);
+  }
+  return shown;
+}
+
+function rewriteBrollKeyIds(html: string, cell: readonly Run[], rekeyed: ReadonlyMap<BrollRun, string>): string {
+  const atoms = cell.filter(run => run.atom === "broll");
+  let next = 0;
+  // why: the stored sanitizer emits this opening tag and rewriting it alone preserves all surrounding HTML.
+  return html.replace(/(<span class="broll-key" data-broll-id=")([A-Za-z0-9_-]+)(" contenteditable="false">)/g,
+    (tag: string, prefix: string, id: string, suffix: string) => {
+      const atom = atoms[next++];
+      const replacement = atom?.id === id ? rekeyed.get(atom) : undefined;
+      return replacement ? prefix + replacement + suffix : tag;
+    });
+}
+
+export function legacyBrollKeyRewrites(
+  state: ValidatedDocument, readers: ProductionReaders, draw: (key: string) => string
+): Map<DocumentRow, string> {
+  const rewrites = new Map<DocumentRow, string>();
+  const rows = state.rows.filter(row => row.visualText?.includes("data-broll-id="));
+  if (!rows.length) return rewrites;
+  const shown = legacyBrollRecordIds(state, readers);
+  const attached = new Set(shown.values());
+  const used = new Set<string>();
+  for (const row of rows) {
+    const html = row.visualText ?? "";
+    const cell = readers.cellOf(html);
+    const rekeyed = new Map<BrollRun, string>();
+    const occurrences = new Map<string, number>();
+    for (const { index, marker } of brollMarkerLines(cell)) {
+      const atom = marker.key?.atom;
+      if (!atom) continue;
+      const occurrence = occurrences.get(atom.id) ?? 0;
+      occurrences.set(atom.id, occurrence + 1);
+      const record = shown.get(brollLineKey(row.id, index));
+      const id = record && record !== atom.id ? record
+        : (attached.has(atom.id) && record !== atom.id) || used.has(atom.id)
+          ? draw(brollLineKey(row.id, occurrence) + "\u0000" + atom.id)
+          : atom.id;
+      used.add(id);
+      if (id !== atom.id) rekeyed.set(atom, id);
+    }
+    if (rekeyed.size) rewrites.set(row, rewriteBrollKeyIds(html, cell, rekeyed));
+  }
+  return rewrites;
 }
 
 export function planBrollAnchors(state: ValidatedDocument, readers: ProductionReaders, ids: IdSource): BrollAnchorPlan {

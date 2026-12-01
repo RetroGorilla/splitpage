@@ -134,7 +134,7 @@ test("#1041: a document with unique ids retains its exact bytes and consumes no 
       { id: "a", audioText: "one", visualText: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null },
       { id: "b", audioText: "two", visualText: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null }
     ], comments: [], people: [], productionTags: [], brollShots: [], wordsPerMinute: 150, rev: 0,
-    sections: [{ id: "section", name: "Part", firstSceneId: "b" }]
+    sections: [{ id: "section", name: "Part", firstSceneId: "b" }], brollKeys: true
   };
   const bytes = JSON.stringify(original);
   const f = fakeMigration();
@@ -224,7 +224,7 @@ test("the document is changed in place and returned, with existing keys where th
   const out = migrateRows(doc, f.ports);
   assert.equal(out, doc);
   assert.equal(list(out, "rows")[0], row);
-  assert.deepEqual(Object.keys(out), ["wordsPerMinute", "title", "rows", "extra", "comments", "people", "productionTags", "brollShots", "rev", "docId", "schema"]);
+  assert.deepEqual(Object.keys(out), ["wordsPerMinute", "title", "rows", "extra", "comments", "people", "productionTags", "brollShots", "rev", "brollKeys", "docId", "schema"]);
   assert.deepEqual(Object.keys(row), ["audioText", "id", "status", "visualText", "imageRef", "updatedAt", "updatedBy"]);
 });
 

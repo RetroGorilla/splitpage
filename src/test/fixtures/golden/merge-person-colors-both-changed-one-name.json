@@ -25,7 +25,8 @@
       "lastEditedAt": "2026-02-01T09:00:00.000Z",
       "personColors": {
         "Sam": "#80BDFB"
-      }
+      },
+      "brollKeys": true
     },
     "mine": {
       "schema": 2,
@@ -52,7 +53,8 @@
       "lastEditedAt": "2026-02-01T09:00:00.000Z",
       "personColors": {
         "sam": "#F89DC9"
-      }
+      },
+      "brollKeys": true
     },
     "theirs": {
       "schema": 2,
@@ -79,7 +81,8 @@
       "lastEditedAt": "2026-02-01T09:00:00.000Z",
       "personColors": {
         "Sam": "#C8DE63"
-      }
+      },
+      "brollKeys": true
     }
   },
   "inputsUntouched": true,
@@ -101,6 +104,7 @@
     "people": [],
     "productionTags": [],
     "brollShots": [],
+    "brollKeys": true,
     "wordsPerMinute": 150,
     "rev": 5,
     "lastEditedBy": "Base Writer",

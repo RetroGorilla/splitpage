@@ -45,6 +45,7 @@ const kettle = { id: "t_kettle", cat: "prop", name: "Kettle", owner: "", notes: 
 function everyField() {
   const scenes = [{ id: "s1", name: "Opening", firstSceneId: "r1" }];
   const base = doc({ sections: scenes });
+  delete base.brollKeys;
   const mine = doc({
     sections: scenes,
     title: "Mine title", docId: DOC_MINE, rows: [row("r1", ONE_M, { updatedBy: "Mine" })], comments: [cm("cM")],
@@ -80,6 +81,7 @@ test("every strategy merges its field, in the table's order", () => {
     people: [{ id: "p2", name: "Ada" }, { id: "p1", name: "Sam" }],
     productionTags: [kettle],
     brollShots: [shot],
+    brollKeys: true,
     wordsPerMinute: 180,
     rev: 10,
     lastEditedBy: "Theirs",
@@ -94,11 +96,18 @@ test("every strategy merges its field, in the table's order", () => {
   assert.deepEqual(r.stats, { rowsFromThem: 0, rowsFromMe: 1, rowsAddedByMe: 0, rowsAddedByThem: 0 });
 });
 
-test("person colours, target length, sections and paragraph decisions that no side has leave no key behind", () => {
-  const strip = (d: ValidatedDocument) => { delete d.personColors; delete d.targetSeconds; delete d.paragraphsDecided; return d; };
+test("optional document fields that no side has leave no key behind", () => {
+  const strip = (d: ValidatedDocument) => {
+    delete d.personColors;
+    delete d.targetSeconds;
+    delete d.paragraphsDecided;
+    delete d.brollKeys;
+    return d;
+  };
   const { decode } = fakeDecoder(CELLS);
   const r = mergeStateFields(strip(doc()), strip(doc()), strip(doc()), fakePorts(decode));
-  assert.deepEqual(Object.keys(r.merged), STATE_FIELDS.map((f) => f.key).filter((k) => !["personColors", "targetSeconds", "sections", "paragraphsDecided"].includes(k)));
+  assert.deepEqual(Object.keys(r.merged), STATE_FIELDS.map((f) => f.key)
+    .filter((k) => !["personColors", "targetSeconds", "sections", "paragraphsDecided", "brollKeys"].includes(k)));
 });
 
 test("file naming metadata survives merge, including version removal from either side", () => {

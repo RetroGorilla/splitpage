@@ -26,7 +26,8 @@
       "personColors": {
         "Sam": "#80BDFB",
         "Ada": "#F9B64F"
-      }
+      },
+      "brollKeys": true
     },
     "mine": {
       "schema": 2,
@@ -55,7 +56,8 @@
         "Sam": "#CBA1FA",
         "Ada": "#F9B64F",
         "Cy": "#64D1D7"
-      }
+      },
+      "brollKeys": true
     },
     "theirs": {
       "schema": 2,
@@ -83,7 +85,8 @@
       "personColors": {
         "Sam": "#80BDFB",
         "Bo": "#73D4AC"
-      }
+      },
+      "brollKeys": true
     }
   },
   "inputsUntouched": true,
@@ -105,6 +108,7 @@
     "people": [],
     "productionTags": [],
     "brollShots": [],
+    "brollKeys": true,
     "wordsPerMinute": 150,
     "rev": 5,
     "lastEditedBy": "Base Writer",

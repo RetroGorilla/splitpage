@@ -22,7 +22,7 @@ function expectedRow(id: string, audioText: string, extra: Record<string, unknow
 
 function expectedDocument(rows: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { schema: 2, title: "", docId: "d00000000000000000000000000000000", rows,
-    comments: [], people: [], productionTags: [], brollShots: [], wordsPerMinute: 150, rev: 0, ...extra };
+    comments: [], people: [], productionTags: [], brollShots: [], brollKeys: true, wordsPerMinute: 150, rev: 0, ...extra };
 }
 
 function wire(rows: readonly Record<string, unknown>[], records: Record<string, unknown> = {}, headers: readonly unknown[] = []) {

@@ -38,11 +38,11 @@ test("thirty scenes of one video, with a title of its own", () => {
   assert.equal(new Set(doc.rows.map((r) => r.id)).size, 30);
 });
 
-test("passes through migrateRows unchanged but for a docId of its own", () => {
+test("passes through migrateRows with only a new docId and B-roll migration marker", () => {
   const migrated = migrateRows(copy(doc));
   assert.match(migrated.docId, /^d[0-9a-f]{32}$/);
   delete migrated.docId;
-  assert.deepEqual(migrated, doc);
+  assert.deepEqual(migrated, { ...doc, brollKeys: true });
   assert.notEqual(migrateRows(copy(doc)).docId, migrateRows(copy(doc)).docId);
 });
 

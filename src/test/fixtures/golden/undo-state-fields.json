@@ -15,6 +15,7 @@
   ],
   "notUndone": [
     "docId",
+    "brollKeys",
     "rev",
     "lastEditedBy",
     "lastEditedAt",
@@ -192,6 +193,20 @@
         "doc": [
           "brollShots"
         ],
+        "rowFields": [],
+        "structure": false
+      }
+    },
+    {
+      "key": "brollKeys",
+      "edit": "removed",
+      "undoEntries": 0,
+      "steps": [],
+      "undo": "nothing to undo",
+      "restored": false,
+      "restamped": false,
+      "changedBetween": {
+        "doc": [],
         "rowFields": [],
         "structure": false
       }

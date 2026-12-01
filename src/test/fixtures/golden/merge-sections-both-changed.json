@@ -29,7 +29,8 @@
           "name": "Base",
           "firstSceneId": "r1"
         }
-      ]
+      ],
+      "brollKeys": true
     },
     "mine": {
       "schema": 2,
@@ -60,7 +61,8 @@
           "name": "Mine",
           "firstSceneId": "r1"
         }
-      ]
+      ],
+      "brollKeys": true
     },
     "theirs": {
       "schema": 2,
@@ -91,7 +93,8 @@
           "name": "Theirs",
           "firstSceneId": "r1"
         }
-      ]
+      ],
+      "brollKeys": true
     }
   },
   "inputsUntouched": true,
@@ -113,6 +116,7 @@
     "people": [],
     "productionTags": [],
     "brollShots": [],
+    "brollKeys": true,
     "wordsPerMinute": 150,
     "rev": 5,
     "lastEditedBy": "Base Writer",

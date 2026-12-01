@@ -49,6 +49,7 @@ const FIELDS: StateField[] = [
   { key: "people",         def: function () { return []; }, merge: "list-union-with-base", undo: true },
   { key: "productionTags", def: function () { return []; }, merge: "list-union-with-base", undo: true },
   { key: "brollShots",     def: function () { return []; }, merge: "list-union-with-base", undo: true },
+  { key: "brollKeys",      normalize: value => value === true ? true : undefined, merge: "true-if-either", undo: false },
   { key: "wordsPerMinute", def: function () { return DEFAULT_WPM; }, normalize: normalizeWordsPerMinute, merge: "changed-side-wins", undo: true },
   { key: "rev",            def: function () { return 0; }, merge: "max-plus-one", undo: false },
   { key: "lastEditedBy",   normalize: normalizeEditorName, merge: "theirs-wins", undo: false },

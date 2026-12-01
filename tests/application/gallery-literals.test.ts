@@ -30,7 +30,7 @@ function row(id: string, fields: Fields, by: "Alice" | "Bob" | null): Fields {
 function documentWith(changed: Readonly<Record<string, Fields>>, stamped: Readonly<Record<string, "Alice" | "Bob">> = {}, gone: readonly string[] = []): Fields {
   return { schema: 2, title: "", docId: "d00000000000000000000000000000000",
     rows: IDS.filter(id => !gone.includes(id)).map(id => row(id, changed[id] ?? ROWS[id] as Fields, stamped[id] ?? null)),
-    comments: [], people: [], productionTags: [], brollShots: [], wordsPerMinute: 150, rev: 0 };
+    comments: [], people: [], productionTags: [], brollShots: [], brollKeys: true, wordsPerMinute: 150, rev: 0 };
 }
 
 function standalone(before: Fields, literal: GalleryLiteral): Fields {
