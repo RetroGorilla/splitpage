@@ -16,6 +16,7 @@ export function mountFlowTopbar(window: Window): { refresh: () => void; dispose:
   title.before(titleHome);
   const closeHome = document.createTextNode("");
   close.before(closeHome);
+  const segmented = document.querySelector(".flow-seg") !== null && mode.closest(".flow-seg") !== null;
   const bar = document.querySelector<HTMLElement>(".writer-bar");
   const stats = document.querySelector(".writer-stats");
   const statsHome = document.createTextNode("");
@@ -30,7 +31,7 @@ export function mountFlowTopbar(window: Window): { refresh: () => void; dispose:
     tools?.remove();
     tools = null;
     if (stats) statsHome.after(stats);
-    body.classList.remove("writer-flow-bar", "writer-flow-open");
+    body.classList.remove("writer-flow-bar", "writer-flow-open", "flow-seg-bar");
     body.style.removeProperty("--writer-topbar-bottom");
   }
 
@@ -55,9 +56,12 @@ export function mountFlowTopbar(window: Window): { refresh: () => void; dispose:
       tools.insertAdjacentHTML("beforeend", cellLinkPopoverHtml());
       if (stats) bar.append(stats);
     }
-    if (mode && mainTitle && mode.parentElement !== mainTitle.parentElement) mainTitle.before(mode);
-    if (close && mainTitle && close.parentElement !== mainTitle.parentElement) mode?.after(close);
-    if (close) close.textContent = "Split view";
+    body.classList.toggle("flow-seg-bar", segmented);
+    if (!segmented) {
+      if (mode && mainTitle && mode.parentElement !== mainTitle.parentElement) mainTitle.before(mode);
+      if (close && mainTitle && close.parentElement !== mainTitle.parentElement) mode?.after(close);
+      if (close) close.textContent = "Split view";
+    }
     if (title && mainTitle && title.parentElement !== mainTitle.parentElement) mainTitle.before(title);
     measure();
   }

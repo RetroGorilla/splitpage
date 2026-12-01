@@ -40,7 +40,7 @@ expect getComputedStyle(document.querySelector('#rundown .rundown-ruler')).displ
 expect document.querySelectorAll('#rundown .rd-block').length === document.querySelectorAll('#rows .row').length
 expect Math.round(document.getElementById('btn-file').getBoundingClientRect().width) == 44
 expect Math.round(document.getElementById('btn-present').getBoundingClientRect().width) == 44
-expect getComputedStyle(document.querySelector('.topbar .btn-group')).display == none
+expect getComputedStyle(document.querySelector('.topbar .flow-seg')).display === 'none' && getComputedStyle(document.getElementById('btn-sidekick')).display === 'none'
 expect Math.round(document.getElementById('phone-bar').getBoundingClientRect().height) == 72
 expect Math.round(document.getElementById('phone-bar').getBoundingClientRect().bottom) == 812
 expect document.querySelectorAll('#phone-bar .phone-tab').length == 6

@@ -1,0 +1,108 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mountFlowSeg } from "../../../src/features/title/flow-seg.ts";
+import { fakeActions, fakeWorkspace } from "../fakes.ts";
+import { viewHarness } from "../view-harness.ts";
+
+function setup() {
+  const h = viewHarness();
+  const ws = fakeWorkspace();
+  const { actions, calls } = fakeActions();
+  let posts = 0;
+  const documentListeners = new Set<() => void>();
+  const before = h.entries.length;
+  const mounted = mountFlowSeg(h.window, {
+    workspace: ws.workspace,
+    actions,
+    postCount: () => posts,
+    onDocumentChange: (listener) => { documentListeners.add(listener); return () => { documentListeners.delete(listener); }; }
+  });
+  const pressed = (): string[] => ["btn-write", "btn-split", "btn-production", "btn-post"].filter((id) => h.el(id).getAttribute("aria-pressed") === "true");
+  return {
+    h, ws, calls, mounted, pressed, before, documentListeners,
+    setPosts: (n: number): void => { posts = n; for (const listener of [...documentListeners]) listener(); }
+  };
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+test("the production flow segment holds Write, Split, Production and Post in order", () => {
+  const h = viewHarness();
+  const seg = h.document.querySelector(".flow-seg");
+  assert.ok(seg);
+  assert.equal(seg.getAttribute("role"), "group");
+  assert.equal(seg.getAttribute("aria-label"), "Production flow");
+  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-post"]);
+  assert.ok(h.el("btn-production").querySelector("#production-badge"));
+  assert.ok(h.el("btn-post").querySelector("#post-badge"));
+  assert.ok(h.el("btn-sidekick").querySelector("#comments-badge"));
+  assert.ok(h.el("hide-shot-toggle").closest(".toolbar"), "Hide filmed beats moved out of the document meta");
+  for (const id of ["btn-gear", "btn-broll", "btn-comments"]) assert.ok(h.el(id).closest(".flow-legacy[hidden]"), id + " stays in the page for its hooks");
+  h.window.close();
+});
+
+test("the segment shows the current step and follows the workspace and the writer", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  assert.deepEqual(s.pressed(), ["btn-split"]);
+  assert.equal(s.h.document.body.getAttribute("data-flow-step"), "split");
+  s.ws.workspace.set("post");
+  assert.deepEqual(s.pressed(), ["btn-post"]);
+  s.ws.setWriter(true);
+  assert.deepEqual(s.pressed(), ["btn-write"]);
+  assert.equal(s.h.document.body.getAttribute("data-flow-step"), "write");
+  s.ws.setWriter(false);
+  assert.deepEqual(s.pressed(), ["btn-post"]);
+});
+
+test("Split and Post run their actions from the button", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  s.h.fire(s.h.el("btn-split"), "click");
+  s.h.fire(s.h.el("btn-post"), "click");
+  assert.deepEqual(s.calls, [{ id: "split", source: "button" }, { id: "workspace-post", source: "button" }]);
+});
+
+test("opening or closing the Production panel elsewhere keeps the workspace in step", async (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  const panel = s.h.el("production-panel");
+  panel.hidden = false;
+  await settle();
+  assert.equal(s.ws.workspace.stored(), "production");
+  assert.deepEqual(s.pressed(), ["btn-production"]);
+  s.ws.workspace.set("post");
+  panel.hidden = true;
+  await settle();
+  assert.equal(s.ws.workspace.stored(), "split");
+  assert.deepEqual(s.pressed(), ["btn-split"]);
+});
+
+test("the Post badge counts post items and hides at zero", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  const badge = s.h.el("post-badge");
+  assert.equal(badge.hidden, true);
+  s.setPosts(3);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, "3");
+  s.setPosts(120);
+  assert.equal(badge.textContent, "99+");
+  s.setPosts(0);
+  assert.equal(badge.hidden, true);
+});
+
+test("dispose removes the segment's listeners and subscriptions", async (t) => {
+  const s = setup();
+  t.after(() => { s.h.window.close(); });
+  assert.ok(s.h.entries.length > s.before);
+  s.mounted.dispose();
+  s.mounted.dispose();
+  assert.equal(s.h.entries.length, s.before);
+  assert.equal(s.ws.listenerCount(), 0);
+  assert.equal(s.documentListeners.size, 0);
+  assert.equal(s.h.document.body.hasAttribute("data-flow-step"), false);
+  s.h.el("production-panel").hidden = false;
+  await settle();
+  assert.deepEqual(s.ws.sets, []);
+});

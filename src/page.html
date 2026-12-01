@@ -177,7 +177,6 @@
           <span class="stat-chip" id="progress-chip" hidden>
             <span class="stat-dot"></span><span id="progress-text"></span>
           </span>
-          <button type="button" class="hide-shot-switch" id="hide-shot-toggle" role="switch" aria-checked="false" title="Hide filmed beats: collapse beats marked Filmed into a thin strip" hidden><span class="hide-shot-track" aria-hidden="true"><span class="hide-shot-thumb"></span></span><span class="hide-shot-label">Hide filmed beats</span></button>
           <button class="identity-chip" id="identity-chip" type="button" title="Change the name your edits and comments are signed with">
             <span class="identity-dot"></span><span id="identity-name">Anonymous</span>
           </button>
@@ -187,13 +186,21 @@
       </div>
       <div class="toolbar">
         <button class="btn cmdk-trigger" id="btn-command" type="button" title="Search or run a command" data-keys="mod+k"><svg class="btn-icon" aria-hidden="true"><use href="#i-search"/></svg><span class="btn-label">Search<span class="cmdk-trigger-more"> or run a command</span></span></button>
-        <div class="btn-group" role="group" aria-label="Panels">
-          <button class="btn panel-toggle" id="btn-production" type="button" aria-pressed="false" title="Production"><svg class="btn-icon" aria-hidden="true"><use href="#i-tag"/></svg><span class="btn-label">Production</span><span class="comments-badge tag-badge" id="production-badge" hidden>0</span></button>
+        <div class="flow-seg" role="group" aria-label="Production flow">
+          <button class="btn flow-step" id="btn-write" type="button" aria-pressed="false" title="Write the narration as one flowing document"><svg class="btn-icon" aria-hidden="true"><use href="#i-pen"/></svg><span class="btn-label">Write</span></button>
+          <button class="btn flow-step" id="btn-split" type="button" aria-pressed="true" title="Split: the Visual and Audio columns side by side"><svg class="btn-icon" aria-hidden="true"><use href="#i-panel"/></svg><span class="btn-label">Split</span></button>
+          <button class="btn flow-step" id="btn-production" type="button" aria-pressed="false" title="Production: props, locations, cast, gear and B-roll"><svg class="btn-icon" aria-hidden="true"><use href="#i-tag"/></svg><span class="btn-label">Production</span><span class="comments-badge tag-badge" id="production-badge" hidden>0</span></button>
+          <button class="btn flow-step" id="btn-post" type="button" aria-pressed="false" title="Post: VFX, graphics, music and sound"><svg class="btn-icon" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-label">Post</span><span class="comments-badge tag-badge" id="post-badge" hidden>0</span></button>
+        </div>
+        <div class="flow-legacy" hidden>
           <button class="btn panel-toggle" id="btn-gear" type="button" aria-pressed="false" title="Gear: an equipment list, tagged with <gear> or its own quick-add box"><svg class="btn-icon" aria-hidden="true"><use href="#i-box"/></svg><span class="btn-label">Gear</span><span class="comments-badge tag-badge" id="gear-badge" hidden>0</span></button>
           <button class="btn panel-toggle" id="btn-broll" type="button" aria-pressed="false" title="B-roll: start a line in the visual column with B-roll: and it lands on this list"><svg class="btn-icon" aria-hidden="true"><use href="#i-camera"/></svg><span class="btn-label">B-roll</span><span class="comments-badge broll-badge" id="broll-badge" hidden>0</span></button>
-          <button class="btn panel-toggle" id="btn-comments" type="button" aria-pressed="false" title="Comments"><svg class="btn-icon" aria-hidden="true"><use href="#i-comment"/></svg><span class="btn-label">Comments</span><span class="comments-badge" id="comments-badge" hidden>0</span></button>
+          <button class="btn panel-toggle" id="btn-comments" type="button" aria-pressed="false" title="Comments"><svg class="btn-icon" aria-hidden="true"><use href="#i-comment"/></svg><span class="btn-label">Comments</span></button>
         </div>
-        <button class="btn btn-mode" id="btn-write" type="button" title="Write the narration as one flowing document"><svg class="btn-icon" aria-hidden="true"><use href="#i-pen"/></svg><span class="btn-label">Write</span></button>
+        <div class="flow-tools">
+          <button type="button" class="hide-shot-switch" id="hide-shot-toggle" role="switch" aria-checked="false" title="Hide filmed beats: collapse beats marked Filmed into a thin strip" hidden><span class="hide-shot-track" aria-hidden="true"><span class="hide-shot-thumb"></span></span><span class="hide-shot-label">Hide filmed beats</span></button>
+          <button class="btn sidekick-toggle" id="btn-sidekick" type="button" aria-pressed="false" title="Beat and comments: what the current beat needs, beside the script"><svg class="btn-icon" aria-hidden="true"><use href="#i-comment"/></svg><span class="btn-label">Beat</span><span class="comments-badge" id="comments-badge" hidden>0</span></button>
+        </div>
         <div class="present-split" id="present-split">
           <button class="btn btn-accent" id="btn-present" type="button"><span class="tally-dot" aria-hidden="true"></span><svg class="btn-icon btn-phone-icon" aria-hidden="true"><use href="#i-present"/></svg>Present</button>
           <button class="btn btn-accent present-more" id="btn-present-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="present-menu" aria-label="More ways to present" title="More ways to present" hidden><svg class="btn-icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
@@ -982,8 +989,11 @@
 
 <div class="comments-panel" id="comments-panel" hidden>
   <div class="comments-panel-resize-handle" id="comments-panel-resize-handle" title="Drag to resize, double-click to reset"></div>
-  <div class="comments-panel-head">
-    <h2>Comments</h2>
+  <div class="comments-panel-head sidekick-head">
+    <div class="sidekick-tabs" role="tablist" aria-label="Beat and comments">
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="false">Beat<span class="sidekick-beat-id"></span></button>
+      <h2 class="sidekick-tab-title"><button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="true">Comments<span class="panel-count sidekick-comment-count" hidden></span></button></h2>
+    </div>
     <button type="button" class="modal-close" id="comments-panel-close" aria-label="Close Comments"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
   </div>
   <div class="panel-tabbar comments-filterbar">
@@ -1010,6 +1020,18 @@
     </div>
   </div>
   <div class="comments-list" id="comments-list"></div>
+</div>
+
+<div class="comments-panel sidekick" id="beat-panel" hidden>
+  <div class="comments-panel-resize-handle" id="beat-panel-resize-handle" title="Drag to resize, double-click to reset"></div>
+  <div class="comments-panel-head sidekick-head">
+    <div class="sidekick-tabs" role="tablist" aria-label="Beat and comments">
+      <h2 class="sidekick-tab-title"><button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="true">Beat<span class="sidekick-beat-id"></span></button></h2>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="false">Comments<span class="panel-count sidekick-comment-count" hidden></span></button>
+    </div>
+    <button type="button" class="modal-close" id="beat-panel-close" aria-label="Close Beat"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="sidekick-body" id="beat-panel-body"></div>
 </div>
 
 <div class="modal-backdrop" id="help-modal" hidden>
