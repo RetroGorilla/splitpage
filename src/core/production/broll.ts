@@ -17,7 +17,7 @@ import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
-import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
+import { addComment, deleteRange, insertBrollKey, insertText, replaceText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
 import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
@@ -301,6 +301,55 @@ export function brollMarkerLines(cell: readonly Run[], restoredKey?: (id: string
     if (marker) out.push({ line: line, index: index, marker: marker });
   });
   return out;
+}
+
+function changedSpan(was: string, now: string): { from: number; tail: number } {
+  const most = Math.min(was.length, now.length);
+  let from = 0;
+  while (from < most && was[from] === now[from]) from++;
+  if (from > 0 && /[\uD800-\uDBFF]/.test(was.charAt(from - 1))) from--;
+  let tail = 0;
+  while (tail < most - from && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  if (tail > 0 && /[\uDC00-\uDFFF]/.test(was.charAt(was.length - tail))) tail--;
+  return { from, tail };
+}
+
+export function brollRenamedCell(cell: readonly Run[], ordinal: number, id: string, oldName: string, newName: string): readonly Run[] | null {
+  const target = brollMarkerLines(cell)[ordinal];
+  if (!target) return null;
+  const { line, marker } = target;
+  const at: number[] = [];
+  let text = "";
+  for (const item of marker.key ? marker.rest ?? [] : line.items) {
+    for (let i = 0; i < item.text.length; i++) at.push(item.atom ? item.pos : item.pos + i);
+    text += item.text;
+  }
+  const label = marker.key ? 0 : marker.strip ?? 0;
+  const lead = text.length - text.slice(label).trimStart().length;
+  if (text.slice(lead, lead + oldName.length) !== oldName) return null;
+  const { from, tail } = changedSpan(oldName, newName);
+  const nameEnd = lead + oldName.length;
+  let a = lead + from, b = nameEnd - tail;
+  while (a > lead && a < at.length && at[a - 1] === at[a]) a--;
+  while (b > a && b < nameEnd && at[b - 1] === at[b]) b++;
+  let middle = newName.slice(a - lead, newName.length - (nameEnd - b));
+  if (marker.key && a === 0 && middle && !/^\s/.test(middle)) middle = " " + middle;
+  let next: readonly Run[] = cell;
+  if (a < b) {
+    const start = at[a] as number, end = (at[b - 1] as number) + 1;
+    next = middle ? replaceText(next, start, end, middle) : deleteRange(next, start, end);
+  } else if (middle) {
+    const pos = a > 0 ? (at[a - 1] as number) + 1 : at[0] ?? (marker.key ? marker.key.pos + 1 : line.end);
+    next = insertText(next, pos, middle);
+  }
+  if (marker.key) {
+    if (marker.id === id) return next;
+    const key = marker.key;
+    return insertBrollKey(deleteRange(next, key.pos, key.pos + 1), key.pos, id, key.text, key.marks);
+  }
+  const start = at[0] ?? line.start;
+  const end = label ? (at[label - 1] as number) + 1 : start;
+  return insertText(replaceWithBrollKey(next, start, end, id, "B-roll:").cell, start + 1, " ", {});
 }
 
 export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,

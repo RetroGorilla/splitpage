@@ -10,7 +10,7 @@ import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollRenamedCell, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { holdsMedia } from "../../core/production/tags.ts";
 import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
@@ -105,6 +105,8 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       return [{ rowId: row.id, field: "visualText", html: ports.text.sanitizeHtml(body.innerHTML) }];
     }
 
+    const renamed = entry.name === undefined ? null : brollRenamedCell(ports.text.cellOf(html), entry.ordinal, entry.id, entry.name, newName);
+    if (renamed) return [{ rowId: row.id, field: "visualText", html: toHtml(renamed) }];
     const at = target.line.start;
     let cell = deleteRange(ports.text.cellOf(html), at, target.line.end);
     cell = insertBrollKey(cell, at, entry.id, keyText, {});

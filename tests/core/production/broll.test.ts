@@ -11,6 +11,7 @@ import {
   brollMarkerLines,
   brollPropsInCell,
   brollPropsRenamed,
+  brollRenamedCell,
   brollSeedLocation,
   brollSeedRef,
   brollSortedForList,
@@ -390,6 +391,58 @@ test("the shot list sorts by scene and line, then shots outside the script by na
   const copy = jsonCopy(list);
   assert.deepEqual(brollSortedForList(list).map((e) => e.name), ["x", "y", "z", undefined, "a", "b"]);
   assert.deepEqual(jsonCopy(list), copy, "the input keeps its order");
+});
+
+const renamed = (cell: Run[], ordinal: number, id: string, was: string, now: string) => {
+  const out = brollRenamedCell(normalizeCell(cell), ordinal, id, was, now);
+  return out && normalizeCell(out);
+};
+
+test("a rename changes only the words that changed: tags, comments, formatting and the rest of the cell stay", () => {
+  const before = [T("Desk\n"), B("b1"), T(" pencil on "), tag("prop", "toothpick", "the toothpick"), T(" there\nslowly")];
+  assert.deepEqual(renamed(before, 0, "b1", "pencil on the toothpick there", "Pencil on the toothpick there"),
+    normalizeCell([T("Desk\n"), B("b1"), T(" Pencil on "), tag("prop", "toothpick", "the toothpick"), T(" there\nslowly")]));
+  assert.deepEqual(renamed(before, 0, "b1", "pencil on the toothpick there", "pencil on the toothpick there, slow"),
+    normalizeCell([T("Desk\n"), B("b1"), T(" pencil on "), tag("prop", "toothpick", "the toothpick"), T(" there, slow\nslowly")]));
+
+  const commented = [B("b1"), T(" open the "), T("shutter", { cmt: ["c1"] })];
+  assert.deepEqual(renamed(commented, 0, "b1", "open the shutter", "open the shutter (tripod)"),
+    normalizeCell([B("b1"), T(" open the "), T("shutter", { cmt: ["c1"] }), T(" (tripod)")]), "an append after a comment stays out of it");
+  assert.deepEqual(renamed(commented, 0, "b1", "open the shutter", "open the Shutter"),
+    normalizeCell([B("b1"), T(" open the "), T("Shutter", { cmt: ["c1"] })]), "a change inside a comment keeps it");
+
+  const bold = [B("b1", "B-roll:", { cmt: ["c2"] }), T(" a "), T("wide", { b: true }), T(" shot")];
+  assert.deepEqual(renamed(bold, 0, "b1", "a wide shot", "a wide shot of the quay"),
+    normalizeCell([B("b1", "B-roll:", { cmt: ["c2"] }), T(" a "), T("wide", { b: true }), T(" shot of the quay")]), "the key keeps its comment");
+});
+
+test("a rename keeps the line past the name limit, and writes a name onto a bare key with a space", () => {
+  const long = "word ".repeat(60).trim();
+  const shown = long.slice(0, 200).trimEnd();
+  const out = renamed([B("b1"), T(" " + long)], 0, "b1", shown, "Word" + shown.slice(4));
+  assert.deepEqual(out, normalizeCell([B("b1"), T(" Word" + long.slice(4))]));
+  assert.deepEqual(renamed([T("x\n"), B("b1")], 0, "b1", "", "Wide"), normalizeCell([T("x\n"), B("b1"), T(" Wide")]));
+  assert.deepEqual(renamed([B("b1"), T("tight")], 0, "b1", "tight", "loose"), normalizeCell([B("b1"), T(" loose")]));
+});
+
+test("a rename keys a line that had no key, and re-keys one holding another shot's id, keeping its marks", () => {
+  assert.deepEqual(renamed([T("intro\n  B-roll — the gulls")], 0, "bsNew", "the gulls", "the gulls, low"),
+    normalizeCell([T("intro\n"), B("bsNew"), T(" the gulls, low")]));
+  assert.deepEqual(renamed([B("old", "B-roll:", { cmt: ["c3"] }), T(" gulls")], 0, "bsNew", "gulls", "gulls low"),
+    normalizeCell([B("bsNew", "B-roll:", { cmt: ["c3"] }), T(" gulls low")]));
+});
+
+test("a rename that edits a key inside the name replaces that whole key, and one beside an edit keeps it", () => {
+  const inner = [B("b1"), T(" x "), B("b2"), T(" y")];
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "x B-ROLL: y"), normalizeCell([B("b1"), T(" x B-ROLL: y")]));
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "x B-rolls: y"), normalizeCell([B("b1"), T(" x B-rolls: y")]));
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "x B-roll: yz"), normalizeCell([B("b1"), T(" x "), B("b2"), T(" yz")]));
+  assert.deepEqual(renamed(inner, 0, "b1", "x B-roll: y", "xx B-roll: y"), normalizeCell([B("b1"), T(" xx "), B("b2"), T(" y")]));
+});
+
+test("a rename finds nothing to do on a line that is gone or no longer holds the old name", () => {
+  assert.equal(renamed([B("b1"), T(" gulls")], 1, "b1", "gulls", "terns"), null);
+  assert.equal(renamed([B("b1"), T(" gulls")], 0, "b1", "terns", "gulls"), null);
 });
 
 test("brollCountIn counts the items in a row's visual cell and is zero for a row with none", () => {

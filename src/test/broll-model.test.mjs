@@ -4,13 +4,14 @@ import "./_export-services-started.mjs";
 import { liveDoc } from "./_export-now.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHtml } from "../core/document/text-policy.ts";
+import { cappedText, escapeHtml } from "../core/document/text-policy.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { cellOf } from "../bootstrap/richtext.ts";
 import { normalizeCell } from "../core/text/runs.ts";
 import { BROLL_MARKER_RE, brollPropKey } from "../core/document/broll.ts";
-import { brollInCell, brollPropsInCell } from "../core/production/broll.ts";
+import { brollInCell, brollMarkerLines, brollPropsInCell, brollRenamedCell } from "../core/production/broll.ts";
+import { sliceCell } from "../core/text/edits.ts";
 import { recordPastedBroll } from "../application/production/broll-records.ts";
 import { htmlToPlainText as brollPlainText } from "../bootstrap/plain-text.ts";
 import { broll } from "./_broll-mounted.mjs";
@@ -159,28 +160,6 @@ function oldAnchor(html, idFor) {
   });
   return n ? sanitizeHtml(body.innerHTML) : html;
 }
-function oldRename(html, ordinalWanted, id, newName) {
-  var body = inertBody(html);
-  var lines = brollFieldLines(body);
-  var ordinal = -1, target = null;
-  for (var i = 0; i < lines.length && !target; i++) {
-    if (!brollLineMarker(lines[i].nodes)) continue;
-    ordinal++;
-    if (ordinal === ordinalWanted) target = lines[i];
-  }
-  if (!target) return null;
-  var marker = brollLineMarker(target.nodes);
-  var keyText = marker.el ? (marker.el.textContent || "B-roll:") : "B-roll:";
-  var holder = document.createElement("div");
-  holder.innerHTML = brollKeyHtml(id, keyText) + " " + escapeHtml(newName);
-  var anchor = target.br;
-  target.nodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
-  Array.prototype.slice.call(holder.childNodes).forEach(function (n) {
-    body.insertBefore(n, anchor);
-  });
-  return sanitizeHtml(body.innerHTML);
-}
-
 const KEY = (id) => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
 
 function brollCell(r) {
@@ -423,28 +402,63 @@ test("anchoring: an unanchored line never takes the record a keyed line further 
   assert.equal(currentDocument().rows[1].visualText, KEY("bsA") + " the gulls");
 });
 
-test("renaming: the line becomes the key and the new name, as the old rename wrote it", () => {
+test("renaming: the line takes the new name and keeps its key, and nothing outside the line changes", () => {
   let renamed = 0;
+  const lineOf = (cell, ordinal) => brollMarkerLines(cell)[ordinal].line;
+  const json = (cell) => JSON.stringify(bareBreaks(cell));
+  const r = rng(11);
+  const pieces = ["", "x", " the ", "Ü", "<b> & ", "B-roll: "];
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = brollInCell(cellOf(html));
     if (commentsAKeyOrBlank(html)) continue;
     before.forEach((b, ordinal) => {
       const id = b.id || "bsNew";
-      const after = withRow(html, () => {
-        assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal, id }, "a new <name> & more"), { changed: true, held: false });
-        return currentDocument().rows[0].visualText;
-      });
-      assert.deepEqual(bareBreaks(cellOf(after)), bareBreaks(cellOf(oldRename(html, ordinal, id, "a new <name> & more"))), html);
-      const read = brollInCell(cellOf(after));
-      assert.equal(read.length, before.length);
-      assert.deepEqual(read[ordinal], { id, name: "a new <name> & more", desc: b.desc });
-      renamed++;
+      const cut = Math.floor(r() * (b.name.length + 1));
+      const edited = cappedText(b.name.slice(0, cut) + pieces[Math.floor(r() * pieces.length)] + b.name.slice(cut + Math.floor(r() * 4)), 200);
+      for (const name of ["a new <name> & more", edited]) {
+        if (!name || name === b.name) continue;
+        assert.ok(brollRenamedCell(cellOf(html), ordinal, id, b.name, name), "the old name is found on its line: " + html);
+        const after = withRow(html, () => {
+          assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal, id, name: b.name }, name), { changed: true, held: false });
+          return currentDocument().rows[0].visualText;
+        });
+        const read = brollInCell(cellOf(after));
+        assert.equal(read.length, before.length, html);
+        assert.deepEqual(read[ordinal], { id, name, desc: b.desc }, html);
+        read.forEach((s, k) => { if (k !== ordinal) assert.deepEqual([s.name, s.desc], [before[k].name, before[k].desc], html); });
+        const was = cellOf(html), now = cellOf(after);
+        assert.equal(json(sliceCell(now, 0, lineOf(now, ordinal).start)), json(sliceCell(was, 0, lineOf(was, ordinal).start)), html);
+        assert.equal(json(sliceCell(now, lineOf(now, ordinal).end)), json(sliceCell(was, lineOf(was, ordinal).end)), html);
+        renamed++;
+      }
     });
   }
-  assert.ok(renamed > 1000, "renamed " + renamed);
+  assert.ok(renamed > 2000, "renamed " + renamed);
   withRow("no markers", () => {
     assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "x" }, "n"), { changed: false, held: false });
     assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: -1, id: "x" }, "n"), { changed: false, held: false });
+  });
+});
+
+test("renaming from the panel keeps a prop tag, a comment and the words past the name limit", () => {
+  const toothpick = tagSpan("prop", "toothpick", "toothpick");
+  withRow(sanitizeHtml(KEY("b1") + " a pen on the desk with the " + toothpick), (row) => {
+    assert.deepEqual(brollPropsInCell(cellOf(row.visualText)), [["toothpick"]]);
+    renameBrollInScript({ rowId: "r0", ordinal: 0, id: "b1", name: "a pen on the desk with the toothpick" }, "A pen on the desk with the toothpick");
+    assert.equal(currentDocument().rows[0].visualText, sanitizeHtml(KEY("b1") + " A pen on the desk with the " + toothpick));
+    assert.deepEqual(brollPropsInCell(cellOf(currentDocument().rows[0].visualText)), [["toothpick"]]);
+  });
+  const shutter = '<span class="cmt-anchor" data-cmt="c1">shutter</span>';
+  withRow(sanitizeHtml(KEY("b1") + " close on the " + shutter + " release"), () => {
+    renameBrollInScript({ rowId: "r0", ordinal: 0, id: "b1", name: "close on the shutter release" }, "close on the shutter release (tripod)");
+    assert.equal(currentDocument().rows[0].visualText, sanitizeHtml(KEY("b1") + " close on the " + shutter + " release (tripod)"));
+  });
+  const long = "slow push across the market stalls at dawn ".repeat(7).trim();
+  withRow(sanitizeHtml(KEY("b1") + " " + long), () => {
+    const name = brollInCell(cellOf(currentDocument().rows[0].visualText))[0].name;
+    assert.ok(long.length > 280 && long.startsWith(name) && name.length < 201, name);
+    renameBrollInScript({ rowId: "r0", ordinal: 0, id: "b1", name }, name.replace("market", "Market"));
+    assert.equal(currentDocument().rows[0].visualText, sanitizeHtml(KEY("b1") + " " + long.replace("market", "Market")));
   });
 });
 
