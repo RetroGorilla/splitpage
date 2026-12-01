@@ -186,7 +186,7 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
       };
       for (const slot of [...rowSlots(into), ...rowSlots(from)]) {
         const key = identity(slot);
-        const found = key && pictures.find(item => identity(item) === key);
+        const found = key ? pictures.find(item => identity(item) === key) : pictures[0];
         if (!found) { pictures.push(structuredClone(slot)); continue; }
         found.name ||= slot.name;
         found.annotation ||= slot.annotation;

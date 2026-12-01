@@ -1,5 +1,6 @@
 import * as Y from "yjs";
-import { foldGallerySlots, galleryJoinRefusal, gallerySize, rowSlots } from "../../../core/document/gallery.ts";
+import { gallerySize } from "../../../core/document/gallery.ts";
+import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import { sceneBeforeBeat } from "../../../core/document/scenes.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -16,7 +17,7 @@ import { deleteNativePieces, nativeAvailability, nativeLiveRange, nativeRangeSna
 import type { NativeLiveRange, NativeRefusal, NativeTextRange } from "./text-commands.ts";
 import { mintNativeId, nativeWellFormed } from "./values.ts";
 
-export type NativeRowRefusal = NativeRefusal | "taken" | "above" | "stored";
+export type NativeRowRefusal = NativeRefusal | GalleryJoinRefusal | "taken" | "above" | "stored";
 
 export type NativeSplitOutcome =
   | { readonly kind: "written"; readonly created: string }
@@ -208,9 +209,8 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     if (!lower || !shownRow(script, checked.value.into)) return;
     if (rowAbove(script, checked.beat) !== checked.value.into) { outcome = refused("above"); return; }
     if (sameJoin(lower.record.get(JOINED), checked.value)) { outcome = UNCHANGED; return; }
-    const upperSlots = rowSlots(script.reader.row(checked.value.into)?.fields);
-    const lowerSlots = rowSlots(script.reader.row(checked.beat)?.fields);
-    if (galleryJoinRefusal(foldGallerySlots(upperSlots.concat(lowerSlots)))) { outcome = refused("full"); return; }
+    const galleryRefusal = script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
+    if (galleryRefusal) { outcome = refused(galleryRefusal); return; }
     lower.record.set(JOINED, checked.value);
     outcome = WRITTEN;
   });

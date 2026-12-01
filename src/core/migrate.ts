@@ -191,7 +191,7 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   return wanted;
 }
 
-export function migrateRows(input: unknown, ports: MigratePorts, limitGallery = !!ports.onGalleryOverflow): ValidatedDocument {
+export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedGallery = !!ports.onGalleryOverflow): ValidatedDocument {
   const s: Bag = isDocumentObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
   const fields = ports.fields || STATE_FIELDS;
   const ids = ports.ids;
@@ -214,7 +214,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitGallery = 
   const usedRowIds = new Set<string>();
   const duplicateRowIds = new Set<string>();
   const rowIdSuffixes = new Map<string, number>();
-  const galleryOptions = { limit: limitGallery };
+  const galleryOptions = { limitMalformed: limitMalformedGallery };
   const reportGalleryOverflow = ports.onGalleryOverflow;
   let movedMedia: MediaComment[] = [];
   (s.rows as Bag[]).forEach(function (r, at) {

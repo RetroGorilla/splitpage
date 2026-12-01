@@ -146,3 +146,14 @@ shot 161-fitted-dark
 key Escape
 key Escape
 wait M().hidden
+eval (function(){ var more = Array.from({length: 61}, function(_,i){ return {visualImage: png(25 + i, 25, '#36c')}; }); more.push({visualImage: png(3000, 1800, '#c33'), name: 'Last picture'}); return F.openFile(new File([JSON.stringify({schema: 2, title: 'Zoom last picture', rows: [{id: 'z2', audioText: 'A large gallery.', visualImage: png(20, 20, '#3a3'), moreImages: more}]})], 'zoom-last.splitpage')); })()
+wait F.state().title === 'Zoom last picture' && !!document.querySelector('#rows .row[data-id="z2"] .scene-gallery-tile')
+eval document.querySelector('#rows .row[data-id="z2"] .scene-gallery-tile').click()
+wait !M().hidden && M().querySelectorAll('[data-gact="pick"]').length === 63
+eval M().querySelector('[data-gact="pick"][data-slot="62"]').click()
+wait picked() === 62
+click .scene-gallery-preview-pic
+wait !Z().hidden && zimg().naturalWidth === 3000
+expect info().includes('3000') && picked() === 62
+key Escape
+wait Z().hidden && !M().hidden && picked() === 62

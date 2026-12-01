@@ -152,9 +152,9 @@ test("structural flow operations reproduce exact rows, sections and comment remo
     exercise({ rows: generated.rows, sections: [{ id: "s", name: "Scene", firstSceneId: "a" }], comments: [] }, [generated.from, generated.to],
       i % 2 ? { anchor: generated.to, head: generated.from } : { anchor: generated.from, head: generated.to }, "typing:" + typingSeed);
   }
-  for (let seed = 1; seed <= 120; seed++) {
+  for (let seed = 1; seed <= 140; seed++) {
     const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
-    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 6", "    const out = edited(joinWithPrevious", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
+    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 7", "    const firstVideo = ", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
     const input = { name: "joinWithPrevious", doc, pos: flow.beatPos("b", 0), range: flow.caretAt(flow.beatPos("b", 0)), seed: "gallery:" + seed };
     counted(input);
   }

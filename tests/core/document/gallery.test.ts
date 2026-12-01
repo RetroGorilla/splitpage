@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ANNOTATION_COLORS,
   addGalleryPicture,
+  addGalleryFile,
   addGalleryVideo,
   annotateGallerySlot,
   galleryFieldKey,
@@ -42,15 +43,15 @@ function recordingImages(map: Record<string, ImageRef>): ImageSource & { calls: 
   };
 }
 
-test("gallery migration reports each distinct item lost to the cap and keeps the same first 61", () => {
-  const refs = Array.from({ length: 64 }, (_, i) => ({ ...A, sha256: i.toString(16).padStart(64, "0") }));
+test("gallery migration reports each distinct item lost to the ceiling and keeps the first 610", () => {
+  const refs = Array.from({ length: 613 }, (_, i) => ({ ...A, sha256: i.toString(16).padStart(64, "0") }));
   const row: GalleryRow = {
     imageRef: refs[0],
-    moreImages: [...refs.slice(1).map(imageRef => ({ imageRef })), { imageRef: refs[63] }, { imageRef: refs[0] }, {}]
+    moreImages: [...refs.slice(1).map(imageRef => ({ imageRef })), { imageRef: refs[612] }, { imageRef: refs[0] }, {}]
   };
   const images = recordingImages({});
   const dropped = migrateGallery(row, images);
-  assert.deepEqual(rowSlots(row).map(slot => slot.ref), refs.slice(0, 61));
+  assert.deepEqual(rowSlots(row).map(slot => slot.ref), refs.slice(0, 610));
   assert.equal(dropped, 3);
   assert.equal(migrateGallery(row, images), 0);
 });
@@ -90,7 +91,7 @@ test("a video link is a web address or a named file, with a duration and a poste
   }
 });
 
-test("video links are deduplicated by key, keep one poster and stop at twenty", () => {
+test("video links are deduplicated by key, keep one poster and stop at the file ceiling", () => {
   const out = normalizeVideoLinks([
     { href: "https://x.test/1", poster: true },
     { href: "https://x.test/2", poster: true },
@@ -106,7 +107,12 @@ test("video links are deduplicated by key, keep one poster and stop at twenty", 
     { name: "a.mp4", size: 1 },
     { name: "a.mp4", size: 2 }
   ]);
-  assert.equal(normalizeVideoLinks(Array.from({ length: 25 }, (_, i) => ({ href: "https://x.test/" + i }))).length, 20);
+  const links = Array.from({ length: 201 }, (_, i) => ({ href: "https://x.test/" + i }));
+  const attachment = { name: "notes.pdf", size: 10 };
+  const overflow: number[][] = [];
+  assert.deepEqual(normalizeVideoLinks([...links, links[200], attachment, null], undefined, (kept, dropped) => overflow.push([kept, dropped])),
+    [...links.slice(0, 200), attachment]);
+  assert.deepEqual(overflow, [[200, 1]]);
   assert.deepEqual(normalizeVideoLinks(null), []);
   assert.equal(videoLinkKey({ href: "https://x.test/1" }), "u:https://x.test/1");
   assert.equal(videoLinkKey({ name: "a.mp4" }), "f:a.mp4:0");
@@ -150,22 +156,63 @@ test("a video's duration must be under ten million seconds", () => {
   assert.deepEqual(normalizeVideoLink({ href: "https://x.test/v", duration: 1e7 }), { href: "https://x.test/v" });
 });
 
-test("a row keeps sixty extra pictures; a repeat takes no place, and the limit counts before a promotion", () => {
+test("the ceiling keeps 610 pictures with or without a cover, and a repeat takes no place", () => {
   const distinct = (i: number) => ({ imageRef: { sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" } });
-  const atLimit: GalleryRow = { imageRef: A, moreImages: Array.from({ length: 60 }, (_, i) => distinct(i)) };
+  const atLimit: GalleryRow = { imageRef: A, moreImages: Array.from({ length: 609 }, (_, i) => distinct(i)) };
   migrateGallery(atLimit, recordingImages({}));
-  assert.equal((atLimit.moreImages as unknown[]).length, 60);
-  const over: GalleryRow = { imageRef: A, moreImages: [{ imageRef: A }, ...Array.from({ length: 61 }, (_, i) => distinct(i))] };
+  assert.equal((atLimit.moreImages as unknown[]).length, 609);
+  const over: GalleryRow = { imageRef: A, moreImages: [{ imageRef: A }, ...Array.from({ length: 610 }, (_, i) => distinct(i)), null] };
   migrateGallery(over, recordingImages({}));
   const kept = over.moreImages as { imageRef: ImageRef }[];
-  assert.equal(kept.length, 60);
-  assert.equal(kept[59]?.imageRef.sha256, distinct(59).imageRef.sha256);
-  assert.equal(kept.some((it) => it.imageRef.sha256 === distinct(60).imageRef.sha256), false);
-  const promoted: GalleryRow = { imageRef: null, moreImages: Array.from({ length: 61 }, (_, i) => distinct(i)) };
-  migrateGallery(promoted, recordingImages({}));
+  assert.equal(kept.length, 609);
+  assert.equal(kept[608]?.imageRef.sha256, distinct(608).imageRef.sha256);
+  assert.equal(kept.some((it) => it.imageRef.sha256 === distinct(609).imageRef.sha256), false);
+  const promoted: GalleryRow = { imageRef: null, moreImages: [...Array.from({ length: 611 }, (_, i) => distinct(i)), null] };
+  assert.equal(migrateGallery(promoted, recordingImages({})), 1);
   assert.deepEqual(promoted.imageRef, distinct(0).imageRef);
-  assert.equal((promoted.moreImages as unknown[]).length, 59);
+  assert.equal((promoted.moreImages as unknown[]).length, 609);
 });
+
+test("a link ceiling keeps a late poster so the video and its retained links still have a slot", () => {
+  const links = Array.from({ length: 200 }, (_, i) => ({ href: "https://x.test/" + i }));
+  const poster = { href: "https://x.test/video", poster: true };
+  const row: GalleryRow = { imageRef: A, moreImages: [{ links: [...links, poster, null] }] };
+  const overflow: number[][] = [];
+  assert.equal(migrateGallery(row, recordingImages({}), { onLinkOverflow: (kept, dropped) => overflow.push([kept, dropped]) }), 0);
+  assert.deepEqual(rowSlots(row)[1]?.links, [...links.slice(0, 199), poster]);
+  assert.deepEqual(overflow, [[200, 1]]);
+  assert.equal(migrateGallery(row, recordingImages({}), { onLinkOverflow: (kept, dropped) => overflow.push([kept, dropped]) }), 0);
+  assert.deepEqual(overflow, [[200, 1]]);
+});
+
+const addLimitPoster = { href: "https://example.test/video", poster: true };
+const tryAdds = {
+  picture: (row: GalleryRow) => addGalleryPicture(row, B, "new.png") !== -1,
+  video: (row: GalleryRow) => addGalleryVideo(row, { href: "https://example.test/new" }) !== -1,
+  file: (row: GalleryRow) => addGalleryFile(row, { name: "new.pdf", size: 8 }) !== -1,
+  thumbnail: (row: GalleryRow) => setVideoThumbnail(row, videoLinkKey(addLimitPoster), B)
+};
+
+for (const [what, add] of Object.entries(tryAdds)) {
+  test("adding a " + what + " is refused at and over the item or link limit", () => {
+    const withItems = (count: number): GalleryRow => ({
+      imageLinks: [addLimitPoster],
+      moreImages: Array.from({ length: count - 1 }, (_, i) => ({
+        imageRef: { ...A, sha256: i.toString(16).padStart(64, "0") }
+      }))
+    });
+    const withLinks = (count: number): GalleryRow => ({
+      imageLinks: [addLimitPoster, ...Array.from({ length: count - 1 }, (_, i) => ({ href: "https://example.test/" + i }))]
+    });
+    for (const row of [withItems(61), withItems(62), withLinks(20), withLinks(21)]) {
+      const before = structuredClone(row);
+      assert.equal(add(row), false);
+      assert.deepEqual(row, before);
+    }
+    assert.equal(add(withItems(60)), true);
+    assert.equal(add(withLinks(19)), true);
+  });
+}
 
 test("migrating a gallery interns legacy pictures through the port, in document order", () => {
   const urls = { "data:image/png;base64,QQ==": A, "data:image/png;base64,Qg==": B, "data:image/png;base64,Qw==": C };

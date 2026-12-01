@@ -1,0 +1,58 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.P=S.nativePeer;window.W=window.__writerFlowTest;window.json=JSON.stringify;window.gallery=()=>document.getElementById('gallery-modal');window.writerBeats=()=>Array.from(document.querySelectorAll('#writer-doc .wr-beat'),beat=>beat.dataset.id);window.openCase=(pictureCount,linkCount)=>{window.pictures=Array.from({length:pictureCount},(_,i)=>({sha256:(i+1).toString(16).padStart(64,'0'),mime:'image/png',width:1,height:1}));window.links=Array.from({length:linkCount},(_,i)=>({href:'https://example.test/join/'+i}));window.titleForCase='Gallery join '+pictureCount+'/'+linkCount;return F.openFile(new File([json({schema:2,title:titleForCase,paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha',imageRef:pictures[0],moreImages:pictures.slice(1).map(imageRef=>({imageRef}))},{id:'b',audioText:'Bravo',imageLinks:links}]})],'gallery-join.splitpage'))};window.joined=doc=>{const row=doc?.rows[0];return doc?.rows.length===1&&row.id==='a'&&json([row.imageRef,...(row.moreImages??[]).map(item=>item.imageRef)].map(ref=>ref?.sha256))===json(pictures.map(ref=>ref.sha256))&&json(row.imageLinks)===json(links)};window.place=()=>{const point={kind:'beat',rowId:'b',offset:0};document.getElementById('writer-doc').focus();W.place({anchor:point,head:point});return true};window.showGallery=id=>document.querySelector('#rows [data-id="'+id+'"][data-action="gallery-open"]').click();window.visibleLinks=()=>Array.from(gallery().querySelectorAll('[data-gact="link"]'),button=>button.title);window.allCopies=()=>{const {app,peer}=S.read();return [peer,P.freshSnapshot('app'),P.freshSnapshot('peer')].every(copy=>json(copy)===json(app))};true
+eval openCase(61,1)
+wait F.state().title===titleForCase
+jsclick #btn-write
+wait W.on()
+eval S.enter()
+wait S.read().peer?.rows.length===2
+eval place()
+key Backspace
+wait json(writerBeats())===json(['a'])
+expect joined(S.read().app)&&allCopies()
+jsclick #wr-close
+wait !W.on()
+eval showGallery('a')
+wait !gallery().hidden
+expect gallery().querySelectorAll('[data-gact="pick"]').length===61
+expect json(visibleLinks())===json(links.map(link=>link.href))
+jsclick #gallery-close
+eval S.leave()
+eval openCase(1,20)
+wait F.state().title===titleForCase
+jsclick #btn-write
+wait W.on()
+eval S.enter()
+wait S.read().peer?.rows.length===2
+eval P.seedReader();P.hold('updates');place()
+key Backspace
+wait json(writerBeats())===json(['a'])
+expect joined(S.read().app)&&S.read().peer.rows.length===2
+eval P.release('duplicate')
+expect P.deliverToReader('peer')&&joined(P.readLateReader())&&allCopies()
+jsclick #wr-close
+wait !W.on()
+eval showGallery('a')
+wait !gallery().hidden
+expect json(visibleLinks())===json(links.map(link=>link.href))
+jsclick #gallery-close
+eval S.leave()
+eval openCase(1,21)
+wait F.state().title===titleForCase
+jsclick #btn-write
+wait W.on()
+eval S.enter()
+wait S.read().peer?.rows.length===2
+eval window.before=S.read().app;P.hold('updates');place()
+key Backspace
+expect Array.from(document.querySelectorAll('#toast-host .toast.warn:not(.is-leaving)')).some(toast=>toast.textContent.includes('These beats have too many picture links to join. An item can hold 20 links.'))
+expect json(writerBeats())===json(['a','b'])&&json(S.read().app)===json(before)
+expect json(S.read().app.rows[1]?.imageLinks)===json(links)&&P.queuedUpdates().length===0&&allCopies()
+jsclick #wr-close
+wait !W.on()
+jsclick #rows [data-id="b"][data-action="gallery-open-videos"]
+wait !gallery().hidden
+expect json(visibleLinks())===json(links.map(link=>link.href))
+jsclick #gallery-close
+eval S.leave()

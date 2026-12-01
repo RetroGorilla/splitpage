@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { MAX_LINKS, MAX_MORE, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
+import { MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { nativeSegmentSpans } from "./reader.ts";
@@ -37,7 +37,11 @@ function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
   const previous = rowSlots(before), next = rowSlots(after);
   const extraLinks = (slots: ReturnType<typeof rowSlots>) =>
     slots.reduce((extra, slot) => extra + Math.max(0, galleryLinkCount(slot) - MAX_LINKS), 0);
-  return next.length > Math.max(MAX_MORE + 1, previous.length) || extraLinks(next) > extraLinks(previous);
+  if (next.length > Math.max(MAX_MORE + 1, previous.length) || extraLinks(next) > extraLinks(previous)) return true;
+  if (!galleryAtAddLimit(previous)) return false;
+  const pictures = (slots: ReturnType<typeof rowSlots>) => slots.filter(slot => slot.ref).length;
+  const links = (slots: ReturnType<typeof rowSlots>) => slots.reduce((total, slot) => total + slot.links.length, 0);
+  return next.length > previous.length || pictures(next) > pictures(previous) || links(next) > links(previous);
 }
 
 function changeGallery(script: NativeScript, id: string, record: Y.Map<unknown>, field: string, value: unknown, clear: boolean): NativeRecordOutcome {

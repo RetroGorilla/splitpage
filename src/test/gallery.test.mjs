@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
 import {
   addGalleryPicture, addGalleryVideo, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey
@@ -15,10 +16,12 @@ import {
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
-import { markdownExportImages, toMarkdownDoc } from "../adapters/formats/export-text.ts";
+import { htmlToPlainScript, markdownExportImages, toMarkdownDoc } from "../adapters/formats/export-text.ts";
 import { exportAssetsNow } from "../adapters/formats/export-assets.ts";
 import { parseImportRows } from "../adapters/formats/import-text.ts";
 import { buildDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { buildScriptPrintPage } from "../adapters/formats/script-print.ts";
+import { exportServices } from "../application/export/services.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { refsIn } from "../../shared/blob-policy.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
@@ -36,15 +39,21 @@ function doc(rows) {
   return migrateRows({ schema: 2, title: "Gallery", comments: [], rows: rows.map((r, i) => Object.assign({ id: "r" + i, visualText: "", audioText: "", status: "todo" }, r)) });
 }
 
-test("a folded 21-link video survives saving and reopening the project", () => {
-  const video = { href: "https://example.test/watch", poster: true };
-  const links = Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/" + i }));
-  const value = doc([{ imageRef: P1, imageLinks: [video, ...links.slice(0, 10)],
-    moreImages: [{ imageRef: P2, links: [video, ...links.slice(10)] }] }]);
-  const reopened = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(value))));
-  assert.deepEqual(reopened.rows[0].imageLinks, [video, ...links]);
-  assert.deepEqual(reopened.rows[0].moreImages, [{ imageRef: P2 }]);
-});
+for (const linkCount of [21, 210]) {
+  test("a folded " + linkCount + "-link video survives saving and reopening the project", () => {
+    const video = { href: "https://example.test/watch", poster: true };
+    const links = Array.from({ length: linkCount - 1 }, (_, i) => ({ href: "https://example.test/" + i }));
+    const middle = Math.floor(links.length / 2);
+    const value = doc([{ imageRef: P1, imageLinks: [video, ...links.slice(0, middle)],
+      moreImages: [{ imageRef: P2, links: [video, ...links.slice(middle)] }] }]);
+    const overflow = [];
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(value))),
+      { kind: "file" }, notice => overflow.push(notice));
+    assert.deepEqual(reopened.rows[0].imageLinks, [video, ...links]);
+    assert.deepEqual(reopened.rows[0].moreImages, [{ imageRef: P2 }]);
+    assert.deepEqual(overflow, []);
+  });
+}
 
 test("merging timestamp twins sharing a thumbnail keeps deletion and separate link edits in both directions", () => {
   const tile = time => ({ imageRef: P2, links: [{ href: "https://example.test/watch?t=" + time, poster: true }] });
@@ -255,6 +264,31 @@ test("Markdown names every picture and every link", () => {
   assert.ok(md.indexOf("](images/beat-A-1-2.jpg)") !== -1);
   assert.ok(md.indexOf("▶ [youtu.be/abc](https://youtu.be/abc)") !== -1);
   assert.ok(md.indexOf("▶ b.mov _(video file)_") !== -1);
+});
+
+test("script exports include 64 gallery pictures and all 25 links on the last picture", async () => {
+  const refs = Array.from({ length: 64 }, (_, i) => intern(jpegBytes(64 + i, 40, i)));
+  const links = Array.from({ length: 25 }, (_, i) => ({ href: "https://example.test/gallery/" + i }));
+  const moreImages = refs.slice(1).map(imageRef => ({ imageRef }));
+  moreImages[62].links = links;
+  const captured = exportDocumentOf(doc([{ visualText: "Wide", audioText: "Hello.", imageRef: refs[0], moreImages }]));
+  const assets = exportAssetsNow(captured);
+  const files = markdownExportImages(captured, assets);
+  assert.equal(files.length, 64);
+  assert.equal(files.at(-1).path, "images/beat-A-1-64.jpg");
+  const markdown = toMarkdownDoc(captured, { assets });
+  const text = htmlToPlainScript(captured);
+  const print = new DOMParser().parseFromString(buildScriptPrintPage({ doc: captured, assets, services: exportServices() }), "text/html");
+  const word = (await docxToRows(new File([buildDocx(captured, assets)], "large-gallery.docx"))).rows[0];
+  assert.equal(print.querySelectorAll('img[alt$="gallery picture"]').length, 63);
+  assert.equal(word.imageRef.sha256, refs[0].sha256);
+  assert.deepEqual(word.moreImages.slice(0, 63).map(item => item.imageRef.sha256), refs.slice(1).map(ref => ref.sha256));
+  assert.deepEqual(word.moreImages.slice(63).map(item => item.links[0].href), links.map(link => link.href));
+  for (const { href } of links) {
+    assert.ok(markdown.includes("](" + href + ")"), href);
+    assert.ok(text.split("\n").includes("      VIDEO: " + href), href);
+    assert.ok(print.querySelector('a[href="' + href + '"]'), href);
+  }
 });
 
 test("Markdown image links and bundle names use full beat numbers across scenes", () => {

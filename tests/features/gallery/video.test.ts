@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import type { DesktopVideoThumbnail } from "../../../src/application/media/desktop-video.ts";
 import type { ImageRef } from "../../../src/core/document/ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
+import { removeGalleryLink } from "../../../src/core/document/gallery.ts";
 import type { GalleryVideoPorts } from "../../../src/features/gallery/ports.ts";
 import type { Step } from "../../../src/core/text/steps.ts";
 import { startGalleryVideo as mountVideo } from "../../../src/features/gallery/video.ts";
@@ -144,6 +145,32 @@ test("gallery video: clicking a beat fetches one thumbnail for its link through 
   await settle();
   assert.equal(asked.length, 1);
   owner.dispose();
+});
+
+test("gallery video: two clicks and paste enrichment at the link limit request and store nothing", async () => {
+  const links = [{ href: VIMEO, poster: true }, ...Array.from({ length: 19 }, (_, i) => ({ href: "https://example.test/" + i }))];
+  const { doc, pictures, asked, edits, folds, owner } = setup({ rows: [{ id: "r1", imageLinks: links }] });
+  try {
+    owner.thumbnailsOnBeatClick("r1");
+    await settle();
+    owner.thumbnailsOnBeatClick("r1");
+    owner.thumbnailsAfterPaste("r1", [VIMEO], "paste");
+    await settle();
+    assert.deepEqual(asked, []);
+    assert.deepEqual(pictures.persisted, []);
+    assert.deepEqual(edits, []);
+    assert.deepEqual(folds, []);
+    const row = doc.rows[0];
+    assert.ok(row);
+    assert.equal(removeGalleryLink(row, 0, "u:https://example.test/18"), true);
+    owner.thumbnailsOnBeatClick("r1");
+    await settle();
+    assert.deepEqual(asked, ["vimeo:123456789"]);
+    assert.equal(pictures.persisted.length, 1);
+    assert.deepEqual(edits, [{ rowId: "r1", message: "Thumbnail added", changed: true }]);
+  } finally {
+    owner.dispose();
+  }
 });
 
 test("gallery video: a click fetches only the clicked beat, and nothing for a beat with a picture or a link that is not a video", async () => {

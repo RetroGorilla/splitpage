@@ -89,6 +89,7 @@
     font-family: var(--font-body); font-size: 13px; line-height: 16px; color: var(--text-dim);
     font-variant-numeric: tabular-nums;
   }
+  .scene-gallery-limit { display: block; margin-top: var(--space-4); }
   .scene-gallery-show-all { font: inherit; color: var(--visual); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
   .scene-gallery-show-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
   .scene-gallery-close {

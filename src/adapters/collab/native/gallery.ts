@@ -6,7 +6,7 @@ const EMPTY_GALLERY = Object.freeze({ imageRef: null });
 
 export function normalizeNativeGallery(fields: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const gallery = { ...fields };
-  normalizeRowGallery(gallery, NO_IMAGES, { limit: false });
+  normalizeRowGallery(gallery, NO_IMAGES, { limitMalformed: false });
   withoutVideoLocations([gallery]);
   return gallery;
 }

@@ -556,7 +556,7 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   const merged: Record<string, unknown> = { ...prev, audioText: toHtml(joinCells(a, b, glue)), visualText: joinedVisualText(prev, row, ports) };
   if (rowSlots(row).length) setRowSlots(merged, pictures);
   const beforeGallery = rowSlots(merged);
-  migrateGallery(merged, { known: () => null, fromDataUrl: () => null });
+  migrateGallery(merged, { known: () => null, fromDataUrl: () => null }, { limitMalformed: false });
   const afterGallery = rowSlots(merged);
   const galleryNotices: string[] = [];
   if (beforeGallery.length !== afterGallery.length) galleryNotices.push("Removed duplicate or invalid gallery entries under the saved limits.");
