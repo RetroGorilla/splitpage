@@ -165,18 +165,36 @@ function storedTagNotes(notes: string): string {
   return cappedLongText(plainText(notes), TAG_NOTES_MAX);
 }
 
+function asLines(notes: string): string {
+  return "\n" + notes.replace(/\r\n?/g, "\n") + "\n";
+}
+
+function graphemePrefix(text: string, room: number): string {
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return codePointPrefix(text, room);
+  let out = "", used = 0;
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    used += [...segment].length;
+    if (used > room) break;
+    out += segment;
+  }
+  return out;
+}
+
 export function mergedTagNotes(kept: string, added: string): MergedTagNotes {
-  if (!added || ("\n" + kept + "\n").includes("\n" + added + "\n")) return { notes: kept, whole: true };
+  if (!added || asLines(kept).includes(asLines(added))) return { notes: kept, whole: true };
   if (!kept) return { notes: added, whole: true };
   for (const notes of [kept + "\n" + added, added + "\n" + kept]) {
     if (storedTagNotes(notes) === notes) return { notes, whole: true };
   }
-  let part = codePointPrefix(added, Math.max(0, TAG_NOTES_MAX - [...kept].length - 1));
-  // why: a saved note keeps no <...> span, so after a kept "<" the added note must stop before its first ">".
-  if (kept.includes("<")) part = part.split(">")[0] ?? "";
-  part = part.trimEnd();
-  const notes = part.trim() ? kept + "\n" + part : kept;
-  return { notes: storedTagNotes(notes) === notes ? notes : kept, whole: false };
+  const room = graphemePrefix(added, Math.max(0, TAG_NOTES_MAX - [...kept].length - 1));
+  // why: a saved note keeps no <...> span, so the added part stops before a ">" after the kept note's "<",
+  // or before a "<" ahead of the kept note's ">"; the order that keeps more of it wins.
+  const after = (kept.includes("<") ? room.split(">")[0] ?? "" : room).trimEnd();
+  const before = (kept.includes(">") ? room.split("<")[0] ?? "" : room).trimEnd();
+  const candidates = [after.trim() ? kept + "\n" + after : kept, before.length > after.length && before.trim() ? before + "\n" + kept : kept]
+    .filter(notes => storedTagNotes(notes) === notes);
+  const notes = candidates.reduce((best, notes) => (notes.length > best.length ? notes : best), kept);
+  return { notes, whole: false };
 }
 
 export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string, newName: string): boolean {

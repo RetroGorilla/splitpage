@@ -213,9 +213,25 @@ test("merged notes with a < in one and a > in the other read back the same after
     assert.ok(notes.split("\n").includes(kept) && notes.split("\n").includes(added), notes);
     assert.equal(reopenedNotes(notes), notes);
   }
-  assert.deepEqual(mergedTagNotes("a > b < c", "d > e < f"), { notes: "a > b < c\nd", whole: false },
-    "when neither order reads back whole, the kept note stays and the added one stops before its first >");
-  assert.equal(reopenedNotes("a > b < c\nd"), "a > b < c\nd");
+  assert.deepEqual(mergedTagNotes("a > b < c", "d > e < f"), { notes: "d > e\na > b < c", whole: false },
+    "when neither order reads back whole, the kept note stays whole and the order that keeps more of the added one wins");
+  assert.equal(reopenedNotes("d > e\na > b < c"), "d > e\na > b < c");
+  assert.deepEqual(mergedTagNotes("Budget > $100; aperture < f/4", "> Keep the spare tape < in box 2"),
+    { notes: "> Keep the spare tape\nBudget > $100; aperture < f/4", whole: false });
+  assert.equal(reopenedNotes("> Keep the spare tape\nBudget > $100; aperture < f/4"), "> Keep the spare tape\nBudget > $100; aperture < f/4");
+});
+
+test("a merge counts a line ending in CRLF as the same line", () => {
+  assert.deepEqual(mergedTagNotes("First\r\nSpare\r\nLast", "Spare"), { notes: "First\r\nSpare\r\nLast", whole: true });
+  const full = "a".repeat(1993) + "\r\nSpare";
+  assert.deepEqual(mergedTagNotes(full, "Spare"), { notes: full, whole: true });
+});
+
+test("a merge cuts the added notes at the limit between whole characters", () => {
+  const thumb = "\u{1F44D}\u{1F3FD}";
+  assert.deepEqual(mergedTagNotes("a".repeat(1998), thumb + " Tape"), { notes: "a".repeat(1998), whole: false });
+  assert.deepEqual(mergedTagNotes("a".repeat(1997), thumb + " Tape"), { notes: "a".repeat(1997) + "\n" + thumb, whole: false });
+  assert.deepEqual(mergedTagNotes("a".repeat(1994), "ééé"), { notes: "a".repeat(1994) + "\néé", whole: false });
 });
 
 test("a merge keeps as much of the added notes as fits the limit and says when it shortened them", () => {
@@ -243,8 +259,9 @@ test("a merge does not add notes the surviving entry already has as a line", () 
 
 test("seeded: merged notes always read back unchanged, keep the surviving notes, and say whether all the added notes are in", () => {
   let seed = 7;
-  const rand = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
-  const pieces = ["a", "b", " ", "<", ">", "\n", "\u{1F600}", "<b>", "x"];
+  const rand = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+  const pieces = ["a", "b", " ", "<", ">", "\n", "\r\n", "\u{1F600}", "\u{1F44D}\u{1F3FD}", "é", "<b>", "x"];
+  const bounds = (text: string) => new Set([...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map(s => s.index).concat(text.length));
   const note = (): string => {
     let s = "";
     for (let n = rand(rand(4) === 0 ? 1200 : 30); n > 0; n--) s += pieces[rand(pieces.length)];
@@ -254,14 +271,15 @@ test("seeded: merged notes always read back unchanged, keep the surviving notes,
     const kept = note(), added = note();
     const out = mergedTagNotes(kept, added);
     assert.equal(reopenedNotes(out.notes), out.notes, JSON.stringify([kept, added]));
-    const keptAtStart = out.notes === kept || out.notes.startsWith(kept + "\n");
     if (out.whole) {
-      const lines = "\n" + out.notes + "\n";
-      assert.ok(!added || lines.includes("\n" + added + "\n"), JSON.stringify([kept, added]));
-      assert.ok(!kept || lines.includes("\n" + kept + "\n"), JSON.stringify([kept, added]));
+      const lines = "\n" + out.notes.replace(/\r\n/g, "\n") + "\n";
+      assert.ok(!added || lines.includes("\n" + added.replace(/\r\n/g, "\n") + "\n"), JSON.stringify([kept, added]));
+      assert.ok(!kept || lines.includes("\n" + kept.replace(/\r\n/g, "\n") + "\n"), JSON.stringify([kept, added]));
     } else {
-      assert.ok(keptAtStart, JSON.stringify([kept, added]));
-      assert.ok(added.startsWith(out.notes.slice(kept.length + 1)), JSON.stringify([kept, added]));
+      const part = out.notes === kept ? "" : out.notes.startsWith(kept + "\n") ? out.notes.slice(kept.length + 1)
+        : out.notes.endsWith("\n" + kept) ? out.notes.slice(0, out.notes.length - kept.length - 1) : null;
+      assert.ok(part !== null && added.startsWith(part), JSON.stringify([kept, added]));
+      assert.ok(bounds(added).has(part.length) || /\s/.test(added.charAt(part.length)), JSON.stringify([kept, added]));
     }
   }
 });
