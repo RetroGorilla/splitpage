@@ -228,3 +228,15 @@ test("Markdown still recognizes old scene-numbered primary and additional image 
     "![visual 2 for scene 03](images/scene-03-2.jpg)\n\n*Visual —* Third\n\nThree\n\n---\n";
   assert.deepEqual(parseImportRows(markdown, "twocolumn"), [{ visualText: "Third", audioText: "Three" }]);
 });
+
+test("two videos with the same first frame both survive a save", () => {
+  const row = doc([{ imageRef: P1 }]).rows[0];
+  assert.equal(addGalleryVideo(row, { name: "take1.webm", size: 10, duration: 1.5 }, P3), 1);
+  assert.equal(addGalleryVideo(row, { name: "take2.webm", size: 20, duration: 2.5 }, P3), 2);
+  assert.equal(addGalleryVideo(row, { href: "https://youtu.be/same" }, P1), 3);
+  const names = (r) => rowSlots(r).flatMap((s) => s.links.map((l) => l.name || l.href));
+  assert.deepEqual(names(row), ["take1.webm", "take2.webm", "https://youtu.be/same"]);
+  const saved = migrateRows(JSON.parse(JSON.stringify({ schema: 2, title: "Takes", comments: [], rows: [row] })));
+  assert.deepEqual(names(saved.rows[0]), names(row));
+  assert.equal(rowSlots(saved.rows[0])[1].ref.sha256, P3.sha256, "the first keeps its thumbnail");
+});

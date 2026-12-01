@@ -553,7 +553,8 @@ export function addGalleryVideo(row: GalleryRow, link: unknown, poster?: ImageRe
     }
     return i;
   }
-  const slot: Slot = { ref: poster || null, links: [l], name: "" };
+  const taken = !!poster && slots.some(function (s) { return s.ref && s.ref.sha256 === poster.sha256; });
+  const slot: Slot = { ref: poster && !taken ? poster : null, links: [l], name: "" };
   const head = slots[0] as Slot;
   if (slots.length === 1 && !head.ref && !isVideoSlot(head)) {
     slot.links = head.links.concat([l]);
