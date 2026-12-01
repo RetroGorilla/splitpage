@@ -155,6 +155,10 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   const baseById = idMap<TagInput>();
   (baseTags || []).forEach(function (t) { if (t && t.name) baseById[idOf(t)] = t; });
   const out: TagEntry[] = [], byId = idMap<TagEntry>(), theirKeys = idMap<boolean>();
+  // why: the same-name fold must decide owner and status alternatives using the original fold inputs.
+  const mergedNotes = new Map<TagEntry, string>();
+  const noteConflicts = new Map<TagEntry, UnmergedTagEdit[]>();
+  function notesOf(tag: TagEntry): string { return mergedNotes.get(tag) ?? tag.notes; }
   function keepUnmergedEdits(into: TagEntry, from: TagInput): void {
     if (from.sharedFold) into.sharedFold = true;
     if (!from.unmergedEdits?.length) return;
@@ -209,11 +213,17 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
       existing.owner = (t.owner || "") as string;
     }
     const mineNotes = t.notes || "";
+    const theirNotes = notesOf(existing);
     if (b && theirKeys[k]) {
       const was = b.notes || "";
-      if (existing.notes === was) existing.notes = mineNotes;
-      else if (mineNotes !== was && mineNotes !== existing.notes) candidates.push({ field: "notes", value: mineNotes });
-    } else if (!existing.notes && mineNotes) existing.notes = mineNotes;
+      mergedNotes.set(existing, theirNotes === was ? mineNotes : theirNotes);
+      if (theirNotes !== was && mineNotes && mineNotes !== was && mineNotes !== theirNotes) {
+        const edits = noteConflicts.get(existing) ?? [];
+        edits.push({ field: "notes", value: mineNotes });
+        noteConflicts.set(existing, edits);
+      }
+    } else if (!theirNotes && mineNotes) mergedNotes.set(existing, mineNotes);
+    if (!existing.notes && mineNotes) existing.notes = mineNotes;
     if (tagStatusRank(t.status) > tagStatusRank(existing.status)) {
       existing.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     }
@@ -221,25 +231,48 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     keepDisplacedEdits(existing, candidates);
   });
   const byKey = idMap<TagEntry>();
-  return out.filter(function (e) {
+  const merged = out.filter(function (e) {
     const key = registryKey(e.cat, e.name);
     const first = byKey[key];
     if (!first) { byKey[key] = e; return true; }
     const candidates = first.sharedFold || e.sharedFold || first.unmergedEdits?.length || e.unmergedEdits?.length
       ? [...primaries(first), ...primaries(e)] : [];
+    const firstNotes = notesOf(first), foldedNotes = notesOf(e);
+    const firstConflicts = noteConflicts.get(first), foldedConflicts = noteConflicts.get(e);
+    if (firstConflicts || foldedConflicts || (candidates.length && (firstNotes !== first.notes || foldedNotes !== e.notes))) {
+      noteConflicts.set(first, [
+        ...(firstConflicts ?? []), ...(foldedConflicts ?? []),
+        { field: "notes", value: firstNotes }, { field: "notes", value: foldedNotes }
+      ]);
+    }
     if (ownerGivesWay(first.owner, e.owner, live)) first.owner = e.owner;
+    mergedNotes.set(first, firstNotes || foldedNotes);
     if (!first.notes && e.notes) first.notes = e.notes;
     if (tagStatusRank(e.status) > tagStatusRank(first.status)) first.status = e.status;
     keepUnmergedEdits(first, e);
     keepDisplacedEdits(first, candidates);
     return false;
   });
+  for (const e of merged) {
+    const notes = notesOf(e), conflicts = noteConflicts.get(e);
+    if (notes === e.notes && !conflicts) continue;
+    e.notes = notes;
+    const edits = unmergedTagEdits([...(e.unmergedEdits ?? []), ...(conflicts ?? [])])
+      .filter(edit => edit.field !== "notes" || edit.value !== notes);
+    if (edits.length) e.unmergedEdits = edits;
+    else delete e.unmergedEdits;
+  }
+  return merged;
 }
 
-function mineTextWins(base: object | undefined, was: unknown, theirs: unknown, mine: unknown): boolean {
-  const m = mine || "", t = theirs || "";
-  if (m === t) return false;
-  return base ? t === (was || "") : !t;
+function mineTextWins(base: BrollShotEntry | undefined, field: "notes" | "audioRef" | "location", theirs: unknown, mine: unknown): boolean {
+  if (base) {
+    const was = base[field] || "";
+    const mineChanged = (mine || "") !== was;
+    const theirsChanged = (theirs || "") !== was;
+    if (mineChanged !== theirsChanged) return mineChanged;
+  }
+  return !theirs && !!mine;
 }
 
 export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirShots: ShotList, survives?: PersonSurvives): BrollShotEntry[] {
@@ -252,6 +285,15 @@ export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirS
   const dropped = droppedListKeys(baseShots, mineShots, theirShots, shotKey, shotPrint);
   const baseById = idMap<BrollShotEntry>();
   (baseShots || []).forEach(function (b) { if (b && b.id && !baseById[b.id]) baseById[b.id] = b; });
+  const repeatedIds = new Set<string>();
+  for (const shots of [baseShots, mineShots, theirShots]) {
+    const seen = new Set<string>();
+    for (const shot of shots || []) {
+      if (!shot?.id) continue;
+      if (seen.has(shot.id)) repeatedIds.add(shot.id);
+      seen.add(shot.id);
+    }
+  }
   const out: BrollShotEntry[] = [], byId = idMap<BrollShotEntry>(), theirIds = idMap<boolean>();
   (theirShots || []).forEach(function (b) {
     if (!b || !b.id || byId[b.id] || dropped[b.id]) return;
@@ -267,10 +309,10 @@ export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirS
       existing.owner = b.owner || "";
     }
     const base = baseById[b.id];
-    const theirBase = theirIds[b.id] ? base : undefined;
-    if (mineTextWins(theirBase, theirBase && theirBase.notes, existing.notes, b.notes)) existing.notes = b.notes || "";
-    if (mineTextWins(theirBase, theirBase && theirBase.audioRef, existing.audioRef, b.audioRef)) existing.audioRef = b.audioRef || "";
-    if (mineTextWins(theirBase, theirBase && theirBase.location, existing.location, b.location)) existing.location = b.location || "";
+    const textBase = theirIds[b.id] && !repeatedIds.has(b.id) ? base : undefined;
+    if (mineTextWins(textBase, "notes", existing.notes, b.notes)) existing.notes = b.notes || "";
+    if (mineTextWins(textBase, "audioRef", existing.audioRef, b.audioRef)) existing.audioRef = b.audioRef || "";
+    if (mineTextWins(textBase, "location", existing.location, b.location)) existing.location = b.location || "";
     if (b.status === "shot") existing.status = "shot";
     if (b.reshoot) existing.reshoot = true;
     existing.props = mergeBrollProps(base ? base.props : null, b.props, existing.props);

@@ -255,6 +255,24 @@ test("production tags: notes neither side edited, or with no base entry, merge a
   assert.deepEqual(tagNotes(null, "Mine", "Theirs"), { notes: "Theirs", unmerged: undefined }, "with no base entry theirs stays");
 });
 
+test("production tags: a notes conflict keeps both edits without creating owner or status alternatives on a same-name fold (#1899)", () => {
+  const mug = tag("t_mug", "Mug", { notes: "Base", owner: "p1", status: "have" });
+  const cup = tag("t_cup", "Cup", { owner: "p2", status: "sourcing" });
+  const mine = [{ ...mug, name: "Goblet", notes: "Mine" }, cup];
+  const theirMug = { ...mug, notes: "Theirs" };
+  const theirCup = { ...cup, name: "Goblet" };
+  const merged = mergeProductionTags([mug, cup], mine, [theirMug, theirCup]);
+  assert.deepEqual(merged, [tag("t_mug", "Goblet", {
+    notes: "Theirs", owner: "p1", status: "have", unmergedEdits: [{ field: "notes", value: "Mine" }]
+  })]);
+  const folded = mergeProductionTags([mug, cup], mine, [{ ...theirCup, notes: "Cup note" }, theirMug]);
+  assert.deepEqual(folded, [tag("t_cup", "Goblet", {
+    notes: "Cup note", owner: "p2", status: "have", unmergedEdits: [
+      { field: "notes", value: "Mine" }, { field: "notes", value: "Theirs" }
+    ]
+  })]);
+});
+
 test("production tags: a notes merge is the same whichever side made the edit (#1899)", () => {
   for (const [base, a, b] of [["Two rolls", "Two rolls\nZippo", "Two rolls"], ["Two rolls", "", "Two rolls"], ["x", "x", "x"], ["x", "y", "y"]]) {
     assert.deepEqual(tagNotes(base as string, a as string, b as string), tagNotes(base as string, b as string, a as string), JSON.stringify([base, a, b]));

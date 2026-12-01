@@ -111,3 +111,41 @@ test("a b-roll shot keeps every field it has — props too — through a merge a
   assert.deepEqual(Object.keys(round).sort(), shotKeys);
   assert.deepEqual(round.props, doc().brollShots[0].props);
 });
+
+test("merging migrated copies preserves b-roll text when any copy has a repeated shot id (#1899)", () => {
+  const text = { notes: "Two rolls", audioRef: "Recorder A", location: "Studio" };
+  const shot = { id: "b1", name: "Wide", origin: "list", ...text };
+  const duplicate = { id: "b1", name: "Close-up", origin: "list" };
+  const edited = { ...shot, notes: "Two rolls, wide", audioRef: "Recorder B", location: "Kitchen" };
+  for (const [baseShots, mineShots, theirShots] of [
+    [[shot, duplicate], [shot, duplicate], [shot, duplicate]],
+    [[shot, duplicate], [edited], [shot]],
+    [[shot], [shot, duplicate], [shot]],
+    [[shot], [edited], [shot, duplicate]]
+  ]) {
+    const base = migrateRows({ brollShots: baseShots });
+    const mine = migrateRows({ ...base, title: "My title", brollShots: mineShots });
+    const theirs = migrateRows({ ...base, wordsPerMinute: 175, brollShots: theirShots });
+    assert.deepEqual([base.brollShots.length, mine.brollShots.length, theirs.brollShots.length],
+      [baseShots.length, mineShots.length, theirShots.length]);
+    const { brollShots } = mergeStates(base, mine, theirs).merged;
+    assert.equal(brollShots.length, 1);
+    const { notes, audioRef, location } = brollShots[0];
+    assert.deepEqual({ notes, audioRef, location }, text);
+  }
+});
+
+test("b-roll text survives save and reopen when the other copy clears it during a competing edit (#1899)", () => {
+  const doc = (text) => migrateRows({
+    docId: "d" + "1".repeat(32), brollShots: [{ id: "b1", name: "Wide", origin: "list", ...text }]
+  });
+  const base = doc({ notes: "Two rolls", audioRef: "Recorder A", location: "Studio" });
+  const edited = { notes: "Two rolls\nZippo", audioRef: "Recorder B", location: "Kitchen" };
+  const changed = doc(edited), cleared = doc({});
+  for (const [mine, theirs] of [[changed, cleared], [cleared, changed]]) {
+    const { merged } = mergeStates(base, mine, theirs);
+    const file = buildSplitpageFile(exportDocumentOf(merged));
+    const { notes, audioRef, location } = migrateRows(parseSplitpageFile(file)).brollShots[0];
+    assert.deepEqual({ notes, audioRef, location }, edited);
+  }
+});
