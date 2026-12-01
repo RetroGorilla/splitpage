@@ -69,6 +69,16 @@ test("file naming fields normalize without adding fields to old scripts, and par
   assert.deepEqual(diffStates(old, named).map((s) => s.op === "docField" ? s.key : s.op).sort(), ["titleOrigin", "titleVersion"]);
 });
 
+test("typed titles keep angle brackets, retain their text limits and reach a fixed point", () => {
+  const migrate = (title: string) => migrateRows({ title, titleOrigin: "user", rows: [] }, fakeMigration().ports);
+  const title = "  Understanding <div>\u0000 and <span>\ud800 tags  ";
+  const doc = migrate(title);
+  assert.equal(doc.title, "  Understanding <div> and <span> tags  ");
+  assert.deepEqual(migrateRows(structuredClone(doc), fakeMigration().ports), doc);
+  const atLimit = "<a>" + "x".repeat(296) + "\u{1f600}";
+  assert.equal(migrate(atLimit + "!").title, atLimit);
+});
+
 test("both title fields stop at the length a saved file keeps", () => {
   const page = readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8");
   for (const id of ["doc-title", "writer-title"]) {
