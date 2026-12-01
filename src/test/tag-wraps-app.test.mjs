@@ -17,16 +17,19 @@ const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts"
 const { cancelPlainTag } = await import("../features/tags/plain-tags.ts");
 const { setCellSelection } = await import("../features/common/cell-selection.ts");
 const productionTags = await import("../features/tags/production-tags.ts");
+const { isBlankTagName } = await import("../core/production/tags.ts");
+const { render } = await import("../features/rows/render.ts");
+const { cellEditing } = await import("../bootstrap/wiring/editor-owners.ts");
 
 after(closeApp);
 
 const tag = (cat, name, text) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${text ?? name}</span>`;
 
 let opened = 0;
-async function open(rows) {
+async function open(rows, records_) {
   if (viewFlags().writerOpen()) writer.closeWriter();
   cancelPlainTag();
-  const doc = { schema: 2, paragraphsDecided: true, title: "Tag wraps", rows };
+  const doc = Object.assign({ schema: 2, paragraphsDecided: true, title: "Tag wraps", rows }, records_);
   const file = new File([buildSplitpageFile(exportDocumentOf(migrateRows(doc)))], "wraps-" + (++opened) + ".splitpage", { lastModified: opened });
   await openDocument({ kind: "file", file: file, handle: null, options: { skipSnapshot: true } });
   undoOwner().flush();
@@ -272,6 +275,148 @@ for (const [typed, expected] of [["[lamp]|rain|", [["prop", "lamp"], ["sound", "
     assert.deepEqual(records(), expected);
   });
 }
+
+const ATOMS = [
+  ["a production tag", tag("prop", "lamp"), ".tag-anchor", false],
+  ["an @mention chip", '<span class="who-anchor" data-who="Sam" contenteditable="false">@Sam</span>', ".who-anchor", false],
+  ["a B-roll key", '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span>', ".broll-key", false],
+  ["a video card", '<a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>', ".video-embed-card", true],
+  ["a picture", '<img class="comment-img" data-blob="' + "a".repeat(64) + '" data-w="10" data-h="10" data-mime="image/png">', "img", true]
+];
+
+const ATOM_RECORDS = { people: [{ id: "p1", name: "Sam" }], brollShots: [{ id: "b1", name: "Pier", status: "unshot", props: [] }] };
+
+const wrapTags = (el) => [...el.querySelectorAll(".tag-anchor")].filter((a) => a.getAttribute("data-tag-name") !== "lamp")
+  .map((a) => [a.getAttribute("data-tag-cat"), a.textContent]);
+
+function appendStored(html) {
+  const row = currentDocument().rows.find((r) => r.id === "r1");
+  row.visualText += html;
+  render();
+  cellEditing().sync(cellOf("r1", "visualText"));
+  undoOwner().flush();
+}
+
+function typeAt(el, where, text) {
+  for (const ch of text) {
+    el.focus();
+    const edge = where === "before" ? el.firstChild : el.lastChild;
+    const node = edge && edge.nodeType === 3 ? edge
+      : where === "before" ? el.insertBefore(document.createTextNode(""), el.firstChild) : el.appendChild(document.createTextNode(""));
+    node.data += ch;
+    caretAt(node, node.data.length);
+    el.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
+  }
+}
+
+async function typedBeside(atom, where, typed) {
+  await open([{ id: "r1", visualText: "", audioText: "" }], ATOM_RECORDS);
+  appendStored(atom);
+  const el = cellOf("r1", "visualText");
+  typeAt(el, where, typed);
+  return el;
+}
+
+for (const [label, atom, selector, media] of ATOMS) {
+  for (const [where, typed, expected] of [["after", "|rain|", [["sound", "rain"]]], ["after", "^Rita^", [["cast", "Rita"]]],
+    ["before", "|rain|", [["sound", "rain"]]], ["before", "^Rita^", [["cast", "Rita"]]]]) {
+    test(`typing ${typed} right ${where} ${label} does what it does with a space between, as on main`, async () => {
+      const spaced = wrapTags(await typedBeside(atom, where, where === "after" ? " " + typed : typed + " "));
+      const el = await typedBeside(atom, where, typed);
+      assert.ok(el.querySelector(selector), label + " is still in the cell");
+      assert.deepEqual(wrapTags(el), spaced);
+      if (!media) assert.deepEqual(wrapTags(el), expected);
+    });
+  }
+}
+
+const MAIN_WRAPS = { "]": ["[", "prop", false], "}": ["{", "location", false], "^": ["^", "cast", true], "~": ["~", "vfx", false],
+  "|": ["|", "sound", true], ">": ["<", "gear", false] };
+const MAIN_SHORTCUT_CHARS = "[]{}~<>";
+
+function mainInsideOpenWrap(data, before, offset) {
+  for (let i = before; i >= Math.max(0, offset - 61); i--) {
+    const c = data.charAt(i);
+    if (MAIN_SHORTCUT_CHARS.indexOf(c) === -1) continue;
+    const rule = Object.values(MAIN_WRAPS).find(([o]) => o === c);
+    return !!rule && !(c === "~" && data.charAt(i - 1) === c);
+  }
+  return false;
+}
+
+function mainWrapAt(data) {
+  const close = data.charAt(data.length - 1), rule = MAIN_WRAPS[close];
+  if (!rule || data.length < 2) return null;
+  const [opener, cat, inner] = rule, offset = data.length;
+  const openAt = data.lastIndexOf(opener, offset - 2);
+  if (openAt === -1 || (opener === close && data.charAt(openAt - 1) === opener)) return null;
+  if (inner && mainInsideOpenWrap(data, openAt - 1, offset)) return null;
+  const phrase = data.slice(openAt + 1, offset - 1);
+  if (isBlankTagName(phrase.trim()) || phrase.length > 60 || [...phrase].some((c) => MAIN_SHORTCUT_CHARS.includes(c))) return null;
+  return { cat: cat, name: phrase.trim(), openAt: openAt, inner: inner };
+}
+
+function approvedPlain(data, wrap, before) {
+  if (!wrap.inner) return false;
+  if (/\s/.test(data.charAt(wrap.openAt + 1)) || /\s/.test(data.charAt(data.length - 2))) return true;
+  const glued = wrap.openAt > 0 ? [...data.slice(0, wrap.openAt)].pop() : before;
+  return /[\p{L}\p{N}\p{M}]/u.test(glued);
+}
+
+const GLUES = ["", "", "a", "2", "\u{10400}", " ", "(", ",", "x "];
+const PADS = ["", "", "", " "];
+const WORDS = ["rain", "Rita", "a b", "INT", "2"];
+const PAIRS = [["|", "|"], ["|", "|"], ["^", "^"], ["^", "^"], ["[", "]"], ["{", "}"], ["~", "~"], ["<", ">"]];
+const FILLERS = [" and ", "x", " | ", "^2", " ~", "[", "a|b", " ", "("];
+const FORMATS = [["<strong>bo</strong>", "o"], ["<em>it</em>", "t"], ["<s>a2</s>", "2"], ["<strong>(</strong>", "("]];
+
+test("typed wraps among atoms, formatting and text tag exactly as main's wrap rule does, except where a | or ^ does not touch its word", async () => {
+  let seed = 1900;
+  const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
+  const pick = (list) => list[random(list.length)];
+  let mainTags = 0, approved = 0, afterBoundary = 0;
+  for (let run = 0; run < 60; run++) {
+    await open([{ id: "r1", visualText: "", audioText: "" }], ATOM_RECORDS);
+    const expected = [], pieces = [];
+    let segment = "", before = "", justTagged = false;
+    for (let piece = 0; piece < 10; piece++) {
+      const kind = random(5);
+      if (kind === 0) {
+        const [label, html] = pick(ATOMS.filter((atom) => !atom[3]));
+        pieces.push(label);
+        appendStored(html);
+        segment = ""; before = ""; justTagged = false;
+        continue;
+      }
+      if (kind === 1) {
+        const [html, last] = FORMATS[random(FORMATS.length)];
+        pieces.push(html);
+        appendStored(html);
+        segment = ""; before = last; justTagged = false;
+        continue;
+      }
+      const [opener, closer] = pick(PAIRS);
+      const text = kind === 2 ? pick(FILLERS) : pick(GLUES) + opener + pick(PADS) + pick(WORDS) + pick(PADS) + closer;
+      pieces.push(JSON.stringify(text));
+      for (const ch of text) {
+        typeAt(cellOf("r1", "visualText"), "after", ch);
+        segment += ch;
+        const wrap = mainWrapAt(segment);
+        if (!wrap) continue;
+        mainTags++;
+        if (wrap.openAt === 0) afterBoundary++;
+        if (approvedPlain(segment, wrap, before)) { approved++; continue; }
+        const last = expected[expected.length - 1];
+        if (justTagged && wrap.openAt === 0 && last[0] === wrap.cat && last[2] === wrap.name) last[1] += wrap.name;
+        else expected.push([wrap.cat, wrap.name, wrap.name]);
+        segment = ""; before = ""; justTagged = true;
+      }
+    }
+    assert.deepEqual(wrapTags(cellOf("r1", "visualText")), expected.map(([cat, text]) => [cat, text]), "run " + run + ": " + pieces.join(" + "));
+  }
+  assert.ok(mainTags > 150 && approved > 30 && afterBoundary > 30,
+    "the runs cover " + mainTags + " wraps, " + approved + " approved differences and " + afterBoundary + " wraps right after an atom or formatting");
+});
 
 for (const html of ["<strong>a </strong>", "<strong>(</strong>", "a<br>"]) {
   test(`typing |rain| straight after ${html} makes a sound tag`, async () => {

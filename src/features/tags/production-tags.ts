@@ -97,7 +97,18 @@ const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
 const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
 const SPACE_CHAR = /\s/;
 
-const INLINE_FORMAT = new Set(["A", "B", "CODE", "EM", "I", "MARK", "S", "SPAN", "STRONG", "SUB", "SUP", "U"]);
+const INLINE_FORMAT = new Set(["A", "B", "CODE", "DEL", "EM", "I", "MARK", "S", "STRIKE", "STRONG", "SUB", "SUP", "U"]);
+
+// why: only plain formatting joins text into one word; a tag, chip, card, picture, cue or break
+// is a boundary, so a wrap typed beside one starts fresh, as on main
+function crossesFormattingOnly(cellEl: Element, node: Node) {
+  for (let el = node.nodeType === 3 ? node.parentElement : node as Element; el && el !== cellEl; el = el.parentElement) {
+    if (el.getAttribute("contenteditable") === "false" || el.classList.contains("video-embed-card")) return false;
+    const plainSpan = el.tagName === "SPAN" && Array.prototype.every.call(el.classList, function (c: string) { return c === "cmt-anchor"; });
+    if (!plainSpan && !INLINE_FORMAT.has(el.tagName)) return false;
+  }
+  return true;
+}
 
 function codePointBefore(cellEl: Element, node: Text, at: number) {
   const walker = document.createTreeWalker(cellEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
@@ -105,11 +116,8 @@ function codePointBefore(cellEl: Element, node: Text, at: number) {
   let text = node.data.slice(0, at).replace(/\u200B/g, "");
   while (!text) {
     const prev = walker.previousNode();
-    if (!prev || prev === cellEl) return "";
-    // why: a finished tag ends a word, so a wrap typed right after it starts fresh, as on main
-    if ((prev.nodeType === 3 ? prev.parentElement : prev as Element)?.closest(".tag-anchor")) return "";
+    if (!prev || prev === cellEl || !crossesFormattingOnly(cellEl, prev)) return "";
     if (prev.nodeType === 3) text = (prev as Text).data.replace(/\u200B/g, "");
-    else if (!INLINE_FORMAT.has((prev as Element).tagName)) return "";
   }
   const last = text.charCodeAt(text.length - 1);
   return last >= 0xDC00 && last <= 0xDFFF ? text.slice(-2) : text.slice(-1);
