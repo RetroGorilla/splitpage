@@ -75,6 +75,7 @@ function fixture(cat = "prop", migration = fakeMigration()) {
     text: {
       productionReaders: migration.ports.readers,
       cellOf: () => deepFreeze([]),
+      scriptCellOf: () => deepFreeze([]),
       inertBody: (html) => { const body = win.document.createElement("div"); body.innerHTML = String(html ?? ""); return body; },
       retagBody: (body) => body.innerHTML,
       sanitizeHtml: (html) => String(html ?? "")

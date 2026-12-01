@@ -38,3 +38,8 @@ eval window.caret={anchor:bp('b',3),head:bp('b',3)}; sendTarget('deleteWordBackw
 expect F.state().rows[0].audioText === 'Al' && F.state().rows[1].audioText === 'vo'
 key ctrl KeyZ
 expect F.state().rows[0].audioText === 'Alpha' && F.state().rows[1].audioText === 'Bravo' && JSON.stringify(W.selection()) === JSON.stringify(caret)
+eval window.wrapTags=function(){return Array.from(new DOMParser().parseFromString(F.state().rows[0].audioText,'text/html').querySelectorAll('.tag-anchor')).map(function(t){return t.getAttribute('data-tag-cat')+':'+t.textContent}).join(',')}; W.place({anchor:bp('a',5),head:bp('a',5)})
+press  [dial |up| now] ~set ^Ann^ up~
+wait wrapTags() === 'prop:dial |up| now,vfx:set ^Ann^ up'
+key ctrl KeyZ
+expect wrapTags() === 'prop:dial |up| now' && F.state().rows[0].audioText.endsWith(' ~set ^Ann^ up~')

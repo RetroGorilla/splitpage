@@ -3,10 +3,10 @@ import type { DocumentView } from "../session/document-session.ts";
 import type { TextServices } from "../text/services.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import type { TagName } from "../../core/document/tags.ts";
-import { holdsMedia, retagCell } from "../../core/production/tags.ts";
-import { namedTagId } from "../../core/text/runs.ts";
+import { retagCell } from "../../core/production/tags.ts";
+import { holdsMedia, namedTagId } from "../../core/text/runs.ts";
 
-type RetagText<Body> = Pick<TextServices<Body>, "cellOf" | "productionReaders" | "inertBody" | "retagBody" | "sanitizeHtml">;
+type RetagText<Body> = Pick<TextServices<Body>, "cellOf" | "scriptCellOf" | "productionReaders" | "inertBody" | "retagBody" | "sanitizeHtml">;
 
 interface CellCopy {
   readonly id: string;
@@ -42,7 +42,7 @@ function retagOne<Body>(text: RetagText<Body>, rows: CellCopy[], tag: TagName, t
       }).length;
       if (!mentions) return;
       out.mentions += mentions;
-      const next = holdsMedia(html) ? retagInHtml(text, html, tag.cat, target, toName) : retagCell(html, tag.cat, target, toId, text);
+      const next = holdsMedia(text.scriptCellOf(html)) ? retagInHtml(text, html, tag.cat, target, toName) : retagCell(html, tag.cat, target, toId, text);
       row[field] = next;
       out.rewrites.push({ rowId: row.id, field: field, html: next });
     });
