@@ -110,23 +110,30 @@ export function stackedAudioCell(md: string): Run[] {
 const UNSIGNED_MARKER = "<!-- CommonMark -->";
 const SIGNED_META_RE = /^(_.*)<!-- CommonMark sha256:([0-9a-f]{64}) -->_$/;
 
-function bodyDigest(lines: readonly string[]): string {
-  return sha256Hex(lines.join("\n").trim());
+interface StackedSignature { lines: string[]; at: number; meta: string; digest: string; hex: string }
+
+function stackedSignature(text: string): StackedSignature | null {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const at = lines.findIndex((l) => SIGNED_META_RE.test(l));
+  const signed = SIGNED_META_RE.exec(lines[at] ?? "");
+  if (!signed) return null;
+  const meta = signed[1] as string;
+  const digest = sha256Hex(lines.map((l, i) => (i === at ? meta + UNSIGNED_MARKER + "_" : l)).join("\n").trim());
+  return { lines, at, meta, digest, hex: signed[2] as string };
 }
 
 export function signStackedMarkdown(lines: readonly string[], metaAt: number): string {
-  const meta = (lines[metaAt] ?? "").replace(/_$/, "");
-  const digest = bodyDigest(lines.map((l, i) => (i === metaAt ? meta + UNSIGNED_MARKER + "_" : l)));
-  return lines.map((l, i) => (i === metaAt ? meta + "<!-- CommonMark sha256:" + digest + " -->_" : l)).join("\n");
+  const unsigned = lines.map((l, i) => (i === metaAt ? l.replace(/_$/, "") + "<!-- CommonMark sha256:" + "0".repeat(64) + " -->_" : l));
+  // why: the writer signs and writes the very lines the verifier hashes, so a CR in a field cannot break the checksum.
+  const sig = stackedSignature(unsigned.join("\n"));
+  if (!sig) return lines.join("\n").replace(/\r\n?/g, "\n");
+  return sig.lines.map((l, i) => (i === sig.at ? sig.meta + "<!-- CommonMark sha256:" + sig.digest + " -->_" : l)).join("\n");
 }
 
 export function signedAsStackedCommonMark(text: string): boolean {
   if (text.indexOf("<!-- CommonMark sha256:") < 0) return false;
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const at = lines.findIndex((l) => SIGNED_META_RE.test(l));
-  const signed = SIGNED_META_RE.exec(lines[at] ?? "");
-  if (!signed) return false;
-  return bodyDigest(lines.map((l, i) => (i === at ? signed[1] + UNSIGNED_MARKER + "_" : l))) === signed[2];
+  const sig = stackedSignature(text);
+  return !!sig && sig.digest === sig.hex;
 }
 
 export function stackedMarkdownCell(md: string, directions: boolean): Run[] {

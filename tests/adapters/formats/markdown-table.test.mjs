@@ -605,8 +605,8 @@ test("a stacked export whose beats hold table-like, tail-heading and rule lines 
   }
 });
 
-const exportOf = (title, rows, comments = [], sections) => {
-  const doc = migrateRows({ schema: 2, title, rows: rows.map((r, i) => ({ id: "r" + i, visualText: "", status: "todo", ...r })), comments, sections });
+const exportOf = (title, rows, comments = [], sections, more = {}) => {
+  const doc = migrateRows({ schema: 2, title, rows: rows.map((r, i) => ({ id: "r" + i, visualText: "", status: "todo", ...r })), comments, sections, ...more });
   loadTestDocument(doc);
   const captured = exportDocumentOf(currentDocument());
   return { doc, md: toMarkdownDoc(captured), preview: toMarkdownDoc(captured, { beats: 1 }) };
@@ -648,6 +648,16 @@ test("a file whose checksum matches but which the stacked reader refuses is read
   assert.equal(JSON.stringify(readCells(md)).replace(hex, other), JSON.stringify(readCells(md.replace(hex, other))));
 });
 
+test("an untouched stacked export whose comment author holds a carriage return is signed and reopens as typed", () => {
+  const author = "Ada" + String.fromCharCode(13, 10) + "Lovelace";
+  const { doc, md } = exportOf("Authors", [{ audioText: "Say C:\\!" }], [{ ...noteOn("r0"), author }]);
+  assert.ok(md.includes("\n## Comments\n") && !md.includes(String.fromCharCode(13)), JSON.stringify(md));
+  assert.ok(signedAsStackedCommonMark(md), md);
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), cells(doc.rows));
+  assert.deepEqual(readCells(md), [["", "Say C:\\!"]]);
+});
+
 const ODD_HEX = "ab".repeat(32);
 const ODD_NAMES = ["", "   ", "\t \n ", "Line one\nLine two", "\n\nAfter blanks\n", "*x* _y_ ~~z~~ \\ [a](b) `c` <u>", "#", "# Hash", "## Comments",
   "<!--", "<!-- CommonMark sha256:" + ODD_HEX + " -->_", "_1 beat · 0:01 running time_", "| a | b |", "---", "C:\\!", "### Beat 2 · 00:10"];
@@ -656,44 +666,70 @@ const ODD_LINES = ["---", "## Comments", "## Production breakdown", "## B-roll s
   "<!-- CommonMark sha256:" + ODD_HEX + " -->", "_x<!-- CommonMark sha256:" + ODD_HEX + " -->_", "<!-- CommonMark -->", "C:\\!", "\\", "back\\", "\\\\",
   "---\n\n## Comments", "---\n\n## Production breakdown\n\nx", "---\n\n## B-roll shot list", "---\n\n## A · 0:30\n\n### Beat 2 · 00:10"];
 const asHtml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+const CR = String.fromCharCode(13);
+const ODD_BREAKS = [CR, CR + "\n", String.fromCharCode(0x2028), String.fromCharCode(0x2029)];
+const asModelReads = (html) => (/[\r\n]/.test(html) ? toHtml(cellOf(html)) : html);
+const modelRows = (rows) => rows.map((r) => ({ ...r, visualText: asModelReads(r.visualText), audioText: asModelReads(r.audioText) }));
 
 const oddDocuments = (seed, count) => {
   const g = seeded(seed);
   const pick = (xs) => xs[Math.floor(g.next() * xs.length)];
+  const broken = (s) => {
+    const at = Math.floor(g.next() * (s.length + 1));
+    return s.slice(0, at) + pick(ODD_BREAKS) + s.slice(at);
+  };
+  const odd = () => (g.next() < 0.7 ? broken(pick(ODD_NAMES)) : pick(ODD_NAMES));
   const oddLine = (audio) => (audio ? asHtml(pick(ODD_LINES)) : asHtml(pick(ODD_LINES)).replace(/(<br>)+/g, "<br>"));
   const cell = (audio) => {
     const parts = Array.from({ length: 1 + Math.floor(g.next() * 4) }, () =>
       g.next() < 0.55 ? oddLine(audio) : audio ? g.cell(true) : g.cell(false).replace(/<br>/g, " "));
     if (/^\s/.test(parts[0])) parts[0] = "q" + parts[0];
-    return parts.map((p, i) => (i ? (audio && g.next() < 0.5 ? "<br><br>" : "<br>") : "") + p).join("");
+    const breaking = parts.map((p) => (g.next() < 0.3 ? p + pick(ODD_BREAKS) + "w" : p));
+    return breaking.map((p, i) => (i ? (audio && g.next() < 0.5 ? "<br><br>" : "<br>") : "") + p).join("");
   };
-  return Array.from({ length: count }, () => {
+  return Array.from({ length: count }, (_, n) => {
     const rows = Array.from({ length: 1 + Math.floor(g.next() * 4) }, (_, i) => ({
-      id: "r" + i, status: "todo", visualText: g.next() < 0.25 ? "" : cell(false), audioText: g.next() < 0.1 ? "" : cell(true)
+      id: "r" + i, status: "todo", visualText: g.next() < 0.25 ? "" : cell(false), audioText: g.next() < 0.1 ? "" : cell(true),
+      ...(g.next() < 0.3 ? { imageLinks: [{ name: odd() + ".mov" }, { name: odd() + ".pdf" }, { href: "https://e.x/v" + i }] } : {})
     }));
-    const sections = rows.filter(() => g.next() < 0.4).map((r, k) => ({ id: "h" + k, name: pick(ODD_NAMES), firstSceneId: r.id }));
-    return { title: pick(ODD_NAMES), rows, sections, comments: g.next() < 0.4 ? [noteOn(pick(rows).id)] : [] };
+    const sections = rows.filter(() => g.next() < 0.4).map((r, k) => ({ id: "h" + k, name: odd(), firstSceneId: r.id }));
+    const comments = g.next() < 0.5 ? [{
+      ...noteOn(pick(rows).id), author: odd(), body: asHtml(odd()), quotedText: odd(), assignee: odd(), resolved: g.next() < 0.5, resolvedBy: odd(),
+      replies: [{ id: "re" + n, author: odd(), body: asHtml(odd()), createdAt: "2026-09-01T11:00:00Z" }]
+    }] : [];
+    const more = g.next() < 0.6 ? {
+      people: [{ id: "p1", name: odd() }],
+      productionTags: [{ id: "t1", cat: "prop", name: "Tag" + odd(), owner: "p1", notes: odd(), status: "needed" }],
+      brollShots: [{ id: "b1", name: "Shot" + odd(), desc: odd(), status: "unshot", reshoot: false, notes: odd(), owner: "p1", audioRef: "",
+        location: odd(), props: [{ id: "t1", name: odd() }], origin: "list" }]
+    } : {};
+    return { title: odd(), rows, sections, comments, more };
   });
 };
 
-test("every stacked export of odd titles, section names and heading-, rule-, table- and marker-like cell lines reopens exactly through the CommonMark reader", () => {
-  const seen = { title: false, section: false, tail: false };
+test("every stacked export of odd fields, line breaks of every kind in each, and heading-, rule-, table- and marker-like cell lines reopens exactly through the CommonMark reader", () => {
+  const seen = { title: false, section: false, tail: false, author: false, breakdown: false, broll: false, link: false };
   for (const seed of [1923, 4, 77]) {
     oddDocuments(seed, 60).forEach((d, n) => {
-      const { doc, md, preview } = exportOf(d.title, d.rows, d.comments, d.sections);
+      const { doc, md, preview } = exportOf(d.title, d.rows, d.comments, d.sections, d.more);
       [[md, doc.rows], [preview, doc.rows.slice(0, 1)]].forEach(([text, want]) => {
-        const where = "seed " + seed + " document " + n + "\n" + text;
+        const where = "seed " + seed + " document " + n + "\n" + JSON.stringify(text);
+        assert.ok(!text.includes(CR), where);
         assert.ok(signedAsStackedCommonMark(text), where);
         const parsed = parseImportRows(text, "twocolumn");
         assert.ok(parsed.length === want.length && parsed.every((r) => r.commonMark === true), where);
-        assert.deepEqual(readCells(text), writtenCells(want), where);
+        assert.deepEqual(readCells(text), writtenCells(modelRows(want)), where);
       });
       seen.title ||= !d.title.trim();
       seen.section ||= d.sections.some((s) => /\n/.test(s.name));
       seen.tail ||= md.includes("---\n\n\\## Comments\n");
+      seen.author ||= d.comments.some((c) => c.author.includes(CR));
+      seen.breakdown ||= md.includes("\n## Production breakdown\n\n###");
+      seen.broll ||= md.includes("\n## B-roll shot list\n\n_");
+      seen.link ||= /\n▶ .*\(video file\)/.test(md);
     });
   }
-  assert.deepEqual(seen, { title: true, section: true, tail: true });
+  assert.deepEqual(seen, { title: true, section: true, tail: true, author: true, breakdown: true, broll: true, link: true });
 });
 
 test("the two-column export: the meta line and the gutter's columns, reopened as its scenes", () => {
