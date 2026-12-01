@@ -176,7 +176,12 @@ for (const header of [
   ["#", "Video", "Voiceover"],
   ["#", "Pictures", "Narrations"],
   ["#", "Screens", "Scripts"],
-  ["#", "Video description", "Audio / VO"]
+  ["#", "Video description", "Audio / VO"],
+  ["#", "Video:", "Audio:"],
+  ["#", "Visual (B-roll)", "Audio (VO)"],
+  ["#", "Video", "Audio narration"],
+  ["#", "Video:", "Audio (VO)"],
+  ["#", "Video: (B-roll)", "Audio (VO):"]
 ]) {
   test("Word recognizes " + header.join(" | "), async () => {
     const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [header, ["1", "Wide shot", "Hello."]]))));
@@ -189,6 +194,7 @@ for (const [visual, audio] of [
   ["Screens flash red", "Scripts are on the table."],
   ["Pictures of the family", "Narrators often start like this."],
   ["Screens flash red", "Scripts run."],
+  ["Screens flash red:", "Scripts run. (off camera)"],
   ["Scene", "Narration"]
 ]) {
   test("Word keeps a data-first table starting with " + visual, async () => {

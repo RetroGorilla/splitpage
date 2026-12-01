@@ -1046,10 +1046,13 @@ function firstEmbedId(el: Element): string | null {
 }
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shot|action|camera|b-?roll|screen|graphic)s?(?:\s+description)?$/;
-const AUDIO_HEAD = /^(?:audio|voice(?:[ -]?over)?|vo|narration|narrator|dialogue|dialog|script|line|copy|speech)s?(?:\s+text)?$/;
+const AUDIO_HEAD = /^(?:audio(?:\s+narration)?|voice(?:[ -]?over)?|vo|narration|narrator|dialogue|dialog|script|line|copy|speech)s?(?:\s+text)?$/;
 
 function headerColumnIndex(head: readonly string[], label: RegExp): number {
-  return head.findIndex(cell => cell.split(/\s*\/\s*/).every(part => label.test(part)));
+  return head.findIndex(cell => {
+    const name = cell.replace(/\([^()]*\)\s*:?$/, "").trimEnd().replace(/:$/, "").trimEnd();
+    return name.split(/\s*\/\s*/).every(part => label.test(part));
+  });
 }
 
 const BREAKDOWN_HEADERS = [
