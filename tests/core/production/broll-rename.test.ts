@@ -110,26 +110,49 @@ test("a one-character replacement between two spans of one tag with different li
     normalizeCell([B("b1"), T(" "), desk("Desk", { href: u1 }), T("/"), desk("desk", { href: u2 })]));
 });
 
-test("a formatted key, a legacy key holding part of the name and a typed marker before a key are renamed, keeping the id and marks", () => {
+test("a formatted key, a legacy key and a typed marker before a key rewrite the line with the record's key, as before", () => {
   assert.deepEqual(renamed([T("x\n"), B("b1", "B-roll:", { b: true }), T(" the gulls")], "the gulls", "the terns"),
-    normalizeCell([T("x\n"), B("b1", "B-roll:", { b: true }), T(" the terns")]), "a bold key");
+    normalizeCell([T("x\n"), B("b1"), T(" the terns")]), "a bold key");
   assert.deepEqual(renamed([T("x\n", { b: true }), B("b1", "B-roll:", { b: true }), T(" y", { b: true })], "y", "z"),
-    normalizeCell([T("x\n", { b: true }), B("b1", "B-roll:", { b: true }), T(" z", { b: true })]), "a key inside bold text");
+    normalizeCell([T("x\n", { b: true }), B("b1"), T(" z")]), "a key inside bold text");
   const legacy = [T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desk")];
-  assert.deepEqual(renamed(legacy, "Wide Desk", "Tight Desk", 0, "old"),
-    normalizeCell([T("x\n"), B("old", "B-roll:", { b: true }), T(" Tight", { b: true }), T(" Desk")]));
-  assert.deepEqual(renamed(legacy, "Wide Desk", "Wide Desks", 0, "old"), normalizeCell([T("x\n"), B("old", "B-roll: Wide", { b: true }), T(" Desks")]),
-    "an edit outside the key leaves the key alone");
+  assert.deepEqual(renamed(legacy, "Wide Desk", "Tight Desk", 0, "old"), normalizeCell([T("x\n"), B("old"), T(" Tight Desk")]));
   const doubled = [T("B-roll: "), B("b1", "B-roll: Mid"), T(" shot")];
   assert.equal(brollInCell(normalizeCell(doubled))[0]?.name, "B-roll: Mid shot");
-  assert.deepEqual(renamed(doubled, "B-roll: Mid shot", "B-roll: Wide shot"), normalizeCell([T("B-roll: "), B("b1"), T(" Wide shot")]));
   assert.deepEqual(renamed(doubled, "B-roll: Mid shot", "Wide shot"), normalizeCell([B("b1"), T(" Wide shot")]));
+  for (const out of [renamed([T("x\n"), B("b1", "B-roll:", { b: true }), T(" the gulls")], "the gulls", "the terns"),
+    renamed(legacy, "Wide Desk", "Tight Desk", 0, "old"), renamed(doubled, "B-roll: Mid shot", "Wide shot")]) {
+    assert.ok(out && brollInCell(out)[0]?.id, "the rewritten line is read with its key's id, so the record stays with it");
+  }
+});
+
+test("a line rewrite that would lose a comment, link, tag, card, another key or words past the name is refused", () => {
+  const u1 = "https://e.x/1";
   const rest = "w".repeat(230), long = [T("B-roll: "), B("b1", "B-roll: Mid"), T(" " + rest)];
   const shown = brollInCell(normalizeCell(long))[0]?.name ?? "";
   assert.equal(shown, ("B-roll: Mid " + rest).slice(0, 200));
-  const out = renamed(long, shown, "Wide " + shown.slice("B-roll: Mid ".length));
-  assert.deepEqual(out, normalizeCell([B("b1"), T(" Wide " + rest)]), "the words past the 200-character name stay");
-  assert.equal(brollInCell(out ?? [])[0]?.id, "b1");
+  assert.equal(renamed(long, shown, "Wide " + shown.slice("B-roll: Mid ".length)), null, "the words past the 200-character name");
+  assert.equal(renamed([T("B-roll:", { cmt: ["c1"] }), T(" "), B("b1", "B-roll: Mid"), T(" shot")], "B-roll: Mid shot", "Mid shot"), null,
+    "a comment on the typed marker");
+  assert.equal(renamed([T("B-roll: ", { href: u1 }), B("b1", "B-roll: Mid"), T(" shot")], "B-roll: Mid shot", "Mid shot"), null,
+    "a link on the typed marker");
+  const bold = (...after: Run[]) => [T("x\n"), B("b1", "B-roll:", { b: true }), ...after];
+  assert.equal(renamed(bold(T(" the "), tag("prop", "gull")), "the gull", "the tern"), null, "a prop tag");
+  assert.equal(renamed(bold(T(" the "), T("gull", { cmt: ["c1"] })), "the gull", "the tern"), null, "a comment");
+  assert.equal(renamed(bold(T(" the "), T("gull", { href: u1 })), "the gull", "the tern"), null, "a link");
+  assert.equal(renamed([T("x\n"), B("b1", "B-roll:", { b: true, cmt: ["k"] }), T(" the gull")], "the gull", "the tern"), null, "a comment on the key");
+  assert.equal(renamed(bold(T(" the "), VIDEO, T("gull")), "the gull", "the tern"), null, "a video card");
+  assert.equal(renamed(bold(T(" the gull "), B("b2")), "the gull B-roll:", "the tern B-roll:"), null, "another key");
+});
+
+test("an edit whose changed stretch would cover a mark's edge is refused", () => {
+  const u1 = "https://e.x/1";
+  for (const desk of [T("desk", { href: u1 }), tag("prop", "desk", "desk", { href: u1 }), T("desk", { cmt: ["c1"] }), T("desk", { b: true })]) {
+    const cell = [B("b1"), T(" wide-"), desk, T("-dawn")];
+    assert.equal(renamed(cell, "wide-desk-dawn", "tight-desk-dusk"), null, JSON.stringify(desk));
+    assert.deepEqual(renamed(cell, "wide-desk-dawn", "wide-desk-dusk"), normalizeCell([B("b1"), T(" wide-"), desk, T("-dusk")]),
+      "an edit inside one stretch of marks still goes through");
+  }
 });
 
 test("a rename leaves the key, the other lines and their links, tags, comments and media as they were", () => {

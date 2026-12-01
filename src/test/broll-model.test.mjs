@@ -4,7 +4,7 @@ import "./_export-services-started.mjs";
 import { liveDoc } from "./_export-now.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cappedText, escapeHtml } from "../core/document/text-policy.ts";
+import { cappedName, cappedText, escapeHtml } from "../core/document/text-policy.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { cellOf, scriptCellOf } from "../bootstrap/richtext.ts";
@@ -426,10 +426,14 @@ function assertOutsideNameKept(html, after, ordinal, name) {
   assert.deepEqual(now.slice(range.to + shift), was.slice(range.to), html);
 }
 
-function renameRow(html, entry, name) {
+function renameRow(html, entry, name, shots = []) {
   return withRow(html, () => {
+    currentDocument().brollShots = shots.map((shot) => Object.assign({}, shot));
+    const shotAt = () => broll.brollEntries().map((e) => e.rowId === "r0" && e.ordinal === entry.ordinal ? [e.id, e.name, e.status, e.notes] : null).filter(Boolean);
+    const loose = () => broll.brollEntries().filter((e) => !e.rowId).map((e) => e.id);
+    const was = { shot: shotAt(), loose: loose() };
     const run = renameBrollInScript(Object.assign({ rowId: "r0" }, entry), name);
-    return { run, html: currentDocument().rows[0].visualText };
+    return { run, html: currentDocument().rows[0].visualText, was, now: { shot: shotAt(), loose: loose() } };
   });
 }
 
@@ -439,15 +443,22 @@ function lineKeyId(cell, ordinal) {
   return id && cell.filter((run) => run.atom === "broll" && run.id === id).length === 1 ? id : "";
 }
 
+function markerText(cell, ordinal) {
+  const target = brollMarkerLines(cell)[ordinal];
+  if (target.marker.rest) return target.marker.rest.map((item) => item.text).join("");
+  return target.line.items.map((item) => item.text).join("").slice(target.marker.strip);
+}
+
 function refusalReason(cell, ordinal, id) {
   const target = brollMarkerLines(cell)[ordinal];
   if (!target.line.items.some((item) => item.atom)) return "no key on the line";
   if (!target.line.items.some((item) => item.atom?.id === id)) return "the key's id is on another key too";
-  return "the key sits inside the name or behind other keys";
+  if (!target.marker.key) return "an unkeyed line whose rewrite would lose a mark, a card, another key or words past the name";
+  return "the edit would cross a card, a key or a mark's edge";
 }
 
 test("renaming: only the old name's characters change, and a line whose name can't be read exactly is refused and left alone", () => {
-  let renamed = 0, refused = 0;
+  let renamed = 0, refused = 0, rewritten = 0, kept = 0;
   const reasons = {};
   const r = rng(11);
   const pieces = ["", "x", " the ", "Ü", "<b> & ", "B-roll: "];
@@ -457,10 +468,11 @@ test("renaming: only the old name's characters change, and a line whose name can
       const id = b.id || lineKeyId(scriptCellOf(html), ordinal) || "bsNew";
       const cut = Math.floor(r() * (b.name.length + 1));
       const edited = cappedText(b.name.slice(0, cut) + pieces[Math.floor(r() * pieces.length)] + b.name.slice(cut + Math.floor(r() * 4)), 200);
+      const shots = [{ id, name: b.name, desc: b.desc, origin: "script", status: "shot", notes: "Kept", props: [] }];
       for (const name of ["a new <name> & more", edited]) {
         if (!name || name === b.name) continue;
         const planned = brollNameReplaced(scriptCellOf(html), ordinal, id, b.name, name);
-        const out = renameRow(html, { ordinal, id, name: b.name }, name);
+        const out = renameRow(html, { ordinal, id, name: b.name }, name, shots);
         if (!planned || out.run.held) {
           assert.deepEqual(out.run, { changed: false, held: true }, html);
           assert.equal(out.html, html, "a refused rename changes nothing: " + html);
@@ -472,20 +484,34 @@ test("renaming: only the old name's characters change, and a line whose name can
         }
         assert.deepEqual(out.run, { changed: true, held: false }, html);
         assert.equal(out.html, toHtml(planned), html);
-        assertOutsideNameKept(html, out.html, ordinal, b.name);
         const read = brollInCell(scriptCellOf(out.html));
         assert.equal(read.length, before.length, html);
         read.forEach((s, k) => { if (k !== ordinal) assert.deepEqual([s.id, s.name, s.desc], [before[k].id, before[k].name, before[k].desc], html); });
-        if (b.id) assert.equal(read[ordinal].id, id);
-        else assert.equal(lineKeyId(scriptCellOf(out.html), ordinal), id, "the formatted or legacy key keeps its id: " + html);
-        assert.ok(read[ordinal].name.startsWith(name.trimEnd()) || (read[ordinal].name.length === 200 && (name + " ").startsWith(read[ordinal].name)), html);
+        assert.equal(read[ordinal].id, id, "the line is read with the record's id: " + html);
+        if (b.id) {
+          assertOutsideNameKept(html, out.html, ordinal, b.name);
+          const hidden = b.name ? markerText(scriptCellOf(html), ordinal).trimStart().slice(b.name.length) : "";
+          assert.equal(read[ordinal].name, cappedName(name + hidden, 200), html);
+        } else {
+          assert.equal(read[ordinal].name, cappedName(name, 200), html);
+          rewritten++;
+        }
+        assert.equal(read[ordinal].desc, b.desc, html);
+        const [wasShot] = out.was.shot;
+        if (wasShot?.[0] === id) {
+          assert.deepEqual(out.now.shot, [[id, read[ordinal].name, wasShot[2], wasShot[3]]], "the panel's record stays with the line: " + html);
+          assert.deepEqual(out.now.loose, out.was.loose, "no record comes loose: " + html);
+          if (wasShot[3] === "Kept") kept++;
+        }
         renamed++;
       }
     });
   }
-  console.log("rename corpus: renamed " + renamed + ", refused " + refused + " " + JSON.stringify(reasons));
-  assert.ok(renamed > 1400 && refused > 2000, "renamed " + renamed + ", refused " + refused);
-  assert.deepEqual(Object.keys(reasons).sort(), ["no key on the line", "the key sits inside the name or behind other keys", "the key's id is on another key too"]);
+  console.log("rename corpus: renamed " + renamed + " (" + rewritten + " unkeyed lines rewritten, " + kept + " with their record checked), refused " +
+    refused + " " + JSON.stringify(reasons));
+  assert.ok(renamed > 1000 && refused > 2000 && rewritten > 50 && kept > renamed * 0.9, "renamed " + renamed + ", refused " + refused);
+  assert.deepEqual(Object.keys(reasons).sort(), ["an unkeyed line whose rewrite would lose a mark, a card, another key or words past the name",
+    "no key on the line", "the edit would cross a card, a key or a mark's edge", "the key's id is on another key too"]);
   withRow("no markers", () => {
     assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "x", name: "n" }, "m"), { changed: false, held: false });
     assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: -1, id: "x", name: "n" }, "m"), { changed: false, held: false });
@@ -553,19 +579,28 @@ test("renaming keeps the cases a whole-cell rewrite broke: links and tags beside
   const bold = stored("x<br>" + boldKey("b1", "B-roll:") + " the gulls");
   assert.equal(brollInCell(cellOf(bold))[0].id, "", "the panel reads a bold key's line as unkeyed");
   const outBold = renameRow(bold, { ordinal: 0, id: "b1", name: "the gulls" }, "the terns");
-  assert.equal(outBold.html, bold.replace("the gulls", "the terns"), "a bold key is renamed in place");
+  assert.equal(outBold.html, "x<br>" + KEY("b1") + " the terns", "a bold key's line is rewritten with the record's key, as before");
   const legacy = stored("x<br>" + boldKey("b1", "B-roll: Wide") + " Desk");
   const outLegacy = renameRow(legacy, { ordinal: 0, id: "b1", name: "Wide Desk" }, "plane over the quay");
-  assert.equal(outLegacy.html, toHtml(normalizeCell([{ text: "x\n", marks: {} }, { atom: "broll", id: "b1", text: "B-roll:", marks: { b: true } },
-    { text: " plane over the quay", marks: { b: true } }])), "the key keeps its id and bold, and the name part becomes text");
-  assert.equal(brollInCell(cellOf(outLegacy.html))[0].name, "plane over the quay");
-  const doubled = stored("B-roll: " + '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll: Mid</span> ' + "w".repeat(230));
+  assert.equal(outLegacy.html, "x<br>" + KEY("b1") + " plane over the quay");
+  assert.deepEqual(brollInCell(cellOf(outLegacy.html)).map((b) => [b.id, b.name]), [["b1", "plane over the quay"]]);
+  const keyMid = '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll: Mid</span>';
+  const doubled = stored("B-roll: " + keyMid + " " + "w".repeat(230));
   const doubledName = brollInCell(cellOf(doubled))[0].name;
   assert.equal(doubledName.length, 200);
   const outDoubled = renameRow(doubled, { ordinal: 0, id: "b1", name: doubledName }, "plane over the quay " + doubledName.slice(12));
-  assert.equal(outDoubled.html, KEY("b1") + " plane over the quay " + "w".repeat(230), "the typed marker goes, the key stays, and the words past 200 stay");
+  assert.deepEqual([outDoubled.run, outDoubled.html], [{ changed: false, held: true }, doubled], "a rewrite would drop the words past 200, so it is refused");
+  const noted = stored('<span class="cmt-anchor" data-cmt="c1">B-roll:</span> ' + keyMid + " desk");
+  const outNoted = renameRow(noted, { ordinal: 0, id: "b1", name: "B-roll: Mid desk" }, "Mid desk");
+  assert.deepEqual([outNoted.run, outNoted.html], [{ changed: false, held: true }, noted], "removing the doubled marker would drop its comment");
 
   const u1 = "https://e.x/1";
+  for (const desk of ['<a href="' + u1 + '">desk</a>', tagSpan("prop", "desk", '<a href="' + u1 + '">desk</a>')]) {
+    const hyphened = stored(KEY("b1") + " wide-" + desk + "-dawn");
+    const outHyphened = renameRow(hyphened, { ordinal: 0, id: "b1", name: "wide-desk-dawn" }, "tight-desk-dusk");
+    assert.deepEqual([outHyphened.run, outHyphened.html], [{ changed: false, held: true }, hyphened], "the one-word edit would cover the link on desk");
+  }
+
   const shutterLine = (first, last) => stored(KEY("b1") + " " + first + ' on <span class="cmt-anchor" data-cmt="c1">shutter</span> by the ' +
     desk("desk", u1) + " at " + last);
   assert.equal(renameRow(shutterLine("wide", "dawn"), { ordinal: 0, id: "b1", name: "wide on shutter by the desk at dawn" }, "tight on shutter by the desk at dusk").html,
@@ -605,6 +640,14 @@ test("renaming a cell not yet in stored form stores what typing in it would, unl
     const out = renameRow(html, { ordinal: 0, id: "b1", name: "the gulls" }, "the terns");
     assert.deepEqual(out.run, { changed: false, held: true }, html);
     assert.equal(out.html, html, "the two links on the untouched line stay: " + html);
+  }
+
+  const a = "https://e.x/a", b = "https://e.x/b";
+  for (const head of ["", card + "<br>"]) {
+    const html = sanitizeHtml(head + desk("Desk", a) + desk("desk", b) + "<br>" + KEY("b1") + " the gulls<br>" + desk("DESK", b) + desk("dEsk", a));
+    assert.notEqual(toHtml(scriptCellOf(html)), html);
+    const out = renameRow(html, { ordinal: 0, id: "b1", name: "the gulls" }, "the terns");
+    assert.deepEqual([out.run, out.html], [{ changed: false, held: true }, html], "the model's form would swap links that have the same totals: " + html);
   }
 
   const loose = sanitizeHtml('Intro <strong><span class="cmt-anchor" data-cmt="c1">door</span></strong> <a href="https://e.x/1">pier</a><br>' + KEY("b1") + " the gulls");

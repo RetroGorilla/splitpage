@@ -1015,10 +1015,12 @@ function renameSave(id: string): TypedSave {
 }
 
 function renameShot(id: string | null, box: PanelInput | null) {
-  if (!sharedRegistryLife()) renamingId = null;
+  const standalone = !sharedRegistryLife();
+  if (standalone) renamingId = null;
   (ports as PanelPortUse).undo.breakCoalescing();
   const wrote = box && id !== null ? typed().submit("broll-rename-input", id, box.value, renameSave(id)) : "saved";
   if (!isHeld(wrote)) renamingId = null;
+  else if (standalone) renamingId = id;
   renderBrollViews();
   if (!isHeld(wrote)) return;
   const again = document.querySelector<HTMLInputElement>('#broll-panel .broll-rename-input[data-id="' + cssAttr(id) + '"]');

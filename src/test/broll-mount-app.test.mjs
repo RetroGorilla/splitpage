@@ -237,3 +237,71 @@ test("Rename in script changes only the edited characters, keeps the line's tag 
     owner.dispose();
   }
 });
+
+for (const [label, line, oldName, newName] of [
+  ["a bold key", '<b><span class="broll-key" data-broll-id="b_kept" contenteditable="false">B-roll:</span></b> the gulls', "the gulls", "the terns"],
+  ["a bold legacy key", '<b><span class="broll-key" data-broll-id="b_kept" contenteditable="false">B-roll: Wide</span></b> desk', "Wide desk", "Tight desk"],
+  ["a typed marker before a key", 'B-roll:<span class="broll-key" data-broll-id="b_kept" contenteditable="false">B-roll: Mid</span> desk', "B-roll: Mid desk", "B-roll: Mid desks"]
+]) {
+  test("Rename in script on " + label + " keeps the same record, notes and status", async () => {
+    const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
+    documentTransitions().open({
+      from: { raw: {
+        schema: 2, docId: "d" + "f".repeat(32), title: "B-roll bold rename",
+        rows: [{ id: "r1", status: "todo", visualText: "Desk<br>" + line, audioText: "One" }],
+        brollShots: [{ id: "b_kept", name: oldName, origin: "script", status: "shot", notes: "Low tide", props: [] }]
+      } },
+      reason: "broll-rename-bold"
+    });
+    render();
+    const owner = mountBrollFeature();
+    try {
+      openBrollPanel();
+      const panelEntries = () => currentBrollRecords().brollEntries().map((e) => [e.id, e.name, e.status, e.notes, e.rowId]);
+      assert.deepEqual(panelEntries(), [["b_kept", oldName, "shot", "Low tide", "r1"]]);
+      fire(document.querySelector('.broll-row-main[data-id="b_kept"]'), "click");
+      fire(document.querySelector('.broll-card[data-id="b_kept"] [data-action="broll-menu"]'), "click");
+      fire(document.querySelector('.broll-card[data-id="b_kept"] [data-action="broll-rename"]'), "click");
+      const box = document.querySelector('.broll-rename-input[data-id="b_kept"]');
+      assert.equal(box.value, oldName);
+      box.value = newName;
+      fire(document.querySelector('[data-action="broll-rename-save"][data-id="b_kept"]'), "click");
+      assert.deepEqual(panelEntries(), [["b_kept", newName, "shot", "Low tide", "r1"]]);
+      assert.deepEqual(currentDocument().brollShots.map((s) => [s.id, s.name, s.status, s.notes]), [["b_kept", newName, "shot", "Low tide"]]);
+      assert.ok(document.querySelector('#broll-panel .broll-row-main[data-id="b_kept"]'));
+    } finally {
+      owner.dispose();
+    }
+  });
+}
+
+test("a refused Rename in script keeps the box open with the typed name and shows the notice", async () => {
+  const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
+  documentTransitions().open({
+    from: { raw: {
+      schema: 2, docId: "d" + "a".repeat(32), title: "B-roll refused rename",
+      rows: [{ id: "r1", status: "todo", visualText: "Desk<br>B-roll: the gulls", audioText: "One" }],
+      brollShots: []
+    } },
+    reason: "broll-rename-refused"
+  });
+  render();
+  const owner = mountBrollFeature();
+  try {
+    openBrollPanel();
+    const [entry] = currentBrollRecords().brollEntries();
+    const id = entry.id, visual = currentDocument().rows[0].visualText;
+    fire(document.querySelector('.broll-row-main[data-id="' + id + '"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="' + id + '"] [data-action="broll-menu"]'), "click");
+    fire(document.querySelector('.broll-card[data-id="' + id + '"] [data-action="broll-rename"]'), "click");
+    document.querySelector('.broll-rename-input[data-id="' + id + '"]').value = "the terns";
+    fire(document.querySelector('[data-action="broll-rename-save"][data-id="' + id + '"]'), "click");
+    assert.equal(currentDocument().rows[0].visualText, visual);
+    const box = document.querySelector('#broll-panel .broll-rename-input[data-id="' + id + '"]');
+    assert.ok(box, "the rename box stays open");
+    assert.equal(box.value, "the terns");
+    assert.match(document.body.textContent, /This shot's name can't be changed here\. Edit it in the script\./);
+  } finally {
+    owner.dispose();
+  }
+});
