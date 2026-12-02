@@ -43,6 +43,10 @@
   .writer-flow-open #btn-write { display: none; }
   .writer-flow-open #wr-close { display: inline-flex; }
   .writer-flow-open .writer { top: var(--writer-topbar-bottom, 52px); }
+  /* why: the flow bar slides the writer's text in, so the opaque writer must cover Split on the first frame */
+  .flow-seg-bar .writer, .flow-seg-bar .writer[hidden] { transition: none; }
+  /* why: the writer's right edge makes room at once, so a sliding side panel would show Split through the gap */
+  .flow-seg-bar.writer-flow-open .comments-panel, .flow-seg-bar.writer-flow-open .comments-panel[hidden] { transition: none; }
   .writer-flow-open.panel-open .writer { right: min(var(--open-panel-width, 488px), 45vw); }
   .writer-flow-open.panel-open .findbar.is-writer { right: calc(min(var(--open-panel-width, 488px), 45vw) + 12px); }
   .writer-flow-open #comments-panel { top: var(--writer-topbar-bottom, 52px); z-index: 145; width: min(var(--panel-width, 488px), 45vw); }

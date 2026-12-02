@@ -12,7 +12,7 @@ function tabGlide(shift: number): GlideMotion {
   return { id: TAB_GLIDE_ID, shift, from: 0.4, duration: 150, reducedFrom: 0.75, reducedDuration: 90 };
 }
 
-const INSPECTOR_GLIDE: GlideMotion = { id: INSPECTOR_GLIDE_ID, shift: 12, from: 0, duration: 170, reducedFrom: 0.6, reducedDuration: 90 };
+const INSPECTOR_GLIDE: GlideMotion = { id: INSPECTOR_GLIDE_ID, shift: 12, from: 0.6, duration: 170, reducedFrom: 0.6, reducedDuration: 90 };
 
 function isEditing(focused: Element | null): boolean {
   if (focused?.matches("input, textarea, select")) return true;

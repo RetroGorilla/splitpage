@@ -535,7 +535,7 @@ test("the inspector glides in when it opens from closed, and not while it stays 
   const inspector = f.find(".sheet-insp");
   assert.equal(inspectorRuns().length, 1);
   assert.equal(inspectorRuns()[0]?.target, inspector);
-  assert.deepEqual(inspectorRuns()[0]?.keyframes, [{ opacity: 0, transform: "translate3d(12px, 0, 0)" }, { opacity: 1, transform: "translate3d(0, 0, 0)" }]);
+  assert.deepEqual(inspectorRuns()[0]?.keyframes, [{ opacity: 0.6, transform: "translate3d(12px, 0, 0)" }, { opacity: 1, transform: "translate3d(0, 0, 0)" }]);
   assert.deepEqual(inspectorRuns()[0]?.options, { duration: 170, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
   shell.openInspector("row-2");
   shell.render();

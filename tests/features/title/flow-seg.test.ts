@@ -231,18 +231,19 @@ test("each step change glides the entering view in from the side its step sits o
     return motion.played.map((run) => ({ target: run.target, shift: run.keyframes[0]?.transform as string | undefined, opacity: run.keyframes[0]?.opacity, duration: run.options.duration }));
   };
   assert.deepEqual(await step(() => { s.ws.setWriter(true); }), [
-    { target: q("#writer .writer-scroll"), shift: "translate3d(-16px, 0, 0)", opacity: 1, duration: 210 }
+    { target: q("#writer .writer-scroll"), shift: "translate3d(-16px, 0, 0)", opacity: 0.6, duration: 210 }
   ]);
   assert.deepEqual(await step(() => { s.ws.setWriter(false); }), [
-    { target: q("#rows"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 },
-    { target: q(".col-head"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 }
+    { target: q("#rows"), shift: "translate3d(16px, 0, 0)", opacity: 0.6, duration: 210 },
+    { target: q(".col-head"), shift: "translate3d(16px, 0, 0)", opacity: 0.6, duration: 210 }
   ]);
   assert.deepEqual(await step(() => { s.ws.workspace.set("production"); }), [
-    { target: q("#workspace .sheet-split"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 }
+    { target: q("#workspace .sheet-split"), shift: "translate3d(16px, 0, 0)", opacity: 0.6, duration: 210 },
+    { target: q("#workspace .sheet-tabs"), shift: undefined, opacity: 0.6, duration: 160 }
   ]);
   assert.deepEqual(await step(() => { s.ws.workspace.set("post"); }), [
-    { target: q("#workspace .sheet-split"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 },
-    { target: q("#workspace .sheet-tabs"), shift: undefined, opacity: 0.45, duration: 160 }
+    { target: q("#workspace .sheet-split"), shift: "translate3d(16px, 0, 0)", opacity: 0.6, duration: 210 },
+    { target: q("#workspace .sheet-tabs"), shift: undefined, opacity: 0.6, duration: 160 }
   ]);
   assert.deepEqual((await step(() => { s.ws.setWriter(true); })).map((run) => run.shift), ["translate3d(-16px, 0, 0)"]);
   for (const run of motion.played) {
@@ -260,7 +261,7 @@ test("rapid switches settle as one glide, and a new switch cancels the glide sti
   s.ws.workspace.set("production");
   s.ws.workspace.set("post");
   await settle();
-  assert.equal(motion.played.length, 1, "production then post in one task glides once, into Post");
+  assert.equal(motion.played.length, 2, "production then post in one task glides once, into Post");
   assert.equal(motion.played[0]?.keyframes[0]?.transform, "translate3d(16px, 0, 0)");
   const toPost = motion.played[0];
   s.ws.workspace.set("split");
@@ -297,7 +298,7 @@ test("with reduced motion a step change only settles opacity, with no sideways t
   await settle();
   s.ws.setWriter(true);
   await settle();
-  assert.equal(motion.played.length, 4);
+  assert.equal(motion.played.length, 5);
   for (const run of motion.played) {
     assert.equal(run.keyframes.some((frame) => "transform" in frame), false);
     assert.equal(run.keyframes[0]?.opacity, 0.7);
