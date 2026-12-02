@@ -253,7 +253,7 @@ expect window.__w().innerWidth - window.__d().documentElement.clientWidth === 0
 expect Math.abs(window.__d().getElementById('production-panel').getBoundingClientRect().right - window.__w().innerWidth) < 0.5
 expect Math.abs(window.__d().getElementById('production-panel').getBoundingClientRect().top - window.__d().querySelector('.topbar-row').getBoundingClientRect().bottom) < 1
 expect Math.abs(window.__d().querySelector('.topbar-row').getBoundingClientRect().right - window.__w().innerWidth) < 0.5
-eval window.__panel('btn-production')
+eval window.__panel('btn-split')
 sleep 500
 # no panel: the page's bar is back, and it is the slim one (10px, where the
 # browser's own is 15-17px)

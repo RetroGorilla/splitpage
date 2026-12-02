@@ -18,3 +18,15 @@ wait !W.on()
 expect visible('btn-file') && visible('btn-write') && visible('btn-save') && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'
 expect Math.abs(document.getElementById('btn-write').getBoundingClientRect().x-modeBox.x)<1 && Math.abs(document.getElementById('btn-write').getBoundingClientRect().y-modeBox.y)<1
 expect !visible('wr-size')
+click #btn-write
+wait W.on()
+click #btn-production
+wait !W.on() && !document.getElementById('production-panel').hidden
+expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true' && document.body.getAttribute('data-flow-step') === 'production'
+click #btn-production
+sleep 300
+expect !document.getElementById('production-panel').hidden && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+click #btn-post
+wait document.body.getAttribute('data-flow-step') === 'post' && !document.getElementById('production-panel').hidden
+click #btn-split
+wait document.getElementById('production-panel').hidden && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'

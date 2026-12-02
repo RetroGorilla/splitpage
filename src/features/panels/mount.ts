@@ -31,9 +31,8 @@ export function mountPanels(mount: { window: Window; ports: PanelsPorts }): { di
     life.listen(handle, "mousedown", down);
     life.listen(handle, "touchstart", down, { passive: false });
     life.listen(handle, "dblclick", () => {
-      const width = ports.defaultWidth(id);
-      ports.applyWidth(id, width);
-      ports.saveWidth(id, width);
+      ports.saveWidth(id, ports.defaultWidth(id));
+      ports.applyWidth(id, ports.readWidth(id));
     });
     function down(event: Event): void {
       end();
@@ -59,6 +58,13 @@ export function mountPanels(mount: { window: Window; ports: PanelsPorts }): { di
       event.preventDefault();
     }
   }
+  life.listen(window, "resize", () => {
+    if (document.body.classList.contains("is-panel-resizing")) return;
+    for (const id of ports.ids) {
+      const panel = document.getElementById(id);
+      if (panel && !panel.hidden) ports.applyWidth(id, ports.readWidth(id));
+    }
+  });
   return { dispose: life.dispose };
 }
 

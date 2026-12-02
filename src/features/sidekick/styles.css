@@ -1,7 +1,5 @@
   .sidekick-head { gap: var(--space-8); }
   .sidekick-tabs { display: flex; align-items: stretch; gap: var(--space-12); min-width: 0; }
-  .sidekick-tab-title { margin: 0; display: flex; font: inherit; }
-  .comments-panel-head .sidekick-tab-title { font-size: inherit; line-height: inherit; font-weight: inherit; }
   .sidekick-tab {
     position: relative; display: inline-flex; align-items: center; gap: var(--space-6);
     height: 36px; padding: 0 var(--space-2);

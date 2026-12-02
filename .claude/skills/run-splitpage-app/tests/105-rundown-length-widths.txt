@@ -78,7 +78,7 @@ eval window.__at(900)
 sleep 200
 eval window.__check(900, 'panel ')
 expect window.__last === ''
-eval window.__d().getElementById('btn-production').click()
+eval window.__d().getElementById('btn-split').click()
 sleep 500
 
 # =============================================================================

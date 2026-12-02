@@ -215,7 +215,7 @@ export function startSidekick(window: Window, ports: SidekickMountPorts): Sideki
   const beat = panel(BEAT_PANEL);
   life.listen(document.getElementById("beat-panel-body"), "click", onBodyClick);
   life.listen(beat, "keydown", function (event) {
-    if (event.key !== "Escape" || !inspecting) return;
+    if (event.key !== "Escape" || !inspecting || event.defaultPrevented || event.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
     back();

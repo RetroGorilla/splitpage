@@ -991,8 +991,8 @@
   <div class="comments-panel-resize-handle" id="comments-panel-resize-handle" title="Drag to resize, double-click to reset"></div>
   <div class="comments-panel-head sidekick-head">
     <div class="sidekick-tabs" role="tablist" aria-label="Beat and comments">
-      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="false">Beat<span class="sidekick-beat-id"></span></button>
-      <h2 class="sidekick-tab-title"><button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="true">Comments<span class="panel-count sidekick-comment-count" hidden></span></button></h2>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="false" aria-controls="beat-panel">Beat<span class="sidekick-beat-id"></span></button>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="true" aria-controls="comments-panel">Comments<span class="panel-count sidekick-comment-count" hidden></span></button>
     </div>
     <button type="button" class="modal-close" id="comments-panel-close" aria-label="Close Comments"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
   </div>
@@ -1026,8 +1026,8 @@
   <div class="comments-panel-resize-handle" id="beat-panel-resize-handle" title="Drag to resize, double-click to reset"></div>
   <div class="comments-panel-head sidekick-head">
     <div class="sidekick-tabs" role="tablist" aria-label="Beat and comments">
-      <h2 class="sidekick-tab-title"><button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="true">Beat<span class="sidekick-beat-id"></span></button></h2>
-      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="false">Comments<span class="panel-count sidekick-comment-count" hidden></span></button>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="true" aria-controls="beat-panel">Beat<span class="sidekick-beat-id"></span></button>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="false" aria-controls="comments-panel">Comments<span class="panel-count sidekick-comment-count" hidden></span></button>
     </div>
     <button type="button" class="modal-close" id="beat-panel-close" aria-label="Close Beat"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
   </div>

@@ -79,7 +79,7 @@ eval 'worst ' + window.__worst.toFixed(1) + ', scrollY ' + Math.round(window.__y
 expect scrollY > window.__y0 + 100
 expect window.__worst <= 3
 expect window.__present() === window.__p0
-click #btn-production
+click #btn-split
 sleep 600
 expect document.getElementById('production-panel').hidden
 

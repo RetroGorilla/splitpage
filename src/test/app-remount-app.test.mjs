@@ -138,7 +138,8 @@ const RESOURCE_ROWS = {
     "window keydown/B", "window keydown/B", "document focusin/B", "document mousedown/B"
   ],
   S29: ["production", "gear", "broll", "comments", "history", "beat"].flatMap((panel) =>
-    ["dblclick/B", "mousedown/B", "touchstart/B"].map((ev) => `#${panel}-panel-resize-handle ${ev}`))
+    ["dblclick/B", "mousedown/B", "touchstart/B"].map((ev) => `#${panel}-panel-resize-handle ${ev}`)),
+  panelWidths: ["window resize/B"]
 };
 
 const { bootApp, closeApp, rewireApp } = await import("./_app-boot.mjs");
