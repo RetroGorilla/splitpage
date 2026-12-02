@@ -55,6 +55,7 @@ function fixture(t: TestContext) {
     opening: () => {}
   });
   const screen = createWorkspaceScreen({
+    closeFind() {},
     host,
     workspace,
     views: (kind) => { viewCalls.push(kind); return kind === "production" ? production : post; },

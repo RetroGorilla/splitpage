@@ -6,6 +6,7 @@ export interface WorkspaceScreenPorts {
   readonly host: HTMLElement;
   readonly workspace: Pick<Workspace, "stored" | "set" | "view" | "setView" | "onChange">;
   readonly views: (kind: WorkspaceKind) => readonly WorkspaceView[];
+  readonly closeFind: () => void;
   readonly panels: Pick<SidePanels, "closeAll">;
   readonly writer: { readonly isOpen: () => boolean; readonly close: () => void };
   readonly exportCsv: (kind: WorkspaceKind, viewId: string) => void;
@@ -83,6 +84,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
 
   function open(kind: WorkspaceKind, viewId?: string): void {
     if (disposed) return;
+    ports.closeFind();
     if (ports.writer.isOpen()) ports.writer.close();
     ports.panels.closeAll();
     if (viewId) workspace.setView(kind, viewId);

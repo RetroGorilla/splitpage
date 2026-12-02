@@ -462,14 +462,14 @@ test("b-roll inspector: a note typed and restored by hand stops overriding the s
   const notes = f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement;
   notes.focus();
   f.type(notes, "Wide lens, maybe");
-  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement).value, "Wide lens, maybe");
+  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "Wide lens, maybe");
   f.type(notes, "Wide lens");
-  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement).value, "Wide lens");
+  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "Wide lens");
   f.fire(notes, "change");
   notes.blur();
   f.stored("gulls").notes = "Changed elsewhere";
   f.render();
-  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement).value, "Changed elsewhere");
+  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "Changed elsewhere");
   assert.equal((f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement).value, "Changed elsewhere");
 });
 
@@ -521,11 +521,11 @@ function key(el: Element, name: string): KeyboardEvent {
 test("b-roll sheet: Notes is typed straight into the table, keeps its draft through a redraw and never opens the inspector", () => {
   const f = fixture();
   (f.q(f.list, '[data-group-by="prop"]') as HTMLButtonElement).click();
-  const boxes = () => Array.from(f.list.querySelectorAll<HTMLInputElement>('.broll-sheet-notes-input[data-id="gulls"]'));
+  const boxes = () => Array.from(f.list.querySelectorAll<HTMLTextAreaElement>('.broll-sheet-notes-input[data-id="gulls"]'));
   assert.equal(boxes().length, 2);
-  const box = boxes()[0] as HTMLInputElement;
+  const box = boxes()[0] as HTMLTextAreaElement;
   assert.equal(box.value, "Wide lens");
-  assert.equal(box.type, "text");
+  assert.equal(box.type, "textarea");
   assert.equal(box.getAttribute("maxlength"), "2000");
   assert.equal(box.getAttribute("placeholder"), "Add note…");
   assert.equal(box.getAttribute("aria-label"), "Notes for Gulls over the pier");
@@ -540,7 +540,7 @@ test("b-roll sheet: Notes is typed straight into the table, keeps its draft thro
 
   box.setSelectionRange(4, 4);
   f.render();
-  const again = boxes()[0] as HTMLInputElement;
+  const again = boxes()[0] as HTMLTextAreaElement;
   assert.notEqual(again, box);
   assert.equal(again.value, "Wide lens, low tide");
   assert.equal(again.defaultValue, "Wide lens");
@@ -555,7 +555,7 @@ test("b-roll sheet: Notes is typed straight into the table, keeps its draft thro
     [["Wide lens, low tide", "Wide lens, low tide", false], ["Wide lens, low tide", "Wide lens, low tide", false]]);
 
   f.startSelect();
-  (f.q(f.row("kite"), ".broll-sheet-notes-input") as HTMLInputElement).click();
+  (f.q(f.row("kite"), ".broll-sheet-notes-input") as HTMLTextAreaElement).click();
   assert.equal(f.row("kite").classList.contains("is-selected"), false, "clicking the box does not select the row");
 });
 
@@ -563,7 +563,7 @@ test("b-roll sheet: an inline note and the open inspector stay in step, Enter sa
   const f = fixture();
   (f.q(f.row("gulls"), ".broll-sheet-c-desc") as HTMLElement).click();
   assert.equal(f.state.inspected, "gulls");
-  const box = f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement;
+  const box = f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement;
   box.focus();
   f.type(box, "Long lens");
   assert.equal((f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement).value, "Long lens");
@@ -575,7 +575,7 @@ test("b-roll sheet: an inline note and the open inspector stay in step, Enter sa
   assert.equal(notes.value, "Long lens");
   assert.equal(notes.defaultValue, "Long lens");
 
-  const next = f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement;
+  const next = f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement;
   next.focus();
   f.type(next, "Scrap this");
   assert.equal((f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement).value, "Scrap this");
@@ -587,17 +587,17 @@ test("b-roll sheet: an inline note and the open inspector stay in step, Enter sa
   assert.equal(f.state.inspected, "gulls", "Escape in the box leaves the inspector as it was");
   assert.equal((f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement).value, "Long lens");
   f.render();
-  const redrawn = f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement;
+  const redrawn = f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement;
   assert.equal(redrawn.value, "Long lens");
   assert.equal(redrawn.hasAttribute("data-unsaved"), false);
 
   const insp = f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement;
   insp.focus();
   f.type(insp, "From the inspector");
-  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement).value, "From the inspector");
+  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "From the inspector");
   f.fire(insp, "change");
   assert.equal(f.stored("gulls").notes, "From the inspector");
-  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement).value, "From the inspector");
+  assert.equal((f.q(f.row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "From the inspector");
 });
 
 test("b-roll sheet in the workspace shell: an inline note saves as it loses focus and the pressed row and Filmed box still take the click", async () => {
@@ -608,7 +608,7 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
   const settle = (): Promise<void> => new Promise(resolve => { win.setTimeout(resolve, 0); });
   const row = (id: string): HTMLTableRowElement => f.q(host, 'tr.srow[data-id="' + id + '"]') as HTMLTableRowElement;
   try {
-    const box = f.q(row("gulls"), ".broll-sheet-notes-input") as HTMLInputElement;
+    const box = f.q(row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement;
     f.fire(box, "pointerdown");
     box.focus();
     f.fire(box, "pointerup");
@@ -627,7 +627,7 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
     assert.ok(host.querySelector('.broll-insp-notes[data-id="kite"]'), "the click opened the next shot");
     await settle();
 
-    const other = f.q(row("extra"), ".broll-sheet-notes-input") as HTMLInputElement;
+    const other = f.q(row("extra"), ".broll-sheet-notes-input") as HTMLTextAreaElement;
     other.focus();
     f.type(other, "Pickup at noon");
     const filmed = f.q(row("lost"), ".broll-sheet-filmed") as HTMLInputElement;
@@ -639,7 +639,7 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
     assert.equal(f.stored("extra").notes, "Pickup at noon");
     assert.equal(f.stored("lost").status, "shot");
     await settle();
-    assert.equal((f.q(row("extra"), ".broll-sheet-notes-input") as HTMLInputElement).value, "Pickup at noon");
+    assert.equal((f.q(row("extra"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "Pickup at noon");
   } finally {
     shell.dispose();
     host.remove();
