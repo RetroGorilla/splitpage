@@ -16,6 +16,7 @@ export function mountScrollbarRoom(window: Window): { refresh: () => void; dispo
   const life = createViewLifetime(window);
   let shown = "";
   let shownTop = "";
+  let ratio = 0;
 
   function refreshTopbar(): void {
     if (!life.active() || !topbar) return;
@@ -25,17 +26,28 @@ export function mountScrollbarRoom(window: Window): { refresh: () => void; dispo
     root.style.setProperty("--topbar-height", value);
   }
 
-  function refresh(): void {
-    if (!life.active()) return;
-    refreshTopbar();
+  function refreshScrollbar(): void {
+    ratio = window.devicePixelRatio;
     const value = measureScrollbar(window.document) + "px";
     if (value === shown) return;
     shown = value;
     root.style.setProperty("--scrollbar-size", value);
   }
 
-  life.listen(window, "resize", refresh);
+  function refresh(): void {
+    if (!life.active()) return;
+    refreshTopbar();
+    refreshScrollbar();
+  }
+
   const Observer = (window as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  const observed = !!topbar && typeof Observer === "function";
+  // why: the probe and the height read each force a layout, and only a new pixel ratio changes the bar's width
+  life.listen(window, "resize", function () {
+    if (!life.active()) return;
+    if (!observed) refreshTopbar();
+    if (window.devicePixelRatio !== ratio) refreshScrollbar();
+  });
   if (topbar && typeof Observer === "function") {
     const observer = new Observer(refreshTopbar);
     observer.observe(topbar);

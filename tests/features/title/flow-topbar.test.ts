@@ -93,3 +93,30 @@ test("without the production flow segment the writer still moves Write and Split
   assert.equal(close.textContent, "Split view");
   assert.equal(mode.nextElementSibling, close);
 });
+
+test("a refresh writes the writer's top only when the header's bottom moved", (t) => {
+  const h = viewHarness();
+  t.after(() => h.window.close());
+  const row = h.document.querySelector(".topbar-row") as HTMLElement;
+  let bottom = 52;
+  row.getBoundingClientRect = () => ({ bottom } as DOMRect);
+  const body = h.document.body;
+  let writes = 0;
+  const set = body.style.setProperty.bind(body.style);
+  body.style.setProperty = (property: string, value: string | null, priority?: string) => {
+    if (property === "--writer-topbar-bottom") writes++;
+    set(property, value, priority);
+  };
+  const mounted = mountFlowTopbar(h.window);
+  t.after(mounted.dispose);
+  assert.equal(body.style.getPropertyValue("--writer-topbar-bottom"), "52px");
+  mounted.refresh();
+  mounted.refresh();
+  assert.equal(writes, 1, "an unchanged header writes nothing to the page's body");
+  bottom = 60;
+  mounted.refresh();
+  assert.equal(writes, 2);
+  assert.equal(body.style.getPropertyValue("--writer-topbar-bottom"), "60px");
+  mounted.dispose();
+  assert.equal(body.style.getPropertyValue("--writer-topbar-bottom"), "");
+});

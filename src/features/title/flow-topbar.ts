@@ -23,6 +23,7 @@ export function mountFlowTopbar(window: Window): { refresh: () => void; dispose:
   stats?.before(statsHome);
   let tools: HTMLElement | null = null;
   let active = true;
+  let bottom = "";
 
   function restoreControls(): void {
     if (mode) modeHome.after(mode);
@@ -33,11 +34,15 @@ export function mountFlowTopbar(window: Window): { refresh: () => void; dispose:
     if (stats) statsHome.after(stats);
     body.classList.remove("writer-flow-bar", "writer-flow-open", "flow-seg-bar");
     body.style.removeProperty("--writer-topbar-bottom");
+    bottom = "";
   }
 
   function measure(): void {
     if (!active) return;
-    body.style.setProperty("--writer-topbar-bottom", row?.getBoundingClientRect().bottom + "px");
+    const value = row?.getBoundingClientRect().bottom + "px";
+    if (value === bottom) return;
+    bottom = value;
+    body.style.setProperty("--writer-topbar-bottom", value);
   }
 
   function sync(): void {

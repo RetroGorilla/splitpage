@@ -28,8 +28,9 @@ export function createSidePanels(document: Document, ports: SidePanelsPorts): Si
   function applyWidth(id: string, width: number): void {
     const panel = document.getElementById(id);
     if (!panel) return;
-    panel.style.setProperty("--panel-width", width + "px");
-    document.body.style.setProperty("--open-panel-width", width + "px");
+    const value = width + "px";
+    if (panel.style.getPropertyValue("--panel-width") !== value) panel.style.setProperty("--panel-width", value);
+    if (document.body.style.getPropertyValue("--open-panel-width") !== value) document.body.style.setProperty("--open-panel-width", value);
   }
 
   function sync(): void {
