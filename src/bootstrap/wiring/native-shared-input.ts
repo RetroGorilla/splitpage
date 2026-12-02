@@ -1148,7 +1148,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if ("move" in outcome) return { anchor: outcome.move, head: outcome.move };
     const start = writerSelection(range);
     const plan = writerEditPlan(beforeDoc, outcome, range, ports);
-    if (!start || !plan) { session.refuse(STALE); return; }
+    if (!start) { session.refuse(STALE); return; }
+    if (!plan) { session.refuse(UNSUPPORTED); return; }
     beforeWrite?.(shown);
     const step = native.commands.writerEdit.withSelection(start, plan, attribution);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }

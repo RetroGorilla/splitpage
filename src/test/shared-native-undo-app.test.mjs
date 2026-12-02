@@ -2919,6 +2919,25 @@ test("Writer: copying a heading selection leaves the document, selection and und
   assert.equal(show.mock.callCount(), 0);
 });
 
+test("Writer: middle-heading Enter and multiline paste keep the suffix and end Enter moves to narration", async t => {
+  const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Intro title", firstSceneId: "r1" }]);
+  const view = writer(t), before = hook.read();
+  const heading = offset => ({ kind: "heading", sceneId: "s1", offset });
+  const at = offset => ({ anchor: heading(offset), head: heading(offset) });
+  view.flow.place(at(5));
+  assert.equal(markdownEnter(), true);
+  assert.deepEqual(hook.read(), before);
+  assert.deepEqual(view.flow.selection(), at(5));
+  assert.equal(pastePlain(root(), "One\nTwo"), true);
+  assert.deepEqual(hook.read(), before);
+  assert.deepEqual(view.flow.selection(), at(5));
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE, UNAVAILABLE]);
+  view.flow.place(at(11));
+  assert.equal(markdownEnter(), true);
+  assert.deepEqual(view.at(), ["r1", 0, 0]);
+  assert.deepEqual(hook.read(), before);
+});
+
 test("Writer: Copy includes selected typing still in the buffer without flushing it", async t => {
   const show = await enter(t, twoBeats), view = writer(t), value = new Map();
   view.caret("r1", 5);

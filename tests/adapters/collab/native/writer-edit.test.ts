@@ -32,8 +32,6 @@ const comparisons: {
   })),
   { name: "backward cross-beat cut", range: { anchor: beatPos("D", 2), head: beatPos("A", 2) },
     run: (doc, range, ports) => replaceRange(doc, range, [], ports) },
-  { name: "Enter in the middle of the first heading", range: caretAt(headingPos("intro", 5)),
-    run: (doc, range, ports) => enterInHeading(doc, range.head, ports) },
   { name: "Enter at the start of the first heading", range: caretAt(headingPos("intro", 0)),
     run: (doc, range, ports) => enterInHeading(doc, range.head, ports) },
   { name: "multiline paste in narration", range: { anchor: beatPos("A", 2), head: beatPos("A", 4) },
@@ -46,6 +44,30 @@ const comparisons: {
   { name: "cross-beat bold", range: { anchor: beatPos("A", 2), head: beatPos("B", 3) },
     run: (doc, range, ports) => setMarkAcross(doc, range, "b", ports) }
 ];
+
+for (const [writerId, peerId] of [[2, 3], [3, 2]] as const) {
+  test("refusing interior heading Enter preserves the peer's concurrent suffix deletion " + writerId, t => {
+    const seed = convertedScript(structureScript({ A: "Narration" }, {}, [{ id: "intro", name: "Intro title", before: "A" }]));
+    const state = Y.encodeStateAsUpdate(seed.doc);
+    seed.close();
+    const writer = noticeCopy(state, writerId), peer = noticeCopy(state, peerId);
+    t.after(writer.close);
+    t.after(peer.close);
+    const doc = writer.document(), range = caretAt(headingPos("intro", 5));
+    const ports = { ...createFlowLoadRuntime().ports, operations: { id: "writer", by: stamp.by } };
+    const outcome = enterInHeading(doc, range.head, ports);
+    assert.ok(outcome && "rows" in outcome);
+    assert.equal(outcome.rows[0]?.audioText, " title");
+    assert.equal(writerEditPlan(doc, outcome, range, ports), null);
+    assert.equal(peer.commands.renameHeading(noticeRange(peer, "intro", "name", 5, 11), "").kind, "written");
+    noticeDeliver(peer, writer);
+    noticeDeliver(writer, peer);
+    assert.deepEqual(writer.document(), peer.document());
+    assert.deepEqual(writer.document().rows.map(row => row.audioText), ["Narration"]);
+    assert.equal(writer.document().sections?.[0]?.name, "Intro");
+    assert.equal(writer.commands.undo().kind, "unchanged");
+  });
+}
 
 for (const { name, range, run } of comparisons) {
   test("native Writer matches standalone for " + name, t => {

@@ -12,6 +12,8 @@ function isTarget(pos: FlowPos, id: string, heading: boolean): boolean {
 }
 
 export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRange, ports: FlowPorts): NativeWriterEdit | null {
+  // why: moving a suffix out of a heading's text cell would copy characters a peer may have concurrently deleted
+  if (!result.ops || result.ops.some(op => op.kind === "split" && op.target.field === "heading")) return null;
   const original = new Map(before.rows.map(row => [row.id, row])), surviving = new Map(result.rows.map(row => [row.id, row]));
   const scenes = new Map((scenesInOrder(before) ?? []).map(scene => [scene.id, scene])), nextScenes = result.sections ?? [];
   const plan: NativeWriterEdit = { splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [...result.removedComments],
@@ -24,7 +26,7 @@ export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRan
   }
   const splitFrom = new Map<string, string>();
   const prefixes = new Map<string, string>();
-  for (const op of result.ops ?? []) {
+  for (const op of result.ops) {
     if (op.kind === "split-before" && op.target.field === "audioText" && original.has(op.target.owner)) {
       splitFrom.set(op.beat, op.target.owner);
       prefixes.set(op.target.owner, op.beat);

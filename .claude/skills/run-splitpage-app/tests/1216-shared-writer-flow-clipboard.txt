@@ -10,6 +10,12 @@ wait W.on()
 eval window.point=(rowId,offset)=>({kind:'beat',rowId,offset}); window.heading=offset=>({kind:'heading',sceneId:'s',offset}); window.select=(anchor,head)=>W.place({anchor,head}); window.data=new DataTransfer(); window.clip=type=>document.querySelector('#writer-doc').dispatchEvent(new ClipboardEvent(type,{bubbles:true,cancelable:true,clipboardData:data}))
 eval select(heading(3),heading(0));clip('copy')
 expect data.getData('text/plain')==='Int'
+eval select(heading(2),heading(2))
+key Enter
+expect S.read().app.sections[0].name==='Intro' && S.read().peer.sections[0].name==='Intro' && S.read().app.rows.length===2 && W.selection().head.offset===2
+eval select(heading(5),heading(5))
+key Enter
+expect W.selection().head.rowId==='a' && W.selection().head.offset===0
 eval select(point('a',0),point('b',0));clip('copy')
 expect JSON.parse(data.getData('application/x-splitpage-flow')).wholeIds.join()==='a'
 eval select(point('b',0),point('b',0));clip('paste')
