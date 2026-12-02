@@ -2,6 +2,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
+import { createTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "../application/preferences/table-column-layout.ts";
 import { brollView, commentSorting } from "../bootstrap/wiring/ports/preferences.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
@@ -12,8 +13,8 @@ const nodeCustomEvent = globalThis.CustomEvent;
 globalThis.CustomEvent = window.CustomEvent;
 after(async () => { globalThis.CustomEvent = nodeCustomEvent; await closeApp(); });
 
-const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null}';
-const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null}';
+const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null}';
+const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null}';
 
 test("app data: comments sort round trip keeps the exported and parsed preference bytes", async () => {
   localStorage.clear();
@@ -43,6 +44,28 @@ test("app data: panel choices survive export and import", async () => {
   assert.equal(commentSorting.current(), "by-scene");
   localStorage.clear();
   commentSorting.choose("position");
+});
+
+test("app data: custom table column order and widths survive a backup round trip", async () => {
+  localStorage.clear();
+  const columns = [
+    { id: "name", label: "Name", defaultWidth: 160, minWidth: 80 },
+    { id: "notes", label: "Notes", defaultWidth: 220, minWidth: 100 }
+  ];
+  const tables = createTableColumnLayouts({ storage: () => localStorage });
+  const layout = { order: ["notes", "name"], widths: { name: 195, notes: 350 } };
+  tables.write("gear", layout, columns);
+
+  const exported = await window.__appDataTest.build();
+  assert.deepEqual(JSON.parse(exported.prefs.tableColumnLayouts), { gear: layout });
+  assert.doesNotThrow(() => window.__appDataTest.assertNoSecrets(exported));
+  localStorage.clear();
+
+  const result = await window.__appDataTest.importText(JSON.stringify(exported));
+  assert.deepEqual(result.prefs, ["tableColumnLayouts"]);
+  assert.deepEqual(tables.read("gear", columns), layout);
+  assert.equal(localStorage.getItem(TABLE_COLUMN_LAYOUTS_KEY), exported.prefs.tableColumnLayouts);
+  localStorage.clear();
 });
 
 test("app data: Production and Gear choices round trip independently and update open panels", async () => {

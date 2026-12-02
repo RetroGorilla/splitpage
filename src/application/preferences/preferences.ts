@@ -1,6 +1,7 @@
 import { paletteColor } from "../../core/document/person-colors.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
+import { parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
 
 export const WRITER_SIZE_MIN = 16;
 export const WRITER_SIZE_MAX = 34;
@@ -166,7 +167,8 @@ export function settingsAppData(): readonly AppDataPref[] {
     { name: "rundownMin", key: KEYS.rundownMin, valid: isFlag },
     { name: "videoThumbs", key: KEYS.videoThumbs, valid: isFlag },
     { name: "tagIcons", key: KEYS.tagIcons, valid: isFlag },
-    { name: "scriptScale", key: KEYS.scriptScale, valid: isScriptScale }
+    { name: "scriptScale", key: KEYS.scriptScale, valid: isScriptScale },
+    { name: "tableColumnLayouts", key: TABLE_COLUMN_LAYOUTS_KEY, valid: (value) => parseAppDataTableColumnLayouts(value) !== null }
   ];
 }
 
@@ -315,6 +317,15 @@ export function createPreferences(ports: PreferencePorts): Preferences {
     return changed && put(KEYS.panelGrouping, JSON.stringify(merged));
   }
 
+  function mergeTableColumnLayouts(incoming: string): boolean {
+    const added = parseAppDataTableColumnLayouts(incoming);
+    if (!added) return false;
+    const local = read(TABLE_COLUMN_LAYOUTS_KEY) === null ? {} : readJson(TABLE_COLUMN_LAYOUTS_KEY);
+    if (!isPlainObject(local)) return false;
+    const missing = Object.entries(added).filter(([tableId]) => !Object.hasOwn(local, tableId));
+    return missing.length > 0 && put(TABLE_COLUMN_LAYOUTS_KEY, JSON.stringify({ ...local, ...Object.fromEntries(missing) }));
+  }
+
   return Object.freeze({
     nameOf: function (key: string): PreferenceName | null { return names.get(key) ?? null; },
     panelGrouping: function (panel: GroupingPanel): string | null {
@@ -446,7 +457,12 @@ export function createPreferences(ports: PreferencePorts): Preferences {
       ownAppData().concat(extra).forEach(function (spec) {
         if (spec.name === "panelGrouping") return;
         const value = prefs[spec.name];
-        if (typeof value !== "string" || !spec.valid(value)) return;
+        if (typeof value !== "string") return;
+        if (spec.key === TABLE_COLUMN_LAYOUTS_KEY) {
+          if (mergeTableColumnLayouts(value)) written.push(spec.name);
+          return;
+        }
+        if (!spec.valid(value)) return;
         if (read(spec.key) !== null) return;
         if (put(spec.key, value)) {
           written.push(spec.name);

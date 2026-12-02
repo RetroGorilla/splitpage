@@ -1,5 +1,4 @@
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
-import type { PreferenceChange } from "./preferences.ts";
 
 export const TABLE_COLUMN_LAYOUTS_KEY = "splitpage-table-column-layouts";
 export const TABLE_COLUMN_WIDTH_MAX = 1200;
@@ -18,7 +17,7 @@ export interface TableColumnLayout {
 
 export interface TableColumnLayoutPorts {
   readonly storage: () => KeyValueStorage | null | undefined;
-  readonly announce?: (change: PreferenceChange) => void;
+  readonly announce?: (change: { readonly key: typeof TABLE_COLUMN_LAYOUTS_KEY; readonly value: string | null }) => void;
 }
 
 export interface TableColumnLayouts {
@@ -38,6 +37,37 @@ function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
     writable: true,
     configurable: true
   });
+}
+
+export function parseAppDataTableColumnLayouts(value: string): Record<string, Partial<TableColumnLayout>> | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!isPlainRecord(raw)) return null;
+
+  const layouts: Record<string, Partial<TableColumnLayout>> = {};
+  for (const [tableId, entry] of Object.entries(raw)) {
+    if (!isPlainRecord(entry)) continue;
+    const order = Array.isArray(entry["order"])
+      ? entry["order"].filter((item): item is string => typeof item === "string")
+      : [];
+    const widths: Record<string, number> = {};
+    if (isPlainRecord(entry["widths"])) {
+      for (const [columnId, width] of Object.entries(entry["widths"])) {
+        if (typeof width === "number" && Number.isFinite(width) && width > 0 && width <= TABLE_COLUMN_WIDTH_MAX) {
+          setOwn(widths, columnId, width);
+        }
+      }
+    }
+    const hasWidths = Object.keys(widths).length > 0;
+    if (order.length || hasWidths) {
+      setOwn(layouts, tableId, { ...(order.length ? { order } : {}), ...(hasWidths ? { widths } : {}) });
+    }
+  }
+  return Object.keys(layouts).length ? layouts : null;
 }
 
 function copyRecord<T>(source: Record<string, T>): Record<string, T> {
