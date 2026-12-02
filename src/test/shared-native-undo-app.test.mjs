@@ -3004,17 +3004,19 @@ test("Writer: a cross-beat cut leaves the selection and both replicas intact whe
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
 });
 
-test("Writer: a pasted beat requiring a new comment leaves the selection and both copies intact", async t => {
+for (const legacy of [false, true]) test("Writer: refusing a commented beat preserves both copies and stages its " +
+  (legacy ? "legacy picture" : "picture bytes") + " until paste succeeds", async t => {
   const show = await enter(t, twoBeats), view = writer(t);
   const before = hook.read();
   view.caret("r1", 3, 1);
   const selected = view.flow.selection(), event = new window.Event("paste", { bubbles: true, cancelable: true });
-  const bytes = Buffer.from([255,216,255,192,0,17,8,0,2,0,7,3,1,34,0,2,17,1,3,17,1,255,217]);
+  const width = legacy ? 9 : 7;
+  const bytes = Buffer.from([255,216,255,192,0,17,8,0,2,0,width,3,1,34,0,2,17,1,3,17,1,255,217]);
   const sha = createHash("sha256").update(bytes).digest("hex");
-  const imageRef = { sha256: sha, width: 7, height: 2, mime: "image/jpeg" };
+  const imageRef = { sha256: sha, width, height: 2, mime: "image/jpeg" }, url = "data:image/jpeg;base64," + bytes.toString("base64");
   const payload = { format: "splitpage-flow", version: 1, text: "New", wholeIds: ["r"], headers: [],
-    beats: { format: "splitpage-scenes", version: 1, rows: [{ id: "r", audioText: "New", imageRef }],
-      blobs: { [sha]: "data:image/jpeg;base64," + bytes.toString("base64") },
+    beats: { format: "splitpage-scenes", version: 1, rows: [{ id: "r", audioText: "New", ...(legacy ? { visualImage: url } : { imageRef }) }],
+      blobs: legacy ? {} : { [sha]: url },
       comments: [{ id: "note", rowId: "r", body: "Keep this note", author: "Anne" }] } };
   Object.defineProperty(event, "clipboardData", { value: { types: ["application/x-splitpage-flow", "text/plain"],
     getData: type => type === "application/x-splitpage-flow" ? JSON.stringify(payload) : type === "text/plain" ? "New" : "" } });

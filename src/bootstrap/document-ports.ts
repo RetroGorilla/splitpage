@@ -17,13 +17,19 @@ import { cellOf } from "./richtext.ts";
 
 export const productionReaders: ProductionReaders = createProductionReaders(cellOf, cacheSeal);
 
-function keepPending(images: ImageIngestion): void {
+function keepPending(images: ImageIngestion, stagePictures?: (save: () => void) => void): void {
   const taken = images.take();
-  blobStore.adopt(taken);
-  blobStore.queuePersist(taken.map(function (p) { return p.ref.sha256; }));
+  if (!taken.length) return;
+  const save = () => {
+    blobStore.adopt(taken);
+    blobStore.queuePersist(taken.map(p => p.ref.sha256));
+  };
+  if (stagePictures) stagePictures(save);
+  else save();
 }
 
-export function withDocumentPorts<T>(fields: readonly StateField[], pass: (ports: MigratePorts) => T): T {
+export function withDocumentPorts<T>(fields: readonly StateField[], pass: (ports: MigratePorts) => T,
+  stagePictures?: (save: () => void) => void): T {
   const images = createImageIngestion(blobStore.recordFor);
   let text: RichText | null = null;
   let textIds = randomIds;
@@ -49,13 +55,14 @@ export function withDocumentPorts<T>(fields: readonly StateField[], pass: (ports
       fields: fields
     });
   } finally {
-    keepPending(images);
+    keepPending(images, stagePictures);
   }
 }
 
-export function migrateRows(s: unknown, brollLines?: LineShotIds, onGalleryOverflow?: ReportGalleryOverflow) {
+export function migrateRows(s: unknown, brollLines?: LineShotIds, onGalleryOverflow?: ReportGalleryOverflow,
+  stagePictures?: (save: () => void) => void) {
   return withDocumentPorts(STATE_FIELDS, function (ports) {
     return migrateRowsWith(s, brollLines || onGalleryOverflow ? { ...ports, brollLines, onGalleryOverflow } : ports);
-  });
+  }, stagePictures);
 }
 

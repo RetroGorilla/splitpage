@@ -266,7 +266,7 @@ export function parseBeatPayload(json: unknown, stagePictures?: (save: () => voi
     people: list(p.people),
     productionTags: list(p.productionTags),
     brollShots: list(p.brollShots)
-  }, overflow => { galleryOverflow.push(overflow); });
+  }, overflow => { galleryOverflow.push(overflow); }, stagePictures);
   if (!doc.rows.length) return null;
   stagePictures?.(savePictures);
   const source = p.source && typeof p.source === "object" ? p.source as Record<string, unknown> : {};

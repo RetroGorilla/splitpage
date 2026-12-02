@@ -16,13 +16,14 @@ import { inertBody, scriptCellOf } from "../richtext.ts";
 
 export function readSharedWriterPaste(doc: DocumentView, range: FlowRange, data: DataTransfer, ports: FlowPorts,
   stagePictures: (save: () => void) => void) {
-  let importPictures: (() => void) | undefined;
-  const pasted = pasteFlowClipboard(doc, range, data, ports, inertBody, migrateRows, save => { importPictures = save; });
+  const pictures: (() => void)[] = [];
+  const stage = (save: () => void) => { pictures.push(save); };
+  const pasted = pasteFlowClipboard(doc, range, data, ports, inertBody, raw => migrateRows(raw, undefined, undefined, stage), stage);
   if (pasted && "rows" in pasted && pasted.clipboard) {
     for (const field of ["comments", "people", "productionTags", "brollShots"] as const) {
       if (JSON.stringify(pasted.clipboard[field]) !== JSON.stringify(doc[field])) return { refused: "native-input-unavailable" };
     }
-    if (importPictures) stagePictures(importPictures);
+    stagePictures(() => { for (const save of pictures) save(); });
   }
   return pasted;
 }

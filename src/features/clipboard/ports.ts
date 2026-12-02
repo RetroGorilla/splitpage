@@ -40,7 +40,7 @@ export interface BeatClipPorts {
   readonly ids: Pick<IdSource, "id">;
   readonly pictures: Pick<PictureStore, "dataUrlFor" | "internDataUrl" | "queuePersist">;
   readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "fromHtml" | "inertBody">;
-  readonly migrate: (doc: object, onGalleryOverflow: ReportGalleryOverflow) => ValidatedDocument;
+  readonly migrate: (doc: object, onGalleryOverflow: ReportGalleryOverflow, stagePictures?: (save: () => void) => void) => ValidatedDocument;
   readonly tagsInRows: (rows: readonly unknown[]) => readonly BeatTag[];
   readonly recordPastedBroll: (doc: ValidatedDocument | null, rowId: string, cell: readonly Run[], ids: readonly string[]) => void;
 }
