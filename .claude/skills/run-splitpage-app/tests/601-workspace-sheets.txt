@@ -4,7 +4,9 @@
 # fills the window with the script and any side panel out of the way; opening
 # the Beat sidekick or the writer leaves it; columns resize, reorder and reset;
 # Jump to beat goes back to the script; a Notes edit in the B-roll inspector
-# saves and the click that ended it still lands. Every `eval` is one line.
+# or typed straight into the B-roll table saves and the click that ended it
+# still lands; on a wide window the tables fill their width. Every `eval` is
+# one line.
 
 open
 viewport 1440 900
@@ -47,7 +49,7 @@ click #workspace tr.srow[data-id="bs1"] .broll-sheet-c-desc
 wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs1"]')
 caret #workspace .broll-insp-notes[data-id="bs1"]
 type Bring the long lens
-wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-c-notes').textContent === 'Bring the long lens'
+wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input').value === 'Bring the long lens'
 mouse click __mid(brow('bs2').querySelector('.broll-sheet-c-desc'))
 wait (shot('bs1').notes || '') === 'Bring the long lens'
 wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs2"]')
@@ -58,6 +60,43 @@ mouse click __mid(brow('bs3').querySelector('.broll-sheet-filmed'))
 wait (shot('bs2').notes || '') === 'Low tide only'
 wait shot('bs3').status === 'shot'
 expect brow('bs3').querySelector('.broll-sheet-filmed').checked
+
+# ---- 2b. B-roll Notes typed in the table: no inspector, saves, clicks land -
+click #workspace [aria-label="Close inspector"]
+wait !document.querySelector('#workspace .broll-insp')
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-notes-input'))
+wait document.activeElement === brow('bs3').querySelector('.broll-sheet-notes-input')
+expect !document.querySelector('#workspace .broll-insp') && !brow('bs3').classList.contains('active')
+type Steam at seven
+expect (shot('bs3').notes || '') === '' && !document.querySelector('#workspace .broll-insp')
+mouse click __mid(brow('bs1').querySelector('.broll-sheet-filmed'))
+wait (shot('bs3').notes || '') === 'Steam at seven'
+wait shot('bs1').status === 'shot'
+expect brow('bs1').querySelector('.broll-sheet-filmed').checked && !document.querySelector('#workspace .broll-insp')
+mouse click __mid(brow('bs2').querySelector('.broll-sheet-notes-input'))
+wait document.activeElement === brow('bs2').querySelector('.broll-sheet-notes-input')
+key End
+type , then wide
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-c-desc'))
+wait (shot('bs2').notes || '') === 'Low tide only, then wide'
+wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]')
+expect document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]').value === 'Steam at seven' && brow('bs3').classList.contains('active')
+eval brow('bs3').querySelector('.broll-sheet-notes-input').scrollIntoView({ block: 'center', inline: 'center' }); true
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-notes-input'))
+wait document.activeElement === brow('bs3').querySelector('.broll-sheet-notes-input')
+expect !!document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]') && brow('bs3').classList.contains('active')
+key End
+type , please
+expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at seven, please' && document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]').value === 'Steam at seven, please'
+key Escape
+wait document.activeElement !== brow('bs3').querySelector('.broll-sheet-notes-input')
+expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at seven' && (shot('bs3').notes || '') === 'Steam at seven'
+expect !!document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]')
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items'
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs3')
+expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at seven' && brow('bs2').querySelector('.broll-sheet-notes-input').value === 'Low tide only, then wide'
 
 # ---- 3. columns: resize, reorder, Reset columns ---------------------------
 click #workspace .sheet-tab[data-view-id="items"]
@@ -76,6 +115,19 @@ wait document.querySelector('#workspace .stbl thead th').getAttribute('data-col-
 click #workspace .sheet-reset
 wait document.querySelector('#workspace .stbl thead th').getAttribute('data-col-id') === 'item' && document.querySelector('#workspace .sheet-reset').hidden
 expect Math.abs(document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width - window.__w0) < 2
+
+# ---- 3b. a wide window: the Items and B-roll tables fill their wrap -------
+eval window.__fills = function () { var w = document.querySelector('#workspace .stbl-wrap'), t = w && w.querySelector('table.stbl'); return !!t && w.clientWidth > 0 && t.getBoundingClientRect().width >= w.clientWidth - 2; }; true
+viewport 1600 900
+wait __full()
+wait __tab() === 'items' && __fills()
+expect document.querySelector('#workspace .stbl-wrap').clientWidth > 1200
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1') && __fills()
+viewport 1440 900
+wait __full() && __fills()
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items'
 
 # ---- 4. Production -> Post: tabs, Assets & paths opens links and paths ----
 click #btn-post

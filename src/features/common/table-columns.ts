@@ -99,6 +99,7 @@ export function applyTableColumnWidths(
     existing[i]?.remove();
   }
   table.style.width = `${total}px`;
+  table.style.minWidth = "100%";
 }
 
 export function bindTableColumns(options: TableColumnControllerOptions): TableColumnController {
@@ -153,12 +154,8 @@ export function bindTableColumns(options: TableColumnControllerOptions): TableCo
       const th = cellById.get(id);
       let rendered = 0;
       if (th) {
-        if (th.offsetWidth > 0) {
-          rendered = th.offsetWidth;
-        } else {
-          const rectW = th.getBoundingClientRect().width;
-          if (rectW > 0) rendered = rectW / scaleX;
-        }
+        const rectW = th.getBoundingClientRect().width;
+        rendered = rectW > 0 ? rectW / scaleX : th.offsetWidth;
       }
       widths[id] = rendered > 0
         ? clampTableColumnWidth(rendered, def)

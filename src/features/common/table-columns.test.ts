@@ -156,6 +156,46 @@ test("bindTableColumns renders colgroup widths, resizer handles, and snapshots s
   controller.dispose();
 });
 
+test("a table stretched to fill its wrap keeps min-width 100% and a resize starts from the rendered header widths", () => {
+  const table = makeTable();
+  const committed: TableColumnLayout[] = [];
+  const ths = [...table.querySelectorAll<HTMLTableCellElement>("th")];
+  const controller = bindTableColumns({
+    table,
+    tableId: "prod",
+    defs: DEFS,
+    layout: defaultTableColumnLayout(DEFS),
+    onCommit: (next) => { committed.push(next); }
+  });
+  assert.equal(table.style.width, "450px");
+  assert.equal(table.style.minWidth, "100%");
+
+  mockBox(must(ths[0]), 0, 200.4, 0);
+  mockBox(must(ths[1]), 200.4, 299.6, 0);
+  mockBox(must(ths[2]), 500, 400, 0);
+  const cols = () => [...table.querySelectorAll<HTMLTableColElement>("colgroup col")].map((c) => c.style.width);
+
+  const resizer = must(ths[2]?.querySelector<HTMLElement>(".col-resizer"));
+  resizer.dispatchEvent(pointerEvent("pointerdown", 900));
+  window.dispatchEvent(pointerEvent("pointermove", 880));
+  assert.deepEqual(cols(), ["200px", "300px", "380px"]);
+  assert.equal(table.style.width, "880px");
+  assert.equal(table.style.minWidth, "100%");
+  window.dispatchEvent(pointerEvent("pointerup", 880));
+  assert.deepEqual(committed.at(-1)?.widths, { shot: 200, scene: 300, notes: 380 });
+
+  resizer.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+  assert.deepEqual(committed.at(-1)?.widths, { shot: 200, scene: 300, notes: 200 });
+  assert.equal(table.style.minWidth, "100%");
+
+  controller.applyLayout(defaultTableColumnLayout(DEFS));
+  assert.deepEqual(cols(), ["100px", "150px", "200px"]);
+  assert.equal(table.style.width, "450px");
+  assert.equal(table.style.minWidth, "100%");
+
+  controller.dispose();
+});
+
 test("resize ignores non-primary button, foreign pointerIds, and cancels on lostpointercapture", () => {
   const table = makeTable();
   const committed: TableColumnLayout[] = [];
