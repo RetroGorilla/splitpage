@@ -113,7 +113,7 @@ expect F.state().rows.length === 5 && F.state().rows[2].audioText === 'Ending'
 key ctrl KeyZ
 wait F.state().sections.length === 2
 expect F.state().sections[1].name === 'Ending'
-click #wr-close
+jsclick #wr-close
 wait document.getElementById('writer').hidden
 wait getComputedStyle(document.getElementById('writer')).display === 'none'
 shot section-headers

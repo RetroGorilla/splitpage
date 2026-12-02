@@ -30,6 +30,7 @@ import type { SharedScriptCatalogueEntry } from "../../shared/shared-script.ts";
 import { sharedScriptKey } from "../../shared/shared-script.ts";
 import type { CollaborationReads } from "../../src/application/collaboration/state.ts";
 import type { SharedCommandGuard } from "../../src/application/session/document-edits.ts";
+import type { Workspace, WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
 
 export function fakeCollaboration(): Pick<CollaborationReads, "snapshot"> {
   return { snapshot: () => IDLE_COLLABORATION_SNAPSHOT };
@@ -679,3 +680,31 @@ export function fakeSharedScriptCatalogue(initial: readonly SharedScriptCatalogu
   };
 }
 export const noSharedHistory = null;
+
+export function fakeWorkspace(initial: WorkspaceId = "split") {
+  let stored: WorkspaceId = initial;
+  let writer = false;
+  const listeners = new Set<(change: WorkspaceChange) => void>();
+  const sets: WorkspaceId[] = [];
+  const tell = (): void => { for (const listener of [...listeners]) listener({ step: writer ? "write" : stored, stored }); };
+  const workspace: Pick<Workspace, "current" | "stored" | "set" | "onChange"> = {
+    current: () => writer ? "write" : stored,
+    stored: () => stored,
+    set: (next) => { sets.push(next); if (next === stored) return; stored = next; tell(); },
+    onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }
+  };
+  return { workspace, sets, listenerCount: (): number => listeners.size, setWriter: (open: boolean): void => { writer = open; tell(); } };
+}
+
+export function fakeSidekickPanels(document: Document) {
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const panels: Pick<SidePanels, "open" | "close"> = {
+    open: (id) => {
+      opened.push(id);
+      for (const other of ["beat-panel", "comments-panel"]) { const el = document.getElementById(other); if (el) el.hidden = other !== id; }
+    },
+    close: (id) => { closed.push(id); const el = document.getElementById(id); if (el) el.hidden = true; }
+  };
+  return { panels, opened, closed };
+}

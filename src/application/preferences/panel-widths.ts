@@ -11,8 +11,23 @@ export const SIDE_PANEL_IDS: readonly string[] = Object.freeze([
   "production-panel",
   "gear-panel",
   "broll-panel",
-  "history-panel"
+  "history-panel",
+  "beat-panel"
 ]);
+
+const SIDEKICK_IDS: readonly string[] = Object.freeze(["beat-panel", "comments-panel"]);
+const SIDEKICK_CAPS: readonly (readonly [number, number])[] = Object.freeze([
+  Object.freeze([1180, 348]) as readonly [number, number],
+  Object.freeze([1300, 376]) as readonly [number, number]
+]);
+
+export function sidekickCap(id: string, viewportWidth: number, storedWidth: number): number {
+  if (!SIDEKICK_IDS.includes(id) || !isFinite(viewportWidth)) return storedWidth;
+  for (const [upTo, cap] of SIDEKICK_CAPS) {
+    if (viewportWidth <= upTo) return Math.min(storedWidth, cap);
+  }
+  return storedWidth;
+}
 
 export interface PanelWidthPorts {
   readonly storage: () => KeyValueStorage | null | undefined;

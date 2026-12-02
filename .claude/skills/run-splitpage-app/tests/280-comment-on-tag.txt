@@ -18,7 +18,7 @@ expect document.querySelector('#rows .row:nth-of-type(2) .audio-cell .cmt-anchor
 expect window.__splitpageFormats.state().rows[1].audioText.indexOf('<span class="cmt-anchor" data-cmt="c1"><span class="tag-anchor"') !== -1
 expect window.__splitpageFormats.state().productionTags.some(function(t){ return t.cat === 'prop' && t.name === 'Word card'; })
 
-click #btn-comments
+jsclick #btn-comments
 wait document.querySelectorAll('.comment-card').length == 1
 expect document.querySelectorAll('.comment-card').length == 1
 expect document.querySelector('.comment-card').classList.contains('is-jumpable')

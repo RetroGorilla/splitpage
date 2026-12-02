@@ -106,7 +106,7 @@ expect document.querySelectorAll('#rows .row:nth-of-type(6) .visual-cell .broll-
 # By id, not text*=: the chips this suite just created are themselves
 # "B-roll:" text sitting in the rows above the header button, and a
 # text-based match has no way to prefer one over the other.
-click #btn-broll
+jsclick #btn-broll
 sleep 500
 # 4 real chips (cases 1-4) plus ONE more: the fallback scan (brollLineMarker's
 # plain-text branch) reads a line by its WORDS when it isn't wrapped in a

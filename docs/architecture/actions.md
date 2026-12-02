@@ -199,6 +199,8 @@ started over one of them.
 | `panel-production`, `panel-gear`, `panel-broll`, `panel-comments` | their loading rule (above), then every overlay |
 | `present` | still loading, every overlay but Present |
 | `write` | still loading, every overlay but the writer |
+| `split`, `workspace-production`, `workspace-post` | still loading, every overlay but the writer (they close the writer first) |
+| `panel-beat` | still loading, then every overlay but the writer |
 | `toggle-hide-shot` | still loading, a dialog |
 | `about`, `settings`, `setup`, `tagging-help` | a dialog, the tour (`OPENS_A_DIALOG`) |
 | `paste`, `gdoc-import` | still loading, a dialog, the tour |
@@ -379,6 +381,9 @@ open when a command runs from the keyboard or a menu.
 | `open` | File menu, command menu, `mod+o`, desktop menu | `18-local-files.js`, `18d-command-menu.js`, `18b-file-menu.js` keydown |
 | `panel-production`, `panel-gear`, `panel-broll`, `panel-comments` | Header buttons, command menu, desktop menu | `21-events.js` and `08d-broll-panel.js` click listeners, `18d-command-menu.js` button mirror |
 | `write` | Header button, command menu, desktop menu | `21-events.js` click listener, `18d-command-menu.js` |
+| `split`, `workspace-post` | The header's production flow segment, command menu | New with the segment (`features/title/flow-seg.ts`) |
+| `workspace-production` | The header's Production step (the command menu lists `panel-production` instead) | Moved from the tags feature's `#btn-production` listener to the segment |
+| `panel-beat` | The header's Beat button, command menu | New with the sidekick (`features/sidekick/`) |
 | `present` | Header button, command menu, desktop menu | `21-events.js` click listener, `18d-command-menu.js` |
 | `settings`, `help`, `tour`, `setup` | File menu (Settings, and Help ▸ User guide, Take the tour, Getting started…), command menu, desktop menu (F1 for the user guide); Help and Tour also from the Settings dialog's and the setup wizard's buttons; Tour also from the New Tab page | Capture-phase File menu listeners in `20s-settings.js`, `20c-help.js` and `20b-onboarding.js`; `18d-command-menu.js`; direct calls in `20s-settings.js`, `20b-onboarding.js` and `20j-newtab.js` |
 | `about`, `tagging-help` | File menu (Help ▸), command menu, desktop menu; Tagging reference also from the Settings dialog | `18-local-files.js` dispatch, `18d-command-menu.js`, `20s-settings.js` direct calls and File menu clicks |

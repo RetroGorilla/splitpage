@@ -45,7 +45,7 @@ test("topbar: dispose removes listeners and cancels pending frames, animations a
   t.mock.method(part, "getBoundingClientRect", (): DOMRect => new h.window.DOMRect(0, topbar.classList.contains("is-condensed") ? 20 : 100, 300, 80));
   const owner = mountTopbar({ window: h.window });
   assert.ok(h.entries.length > 0);
-  const button = h.el("btn-production");
+  const button = h.el("btn-gear");
   assert.equal(button.style.getPropertyValue("--label-w"), "72px");
   h.fire(button, "pointerenter", { pointerType: "touch" });
   assert.equal(button.classList.contains("is-label-open"), false);

@@ -50,7 +50,7 @@ expect guard()==='writer'
 press x
 expect lastX?.isTrusted&&lastX.defaultPrevented&&onlyLead('Lead')
 wait unplaced()
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 expect guard()===null
 click #btn-write

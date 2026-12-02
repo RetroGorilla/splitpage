@@ -12,7 +12,7 @@ expect document.getElementById('doc-version').hidden === false
 click #btn-write
 wait !document.getElementById('writer').hidden
 expect document.getElementById('doc-version').textContent === 'v3' && getComputedStyle(document.getElementById('doc-version')).display !== 'none'
-click #wr-close
+jsclick #wr-close
 wait document.getElementById('writer').hidden
 expect F.parseMarkdown(window.__files['Headset ad V3.md']).state.titleVersion === 'v3'
 expect F.parseMarkdown(window.__files['Headset ad V3.md']).state.titleOrigin === 'file'

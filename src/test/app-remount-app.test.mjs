@@ -104,7 +104,7 @@ const RESOURCE_ROWS = {
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   shortcuts: ["window keydown/B"],
   topbar: [
-    "#btn-production pointerenter/B", "#btn-production focus/B", "#btn-production pointerleave/B",
+    "#btn-split click/B", "#btn-post click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
     "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
     "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",
@@ -137,8 +137,9 @@ const RESOURCE_ROWS = {
     "#broll-page click/B", "#broll-page change/B", "#broll-page change/B", "#broll-page focusout/B", "#broll-page keydown/B", "#broll-page keydown/B", "#broll-page input/B",
     "window keydown/B", "window keydown/B", "document focusin/B", "document mousedown/B"
   ],
-  S29: ["production", "gear", "broll", "comments", "history"].flatMap((panel) =>
-    ["dblclick/B", "mousedown/B", "touchstart/B"].map((ev) => `#${panel}-panel-resize-handle ${ev}`))
+  S29: ["production", "gear", "broll", "comments", "history", "beat"].flatMap((panel) =>
+    ["dblclick/B", "mousedown/B", "touchstart/B"].map((ev) => `#${panel}-panel-resize-handle ${ev}`)),
+  panelWidths: ["window resize/B"]
 };
 
 const { bootApp, closeApp, rewireApp } = await import("./_app-boot.mjs");

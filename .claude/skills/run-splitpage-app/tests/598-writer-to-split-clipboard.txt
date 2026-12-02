@@ -5,7 +5,7 @@ wait F.state().title === 'Writer to Split'
 click #btn-write
 wait W.on()
 eval W.place({anchor:bp('a',2),head:bp('c',3)});window.data=new DataTransfer();clip('copy',data,document.getElementById('writer-doc'))
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 eval window.cell=document.querySelector('.cell-editable[data-id="c"][data-field="audioText"]');cell.focus();U.flush();window.depth=U.sizes().undo;clip('paste',data,cell)
 expect F.state().rows.length === 6 && F.state().rows[4].visualText === 'Visual' && F.state().rows[4].status === 'shot' && F.state().rows[4].imageRef.sha256 === 'a'.repeat(64)
@@ -25,7 +25,7 @@ wait F.state().title === 'Writer headers to Split'
 click #btn-write
 wait W.on()
 eval W.place({anchor:{kind:'heading',sceneId:'scene',offset:0},head:bp('c',0)});window.headerData=new DataTransfer();clip('copy',headerData,document.getElementById('writer-doc'))
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 eval window.headerBefore=JSON.stringify(F.state());window.cell=document.querySelector('#rows .cell-editable[data-id="c"][data-field="audioText"]');cell.focus();clip('paste',headerData,cell);U.flush()
 expect F.state().rows.length === 4 && F.state().rows[3].visualText === 'Header visual' && F.state().rows[3].status === 'shot'

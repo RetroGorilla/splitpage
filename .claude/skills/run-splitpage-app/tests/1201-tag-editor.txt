@@ -86,7 +86,7 @@ expect v().querySelector('[data-tag-cat="sound"]').getAttribute('contenteditable
 expect !document.querySelector('.wr-flow-visual-box').hidden
 key ctrl KeyZ
 expect !F.state().rows[3].visualText.includes('data-tag-cat="prop"')
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 click #btn-production
 wait !document.getElementById('production-panel').hidden
