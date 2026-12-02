@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
+import { storedSceneName } from "../../../../src/core/document/scenes.ts";
 import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
 import { beatPos, caretAt, enterInHeading, headingPos, pasteFlowRange, pasteText, replaceRange, setMarkAcross } from "../../../../src/core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "../../../../src/core/flow/flow.ts";
@@ -64,7 +65,7 @@ for (const [writerId, peerId] of [[2, 3], [3, 2]] as const) {
     noticeDeliver(writer, peer);
     assert.deepEqual(writer.document(), peer.document());
     assert.deepEqual(writer.document().rows.map(row => row.audioText), ["Narration"]);
-    assert.equal(writer.document().sections?.[0]?.name, "Intro");
+    assert.equal(storedSceneName(writer.document(), "intro"), "Intro");
     assert.equal(writer.commands.undo().kind, "unchanged");
   });
 }
