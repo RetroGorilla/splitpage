@@ -20,7 +20,7 @@ gallery bugs. The relay is unchanged from 0.6.0.
   post**, **VFX & graphics**, **Music & SFX** and **Assets & paths**. Click a
   row to open it in the inspector beside the sheet. **CSV** exports the
   breakdown or the B-roll shot list, and the breakdown prints by category.
-- Drag a sheet's column headers to move columns, and drag their edges to
+- Drag a table's column headers to move columns, and drag their edges to
   resize them. Column layouts are kept on this device and included in
   **Export app data**.
 - Click a beat or scene in the rundown while in Production or Post to show
