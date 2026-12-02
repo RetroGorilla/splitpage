@@ -4,6 +4,7 @@ import type { RecordCommandRun } from "../../../src/application/commands/shared-
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import type { TagCategoryId } from "../../../src/core/document/tags.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
+import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import type { TagSheetPorts, TagSheetWriters } from "../../../src/features/tags/ports.ts";
 import type { TagSheetRenderContext } from "../../../src/features/tags/sheet-table.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
@@ -87,9 +88,13 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
   const inspectorHost = win.document.createElement("div");
   const bulkHost = win.document.createElement("div");
   win.document.body.append(list, inspectorHost, bulkHost);
-  const shell = { renders: 0, opened: [] as string[], closed: 0, query: "", selectMode: false, inspectedId: null as string | null };
+  const shell = {
+    renders: 0, opened: [] as string[], closed: 0, query: "", selectMode: false, inspectedId: null as string | null,
+    scope: null as WorkspaceScope | null
+  };
   const ctx: TagSheetRenderContext = {
     get query() { return shell.query; },
+    get scope() { return shell.scope; },
     get selectMode() { return shell.selectMode; },
     get inspectedId() { return shell.inspectedId; },
     openInspector: id => { shell.opened.push(id); shell.inspectedId = id; },
@@ -97,6 +102,10 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     render: () => { shell.renders++; }
   };
   return { win, doc, document, ports, writers, calls, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
+}
+
+export function beatScope(label: string, ...rowIds: string[]): WorkspaceScope {
+  return { kind: rowIds.length > 1 ? "scene" : "beat", id: rowIds[0] ?? "", label, rowIds: new Set(rowIds) };
 }
 
 export function click(el: Element | null | undefined): void {

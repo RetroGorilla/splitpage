@@ -595,6 +595,7 @@ export function renderRundown(): void {
           state.sceneLabels = Array.from(scenesEl.querySelectorAll<HTMLElement>(".rd-section"), el => ({
             el, start: Number(el.dataset.start), end: Number(el.dataset.end)
           }));
+          paintScope();
         }
         state.lastScenesHtml = labels;
       }
@@ -625,6 +626,7 @@ export function renderRundown(): void {
       blocksEl.innerHTML = html;
       state.lastBlocksShape = shape;
       rewritten = true;
+      paintScope();
       if (hadFocus) {
         const again = blocksEl.querySelector<HTMLElement>('.rd-block[data-row="' + cssAttr(hadFocus) + '"]');
         if (again) again.focus({ preventScroll: true });
@@ -737,6 +739,38 @@ function prefersReducedMotion(): boolean {
 }
 
 function stripEl(): HTMLElement | null { return document.getElementById("rundown"); }
+
+function paintScope(): void {
+  const strip = stripEl();
+  if (!strip || !ports?.scope) return;
+  const open = ports.scope.open();
+  const scope = open ? ports.scope.selected() : null;
+  for (const el of strip.querySelectorAll<HTMLElement>(".rd-block")) {
+    const on = !!scope && scope.rowIds.has(el.getAttribute("data-row") ?? "");
+    el.classList.toggle("is-filter", on);
+    if (open) el.setAttribute("aria-pressed", String(on));
+    else el.removeAttribute("aria-pressed");
+  }
+  const rows = ports.document.current()?.rows ?? [];
+  for (const el of strip.querySelectorAll<HTMLElement>(".rd-section")) {
+    const on = scope?.kind === "scene" && scope.id === rows[Number(el.dataset.start)]?.id;
+    el.classList.toggle("is-filter", on);
+    if (open) {
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.setAttribute("aria-pressed", String(on));
+    } else {
+      el.removeAttribute("role");
+      el.removeAttribute("tabindex");
+      el.removeAttribute("aria-pressed");
+    }
+  }
+}
+
+function selectScene(section: Element): boolean {
+  const row = ports.document.current()?.rows[Number(section.getAttribute("data-start"))];
+  return !!row && !!ports.scope?.selectScene(row.id);
+}
 
 function lensAllowed(): boolean {
   const strip = stripEl();
@@ -1197,9 +1231,16 @@ export function startRundown(given: RundownPorts): RundownOwner {
   listen(document, "selectionchange", function () { noteCurrentRow(document.activeElement); });
   listen(strip, "click", function (e) {
     const b = (e.target as Element).closest ? (e.target as Element).closest(".rd-block") : null;
-    if (b) goToBeat(b.getAttribute("data-row"), e.detail > 0);
+    const rowId = b ? b.getAttribute("data-row") : null;
+    if (b && rowId !== null && ports.scope?.selectBeat(rowId)) return;
+    if (b) { goToBeat(rowId, e.detail > 0); return; }
+    const section = (e.target as Element).closest ? (e.target as Element).closest(".rd-section") : null;
+    if (section) selectScene(section);
   });
+  if (ports.scope) offs.push(ports.scope.onChange(paintScope));
   listen(strip, "keydown", function (e) {
+    const section = (e.target as Element).closest ? (e.target as Element).closest(".rd-section") : null;
+    if (section && (e.key === "Enter" || e.key === " ") && selectScene(section)) { e.preventDefault(); return; }
     const b = (e.target as Element).closest ? (e.target as Element).closest<HTMLElement>(".rd-block") : null;
     if (!b) return;
     let next: HTMLElement | null | undefined;

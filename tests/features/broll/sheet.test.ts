@@ -15,6 +15,7 @@ import type { BrollSheetPorts } from "../../../src/features/broll/ports.ts";
 import { BROLL_SHEET_COLUMNS, createBrollSheetView } from "../../../src/features/broll/sheet.ts";
 import type { BrollSheetRenderContext } from "../../../src/features/broll/sheet.ts";
 import { noteLinks } from "../../../src/features/broll/sheet-inspector.ts";
+import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 
@@ -119,13 +120,14 @@ function fixture() {
     rows: { focusField: (rowId, field) => { focused.push(rowId + ":" + field); } }
   };
   const view = createBrollSheetView(ports);
-  const state = { query: "", selectMode: false, inspected: null as string | null, renders: 0, exits: 0 };
+  const state = { query: "", scope: null as WorkspaceScope | null, selectMode: false, inspected: null as string | null, renders: 0, exits: 0 };
   let exitSelect: (() => void) | null = null;
 
   function render(): void {
     state.renders++;
     const ctx: BrollSheetRenderContext = {
       query: state.query,
+      scope: state.scope,
       selectMode: state.selectMode,
       inspectedId: state.inspected,
       openInspector: id => { state.inspected = id; render(); },
@@ -644,4 +646,24 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
     shell.dispose();
     host.remove();
   }
+});
+test("b-roll sheet: a beat or scene filter keeps only the shots attached to those beats", () => {
+  const f = fixture();
+  const shown = (): string[] => [...new Set(f.rows().map(r => r.getAttribute("data-id") ?? ""))].sort();
+  f.state.scope = { kind: "beat", id: "r2", label: "Beat A6", rowIds: new Set(["r2"]) };
+  f.render();
+  assert.deepEqual(shown(), ["kite"]);
+  assert.equal(f.view.hasItem("gulls", f.state.scope), false);
+  assert.equal(f.view.hasItem("gulls", null), true);
+  assert.equal(f.view.hasItem("kite", f.state.scope), true);
+  f.state.scope = { kind: "scene", id: "r1", label: "Scene A", rowIds: new Set(["r1", "r2"]) };
+  f.render();
+  assert.deepEqual(shown(), ["gulls", "kite", "pier"]);
+  f.state.scope = { kind: "beat", id: "r9", label: "Beat B1", rowIds: new Set(["r9"]) };
+  f.render();
+  assert.deepEqual(shown(), []);
+  assert.equal(f.q(f.list, ".broll-sheet-empty").textContent, "No shots needed for Beat B1.");
+  f.state.scope = null;
+  f.render();
+  assert.ok(["extra", "gulls", "kite", "pier"].every(id => shown().includes(id)), "no filter shows every beat's shots and loose ones");
 });

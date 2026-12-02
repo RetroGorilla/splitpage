@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { POST_SHEET_COLUMNS, createPostSheetViews } from "../../../src/features/tags/post-sheet.ts";
-import { click, rowKeys, settle, sheetFixture } from "./sheet-support.ts";
+import { beatScope, click, rowKeys, settle, sheetFixture } from "./sheet-support.ts";
 
 function views(h: ReturnType<typeof sheetFixture>) {
   const set = createPostSheetViews(h.ports);
@@ -202,4 +202,24 @@ test("dispose stops path clicks and inspector writes", () => {
   click(h.list.querySelector(".path-link"));
   click(h.inspectorHost.querySelector('[data-act="open-path"]'));
   assert.deepEqual(h.calls, []);
+});
+
+test("a beat or scene filter keeps only the post elements those beats need, on every post view", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  h.shell.scope = beatScope("Beat A.3", "r3");
+  byId("all").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), ["vfx explosion"]);
+  byId("assets").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), ["vfx explosion"]);
+  byId("sound").render(h.list, h.ctx);
+  assert.equal(h.list.querySelector(".sec-empty")?.textContent, "No post items or assets needed for Beat A.3.");
+  assert.equal(byId("all").hasItem?.("sound boom", h.shell.scope), false);
+  assert.equal(byId("all").hasItem?.("sound boom", null), true);
+  h.shell.scope = beatScope("Scene A", "r3", "r4");
+  byId("all").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), ["vfx explosion", "sound boom"]);
+  byId("vfx").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), ["vfx explosion"]);
+  set.dispose();
 });

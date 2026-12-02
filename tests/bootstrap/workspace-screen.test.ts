@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { createWorkspace } from "../../src/application/workspace.ts";
+import { deriveDocumentNumbering } from "../../src/core/document/numbering.ts";
+import type { ValidatedDocument } from "../../src/core/document/validated.ts";
+import { migrateRows } from "../../src/core/migrate.ts";
+import { fakeMigration } from "../core/migrate-ports.ts";
 import type { WorkspaceId } from "../../src/application/workspace.ts";
 import {
   POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint
@@ -10,12 +14,18 @@ import type { WorkspaceKind, WorkspaceShellPorts, WorkspaceView } from "../../sr
 import { createWorkspaceShell } from "../../src/features/workspace/shell.ts";
 import { jsdomWindow } from "../features/editing/jsdom.mjs";
 
+function scriptOf(ids: readonly string[], sections: readonly object[] = []): ValidatedDocument {
+  return migrateRows({ title: "Scoped", rows: ids.map((id) => ({ id, audioText: id })), sections }, fakeMigration().ports);
+}
+
+const ITEM_ROWS: Readonly<Record<string, string>> = { "shot-1": "r1", "prop kettle": "r2", "sound gulls": "r3" };
+
 function view(id: string, label: string, items: readonly string[] = [], log: string[] = []): WorkspaceView {
   return {
     id,
     label,
-    render: (host) => { log.push(id); host.textContent = label; },
-    hasItem: (item) => items.includes(item),
+    render: (host, ctx) => { log.push(id); host.textContent = label + (ctx.scope ? " for " + [...ctx.scope.rowIds].join(",") : ""); },
+    hasItem: (item, scope) => items.includes(item) && (!scope || scope.rowIds.has(ITEM_ROWS[item] ?? "")),
     inspectItem: (host, item) => { host.textContent = label + ":" + item; }
   };
 }
@@ -54,10 +64,21 @@ function fixture(t: TestContext) {
     holdPlace: () => { screen.close(); },
     opening: () => {}
   });
+  let doc: ValidatedDocument | null = scriptOf(["r1", "r2", "r3"], [
+    { id: "s1", name: "Intro", firstSceneId: "r1" }, { id: "s2", name: "Outro", firstSceneId: "r3" }
+  ]);
+  const replaced = new Set<() => void>();
+  let scopeChanges = 0;
   const screen = createWorkspaceScreen({
     closeFind() {},
     host,
     workspace,
+    document: {
+      current: () => doc,
+      numbering: () => deriveDocumentNumbering(doc ?? { rows: [] }),
+      onReplaced: (listener) => { replaced.add(listener); return () => { replaced.delete(listener); }; }
+    },
+    scopeChanged: () => { scopeChanges++; },
     views: (kind) => { viewCalls.push(kind); return kind === "production" ? production : post; },
     panels: { closeAll: () => { log.push("closeAll"); panels.closeAll(); } },
     writer: { isOpen: () => writer, close: () => { log.push("closeWriter"); setWriter(false); } },
@@ -76,8 +97,18 @@ function fixture(t: TestContext) {
   t.after(() => { stopPage(); screen.dispose(); workspace.dispose(); window.close(); });
   const tabs = (): string => Array.from(host.querySelectorAll(".sheet-tab")).map((tab) => tab.firstChild?.textContent ?? "").join("|");
   const selected = (): string => host.querySelector('.sheet-tab[aria-selected="true"]')?.getAttribute("data-view-id") ?? "";
+  function replaceDocument(next: ValidatedDocument | null): void {
+    doc = next;
+    for (const listener of [...replaced]) listener();
+  }
   return {
-    window, document, host, workspace, screen, panels, log, rendered, viewCalls, savedViews, tabs, selected, setWriter,
+    window, document, host, workspace, screen, panels, log, rendered, viewCalls, savedViews, tabs, selected, setWriter, replaceDocument,
+    scopeChanges: (): number => scopeChanges,
+    badge: (): string | null => {
+      const bar = host.querySelector<HTMLElement>(".active-bar");
+      const scope = host.querySelector<HTMLElement>(".sheet-scope");
+      return bar && !bar.hidden && scope && !scope.hidden ? scope.textContent : null;
+    },
     shellRenders: (): number => shellRenders,
     shown: (): boolean => !host.hidden && document.body.classList.contains("ws-sheet")
   };
@@ -229,4 +260,84 @@ test("dispose hides the workspace and stops following the workspace owner", (t) 
   f.screen.open("production");
   assert.equal(f.shown(), false);
   assert.equal(f.workspace.stored(), "post");
+});
+
+test("a beat chosen in the rundown filters the open workspace, and the same beat again clears it", (t) => {
+  const f = fixture(t);
+  assert.equal(f.screen.selectBeat("r2"), false, "Split keeps the rundown's own jump");
+  assert.equal(f.screen.scope(), null);
+  f.screen.open("production");
+  const changes = f.scopeChanges();
+  assert.equal(f.screen.selectBeat("r2"), true);
+  assert.equal(f.badge(), "Beat A.2");
+  assert.deepEqual([...(f.screen.scope()?.rowIds ?? [])], ["r2"]);
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "Items for r2");
+  assert.equal(f.screen.selectBeat("r1"), true);
+  assert.equal(f.badge(), "Beat A.1");
+  assert.equal(f.screen.selectBeat("r1"), true);
+  assert.equal(f.badge(), null);
+  assert.equal(f.screen.scope(), null);
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "Items");
+  assert.equal(f.scopeChanges(), changes + 3);
+  assert.equal(f.screen.selectBeat("missing"), false);
+});
+
+test("a scene chosen in the rundown filters to every beat in it, from any of its beats", (t) => {
+  const f = fixture(t);
+  f.screen.open("post");
+  assert.equal(f.screen.selectScene("r2"), true);
+  assert.equal(f.badge(), "Scene A — Intro");
+  assert.deepEqual([...(f.screen.scope()?.rowIds ?? [])], ["r1", "r2"]);
+  assert.equal(f.screen.selectScene("r1"), true, "the same scene again");
+  assert.equal(f.screen.scope(), null);
+  assert.equal(f.screen.selectScene("r3"), true);
+  assert.equal(f.badge(), "Scene B — Outro");
+  assert.equal(f.screen.selectBeat("r3"), true, "a beat replaces the scene");
+  assert.equal(f.badge(), "Beat B.1");
+});
+
+test("the filter follows tab changes and Production to Post, and Clear removes it", (t) => {
+  const f = fixture(t);
+  f.screen.open("production", "items");
+  f.screen.selectScene("r1");
+  (f.host.querySelector('.sheet-tab[data-view-id="broll"]') as HTMLElement).click();
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "B-roll for r1,r2");
+  f.screen.open("post");
+  assert.equal(f.badge(), "Scene A — Intro");
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "All post for r1,r2");
+  const clear = Array.from(f.host.querySelectorAll<HTMLButtonElement>(".active-bar .sheet-button")).find((b) => b.textContent === "Clear");
+  assert.ok(clear);
+  assert.equal(clear.disabled, false);
+  clear.click();
+  assert.equal(f.screen.scope(), null);
+  assert.equal(f.badge(), null);
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "All post");
+});
+
+test("leaving the workspace or replacing the document drops the filter", (t) => {
+  const f = fixture(t);
+  f.screen.open("production");
+  f.screen.selectBeat("r2");
+  f.screen.close();
+  assert.equal(f.screen.scope(), null);
+  f.screen.open("production");
+  assert.equal(f.badge(), null, "reopening starts unfiltered");
+  f.screen.selectBeat("r2");
+  f.replaceDocument(scriptOf(["r2"]));
+  assert.equal(f.screen.scope(), null);
+  assert.equal(f.badge(), null);
+});
+
+test("a filter that leaves the inspected item out closes the inspector, and inspecting outside the filter drops it", (t) => {
+  const f = fixture(t);
+  f.screen.open("production", "items");
+  f.screen.inspectItem("prop kettle");
+  assert.equal(f.host.querySelector(".sheet-insp-body")?.textContent, "Items:prop kettle");
+  f.screen.selectBeat("r2");
+  assert.equal(f.host.querySelector(".sheet-insp-body")?.textContent, "Items:prop kettle", "the kettle is in beat A.2");
+  f.screen.selectBeat("r1");
+  assert.equal(f.host.querySelector(".sheet-insp"), null);
+  f.screen.inspectItem("prop kettle");
+  assert.equal(f.screen.scope(), null);
+  assert.equal(f.host.querySelector(".sheet-insp-body")?.textContent, "Items:prop kettle");
 });
