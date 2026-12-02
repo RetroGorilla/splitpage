@@ -108,6 +108,33 @@ test("native Writer multiline paste keeps a concurrent edit in the split suffix"
   assert.deepEqual(writer.document().rows.map(row => row.audioText), ["abcd!ef", "next"]);
 });
 
+test("native Writer multiline paste matches standalone at and across joined narration seams", t => {
+  const state = compoundSeed({ A: "ab", B: "cd", C: "ef" });
+  const seed = noticeCopy(state, 2);
+  t.after(seed.close);
+  assert.equal(seed.commands.joinRow("B", "A", " / ").kind, "written");
+  assert.equal(seed.commands.joinRow("C", "B", " ").kind, "written");
+  const joined = seed.encodeState();
+  const before: FlowDoc = { rows: seed.document().rows, comments: [] };
+  assert.deepEqual(before.rows.map(row => row.audioText), ["ab / cd ef"]);
+  const ports = { ...createFlowLoadRuntime().ports, operations: { id: "writer", by: stamp.by } };
+  const ranges = [[2, 2], [3, 3], [4, 4], [5, 5], [1, 6], [4, 7], [5, 8]] as const;
+  for (const [from, to, first] of [...ranges.map(([from, to]) => [from, to, "One"] as const), [5, 5, ""] as const]) {
+    const writer = noticeCopy(joined, 3);
+    try {
+      const range = { anchor: beatPos("A", from), head: beatPos("A", to) };
+      const outcome = pasteText(before, range, [first, "Two", "Three"], ports);
+      assert.ok(outcome && "rows" in outcome);
+      const plan = writerEditPlan(before, outcome, range, ports);
+      assert.ok(plan);
+      assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
+      assert.deepEqual(content(writer.document()), content(outcome), `${from} to ${to}`);
+    } finally {
+      writer.close();
+    }
+  }
+});
+
 for (const from of [0, 2]) {
   test("a Visual split at " + from + " preserves a peer deletion inside the selected narration", t => {
     const state = compoundSeed({ A: "abcdef" });

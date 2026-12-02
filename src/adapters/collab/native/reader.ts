@@ -965,7 +965,8 @@ export class NativeScriptReader {
     if (row === this.stray) return [];
     return this.narrationSpansOnScreen(row).flatMap(({ text, span: { start, items }, offset, view }) => {
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
-      return first < last ? [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last) }] : [];
+      return first < last ? [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
+        projectedFrom: offset + first, projectedTo: offset + last }] : [];
     });
   }
 
