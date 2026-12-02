@@ -1,3 +1,6 @@
+  /* why: a drag sets this on body each frame; inherited, it restyled every script row, so only its readers take it */
+  @property --open-panel-width { syntax: "<length>"; inherits: false; initial-value: 488px; }
+  #root, .topbar, .topbar-row, .topbar .rundown, .findbar, .tagging-help, .writer { --open-panel-width: inherit; }
   html:has(> body.panel-open) { scrollbar-width: none; }
   html:has(> body.panel-open)::-webkit-scrollbar { display: none; }
   @media (min-width: 761px) {

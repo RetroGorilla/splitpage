@@ -101,3 +101,21 @@ test("registrations are one per id and release only themselves", () => {
   assert.throws(() => h.panels.open("missing-panel"), /there is no side panel missing-panel/);
   h.window.close();
 });
+
+test("re-applying an unchanged width writes no style, so a resize leaves the page's styles alone", () => {
+  const h = setup();
+  h.panels.open("comments-panel");
+  const writes: string[] = [];
+  const watch = (style: CSSStyleDeclaration, name: string): void => {
+    const set = style.setProperty.bind(style);
+    style.setProperty = (property: string, value: string | null, priority?: string) => { writes.push(name + " " + property); set(property, value, priority); };
+  };
+  watch(h.el("comments-panel").style, "panel");
+  watch(h.document.body.style, "body");
+  h.panels.applyWidth("comments-panel", 488);
+  assert.deepEqual(writes, []);
+  h.panels.applyWidth("comments-panel", 500);
+  assert.deepEqual(writes, ["panel --panel-width", "body --open-panel-width"]);
+  assert.equal(h.document.body.style.getPropertyValue("--open-panel-width"), "500px");
+  h.window.close();
+});

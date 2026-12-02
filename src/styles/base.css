@@ -186,6 +186,9 @@ html, body { margin: 0; padding: 0; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 /* why: Chromium styles the page bar from body; a blank button, not a track margin, keeps clicks there scrolling up */
 body::-webkit-scrollbar-button:vertical:start:decrement { display: block; height: var(--topbar-height, 0px); background: transparent; }
+/* why: inherited, each change of the top bar's height restyled the whole page; only the bar's button reads it */
+@property --topbar-height { syntax: "<length>"; inherits: false; initial-value: 0px; }
+body, body::-webkit-scrollbar-button:vertical:start:decrement { --topbar-height: inherit; }
 ::-webkit-scrollbar-thumb {
   min-height: 32px;
   min-width: 32px;

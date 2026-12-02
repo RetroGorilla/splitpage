@@ -32,3 +32,25 @@ test("entering or leaving Production and Post never slides the top bar's row or 
   assert.deepEqual(declared("body.ws-sheet .topbar-row", "transition"), ["none"]);
   assert.deepEqual(declared("body.ws-leaving :is(#root, .topbar-row)", "transition"), ["none"]);
 });
+
+test("the top bar's height and the open panel's width reach only their readers, so changing either restyles no script row", () => {
+  assert.deepEqual(declared("@property --topbar-height", "inherits"), ["false"]);
+  assert.deepEqual(declared("@property --topbar-height", "initial-value"), ["0px"]);
+  for (const reader of ["body", "body::-webkit-scrollbar-button:vertical:start:decrement"]) {
+    assert.deepEqual(declared(reader, "--topbar-height"), ["inherit"], reader);
+  }
+  assert.deepEqual(declared("@property --open-panel-width", "inherits"), ["false"]);
+  assert.deepEqual(declared("@property --open-panel-width", "initial-value"), ["488px"]);
+  const readers = rules.filter(rule => rule.declarations.some(d => d.value.includes("var(--open-panel-width")));
+  assert.ok(readers.length > 0);
+  const carriers = ["#root", ".topbar", ".topbar-row", ".topbar .rundown", ".findbar", ".tagging-help", ".writer"];
+  for (const carrier of carriers) assert.deepEqual(declared(carrier, "--open-panel-width"), ["inherit"], carrier);
+  for (const rule of readers) {
+    const selectors = rule.selector.replace(/\/\*[\s\S]*?\*\//g, "").split(/,(?![^(]*\))/).map(part => part.trim());
+    for (const selector of selectors) {
+      const subject = (selector.split(" ").pop() ?? "").match(/[.#][\w-]+/g) ?? [];
+      assert.ok(carriers.some(carrier => subject.includes(carrier.split(" ").pop() ?? "")),
+        "every reader of --open-panel-width inherits it explicitly: " + selector);
+    }
+  }
+});

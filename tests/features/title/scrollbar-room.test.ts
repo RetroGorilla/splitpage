@@ -26,7 +26,7 @@ test("the scroll bar's width is read off a hidden probe that is removed again", 
   assert.equal(measureScrollbar(h.document), 0);
 });
 
-test("mounting sets --scrollbar-size, a resize measures again, and dispose takes it away", (t) => {
+test("mounting sets --scrollbar-size, a resize at a new pixel ratio measures again, and dispose takes it away", (t) => {
   const h = viewHarness();
   t.after(() => { h.window.close(); });
   let width = 10;
@@ -35,8 +35,15 @@ test("mounting sets --scrollbar-size, a resize measures again, and dispose takes
   const mounted = mountScrollbarRoom(h.window);
   assert.equal(root.style.getPropertyValue("--scrollbar-size"), "10px");
   width = 12;
+  const settled = seen.probes();
   h.window.dispatchEvent(new h.window.Event("resize"));
-  assert.equal(root.style.getPropertyValue("--scrollbar-size"), "12px");
+  assert.equal(seen.probes(), settled, "a resize at the same pixel ratio adds no probe to the page");
+  assert.equal(root.style.getPropertyValue("--scrollbar-size"), "10px");
+  Object.defineProperty(h.window, "devicePixelRatio", { configurable: true, value: 1.25 });
+  h.window.dispatchEvent(new h.window.Event("resize"));
+  assert.equal(root.style.getPropertyValue("--scrollbar-size"), "12px", "zooming the page changes the bar's width");
+  mounted.refresh();
+  assert.equal(seen.probes(), settled + 2, "an explicit refresh always measures");
   mounted.dispose();
   mounted.dispose();
   assert.equal(root.style.getPropertyValue("--scrollbar-size"), "");
@@ -46,7 +53,25 @@ test("mounting sets --scrollbar-size, a resize measures again, and dispose takes
   assert.equal(root.style.getPropertyValue("--scrollbar-size"), "");
 });
 
-test("--topbar-height follows the top bar's height through its observer and resizes, and dispose takes it away", (t) => {
+test("without a ResizeObserver, a resize reads the top bar's height", (t) => {
+  const h = viewHarness();
+  t.after(() => { h.window.close(); });
+  scrollbarOf(h, () => 10);
+  const topbar = h.document.querySelector<HTMLElement>(".topbar");
+  assert.ok(topbar);
+  let height = 144;
+  Object.defineProperty(topbar, "offsetHeight", { configurable: true, get: () => height });
+  (h.window as unknown as { ResizeObserver: unknown }).ResizeObserver = undefined;
+  const root = h.document.documentElement;
+  const mounted = mountScrollbarRoom(h.window);
+  t.after(mounted.dispose);
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "144px");
+  height = 76;
+  h.window.dispatchEvent(new h.window.Event("resize"));
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "76px");
+});
+
+test("--topbar-height follows the top bar's height through its observer, not resizes, and dispose takes it away", (t) => {
   const h = viewHarness();
   t.after(() => { h.window.close(); });
   scrollbarOf(h, () => 10);
@@ -72,6 +97,8 @@ test("--topbar-height follows the top bar's height through its observer and resi
   assert.equal(root.style.getPropertyValue("--topbar-height"), "118px", "condensing the top bar moves the scroll bar's start");
   height = 76;
   h.window.dispatchEvent(new h.window.Event("resize"));
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "118px", "a resize forces no read of the top bar's height");
+  observed[0]?.callback();
   assert.equal(root.style.getPropertyValue("--topbar-height"), "76px");
   mounted.dispose();
   assert.equal(observed[0]?.disconnected, true);
