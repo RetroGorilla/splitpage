@@ -57,6 +57,8 @@ gallery bugs. The relay is unchanged from 0.6.0.
   changes, Writer no longer shows a second scroll bar, and Split's scroll bar
   starts below the top bar.
 - Workspace tables fill the window's width.
+- Resizing the window, dragging a side panel's edge and zooming the script
+  respond faster on long scripts.
 
 ### Fixed
 - `|` and `^` now make a Music/SFX or Cast tag only when the symbols touch
