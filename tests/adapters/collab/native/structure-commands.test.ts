@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
+import { mintNativeId } from "../../../../src/adapters/collab/native/values.ts";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { closeNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -319,10 +320,11 @@ test("the split boundary carries the formatting in force at its place, so the sp
 test("join writes the lower row's join to the row above, once, and every copy, a fresh reader and a late joiner read it the same", () => {
   const { net, all: [a, b] } = copiesOf(structureScript({ A: "abc", B: "def" }));
   assert.ok(a && b);
+  const occurrence = mintNativeId(a.doc, "j");
   join(a, "B", "A", " ");
   assert.deepEqual(joinNativeRow(a, "B", "A", " "), { kind: "unchanged" });
   net.settle();
-  assert.deepEqual(b.roots.beats.get("B")?.get("joined"), { into: "A", glue: " " });
+  assert.deepEqual(b.roots.beats.get("B")?.get("joined"), { into: "A", glue: " ", occurrence });
   assert.deepEqual(net.agree(), ["A: abc def / "]);
   assert.deepEqual(b.reader.row("A")?.members, ["A", "B"]);
   join(b, "B", "A", "");
@@ -341,9 +343,10 @@ test("an unjoin and a join made at once on two copies: the join stays, as Yjs ke
     assert.ok(a && b);
     join(a, "B", "A", " ");
     net.settle();
+    const occurrence = mintNativeId(b.doc, "j");
     unjoin(a, "B"); join(b, "B", "A", "");
     net.settle();
-    assert.deepEqual(a.roots.beats.get("B")?.get("joined"), { into: "A", glue: "" });
+    assert.deepEqual(a.roots.beats.get("B")?.get("joined"), { into: "A", glue: "", occurrence });
     net.agree();
   }
 });

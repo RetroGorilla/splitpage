@@ -76,6 +76,7 @@ export interface Surface {
   readonly prepareVisual: (range: FlowRange) => FlowRange | null;
   readonly format: (mark: MarkName) => void;
   readonly pendingMarks: () => Marks | null;
+  readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
   readonly apply: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null) => FlowOutcome;
   readonly toOwnBeat: (range: FlowRange) => string | null;
   readonly domRange: (range: FlowRange) => Range | null;
@@ -1342,6 +1343,11 @@ export function createSurface(ports: SurfacePorts): Surface {
     prepareVisual,
     format,
     pendingMarks: () => pending ? pending.marks : null,
+    takeTypingMarks: (beat, offset) => {
+      const held = pending;
+      pending = null;
+      return held?.pos.kind === "beat" && held.pos.rowId === beat && held.pos.offset === offset ? held.marks : null;
+    },
     apply,
     toOwnBeat,
     domRange,

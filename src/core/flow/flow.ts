@@ -785,7 +785,7 @@ export function finalizeHeading(doc: FlowDoc, rowId: string, enterAt: number | n
   return edit(doc, rows, selection, { sections });
 }
 
-const INLINE_RULES: readonly { readonly marker: string; readonly mark: MarkName }[] = [
+const INLINE_RULES: readonly { readonly marker: string; readonly mark: "b" | "s" | "i" }[] = [
   { marker: "**", mark: "b" },
   { marker: "~~", mark: "s" },
   { marker: "*", mark: "i" }
@@ -794,7 +794,9 @@ const INLINE_RULES: readonly { readonly marker: string; readonly mark: MarkName 
 export interface InlineMarkdown {
   readonly cell: Run[];
   readonly caret: number;
-  readonly mark: MarkName;
+  readonly mark: "b" | "s" | "i";
+  readonly open: number;
+  readonly size: number;
 }
 
 export function inlineMarkdown(cell: readonly Run[], caret: number): InlineMarkdown | null {
@@ -813,7 +815,7 @@ export function inlineMarkdown(cell: readonly Run[], caret: number): InlineMarkd
     let next = deleteRange(cell, caret - size, caret);
     next = deleteRange(next, open, open + size);
     next = setMark(next, open, open + inner.length, rule.mark, true);
-    return { cell: next, caret: open + inner.length, mark: rule.mark };
+    return { cell: next, caret: open + inner.length, mark: rule.mark, open, size };
   }
   return null;
 }

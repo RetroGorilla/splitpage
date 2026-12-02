@@ -145,12 +145,14 @@ test("invalid inputs refuse before writing any valid range", t => {
   const nonplainList = Object.setPrototypeOf([one], {}), nonplainRange = Object.setPrototypeOf({ ...one }, {});
   for (const ranges of [undefined, null, 1, {}, nonplainList, [nonplainRange], [one, null], [one, {}],
     [one, { ...one, extra: 1 }], [one, { ...one, row: 3 }],
-    [one, { ...one, cell: "name" }], [one, { ...one, start: undefined }], [one, { ...one, end: undefined }],
+    [one, { ...one, cell: "title" }], [one, { ...one, start: undefined }], [one, { ...one, end: undefined }],
     [one, { ...one, start: 1.5 }], [one, range("B", 3, 2)], [one, range("B", -1, 3)],
     [one, range("B", 0, 7)], [one, one], [one, range("A", 2, 5)], [one, getter], listGetter, new Array(2)]) {
     assert.deepEqual(copy.commands.replaceAll(ranges as NativeReplaceAllRange[], "X"), { kind: "refused", reason: "range" });
     assert.deepEqual(copy.encodeState(), original);
   }
+  assert.deepEqual(copy.commands.replaceAll([one, { ...one, cell: "name" }], "X"), { kind: "refused", reason: "missing" });
+  assert.deepEqual(copy.encodeState(), original);
   assert.deepEqual(copy.commands.replaceAll([one, range("absent", 0, 1)], "X"), { kind: "refused", reason: "missing" });
   for (const text of [undefined, null, 1, [], "\u0000", { get toString() { called++; return String; } }]) {
     assert.deepEqual(copy.commands.replaceAll([one], text as string), { kind: "refused", reason: "text" });

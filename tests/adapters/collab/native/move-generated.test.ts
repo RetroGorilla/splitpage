@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
+import { nativeJoinOf } from "../../../../src/adapters/collab/native/join-separators.ts";
+import { mintNativeId } from "../../../../src/adapters/collab/native/values.ts";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { createNativeHeading, removeNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
@@ -409,8 +411,9 @@ function history(seed: number, options: Options = {}): Counts {
       checkLocal(command, actor, before, want, stored, outcome.kind, "written", true);
     } else if (roll < 0.85) {
       const above = before[at - 1], glue = pick([" ", "", " - "]);
-      const expected = !above || above.heading ? "refused" : row.joined === JSON.stringify({ into: above.id, glue }) ? "unchanged" : "written";
-      const want = expected === "written" && above ? before.map(entry => entry !== row ? entry : { ...entry, joined: JSON.stringify({ into: above.id, glue }) }) : before;
+      const join = nativeJoinOf(actor.roots.beats.get(row.id));
+      const expected = !above || above.heading ? "refused" : join?.into === above.id && join.glue === glue ? "unchanged" : "written";
+      const want = expected === "written" && above ? before.map(entry => entry !== row ? entry : { ...entry, joined: JSON.stringify({ into: above.id, glue, occurrence: mintNativeId(actor.doc, "j") }) }) : before;
       const into = above && !above.heading ? above.id : pick(rows).id;
       const outcome = execute(command, "join", actorIndex, actor, () => joinNativeRow(actor, row.id, into, glue));
       if (outcome.kind === "written") counts.joins++;

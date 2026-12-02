@@ -19,6 +19,7 @@ export interface FlowVisualBoxPorts {
   readonly plainVisual: (row: FlowRow) => string;
   readonly thumbnails: (row: FlowRow) => string;
   readonly save: (range: FlowRange, html: string, first: boolean) => FlowRange | null;
+  readonly captureSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
   readonly input: (event: InputEvent, cell: HTMLElement) => void;
   readonly beforeWrite?: (cell: Element) => ((selection?: CellRange | null) => void) | null;
   readonly leave: (cell: HTMLElement) => void;
@@ -60,6 +61,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   parent?.append(note, box);
   let target: FlowRange | null = null;
   let first = false;
+  let saveSelection: ((html: string) => FlowRange | null) | null = null;
   let composing = false;
   let dirty = false;
   let noteRow: string | null = null;
@@ -73,11 +75,16 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     dirty = false;
     let next: FlowRange | null;
     saving = true;
-    try { next = ports.save(target, cell.innerHTML, first); }
+    try { next = first && saveSelection ? saveSelection(cell.innerHTML) : ports.save(target, cell.innerHTML, first); }
     finally { saving = false; }
-    if (!next || next.head.kind !== "beat") return;
+    if (!next || next.head.kind !== "beat") {
+      if (saveSelection) close(false);
+      return;
+    }
     target = next;
     first = false;
+    saveSelection = null;
+    cell.removeAttribute("data-visual-selection");
     cell.dataset.id = next.head.rowId;
     shownHtml = rowOf(next.head.rowId)?.visualText ?? "";
   }
@@ -98,6 +105,8 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (!first && ports.current() && !ports.blocked()) ports.leave(cell);
     const range = target;
     target = null;
+    saveSelection = null;
+    cell.removeAttribute("data-visual-selection");
     box.hidden = true;
     if (restore && range && ports.current()) ports.place(range);
   }
@@ -126,6 +135,9 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (!row) return;
     target = range;
     first = !isCollapsed(range);
+    saveSelection = first ? ports.captureSelection?.(range) ?? null : null;
+    if (first && ports.captureSelection && !saveSelection) { target = null; return; }
+    cell.toggleAttribute("data-visual-selection", !!saveSelection);
     dirty = false;
     cell.contentEditable = root.contentEditable === "false" ? "false" : "true";
     if (cell.contentEditable === "false") cell.tabIndex = 0;
@@ -208,6 +220,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     dirty = true;
     if (composing || (event as InputEvent).isComposing) return;
     save();
+    if (!target) return;
     saving = true;
     try { ports.input(event as InputEvent, cell); }
     finally {

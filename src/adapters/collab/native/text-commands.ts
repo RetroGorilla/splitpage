@@ -6,10 +6,12 @@ import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput, copyNativeDenseList } from "./compound-input.ts";
 import { nativeCellView, nativeLeftAt, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
+import { nativeJoinOf, writeNativeSeparator } from "./join-separators.ts";
+import type { NativeJoinValue } from "./join-separators.ts";
 import { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag } from "./values.ts";
+import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
 
 export interface NativeTextTarget {
   readonly beat: string;
@@ -31,6 +33,7 @@ export interface NativeTextRange {
 export interface NativeUndoPoint {
   readonly target: NativeTextTarget;
   readonly offset: number;
+  readonly separator?: { readonly row: string; readonly offset: number };
 }
 
 export interface NativeUndoSelection {
@@ -50,6 +53,12 @@ interface PlainPosition { readonly type: PlainId; readonly tname: null; readonly
 interface UndoEndpoint {
   readonly target: NativeTextTarget;
   readonly position: PlainPosition;
+  readonly separator?: {
+    readonly row: string;
+    readonly member: string;
+    readonly offset: number;
+    readonly join: NativeJoinValue;
+  };
 }
 
 export interface NativeUndoAnchor {
@@ -167,10 +176,10 @@ function readTarget(target: NativeTextTarget): NativeTextTarget | null {
 const authoredRanges = new WeakMap<Y.Doc, WeakMap<NativeTextRange, NativeUndoAnchor>>();
 const pendingBeatEnds = new WeakMap<NativeTextRange, PlainPosition | null>();
 
-function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean, views?: Map<LiveCell, NativeCellView>) {
+function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean, views?: Map<readonly NativeDeltaItem[], NativeCellView>) {
   for (const [part, cell] of cells.entries()) {
-    const view = name ? null : views?.get(cell) ?? nativeCellView(cell.items);
-    if (view) views?.set(cell, view);
+    const view = name ? null : views?.get(cell.items) ?? nativeCellView(cell.items);
+    if (view) views?.set(cell.items, view);
     const size = view?.length ?? cell.end - cell.start;
     if (offset > size) { offset -= size; continue; }
     if (splitsPair(view?.text ?? storedText(cell.items), offset)) return null;
@@ -179,11 +188,49 @@ function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean
   return null;
 }
 
+export function nativeFlowPieces(script: NativeScript, row: string, name: boolean, from: number, to: number, visual = false): NativeLivePiece[] | null {
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from) return null;
+  const at = (offset: number, right = false) => name ? { beat: row, offset }
+    : script.reader.projectedCaret(row, offset, visual, right);
+  const firstPoint = at(from, true), lastPoint = from === to ? firstPoint : at(to);
+  if (!firstPoint || !lastPoint) return null;
+  const order = firstPoint.beat === lastPoint.beat ? [firstPoint.beat] :
+    script.reader.rowMembers(row).map(member => member.id);
+  const start = order.indexOf(firstPoint.beat), end = order.indexOf(lastPoint.beat);
+  if (start < 0 || end < start) return null;
+  const pieces: NativeLivePiece[] = [];
+  for (const [index, id] of order.slice(start, end + 1).entries()) {
+    const cells = liveCells(script, { beat: id, cell: name ? "name" : visual ? "visual" : "narration" });
+    const first = shownPosition(cells, index === 0 ? firstPoint.offset : 0, name);
+    const length = index === end - start ? lastPoint.offset : cells.reduce((sum, cell) => sum + nativeCellView(cell.items).length, 0);
+    const last = shownPosition(cells, length, name);
+    if (!first || !last) return null;
+    const selected = livePieces(cells, first.part, last.part, first.index, last.index);
+    pieces.push(...(visual ? selected.flatMap(visibleVisualPieces) : selected));
+  }
+  return pieces;
+}
+
 function livePieces(cells: readonly LiveCell[], first: number, last: number, from: number, to: number): NativeLivePiece[] {
   return cells.slice(first, last + 1).map((cell, index) => ({
     text: cell.text, start: cell.start, items: cell.items,
     from: index === 0 ? from : cell.start, until: index === last - first ? to : cell.end
   }));
+}
+
+function visibleVisualPieces(piece: NativeLivePiece): NativeLivePiece[] {
+  const folded = nativeCellView(piece.items).foldedBroll;
+  if (!folded) return [piece];
+  const split: NativeLivePiece[] = [];
+  let from = piece.from;
+  for (const offset of folded) {
+    const at = piece.start + offset;
+    if (at < from || at >= piece.until) continue;
+    split.push({ ...piece, from, until: at });
+    from = at + 1;
+  }
+  split.push({ ...piece, from });
+  return split;
 }
 
 function storedText(items: readonly NativeDeltaItem[]): string {
@@ -195,7 +242,7 @@ function splitsPair(text: string, at: number): boolean {
 }
 
 export function anchorNativeText(script: NativeScript, target: NativeTextTarget, from: number, to = from,
-  purpose?: "buffered-typing"): NativeAnchoring {
+  purpose?: "buffered-typing", views?: Map<readonly NativeDeltaItem[], NativeCellView>): NativeAnchoring {
   const unavailable = nativeAvailability(script);
   if (unavailable) return { kind: "refused", reason: unavailable };
   const checked = readTarget(target);
@@ -204,7 +251,7 @@ export function anchorNativeText(script: NativeScript, target: NativeTextTarget,
   if (!cells.length) return { kind: "refused", reason: "missing" };
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from) return { kind: "refused", reason: "range" };
   const plain = isPlainCell(checked.cell);
-  const first = shownPosition(cells, from, plain), last = from === to ? first : shownPosition(cells, to, plain);
+  const first = shownPosition(cells, from, plain, views), last = from === to ? first : shownPosition(cells, to, plain, views);
   if (!first || !last) return { kind: "refused", reason: "range" };
   const anchor = undoEndpoint(checked, first.text, first.index, 0);
   const head = from === to ? anchor : undoEndpoint(checked, last.text, last.index, -1);
@@ -375,6 +422,103 @@ function* rangeUnitIds(range: NativeLiveRange) {
   }
 }
 
+interface SeparatorEdit {
+  readonly join: NativeJoinValue;
+  readonly visual: boolean;
+  readonly record: Y.Map<unknown>;
+  readonly glue: string;
+  readonly cuts: [number, number][];
+}
+
+export type NativeSeparatorEdits = Map<string, SeparatorEdit>;
+
+export function planNativeSeparatorEdit(script: NativeScript, edits: NativeSeparatorEdits, row: string, visual: boolean,
+  from: number, to: number, inserting: boolean): string | null {
+  let prefix = "";
+  for (const { member, start, end, glue } of script.reader.projectedSeams(row, visual)) {
+    if (start >= end || from >= end || to <= start) continue;
+    const localFrom = Math.max(0, from - start), localTo = Math.min(glue.length, to - start);
+    if (splitsPair(glue, localFrom) || splitsPair(glue, localTo)) return null;
+    const record = script.roots.beats.get(member), join = nativeJoinOf(record);
+    if (!(record instanceof Y.Map) || !join) return null;
+    const key = (visual ? "v:" : "n:") + member;
+    const edit = edits.get(key) ?? { join, visual, record, glue, cuts: [] };
+    if (inserting && localFrom > 0) prefix = glue.slice(0, localFrom);
+    edit.cuts.push([prefix ? 0 : localFrom, localTo]);
+    edits.set(key, edit);
+  }
+  return prefix;
+}
+
+export function nativeSeparatorWrites(edits: NativeSeparatorEdits): (() => void)[] | null {
+  const writes: (() => void)[] = [];
+  for (const { join, visual, record, glue, cuts } of edits.values()) {
+    let next = glue, limit = glue.length;
+    for (const [from, to] of cuts.toSorted((a, b) => b[0] - a[0])) {
+      if (to > limit) return null;
+      next = next.slice(0, from) + next.slice(to);
+      limit = from;
+    }
+    if (next !== glue) writes.push(() => writeNativeSeparator(record, join, visual, next));
+  }
+  return writes;
+}
+
+export function captureNativeJoinedRange(script: NativeScript, row: string, visual: boolean, from: number, to: number) {
+  if (nativeAvailability(script)) return null;
+  const seamsAt = (from: number, to: number) => script.reader.projectedSeams(row, visual).filter(seam => from < seam.end && to > seam.start);
+  const seams = seamsAt(from, to);
+  if (!seams.length || from >= to) return null;
+  const start = script.reader.projectedCaret(row, from, visual, true), end = script.reader.projectedCaret(row, to, visual);
+  if (!start || !end) return null;
+  const cell = visual ? "visual" : "narration";
+  const anchor = anchorNativeText(script, { beat: start.beat, cell }, start.offset);
+  const head = anchorNativeText(script, { beat: end.beat, cell }, end.offset);
+  const pieces = nativeFlowPieces(script, row, false, from, to, visual), first = pieces?.[0], last = pieces?.at(-1);
+  if (anchor.kind !== "anchored" || head.kind !== "anchored" || !pieces || !first || !last) return null;
+  const ids = [...rangeUnitIds({ ...first, pieces })];
+  if (ids.some(id => !id)) return null;
+  const edges = (seams: ReturnType<typeof seamsAt>) => seams.map(({ member, glue }) => [member, glue, nativeJoinOf(script.roots.beats.get(member))]);
+  const origin = JSON.stringify(edges(seams));
+  const left = Y.createRelativePositionFromTypeIndex(first.text, first.from, 0);
+  const right = Y.createRelativePositionFromTypeIndex(last.text, last.until, -1);
+  const innerPoint = (range: NativeTextRange, offset: number) => {
+    const seam = seams.find(seam => seam.start < offset && offset < seam.end);
+    const join = seam && nativeJoinOf(script.roots.beats.get(seam.member));
+    const authored = authoredRanges.get(script.doc), undo = authored?.get(range);
+    if (!seam || !join || !undo) return 0;
+    const endpoint = { ...undo.anchor, separator: { row, member: seam.member, offset: offset - seam.start, join } };
+    authored?.set(range, { anchor: endpoint, head: endpoint });
+    return endpoint.separator.offset;
+  };
+  const leftInset = innerPoint(anchor.range, from), rightInset = innerPoint(head.range, to);
+  return {
+    before: { anchor: anchor.range, head: head.range },
+    locate() {
+      const locate = (point: Y.RelativePosition, target: NativeTextTarget) => {
+        const at = Y.createAbsolutePositionFromRelativePosition(point, script.doc);
+        if (!at) return null;
+        if (!visual) return script.reader.narrationOffset(row, at);
+        const native = memberOffset(liveCells(script, target), at, false);
+        const shown = native === null ? null : script.reader.visualPoint(target.beat, native);
+        return shown?.row === row ? shown.offset : null;
+      };
+      const a = locate(left, anchor.range.target), b = locate(right, head.range.target);
+      if (a === null || b === null) return null;
+      const start = a + leftInset, end = b + rightInset;
+      if (end <= start || JSON.stringify(edges(seamsAt(start, end))) !== origin) return null;
+      const pieces = nativeFlowPieces(script, row, false, start, end, visual), first = pieces?.[0];
+      if (!pieces || !first) return null;
+      let index = 0;
+      for (const id of rangeUnitIds({ ...first, pieces })) {
+        const expected = ids[index++];
+        if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return null;
+      }
+      return index === ids.length ? { start, end } : null;
+    }
+  };
+}
+
 export function captureNativeTextIdentity(script: NativeScript, range: NativeTextRange): (() => boolean) | null {
   if (!authoredRanges.get(script.doc)?.has(range)) return null;
   const checked = nativeRangeSnapshot(range);
@@ -498,7 +642,7 @@ export function snapshotNativeUndoAnchor(script: NativeScript, input: NativeUndo
   } catch { return null; }
 }
 
-function replayUndoEndpoint(script: NativeScript, { target, position }: UndoEndpoint): NativeUndoPoint | null {
+function replayUndoEndpoint(script: NativeScript, { target, position, separator }: UndoEndpoint): NativeUndoPoint | null {
   const at = resolve(position, script.doc);
   if (!at) return null;
   const { cell } = target;
@@ -518,7 +662,12 @@ function replayUndoEndpoint(script: NativeScript, { target, position }: UndoEndp
     if (members.length > 1 && (members[0]?.id !== beat ||
       members.some(member => liveCells(script, { beat: member.id, cell }).some(part => part.items.length)))) return null;
   }
-  return Object.freeze({ target: Object.freeze(current), offset });
+  let shown: NativeUndoPoint["separator"];
+  if (separator && sameNativeValue(separator.join, nativeJoinOf(script.roots.beats.get(separator.member)))) {
+    const seam = script.reader.projectedSeams(separator.row, cell === "visual").find(({ member }) => member === separator.member);
+    if (seam && separator.offset <= seam.end - seam.start) shown = Object.freeze({ row: separator.row, offset: seam.start + separator.offset });
+  }
+  return Object.freeze({ target: Object.freeze(current), offset, ...(shown && { separator: shown }) });
 }
 
 function joinedUndoPoint(script: NativeScript, { target }: UndoEndpoint): NativeUndoPoint | null {
@@ -535,7 +684,8 @@ export function resolveNativeUndoSelection(script: NativeScript, recorded: Nativ
     const caret = head ?? joinedUndoPoint(script, recorded.head);
     return caret && Object.freeze({ anchor: caret, head: caret });
   }
-  const samePoint = anchor.offset === head.offset && anchor.target.beat === head.target.beat && anchor.target.cell === head.target.cell;
+  const samePoint = anchor.offset === head.offset && anchor.target.beat === head.target.beat && anchor.target.cell === head.target.cell
+    && sameNativeValue(anchor.separator, head.separator);
   return Object.freeze({ anchor, head: samePoint ? anchor : head });
 }
 
@@ -685,9 +835,10 @@ export function editNativeTitle(
 
 export interface NativeReplaceAllRange {
   readonly row: string;
-  readonly cell: "narration" | "visual";
+  readonly cell: "narration" | "visual" | "name";
   readonly start: number;
   readonly end: number;
+  readonly projected?: true;
 }
 
 type ReplaceAllOutcome = typeof WRITTEN | typeof UNCHANGED
@@ -706,9 +857,11 @@ function readReplaceAllRanges(ranges: readonly NativeReplaceAllRange[]): NativeR
       const fields = Object.getOwnPropertyDescriptors(range);
       const row: unknown = fields.row?.value, cell: unknown = fields.cell?.value;
       const start: unknown = fields.start?.value, end: unknown = fields.end?.value;
-      if (Reflect.ownKeys(fields).length !== 4 || !nativeWellFormed(row) || !row ||
-        (cell !== "narration" && cell !== "visual") || !wholeNumber(start) || !wholeNumber(end) || end < start) return null;
-      copied.push({ row, cell, start, end });
+      const projected: unknown = fields.projected?.value;
+      if (Reflect.ownKeys(fields).length !== (projected === true ? 5 : 4) || !nativeWellFormed(row) || !row ||
+        (cell !== "narration" && cell !== "visual" && cell !== "name") || !wholeNumber(start) || !wholeNumber(end) || end < start
+        || (projected === true && cell === "name")) return null;
+      copied.push(projected === true ? { row, cell, start, end, projected } : { row, cell, start, end });
     }
     return copied;
   } catch { return null; }
@@ -732,18 +885,40 @@ interface ReplaceCell {
 }
 
 function planReplaceAll(script: NativeScript, ranges: readonly NativeReplaceAllRange[], replacement: string) {
-  const plans = new Map<Y.Text, ReplacePiece[]>(), segments: ParsedTextSegments = new Map();
-  const cellsOf = { narration: new Map<string, ReplaceCell>(), visual: new Map<string, ReplaceCell>() };
-  const views = new Map<LiveCell, NativeCellView>(), runEnds = new Map<NativeCellView, ReplacementRunEnd[]>();
-  for (const { row, cell, start, end } of ranges) {
+  const plans = new Map<Y.Text, ReplacePiece[]>(), segments: ParsedTextSegments = new Map(), separators: NativeSeparatorEdits = new Map();
+  const names = new Set<Y.Text>();
+  const cellsOf = { narration: new Map<string, ReplaceCell>(), visual: new Map<string, ReplaceCell>(), name: new Map<string, ReplaceCell>() };
+  const views = new Map<readonly NativeDeltaItem[], NativeCellView>(), runEnds = new Map<NativeCellView, ReplacementRunEnd[]>();
+  function add(text: Y.Text, piece: ReplacePiece): void {
+    const list = plans.get(text);
+    if (list) list.push(piece); else plans.set(text, [piece]);
+  }
+  for (const { row, cell, start, end, projected } of ranges) {
+    if (projected) {
+      const source = script.reader.row(row);
+      if (!source) return "missing";
+      const visual = cell === "visual", pieces = nativeFlowPieces(script, row, false, start, end, visual);
+      if (!pieces?.length) return "range";
+      const insertion = replacementInsert(visual ? source.visual : source.narration, start, end, replacement).runs;
+      const prefix = planNativeSeparatorEdit(script, separators, row, visual, start, end, insertion.length > 0);
+      if (prefix === null) return "range";
+      const runs = prepareNativeRuns(prefix ? [{ text: prefix, marks: {} }, ...insertion] : insertion);
+      if (!runs) return "text";
+      for (const [index, { text, from, until, items, start }] of pieces.entries()) {
+        if (from === until && (index > 0 || !runs.length)) continue;
+        add(text, { from, until, runs: index === 0 ? runs : [], left: index === 0 && runs.length ? nativeLeftAt(nativeCellView(items), from - start) : null });
+      }
+      continue;
+    }
     const cache = cellsOf[cell];
     let source = cache.get(row);
     if (!source) {
       const cells = liveCells(script, { beat: row, cell }, segments);
       if (!cells.length) return "missing";
+      if (cell === "name") for (const source of cells) names.add(source.text);
       const cellViews = cells.map(cell => {
         const view = nativeCellView(cell.items);
-        views.set(cell, view);
+        views.set(cell.items, view);
         return view;
       });
       const cueSource = replacement && cellViews.some(view => view.runs.some(isCueRun))
@@ -764,7 +939,7 @@ function planReplaceAll(script: NativeScript, ranges: readonly NativeReplaceAllR
       } else {
         const startsHere = first.offset < view.length;
         const startingView = startsHere ? view : cells.slice(first.part + 1, last.part + 1)
-          .map(cell => views.get(cell)).find(cell => cell && cell.length > 0);
+          .map(cell => views.get(cell.items)).find(cell => cell && cell.length > 0);
         const firstRun = start === end || !startingView ? undefined
           : replacementRunAt(startingView, startsHere ? first.offset : 0, runEnds);
         insert = [{ text: replacement, marks: firstReplacementMarks(firstRun) ?? {} }];
@@ -777,18 +952,23 @@ function planReplaceAll(script: NativeScript, ranges: readonly NativeReplaceAllR
       if (from === until && index > 0) continue;
       const piece = { from, until, runs: index === 0 ? runs : [],
         left: index === 0 && runs.length ? nativeLeftAt(view, from - first.cell.start) : null };
-      const list = plans.get(text);
-      if (list) list.push(piece); else plans.set(text, [piece]);
+      add(text, piece);
     }
   }
-  for (const pieces of plans.values()) {
+  for (const [text, pieces] of plans) {
     pieces.sort((a, b) => b.from - a.from);
     for (let index = 1; index < pieces.length; index++) {
       const previous = pieces[index - 1], current = pieces[index];
       if (previous && current && (previous.from === current.from || current.until > previous.from)) return "range";
     }
+    if (names.has(text)) {
+      let name = text.toString();
+      for (const { from, until } of pieces) name = name.slice(0, from) + replacement + name.slice(until);
+      if (!name.trim() || /[\r\n]/.test(name) || [...name].length > 200) return "text";
+    }
   }
-  return plans;
+  const writes = nativeSeparatorWrites(separators);
+  return writes ? { plans, separators: writes } : "range";
 }
 
 function replacementRunAt(view: NativeCellView, offset: number, runEnds: Map<NativeCellView, ReplacementRunEnd[]>): Run | undefined {
@@ -806,23 +986,27 @@ function replacementRunAt(view: NativeCellView, offset: number, runEnds: Map<Nat
   return ends[low]?.run;
 }
 
-export function replaceAllNativeText(script: NativeScript, ranges: readonly NativeReplaceAllRange[], replacement: string): ReplaceAllOutcome {
+export function replaceAllNativeText(script: NativeScript, ranges: readonly NativeReplaceAllRange[], replacement: string,
+  stamp?: NativeEditStamp): ReplaceAllOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseReplaceAll(unavailable);
   return transactPreparedNativeCommand(script, () => ({
     ranges: readReplaceAllRanges(ranges),
+    stamp: encodeNativeEditStamp(stamp),
     validText: typeof replacement === "string" && (replacement === "" || nativeTextAllowed(replacement))
-  }), ({ ranges, validText }) => {
-    if (!validText) return refuseReplaceAll("text");
+  }), ({ ranges, stamp, validText }) => {
+    if (!validText || stamp === null) return refuseReplaceAll("text");
     if (!ranges) return refuseReplaceAll("range");
-    const plans = planReplaceAll(script, ranges, replacement);
-    if (typeof plans === "string") return refuseReplaceAll(plans);
-    let changed = false;
-    for (const [text, pieces] of plans) for (const { from, until, runs, left } of pieces) {
+    const plan = planReplaceAll(script, ranges, replacement);
+    if (typeof plan === "string") return refuseReplaceAll(plan);
+    let changed = plan.separators.length > 0;
+    for (const [text, pieces] of plan.plans) for (const { from, until, runs, left } of pieces) {
       const end = writeNativeRuns(script.doc, text, from, runs, left);
       if (until > from) text.delete(end, until - from);
       changed ||= end > from || until > from;
     }
+    for (const write of plan.separators) write();
+    if (changed && stamp) for (const row of new Set(ranges.filter(range => range.projected).map(range => range.row))) writeNativeEditStamp(script, row, stamp);
     return changed ? WRITTEN : UNCHANGED;
   }, refuseReplaceAll, ({ ranges, validText }) => !!ranges?.length && validText && !!replacement, true);
 }

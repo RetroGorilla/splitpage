@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Y from "yjs";
+import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
+import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
+import { beatPos, caretAt, enterInHeading, headingPos, pasteFlowRange, pasteText, replaceRange, setMarkAcross } from "../../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "../../../../src/core/flow/flow.ts";
+import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
+import { compoundSeed } from "./compound-harness.ts";
+import { convertedScript } from "./helpers.ts";
+import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
+import { structureScript } from "./structure-harness.ts";
+
+const stamp = { by: "writer", at: "2026-12-02T00:00:00.000Z" };
+
+function content(doc: { readonly rows: FlowDoc["rows"]; readonly sections?: unknown }) {
+  return {
+    rows: doc.rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy"))),
+    sections: doc.sections
+  };
+}
+
+const comparisons: {
+  name: string;
+  range: FlowRange;
+  run: (doc: FlowDoc, range: FlowRange, ports: FlowPorts) => FlowOutcome;
+}[] = [
+  ...([[2, 4], [0, 4], [2, 6], [6, 0]] as const).map(([a, b]) => ({
+    name: "Visual on narration selection " + a + " to " + b,
+    range: { anchor: beatPos("A", a), head: beatPos("A", b) },
+    run: (doc: FlowDoc, range: FlowRange, ports: FlowPorts) => setVisualForRange(doc, range, "new shot", ports)
+  })),
+  { name: "backward cross-beat cut", range: { anchor: beatPos("D", 2), head: beatPos("A", 2) },
+    run: (doc, range, ports) => replaceRange(doc, range, [], ports) },
+  { name: "Enter in the middle of the first heading", range: caretAt(headingPos("intro", 5)),
+    run: (doc, range, ports) => enterInHeading(doc, range.head, ports) },
+  { name: "Enter at the start of the first heading", range: caretAt(headingPos("intro", 0)),
+    run: (doc, range, ports) => enterInHeading(doc, range.head, ports) },
+  { name: "multiline paste in narration", range: { anchor: beatPos("A", 2), head: beatPos("A", 4) },
+    run: (doc, range, ports) => pasteText(doc, range, ["first", "second", "third"], ports) },
+  { name: "structured paste with a heading in narration", range: caretAt(beatPos("A", 2)),
+    run: (doc, range, ports) => pasteFlowRange(doc, range, {
+      text: "in", wholeIds: ["inserted"], rows: [{ id: "inserted", audioText: "<strong>in</strong>", visualText: "insert shot" }],
+      headers: [{ scene: { id: "copied", firstSceneId: "inserted", name: "Inserted heading" }, index: 0 }]
+    }, ports) },
+  { name: "cross-beat bold", range: { anchor: beatPos("A", 2), head: beatPos("B", 3) },
+    run: (doc, range, ports) => setMarkAcross(doc, range, "b", ports) }
+];
+
+for (const { name, range, run } of comparisons) {
+  test("native Writer matches standalone for " + name, t => {
+    const seed = convertedScript(structureScript({ A: "abcdef", B: "<em>ghij</em>kl", C: "mnopqr", D: "stuvwx", E: "yz" },
+      { A: "opening shot", C: "cutaway", D: "closing shot" },
+      [{ id: "intro", name: "Intro title", before: "A" }, { id: "body", name: "Body", before: "C" }]));
+    const state = Y.encodeStateAsUpdate(seed.doc);
+    seed.close();
+    const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+    t.after(() => { writer.close(); peer.close(); });
+    const original = writer.document();
+    const before: FlowDoc = { rows: original.rows, sections: original.sections, comments: [] };
+    const { ports } = createFlowLoadRuntime();
+    const expected = run(before, range, ports);
+    assert.ok(expected && "rows" in expected);
+    const traced = { ...createFlowLoadRuntime().ports, operations: { id: "writer", by: stamp.by } };
+    const nativeResult = run(before, range, traced);
+    assert.ok(nativeResult && "rows" in nativeResult && nativeResult.ops);
+    assert.deepEqual(content(nativeResult), content(expected));
+    const plan = writerEditPlan(before, nativeResult, range, traced);
+    assert.ok(plan);
+    assert.deepEqual(writer.commands.writerEdit(plan, stamp), { kind: "written" });
+    assert.deepEqual(content(writer.document()), content(expected));
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.deepEqual(peer.commands.undo(), { kind: "unchanged" });
+    assert.equal(writer.commands.undo().kind, "written");
+    assert.deepEqual(content(writer.document()), content(original));
+    assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(writer.commands.redo().kind, "written");
+    assert.deepEqual(content(writer.document()), content(expected));
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+  });
+}
+
+test("native Writer multiline paste keeps a concurrent edit in the split suffix", t => {
+  const state = compoundSeed({ A: "abcdef", B: "next" });
+  const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+  t.after(() => { writer.close(); peer.close(); });
+  const before: FlowDoc = { rows: writer.document().rows, comments: [] };
+  const range = caretAt(beatPos("A", 2));
+  const { ports } = createFlowLoadRuntime();
+  const traced = { ...ports, operations: { id: "writer", by: stamp.by } };
+  const outcome = pasteText(before, range, ["first", "second"], traced);
+  assert.ok(outcome && "rows" in outcome);
+  const plan = writerEditPlan(before, outcome, range, traced);
+  assert.ok(plan);
+  assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
+  assert.equal(peer.commands.replaceText(noticeRange(peer, "A", "narration", 4), [{ text: "!", marks: {} }]).kind, "written");
+  noticeDeliver(writer, peer);
+  noticeDeliver(peer, writer);
+  assert.deepEqual(writer.document(), peer.document());
+  assert.deepEqual(writer.document().rows.map(row => row.audioText), ["abfirst", "secondcd!ef", "next"]);
+  assert.equal(writer.commands.undo().kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(writer.document(), peer.document());
+  assert.deepEqual(writer.document().rows.map(row => row.audioText), ["abcd!ef", "next"]);
+});
+
+for (const from of [0, 2]) {
+  test("a Visual split at " + from + " preserves a peer deletion inside the selected narration", t => {
+    const state = compoundSeed({ A: "abcdef" });
+    const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+    t.after(() => { writer.close(); peer.close(); });
+    const before: FlowDoc = { rows: writer.document().rows, comments: [] };
+    const range = { anchor: beatPos("A", from), head: beatPos("A", 5) };
+    const ports = { ...createFlowLoadRuntime().ports, operations: { id: "writer", by: stamp.by } };
+    const result = setVisualForRange(before, range, "Desk", ports);
+    assert.ok(result && "rows" in result);
+    const plan = writerEditPlan(before, result, range, ports);
+    assert.ok(plan);
+    assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
+    assert.equal(peer.commands.deleteText(noticeRange(peer, "A", "narration", 3, 4)).kind, "written");
+    noticeDeliver(writer, peer);
+    noticeDeliver(peer, writer);
+    assert.deepEqual(writer.document(), peer.document());
+    assert.equal(writer.document().rows.find(row => row.visualText === "Desk")?.audioText, from ? "ce" : "abce");
+    assert.equal(writer.commands.undo().kind, "written");
+    noticeDeliver(writer, peer);
+    assert.deepEqual(writer.document(), peer.document());
+    assert.deepEqual(writer.document().rows.map(row => row.audioText), ["abcef"]);
+  });
+}
+
+test("native Writer cross-beat bold preserves a concurrent deletion of a selected letter", t => {
+  const state = compoundSeed({ A: "abcdef", B: "ghijkl" });
+  const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+  t.after(() => { writer.close(); peer.close(); });
+  const before: FlowDoc = { rows: writer.document().rows, comments: [] };
+  const range = { anchor: beatPos("A", 2), head: beatPos("B", 3) };
+  const { ports } = createFlowLoadRuntime();
+  const traced = { ...ports, operations: { id: "writer", by: stamp.by } };
+  const outcome = setMarkAcross(before, range, "b", traced);
+  assert.ok(outcome && "rows" in outcome);
+  const plan = writerEditPlan(before, outcome, range, traced);
+  assert.ok(plan);
+  assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
+  assert.equal(peer.commands.deleteText(noticeRange(peer, "A", "narration", 3, 4)).kind, "written");
+  noticeDeliver(writer, peer);
+  noticeDeliver(peer, writer);
+  assert.deepEqual(writer.document(), peer.document());
+  assert.deepEqual(writer.document().rows.map(row => row.audioText), ["ab<strong>cef</strong>", "<strong>ghi</strong>jkl"]);
+  assert.equal(writer.commands.undo().kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(writer.document(), peer.document());
+  assert.deepEqual(writer.document().rows.map(row => row.audioText), ["abcef", "ghijkl"]);
+});
+
+test("native writer splice preserves structured runs as one undoable peer update", t => {
+  const state = compoundSeed({ A: "abcdef", B: "ghijkl" });
+  const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+  t.after(() => { writer.close(); peer.close(); });
+  const original = writer.document();
+  const edit = {
+    splices: [{ id: "A", name: false, from: 2, to: 4, insert: [{ runs: [
+      { text: "bold", marks: { b: true as const } },
+      { text: " link", marks: { href: "https://example.com/" } }
+    ] }] }],
+    marks: [], removeBeats: [], removeHeadings: [], removeComments: [], create: [], order: [], paragraphs: [], stamped: ["A"]
+  };
+  assert.deepEqual(writer.commands.writerEdit(edit, stamp), { kind: "written" });
+  noticeDeliver(writer, peer);
+  assert.deepEqual(peer.document(), writer.document());
+  assert.match(writer.document().rows[0]?.audioText ?? "", /<strong>bold<\/strong>/);
+  assert.match(writer.document().rows[0]?.audioText ?? "", /<a href=/);
+  assert.equal(writer.commands.undo().kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(writer.document().rows.map(row => row.audioText), original.rows.map(row => row.audioText));
+  assert.deepEqual(peer.document().rows.map(row => row.audioText), original.rows.map(row => row.audioText));
+});
+
+test("native writer refuses an invalid later splice without applying an earlier splice", t => {
+  const state = compoundSeed({ A: "abcdef", B: "ghijkl" });
+  const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+  t.after(() => { writer.close(); peer.close(); });
+  const original = writer.encodeState();
+  const edit = {
+    splices: [
+      { id: "A", name: false, from: 1, to: 2, insert: [{ runs: [{ text: "X", marks: {} }] }] },
+      { id: "B", name: false, from: 0, to: 99, insert: [{ runs: [{ text: "Y", marks: {} }] }] }
+    ],
+    marks: [], removeBeats: [], removeHeadings: [], removeComments: [], create: [], order: [], paragraphs: [], stamped: []
+  };
+  assert.deepEqual(writer.commands.writerEdit(edit, stamp), { kind: "refused", reason: "range" });
+  assert.deepEqual(writer.encodeState(), original);
+  assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+});
+
+test("native Writer refuses a split without its boundary before applying any prepared writes", t => {
+  const writer = noticeCopy(compoundSeed({ A: "abcdef" }), 2);
+  t.after(writer.close);
+  const original = writer.encodeState();
+  const before: FlowDoc = { rows: writer.document().rows, comments: [] };
+  const range = caretAt(beatPos("A", 2));
+  const { ports } = createFlowLoadRuntime();
+  const traced = { ...ports, operations: { id: "writer", by: stamp.by } };
+  const outcome = pasteText(before, range, ["first", "second"], traced);
+  assert.ok(outcome && "rows" in outcome);
+  const plan = writerEditPlan(before, outcome, range, traced);
+  assert.ok(plan);
+  const splices = plan.splices.map(change => ({ ...change, insert: change.insert.filter(chunk => !chunk.boundary) }));
+  assert.deepEqual(writer.commands.writerEdit({ ...plan, splices }, stamp), { kind: "refused", reason: "range" });
+  assert.deepEqual(writer.encodeState(), original);
+  assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+});
+
+test("native Writer refuses an invalid later mark before formatting the earlier range", t => {
+  const writer = noticeCopy(compoundSeed({ A: "abcdef", B: "ghijkl" }), 2);
+  t.after(writer.close);
+  const original = writer.encodeState();
+  const before: FlowDoc = { rows: writer.document().rows, comments: [] };
+  const range = { anchor: beatPos("A", 2), head: beatPos("B", 3) };
+  const { ports } = createFlowLoadRuntime();
+  const traced = { ...ports, operations: { id: "writer", by: stamp.by } };
+  const outcome = setMarkAcross(before, range, "b", traced);
+  assert.ok(outcome && "rows" in outcome);
+  const plan = writerEditPlan(before, outcome, range, traced);
+  assert.ok(plan);
+  const marks = plan.marks.map(mark => mark.id === "B" ? { ...mark, on: "true" as unknown as boolean } : mark);
+  assert.deepEqual(writer.commands.writerEdit({ ...plan, marks }, stamp), { kind: "refused", reason: "range" });
+  assert.deepEqual(writer.encodeState(), original);
+  assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+});
+
+test("writer edit no-op does not create an undo entry", t => {
+  const writer = noticeCopy(compoundSeed({ A: "abcdef" }), 2);
+  t.after(writer.close);
+  const edit = { splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [], create: [], order: [], paragraphs: [], stamped: [] };
+  assert.deepEqual(writer.commands.writerEdit(edit, stamp), { kind: "unchanged" });
+  assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+});

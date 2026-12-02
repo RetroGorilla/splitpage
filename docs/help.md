@@ -11,6 +11,12 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 
 ## What's new since 0.6.0
 
+- In shared Writer, type `**bold**`, `*italic*`, or `~~strike~~` to format narration. To give part of a beat its own visual, select the words, open **Visual**, and enter the shot description. Undo restores the original selection.
+
+- In a shared script, use **Tag all as…** in Split's Find bar to label eligible Visual mentions at once. Undo removes the labels and keeps the Production entry.
+
+- In a shared script, you can cut and paste text within a beat in Split or Writer. Split and the Writer visual editor keep inline formatting when you paste from a formatted source.
+
 - From Production or Post, Find opens the script and clicking a rundown beat takes you to its narration. Clicking the active Write tab keeps your place.
 - B-roll table notes keep their line breaks, and the phone toolbar leaves room for bulk actions. You can open a Post item while filling in the Add form without losing the name or path.
 

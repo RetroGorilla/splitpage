@@ -708,7 +708,11 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
       const selection = document.getSelection();
       const endpoints = () => [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
       const saved = endpoints();
-      for (const type of ["paste", "cut", "drop"]) assert.equal(transfer(f.target, type), true);
+      for (const type of ["paste", "cut"]) {
+        const event = new window.Event(type, { bubbles: true, cancelable: true });
+        assert.equal(f.target.dispatchEvent(event), false);
+      }
+      assert.equal(transfer(f.target, "drop"), true);
       const other = view === "Writer" ? document.querySelector('#writer-doc .wr-beat[data-id="r3"]')
         : document.querySelector(`#rows .cell-editable[data-id="r3"][data-field="${field === "narration" ? "audioText" : "visualText"}"]`);
       if (other) assert.equal(transfer(other, "drop"), true);
@@ -750,13 +754,13 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
   });
 
   for (const [name, tag, shortcut] of [["Bold", "strong", "b"], ["Italic", "em", "i"], ["Underline", "u", "u"]]) {
-    test(`${view} ${field}: ${name} refuses at a caret and formats an addressable selection`, async t => {
+    test(`${view} ${field}: ${name} arms at a caret and formats an addressable selection`, async t => {
       const f = await enter(t, view, field);
       const original = text(f.editor()), column = field === "narration" ? 1 : 2;
       const value = () => shape(currentDocument())[1][column];
       assert.equal(key(f.target, shortcut, { ctrlKey: true }), true);
       assert.equal(value(), original);
-      assert.deepEqual(reasons(f), [unavailable]);
+      assert.deepEqual(reasons(f), []);
       setCellSelection(f.editor(), 1, 3);
       assert.equal(input(f.target, "format" + name, null), true);
       assert.equal(value(), `${original[0]}<${tag}>${original.slice(1, 3)}</${tag}>${original.slice(3)}`);
@@ -764,7 +768,7 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
       assert.equal(value(), original);
       assert.equal(input(f.target, "historyRedo", null), true);
       assert.match(value(), new RegExp("<" + tag + ">"));
-      assert.deepEqual(reasons(f), [unavailable]);
+      assert.deepEqual(reasons(f), []);
       assert.deepEqual(f.errors, []);
     });
   }

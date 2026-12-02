@@ -1,0 +1,57 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.P=S.nativePeer;window.W=window.__writerFlowTest;window.openCase=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'r1',audioText:'First',visualText:'Wide'},{id:'r2',audioText:'Second',visualText:'detail'}],comments:[]})],'joined-visual.splitpage'));openCase('Joined Visual Split')
+eval window.json=JSON.stringify;window.visual=()=>document.querySelector(W.on()?'.wr-flow-visual-text[data-id="r1"]':'#rows .cell-editable[data-id="r1"][data-field="visualText"]');window.check=text=>{const {app,peer}=S.read();return json(app)===json(peer)&&app.rows.length===1&&app.rows[0].audioText==='First Second'&&app.rows[0].visualText==='Wide<br>'+text};window.pick=(start,end)=>{const cell=visual(),text=cell.lastChild;cell.focus();getSelection().setBaseAndExtent(text,start,text,end);return true};window.at=(start,end)=>{const s=getSelection(),cell=visual();return document.activeElement===cell&&s.anchorNode===cell.lastChild&&s.focusNode===cell.lastChild&&s.anchorOffset===start&&s.focusOffset===end};true
+wait F.state().title==='Joined Visual Split'
+eval S.enter()
+wait S.read().peer!==null
+expect P.join('r2','r1').kind==='written'
+wait check('detail')
+eval pick(4,1)
+press x
+wait check('dxil')
+expect at(2,2)
+key ctrl KeyZ
+wait check('detail')
+expect at(4,1)
+key ctrl KeyY
+wait check('dxil')
+expect at(2,2)
+eval {const el=visual();getSelection().setBaseAndExtent(el.lastChild,0,el.firstChild,4)};true
+press q
+wait S.read().app.rows[0].visualText==='Wideqdxil'&&JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+key ctrl KeyZ
+wait check('dxil')
+eval {const el=visual(),s=getSelection();if(s.anchorNode!==el.lastChild||s.anchorOffset!==0||s.focusNode!==el.firstChild||s.focusOffset!==4)throw Error('direction was lost')};true
+key ctrl KeyY
+wait S.read().app.rows[0].visualText==='Wideqdxil'&&JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+expect S.leave().ok
+eval openCase('Joined Visual Writer')
+wait F.state().title==='Joined Visual Writer'
+click #btn-write
+wait W.on()
+eval S.enter()
+wait S.read().peer!==null
+expect P.join('r2','r1').kind==='written'
+wait check('detail')
+eval W.openVisual('r1');true
+wait visual()?.checkVisibility()
+eval pick(4,1)
+press x
+wait check('dxil')
+expect at(2,2)
+key ctrl KeyZ
+wait check('detail')
+expect at(4,1)
+key ctrl KeyY
+wait check('dxil')
+expect at(2,2)
+eval {const el=visual();getSelection().setBaseAndExtent(el.lastChild,0,el.firstChild,4)};true
+press q
+wait S.read().app.rows[0].visualText==='Wideqdxil'&&JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+key ctrl KeyZ
+wait check('dxil')
+eval {const el=visual(),s=getSelection();if(s.anchorNode!==el.lastChild||s.anchorOffset!==0||s.focusNode!==el.firstChild||s.focusOffset!==4)throw Error('direction was lost')};true
+key ctrl KeyY
+wait S.read().app.rows[0].visualText==='Wideqdxil'&&JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+expect S.leave().ok

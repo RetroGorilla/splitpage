@@ -150,7 +150,7 @@ function outlineWindow(anchorId: string, headId: string, narration: boolean, nat
         const beat = native.readBeat(id);
         if (!beat) return [];
         const audio = editorKeys(beat.narration), visual = editorKeys(beat.visual);
-        const glue = id === unit.row.id ? "" : narration ? beat.joined?.glue ?? "" : "\n";
+        const glue = id === unit.row.id ? "" : narration ? beat.joined?.glue ?? "" : beat.joined?.visualGlue ?? "\n";
         units.push({ id: "beat:" + id, keys: narration ? audio : visual, otherField: narration ? visual : audio, glue });
       }
     }

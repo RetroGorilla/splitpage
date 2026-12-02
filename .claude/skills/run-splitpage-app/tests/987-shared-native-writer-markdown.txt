@@ -36,3 +36,13 @@ key Space
 eval set('b',1)
 wait rows().find(r=>r.id==='c').audioText === 'Ot# her' && agree()
 expect heads().map(h=>h.name).join(',') === 'Intro,Name' && at('b',1)
+eval window.hp=offset=>({kind:'heading',sceneId:heads()[0].id,offset});W.place({anchor:hp(4),head:hp(1)});window.clip=new DataTransfer();window.cut=new ClipboardEvent('cut',{clipboardData:clip,bubbles:true,cancelable:true});root().dispatchEvent(cut)
+wait heads()[0].name === 'Io' && agree()
+expect cut.defaultPrevented && clip.getData('text/plain') === 'ntr'
+eval root().dispatchEvent(new ClipboardEvent('paste',{clipboardData:clip,bubbles:true,cancelable:true}))
+wait heads()[0].name === 'Intro' && agree()
+key ctrl KeyZ
+wait heads()[0].name === 'Io' && agree()
+key ctrl KeyZ
+wait heads()[0].name === 'Intro' && agree()
+expect getSelection().toString() === 'ntr'

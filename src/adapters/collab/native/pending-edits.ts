@@ -66,6 +66,12 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+function isReadJoin(value: unknown): boolean {
+  return value === null || isRecord(value)
+    && typeof value.into === "string" && typeof value.glue === "string"
+    && (value.visualGlue === undefined || typeof value.visualGlue === "string");
+}
+
 function isReadBeat(value: unknown): value is NativeReadBeat {
   return isRecord(value)
     && typeof value.id === "string"
@@ -73,7 +79,7 @@ function isReadBeat(value: unknown): value is NativeReadBeat {
     && Array.isArray(value.narration)
     && Array.isArray(value.visual)
     && isRecord(value.fields)
-    && isNullableString(value.joined);
+    && isReadJoin(value.joined);
 }
 
 function isPeriods(value: unknown): value is NativeNoticePeriods {

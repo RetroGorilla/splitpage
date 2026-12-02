@@ -245,6 +245,12 @@ function anchoredInText(id: string, target: PasteTarget) {
   });
 }
 
+export function readCellPaste(html: unknown, text: unknown, nonce: string | null, outside: () => PasteTarget, skipImages = false, cleanLinks = true) {
+  let target: PasteTarget | null = null;
+  const hasComment = (id: string) => commentAnchoredAs(id) && !anchoredInText(id, target ??= outside());
+  return cellFromClipboard(html, text, { nonce, hasComment, skipImages, cleanLinks });
+}
+
 function liveCellHtml(cellEl: Element) {
   let html = cellEl.innerHTML;
   if (html.indexOf("\u200B") !== -1) html = html.replace(/\u200B/g, "");
@@ -314,13 +320,8 @@ export function pasteIntoCell(cellEl: Element, html: unknown, text: unknown, ext
 
 function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: ClipboardMediaInput | null, cleanLinks = true) {
   extra = extra || {};
-  let target: PasteTarget | null = null;
-  const hasComment = function (id: string) {
-    if (!commentAnchoredAs(id)) return false;
-    if (!target) target = { rowId: cellEl.getAttribute("data-id"), field: cellEl.getAttribute("data-field"), rest: outsideSelection(cellEl) };
-    return !anchoredInText(id, target);
-  };
-  const got = cellFromClipboard(html, text, { nonce: cutNonce, hasComment: hasComment, skipImages: !!extra.skipImages, cleanLinks: cleanLinks });
+  const got = readCellPaste(html, text, cutNonce, () => ({ rowId: cellEl.getAttribute("data-id"),
+    field: cellEl.getAttribute("data-field"), rest: outsideSelection(cellEl) }), !!extra.skipImages, cleanLinks);
   const attach = (extra.attach || []).slice();
   got.attach.forEach(function (item) { addAttachment(attach, item); });
   const rowId = cellEl.getAttribute("data-id");

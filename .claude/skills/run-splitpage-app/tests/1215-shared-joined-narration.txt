@@ -1,0 +1,56 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.P=S.nativePeer;window.W=window.__writerFlowTest;window.openCase=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'r1',audioText:'BCDab'},{id:'r2',audioText:'cdEF abcd'}],comments:[]})],'joined-narration.splitpage'));openCase('Joined Narration Split')
+eval window.cell=()=>document.querySelector(W.on()?'#writer-doc .wr-beat[data-id="r1"]':'#rows .cell-editable[data-id="r1"][data-field="audioText"]');window.pick=(start,end)=>{const el=cell(),text=el.firstChild;(W.on()?document.getElementById('writer-doc'):el).focus();getSelection().setBaseAndExtent(text,start,text,end);return true};window.both=text=>{const {app,peer}=S.read();return JSON.stringify(app)===JSON.stringify(peer)&&app.rows.length===1&&app.rows[0].audioText===text};true
+wait F.state().title==='Joined Narration Split'
+eval S.enter()
+wait S.read().peer!==null
+expect P.join('r2','r1','').kind==='written'
+wait both('BCDabcdEF abcd')
+eval pick(3,7)
+key Delete
+wait both('BCDEF abcd')
+key ctrl KeyZ
+wait both('BCDabcdEF abcd')
+key ctrl KeyY
+wait both('BCDEF abcd')
+key ctrl KeyZ
+wait both('BCDabcdEF abcd')
+expect S.leave().ok
+eval openCase('Joined Narration Writer')
+wait F.state().title==='Joined Narration Writer'
+click #btn-write
+wait W.on()
+eval S.enter()
+wait S.read().peer!==null
+expect P.join('r2','r1').kind==='written'
+wait both('BCDab cdEF abcd')
+eval pick(3,8)
+press x
+wait both('BCDxEF abcd')
+key ctrl KeyZ
+wait both('BCDab cdEF abcd')
+key ctrl KeyY
+wait both('BCDxEF abcd')
+key ctrl KeyZ
+wait both('BCDab cdEF abcd')
+eval pick(3,8)
+ime set ?
+wait cell().textContent==='BCD?EF abcd'
+expect both('BCDab cdEF abcd')
+ime commit ?
+wait both('BCD?EF abcd')
+key ctrl KeyZ
+wait both('BCDab cdEF abcd')
+key ctrl KeyF
+wait document.activeElement?.id==='find-input'
+type ab cd
+wait document.getElementById('find-count').textContent==='1 of 1'
+eval document.getElementById('replace-input').value='X';document.getElementById('find-replace-all').click();true
+wait both('BCDXEF abcd')
+eval document.getElementById('find-close').click();document.activeElement.blur();true
+key ctrl KeyZ
+wait both('BCDab cdEF abcd')
+key ctrl KeyY
+wait both('BCDXEF abcd')
+expect S.leave().ok

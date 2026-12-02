@@ -17,9 +17,11 @@ import { routeSharedUndo, undoOwner } from "./undo.ts";
 import { documentReader } from "./ports/document.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import type { FindNativeAccess } from "../../features/find/ports.ts";
+import type { FlowWriterPorts } from "../../features/writer/ports.ts";
 import type { createNativePresenceCarets } from "./native-presence-carets.ts";
 
 interface NativeWriterPaintBinding {
+  readonly captureVisualSelection: NonNullable<FlowWriterPorts["captureVisualSelection"]>;
   readonly headingCandidate: (beat: string) => boolean;
   readonly settle: () => boolean;
   readonly finish: () => void;
