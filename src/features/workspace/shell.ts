@@ -1,7 +1,18 @@
+import { cancelGlide, glideIn } from "../common/glide.ts";
+import type { GlideMotion } from "../common/glide.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { WorkspaceKind, WorkspaceShellHandle, WorkspaceShellPorts, WorkspaceView } from "./ports.ts";
 
 let nextSheetId = 0;
+
+const TAB_GLIDE_ID = "sheet-tab";
+const INSPECTOR_GLIDE_ID = "sheet-insp";
+
+function tabGlide(shift: number): GlideMotion {
+  return { id: TAB_GLIDE_ID, shift, from: 0.4, duration: 150, reducedFrom: 0.75, reducedDuration: 90 };
+}
+
+const INSPECTOR_GLIDE: GlideMotion = { id: INSPECTOR_GLIDE_ID, shift: 12, from: 0, duration: 170, reducedFrom: 0.6, reducedDuration: 90 };
 
 function isEditing(focused: Element | null): boolean {
   if (focused?.matches("input, textarea, select")) return true;
@@ -14,6 +25,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   const document = host.ownerDocument;
   const window = document.defaultView;
   if (!window) throw new Error("Workspace host needs a window");
+  const ownerWindow: Window = window;
 
   function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = ""): HTMLElementTagNameMap[K] {
     const node = document.createElement(tag);
@@ -139,6 +151,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
 
   function renderInspector(sameView: boolean): void {
     if (inspection === null || !view?.inspectItem) {
+      cancelGlide(inspector, INSPECTOR_GLIDE_ID);
       inspector.remove();
       inspectorBody.replaceChildren();
       renderedInspection = null;
@@ -154,7 +167,10 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       if (isEditing(focused)) return;
     }
 
-    if (inspector.parentNode !== split) split.append(inspector);
+    if (inspector.parentNode !== split) {
+      split.append(inspector);
+      glideIn(ownerWindow, inspector, INSPECTOR_GLIDE);
+    }
     inspectorBody.replaceChildren();
     renderedInspection = inspection;
     view.inspectItem(inspectorBody, inspection);
@@ -188,6 +204,9 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     const requestedId = nextKind === null ? undefined : ports.getViewId(nextKind);
     const nextView = views.find((item) => item.id === requestedId) ?? views[0];
     const sameView = kind === nextKind && view?.id === nextView?.id;
+    const tabShift = kind !== null && kind === nextKind && view && nextView && !sameView
+      ? Math.sign(views.indexOf(nextView) - views.findIndex((item) => item.id === view?.id)) * 8
+      : null;
     if (!sameView || !nextView?.supportsSelect) {
       leaveSelection();
       if (!lifetime.active()) return;
@@ -220,6 +239,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     list.replaceChildren();
     view?.render(list, { query, selectMode: exitSelect !== null, inspectedId: inspection, openInspector, closeInspector, render });
 
+    if (tabShift !== null) glideIn(ownerWindow, list, tabGlide(tabShift));
     renderInspector(sameView);
 
     bulk.replaceChildren();

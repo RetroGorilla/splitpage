@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import type { WorkspaceKind, WorkspaceRenderContext, WorkspaceShellPorts, WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { fakeAnimations } from "../fakes.ts";
 
 function fixture(t: TestContext) {
   const window = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -484,4 +485,63 @@ test("dispose removes the document listener and makes retained controls and hand
   assert.equal(f.rendered.length, rendered);
   assert.deepEqual(f.exportCalls, []);
   assert.deepEqual(f.viewChanges, []);
+});
+
+test("switching tabs inside one workspace glides the list toward the tab's side; data, search and workspace changes do not", (t) => {
+  const f = fixture(t);
+  const motion = fakeAnimations(f.window);
+  const shell = f.mount();
+  const list = f.find(".sheet-list");
+  const tabRuns = () => motion.played.filter((run) => run.id === "sheet-tab");
+  assert.deepEqual(tabRuns(), [], "the first render does not animate");
+  f.button("Shoot").click();
+  assert.equal(tabRuns().length, 1);
+  assert.equal(tabRuns()[0]?.target, list);
+  assert.deepEqual(tabRuns()[0]?.keyframes, [{ opacity: 0.4, transform: "translate3d(8px, 0, 0)" }, { opacity: 1, transform: "translate3d(0, 0, 0)" }]);
+  assert.deepEqual(tabRuns()[0]?.options, { duration: 150, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+  f.find('[role="tab"][data-view-id="items"]').click();
+  assert.equal(tabRuns().length, 2);
+  assert.equal(tabRuns()[0]?.cancelled, true, "a new switch cancels the glide still running");
+  assert.equal(tabRuns()[1]?.keyframes[0]?.transform, "translate3d(-8px, 0, 0)");
+  motion.clear();
+  shell.render();
+  f.input("Ite");
+  f.input("");
+  f.find(".stbl-wrap button").click();
+  shell.closeInspector();
+  f.setKind("post");
+  shell.render();
+  f.setKind("production");
+  shell.render();
+  assert.deepEqual(tabRuns(), []);
+});
+
+test("with reduced motion a tab switch only settles opacity", (t) => {
+  const f = fixture(t);
+  const motion = fakeAnimations(f.window, true);
+  f.mount();
+  f.button("Shoot").click();
+  const run = motion.played.find((item) => item.id === "sheet-tab");
+  assert.deepEqual(run?.keyframes, [{ opacity: 0.75 }, { opacity: 1 }]);
+  assert.deepEqual(run?.options, { duration: 90, easing: "ease-out" });
+});
+
+test("the inspector glides in when it opens from closed, and not while it stays open", (t) => {
+  const f = fixture(t);
+  const motion = fakeAnimations(f.window);
+  const shell = f.mount();
+  const inspectorRuns = () => motion.played.filter((run) => run.id === "sheet-insp");
+  shell.openInspector("row-1");
+  const inspector = f.find(".sheet-insp");
+  assert.equal(inspectorRuns().length, 1);
+  assert.equal(inspectorRuns()[0]?.target, inspector);
+  assert.deepEqual(inspectorRuns()[0]?.keyframes, [{ opacity: 0, transform: "translate3d(12px, 0, 0)" }, { opacity: 1, transform: "translate3d(0, 0, 0)" }]);
+  assert.deepEqual(inspectorRuns()[0]?.options, { duration: 170, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+  shell.openInspector("row-2");
+  shell.render();
+  assert.equal(inspectorRuns().length, 1, "moving between rows keeps the open inspector still");
+  shell.closeInspector();
+  assert.equal(inspectorRuns()[0]?.cancelled, true, "closing cancels a glide still running");
+  shell.openInspector("row-1");
+  assert.equal(inspectorRuns().length, 2);
 });

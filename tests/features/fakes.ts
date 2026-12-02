@@ -708,3 +708,24 @@ export function fakeSidekickPanels(document: Document) {
   };
   return { panels, opened, closed };
 }
+
+export function fakeAnimations(window: Window, reduced = false) {
+  type Played = { target: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; id: string; cancelled: boolean; cancel: () => void };
+  const played: Played[] = [];
+  const proto = (window as Window & typeof globalThis).Element.prototype as Element & Record<string, unknown>;
+  Object.defineProperty(proto, "animate", { configurable: true, writable: true, value: function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+    const run: Played = { target: this, keyframes, options, id: "", cancelled: false, cancel: () => { run.cancelled = true; } };
+    played.push(run);
+    return run;
+  } });
+  Object.defineProperty(proto, "getAnimations", { configurable: true, writable: true, value: function (this: Element) {
+    return played.filter((run) => run.target === this && !run.cancelled);
+  } });
+  Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: (query: string) => ({ matches: reduced && query.includes("prefers-reduced-motion: reduce"), media: query }) });
+  return {
+    played,
+    live: (): Played[] => played.filter((run) => !run.cancelled),
+    shifts: (runs: readonly Played[]): (string | undefined)[] => runs.map((run) => run.keyframes[0]?.transform as string | undefined),
+    clear: (): void => { played.length = 0; }
+  };
+}

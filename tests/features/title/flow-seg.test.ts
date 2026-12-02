@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mountFlowSeg } from "../../../src/features/title/flow-seg.ts";
-import { fakeActions, fakeWorkspace } from "../fakes.ts";
+import { fakeActions, fakeAnimations, fakeWorkspace } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
 function setup() {
@@ -132,4 +132,195 @@ test("dispose removes the segment's listeners and subscriptions", async (t) => {
   s.h.el("production-panel").hidden = false;
   await settle();
   assert.deepEqual(s.ws.sets, []);
+});
+
+function layOut(h: ReturnType<typeof viewHarness>, widths: Record<string, number>): void {
+  let left = 3;
+  for (const id of ["btn-write", "btn-split", "btn-production", "btn-post"]) {
+    const x = left;
+    const button = h.el(id);
+    Object.defineProperty(button, "offsetWidth", { configurable: true, get: () => widths[id] ?? 0 });
+    Object.defineProperty(button, "offsetLeft", { configurable: true, get: () => x });
+    Object.defineProperty(button, "offsetTop", { configurable: true, get: () => 3 });
+    Object.defineProperty(button, "offsetHeight", { configurable: true, get: () => 28 });
+    left += (widths[id] ?? 0) + 2;
+  }
+}
+
+function stageHosts(h: ReturnType<typeof viewHarness>): void {
+  h.el("workspace").innerHTML = '<div class="sheet"><div class="sheet-bar"><div class="sheet-tabs"></div></div><div class="sheet-split"><div class="sheet-list"></div></div></div>';
+}
+
+function observers(window: Window) {
+  const made: { callback: () => void; observed: Element[]; disconnected: boolean }[] = [];
+  Object.defineProperty(window, "ResizeObserver", { configurable: true, writable: true, value: class {
+    private readonly entry: { callback: () => void; observed: Element[]; disconnected: boolean };
+    constructor(callback: () => void) { this.entry = { callback, observed: [], disconnected: false }; made.push(this.entry); }
+    observe(target: Element): void { this.entry.observed.push(target); }
+    disconnect(): void { this.entry.disconnected = true; }
+  } });
+  return made;
+}
+
+function classTrail(pill: Element): { seen: () => string[]; stop: () => void } {
+  const window = pill.ownerDocument.defaultView as Window & typeof globalThis;
+  const values: string[] = [];
+  const watcher = new window.MutationObserver((records) => { for (const record of records) values.push(record.oldValue ?? ""); });
+  watcher.observe(pill, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+  return { seen: () => { values.push(...watcher.takeRecords().map((record) => record.oldValue ?? "")); return values.splice(0); }, stop: () => { watcher.disconnect(); } };
+}
+
+test("the sliding pill sits behind the steps and only appears once the steps have a measured layout", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  const seg = s.h.document.querySelector(".flow-seg");
+  const pill = seg?.querySelector(".flow-seg-pill");
+  assert.ok(seg && pill instanceof s.h.window.HTMLElement);
+  assert.equal(pill.getAttribute("aria-hidden"), "true");
+  assert.equal(seg.firstElementChild, pill, "the pill paints first, behind the step buttons");
+  assert.equal(seg.classList.contains("has-pill"), false, "without layout the pressed button keeps its own background");
+  layOut(s.h, { "btn-write": 60, "btn-split": 50, "btn-production": 90, "btn-post": 55 });
+  s.mounted.refresh();
+  assert.equal(seg.classList.contains("has-pill"), true);
+  assert.equal(pill.style.transform, "translate3d(65px, 0px, 0px)");
+  assert.equal(pill.style.width, "50px");
+  assert.equal(pill.style.top, "3px");
+  assert.equal(pill.style.height, "28px");
+});
+
+test("the pill glides when the step changes and snaps without a transition when the layout shifts", async (t) => {
+  const h = viewHarness();
+  const made = observers(h.window);
+  fakeAnimations(h.window);
+  const ws = fakeWorkspace();
+  const { actions } = fakeActions();
+  const widths: Record<string, number> = { "btn-write": 60, "btn-split": 50, "btn-production": 90, "btn-post": 55 };
+  layOut(h, widths);
+  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {} });
+  t.after(() => { mounted.dispose(); h.window.close(); });
+  const pill = h.document.querySelector<HTMLElement>(".flow-seg-pill");
+  assert.ok(pill);
+  assert.equal(made.length, 1);
+  assert.equal(made[0]?.observed[0], h.document.querySelector(".flow-seg"));
+  const trail = classTrail(pill);
+  t.after(trail.stop);
+  ws.workspace.set("post");
+  await settle();
+  assert.equal(pill.style.transform, "translate3d(209px, 0px, 0px)");
+  assert.equal(pill.style.width, "55px");
+  assert.ok(trail.seen().every((value) => !value.includes("is-snapping")), "a step change keeps the transition so the pill glides");
+  widths["btn-production"] = 120;
+  layOut(h, widths);
+  made[0]?.callback();
+  assert.equal(pill.style.transform, "translate3d(239px, 0px, 0px)");
+  assert.ok(trail.seen().some((value) => value.includes("is-snapping")), "a resize moves the pill without a transition");
+  made[0]?.callback();
+  assert.deepEqual(trail.seen(), [], "an unchanged layout leaves the pill alone");
+});
+
+test("each step change glides the entering view in from the side its step sits on", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  const q = (selector: string): Element | null => s.h.document.querySelector(selector);
+  const step = async (change: () => void): Promise<{ target: Element; shift: string | undefined; opacity: unknown; duration: unknown }[]> => {
+    motion.clear();
+    change();
+    await settle();
+    return motion.played.map((run) => ({ target: run.target, shift: run.keyframes[0]?.transform as string | undefined, opacity: run.keyframes[0]?.opacity, duration: run.options.duration }));
+  };
+  assert.deepEqual(await step(() => { s.ws.setWriter(true); }), [
+    { target: q("#writer .writer-scroll"), shift: "translate3d(-16px, 0, 0)", opacity: 1, duration: 210 }
+  ]);
+  assert.deepEqual(await step(() => { s.ws.setWriter(false); }), [
+    { target: q("#rows"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 },
+    { target: q(".col-head"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 }
+  ]);
+  assert.deepEqual(await step(() => { s.ws.workspace.set("production"); }), [
+    { target: q("#workspace .sheet-split"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 }
+  ]);
+  assert.deepEqual(await step(() => { s.ws.workspace.set("post"); }), [
+    { target: q("#workspace .sheet-split"), shift: "translate3d(16px, 0, 0)", opacity: 0, duration: 210 },
+    { target: q("#workspace .sheet-tabs"), shift: undefined, opacity: 0.45, duration: 160 }
+  ]);
+  assert.deepEqual((await step(() => { s.ws.setWriter(true); })).map((run) => run.shift), ["translate3d(-16px, 0, 0)"]);
+  for (const run of motion.played) {
+    assert.equal(run.options.easing, "cubic-bezier(0.16, 1, 0.3, 1)");
+    assert.equal(run.options.fill, undefined, "no fill, so nothing holds a transform once the glide ends");
+    assert.equal(run.keyframes.at(-1)?.opacity, 1);
+  }
+});
+
+test("rapid switches settle as one glide, and a new switch cancels the glide still running", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  s.ws.workspace.set("production");
+  s.ws.workspace.set("post");
+  await settle();
+  assert.equal(motion.played.length, 1, "production then post in one task glides once, into Post");
+  assert.equal(motion.played[0]?.keyframes[0]?.transform, "translate3d(16px, 0, 0)");
+  const toPost = motion.played[0];
+  s.ws.workspace.set("split");
+  await settle();
+  assert.equal(toPost?.cancelled, true, "leaving Post cancels its glide");
+  assert.deepEqual(motion.shifts(motion.live()), ["translate3d(-16px, 0, 0)", "translate3d(-16px, 0, 0)"]);
+  motion.clear();
+  s.ws.workspace.set("post");
+  s.ws.workspace.set("split");
+  await settle();
+  assert.deepEqual(motion.played, [], "a round trip inside one task is no step change");
+});
+
+test("mounting, badge counts and document edits never animate the stage", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  await settle();
+  s.setPosts(4);
+  s.mounted.refresh();
+  await quiet();
+  assert.deepEqual(motion.played, []);
+});
+
+test("with reduced motion a step change only settles opacity, with no sideways travel", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window, true);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  s.ws.workspace.set("production");
+  await settle();
+  s.ws.workspace.set("post");
+  await settle();
+  s.ws.setWriter(true);
+  await settle();
+  assert.equal(motion.played.length, 4);
+  for (const run of motion.played) {
+    assert.equal(run.keyframes.some((frame) => "transform" in frame), false);
+    assert.equal(run.keyframes[0]?.opacity, 0.7);
+    assert.equal(run.options.duration, 100);
+    assert.equal(run.options.easing, "ease-out");
+  }
+});
+
+test("dispose removes the pill, disconnects its observer and drops a step change still queued", async (t) => {
+  const h = viewHarness();
+  const made = observers(h.window);
+  const motion = fakeAnimations(h.window);
+  t.after(() => { h.window.close(); });
+  const ws = fakeWorkspace();
+  const { actions } = fakeActions();
+  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {} });
+  stageHosts(h);
+  ws.workspace.set("production");
+  mounted.dispose();
+  await settle();
+  assert.deepEqual(motion.played, []);
+  assert.equal(h.document.querySelector(".flow-seg-pill"), null);
+  assert.equal(h.document.querySelector(".flow-seg")?.classList.contains("has-pill"), false);
+  assert.equal(made[0]?.disconnected, true);
+  assert.equal(ws.listenerCount(), 0);
 });
