@@ -8,7 +8,7 @@ import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } fro
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
 import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
-import type { CapabilityPort, DocumentEntry, EffectPort, ReconcilePort, RecordsPlan, ReportPort, TimerPort, UndoPort } from "./ports.ts";
+import type { CapabilityPort, DocumentEntry, EditedTextBefore, EffectPort, ReconcilePort, RecordsPlan, ReportPort, TimerPort, UndoPort } from "./ports.ts";
 
 export type DeepReadonly<T> =
   T extends (infer U)[] ? readonly DeepReadonly<U>[]
@@ -212,6 +212,20 @@ function rollbackPoint(doc: ValidatedDocument, changes: ChangeSet): Restore {
   return function () { undo.reverse().forEach(function (restore) { restore(); }); };
 }
 
+function textBefore(doc: ValidatedDocument, changes: ChangeSet): EditedTextBefore {
+  const out = new Map<string, Record<string, string>>();
+  if (changes.whole) return out;
+  changes.cells.forEach(function (cell) {
+    const row = doc.rows.find(function (r) { return r.id === cell.rowId; });
+    const value: unknown = row && cell.field ? (row as unknown as Bag)[cell.field] : undefined;
+    if (!row || typeof value !== "string") return;
+    const was = out.get(row.id) ?? {};
+    was[cell.field as string] = value;
+    out.set(row.id, was);
+  });
+  return out;
+}
+
 function anchorPoint(doc: ValidatedDocument): Restore {
   const comments = doc.comments.slice();
   const places = comments.map(function (c) { return { rowId: c.rowId, field: c.field }; });
@@ -272,9 +286,9 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     return { generation: at, errors: reported(errors) };
   }
 
-  function withRecords(doc: ValidatedDocument, changes: ChangeSet, kept: Restore[], accepted: (() => void)[]): ChangeSet {
+  function withRecords(doc: ValidatedDocument, changes: ChangeSet, kept: Restore[], accepted: (() => void)[], before: EditedTextBefore): ChangeSet {
     const records = ports.reconcile.records;
-    const plan: RecordsPlan | null = records ? records(doc, changes) : null;
+    const plan: RecordsPlan | null = records ? records(doc, changes, before) : null;
     if (!plan) return changes;
     if (plan.commit) accepted.push(plan.commit);
     if (!plan.fields.length) return changes;
@@ -376,6 +390,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     const sign = signed && !isEmpty(signed.changes) ? signed : null;
     let changes = sign ? combined(planned, sign.changes) : planned;
     const restore = rollbackPoint(doc, changes);
+    const before = kind === "edit" ? textBefore(doc, changes) : new Map<string, Record<string, string>>();
     try {
       apply(doc);
       if (sign) sign.apply(doc);
@@ -387,7 +402,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     const accepted: (() => void)[] = [];
     let unanchor: Restore | null = null;
     try {
-      if (kind === "edit") changes = withRecords(doc, changes, unrecord, accepted);
+      if (kind === "edit") changes = withRecords(doc, changes, unrecord, accepted, before);
       unanchor = needsReconciliation(changes) ? anchorPoint(doc) : null;
       if (unanchor) ports.reconcile.anchors(doc);
       if (settle) settle();
@@ -462,7 +477,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
           const unrecord: Restore[] = [];
           const accepted: (() => void)[] = [];
           try {
-            noted = withRecords(doc, noted, unrecord, accepted);
+            noted = withRecords(doc, noted, unrecord, accepted, new Map<string, Record<string, string>>());
           } catch (error) {
             unrecord.reverse().forEach(function (back) { back(); });
             throw error;

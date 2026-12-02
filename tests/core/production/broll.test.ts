@@ -2,11 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   anchorBrollCell,
+  applyBrollRecords,
   brollAnchorTodo,
   brollCountIn,
   brollCellLines,
   brollEntries,
   brollInCell,
+  brollKeyCarries,
   brollLineKey,
   brollMarkerLines,
   brollPropsInCell,
@@ -23,7 +25,8 @@ import type { RegistryTag } from "../../../src/core/production/tags.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { migratedThenSet } from "../migrate-ports.ts";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration, migratedThenSet } from "../migrate-ports.ts";
 import { B, T, countingIds, jsonCopy, mapDecoder, plainTextOf, readersOver, tag } from "./cells.ts";
 
 const cells = mapDecoder();
@@ -233,6 +236,109 @@ test("a line never takes a shot a keyed line further down holds, and a typed mar
   assert.deepEqual(planBrollRecords(state, readers, countingIds(), plainTextOf, null).rename, [{ at: 1, name: "Drone Sweep", desc: "" }]);
   const plan = planBrollAnchors(state, readers, countingIds("anchor"));
   assert.deepEqual(Object.entries(plan), [[brollLineKey("r0", 0), "bsanchor0001"], [brollLineKey("r0", 1), "bsD"]]);
+});
+
+test("a script edit carries a key's record across a rename only when that line was on that record just before", () => {
+  const bold = (id: string, name: string): Run[] => [B(id, "B-roll:", { b: true }), T(" " + name)];
+  type Cells = { visual: Run[]; audio?: Run[] };
+  const state = (shots: BrollShot[], ...cellRows: Cells[]) => doc<BrollState>({
+    rows: cellRows.map((c, i) => ({ id: "r" + i, visualText: cells.html(c.visual), audioText: cells.html(c.audio ?? []) })),
+    brollShots: shots,
+    productionTags: []
+  });
+  const gulls = () => [shot("bsA", "the gulls", { status: "shot", notes: "Low tide" }), shot("bsB", "the drone")];
+  const edit = (s: BrollState & ValidatedDocument, rowId: string, visual: Run[]) => {
+    const row = s.rows.find((r) => r.id === rowId) as { visualText: string };
+    const was = { visualText: row.visualText };
+    row.visualText = cells.html(visual);
+    return [...brollKeyCarries(s, readers, new Map([[rowId, was]]))];
+  };
+  const read = (s: BrollState & ValidatedDocument) => brollEntries(s, readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.status, e.rowId]);
+  const plan = (s: BrollState & ValidatedDocument, carries: [string, string][]) =>
+    planBrollRecords(s, readers, countingIds(), plainTextOf, null, undefined, undefined, new Map(carries));
+
+  const renamed = state(gulls(), { visual: bold("bsA", "the gulls") });
+  assert.deepEqual(read(renamed), [["bsA", "the gulls", "shot", "r0"], ["bsB", "the drone", "unshot", null]]);
+  const carried = edit(renamed, "r0", bold("bsA", "the terns"));
+  assert.deepEqual(carried, [["bsA", "r0"]]);
+  const before = JSON.stringify(renamed);
+  assert.deepEqual(plan(renamed, carried), { create: [], rename: [{ at: 0, name: "the terns", desc: "" }] });
+  assert.deepEqual(plan(renamed, []).rename, []);
+  assert.equal(JSON.stringify(renamed), before);
+  applyBrollRecords(renamed.brollShots as BrollShot[], plan(renamed, carried));
+  assert.deepEqual(read(renamed), [["bsA", "the terns", "shot", "r0"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(Object.entries(planBrollAnchors(renamed, readers, countingIds())), [[brollLineKey("r0", 0), "bsA"]]);
+  const again = edit(renamed, "r0", bold("bsA", "the cliffs"));
+  assert.deepEqual(again, [["bsA", "r0"]]);
+  assert.deepEqual(plan(renamed, again), { create: [], rename: [{ at: 0, name: "the cliffs", desc: "" }] });
+
+  const onOther = state([shot("bsGull", "Gull", { status: "shot", notes: "Low tide" }), shot("bsTern", "Tern", { notes: "Tide table" })],
+    { visual: bold("bsGull", "Tern") });
+  assert.deepEqual(read(onOther), [["bsTern", "Tern", "unshot", "r0"], ["bsGull", "Gull", "shot", null]]);
+  assert.deepEqual(edit(onOther, "r0", bold("bsGull", "Egret")), []);
+
+  const onNone = state(gulls(), { visual: bold("bsA", "the cliffs") });
+  assert.deepEqual(edit(onNone, "r0", bold("bsA", "the terns")), []);
+
+  const typed = state(gulls(), { visual: [T("B-roll: "), B("bsB"), T(" the drone")] });
+  assert.deepEqual(read(typed)[0], ["bsmint0001", "B-roll: the drone", "unshot", "r0"]);
+  assert.deepEqual(edit(typed, "r0", [T("B-roll: "), B("bsB"), T(" the drones")]), []);
+
+  const inAudio = state(gulls(), { visual: bold("bsA", "the gulls") }, { visual: [T("Desk")], audio: [B("bsA")] });
+  assert.deepEqual(read(inAudio)[0], ["bsA", "the gulls", "shot", "r0"]);
+  assert.deepEqual(edit(inAudio, "r0", bold("bsA", "the terns")), []);
+
+  const twice = state(gulls(), { visual: bold("bsA", "the gulls") }, { visual: bold("bsA", "the cliffs") });
+  assert.deepEqual(edit(twice, "r0", bold("bsA", "the terns")), []);
+
+  const twoKeys = state(gulls(), { visual: [...bold("bsA", "the gulls"), B("bsB")] });
+  assert.deepEqual(edit(twoKeys, "r0", [...bold("bsA", "the terns"), B("bsB")]), []);
+});
+
+test("with no edit to carry from, a key off a line's start never moves a record: duplicates, two keys and crossed names match by name", () => {
+  const bold = (id: string): Run => B(id, "B-roll:", { b: true });
+  const state = (nameA: string, ...cellRows: Run[][]) => doc<BrollState>({
+    rows: cellRows.map((cell, i) => ({ id: "r" + i, visualText: cells.html(cell), audioText: EMPTY })),
+    brollShots: [shot("bsA", nameA, { status: "shot", notes: "Low tide" }), shot("bsB", "the drone")],
+    productionTags: []
+  });
+  const read = (s: BrollState & ValidatedDocument) => brollEntries(s, readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.status, e.rowId]);
+  const plan = (s: BrollState & ValidatedDocument) => planBrollRecords(s, readers, countingIds(), plainTextOf, null);
+
+  const pairFirst = state("the gulls B-roll:", [bold("bsA"), T(" the gulls "), bold("bsB")], [bold("bsA"), T(" the terns")]);
+  assert.deepEqual(read(pairFirst),
+    [["bsA", "the gulls B-roll:", "shot", "r0"], ["bsmint0001", "the terns", "unshot", "r1"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(pairFirst).rename, []);
+  assert.deepEqual(plan(pairFirst).create.map((c) => c.name), ["the terns"]);
+
+  const sameTwice = state("the gulls", [bold("bsA"), bold("bsA"), T(" the terns")]);
+  assert.deepEqual(read(sameTwice),
+    [["bsmint0001", "B-roll: the terns", "unshot", "r0"], ["bsA", "the gulls", "shot", null], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(sameTwice).rename, []);
+
+  const crossed = state("the gulls", [bold("bsA"), T(" the cliffs")], [bold("bsB"), T(" the gulls")]);
+  assert.deepEqual(read(crossed),
+    [["bsmint0001", "the cliffs", "unshot", "r0"], ["bsA", "the gulls", "shot", "r1"], ["bsB", "the drone", "unshot", null]]);
+  assert.deepEqual(plan(crossed).rename, []);
+});
+
+test("reopening a document saved with a renamed key line keeps the line on the record that already has its name", () => {
+  const f = fakeMigration();
+  const notes = "Check the tide table";
+  const saved = {
+    schema: 2, docId: "d" + "f".repeat(32),
+    rows: [{ id: "r0", visualText: f.cell([B("bsGull", "B-roll:", { b: true }), T(" Tern")]), audioText: "" }],
+    brollShots: [
+      shot("bsGull", "Gull", { status: "shot", notes: "Low tide" }),
+      shot("bsTern", "Tern", { notes: notes })
+    ]
+  };
+  const reopened = migrateRows(jsonCopy(saved), f.ports) as BrollState & ValidatedDocument;
+  assert.deepEqual(reopened.brollShots.map((s) => [s.id, s.name, s.status, s.notes]),
+    [["bsGull", "Gull", "shot", "Low tide"], ["bsTern", "Tern", "unshot", notes]]);
+  assert.deepEqual(brollEntries(reopened, f.ports.readers, countingIds(), plainTextOf).map((e) => [e.id, e.name, e.notes, e.rowId]),
+    [["bsTern", "Tern", notes, "r0"], ["bsGull", "Gull", "Low tide", null]]);
+  assert.deepEqual(planBrollRecords(reopened, f.ports.readers, countingIds(), plainTextOf, null), { create: [], rename: [] });
 });
 
 test("anchoring hands a shot to one typed line only: a second line of the same name gets a fresh id", () => {

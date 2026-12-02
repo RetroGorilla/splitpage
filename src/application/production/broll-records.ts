@@ -2,8 +2,8 @@ import { newBrollShot } from "../../core/document/broll.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import { applyBrollRecords, brollInCell, brollSeedLocation, brollSeedRef, hasBrollRecordWork, planBrollRecords } from "../../core/production/broll.ts";
-import type { UnkeyedScope } from "../../core/production/broll.ts";
+import { applyBrollRecords, brollInCell, brollKeyCarries, brollSeedLocation, brollSeedRef, hasBrollRecordWork, planBrollRecords } from "../../core/production/broll.ts";
+import type { BrollKeyCarries, UnkeyedScope } from "../../core/production/broll.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../core/production/owners.ts";
 import type { OwnerEdits, OwnerSnapshot } from "../../core/production/owners.ts";
@@ -12,7 +12,7 @@ import { addBrollRecord, brollRecord } from "../../core/production/records.ts";
 import type { Run } from "../../core/text/runs.ts";
 import type { BrollSeedPlace } from "../commands/clipboard.ts";
 import type { ChangeSet } from "../session/change-set.ts";
-import type { RecordsPlan } from "../session/ports.ts";
+import type { EditedTextBefore, RecordsPlan } from "../session/ports.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { TextServices } from "../text/services.ts";
 
@@ -43,7 +43,7 @@ export interface RecordsReconcilerPorts {
 }
 
 export type RecordsReconciler = {
-  (doc: ValidatedDocument, changes: ChangeSet): RecordsPlan | null;
+  (doc: ValidatedDocument, changes: ChangeSet, before?: EditedTextBefore): RecordsPlan | null;
   readonly resync?: ((doc: ValidatedDocument | null, changes?: ChangeSet) => void) | undefined;
 };
 
@@ -52,6 +52,12 @@ function unkeyedScope(changes: ChangeSet): UnkeyedScope {
   const inserted: Record<string, true> = Object.create(null);
   changes.rowsInserted.forEach(function (id) { inserted[id] = true; });
   return function (rowId) { return !!inserted[rowId]; };
+}
+
+function keyCarries(doc: ValidatedDocument, changes: ChangeSet, before: EditedTextBefore | undefined, text: BrollText): BrollKeyCarries | undefined {
+  if (!before || !before.size || changes.whole || changes.rowsInserted.length || changes.rowsRemoved.length || changes.rowsMoved) return undefined;
+  if (changes.docFields.indexOf("brollShots") !== -1) return undefined;
+  return brollKeyCarries(doc, text.productionReaders, before);
 }
 
 export function createRecordsReconciler(ports: RecordsReconcilerPorts): RecordsReconciler {
@@ -72,10 +78,11 @@ export function createRecordsReconciler(ports: RecordsReconcilerPorts): RecordsR
     });
     return { rows: rows, removed: changes.rowsRemoved };
   }
-  function reconcile(doc: ValidatedDocument, changes: ChangeSet): RecordsPlan | null {
+  function reconcile(doc: ValidatedDocument, changes: ChangeSet, before?: EditedTextBefore): RecordsPlan | null {
     if (!doc || doc !== ports.held()) return null;
     const tags = ports.production.recordsPlan(doc, ports.viewed());
-    const shots = planBrollRecords(doc, ports.text.productionReaders, ports.ids, ports.text.htmlToPlainText, unkeyedScope(changes));
+    const shots = planBrollRecords(doc, ports.text.productionReaders, ports.ids, ports.text.htmlToPlainText, unkeyedScope(changes),
+      undefined, undefined, keyCarries(doc, changes, before, ports.text));
     const index = changes.whole || changes.rowsMoved || changes.rowsInserted.length || changes.rowsRemoved.length ? indexed(doc) : positions;
     const who = planOwnerSync(owners, doc, ports.text.productionReaders, changes.whole ? undefined : editsOf(doc, changes, index));
     const fields: string[] = [];
