@@ -20,6 +20,14 @@ test("the top bar's row makes up for the page's scroll bar whenever the page sho
   assert.deepEqual(declared("body.panel-open .topbar-row", "padding-right", "@media (min-width: 761px)"),
     ["calc(20px + var(--scrollbar-size, 0px))"]);});
 
+test("the page's scroll bar starts below the sticky top bar, behind a blank top button as tall as the bar", () => {
+  const selector = "body::-webkit-scrollbar-button:vertical:start:decrement";
+  assert.deepEqual(declared(selector, "display"), ["block"]);
+  assert.deepEqual(declared(selector, "height"), ["var(--topbar-height, 0px)"]);
+  assert.deepEqual(declared(selector, "background"), ["transparent"]);
+  assert.deepEqual(declared("::-webkit-scrollbar-button", "display"), ["none"], "every other scroll bar keeps no buttons");
+});
+
 test("entering or leaving Production and Post never slides the top bar's row or the page's padding", () => {
   assert.deepEqual(declared("body.ws-sheet .topbar-row", "transition"), ["none"]);
   assert.deepEqual(declared("body.ws-leaving :is(#root, .topbar-row)", "transition"), ["none"]);

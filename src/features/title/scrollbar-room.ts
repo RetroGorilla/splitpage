@@ -12,11 +12,22 @@ export function measureScrollbar(document: Document): number {
 
 export function mountScrollbarRoom(window: Window): { refresh: () => void; dispose: () => void } {
   const root = window.document.documentElement;
+  const topbar = window.document.querySelector<HTMLElement>(".topbar");
   const life = createViewLifetime(window);
   let shown = "";
+  let shownTop = "";
+
+  function refreshTopbar(): void {
+    if (!life.active() || !topbar) return;
+    const value = topbar.offsetHeight + "px";
+    if (value === shownTop) return;
+    shownTop = value;
+    root.style.setProperty("--topbar-height", value);
+  }
 
   function refresh(): void {
     if (!life.active()) return;
+    refreshTopbar();
     const value = measureScrollbar(window.document) + "px";
     if (value === shown) return;
     shown = value;
@@ -24,7 +35,16 @@ export function mountScrollbarRoom(window: Window): { refresh: () => void; dispo
   }
 
   life.listen(window, "resize", refresh);
-  life.release(function () { root.style.removeProperty("--scrollbar-size"); });
+  const Observer = (window as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (topbar && typeof Observer === "function") {
+    const observer = new Observer(refreshTopbar);
+    observer.observe(topbar);
+    life.release(function () { observer.disconnect(); });
+  }
+  life.release(function () {
+    root.style.removeProperty("--scrollbar-size");
+    root.style.removeProperty("--topbar-height");
+  });
   refresh();
   return { refresh, dispose: life.dispose };
 }
