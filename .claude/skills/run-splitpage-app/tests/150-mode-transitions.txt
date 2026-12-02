@@ -206,7 +206,7 @@ wait __fx('prompter').display === 'none'
 # why: The Writer takes input on the first frame of its text glide.
 # =============================================================================
 eval window.__glide=function(selector){return document.querySelector(selector).getAnimations().find(function(a){return a.id==='flow-stage';});};true
-eval window.__middleGlide=function(selector){var a=__glide(selector);if(!a)return null;a.pause();var d=a.effect.getTiming().duration;a.currentTime=d/2;var style=getComputedStyle(a.effect.target);return {duration:d,opacity:Number(style.opacity),shift:new DOMMatrixReadOnly(style.transform).m41};};true
+eval window.__middleGlide=function(selector){var a=__glide(selector);if(!a)return null;var state=a.playState;a.pause();var d=a.effect.getTiming().duration;a.currentTime=d/2;var style=getComputedStyle(a.effect.target);return {state:state,duration:d,opacity:Number(style.opacity),shift:new DOMMatrixReadOnly(style.transform).m41};};true
 eval (function(){var c=Array.from(document.querySelectorAll('#rows .audio-cell .cell-editable')).at(-1);c.focus();var rr=document.createRange();rr.selectNodeContents(c);rr.collapse(false);getSelection().removeAllRanges();getSelection().addRange(rr);document.getElementById('btn-write').click();window.__win0=__fx('writer');var a=document.activeElement;window.__win0.caretIn=!!(a&&a.classList&&a.id==='writer-doc');window.__win0.lastId=__st().rows[__st().rows.length-1].id;window.__win0.caretRow=window.__writerFlowTest.selection().head.rowId;return Promise.resolve().then(function(){window.__win1=__middleGlide('#writer .writer-scroll');return JSON.stringify([window.__win0,window.__win1]);});})()
 expect window.__win0.hidden === false
 expect window.__win0.inert === false
@@ -215,7 +215,7 @@ expect window.__win0.display === 'flex' && window.__win0.opacity === 1 && window
 # end of the last one
 expect window.__win0.caretIn
 expect window.__win0.caretRow === window.__win0.lastId
-expect window.__win1.duration === 210
+expect window.__win1.state === 'running' && window.__win1.duration === 210
 expect window.__win1.opacity > 0.6 && window.__win1.opacity < 1
 expect window.__win1.shift < 0 && window.__win1.shift > -16
 shot 150-writer-arriving
@@ -224,8 +224,9 @@ press  Typed mid-fade.
 expect __glide('#writer .writer-scroll').playState === 'paused' && __fx('writer').opacity === 1
 expect document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]').textContent.indexOf('Typed mid-fade.') >= 0
 expect __st().rows[__st().rows.length-1].audioText.indexOf('Typed mid-fade.') >= 0
-eval __glide('#writer .writer-scroll').finish()
+eval __glide('#writer .writer-scroll').play()
 wait !__glide('#writer .writer-scroll')
+expect getComputedStyle(document.querySelector('#writer .writer-scroll')).opacity === '1' && getComputedStyle(document.querySelector('#writer .writer-scroll')).transform === 'none'
 
 # =============================================================================
 # The Writer closing: the save comes first, before anything about leaving
@@ -254,7 +255,7 @@ expect window.__wout1.hidden === true
 expect window.__wout1.inert === true
 expect window.__wout1.pe == none
 expect window.__wout1.display === 'none' && window.__wout1.fading === 0
-expect window.__split.duration === 210 && window.__split.opacity > 0.6 && window.__split.opacity < 1
+expect window.__split.state === 'running' && window.__split.duration === 210 &&window.__split.opacity > 0.6 && window.__split.opacity < 1
 expect window.__split.shift > 0 && window.__split.shift < 16
 expect window.__wout1.center == page
 # nothing in the fading writer holds the focus to type into
@@ -267,7 +268,22 @@ expect document.activeElement.closest('#rows') !== null
 press  After.
 expect document.activeElement.textContent.indexOf('After.') >= 0
 eval document.activeElement.blur()
-eval __glide('#rows').finish()
+eval __glide('#rows').play()
+wait !__glide('#rows')
+expect getComputedStyle(document.getElementById('rows')).opacity === '1' && getComputedStyle(document.getElementById('rows')).transform === 'none'
+
+# why: The Production side panel still opens from Split; entering Writer hides it at once
+# while the Writer text glides in.
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
+wait !document.getElementById('production-panel').hidden
+sleep 400
+eval (function(){document.getElementById('btn-write').click();window.__side={panelHidden:document.getElementById('production-panel').hidden};return Promise.resolve().then(function(){window.__side.glide=__middleGlide('#writer .writer-scroll');return JSON.stringify(window.__side);});})()
+expect window.__side.panelHidden
+expect window.__side.glide.state === 'running' && window.__side.glide.duration === 210
+eval __glide('#writer .writer-scroll').play()
+wait !__glide('#writer .writer-scroll')
+jsclick #wr-close
+wait __fx('writer').display === 'none'
 wait !__glide('#rows')
 
 # =============================================================================
@@ -278,8 +294,10 @@ jsclick #btn-production
 wait document.body.dataset.flowStep === 'production' && !document.getElementById('workspace').hidden
 eval (function(){document.getElementById('btn-write').click();return Promise.resolve().then(function(){window.__pan=__middleGlide('#writer .writer-scroll');return JSON.stringify(window.__pan);});})()
 expect document.body.dataset.flowStep === 'write' && document.getElementById('workspace').hidden
-expect __fx('writer').opacity === 1 && window.__pan.shift < 0 && window.__pan.shift > -16
+expect __fx('writer').opacity === 1 && window.__pan.state === 'running' && window.__pan.shift < 0 && window.__pan.shift > -16
 expect document.getElementById('comments-panel').hidden
+eval __glide('#writer .writer-scroll').play()
+wait !__glide('#writer .writer-scroll')
 jsclick #wr-close
 wait __fx('writer').display === 'none'
 
