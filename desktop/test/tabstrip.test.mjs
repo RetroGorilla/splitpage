@@ -91,6 +91,56 @@ function drag(window, target, type, data, fields = {}) {
 }
 
 {
+  const { dom, change } = await page();
+  try {
+    const document = dom.window.document;
+    const withDirty = (dirty, title = "<First>") => ({
+      ...state, tabs: [{ ...state.tabs[0], dirty, title }, state.tabs[1]]
+    });
+    const first = document.querySelector(".tab");
+    const slot = first.querySelector(".tab__slot");
+    const title = first.querySelector(".tab__title");
+    const dot = first.querySelector(".tab__dot");
+    const shape = () => Array.from(first.children, child => child.className);
+    assert.ok(dot);
+    assert.deepEqual(shape(), ["tab__title", "tab__slot", "tab__close"]);
+    change(withDirty(true));
+    assert.equal(first.querySelector(".tab__dot"), dot);
+    change(withDirty(false));
+    assert.equal(document.querySelector(".tab"), first);
+    assert.equal(first.querySelector(".tab__dot"), null);
+    assert.deepEqual(shape(), ["tab__title", "tab__slot", "tab__close"]);
+    change(withDirty(true, "Renamed"));
+    assert.equal(document.querySelector(".tab"), first);
+    assert.equal(first.querySelector(".tab__slot"), slot);
+    assert.equal(first.querySelector(".tab__title"), title);
+    assert.equal(title.textContent, "Renamed");
+    assert.equal(first.querySelector(".tab__close").getAttribute("aria-label"), "Close Renamed");
+    assert.ok(slot.querySelector(".tab__dot"));
+    const second = document.querySelectorAll(".tab")[1];
+    assert.ok(second.querySelector(".tab__slot .tab__broken"));
+    change({ ...state, activeTabId: state.tabs[1].tabId, tabs: [state.tabs[0], { ...state.tabs[1], crashed: false }] });
+    assert.equal(document.querySelectorAll(".tab")[1], second);
+    assert.equal(second.querySelector(".tab__broken"), null);
+    assert.equal(second.classList.contains("tab--crashed"), false);
+    assert.equal(second.getAttribute("aria-selected"), "true");
+    assert.equal(first.getAttribute("aria-selected"), "false");
+    assert.equal(first.classList.contains("tab--active"), false);
+    change({ ...state, tabs: [state.tabs[1], state.tabs[0]] });
+    assert.notEqual(document.querySelector(".tab"), first);
+    assert.equal(document.querySelector(".tab").dataset.tabId, state.tabs[1].tabId);
+  } finally { dom.window.close(); }
+}
+
+{
+  const css = readFileSync(new URL("../tabstrip/tabstrip.css", import.meta.url), "utf8");
+  const rule = selector => css.match(new RegExp("\\n" + selector.replace(".", "\\.") + " \\{([^}]*)\\}"))[1];
+  assert.match(rule(".tab__slot"), /flex: 0 0 12px;/);
+  assert.match(rule(".tab__slot"), /width: 12px;/);
+  assert.match(rule(".tab__dot"), /animation: tab-dot-appear 380ms/);
+}
+
+{
   let overlay;
   const { dom } = await page({ overlay: window => {
     overlay = new window.EventTarget();
@@ -105,4 +155,4 @@ function drag(window, target, type, data, fields = {}) {
   } finally { dom.window.close(); }
 }
 
-console.log("ALL PASS (tab strip rendering, controls, drop forwarding, tear-off and titlebar geometry)");
+console.log("ALL PASS (tab strip rendering, in-place updates, controls, drop forwarding, tear-off and titlebar geometry)");
