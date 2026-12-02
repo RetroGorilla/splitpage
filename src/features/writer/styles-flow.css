@@ -32,6 +32,8 @@
   .writer-flow-bar .save-btn::before { content: attr(data-status); width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; }
   .writer-flow-bar .save-btn[data-actionable="true"] { color: var(--audio); text-decoration: underline; text-underline-offset: 3px; }
   .writer-flow-bar .save-btn[data-state="warn"] { color: var(--danger); }
+  /* why: only the writer's own scroller shows a bar; the page behind it keeps its offset for Split */
+  html:has(> body.writer-flow-open) { overflow: hidden; }
   .writer-flow-open .topbar { z-index: 146; }
   .writer-flow-open .topbar .rundown, .writer-flow-open #doc-title { display: none; }
   .writer-flow-open #writer-title { display: block; }

@@ -5,8 +5,10 @@
 # the Beat sidekick or the writer leaves it; columns resize, reorder and reset;
 # Jump to beat goes back to the script; a Notes edit in the B-roll inspector
 # or typed straight into the B-roll table saves and the click that ended it
-# still lands; on a wide window the tables fill their width. Every `eval` is
-# one line.
+# still lands; on a wide window the tables fill their width; on a long script
+# the page's scroll bar shows in Split only, never beside the writer, the
+# writer hands Split back its place, and no step change moves the segment or
+# Search by more than 1px on any frame. Every `eval` is one line.
 
 open
 viewport 1440 900
@@ -202,4 +204,53 @@ wait !!document.querySelector('#workspace .broll-insp-jump')
 click #workspace .broll-insp-jump
 wait !__ws() && __step() === 'split'
 wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
+
+# ---- 10. a long script: one page scroll bar in Split only, a still top bar --
+eval (function(){ var rows = []; for (var i = 0; i < 40; i++) rows.push({ id: 'L' + i, visualText: 'Shot ' + i + ' along the harbour wall.', audioText: 'Line ' + i + ' of the narration, long enough to wrap onto a second line in the audio column.', status: 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, title: 'Long harbour', rows: rows, comments: [] })], 'long-harbour.splitpage')); return true; })()
+wait F.state().title === 'Long harbour' && document.querySelectorAll('#rows .row').length === 40 && __step() === 'split'
+eval window.__bar = function () { var s = document.querySelector('.flow-seg').getBoundingClientRect(), c = document.getElementById('btn-command').getBoundingClientRect(); return { seg: s.left + s.width / 2, cmd: c.right }; }; window.__home = __bar(); window.__still = function () { var b = __bar(); return Math.abs(b.seg - __home.seg) <= 1 && Math.abs(b.cmd - __home.cmd) <= 1; }; window.__drift = function (sel) { var worst = 0; var t0 = performance.now(); return new Promise(function (done) { function frame() { var b = __bar(); worst = Math.max(worst, Math.abs(b.seg - __home.seg), Math.abs(b.cmd - __home.cmd)); if (performance.now() - t0 < 450) requestAnimationFrame(frame); else done(worst); } document.querySelector(sel).click(); requestAnimationFrame(frame); }); }; window.__noPageBar = function () { return getComputedStyle(document.documentElement).overflowY === 'hidden' && document.documentElement.clientWidth === innerWidth; }; true
+expect document.documentElement.scrollHeight > innerHeight && document.documentElement.clientWidth < innerWidth
+caret #rows .cell-editable[data-id="L20"][data-field="audioText"]
+eval document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').scrollIntoView({ block: 'center' }); true
+sleep 300
+eval document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').scrollIntoView({ block: 'center' }); true
+sleep 300
+eval window.__beatMid = function () { var r = document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').getBoundingClientRect(); return r.top + r.height / 2; }; window.__y = scrollY; window.__mid0 = __beatMid(); true
+expect window.__y > 0
+click #btn-write
+wait W.on() && __step() === 'write'
+expect __noPageBar() && __still()
+click #btn-split
+wait !W.on() && __step() === 'split'
+sleep 300
+expect Math.abs(__beatMid() - window.__mid0) <= 1 && Math.abs(scrollY - window.__y) <= 4 && document.documentElement.clientWidth < innerWidth && __still()
+eval __drift('#btn-production').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait __ws() && __step() === 'production'
+expect document.documentElement.clientWidth === innerWidth && __still()
+eval __drift('#btn-split').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait !__ws() && __step() === 'split'
+eval __drift('#btn-production').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+eval __drift('#btn-write').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait W.on() && __noPageBar()
+eval __drift('#btn-split').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait !W.on() && __step() === 'split'
+eval __drift('#btn-post').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+eval __drift('#btn-write').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+eval __drift('#btn-split').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+click #btn-sidekick
+wait __shown('beat-panel') && document.body.classList.contains('panel-open')
+sleep 400
+expect __still()
+eval window.__rowMoves = (function(){ document.getElementById('btn-production').click(); var row = document.querySelector('.topbar-row'); getComputedStyle(row).marginRight; return row.getAnimations().filter(function (a) { return a.transitionProperty === 'margin-right'; }).length; })(); true
+expect window.__rowMoves === 0
+wait __ws() && __step() === 'production'
+expect __still() && getComputedStyle(document.querySelector('.topbar-row')).marginRight === '0px'
 quit
