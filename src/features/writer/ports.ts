@@ -114,7 +114,7 @@ export interface WriterFeaturePorts {
     readonly paint: () => Pick<PaintGuard, "whilePainting" | "whileShown">;
   };
   readonly undo: Pick<Undo, "breakCoalescing" | "last" | "nextRedo" | "lifetime" | "mark" | "serial">;
-  readonly panels: () => Pick<SidePanels, "closeAll" | "open">;
+  readonly panels: () => Pick<SidePanels, "closeAll">;
   readonly preferences: () => Pick<Preferences, "writerSize" | "setWriterSize">;
   readonly view: () => Pick<ViewFlags, "writerOpen" | "setWriterOpen" | "findOpen">;
   readonly notices: Pick<NoticePort, "show">;

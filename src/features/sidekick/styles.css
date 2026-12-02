@@ -13,6 +13,9 @@
   .sidekick-tab .sidekick-comment-count[hidden] { display: none; }
   .sidekick-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 var(--space-20); }
   .writer-flow-open #beat-panel { top: var(--writer-topbar-bottom, 52px); z-index: 145; width: min(var(--panel-width, 488px), 45vw); }
+  @media (min-width: 851px) and (max-width: 1100px) {
+    .writer-flow-open #beat-panel { width: min(var(--panel-width, 488px), 35vw); }
+  }
 
   .sk-beat-meta { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-12) var(--space-20) var(--space-4); }
   .sk-beat-id { font: 700 15px/20px var(--font-display); color: var(--text); font-variant-numeric: tabular-nums; }

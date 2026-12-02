@@ -9,7 +9,20 @@ eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; var t
 wait F.state().title === 'Beat focus'
 eval window.inBeat = function () { return !!document.activeElement && !!document.activeElement.closest('#beat-panel'); }; true
 click #btn-write
-wait W.on() && !document.getElementById('comments-panel').hidden
+wait W.on()
+sleep 300
+expect W.on() && document.getElementById('beat-panel').hidden && document.getElementById('comments-panel').hidden
+jsclick #wr-close
+wait !W.on()
+caret #rows .cell-editable[data-id="r0"][data-field="visualText"]
+jsclick #btn-sidekick
+wait !document.getElementById('beat-panel').hidden && !!document.querySelector('#beat-panel-body .sk-row')
+click #btn-write
+wait W.on()
+sleep 300
+expect W.on() && !document.getElementById('beat-panel').hidden && document.getElementById('comments-panel').hidden
+click #beat-panel [data-sidekick-tab="comments"]
+wait !document.getElementById('comments-panel').hidden && document.getElementById('beat-panel').hidden
 click #comments-panel [data-sidekick-tab="beat"]
 wait !document.getElementById('beat-panel').hidden && !!document.querySelector('#beat-panel-body .sk-row')
 expect W.on() && document.getElementById('comments-panel').hidden

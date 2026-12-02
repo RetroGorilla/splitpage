@@ -190,9 +190,9 @@ export function openWriter(keepMark?: number | null) {
   writerUndoMark = keepMark == null ? (undoMark as WriterFeaturePorts["undo"]["mark"])() : keepMark;
   reopenOnRedo = null;
   const panels = (sidePanels as WriterFeaturePorts["panels"])();
+  const sidekickOpen = ["beat-panel", "comments-panel"].some(id => document.getElementById(id)?.hidden === false);
   // why: a phone has no room beside the narration, so an open panel would cover the page being written
-  if (window.matchMedia?.("(max-width: 760px)").matches) panels.closeAll();
-  else panels.open("comments-panel");
+  if (window.matchMedia?.("(max-width: 760px)").matches || !sidekickOpen) panels.closeAll();
   if ((viewFlags as WriterFeaturePorts["view"])().findOpen()) (appActions as WriterFeaturePorts["actions"]).invoke("find", "button", "close");
   (document.getElementById("writer-title") as HTMLInputElement).value = ((currentDocument as WriterCurrentDocument)() as WriterDocument).title || "";
   applyWriterSize(readWriterSize(), false);
