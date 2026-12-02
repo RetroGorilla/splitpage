@@ -50,7 +50,7 @@ import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -1092,7 +1092,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return anchored.kind === "anchored" ? anchored.range : null;
     }
     const nativePoint = native.narrationCaret(point.rowId, point.offset);
-    return nativePoint && caretAnchor(nativePoint.beat, nativePoint.offset);
+    return nativePoint ? caretAnchor(nativePoint.beat, nativePoint.offset) : native.anchorProjectedCaret(point.rowId, false, point.offset);
   }
 
   function writerSelection(range: FlowRange | null): NativeUndoSelectionInput | null {

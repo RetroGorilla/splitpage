@@ -26,7 +26,7 @@ import type { NativeScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
 import type { NativeSessionSize, NativeSizeOptions } from "./size.ts";
 import { deleteAndSplitNativeRow, finalizeNativeHeading, joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "./structure-commands.ts";
-import { anchorNativeText, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
+import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome } from "./undo-commands.ts";
@@ -488,6 +488,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     captureBulkTags: (rows: Parameters<typeof captureNativeBulkTags>[1], needle: string, matchCase: boolean) =>
       refusal() ? null : captureNativeBulkTags(script, rows, needle, matchCase),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),
+    anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
     captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {
       const observers = caretObservers ??= new Set();
       observers.add(observe);

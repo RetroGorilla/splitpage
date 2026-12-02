@@ -464,34 +464,35 @@ export function nativeSeparatorWrites(edits: NativeSeparatorEdits): (() => void)
   return writes;
 }
 
+export function anchorNativeProjectedCaret(script: NativeScript, row: string, visual: boolean, offset: number, right = false) {
+  const seam = script.reader.projectedSeams(row, visual).find(seam => seam.start < offset && offset < seam.end);
+  const at = seam?.start ?? offset;
+  const point = visual ? script.reader.visualCaret(row, at, !seam && right) : script.reader.narrationCaret(row, at, !seam && right);
+  if (!point) return null;
+  const anchor = anchorNativeText(script, { beat: point.beat, cell: visual ? "visual" : "narration" }, point.offset);
+  if (anchor.kind !== "anchored") return null;
+  const join = seam && nativeJoinOf(script.roots.beats.get(seam.member));
+  const authored = authoredRanges.get(script.doc), undo = authored?.get(anchor.range);
+  if (!seam || !join || !undo) return { range: anchor.range, inset: 0 };
+  const endpoint = { ...undo.anchor, separator: { row, member: seam.member, offset: offset - seam.start, join } };
+  authored?.set(anchor.range, { anchor: endpoint, head: endpoint });
+  return { range: anchor.range, inset: endpoint.separator.offset };
+}
+
 export function captureNativeJoinedRange(script: NativeScript, row: string, visual: boolean, from: number, to: number) {
   if (nativeAvailability(script)) return null;
   const seamsAt = (from: number, to: number) => script.reader.projectedSeams(row, visual).filter(seam => from < seam.end && to > seam.start);
   const seams = seamsAt(from, to);
   if (!seams.length || from >= to) return null;
-  const start = script.reader.projectedCaret(row, from, visual, true), end = script.reader.projectedCaret(row, to, visual);
-  if (!start || !end) return null;
-  const cell = visual ? "visual" : "narration";
-  const anchor = anchorNativeText(script, { beat: start.beat, cell }, start.offset);
-  const head = anchorNativeText(script, { beat: end.beat, cell }, end.offset);
+  const anchor = anchorNativeProjectedCaret(script, row, visual, from, true), head = anchorNativeProjectedCaret(script, row, visual, to);
   const pieces = nativeFlowPieces(script, row, false, from, to, visual), first = pieces?.[0], last = pieces?.at(-1);
-  if (anchor.kind !== "anchored" || head.kind !== "anchored" || !pieces || !first || !last) return null;
+  if (!anchor || !head || !pieces || !first || !last) return null;
   const ids = [...rangeUnitIds({ ...first, pieces })];
   if (ids.some(id => !id)) return null;
   const edges = (seams: ReturnType<typeof seamsAt>) => seams.map(({ member, glue }) => [member, glue, nativeJoinOf(script.roots.beats.get(member))]);
   const origin = JSON.stringify(edges(seams));
   const left = Y.createRelativePositionFromTypeIndex(first.text, first.from, 0);
   const right = Y.createRelativePositionFromTypeIndex(last.text, last.until, -1);
-  const innerPoint = (range: NativeTextRange, offset: number) => {
-    const seam = seams.find(seam => seam.start < offset && offset < seam.end);
-    const join = seam && nativeJoinOf(script.roots.beats.get(seam.member));
-    const authored = authoredRanges.get(script.doc), undo = authored?.get(range);
-    if (!seam || !join || !undo) return 0;
-    const endpoint = { ...undo.anchor, separator: { row, member: seam.member, offset: offset - seam.start, join } };
-    authored?.set(range, { anchor: endpoint, head: endpoint });
-    return endpoint.separator.offset;
-  };
-  const leftInset = innerPoint(anchor.range, from), rightInset = innerPoint(head.range, to);
   return {
     before: { anchor: anchor.range, head: head.range },
     locate() {
@@ -505,7 +506,7 @@ export function captureNativeJoinedRange(script: NativeScript, row: string, visu
       };
       const a = locate(left, anchor.range.target), b = locate(right, head.range.target);
       if (a === null || b === null) return null;
-      const start = a + leftInset, end = b + rightInset;
+      const start = a + anchor.inset, end = b + head.inset;
       if (end <= start || JSON.stringify(edges(seamsAt(start, end))) !== origin) return null;
       const pieces = nativeFlowPieces(script, row, false, start, end, visual), first = pieces?.[0];
       if (!pieces || !first) return null;
