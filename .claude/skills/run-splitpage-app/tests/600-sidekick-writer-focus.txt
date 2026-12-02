@@ -1,6 +1,7 @@
 # The Beat sidekick opened over the writer keeps keyboard focus: the writer's
 # focus trap lets Tab move through the panel, the inspector's Esc backs out
 # without closing the writer, and Esc with nothing to back out of still closes it.
+# The page's own scroll bar stays hidden while the writer is open beside the panel.
 
 open
 viewport 1440 900
@@ -21,6 +22,7 @@ click #btn-write
 wait W.on()
 sleep 300
 expect W.on() && !document.getElementById('beat-panel').hidden && document.getElementById('comments-panel').hidden
+expect getComputedStyle(document.documentElement).overflowY === 'hidden' && document.documentElement.clientWidth === innerWidth
 click #beat-panel [data-sidekick-tab="comments"]
 wait !document.getElementById('comments-panel').hidden && document.getElementById('beat-panel').hidden
 click #comments-panel [data-sidekick-tab="beat"]
@@ -42,4 +44,5 @@ sleep 100
 expect inBeat()
 key Escape
 wait !W.on()
+expect getComputedStyle(document.documentElement).overflowY !== 'hidden'
 quit
