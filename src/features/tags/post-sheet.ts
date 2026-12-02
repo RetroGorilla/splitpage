@@ -83,8 +83,8 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
       : '<select name="cat" class="ev-field" aria-label="Category">' + TAG_CATEGORIES.filter(cat => POST_CATEGORIES.includes(cat.id))
         .map(cat => '<option value="' + escapeHtml(cat.id) + '">' + escapeHtml(cat.plural) + '</option>').join("") + '</select>';
     return '<form class="add-form" data-add-form>' +
-      '<input type="text" name="name" class="ev-field" data-add-first maxlength="80" placeholder="Asset name (e.g. LUT grade, sponsor graphic)…" aria-label="Asset name">' +
-      '<input type="text" name="path" class="path-in ev-field" placeholder="edit/path/file… or https://…" aria-label="File path or link">' +
+      '<input type="text" class="sheet-add-name ev-field" name="name" data-add-first maxlength="80" placeholder="Asset name (e.g. LUT grade, sponsor graphic)…" aria-label="Asset name">' +
+      '<input type="text" class="sheet-add-path path-in ev-field" name="path" placeholder="edit/path/file… or https://…" aria-label="File path or link">' +
       category + '<button type="submit" class="btn-outline is-small">Add</button>' +
       '<button type="button" class="tag-quiet-btn" data-add="cancel">Cancel</button></form>';
   }

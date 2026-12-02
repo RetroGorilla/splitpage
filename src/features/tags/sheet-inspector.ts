@@ -97,7 +97,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       '<div class="insp-title-block"><div class="insp-cat-line"><span class="tag-cat-dot" data-tag-cat="' + escapeHtml(item.cat.id) +
         '" style="--dot:' + escapeHtml(item.cat.color) + '" aria-hidden="true"></span><span>' + escapeHtml(item.cat.label) + '</span></div>' +
         (renaming === item.key
-          ? '<form class="insp-rename" data-form="rename"><input type="text" class="ev-field" data-field="rename" maxlength="80" aria-label="Item name" value="' +
+          ? '<form class="insp-rename" data-form="rename"><input type="text" class="sheet-rename-input ev-field" data-field="rename" maxlength="80" aria-label="Item name" value="' +
             escapeHtml(item.name) + '"><button type="submit" class="btn-outline is-small">Save</button>' +
             '<button type="button" class="tag-quiet-btn" data-act="rename-cancel">Cancel</button></form>'
           : '<h3 class="insp-title">' + escapeHtml(item.name) + '</h3>') +
@@ -113,7 +113,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         '</select></div>' +
       (post || hasPath
         ? '<div class="fld"><label class="fld-lbl" for="' + uid + '-path">File path / link</label><div class="path-row">' +
-            '<input type="text" id="' + uid + '-path" class="path-in ev-field" data-field="path" data-key="' + k +
+            '<input type="text" class="sheet-path-input path-in ev-field" id="' + uid + '-path" data-field="path" data-key="' + k +
               '" placeholder="e.g. edit/gfx/title-card.mogrt or https://…" value="' + escapeHtml(path) + '">' +
             '<button type="button" class="btn-outline is-small" data-act="open-path" title="' +
               (url ? "Open link in browser" : "Open in File Explorer / Finder") + '"' + (hasPath ? "" : " disabled") + '>' +
@@ -122,7 +122,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
           '</div></div>'
         : "") +
       '<div class="fld"><label class="fld-lbl" for="' + uid + '-notes">' + (post ? "Edit notes &amp; links" : "Notes &amp; links") + '</label>' +
-        '<textarea id="' + uid + '-notes" class="ev-field" data-field="notes" data-key="' + k + '" rows="3" placeholder="Add notes, timing cues, or paste a link…">\n' +
+        '<textarea class="sheet-notes-input ev-field" id="' + uid + '-notes" data-field="notes" data-key="' + k + '" rows="3" placeholder="Add notes, timing cues, or paste a link…">\n' +
           escapeHtml(item.notes) + '</textarea>' +
         '<div class="url-list">' + urlListHtml(item.notes) + '</div></div>' +
       '<div class="fld"><span class="fld-lbl">Mentions in script (' + mentions.length + ')</span>' +

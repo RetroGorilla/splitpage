@@ -35,11 +35,18 @@ const INVENTORY: Record<Feature, Record<string, string>> = {
   tags: {
     "tag-notes-input": HELPER, "tag-person-input": HELPER, "tag-rename-input": HELPER, "bulk-person-input": HELPER,
     "gear-quickadd-input": HELPER,
-    "tag-name": "writes nothing in a shared session: Apply refuses before reading it and the composer stays open"
+    "sheet-notes-input": HELPER, "sheet-path-input": HELPER, "sheet-rename-input": HELPER, "sheet-person-name": HELPER,
+    "sheet-add-name": "writes nothing until Add: a refused add keeps the form and its text open",
+    "sheet-add-path": "writes nothing until Add: a refused add keeps the form and its text open",
+    "tag-name":"writes nothing in a shared session: Apply refuses before reading it and the composer stays open"
   }
 };
 
-const HELPER_BOX: Record<string, string> = { editableCellHtml: "reply-composer" };
+const HELPER_BOX: Record<string, string> = {
+  editableCellHtml: "reply-composer",
+  "sheet-notes-input": "tag-notes-input", "sheet-path-input": "tag-path-input",
+  "sheet-rename-input": "tag-rename-input", "sheet-person-name": "tag-person-input"
+};
 const NOT_TEXT = new Set(["checkbox", "radio", "file", "hidden", "range", "color", "button", "submit", "reset", "image"]);
 
 function sources(feature: Feature): { name: string; text: string }[] {

@@ -107,7 +107,8 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
           const form = event.target as unknown as HTMLFormElement;
           if (!form.matches("[data-add-form]")) return;
           event.preventDefault();
-          if (opts.add?.(form)) adding = false;
+          if (!opts.add?.(form)) return;
+          adding = false;
           ctx.render();
         });
       },
@@ -168,7 +169,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     count: () => ports.document.current()?.people?.length ?? 0,
     empty: "No matching production items.",
     addHtml: adding => inlineAdd(adding, "Add person",
-      '<input type="text" name="name" class="ev-field" data-add-first maxlength="60" placeholder="Crew member name…" aria-label="Crew member name">'),
+      '<input type="text" class="sheet-person-name ev-field" name="name" data-add-first maxlength="60" placeholder="Crew member name…" aria-label="Crew member name">'),
     add: form => {
       const name = field(form, "name").trim();
       if (!name) return true;
@@ -193,7 +194,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     count: () => gearItems().length,
     empty: "No gear to pack yet.",
     addHtml: adding => inlineAdd(adding, "Add off-script gear",
-      '<input type="text" name="name" class="ev-field" data-add-first maxlength="80" placeholder="Gear item…" aria-label="Gear item">'),
+      '<input type="text" class="sheet-add-name ev-field" name="name" data-add-first maxlength="80" placeholder="Gear item…" aria-label="Gear item">'),
     add: form => {
       const name = field(form, "name").trim();
       if (!name) return true;
