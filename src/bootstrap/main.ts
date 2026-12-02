@@ -27,6 +27,7 @@ import { mountTagPanelsFeature } from "./wiring/production.ts";
 import { derivedRecordsPlan, mountBrollFeature, mountBrollPanelStateFeature } from "./wiring/broll.ts";
 import { mountFindFeature } from "./wiring/find.ts";
 import { mountCommentsLogicFeature } from "./wiring/comments.ts";
+import { mountSidekickFeature } from "./wiring/sidekick.ts";
 import { mountImportDialogFeature } from "./wiring/imports.ts";
 import { mountSaveStatusFeature } from "./wiring/save-status.ts";
 import { mountFileSavingFeature } from "./wiring/file-saving.ts";
@@ -103,6 +104,7 @@ function mountAndStart(wiring: ReturnType<typeof wireLegacyApp>): void {
   mountBrollPanelStateFeature();
   mountFindFeature();
   mountCommentsLogicFeature();
+  mountSidekickFeature();
   mountImportDialogFeature({ stampRow: sessionMerge.stampRow });
   mountSaveStatusFeature();
   mountFileSavingFeature();

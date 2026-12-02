@@ -69,6 +69,7 @@ import { onRootClick, routeRootClick, routeRootMouseDown } from "./editor.ts";
 import { changes, preferenceValues } from "./ports/preferences.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
 import { sharedSession } from "./session-owner.ts";
+import { closeProductionPanel } from "./flow.ts";
 
 const tags = owned<ReturnType<typeof mountTags>>();
 
@@ -111,7 +112,7 @@ export function mountTagPanelsFeature(): TagPanelMount {
 export const stopTagPanelsFeature = panelState.stop;
 
 export function tagPanelActions() {
-  return panelDefinitions(panelState.owner, portScreen, portPanels);
+  return panelDefinitions(panelState.owner, portScreen, { close: closeProductionPanel });
 }
 
 export function mountTagsFeature(): ReturnType<typeof mountTags> {

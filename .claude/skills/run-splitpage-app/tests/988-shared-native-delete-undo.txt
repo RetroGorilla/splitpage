@@ -28,7 +28,7 @@ key ctrl KeyY
 wait both('Hlo')
 expect caret(1)
 eval S.leave()
-click #wr-close
+jsclick #wr-close
 eval window.loadText=(title,audioText)=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'r1',audioText}]})],'native-deletion-runs.splitpage'));loadText('Formatted deletion run','<strong>ab</strong><em>cd</em>efg')
 wait F.state().title === 'Formatted deletion run'
 eval S.enter()

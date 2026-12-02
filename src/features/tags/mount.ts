@@ -217,7 +217,6 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
   listen(suggestEl, "mousedown", function (e) { e.preventDefault(); });
   listen(suggestEl, "click", function () { ports.acceptUntaggedMention(); });
 
-  listen(doc.getElementById("btn-production"), "click", function () { ports.runFromButton("panel-production"); });
   listen(doc.getElementById("production-close"), "click", ports.closeProductionPanel);
   life.release(ports.installEntity("production-panel"));
   listen(doc.getElementById("production-panel"), "keydown", function (e) {

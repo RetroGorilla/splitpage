@@ -58,7 +58,7 @@ sleep 300
 expect aud(0).indexOf('writerword') !== -1
 
 # --- closing writer by hand: the split view's undo is its own again -----------
-click #wr-close
+jsclick #wr-close
 sleep 400
 expect document.getElementById('writer').hidden
 key ctrl KeyZ

@@ -3,7 +3,7 @@ viewport 1280 720
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:2,title:'Combined writer',paragraphsDecided:true,sections:[{id:'s',name:'Harbour',firstSceneId:'a'}],rows:[{id:'a',audioText:'Alpha bravo',visualText:'Harbour view',status:'shot'},{id:'b',audioText:'Charlie delta',visualText:'Desk',paragraphStart:true}],comments:[]})],'combined.splitpage'))
 wait F.state().title === 'Combined writer'
-click #btn-comments
+jsclick #btn-comments
 click #btn-write
 wait W.on()
 expect !document.getElementById('comments-panel').hidden && !!document.querySelector('#wr-visual')

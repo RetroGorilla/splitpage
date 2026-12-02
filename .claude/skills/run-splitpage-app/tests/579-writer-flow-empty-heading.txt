@@ -42,7 +42,7 @@ key ctrl KeyZ
 expect F.state().sections[0].name === 'New name'
 eval W.place({anchor:hp(8),head:hp(0)})
 key Backspace
-click #wr-close
+jsclick #wr-close
 expect F.state().sections === undefined && F.state().rows[1].audioText === 'Alpha'
 key ctrl KeyZ
 expect F.state().sections[0].name === 'New name'

@@ -75,7 +75,7 @@ jsclick #btn-production
 wait !document.getElementById('production-panel').hidden
 sleep 300
 expect Math.abs(document.getElementById('production-panel').getBoundingClientRect().top - document.querySelector('.topbar-row').getBoundingClientRect().bottom) <= 1
-jsclick #btn-production
+jsclick #btn-split
 wait document.getElementById('production-panel').hidden
 sleep 300
 

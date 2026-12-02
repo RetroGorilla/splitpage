@@ -61,7 +61,10 @@ test("the shared header restores the existing controls when it unmounts", async 
   mounted.refresh();
   await Promise.resolve();
   assert.ok(h.document.body.classList.contains("writer-flow-open"));
-  assert.ok(close.closest(".topbar-row"));
+  assert.ok(h.document.body.classList.contains("flow-seg-bar"));
+  assert.ok(mode.closest(".flow-seg"), "Write stays in the production flow segment");
+  assert.equal(close.parentElement, originalParent, "close stays in the writer bar, where CSS hides it beside the segment");
+  assert.notEqual(close.textContent, "Split view");
   mounted.dispose();
   assert.equal(close.parentElement, originalParent);
   assert.equal(mode.outerHTML, originalMode);
@@ -70,4 +73,23 @@ test("the shared header restores the existing controls when it unmounts", async 
   writer.hidden = true;
   await Promise.resolve();
   assert.equal(h.document.body.classList.contains("writer-flow-bar"), false);
+});
+
+test("without the production flow segment the writer still moves Write and Split view beside the title", async (t) => {
+  const h = viewHarness();
+  t.after(() => h.window.close());
+  const mode = h.document.getElementById("btn-write") as HTMLElement;
+  const close = h.document.getElementById("wr-close") as HTMLElement;
+  const seg = h.document.querySelector(".flow-seg") as HTMLElement;
+  seg.before(mode);
+  seg.remove();
+  const mounted = mountFlowTopbar(h.window);
+  t.after(mounted.dispose);
+  (h.document.getElementById("writer") as HTMLElement).hidden = false;
+  mounted.refresh();
+  await Promise.resolve();
+  assert.equal(h.document.body.classList.contains("flow-seg-bar"), false);
+  assert.ok(close.closest(".topbar-row"));
+  assert.equal(close.textContent, "Split view");
+  assert.equal(mode.nextElementSibling, close);
 });

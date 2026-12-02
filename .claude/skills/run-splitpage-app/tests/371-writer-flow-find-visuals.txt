@@ -29,13 +29,13 @@ click #find-replace-all
 expect F.state().rows[0].visualText === 'Green sky' && F.state().rows[1].visualText === 'Green view' && F.state().rows[0].audioText === 'The fox'
 eval U.flush()
 expect U.sizes().undo === depth+1 && W.check().length === 0
-click #wr-close
+jsclick #wr-close
 expect document.getElementById('writer').hidden && document.getElementById('findbar').hidden
 click #btn-write
 key ctrl KeyF
 eval query('Green')
 expect document.getElementById('find-visuals').getAttribute('aria-pressed') === 'false' && document.getElementById('find-count').textContent === 'No matches'
-click #wr-close
+jsclick #wr-close
 key ctrl KeyF
 eval query('Green')
 expect document.getElementById('find-visuals').hidden && document.getElementById('find-count').textContent === '1 of 2'
