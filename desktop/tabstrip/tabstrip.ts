@@ -31,53 +31,83 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
   }
 
   function render(state: DesktopWireShellState | null) {
-    tabsEl.textContent = "";
     const tabs = (state && state.tabs) || [];
+    const current = tabsEl.children;
+    let sameTabs = current.length === tabs.length;
+    for (let i = 0; sameTabs && i < tabs.length; i++) {
+      sameTabs = (current[i] as HTMLElement).dataset.tabId === (tabs[i] as DesktopWireShellState["tabs"][number]).tabId;
+    }
+    if (sameTabs) {
+      for (let i = 0; i < tabs.length; i++) {
+        updateTabEl(current[i] as HTMLElement, state as DesktopWireShellState, tabs[i] as DesktopWireShellState["tabs"][number]);
+      }
+      return;
+    }
+    tabsEl.textContent = "";
     for (let i = 0; i < tabs.length; i++) {
       tabsEl.appendChild(buildTabEl(state as DesktopWireShellState, tabs[i] as DesktopWireShellState["tabs"][number]));
     }
   }
 
-  function buildTabEl(state: DesktopWireShellState, tab: DesktopWireShellState["tabs"][number]) {
-    const el = document.createElement("div");
-    el.className = "tab" + (tab.tabId === state.activeTabId ? " tab--active" : "");
-    el.setAttribute("role", "tab");
-    el.setAttribute("aria-selected", tab.tabId === state.activeTabId ? "true" : "false");
-    if (tab.crashed) el.className += " tab--crashed";
-    el.title = tab.crashed
+  function updateTabEl(el: HTMLElement, state: DesktopWireShellState, tab: DesktopWireShellState["tabs"][number]) {
+    const active = tab.tabId === state.activeTabId;
+    el.classList.toggle("tab--active", active);
+    el.classList.toggle("tab--crashed", !!tab.crashed);
+    el.setAttribute("aria-selected", active ? "true" : "false");
+    const tooltip = tab.crashed
       ? (tab.fullPathForTooltip || tab.title) + " — this tab stopped responding and was not reloaded"
       : (tab.fullPathForTooltip || tab.title) as string;
+    if (el.title !== tooltip) el.title = tooltip;
+
+    const titleEl = el.querySelector(".tab__title") as HTMLElement;
+    if (titleEl.textContent !== tab.title) titleEl.textContent = tab.title;
+    const closeBtn = el.querySelector(".tab__close") as HTMLElement;
+    closeBtn.setAttribute("aria-label", "Close " + tab.title);
+
+    const slot = el.querySelector(".tab__slot") as HTMLElement;
+    const wanted = tab.crashed ? "tab__broken" : tab.dirty ? "tab__dot" : "";
+    const shown = slot.firstElementChild;
+    if ((shown ? shown.className : "") === wanted) return;
+    slot.textContent = "";
+    if (wanted === "tab__broken") {
+      const broken = document.createElement("span");
+      broken.className = "tab__broken";
+      broken.textContent = "!";
+      broken.setAttribute("aria-label", "stopped responding");
+      slot.appendChild(broken);
+    } else if (wanted === "tab__dot") {
+      const dot = document.createElement("span");
+      dot.className = "tab__dot";
+      dot.setAttribute("aria-hidden", "true");
+      slot.appendChild(dot);
+    }
+  }
+
+  function buildTabEl(state: DesktopWireShellState, tab: DesktopWireShellState["tabs"][number]) {
+    const el = document.createElement("div");
+    el.className = "tab";
+    el.setAttribute("role", "tab");
     el.dataset.tabId = tab.tabId;
     el.draggable = true;
 
     const titleEl = document.createElement("span");
     titleEl.className = "tab__title";
-    titleEl.textContent = tab.title;
     el.appendChild(titleEl);
 
-    if (tab.crashed) {
-      const broken = document.createElement("span");
-      broken.className = "tab__broken";
-      broken.textContent = "!";
-      broken.setAttribute("aria-label", "stopped responding");
-      el.appendChild(broken);
-    } else if (tab.dirty) {
-      const dot = document.createElement("span");
-      dot.className = "tab__dot";
-      dot.setAttribute("aria-hidden", "true");
-      el.appendChild(dot);
-    }
+    const slot = document.createElement("span");
+    slot.className = "tab__slot";
+    el.appendChild(slot);
 
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "tab__close";
-    closeBtn.setAttribute("aria-label", "Close " + tab.title);
     closeBtn.textContent = "×";
     closeBtn.addEventListener("click", function (e) {
       e.stopPropagation();
       (bridge as DesktopTabStripBridge).closeTab(tab.tabId);
     });
     el.appendChild(closeBtn);
+    updateTabEl(el, state, tab);
 
     el.addEventListener("click", function () {
       (bridge as DesktopTabStripBridge).activateTab(tab.tabId);

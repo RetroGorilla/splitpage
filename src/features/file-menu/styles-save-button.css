@@ -11,6 +11,8 @@
   .save-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
+    min-width: 108px;
     height: 32px;
     padding: 0 var(--space-6);
     margin: 0 -2px;
@@ -31,6 +33,7 @@
     font-weight: 450;
   }
   .save-btn:hover { background: var(--hover); color: var(--text-dim); }
+  .save-btn[data-state="busy"] { color: var(--text-faint); }
   .save-btn[data-state="pending"] { color: var(--text-dim); }
   .save-btn[data-state="warn"] { color: var(--accent); }
   .save-btn:disabled { cursor: default; }

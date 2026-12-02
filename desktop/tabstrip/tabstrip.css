@@ -110,6 +110,15 @@ body {
   text-overflow: ellipsis;
 }
 
+.tab__slot {
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .tab__dot {
   flex: 0 0 auto;
   width: 6px;
@@ -117,6 +126,23 @@ body {
   border-radius: 50%;
   background: currentColor;
   opacity: 0.65;
+  animation: tab-dot-appear 380ms ease-out;
+}
+
+@keyframes tab-dot-appear {
+  0%, 65% { opacity: 0; }
+  100% { opacity: 0.65; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab__dot {
+    animation: tab-dot-appear-calm 380ms steps(1, end);
+  }
+
+  @keyframes tab-dot-appear-calm {
+    0% { opacity: 0; }
+    100% { opacity: 0.65; }
+  }
 }
 
 .tab--crashed .tab__title {
