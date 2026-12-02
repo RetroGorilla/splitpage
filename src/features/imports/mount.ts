@@ -26,6 +26,7 @@ export function mountImports(mount: { window: Window; ports: ImportsPorts }): { 
   });
   life.listen(window, "keydown", function (e) {
     if (e.key === "Escape" && !element("md-rows-modal").hidden) {
+      e.preventDefault();
       ports.finishMarkdownRowChoice("keep");
     }
   });
@@ -67,7 +68,7 @@ export function mountImports(mount: { window: Window; ports: ImportsPorts }): { 
     if (e.target.id === "import-modal") ports.closeImportModal();
   });
   life.listen(window, "keydown", function (e) {
-    if (e.key === "Escape" && !element("import-modal").hidden) ports.closeImportModal();
+    if (e.key === "Escape" && !element("import-modal").hidden) { e.preventDefault(); ports.closeImportModal(); }
   });
   return { dispose: life.dispose };
 }
@@ -92,7 +93,7 @@ export function mountGdoc(mount: { window: Window; ports: GdocPorts }): { dispos
     if (e.target.id === "gdoc-modal") ports.closeGdocModal();
   });
   life.listen(window, "keydown", function (e) {
-    if (e.key === "Escape" && !element("gdoc-modal").hidden) ports.closeGdocModal();
+    if (e.key === "Escape" && !element("gdoc-modal").hidden) { e.preventDefault(); ports.closeGdocModal(); }
   });
   return { dispose: life.dispose };
 }

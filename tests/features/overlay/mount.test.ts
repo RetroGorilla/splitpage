@@ -247,6 +247,23 @@ test("overlay: Writer Escape dismisses the ghost before closing and preserves in
   } finally { owner.dispose(); h.win.close(); }
 });
 
+test("overlay: Escape that a dialog takes leaves the Writer open behind it", () => {
+  const h = harness();
+  const owner = h.mount();
+  h.state.writer = true;
+  try {
+    h.view.state.dialog = true;
+    h.fire(h.win, "keydown", "Escape");
+    assert.deepEqual(h.calls, []);
+    h.view.state.dialog = false;
+    h.el("modal-input").addEventListener("keydown", (event) => { event.preventDefault(); }, { once: true });
+    h.fire(h.el("modal-input"), "keydown", "Escape");
+    assert.deepEqual(h.calls, []);
+    h.fire(h.win, "keydown", "Escape");
+    assert.deepEqual(h.calls, ["writer"]);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
 test("Writer permits keyboard focus on the occurrence control", () => {
   const h = harness();
   const owner = h.mount();

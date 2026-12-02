@@ -47,7 +47,7 @@ function closeHelp() {
     return;
   }
   if (helpReturnFocus && typeof helpReturnFocus.focus === "function") {
-    try { helpReturnFocus.focus(); } catch (e) {}
+    try { helpReturnFocus.focus({ preventScroll: true }); } catch (e) {}
   }
   helpReturnFocus = null;
 }

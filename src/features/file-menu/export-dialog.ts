@@ -577,7 +577,7 @@ function closeExportDialog() {
   modal.hidden = true;
   const back = returnFocusTo;
   returnFocusTo = null;
-  if (back && document.contains(back) && typeof (back as HTMLElement).focus === "function") (back as HTMLElement).focus();
+  if (back && document.contains(back) && typeof (back as HTMLElement).focus === "function") (back as HTMLElement).focus({ preventScroll: true });
 }
 
 function exportChosen() {

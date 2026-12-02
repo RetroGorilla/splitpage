@@ -1481,7 +1481,7 @@ export function closeBrollPage(andThen?: () => void) {
   if (andThen) { andThen(); return; }
   const back = pageReturnFocus;
   pageReturnFocus = null;
-  if (back && document.body.contains(back) && (back as HTMLElement).offsetParent !== null) (back as HTMLElement).focus();
+  if (back && document.body.contains(back) && (back as HTMLElement).offsetParent !== null) (back as HTMLElement).focus({ preventScroll: true });
   else {
     const btn = document.getElementById(pagePanelWasOpen ? "broll-open-page" : "btn-broll");
     if (btn) btn.focus();

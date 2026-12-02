@@ -82,7 +82,8 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
         if (back) ports.focus(back);
       });
       listen(win, "keydown", function (e) {
-        if (!ports.writerOpen() || e.key !== "Escape") return;
+        if (!ports.writerOpen() || e.key !== "Escape" || e.defaultPrevented) return;
+        if (inFront(["dialog"], ports.screen())) return;
         if (ports.hasTagGhost()) { ports.hideTagGhost(); return; }
         ports.closeWriter();
       });
