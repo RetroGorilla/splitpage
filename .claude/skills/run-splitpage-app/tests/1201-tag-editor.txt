@@ -6,6 +6,7 @@ eval window.c=function(i){return document.querySelectorAll('#rows .row')[i].quer
 eval window.lastScroll=performance.now();addEventListener('scroll',function(){window.lastScroll=performance.now();},true);true
 expect outer(0).getAttribute('contenteditable') === 'false'
 click #rows .row:nth-of-type(1) [data-tag-cat="sound"]
+wait !document.getElementById('root').getAnimations().some(a=>a.transitionProperty==='padding-right')
 wait !document.getElementById('tag-edit-action').hidden
 expect document.getElementById('tag-edit-action').textContent === 'Edit tag'
 click #tag-edit-action
@@ -29,8 +30,12 @@ key ctrl KeyZ
 expect outer(0).querySelector('.tag-anchor') === null && outer(0).dataset.tagName === 'Weather'
 key ctrl KeyY
 expect outer(0).querySelector('[data-tag-cat="prop"]') !== null
+# why: Redo animates the rows, so a coordinate measured during the repaint can miss the tag.
+wait c(1).closest('.row').getAnimations().length === 0
 click #rows .row:nth-of-type(2) [data-tag-cat="sound"]
+wait !document.getElementById('tag-edit-action').hidden
 click #tag-edit-action
+expect outer(1).getAttribute('contenteditable') === 'true'
 eval c(1).focus(); var r=document.createRange();r.setStart(outer(1).firstChild,8);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r); true
 wait performance.now() - window.lastScroll > 400
 press [cable t
@@ -69,14 +74,17 @@ eval (function(){var el=c(2);el.focus();var r=document.createRange();r.selectNod
 click #rows .row:nth-of-type(3) .tb-tag
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="location"]
 expect c(2).querySelector('[data-tag-cat="location"] [data-tag-cat="sound"]') !== null
-click #btn-write
+eval (function(){window.writerGlide=function(){return document.querySelector('#writer .writer-scroll').getAnimations().find(a=>a.id==='flow-stage');};document.getElementById('btn-write').click();return Promise.resolve().then(function(){var a=writerGlide();a.pause();a.currentTime=0;return true;});})()
 wait W.on()
 eval W.openVisual('r3'); window.v=function(){return document.querySelector('.wr-flow-visual-text');}; true
+expect Math.abs(v().closest('.wr-flow-visual-box').getBoundingClientRect().top - document.querySelector('#writer-doc .wr-beat[data-id="r3"]').getBoundingClientRect().bottom - 8) < 1
 click .wr-flow-visual-text [data-tag-cat="sound"]
 click #tag-edit-action
 eval selectWords(v().querySelector('[data-tag-cat="sound"]'),8,16)
 click .wr-flow-visual-tag
 wait document.querySelector('.wr-flow-visual-box [data-tags-open="true"]') !== null
+eval writerGlide().finish()
+wait !writerGlide()
 shot 1201-writer-picker
 click .wr-flow-visual-box .tag-toolbar-choice[data-tag-cat="prop"]
 expect v().querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'

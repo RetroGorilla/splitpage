@@ -2,8 +2,7 @@
 # and the Writer arriving and leaving", openPrompter/closePrompter in
 # 20-teleprompter.js, openWriter/closeWriter in 19-writer.js).
 #
-# Both fade in over the view they cover and back out, on the shared motion
-# tokens. What this suite holds them to is what the issues asked for:
+# why: Present fades on its overlay, while the Writer's opaque overlay covers Split as the text glides (#1948).
 #
 # - the fade really runs (a CSS transition on opacity, the value mid-way
 #   between 0 and 1) and `hidden` still flips in the open/close call itself,
@@ -16,13 +15,9 @@
 # - Present stops playback and releases the wake lock at once, and when it is
 #   fullscreen it holds, opaque, until the browser is out of fullscreen, and
 #   only then fades;
-# - the side panels a mode closes leave inside the mode's own arrival.
+# why: The sidekick keeps its open state across Split and Writer (#1949).
 #
-# The fades are 180ms/120ms, far too short to sample reliably through a driver
-# round trip, so most sections slow them down: __slow(ms) sets --dur-enter and
-# --dur-exit inline on #prompter and #writer. The transitions read the tokens
-# through var(), so this is exactly the motion the app runs, only longer, and
-# nothing outside the two elements is slowed. __fast() takes it back off.
+# why: Slowing Present through its CSS tokens lets the driver sample the real fade between commands.
 #
 # A fade OUT can read its starting value for a frame or two after it starts
 # (SKILL.md, "A CSS fade-out reads its starting value..."), so mid-departure
@@ -38,7 +33,7 @@ goto /index.html
 sleep 500
 wait document.querySelectorAll('#rows .row').length > 0
 
-eval (function(){window.__st=function(){return window.__splitpageFormats.state();};window.__fx=function(id){var el=document.getElementById(id);var cs=getComputedStyle(el);var a=el.getAnimations().filter(function(x){return x.transitionProperty==='opacity';});return {hidden:el.hidden,inert:el.inert,display:cs.display,opacity:parseFloat(cs.opacity),pe:cs.pointerEvents,fading:a.length,holding:el.classList.contains('is-holding'),locked:document.body.classList.contains('prompter-open')};};window.__slow=function(ms){['prompter','writer'].forEach(function(id){var s=document.getElementById(id).style;s.setProperty('--dur-enter',ms+'ms');s.setProperty('--dur-exit',ms+'ms');});return true;};window.__fast=function(){['prompter','writer'].forEach(function(id){var s=document.getElementById(id).style;s.removeProperty('--dur-enter');s.removeProperty('--dur-exit');});return true;};window.__mid=function(id){return new Promise(function(res){var n=0;function t(){n++;var f=__fx(id);if((f.opacity>0&&f.opacity<1)||n>=90){f.frames=n;res(f);return;}requestAnimationFrame(t);}requestAnimationFrame(t);});};window.__center=function(){var x=innerWidth/2,y=innerHeight/2;var el=document.elementFromPoint(x,y);return el?(el.closest('#prompter')?'prompter':el.closest('#writer')?'writer':'page'):'none';};window.__playing=function(){return document.getElementById('pp-play').classList.contains('is-active');};window.__space=function(){(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true,cancelable:true}));return true;};return true;})()
+eval (function(){window.__st=function(){return window.__splitpageFormats.state();};window.__fx=function(id){var el=document.getElementById(id);var cs=getComputedStyle(el);var a=el.getAnimations().filter(function(x){return x.transitionProperty==='opacity';});return {hidden:el.hidden,inert:el.inert,display:cs.display,opacity:parseFloat(cs.opacity),pe:cs.pointerEvents,fading:a.length,holding:el.classList.contains('is-holding'),locked:document.body.classList.contains('prompter-open')};};window.__slow=function(ms){var s=document.getElementById('prompter').style;s.setProperty('--dur-enter',ms+'ms');s.setProperty('--dur-exit',ms+'ms');return true;};window.__fast=function(){var s=document.getElementById('prompter').style;s.removeProperty('--dur-enter');s.removeProperty('--dur-exit');return true;};window.__mid=function(id){return new Promise(function(res){var n=0;function t(){n++;var f=__fx(id);if((f.opacity>0&&f.opacity<1)||n>=90){f.frames=n;res(f);return;}requestAnimationFrame(t);}requestAnimationFrame(t);});};window.__center=function(){var x=innerWidth/2,y=innerHeight/2;var el=document.elementFromPoint(x,y);return el?(el.closest('#prompter')?'prompter':el.closest('#writer')?'writer':'page'):'none';};window.__playing=function(){return document.getElementById('pp-play').classList.contains('is-active');};window.__space=function(){(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true,cancelable:true}));return true;};return true;})()
 expect typeof window.__fx === 'function'
 
 # =============================================================================
@@ -56,7 +51,7 @@ expect window.__ruleText('.prompter:not([hidden]), .writer:not([hidden])').index
 # at rest, leaving is the shorter of the two, as everywhere else in the app
 expect getComputedStyle(document.getElementById('prompter')).transitionProperty == opacity, display
 expect getComputedStyle(document.getElementById('prompter')).transitionDuration == 0.12s, 0.12s
-expect getComputedStyle(document.getElementById('writer')).transitionDuration == 0.12s, 0.12s
+expect getComputedStyle(document.getElementById('writer')).transitionProperty == none
 # opacity only, never a transform: Mirror/Flip are transforms on the scroller
 # and must not be overwritten, and nothing may measure differently mid-fade
 expect getComputedStyle(document.getElementById('prompter')).transform == none
@@ -208,27 +203,29 @@ jsclick #pp-close
 wait __fx('prompter').display === 'none'
 
 # =============================================================================
-# The Writer arriving: fades in, and the caret is there to type into at once
+# why: The Writer takes input on the first frame of its text glide.
 # =============================================================================
-eval __slow(6000)
-eval (function(){var c=Array.from(document.querySelectorAll('#rows .audio-cell .cell-editable')).at(-1);c.focus();var rr=document.createRange();rr.selectNodeContents(c);rr.collapse(false);getSelection().removeAllRanges();getSelection().addRange(rr);document.getElementById('btn-write').click();window.__win0=__fx('writer');var a=document.activeElement;window.__win0.caretIn=!!(a&&a.classList&&a.id==='writer-doc');window.__win0.lastId=__st().rows[__st().rows.length-1].id;window.__win0.caretRow=window.__writerFlowTest.selection().head.rowId;return JSON.stringify(window.__win0);})()
+eval window.__glide=function(selector){return document.querySelector(selector).getAnimations().find(function(a){return a.id==='flow-stage';});};true
+eval window.__middleGlide=function(selector){var a=__glide(selector);if(!a)return null;a.pause();var d=a.effect.getTiming().duration;a.currentTime=d/2;var style=getComputedStyle(a.effect.target);return {duration:d,opacity:Number(style.opacity),shift:new DOMMatrixReadOnly(style.transform).m41};};true
+eval (function(){var c=Array.from(document.querySelectorAll('#rows .audio-cell .cell-editable')).at(-1);c.focus();var rr=document.createRange();rr.selectNodeContents(c);rr.collapse(false);getSelection().removeAllRanges();getSelection().addRange(rr);document.getElementById('btn-write').click();window.__win0=__fx('writer');var a=document.activeElement;window.__win0.caretIn=!!(a&&a.classList&&a.id==='writer-doc');window.__win0.lastId=__st().rows[__st().rows.length-1].id;window.__win0.caretRow=window.__writerFlowTest.selection().head.rowId;return Promise.resolve().then(function(){window.__win1=__middleGlide('#writer .writer-scroll');return JSON.stringify([window.__win0,window.__win1]);});})()
 expect window.__win0.hidden === false
 expect window.__win0.inert === false
-expect window.__win0.fading == 1
+expect window.__win0.display === 'flex' && window.__win0.opacity === 1 && window.__win0.fading === 0
 # the caret landed in the open call: every demo scene has narration, so at the
 # end of the last one
 expect window.__win0.caretIn
 expect window.__win0.caretRow === window.__win0.lastId
-eval (async function(){window.__win1=await __mid('writer');return JSON.stringify(window.__win1);})()
-expect window.__win1.opacity > 0
-expect window.__win1.opacity < 1
+expect window.__win1.duration === 210
+expect window.__win1.opacity > 0.6 && window.__win1.opacity < 1
+expect window.__win1.shift < 0 && window.__win1.shift > -16
 shot 150-writer-arriving
 # typing during the fade lands, and in the document
 press  Typed mid-fade.
-expect __fx('writer').opacity < 1
+expect __glide('#writer .writer-scroll').playState === 'paused' && __fx('writer').opacity === 1
 expect document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]').textContent.indexOf('Typed mid-fade.') >= 0
 expect __st().rows[__st().rows.length-1].audioText.indexOf('Typed mid-fade.') >= 0
-wait __fx('writer').opacity === 1 && __fx('writer').fading === 0
+eval __glide('#writer .writer-scroll').finish()
+wait !__glide('#writer .writer-scroll')
 
 # =============================================================================
 # The Writer closing: the save comes first, before anything about leaving
@@ -242,10 +239,8 @@ wait __fx('writer').opacity === 1 && __fx('writer').fading === 0
 eval (function(){var p=document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]');p.appendChild(document.createTextNode(' Unsynced tail.'));window.__order=[];var id=window.__win0.lastId;var has=function(){return __st().rows.find(function(r){return r.id===id;}).audioText.indexOf('Unsynced tail.')>=0;};window.__hasTail=has;document.getElementById('writer-doc').addEventListener('focusout',function(){window.__order.push('focusout:'+has());},{once:true});var w=document.getElementById('writer');var d=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'hidden');Object.defineProperty(w,'hidden',{configurable:true,get:function(){return d.get.call(this);},set:function(v){if(v)window.__order.push('hide:'+has()+':fading='+this.getAnimations().length);d.set.call(this,v);}});return has();})()
 expect window.__hasTail() === false
 expect document.activeElement.id === 'writer-doc'
-# jsclick, not click: a real click on Close would blur the paragraph on
-# mousedown, before closeWriter() runs at all. This is the path Escape takes,
-# with the caret still in the paragraph when the close begins.
-jsclick #wr-close
+# why: A scripted click keeps focus in the paragraph until the close runs, as Escape does.
+eval (function(){document.getElementById('wr-close').click();return Promise.resolve().then(function(){window.__split=__middleGlide('#rows');return JSON.stringify(window.__split);});})()
 eval JSON.stringify(window.__order)
 # saved before the focus left, saved before the hide, and no fade had begun
 expect window.__order[0] == focusout:true
@@ -254,47 +249,50 @@ expect window.__hasTail()
 # and on screen in the split view, which was painted in the close
 expect Array.prototype.some.call(document.querySelectorAll('#rows .audio-cell .cell-editable'), function(c){return c.textContent.indexOf('Unsynced tail.')>=0;})
 eval (function(){delete document.getElementById('writer').hidden;return document.getElementById('writer').hidden;})()
-eval (async function(){window.__wout1=await __mid('writer');window.__wout1.center=__center();window.__wout1.active=!!document.activeElement.closest('#rows');return JSON.stringify(window.__wout1);})()
+eval (function(){window.__wout1=__fx('writer');window.__wout1.center=__center();window.__wout1.active=!!document.activeElement.closest('#rows');return JSON.stringify(window.__wout1);})()
 expect window.__wout1.hidden === true
 expect window.__wout1.inert === true
 expect window.__wout1.pe == none
-expect window.__wout1.display == flex
-expect window.__wout1.opacity < 1
+expect window.__wout1.display === 'none' && window.__wout1.fading === 0
+expect window.__split.duration === 210 && window.__split.opacity > 0.6 && window.__split.opacity < 1
+expect window.__split.shift > 0 && window.__split.shift < 16
 expect window.__wout1.center == page
 # nothing in the fading writer holds the focus to type into
 expect window.__wout1.active
 shot 150-writer-leaving
 # a real click during the fade lands in the split view, and typing there too
 click #rows .row .audio-cell .cell-editable
-expect __fx('writer').display == flex
+expect __fx('writer').display === 'none' && __glide('#rows').playState === 'paused'
 expect document.activeElement.closest('#rows') !== null
 press  After.
 expect document.activeElement.textContent.indexOf('After.') >= 0
 eval document.activeElement.blur()
-wait __fx('writer').display === 'none'
-
-eval __fast()
+eval __glide('#rows').finish()
+wait !__glide('#rows')
 
 # =============================================================================
-# The side panels a mode closes leave inside its arrival: their slide-out is
-# started by the same click and is over before the mode has finished fading in
+# why: Production is a separate workspace, and Present still closes the sidekick with a slide.
 # =============================================================================
-eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
-wait !document.getElementById('production-panel').hidden
-sleep 400
-eval (function(){document.getElementById('btn-write').click();var p=document.getElementById('production-panel').getAnimations().filter(function(a){return a.transitionProperty==='transform';});var w=document.getElementById('writer').getAnimations().filter(function(a){return a.transitionProperty==='opacity';});window.__pan={panelHidden:document.getElementById('production-panel').hidden,panel:p.length,writer:w.length,pd:p.length?p[0].effect.getTiming().duration:-1,wd:w.length?w[0].effect.getTiming().duration:-1};return JSON.stringify(window.__pan);})()
-expect window.__pan.panelHidden
-expect window.__pan.panel == 1
-expect window.__pan.writer == 1
-expect window.__pan.pd > 0
-expect window.__pan.pd <= window.__pan.wd
-wait __fx('writer').fading === 0
+expect document.getElementById('comments-panel').hidden
+jsclick #btn-production
+wait document.body.dataset.flowStep === 'production' && !document.getElementById('workspace').hidden
+eval (function(){document.getElementById('btn-write').click();return Promise.resolve().then(function(){window.__pan=__middleGlide('#writer .writer-scroll');return JSON.stringify(window.__pan);});})()
+expect document.body.dataset.flowStep === 'write' && document.getElementById('workspace').hidden
+expect __fx('writer').opacity === 1 && window.__pan.shift < 0 && window.__pan.shift > -16
+expect document.getElementById('comments-panel').hidden
 jsclick #wr-close
 wait __fx('writer').display === 'none'
 
 eval if(document.getElementById('comments-panel').hidden) document.getElementById('btn-comments').click();true
 wait !document.getElementById('comments-panel').hidden
 sleep 400
+jsclick #btn-write
+expect !document.getElementById('comments-panel').hidden
+expect !document.getElementById('comments-panel').getAnimations().some(function(a){return a.transitionProperty==='transform';})
+jsclick #wr-close
+wait __fx('writer').display === 'none'
+expect !document.getElementById('comments-panel').hidden
+wait !document.getElementById('comments-panel').getAnimations().some(function(a){return a.transitionProperty==='transform';})
 eval (function(){document.getElementById('btn-present').click();var p=document.getElementById('comments-panel').getAnimations().filter(function(a){return a.transitionProperty==='transform';});var w=document.getElementById('prompter').getAnimations().filter(function(a){return a.transitionProperty==='opacity';});window.__pan2={panel:p.length,writer:w.length,pd:p.length?p[0].effect.getTiming().duration:-1,wd:w.length?w[0].effect.getTiming().duration:-1};return JSON.stringify(window.__pan2);})()
 expect window.__pan2.panel == 1
 expect window.__pan2.writer == 1

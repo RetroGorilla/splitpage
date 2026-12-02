@@ -58,7 +58,9 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   button.textContent = "Visual";
   button.title = "Edit this beat's visual";
   toolbar?.append(button);
-  parent?.append(note, box);
+  parent?.append(note);
+  // why: The Writer scroll area's entry glide changes the containing block of fixed descendants.
+  (root.closest("#writer") ?? parent)?.append(box);
   let target: FlowRange | null = null;
   let first = false;
   let saveSelection: ((html: string) => FlowRange | null) | null = null;
