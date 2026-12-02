@@ -19,6 +19,7 @@ import { scheduleBrollRefresh, updateBrollBadge } from "./broll.ts";
 import { captureReplyDrafts, commentsChanged, renderComments } from "../../features/comments/comments.ts";
 import { paintWriterForScreen, writerControls } from "./writer.ts";
 import { nativeEditorActive } from "./shared-session.ts";
+import { renderWorkspace } from "./ports/workspace.ts";
 
 let stopPanels: (() => void) | null = null;
 
@@ -31,6 +32,7 @@ export function updateTagBadges(): void {
 function refreshTagViews(): void {
   updateTagBadges();
   renderProduction();
+  renderWorkspace();
 }
 
 function clockChanged(change: { key: string }): void {
@@ -58,12 +60,14 @@ export function mountPanelListenersFeature(): void {
         updateTagBadges();
         scheduleBrollRefresh();
         renderProduction();
+        renderWorkspace();
         captureReplyDrafts();
         renderComments();
         refreshGalleryOverlay();
       } else if (kind === "tags") {
         updateTagBadges();
         renderProduction();
+        renderWorkspace();
       } else if (kind === "row") {
         refreshGalleryOverlay();
       }
@@ -84,7 +88,10 @@ export function mountPanelListenersFeature(): void {
       const { docFields } = changes;
       const people = docFields.includes("people"), tags = docFields.includes("productionTags"), shots = docFields.includes("brollShots");
       if ((people || shots) && !tags) refreshTagViews();
-      if (people || tags || shots) runBrollRefresh();
+      if (people || tags || shots) {
+        runBrollRefresh();
+        renderWorkspace();
+      }
     }),
     onRefresh((jobs) => {
       if (!documentReader.current()) return;
@@ -95,6 +102,7 @@ export function mountPanelListenersFeature(): void {
       }
       if (jobs.has("writerStats")) writerControls()?.updateWriterStats();
       if (jobs.has("broll")) runBrollRefresh();
+      if (jobs.has("production") || jobs.has("broll")) renderWorkspace();
     }),
     historyOwner().onHistoryChange(renderHistoryPanel),
     onPreferenceChange(clockChanged)

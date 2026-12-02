@@ -4,9 +4,9 @@ import { owned } from "../../features/routing/owned.ts";
 import { sidekickActions as definitions } from "../../features/sidekick/actions.ts";
 import { startSidekick } from "../../features/sidekick/mount.ts";
 import type { SidekickMount } from "../../features/sidekick/ports.ts";
-import { revealProductionItem } from "../../features/tags/panels.ts";
 import { productionFootage } from "./broll.ts";
 import { showFlowStep } from "./flow.ts";
+import { openWorkspace, openWorkspaceInspector } from "./ports/workspace.ts";
 import { actions, runFromButton } from "./ports/actions.ts";
 import { documentReader } from "./ports/document.ts";
 import { focus } from "./ports/editing.ts";
@@ -15,6 +15,7 @@ import { production } from "./ports/production.ts";
 import { screen } from "./ports/screen.ts";
 
 const sidekick = owned<SidekickMount>();
+const POST_KEY = /^(vfx|sound) /;
 
 export function mountSidekickFeature(): SidekickMount {
   return sidekick.replace(() => startSidekick(window, {
@@ -26,11 +27,14 @@ export function mountSidekickFeature(): SidekickMount {
     openWorkspace: showFlowStep,
     openComments: openCommentsPanel,
     showComment: (id) => { jumpToComment(id); },
-    openBroll: () => { runFromButton("panel-broll"); },
-    openShot: (id) => { productionFootage.open(id); },
-    revealTag: (rowId, key) => {
-      showFlowStep("production");
-      revealProductionItem(rowId, key);
+    openBroll: () => { openWorkspace("production", "broll"); },
+    openShot: (id) => {
+      openWorkspace("production", "broll");
+      openWorkspaceInspector(id);
+    },
+    revealTag: (_rowId, key) => {
+      openWorkspace(POST_KEY.test(key) ? "post" : "production");
+      openWorkspaceInspector(key);
     },
     revealRow: (rowId) => { actions.invoke("reveal-row", "button", rowId); },
     runFromButton

@@ -160,8 +160,29 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     view.inspect(inspectorBody, inspection);
   }
 
+  const timers: Window = window;
+  let pressing = false;
+  let renderHeld = false;
+  let heldTimer = 0;
+
+  function endPress(): void {
+    if (!pressing) return;
+    pressing = false;
+    if (!renderHeld || heldTimer) return;
+    heldTimer = timers.setTimeout(() => {
+      heldTimer = 0;
+      if (!renderHeld || pressing) return;
+      render();
+    }, 0);
+  }
+
   function render(): void {
     if (!lifetime.active()) return;
+    if (pressing) {
+      renderHeld = true;
+      return;
+    }
+    renderHeld = false;
     const nextKind = ports.getKind();
     const views = nextKind === null ? [] : ports.getViews(nextKind);
     const requestedId = nextKind === null ? undefined : ports.getViewId(nextKind);
@@ -268,6 +289,14 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   lifetime.listen(csv, "click", () => { if (kind && view) ports.exportCsv?.(kind, view.id); });
   lifetime.listen(print, "click", () => { if (kind && view) ports.print?.(kind, view.id); });
   lifetime.listen(close, "click", closeInspector);
+  lifetime.listen(sheet, "pointerdown", () => { pressing = true; }, true);
+  lifetime.listen(window, "pointerup", endPress, true);
+  lifetime.listen(window, "pointercancel", endPress, true);
+  lifetime.listen(window, "blur", endPress);
+  lifetime.release(() => {
+    if (heldTimer) timers.clearTimeout(heldTimer);
+    heldTimer = 0;
+  });
   lifetime.listen(document, "keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || inspection === null) return;
     const focused = document.activeElement;

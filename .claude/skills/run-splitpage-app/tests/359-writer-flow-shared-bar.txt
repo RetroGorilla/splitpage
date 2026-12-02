@@ -21,12 +21,12 @@ expect !visible('wr-size')
 click #btn-write
 wait W.on()
 click #btn-production
-wait !W.on() && !document.getElementById('production-panel').hidden
-expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true' && document.body.getAttribute('data-flow-step') === 'production'
+wait !W.on() && !document.getElementById('workspace').hidden
+expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true' && document.body.getAttribute('data-flow-step') === 'production' && document.getElementById('production-panel').hidden
 click #btn-production
 sleep 300
-expect !document.getElementById('production-panel').hidden && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+expect !document.getElementById('workspace').hidden && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
 click #btn-post
-wait document.body.getAttribute('data-flow-step') === 'post' && !document.getElementById('production-panel').hidden
+wait document.body.getAttribute('data-flow-step') === 'post' && !document.getElementById('workspace').hidden
 click #btn-split
-wait document.getElementById('production-panel').hidden && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'
+wait document.getElementById('workspace').hidden && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'

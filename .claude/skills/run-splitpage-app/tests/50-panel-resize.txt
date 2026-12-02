@@ -46,7 +46,7 @@ expect window.__panelWidth('comments-panel') === 333
 # every panel starts at the B boards' 488 (#169) — same clamp range
 # (280-720) for all five, and each remembers its own width from there.
 # =============================================================================
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 300
 expect window.__panelWidth('production-panel') === 488
 jsclick #btn-gear
@@ -64,7 +64,7 @@ expect window.__panelWidth('history-panel') === 488
 # drag never starts a text selection or a scene drag underneath — the
 # handle's mousedown calls preventDefault()
 # =============================================================================
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 300
 expect window.__dragHandle('production-panel-resize-handle', 500, 470) === true
 
@@ -92,7 +92,7 @@ jsclick #btn-comments
 sleep 300
 expect window.__panelWidth('comments-panel') === 333
 expect document.getElementById('production-panel').hidden
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 300
 expect window.__panelWidth('production-panel') === 618
 
@@ -133,7 +133,7 @@ eval (function(){window.__panelWidth=function(id){return parseFloat(getComputedS
 jsclick #btn-gear
 sleep 300
 expect window.__panelWidth('gear-panel') === 388
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 300
 expect window.__panelWidth('production-panel') === 618
 jsclick #btn-comments

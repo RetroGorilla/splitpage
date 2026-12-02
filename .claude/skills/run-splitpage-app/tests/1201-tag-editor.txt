@@ -88,7 +88,7 @@ key ctrl KeyZ
 expect !F.state().rows[3].visualText.includes('data-tag-cat="prop"')
 jsclick #wr-close
 wait !W.on()
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 jsclick #production-modes [data-group="cat"]
 eval (function(){var card=document.querySelector('#production-list .tag-entity[data-key="prop umbrella"]');if(!card.classList.contains('is-expanded'))card.querySelector('[data-action="tag-expand"]').click();return true;})()

@@ -1,0 +1,145 @@
+# The full-width Production and Post workspaces (Slice 6): the top bar moves
+# Split -> Production (Items, B-roll, Prep, Shoot, People, Packing) -> Post
+# (All post, VFX & graphics, Music & SFX, Assets & paths) -> Split; the page
+# fills the window with the script and any side panel out of the way; opening
+# the Beat sidekick or the writer leaves it; columns resize, reorder and reset;
+# Jump to beat goes back to the script; a Notes edit in the B-roll inspector
+# saves and the click that ended it still lands. Every `eval` is one line.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} window.__opened = []; window.open = function (url) { window.__opened.push(url); return null; }; window.__copied = []; try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function (t) { window.__copied.push(t); return Promise.resolve(); } } }); } catch (e) {} return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writerFlowTest; var tag = function (cat, name, text) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + text + '</span>'; }; var key = function (id) { return '<span class="broll-key" data-broll-id="' + id + '" contenteditable="false">B-roll:</span>'; }; var doc = { schema: 2, title: 'Harbour sheets', rows: [{ id: 'r1', visualText: 'Host at the ' + tag('location', 'Harbour', 'harbour') + ' wall.<br>' + key('bs1') + ' gulls over the ' + tag('prop', 'Fishing nets', 'nets') + '<br>' + key('bs2') + ' boats at dawn', audioText: 'Every morning the town wakes to the same sound.', status: 'todo' }, { id: 'r2', visualText: key('bs3') + ' steam off the ' + tag('prop', 'Kettle', 'kettle') + ' and a ' + tag('gear', 'Tripod', 'tripod'), audioText: 'Inside, the cafe has been open since five.', status: 'todo' }, { id: 'r3', visualText: 'Interview, two shot. ' + tag('vfx', 'Lower third', 'lower third') + ' ' + tag('sound', 'Gull ambience', 'gulls'), audioText: 'Mara has mended nets on this quay for thirty years.', status: 'todo' }], people: [{ id: 'p1', name: 'Jordan Sato' }, { id: 'p2', name: 'Ada Brenner' }], productionTags: [{ cat: 'prop', name: 'Fishing nets', status: 'have', owner: 'p1' }, { cat: 'prop', name: 'Kettle', status: 'sourcing' }, { cat: 'location', name: 'Harbour' }, { cat: 'gear', name: 'Tripod' }, { cat: 'vfx', name: 'Lower third', path: 'https://example.com/lower-third' }, { cat: 'sound', name: 'Gull ambience', path: 'edit/sfx/gulls.wav' }], brollShots: [{ id: 'bs1', name: 'gulls over the nets', status: 'unshot', location: 'Harbour', owner: 'p1', props: [{ name: 'Fishing nets' }] }, { id: 'bs2', name: 'boats at dawn', status: 'unshot', location: 'Harbour', owner: 'p2' }, { id: 'bs3', name: 'steam off the kettle', status: 'unshot', location: 'Cafe', props: [{ name: 'Kettle' }] }], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'harbour-sheets.splitpage')); return true; })()
+wait F.state().title === 'Harbour sheets' && document.querySelector('#rows .row[data-id="r3"]')
+eval (function(){ window.__ws = function () { var w = document.getElementById('workspace'); return !w.hidden && document.body.classList.contains('ws-sheet'); }; window.__shown = function (id) { var e = document.getElementById(id); return !!e && !e.hidden; }; window.__tabs = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace .sheet-tab'), function (t) { return t.firstChild.textContent; }).join('|'); }; window.__tab = function () { var t = document.querySelector('#workspace .sheet-tab[aria-selected="true"]'); return t ? t.getAttribute('data-view-id') : ''; }; window.__full = function () { var r = document.getElementById('workspace').getBoundingClientRect(); return r.width > 0 && Math.abs(r.left) < 1 && Math.abs(r.right - document.documentElement.clientWidth) < 1; }; window.__step = function () { return document.body.getAttribute('data-flow-step'); }; window.__rowsGone = function () { return getComputedStyle(document.getElementById('rows')).display === 'none' && getComputedStyle(document.querySelector('.col-head')).display === 'none' && getComputedStyle(document.querySelector('.add-row-bar')).display === 'none'; }; window.shot = function (id) { return F.state().brollShots.filter(function (s) { return s.id === id; })[0]; }; window.brow = function (id) { return document.querySelector('#workspace tr.srow[data-id="' + id + '"]'); }; window.__mid = function (el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }; return true; })()
+
+# ---- 1. Split -> Production: full width, every tab in order ---------------
+expect __step() === 'split' && !__ws()
+click #btn-production
+wait __ws() && __step() === 'production'
+expect __tabs() === 'Items|B-roll|Prep|Shoot|People|Packing'
+expect __tab() === 'items'
+expect __full() && __rowsGone()
+expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+expect !document.body.classList.contains('panel-open') && !__shown('production-panel')
+expect !document.getElementById('workspace').hasAttribute('role') && !document.getElementById('workspace').hasAttribute('aria-modal')
+wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 4
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1') && !!brow('bs3')
+click #workspace [data-group-by="prop"]
+wait document.querySelector('#workspace [data-group-by="prop"]').getAttribute('aria-pressed') === 'true'
+expect Array.prototype.map.call(document.querySelectorAll('#workspace tr.sgrp'), function (g) { return g.firstChild.firstChild.textContent; }).join('|').indexOf('Fishing nets') !== -1
+click #workspace .sheet-tab[data-view-id="prep"]
+wait __tab() === 'prep' && document.querySelectorAll('#workspace .tag-sheet').length === 1
+click #workspace .sheet-tab[data-view-id="shoot"]
+wait __tab() === 'shoot' && document.querySelectorAll('#workspace .tag-sheet').length === 1
+click #workspace .sheet-tab[data-view-id="people"]
+wait __tab() === 'people' && document.querySelectorAll('#workspace .tag-sheet').length === 1
+click #workspace .sheet-tab[data-view-id="packing"]
+wait __tab() === 'packing' && !!document.querySelector('#workspace tr.srow[data-key="gear tripod"]')
+
+# ---- 2. B-roll Notes: the edit saves and the next click still lands -------
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1')
+click #workspace tr.srow[data-id="bs1"] .broll-sheet-c-desc
+wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs1"]')
+caret #workspace .broll-insp-notes[data-id="bs1"]
+type Bring the long lens
+wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-c-notes').textContent === 'Bring the long lens'
+mouse click __mid(brow('bs2').querySelector('.broll-sheet-c-desc'))
+wait (shot('bs1').notes || '') === 'Bring the long lens'
+wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs2"]')
+expect brow('bs2').classList.contains('active') && !brow('bs1').classList.contains('active')
+caret #workspace .broll-insp-notes[data-id="bs2"]
+type Low tide only
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-filmed'))
+wait (shot('bs2').notes || '') === 'Low tide only'
+wait shot('bs3').status === 'shot'
+expect brow('bs3').querySelector('.broll-sheet-filmed').checked
+
+# ---- 3. columns: resize, reorder, Reset columns ---------------------------
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && !!document.querySelector('#workspace th[data-col-id="status"] .col-resizer')
+expect document.querySelector('#workspace .sheet-reset').hidden
+eval window.__w0 = document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width; true
+eval window.__grip = function () { var r = document.querySelector('#workspace th[data-col-id="item"] .col-resizer').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }; window.__g = __grip(); true
+mouse down window.__g
+mouse move ({ x: window.__g.x + 30, y: window.__g.y })
+mouse move ({ x: window.__g.x + 80, y: window.__g.y })
+mouse up ({ x: window.__g.x + 80, y: window.__g.y })
+wait document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width > window.__w0 + 40
+wait !document.querySelector('#workspace .sheet-reset').hidden
+eval (function(){ var head = function (id) { return document.querySelector('#workspace th[data-col-id="' + id + '"]'); }; var dt = new DataTransfer(); var from = head('notes'), to = head('item'); var r = to.getBoundingClientRect(); from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 4, clientY: r.top + 4 })); to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 4, clientY: r.top + 4 })); from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); return true; })()
+wait document.querySelector('#workspace .stbl thead th').getAttribute('data-col-id') === 'notes'
+click #workspace .sheet-reset
+wait document.querySelector('#workspace .stbl thead th').getAttribute('data-col-id') === 'item' && document.querySelector('#workspace .sheet-reset').hidden
+expect Math.abs(document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width - window.__w0) < 2
+
+# ---- 4. Production -> Post: tabs, Assets & paths opens links and paths ----
+click #btn-post
+wait __ws() && __step() === 'post' && __tabs() === 'All post|VFX & graphics|Music & SFX|Assets & paths'
+expect __tab() === 'all' && __full()
+click #workspace .sheet-tab[data-view-id="vfx"]
+wait __tab() === 'vfx' && !!document.querySelector('#workspace tr.srow[data-key="vfx lower third"]')
+click #workspace .sheet-tab[data-view-id="sound"]
+wait __tab() === 'sound' && !!document.querySelector('#workspace tr.srow[data-key="sound gull ambience"]')
+click #workspace .sheet-tab[data-view-id="assets"]
+wait __tab() === 'assets' && document.querySelectorAll('#workspace .path-link').length === 2
+click #workspace .path-link[data-path="https://example.com/lower-third"]
+wait window.__opened.join('|') === 'https://example.com/lower-third'
+click #workspace .path-link[data-path="edit/sfx/gulls.wav"]
+wait window.__copied.join('|') === 'edit/sfx/gulls.wav'
+
+# ---- 5. Post -> Split: the script comes back ------------------------------
+click #btn-split
+wait !__ws() && __step() === 'split'
+expect getComputedStyle(document.getElementById('rows')).display !== 'none' && document.getElementById('workspace').hidden
+
+# ---- 6. Beat sidekick open, then Production: the sidekick steps aside ------
+click #btn-sidekick
+wait __shown('beat-panel') && document.body.classList.contains('panel-open')
+click #btn-production
+wait __ws() && !__shown('beat-panel') && !document.body.classList.contains('panel-open')
+expect __full()
+
+# ---- 7. Beat sidekick from Production: back to Split, sidekick pushed in --
+click #btn-sidekick
+wait __shown('beat-panel') && !__ws() && __step() === 'split'
+expect document.body.classList.contains('panel-open') && getComputedStyle(document.getElementById('rows')).display !== 'none'
+eval document.getElementById('beat-panel-close').click(); true
+wait !__shown('beat-panel')
+click #btn-post
+wait __ws() && __step() === 'post'
+click #btn-sidekick
+wait __shown('beat-panel') && !__ws() && __step() === 'split'
+eval document.getElementById('beat-panel-close').click(); true
+wait !__shown('beat-panel')
+
+# ---- 8. Writer from Production: the workspace closes, the writer opens ----
+click #btn-production
+wait __ws()
+click #btn-write
+wait W.on() && !__ws() && __step() === 'write'
+expect !document.body.classList.contains('ws-sheet') && document.getElementById('workspace').hidden
+click #btn-split
+wait !W.on() && __step() === 'split' && !__ws()
+
+# ---- 9. Jump to beat from the inspector: back to the script, beat shown ---
+click #btn-production
+wait __ws() && __tab() === 'items'
+click #workspace tr.srow[data-key="prop kettle"]
+wait !!document.querySelector('#workspace .sheet-insp [data-act="jump"][data-row="r2"]')
+click #workspace .sheet-insp [data-act="jump"][data-row="r2"]
+wait !__ws() && __step() === 'split'
+wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
+click #btn-production
+wait __ws()
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs3')
+click #workspace tr.srow[data-id="bs3"] .broll-sheet-c-desc
+wait !!document.querySelector('#workspace .broll-insp-jump')
+click #workspace .broll-insp-jump
+wait !__ws() && __step() === 'split'
+wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
+quit

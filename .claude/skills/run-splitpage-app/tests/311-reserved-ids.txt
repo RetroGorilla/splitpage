@@ -53,7 +53,7 @@ jsclick #btn-comments
 expect clean()
 
 # --- the production panel: scene links, and by person ------------------------
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait !document.getElementById('production-panel').hidden
 expect document.querySelectorAll('#production-list .tag-entity').length === 12
@@ -64,7 +64,7 @@ wait document.querySelectorAll('#production-list .tag-person-name').length > 0
 expect document.querySelectorAll('#production-list .tag-person-name').length === 12
 expect Array.from(document.querySelectorAll('#production-list .tag-group-count')).every(function(e){ return e.textContent === '1'; })
 jsclick #production-modes [data-group="cat"]
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 expect clean()
 expect __errs.join(' | ') === ''
 

@@ -1,7 +1,9 @@
 import { createWorkspace } from "../../../application/workspace.ts";
 import type { Workspace } from "../../../application/workspace.ts";
 import { createWorkspaceViewStore } from "../../../application/preferences/workspace.ts";
+import type { WorkspaceKind } from "../../../features/workspace/ports.ts";
 import { viewFlags } from "../preferences-owner.ts";
+import type { WorkspaceScreen } from "../workspace-screen.ts";
 
 let started: Workspace | null = null;
 
@@ -25,6 +27,33 @@ export function stopWorkspace(): void {
   const stopping = started;
   started = null;
   stopping?.dispose();
+}
+
+let screen: WorkspaceScreen | null = null;
+
+export function startWorkspaceScreen(next: WorkspaceScreen): () => void {
+  if (screen) throw new Error("The workspace screen is already started; stop it first");
+  screen = next;
+  return function () {
+    if (screen === next) screen = null;
+  };
+}
+
+export function renderWorkspace(): void {
+  screen?.render();
+}
+
+export function openWorkspace(kind: WorkspaceKind, viewId?: string): void {
+  screen?.open(kind, viewId);
+}
+
+export function closeWorkspace(): void {
+  if (screen) screen.close();
+  else if (started && started.stored() !== "split") started.set("split");
+}
+
+export function openWorkspaceInspector(id: string): void {
+  screen?.inspect(id);
 }
 
 export const workspacePort: Pick<Workspace, "current" | "stored" | "set" | "view" | "setView" | "onChange"> = {

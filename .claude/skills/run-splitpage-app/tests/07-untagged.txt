@@ -109,7 +109,7 @@ expect document.getElementById('tag-suggest').classList.contains('is-visible') =
 expect document.querySelectorAll('#rows .row:nth-of-type(2) .visual-cell .tag-anchor').length == 1
 
 # --- the breakdown now counts the mention it was missing --------------------
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 sleep 600
 # scoped to the item under test - the sections above deliberately add others.

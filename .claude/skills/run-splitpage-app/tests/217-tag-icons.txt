@@ -85,7 +85,7 @@ sleep 200
 expect __txt() === __rows0
 
 # --- the panels: category heads and dots become the icon --------------------
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait !document.getElementById('production-panel').hidden
 sleep 300

@@ -10,7 +10,7 @@ sleep 400
 eval window.probe = function (dd) { if (!dd) return 'no list'; dd.style.flex = 'none'; dd.style.maxWidth = 'none'; dd.style.width = '2000px'; var links = dd.querySelectorAll('.tag-scene'); if (links.length < 6) return 'only ' + links.length + ' links'; var letter = dd.querySelector('.tag-beat-letter'); if (!letter) return 'no letter'; var left = dd.getBoundingClientRect().left; var oneLine = links[0].getBoundingClientRect().height; dd.style.width = Math.ceil(links[3].getBoundingClientRect().right - left) + 1 + 'px'; var bad = [], tops = {}, box = dd.getBoundingClientRect(), lr = letter.getBoundingClientRect(); Array.prototype.forEach.call(links, function (a) { var r = a.getBoundingClientRect(); tops[Math.round(r.top)] = 1; if (r.height > oneLine + 1) bad.push(a.textContent + ' split across lines'); if (r.right > box.right + 1) bad.push(a.textContent + ' past the edge'); if (r.left < lr.right) bad.push(a.textContent + ' under the letter'); }); var lines = Object.keys(tops).length; return lines < 2 ? 'did not wrap' : bad.length ? bad.join(' | ') : 'ok ' + lines + ' lines'; }; true
 
 # --- the Category view's Scenes column -------------------------------------
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait !document.getElementById('production-panel').hidden
 wait document.querySelectorAll('#production-list .tag-entity .tag-scene').length === 14
@@ -32,7 +32,7 @@ shot 1159-shoot-cells
 
 eval (function(){var tag='<span class="tag-anchor" data-tag-cat="location" data-tag-name="Harbour">Harbour</span>';var rows=[];for(var i=1;i<=94;i++)rows.push({id:'d'+i,visualText:i%2?tag:'',audioText:'Beat '+i,status:i===13?'shot':'todo'});return F.openFile(new File([JSON.stringify({schema:2,title:'Dense shoot',rows:rows,sections:[{id:'s2',name:'Market',firstSceneId:'d61'}],productionTags:[{id:'t_harbour',cat:'location',name:'Harbour'}]})],'dense.splitpage'));})()
 wait F.state().title === 'Dense shoot' && document.querySelector('#rows .row[data-id="d94"]')
-eval if(document.getElementById('production-panel').hidden) document.getElementById('btn-production').click(); true
+eval if(document.getElementById('production-panel').hidden) window.__desktopTest.runMenuCommand('panel-production'); true
 jsclick #production-modes [data-group="shoot"]
 wait document.querySelectorAll('#production-list .shoot-group').length === 2
 expect Array.from(document.querySelectorAll('#production-list .shoot-group:first-child .shoot-scene h4')).map(e=>e.textContent).join('|') === 'Scene A|Scene B · Market'

@@ -71,7 +71,7 @@ sleep 600
 eval window.__note()
 eval window.__y0 = scrollY
 eval window.__sample(700)
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !window.__sampling
 expect !document.getElementById('production-panel').hidden && document.getElementById('comments-panel').hidden
 expect Math.round(document.getElementById('production-panel').getBoundingClientRect().width) === 700
@@ -79,7 +79,7 @@ eval 'worst ' + window.__worst.toFixed(1) + ', scrollY ' + Math.round(window.__y
 expect scrollY > window.__y0 + 100
 expect window.__worst <= 3
 expect window.__present() === window.__p0
-click #btn-split
+eval (!document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 600
 expect document.getElementById('production-panel').hidden
 

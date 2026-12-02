@@ -23,7 +23,7 @@ import {
 } from "../../adapters/formats/docx.ts";
 import { buildBreakdownCsv, buildBrollCsv, buildCsv } from "../../adapters/formats/csv.ts";
 import { buildBreakdownXlsx, buildBrollXlsx, buildScriptXlsx } from "../../adapters/formats/xlsx.ts";
-import { buildPackingListPrintPage, buildScriptWithListsPrintPage, buildShotListPrintPage } from "../../adapters/formats/list-print.ts";
+import { buildBreakdownPrintPage, buildPackingListPrintPage, buildScriptWithListsPrintPage, buildShotListPrintPage } from "../../adapters/formats/list-print.ts";
 import { buildSplitpageCopy, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { exportFilesText } from "../../features/gallery/video-bundles.ts";
 import { presence } from "./ports/desktop-presence.ts";
@@ -75,6 +75,10 @@ function packingReason(catId: string): (doc: ExportDocument) => string {
     const has = doc.production.some((e) => e.catId === catId);
     return has ? "" : "Nothing tagged " + packingLabel(catId) + " yet — nothing to pack";
   };
+}
+
+function printCategories(value: unknown): readonly string[] | undefined {
+  return Array.isArray(value) && value.every((cat) => typeof cat === "string") ? value as readonly string[] : undefined;
 }
 
 function narrationReason(doc: ExportDocument): string {
@@ -206,6 +210,8 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     choice: { value: "csv", label: "CSV (.csv)" }, name: "Breakdown (.csv)", menuLabel: "Breakdown (.csv)",
     words: "breakdown csv tags props locations cast list", fileName: suffixed(" - breakdown.csv"),
     build: (ctx) => product(buildBreakdownCsv(ctx.doc, exportServices())) },
+  { id: "breakdown pdf", fileName: suffixed(" - breakdown.pdf"),
+    printPage: (ctx) => buildBreakdownPrintPage({ doc: ctx.doc, services: exportServices() }, printCategories(ctx.options["categories"])) },
   { id: "packing-gear", action: "export-packing-gear", card: "packing",
     choice: { value: "gear", label: "Gear" }, name: "Gear packing list", menuLabel: "Gear packing list (.pdf)",
     words: "packing list checklist gear equipment kit pdf", reason: packingReason("gear"),

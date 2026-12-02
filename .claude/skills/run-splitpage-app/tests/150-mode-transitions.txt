@@ -279,7 +279,7 @@ eval __fast()
 # The side panels a mode closes leave inside its arrival: their slide-out is
 # started by the same click and is over before the mode has finished fading in
 # =============================================================================
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 sleep 400
 eval (function(){document.getElementById('btn-write').click();var p=document.getElementById('production-panel').getAnimations().filter(function(a){return a.transitionProperty==='transform';});var w=document.getElementById('writer').getAnimations().filter(function(a){return a.transitionProperty==='opacity';});window.__pan={panelHidden:document.getElementById('production-panel').hidden,panel:p.length,writer:w.length,pd:p.length?p[0].effect.getTiming().duration:-1,wd:w.length?w[0].effect.getTiming().duration:-1};return JSON.stringify(window.__pan);})()

@@ -1,0 +1,128 @@
+import { NOTHING_RAN } from "../../application/commands/shared-records.ts";
+import type { BrollSheetPorts } from "../../features/broll/ports.ts";
+import { createBrollSheetView } from "../../features/broll/sheet.ts";
+import { owned } from "../../features/routing/owned.ts";
+import type { TagSheetPorts, TagSheetWriters } from "../../features/tags/ports.ts";
+import { createPostSheetViews } from "../../features/tags/post-sheet.ts";
+import { createProductionSheetViews } from "../../features/tags/sheet.ts";
+import { createWorkspaceShell } from "../../features/workspace/shell.ts";
+import { currentBrollRecords } from "./broll.ts";
+import { localFileMenuControls } from "./local-files.ts";
+import { actions } from "./ports/actions.ts";
+import { assetFilesPort } from "./ports/asset-files.ts";
+import { documentReader } from "./ports/document.ts";
+import { edits, undoControl } from "./ports/editing.ts";
+import { notices } from "./ports/effects.ts";
+import { ids } from "./ports/identity.ts";
+import { panelControl } from "./ports/panels.ts";
+import { personColors } from "./ports/person-colors.ts";
+import { production } from "./ports/production.ts";
+import { rows } from "./ports/rows.ts";
+import { sharedRecordCommands } from "./ports/shared-commands.ts";
+import { shotHiding } from "./ports/shot-hiding.ts";
+import { tableColumnLayouts } from "./ports/table-columns.ts";
+import { text } from "./ports/text.ts";
+import { closeWorkspace, startWorkspaceScreen, workspacePort } from "./ports/workspace.ts";
+import { viewFlags } from "./preferences-owner.ts";
+import { currentTagPanels } from "./production.ts";
+import { POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint } from "./workspace-screen.ts";
+import type { WorkspaceScreen } from "./workspace-screen.ts";
+import { writerControls } from "./writer.ts";
+
+const screen = owned<WorkspaceScreen>();
+
+function writers(): TagSheetWriters | null {
+  return currentTagPanels()?.sheet ?? null;
+}
+
+const sheetWriters: TagSheetWriters = {
+  setStatus: (key, statusId) => { writers()?.setStatus(key, statusId); },
+  setStatusOf: (keys, statusId) => { writers()?.setStatusOf(keys, statusId); },
+  setOwner: (key, personId) => { writers()?.setOwner(key, personId); },
+  setNotes: (key, value, resubmit) => { writers()?.setNotes(key, value, resubmit); },
+  setPath: (key, value, resubmit) => { writers()?.setPath(key, value, resubmit); },
+  draft: (field, key) => writers()?.draft(field, key) ?? null,
+  rename: (key, name) => writers()?.rename(key, name) ?? null,
+  removeLabel: (key) => { writers()?.removeLabel(key); },
+  deleteFromList: (key) => { writers()?.deleteFromList(key); },
+  tagAll: (key) => { writers()?.tagAll(key); },
+  untagged: (key) => writers()?.untagged(key) ?? 0,
+  addItem: (cat, name, path) => writers()?.addItem(cat, name, path) ?? NOTHING_RAN,
+  addPerson: (name) => writers()?.addPerson(name) ?? NOTHING_RAN
+};
+
+function leaveForScript(): void {
+  closeWorkspace();
+}
+
+export function mountWorkspaceFeature(): WorkspaceScreen {
+  return screen.replace(() => {
+    const files = assetFilesPort();
+    const columns = tableColumnLayouts();
+    const tagPorts: TagSheetPorts = {
+      document: documentReader,
+      production,
+      text,
+      columns,
+      writers: sheetWriters,
+      beats: {
+        reveal: (rowId) => {
+          leaveForScript();
+          actions.invoke("reveal-row", "button", rowId);
+          rows.focusField(rowId, "visualText");
+        }
+      },
+      files: files.files,
+      links: files.links,
+      personColors
+    };
+    const brollPorts: BrollSheetPorts = {
+      document: documentReader,
+      edits,
+      shared: sharedRecordCommands,
+      ids,
+      production,
+      records: {
+        brollEntries: () => currentBrollRecords()?.brollEntries() ?? [],
+        addBrollProp: (shotId, name) => currentBrollRecords()?.addBrollProp(shotId, name) ?? NOTHING_RAN,
+        renameBrollInScript: (entry, name, quiet) => currentBrollRecords()?.renameBrollInScript(entry, name, quiet) ?? NOTHING_RAN
+      },
+      columns,
+      undo: undoControl,
+      notices,
+      shotHiding,
+      rows: { focusField: (rowId, field) => { leaveForScript(); rows.focusField(rowId, field); } }
+    };
+    const productionSheets = createProductionSheetViews(tagPorts);
+    const postSheets = createPostSheetViews(tagPorts);
+    const broll = createBrollSheetView(brollPorts);
+    const productionViews = orderedViews([...productionSheets.views, broll], PRODUCTION_VIEW_ORDER);
+    const postViews = orderedViews(postSheets.views, POST_VIEW_ORDER);
+    const host = document.getElementById("workspace") ?? document.createElement("section");
+    const made = createWorkspaceScreen({
+      host,
+      workspace: workspacePort,
+      views: (kind) => kind === "production" ? productionViews : postViews,
+      panels: panelControl,
+      writer: { isOpen: () => viewFlags().writerOpen(), close: () => { writerControls()?.closeWriter(); } },
+      exportCsv: (kind, viewId) => { void localFileMenuControls().runExport(workspaceExport(kind, viewId)); },
+      print: (kind, viewId) => {
+        const job = workspacePrint(kind, viewId);
+        if ("action" in job) void localFileMenuControls().runExport(job.action);
+        else void localFileMenuControls().exportAs(job.exporter, { categories: job.categories });
+      },
+      shell: createWorkspaceShell
+    });
+    return {
+      ...made,
+      dispose: () => {
+        made.dispose();
+        broll.dispose();
+        postSheets.dispose();
+        productionSheets.dispose();
+      }
+    };
+  }, (owner) => [() => startWorkspaceScreen(owner)]);
+}
+
+export const stopWorkspaceFeature = screen.stop;

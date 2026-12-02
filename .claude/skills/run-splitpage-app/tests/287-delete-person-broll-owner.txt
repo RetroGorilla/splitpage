@@ -13,7 +13,7 @@ wait F.state().title === 'Crew list' && document.querySelectorAll('#rows .row').
 eval (function(){ window.owners = function () { var s = F.state(); return JSON.stringify({ people: s.people.map(function (p) { return p.id; }), tags: s.productionTags.map(function (t) { return t.owner; }), shots: s.brollShots.map(function (b) { return b.id + ':' + b.owner; }) }); }; return true; })()
 sleep 400
 expect owners() === '{"people":["p1","p2"],"tags":["p1"],"shots":["bs1:p1","bs2:p2"]}'
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 jsclick #production-modes [data-group="person"]
 wait document.querySelectorAll('#production-list .tag-person-head').length === 2

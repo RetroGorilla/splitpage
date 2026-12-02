@@ -9,13 +9,14 @@ eval (function(){ window.__shown = function (id) { var e = document.getElementBy
 
 # --- each panel: its button opens and closes it; the command menu toggles it -
 jsclick #btn-production
-wait __shown('production-panel') && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+wait __shown('workspace') && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
 expect document.getElementById('btn-production').getAttribute('aria-pressed') == true
+expect !__shown('production-panel')
 jsclick #btn-production
 sleep 200
-expect __shown('production-panel')
+expect __shown('workspace')
 jsclick #btn-split
-wait !__shown('production-panel')
+wait !__shown('workspace') && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'
 key ctrl KeyK
 wait document.getElementById('cmdk').contains(document.activeElement)
 type production panel

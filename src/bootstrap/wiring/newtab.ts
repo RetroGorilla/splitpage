@@ -24,6 +24,7 @@ import { localFilesOwner } from "./local-files.ts";
 import { STARTERS, starterById } from "../../starters/index.ts";
 import { screen } from "./ports/screen.ts";
 import { documentEntry } from "./ports/document-entry.ts";
+import { closeWorkspace } from "./ports/workspace.ts";
 
 import { JOIN_SCRIPT_COMMAND } from "../../features/collaboration/actions.ts";
 import { browserScriptsOnThisDevice, openBrowserSharedScript } from "./ports/shared-scripts.ts";
@@ -65,7 +66,10 @@ export function mountNewTabFeature(): NewTabMount {
       actions,
       preferences: preferenceValues,
       saving: confirmation,
-      resetProductionPanel,
+      resetProductionPanel: () => {
+        closeWorkspace();
+        resetProductionPanel();
+      },
       ids,
       prepareDocument: (raw) => migrateRows(raw),
       syncIdentity: () => { documentIdentity.syncDocIdentity(); },

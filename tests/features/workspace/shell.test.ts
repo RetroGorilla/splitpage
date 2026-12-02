@@ -112,6 +112,43 @@ function fixture(t: TestContext) {
   };
 }
 
+test("a render asked for during a press in the sheet waits for the press to end, so the click lands on the row pressed", async (t) => {
+  const f = fixture(t);
+  const shell = f.mount();
+  const settle = (): Promise<void> => new Promise((resolve) => { f.window.setTimeout(resolve, 0); });
+  const press = (target: Element, type: string): void => { target.dispatchEvent(new f.window.Event(type, { bubbles: true })); };
+  const row = f.find(".stbl-wrap button");
+  const before = f.rendered.length;
+  press(row, "pointerdown");
+  shell.render();
+  assert.equal(f.rendered.length, before, "nothing is rebuilt under the pointer");
+  assert.ok(row.isConnected);
+  press(row, "pointerup");
+  row.click();
+  assert.equal(f.rendered.length, before + 1, "the click's own render runs at once");
+  assert.equal(shell.inspectedId(), "row-1");
+  assert.equal(f.find(".sheet-insp-body").textContent, "Editing row-1");
+  await settle();
+  assert.equal(f.rendered.length, before + 1, "the held render is not run twice");
+
+  const next = f.find(".stbl-wrap button");
+  press(next, "pointerdown");
+  shell.render();
+  shell.render();
+  assert.equal(f.rendered.length, before + 1);
+  press(next, "pointercancel");
+  assert.equal(f.rendered.length, before + 1);
+  await settle();
+  assert.equal(f.rendered.length, before + 2, "a held render runs once after the press ends with no click");
+
+  press(f.find(".stbl-wrap button"), "pointerdown");
+  shell.render();
+  shell.dispose();
+  press(f.window.document.body, "pointerup");
+  await settle();
+  assert.equal(f.rendered.length, before + 2, "nothing runs after dispose");
+});
+
 test("renders accessible tabs and preserves scroll only within the same view and workspace", (t) => {
   const f = fixture(t);
   const shell = f.mount();
