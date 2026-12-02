@@ -7,7 +7,7 @@ wait W.on()
 expect !document.getElementById('writer').hidden
 expect document.querySelectorAll('#writer-doc .wr-beat').length === 2 && document.querySelectorAll('#writer-doc .wr-par').length === 2
 expect document.querySelectorAll('#writer-doc[contenteditable="true"]').length === 1 && !document.querySelector('#writer-doc [contenteditable="true"]')
-expect document.getElementById('wr-close').closest('.topbar-row') === document.getElementById('btn-save').closest('.topbar-row')
+expect document.getElementById('btn-split').closest('.topbar-row') === document.getElementById('btn-save').closest('.topbar-row') && document.getElementById('btn-split').getBoundingClientRect().width > 0
 expect Math.abs(document.querySelector('.writer-bar').getBoundingClientRect().top-document.querySelector('.topbar-row').getBoundingClientRect().bottom) < 2
 expect document.getElementById('writer-scroll').getBoundingClientRect().top >= document.querySelector('.writer-bar').getBoundingClientRect().bottom - 1
 expect document.getElementById('wr-scenes').textContent === '2' && document.getElementById('wr-words').textContent === '8'
@@ -46,7 +46,7 @@ click .writer-bar .wr-fmt[data-cmd="italic"]
 expect row('a').audioText.includes('<strong><em>now.</em></strong>')
 expect document.querySelector('.writer-bar .wr-fmt[data-cmd="italic"]').classList.contains('is-active')
 shot 06-writer
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 expect document.querySelectorAll('#rows .row').length === 2 && document.querySelectorAll('#rows .tag-anchor').length === 1
 expect document.querySelector('#rows .row .audio-cell .cell-editable').textContent.includes('boom pole') && document.querySelector('#rows .row .audio-cell .cell-editable').textContent.includes('OK.Today')
@@ -78,7 +78,7 @@ eval at('b',4)
 key Enter
 eval window.anchorBeat=F.state().comments.find(function(c){return c.id==='c1'}).rowId;true
 expect anchorBeat !== 'b' && row(anchorBeat).audioText.includes('data-cmt="c1"')
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 expect document.querySelector('#rows .cmt-anchor[data-cmt="c1"]').closest('.row').dataset.id === anchorBeat
 eval var card=document.querySelector('.comment-card[data-id="c1"]');window.anchorNumber=Array.from(document.querySelectorAll('#rows .row')).findIndex(function(r){return r.dataset.id===anchorBeat})+1;true
@@ -120,7 +120,7 @@ wait W.on()
 eval window.last=F.state().rows[F.state().rows.length-1];window.previous=F.state().rows[F.state().rows.length-2];at(last.id,0);true
 key alt Backspace
 expect row(previous.id).status === 'shot' && !row(last.id)
-click #wr-close
+jsclick #wr-close
 expect !document.getElementById('progress-chip').hidden
 expect document.getElementById('progress-text').textContent.indexOf('1/') === 0
 quit

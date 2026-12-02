@@ -10,7 +10,7 @@ expect U.sizes().undo === 1 && U.sizes().redo === 0
 click #btn-write
 wait W.on()
 expect F.state().rows[1].paragraphStart === true
-click #wr-close
+jsclick #wr-close
 key ctrl KeyZ
 expect F.state().rows.length === 1 && F.state().rows[0].audioText === 'Alpha.Bravo'
 expect U.sizes().undo === 0 && U.sizes().redo === 1
@@ -31,7 +31,7 @@ key ctrl KeyZ
 expect F.state().rows[1].audioText === 'Bravo' && U.sizes().redo === 1
 click #btn-write
 wait W.on()
-click #wr-close
+jsclick #wr-close
 expect U.sizes().undo === 2 && U.sizes().redo === 1
 key ctrl KeyY
 expect F.state().rows[1].audioText === 'Changed bravo' && U.sizes().undo === 3 && U.sizes().redo === 0
@@ -44,7 +44,7 @@ expect F.state().rows.length === 1 && F.state().rows[0].audioText === 'Alpha.Bra
 expect U.sizes().undo === 0 && U.sizes().redo === 3 && F.state().paragraphsDecided === true
 click #btn-write
 wait W.on()
-click #wr-close
+jsclick #wr-close
 expect U.sizes().undo === 0 && U.sizes().redo === 3
 key ctrl KeyY
 key ctrl KeyY

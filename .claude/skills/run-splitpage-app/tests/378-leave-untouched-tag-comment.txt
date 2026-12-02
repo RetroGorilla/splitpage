@@ -9,7 +9,7 @@ click #rows .row[data-id="b"] .audio-cell .cell-editable
 expect document.activeElement === cell('b')
 expect same()
 expect cell('a').querySelector('.cmt-anchor[data-cmt="c1"]') !== null
-click #btn-comments
+jsclick #btn-comments
 wait !document.getElementById('comments-panel').hidden && document.querySelector('.comment-card[data-id="c1"]') !== null
 expect document.querySelector('.comment-card[data-id="c1"] .comment-quote').classList.contains('orphaned') === false
 eval (function(){ document.querySelector('.comment-card[data-id="c1"] .comment-loc').click(); return true; })()

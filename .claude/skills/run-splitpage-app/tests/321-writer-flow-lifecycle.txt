@@ -11,7 +11,7 @@ expect F.state().rows[1].audioText === 'BraXvo two.'
 eval (function(){ window.nodes = Array.from(document.querySelectorAll('#writer-doc .wr-beat')).map(function(el){return [el,el.firstChild];}); window.held = JSON.stringify(W.selection()); W.fullRender(); return true; })()
 expect JSON.stringify(W.selection()) === held
 expect nodes.every(function(pair){return pair[0].isConnected && pair[0].firstChild === pair[1];})
-click #wr-close
+jsclick #wr-close
 wait document.getElementById('writer').hidden
 expect document.activeElement.getAttribute('data-id') === 'b'
 expect getSelection().focusOffset === 4
@@ -32,7 +32,7 @@ expect paintMutations.length === 0
 expect unchanged === document.querySelector('.wr-beat[data-id="c"]')
 expect W.selection().anchor.offset === 4 && W.selection().head.offset === 1
 eval paintObserver.disconnect()
-click #wr-close
+jsclick #wr-close
 eval F.openFile(new File([JSON.stringify({schema:2,title:'Folded flow',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha',visualText:''},{id:'b',audioText:'Bravo',visualText:''}],sections:[{id:'s1',name:'First',firstSceneId:'a'},{id:'s2',name:'Second',firstSceneId:'b'}],comments:[]})],'folded.splitpage'))
 wait F.state().title === 'Folded flow'
 click #rows .section-header[data-section-id="s2"] .section-fold
@@ -40,7 +40,7 @@ expect !document.querySelector('#rows .cell-editable[data-id="b"]')
 click #btn-write
 wait W.on()
 eval W.place({anchor:{kind:'beat',rowId:'b',offset:2},head:{kind:'beat',rowId:'b',offset:2}})
-click #wr-close
+jsclick #wr-close
 expect document.activeElement.getAttribute('data-id') === 'b'
 expect getSelection().focusOffset === 2
 eval F.openFile(new File([JSON.stringify({schema:2,title:'Flow line break',paragraphsDecided:true,rows:[{id:'a',audioText:'One<br>Two',visualText:''}],comments:[]})],'line.splitpage'))
@@ -48,7 +48,7 @@ wait F.state().title === 'Flow line break'
 click #btn-write
 wait W.on()
 eval W.place({anchor:{kind:'beat',rowId:'a',offset:5},head:{kind:'beat',rowId:'a',offset:5}})
-click #wr-close
+jsclick #wr-close
 expect getSelection().focusNode.textContent === 'Two' && getSelection().focusOffset === 1
 click #btn-write
 wait W.on()

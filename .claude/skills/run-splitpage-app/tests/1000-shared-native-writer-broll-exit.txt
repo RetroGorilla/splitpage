@@ -36,7 +36,7 @@ wait opened('r2','')
 type B-roll: Mug
 wait agree('B-roll: Close up','B-roll: Mug','')&&opened('r2','B-roll: Mug')
 expect visualCaret(11)
-click #wr-close
+jsclick #wr-close
 wait !W.on()&&document.getElementById('writer').hidden
 wait agree('B-roll: Close up','B-roll: Mug','')&&split('B-roll: Close up','B-roll: Mug','')
 click #btn-write

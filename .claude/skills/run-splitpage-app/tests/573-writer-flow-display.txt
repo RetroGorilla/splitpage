@@ -19,7 +19,7 @@ eval document.querySelector('.wr-flow-beat-menu [data-action="back"]')?.click()
 expect F.state().rows.length === 2 && F.state().rows[1].visualText === 'The quay'
 key ctrl KeyZ
 eval W.place({anchor:{kind:'beat',rowId:'b',offset:5},head:{kind:'beat',rowId:'b',offset:5}})
-click #wr-close
+jsclick #wr-close
 expect document.activeElement.dataset.id === 'b' && document.activeElement.dataset.field === 'audioText'
 click #btn-write
 wait W.on()

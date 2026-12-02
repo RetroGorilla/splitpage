@@ -35,7 +35,7 @@ expect document.activeElement.id === 'writer-title' && notice()
 eval at('e',1)
 press  X
 key Backspace
-click #wr-close
+jsclick #wr-close
 expect F.state().sections === undefined && F.state().rows.map(function(r){return r.id}).join() === 'a,b,c,d,e,f,g'
 expect F.state().rows[4].audioText.includes('data-tag-name="Camera"') && !F.state().rows[4].audioText.startsWith('# ') && notice()
 click #btn-write

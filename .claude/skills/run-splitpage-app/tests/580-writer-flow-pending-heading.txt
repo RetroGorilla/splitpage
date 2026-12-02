@@ -40,7 +40,7 @@ eval at('b',0)
 key ctrl KeyZ
 expect F.state().rows[2].id === 'c' && F.state().rows[2].audioText === '# Outside'
 eval at('c',9)
-click #wr-close
+jsclick #wr-close
 expect F.state().sections[0].name === 'Outside' && !F.state().rows.some(function(r){return r.id === 'c'})
 key ctrl KeyZ
 expect F.state().sections === undefined && F.state().rows[2].audioText === '# Outside'

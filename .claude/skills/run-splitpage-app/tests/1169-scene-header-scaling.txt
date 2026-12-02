@@ -170,7 +170,7 @@ expect (function(){ var r = PA.getBoundingClientRect(); return Math.abs(r.top + 
 expect JSON.stringify(F.state()) === before
 expect U.sizes().undo === undoBefore
 
-click #wr-close
+jsclick #wr-close
 sleep 300
 expect document.getElementById('writer').hidden
 expect JSON.stringify(F.state()) === before

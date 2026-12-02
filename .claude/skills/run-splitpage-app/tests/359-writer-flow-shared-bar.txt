@@ -6,15 +6,27 @@ wait F.state().title === 'Shared writer bar'
 click #btn-write
 wait W.on()
 eval document.fonts.ready.then(function(){ return true; })
-eval window.visible=function(id){var e=document.getElementById(id),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('#'+id)===e}; window.modeBox=document.getElementById('wr-close').getBoundingClientRect()
-expect visible('btn-file') && visible('wr-close') && visible('btn-save') && visible('length-status')
-expect document.getElementById('wr-save') === null && !visible('btn-write') && visible('wr-size')
+eval window.visible=function(id){var e=document.getElementById(id),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('#'+id)===e}; window.modeBox=document.getElementById('btn-write').getBoundingClientRect()
+expect visible('btn-file') && visible('btn-split') && visible('btn-write') && visible('btn-save') && !visible('wr-close') && visible('length-status')
+expect document.getElementById('wr-save') === null && document.getElementById('btn-write').getAttribute('aria-pressed') === 'true' && visible('wr-size')
 click #btn-file
 wait !document.getElementById('file-menu').hidden
 expect document.activeElement.closest('#file-menu') !== null
 click #btn-file
-click #wr-close
+click #btn-split
 wait !W.on()
-expect visible('btn-file') && visible('btn-write') && visible('btn-save') && visible('length-status')
+expect visible('btn-file') && visible('btn-write') && visible('btn-save') && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'
 expect Math.abs(document.getElementById('btn-write').getBoundingClientRect().x-modeBox.x)<1 && Math.abs(document.getElementById('btn-write').getBoundingClientRect().y-modeBox.y)<1
 expect !visible('wr-size')
+click #btn-write
+wait W.on()
+click #btn-production
+wait !W.on() && !document.getElementById('production-panel').hidden
+expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true' && document.body.getAttribute('data-flow-step') === 'production'
+click #btn-production
+sleep 300
+expect !document.getElementById('production-panel').hidden && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+click #btn-post
+wait document.body.getAttribute('data-flow-step') === 'post' && !document.getElementById('production-panel').hidden
+click #btn-split
+wait document.getElementById('production-panel').hidden && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'

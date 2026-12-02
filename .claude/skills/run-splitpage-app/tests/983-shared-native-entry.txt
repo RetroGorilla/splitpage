@@ -101,7 +101,7 @@ wait writerText() === 'Hexllo' && text() === 'Hexllo' && S.read().peer.rows[0].a
 eval window.peerEdit=S.nativePeer.type('r1',0,'Y');true
 expect window.peerEdit.kind === 'written'
 wait writerText() === 'YHexllo'
-click #wr-close
+jsclick #wr-close
 wait Q('audioText').textContent === 'YHexllo'
 eval window.sharedId=S.read().app.docId;window.left=S.leave();true
 expect window.left.ok === true && S.read().peer === null && S.read().app.docId !== window.sharedId

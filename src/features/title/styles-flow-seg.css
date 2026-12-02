@@ -1,0 +1,53 @@
+  .flow-seg {
+    display: inline-flex; align-items: center; gap: 2px; flex: none;
+    padding: 3px; border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+  .flow-seg .btn.flow-step {
+    display: inline-flex; align-items: center; gap: var(--space-6);
+    height: 28px; padding: 0 var(--space-10);
+    border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-dim);
+    font-size: 13px; line-height: 16px; font-weight: 500;
+    white-space: nowrap;
+  }
+  .flow-seg .btn.flow-step:hover { color: var(--text); background: var(--hover); }
+  .flow-seg .btn.flow-step[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+  .flow-seg .btn.flow-step:active { transform: none; }
+  .flow-seg .btn.flow-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .flow-seg .btn-label { display: inline; }
+  .flow-seg .comments-badge { margin-left: 0; }
+  .flow-legacy[hidden] { display: none; }
+  .flow-tools { display: inline-flex; align-items: center; gap: var(--space-8); flex: none; }
+  .flow-tools .hide-shot-switch { margin-left: 0; }
+  body[data-flow-step]:not([data-flow-step="split"]) .flow-tools .hide-shot-switch { display: none; }
+  .btn.sidekick-toggle {
+    display: inline-flex; align-items: center; gap: var(--space-6);
+    height: 32px; padding: 0 var(--space-10);
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--text-dim);
+    font-size: 13px; line-height: 16px; font-weight: 500; white-space: nowrap;
+  }
+  .btn.sidekick-toggle:hover { color: var(--text); background: var(--hover); }
+  .btn.sidekick-toggle[aria-pressed="true"] { color: var(--text); background: var(--hover); border-color: var(--border-strong); }
+  .btn.sidekick-toggle:active { transform: none; }
+  .btn.sidekick-toggle .comments-badge { margin-left: 0; }
+  .writer-flow-bar .flow-seg #btn-write { flex: none; justify-content: flex-start; }
+  @media (min-width: 761px) {
+    body:not(.writer-flow-open) .topbar #length-status { display: none; }
+    .writer-flow-open.flow-seg-bar #wr-close { display: none; }
+    .writer-flow-open .topbar .toolbar:has(> .flow-seg) { display: flex; }
+    .writer-flow-open .topbar .toolbar > :is(#btn-command, .flow-tools, .present-split) { display: inline-flex; visibility: hidden; }
+    .writer-flow-open .topbar .toolbar > .flow-seg { display: inline-flex; }
+    .writer-flow-open .flow-seg #btn-write { display: inline-flex; }
+  }
+  @media (max-width: 1299px) {
+    .flow-seg .btn.flow-step, .btn.sidekick-toggle { padding: 0 var(--space-8); }
+    .flow-seg .btn-label, .btn.sidekick-toggle .btn-label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+  }
+  @media (max-width: 760px) {
+    .flow-seg, .btn.sidekick-toggle { display: none; }
+  }

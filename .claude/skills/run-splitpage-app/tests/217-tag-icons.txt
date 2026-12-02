@@ -100,11 +100,11 @@ expect (function(){var d=document.querySelector('#production-list .tag-row-dot[d
 jsclick #production-modes [data-group="cat"]
 sleep 300
 shot 217-production-icons-light
-click #btn-gear
+jsclick #btn-gear
 wait !document.getElementById('gear-panel').hidden
 sleep 300
 expect (function(){var d=document.querySelector('#gear-panel .tag-row-dot[data-tag-cat="gear"]');var cs=getComputedStyle(d);return cs.width==='12px'&&(cs.webkitMaskImage||cs.maskImage).indexOf('data:image/svg+xml')!==-1;})()
-click #btn-gear
+jsclick #btn-gear
 sleep 300
 
 # --- the tagging reference ----------------------------------------------------

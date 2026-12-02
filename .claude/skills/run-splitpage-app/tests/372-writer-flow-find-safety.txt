@@ -31,5 +31,5 @@ eval query('cat')
 eval window.count=document.getElementById('find-count').textContent
 key ctrl KeyF
 expect document.activeElement.id === 'find-input' && document.getElementById('find-count').textContent === count
-click #wr-close
+jsclick #wr-close
 expect document.getElementById('findbar').hidden && document.getElementById('writer').hidden
