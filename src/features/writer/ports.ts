@@ -16,7 +16,7 @@ import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { Command, CommonDocumentSession } from "../../application/session/document-session.ts";
 import type { CellTextPorts } from "../../application/session/ports.ts";
 import type { FlowDoc, FlowPorts, FlowRange, FlowRow, FlowSelectionPair } from "../../core/flow/flow.ts";
-import type { Run } from "../../core/text/runs.ts";
+import type { Marks, MarkName, Run } from "../../core/text/runs.ts";
 import type { SurfacePorts } from "./flow-surface.ts";
 import type { WriterFindAccess } from "../common/writer-find.ts";
 
@@ -41,6 +41,8 @@ export interface FlowWriter {
   readonly placeVisualAside: () => void;
   readonly caret: (rowId: string, offset: number | "end") => void;
   readonly format: (command: string) => void;
+  readonly formatAtCaret: (mark: MarkName) => void;
+  readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
   readonly marks: () => Record<string, boolean>;
   readonly beforeReplay: (dir: UndoDirection) => void;
   readonly afterReplay: (steps: readonly unknown[], shared?: SharedReplay) => void;
@@ -68,6 +70,7 @@ export interface FlowWriterPorts {
   readonly visualKeydown?: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly clipboard?: SurfacePorts["clipboard"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
+  readonly captureVisualSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly heldSelection: Pick<EditorSelection<object, unknown, unknown>, "rememberFlow" | "resolveFlow" | "forget">;
   readonly root: HTMLElement;

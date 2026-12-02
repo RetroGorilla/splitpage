@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { nativeJoinOf } from "../../../../src/adapters/collab/native/join-separators.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { decodeNativePendingEdits, encodeNativePendingEdits } from "../../../../src/adapters/collab/native/pending-edits.ts";
+import { compoundSeed } from "./compound-harness.ts";
+import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
+
+const seed = compoundSeed({ A: "abcd", B: "efgh" }, { A: "wide", B: "detail" });
+const hits = [
+  { row: "A", cell: "narration", start: 4, end: 5, projected: true },
+  { row: "A", cell: "visual", start: 4, end: 5, projected: true }
+] as const;
+
+type Replica = ReturnType<typeof noticeCopy>;
+const text = (copy: Replica) => copy.document().rows.map(row => [row.id, row.audioText, row.visualText]);
+const record = (copy: Replica) => {
+  const lower = declareNativeRoots(copy.ydoc).beats.get("B");
+  assert.ok(lower);
+  return lower;
+};
+
+test("a restored legacy join accepts edits to both separators in one transaction and reloads with undo and redo retained locally", t => {
+  const old = noticeCopy(seed, 2);
+  t.after(old.close);
+  record(old).set("joined", { into: "A", glue: " " });
+  const writer = noticeCopy(old.encodeState(), 3, true), peer = noticeCopy(old.encodeState(), 4);
+  t.after(writer.close);
+  t.after(peer.close);
+  const before = [["A", "abcd efgh", "wide<br>detail"]];
+  const after = [["A", "abcdXefgh", "wideXdetail"]];
+  assert.deepEqual(text(writer), before);
+  const capture = writer.captureJoinedRange("A", false, 4, 5);
+  assert.ok(capture);
+  assert.deepEqual(capture.locate(), { start: 4, end: 5 });
+  let transactions = 0;
+  writer.ydoc.on("afterTransaction", () => { transactions++; });
+  const step = writer.commands.replaceAll.withSelection(capture.before, hits, "X");
+  assert.equal(step.result.kind, "written");
+  assert.equal(transactions, 1);
+  step.recordAfter(noticeRange(writer, "A", "narration", 5));
+  assert.deepEqual(text(writer), after);
+  assert.deepEqual(nativeJoinOf(record(writer)), { into: "A", glue: " " });
+  noticeDeliver(writer, peer);
+  assert.deepEqual(text(peer), after);
+  const journal = writer.pendingEdits?.data();
+  assert.ok(journal?.entries.length);
+  assert.deepEqual(decodeNativePendingEdits(encodeNativePendingEdits(journal)), journal);
+  const reopened = noticeCopy(writer.encodeState(), 5, journal);
+  t.after(reopened.close);
+  assert.deepEqual(text(reopened), after);
+  const undo = writer.commands.undo();
+  assert.equal(undo.kind, "written");
+  assert.deepEqual(undo.selection, {
+    anchor: { target: { beat: "A", cell: "narration" }, offset: 4 },
+    head: { target: { beat: "B", cell: "narration" }, offset: 0 }
+  });
+  assert.deepEqual(text(writer), before);
+  assert.equal(writer.commands.undo().kind, "unchanged");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(text(peer), before);
+  assert.equal(writer.commands.redo().kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(text(peer), after);
+});
+
+for (const reverse of [false, true]) test("separator changes preserve peer typing and concurrent unjoin, then expire on rejoin " + reverse, t => {
+  const origin = noticeCopy(seed, 2);
+  t.after(origin.close);
+  assert.equal(origin.commands.joinRow("B", "A", " ").kind, "written");
+  const writer = noticeCopy(origin.encodeState(), 3), peer = noticeCopy(origin.encodeState(), 4);
+  t.after(writer.close);
+  t.after(peer.close);
+  const before = nativeJoinOf(record(writer));
+  assert.ok(before?.occurrence);
+  assert.equal(writer.commands.replaceAll(hits, "").kind, "written");
+  assert.equal(peer.commands.typeText(noticeRange(peer, "B", "visual", 2), "!", {}).kind, "written");
+  assert.equal(peer.commands.unjoinRow("B").kind, "written");
+  if (reverse) { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
+  else { noticeDeliver(writer, peer); noticeDeliver(peer, writer); }
+  const split = [["A", "abcd", "wide"], ["B", "efgh", "de!tail"]];
+  assert.deepEqual(text(writer), split);
+  assert.deepEqual(text(peer), split);
+  assert.equal(record(writer).has("joined"), false);
+  assert.equal(peer.commands.joinRow("B", "A", " ").kind, "written");
+  noticeDeliver(peer, writer);
+  assert.notEqual(nativeJoinOf(record(writer))?.occurrence, before.occurrence);
+  const joined = [["A", "abcd efgh", "wide<br>de!tail"]];
+  assert.deepEqual(text(writer), joined);
+  writer.commands.undo();
+  noticeDeliver(writer, peer);
+  assert.deepEqual(text(peer), joined);
+  writer.commands.redo();
+  noticeDeliver(writer, peer);
+  assert.deepEqual(text(peer), joined);
+});
+
+for (const [oldId, newId] of [[3, 4], [4, 3]] as const) {
+  test("separator deletes for an old join and a concurrent rejoin both survive exchange " + oldId, t => {
+    const origin = noticeCopy(seed, 2);
+    t.after(origin.close);
+    assert.equal(origin.commands.joinRow("B", "A", " ").kind, "written");
+    const old = noticeCopy(origin.encodeState(), oldId), fresh = noticeCopy(origin.encodeState(), newId);
+    t.after(old.close);
+    t.after(fresh.close);
+    assert.equal(old.commands.replaceAll(hits, "").kind, "written");
+    assert.equal(fresh.commands.unjoinRow("B").kind, "written");
+    assert.equal(fresh.commands.joinRow("B", "A", " ").kind, "written");
+    assert.equal(fresh.commands.replaceAll(hits, "").kind, "written");
+    noticeDeliver(old, fresh);
+    noticeDeliver(fresh, old);
+    const edited = [["A", "abcdefgh", "widedetail"]], unedited = [["A", "abcd efgh", "wide<br>detail"]];
+    assert.deepEqual(text(fresh), edited);
+    assert.deepEqual(text(old), edited);
+    const reopened = noticeCopy(old.encodeState(), 5);
+    t.after(reopened.close);
+    assert.deepEqual(text(reopened), edited);
+    old.commands.undo();
+    noticeDeliver(old, fresh);
+    assert.deepEqual(text(fresh), edited);
+    fresh.commands.undo();
+    noticeDeliver(fresh, old);
+    assert.deepEqual(text(old), unedited);
+    fresh.commands.redo();
+    noticeDeliver(fresh, old);
+    assert.deepEqual(text(old), edited);
+  });
+}
+
+test("replacing part of an older multi-character separator keeps its surrounding text and restores the selected offsets", t => {
+  const old = noticeCopy(seed, 2);
+  t.after(old.close);
+  record(old).set("joined", { into: "A", glue: " / " });
+  const writer = noticeCopy(old.encodeState(), 3);
+  t.after(writer.close);
+  const capture = writer.captureJoinedRange("A", false, 5, 6);
+  assert.ok(capture);
+  assert.deepEqual(capture.locate(), { start: 5, end: 6 });
+  assert.equal(writer.commands.replaceAll.withSelection(capture.before, [{ ...hits[0], start: 5, end: 6 }], "X").result.kind, "written");
+  assert.deepEqual(text(writer), [["A", "abcd X efgh", "wide<br>detail"]]);
+  const undo = writer.commands.undo();
+  assert.equal(undo.kind, "written");
+  assert.deepEqual(text(writer), [["A", "abcd / efgh", "wide<br>detail"]]);
+  assert.deepEqual([undo.selection?.anchor.separator, undo.selection?.head.separator], [{ row: "A", offset: 5 }, { row: "A", offset: 6 }]);
+});
+
+test("the observed separator may be edited without changing either member and undoing an unjoin restores that occurrence", t => {
+  const writer = noticeCopy(seed, 2);
+  t.after(writer.close);
+  assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+  const start = nativeJoinOf(record(writer))?.occurrence;
+  assert.ok(start);
+  assert.equal(writer.commands.replaceAll(hits, "").kind, "written");
+  assert.equal(writer.readBeat("A")?.narration[0]?.text, "abcd");
+  assert.equal(writer.readBeat("B")?.visual[0]?.text, "detail");
+  assert.equal(writer.commands.unjoinRow("B").kind, "written");
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.equal(nativeJoinOf(record(writer))?.occurrence, start);
+  assert.deepEqual(text(writer), [["A", "abcdefgh", "widedetail"]]);
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual(text(writer), [["A", "abcd efgh", "wide<br>detail"]]);
+});

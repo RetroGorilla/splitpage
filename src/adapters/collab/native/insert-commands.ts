@@ -98,7 +98,7 @@ function blankBeat(audio: InsertPlan["audio"] = [], paragraphStart?: true) {
   return { id: null, audio, picture: [], entries: nativeBeatEntries({ status: "todo", lengthSeconds: normalizeBeatLength(undefined), paragraphStart }) };
 }
 
-function adjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number) {
+export function nativeAdjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number) {
   const left = order[at - 1], right = order[at];
   if (left?.bound === "" || right?.bound === "") return null;
   if (left?.rank !== "" && right?.rank !== "" && left?.rank !== right?.rank) {
@@ -151,7 +151,7 @@ export function insertNativeBeatAdjacent(script: NativeScript, beat: string, sid
     }
     const record = script.roots.beats.get(beat);
     const paragraphStart = side === "above" && transferParagraphStart && decodeNativeValue(record?.get("paragraphStart"))?.value === true;
-    const outcome = insertBeat(script, blankBeat(audio, paragraphStart ? true : undefined), () => adjacentPlacement(script, order, insertAt), encoded);
+    const outcome = insertBeat(script, blankBeat(audio, paragraphStart ? true : undefined), () => nativeAdjacentPlacement(script, order, insertAt), encoded);
     if (outcome.kind === "written" && paragraphStart) record?.delete("paragraphStart");
     return outcome;
   }, refused, () => true, true);

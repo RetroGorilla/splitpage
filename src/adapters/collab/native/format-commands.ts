@@ -135,6 +135,11 @@ function planMark(script: NativeScript, pieces: readonly NativeLivePiece[], chec
   };
 }
 
+export function planNativeFlowMark(script: NativeScript, pieces: readonly NativeLivePiece[], mark: NativePlainMark, on: boolean) {
+  const change = plainChange(mark, on);
+  return change ? planMark(script, pieces, change) : undefined;
+}
+
 export function planNativeCommentMark(script: NativeScript, snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>, id: string) {
   const checked = commentChange(id, true), live = nativeLiveRange(script, snapshot);
   if (!checked || typeof live === "string") return null;

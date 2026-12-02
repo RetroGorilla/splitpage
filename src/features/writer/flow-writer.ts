@@ -114,6 +114,10 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
   });
 
   visual = createFlowVisualBox({
+    ...(ports.captureVisualSelection ? { captureSelection: (range: FlowRange) => {
+      const save = ports.captureVisualSelection?.(range);
+      return save ? (html: string) => save(toHtml(ports.decode(ports.storedHtml(html)))) : null;
+    } } : {}),
     root, doc: ports.doc, selection: surface.selection, prepare: surface.prepareVisual, place: range => { surface.place(range); }, current: isCurrent,
     plainVisual: ports.plainVisual,
     blocked: ports.editingBlocked,
@@ -327,6 +331,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
     caret,
     format,
+    formatAtCaret: surface.format,
+    takeTypingMarks: surface.takeTypingMarks,
     marks,
     beforeReplay,
     afterReplay,

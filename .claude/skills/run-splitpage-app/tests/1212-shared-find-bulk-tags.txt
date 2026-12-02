@@ -1,0 +1,37 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.visual=d=>d.rows.map(r=>r.visualText);window.count=(d,cat)=>d.rows.reduce((count,row)=>{const box=document.createElement('div');box.innerHTML=row.visualText;return count+box.querySelectorAll('.tag-anchor[data-tag-cat="'+cat+'"]').length},0);window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.setFind=()=>{const input=document.getElementById('find-input');input.value='cup';input.dispatchEvent(new Event('input',{bubbles:true}));return true};F.openFile(new File([JSON.stringify({schema:2,title:'Shared Find bulk tags',rows:[{id:'r1',visualText:'Cup <strong>cu</strong>p cups',audioText:'cup'},{id:'r2',visualText:'<a href="https://example.com/">cup</a> cup',audioText:'Only Visual is tagged.'},{id:'r3',visualText:'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="cup" contenteditable="false">cup</span>'}]})],'shared-find-bulk.splitpage'))
+wait F.state().title === 'Shared Find bulk tags'
+eval window.before=visual(F.state())
+key ctrl KeyF
+eval setFind()
+click #find-tag
+click #find-tag-cats [data-tag-cat="gear"]
+expect document.getElementById('find-tag-ask').textContent.startsWith('Tag 3 mentions of cup as Gear?')
+expect document.getElementById('find-tag-ask').textContent.includes('1 already tagged') && document.getElementById('find-tag-ask').textContent.includes('1 can')
+click #find-tag-go
+wait count(F.state(),'gear')===3
+eval window.standalone=visual(F.state());document.activeElement.blur();true
+key ctrl KeyZ
+wait JSON.stringify(visual(F.state()))===JSON.stringify(before)
+click #find-close
+eval S.enter()
+wait S.read().peer && agree()
+key ctrl KeyF
+eval setFind()
+click #find-tag
+click #find-tag-cats [data-tag-cat="gear"]
+expect document.getElementById('find-tag-ask').textContent.startsWith('Tag 3 mentions of cup as Gear?')
+click #find-tag-go
+wait count(S.read().app,'gear')===3 && agree()
+expect JSON.stringify(visual(S.read().app))===JSON.stringify(standalone)
+expect S.read().app.rows[0].audioText==='cup' && S.read().app.productionTags.filter(t=>t.cat==='gear'&&t.name==='cup').length===1
+eval window.gear=S.read().app.productionTags.find(t=>t.cat==='gear'&&t.name==='cup').id;S.nativePeer.registry({kind:'set',collection:'tags',ids:[gear],fields:{notes:'Peer checked this'}})
+wait S.read().app.productionTags.find(t=>t.id===gear)?.notes==='Peer checked this' && agree()
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait JSON.stringify(visual(S.read().app))===JSON.stringify(before) && agree()
+expect S.read().app.productionTags.find(t=>t.id===gear)?.notes==='Peer checked this'
+key ctrl KeyY
+wait JSON.stringify(visual(S.read().app))===JSON.stringify(standalone) && agree()
+expect S.read().app.productionTags.find(t=>t.id===gear)?.notes==='Peer checked this'

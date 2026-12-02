@@ -148,6 +148,7 @@ const breaks = new Set(["Enter", "insertParagraph", "insertLineBreak"]);
 
 function expectedEdit(route, state) {
   if (state === "composition") return null;
+  if (route.name === "cut" && state === "selection") return { html: "abef", from: 2, to: 2 };
   const mark = state === "selection" && marks.get(route.name);
   if (mark) return { html: `ab<${mark}>cd</${mark}>ef`, from: 2, to: 4 };
   if (route.name === "historyUndo" && state === "typed") return { html: "abcdef", from: 3, to: 3 };
@@ -161,6 +162,7 @@ function expectedEdit(route, state) {
 
 function expectedNotices(route, state, edit) {
   if (route.name === "Tab" && (state === "selection" || state === "composition")) return [];
+  if ((route.name === "cut" || marks.has(route.name)) && state !== "composition") return [];
   if (edit || state !== "composition" && route.name.startsWith("history")) return [];
   return [warning];
 }
@@ -186,7 +188,7 @@ function editedDocument(before, edit, route, focusId) {
       id: focusId, audioText: "", visualText: "", status: "todo", updatedAt, updatedBy: "Anonymous"
     });
   } else {
-    const writesText = route.name === "paste" || breaks.has(route.name);
+    const writesText = route.name === "cut" || route.name === "paste" || breaks.has(route.name);
     const attribution = writesText ? { updatedAt: new Date(0).toISOString(), updatedBy: "Editor" } : {};
     rows[0] = { ...rows[0], visualText: edit.html, ...attribution };
   }
@@ -279,7 +281,7 @@ for (const order of ["forward", "reverse"]) {
         const label = `${route.name}/${state}`;
         assert.deepEqual([errors, eventErrors], [[], []], label);
         assert.equal(standaloneUndo.reduce((count, method) => count + method.mock.calls.length, 0), 0, label);
-        assert.deepEqual(accesses, route.name === "paste" ? [["get", "text/plain"]] : [], label);
+        assert.deepEqual(accesses, route.name === "paste" ? [["get", "text/plain"]] : route.name === "cut" && state === "selection" ? [["set", "text/html", "cd"], ["set", "text/plain", "cd"]] : [], label);
         assert.equal(event.defaultPrevented, expectedPrevented(route, state), label);
         assert.deepEqual(immediate, warnings, label);
         assert.deepEqual(show.mock.calls.map(call => call.arguments), warnings, label);

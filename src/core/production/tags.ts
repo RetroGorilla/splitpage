@@ -538,20 +538,7 @@ function wholeWordHits(text: string, needle: string, matchCase: unknown): TextSp
   return out;
 }
 
-export function bulkTagCell(
-  html: FieldHtml,
-  phrase: unknown,
-  cat: string,
-  name: unknown,
-  matchCase: unknown,
-  countOnly: unknown,
-  readers: TagCellReader,
-  writeMedia: MediaTagWriter
-): BulkTagResult {
-  const needle = String(phrase == null ? "" : phrase).trim();
-  const none = { hits: 0, inTags: 0, skipped: 0, html: html };
-  if (!needle) return none;
-  const cell = decodeField(readers, html);
+export function bulkTagOccurrences(cell: readonly Run[], needle: string, matchCase: unknown) {
   let text = "";
   const tagged: boolean[] = [];
   cell.forEach(function (r) {
@@ -570,6 +557,23 @@ export function bulkTagCell(
     if (tagged.slice(h.from, h.to).indexOf(true) !== -1) inTags++;
     else skipped++;
   });
+  return { found, inTags, skipped };
+}
+
+export function bulkTagCell(
+  html: FieldHtml,
+  phrase: unknown,
+  cat: string,
+  name: unknown,
+  matchCase: unknown,
+  countOnly: unknown,
+  readers: TagCellReader,
+  writeMedia: MediaTagWriter
+): BulkTagResult {
+  const needle = String(phrase == null ? "" : phrase).trim();
+  if (!needle) return { hits: 0, inTags: 0, skipped: 0, html: html };
+  const cell = decodeField(readers, html);
+  const { found, inTags, skipped } = bulkTagOccurrences(cell, needle, matchCase);
   if (countOnly || !found.length) {
     return { hits: found.length, inTags: inTags, skipped: skipped, html: html };
   }

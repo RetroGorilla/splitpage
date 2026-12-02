@@ -7,6 +7,7 @@ import type { ViewFlagChange } from "../../application/preferences/view-flags.ts
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
+import { linkInputHref } from "../common/link-popover.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { disarmDeleteButton } from "./delete-button.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
@@ -1004,14 +1005,14 @@ function pendingAt(cellEl: Element, pos: number): PendingMarks["marks"] | null {
   return state.pendingMarks && state.pendingMarks.cell === cellEl && state.pendingMarks.pos === pos ? state.pendingMarks.marks : null;
 }
 
-function marksForTyping(cellEl: Element, cell: Run[], pos: number): Marks {
+export function marksForTyping(cellEl: Element, cell: readonly Run[], pos: number): Marks {
   const m = typingMarks(cell, pos);
   const p = pendingAt(cellEl, pos);
   if (p) (Object.keys(p) as FormatMark[]).forEach(function (k) { if (p[k]) m[k] = true; else Reflect.deleteProperty(m, k); });
   return m;
 }
 
-function togglePendingMark(cellEl: Element, cell: Run[], pos: number, mark: FormatMark): void {
+export function togglePendingMark(cellEl: Element, cell: readonly Run[], pos: number, mark: FormatMark): void {
   const p = pendingAt(cellEl, pos) || {};
   const on = !marksForTyping(cellEl, cell, pos)[mark];
   if (on === !!typingMarks(cell, pos)[mark]) Reflect.deleteProperty(p, mark); else p[mark] = on;
@@ -1320,7 +1321,7 @@ export function confirmLink(wrap: Element | null, cellOverride?: Element | null)
   if (!wrap) return;
   const popover = wrap.querySelector(".link-popover") as HTMLElement;
   const input = popover.querySelector("input") as HTMLInputElement;
-  let url = (input.value || "").trim();
+  const url = linkInputHref(input.value);
   const owner = cellOverride ?? wrap.querySelector(".cell-editable");
   const link = ports.editing.selection().heldLink();
   if (!url || !link || link.cell !== owner || !document.contains(link.cell)) {
@@ -1328,7 +1329,6 @@ export function confirmLink(wrap: Element | null, cellOverride?: Element | null)
     ports.editing.selection().dropLink();
     return;
   }
-  if (!/^https?:\/\//i.test(url) && url.indexOf("mailto:") !== 0) url = "https://" + url;
   const cellEl = link.cell as HTMLElement;
   const saved = link.range;
   popover.hidden = true;

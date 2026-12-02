@@ -81,6 +81,7 @@ test("find uses owner ports to reveal matches", () => {
   const writes: unknown[][] = [];
   native.set({
     cells: ports.text.cellOf,
+    captureBulkTags: () => () => assert.fail("replace ran bulk tagging"),
     capture: (matches, needle, matchCase) => (index, text) => {
       writes.push([matches, needle, matchCase, index, text]);
       return 1;

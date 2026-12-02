@@ -20,7 +20,7 @@ import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
-import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
+import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeClock, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
 import { NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
 type Collection = "people" | "tags" | "shots";
@@ -33,6 +33,7 @@ type Result = NativeRecordOutcome | { readonly kind: "written"; readonly created
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
 const TAG_ENTRY_ORIGIN = Symbol();
+const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
 export type NativeRegistryChange =
   | { readonly kind: "create"; readonly collection: Collection; readonly fields: Fields; readonly ownerName?: string }
@@ -104,6 +105,22 @@ function runWrites(writes: readonly Write[]): void {
 export function writeNativeTagEntries<T>(script: NativeScript, write: () => T): T {
   // why: list entries and their fields must survive Undo of the command that introduced them
   return script.doc.transact(write, TAG_ENTRY_ORIGIN);
+}
+
+export function nativeTagEntryUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
+  return ({ id }) => !atomicTagEntries.get(doc)?.get(id.client)?.has(id.clock);
+}
+
+export function writeAtomicNativeTagEntry(script: NativeScript, write: () => void): void {
+  const doc = script.doc, client = doc.clientID, start = nativeClock(doc);
+  write();
+  const end = nativeClock(doc);
+  let clients = atomicTagEntries.get(doc);
+  if (!clients) { clients = new Map(); atomicTagEntries.set(doc, clients); }
+  let clocks = clients.get(client);
+  if (!clocks) { clocks = new Set(); clients.set(client, clocks); }
+  // why: Undo removes only the label applications, so a peer can keep editing the new Production entry
+  for (let clock = start; clock < end; clock++) clocks.add(clock);
 }
 
 function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {

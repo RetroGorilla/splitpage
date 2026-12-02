@@ -121,7 +121,10 @@ export function mountWriterRuntimeFeature() {
           let dismissedGhost: typeof tagGhost = null;
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
-            ...(nativeEditorActive() ? { nativeHeadingCandidate: (beat: string) => nativePaint.binding?.headingCandidate(beat) ?? false } : {}),
+            ...(nativeEditorActive() ? {
+              nativeHeadingCandidate: (beat: string) => nativePaint.binding?.headingCandidate(beat) ?? false,
+              captureVisualSelection: range => nativePaint.binding?.captureVisualSelection(range) ?? null
+            } : {}),
             selectionPlaced: () => stopNativeCaretWait("writer"),
             openFind: () => { actions.invoke("find", "shortcut"); },
             closeFind: () => { actions.invoke("find", "button", "close"); },

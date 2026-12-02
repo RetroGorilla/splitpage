@@ -125,7 +125,7 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
       const anchored = peer.commands.anchorText(target, from, to);
       return anchored.kind === "anchored" ? forward(peer.commands.formatText(anchored.range, change)) : anchored;
     },
-    join: (lower: string, upper: string) => forward(peer.commands.joinRow(lower, upper, " ")),
+    join: (lower: string, upper: string, glue = " ") => forward(peer.commands.joinRow(lower, upper, glue)),
     unjoin: (lower: string) => forward(peer.commands.unjoinRow(lower)),
     split: (beat: string, offset: number) => {
       const at = peer.commands.anchorText({ beat, cell: "narration" }, offset);

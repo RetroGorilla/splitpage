@@ -196,29 +196,29 @@ function readType(getData: (type: string) => string, type: string) {
   try { return String(getData(type) || ""); } catch (e) { return ""; }
 }
 
-export function beatsOnClipboard(getData: (type: string) => string) {
+export function beatsOnClipboard(getData: (type: string) => string, parse = parseBeatPayload) {
   const json = readType(getData, BEATS_MIME);
   if (json) {
-    const clip = parseBeatPayload(json);
+    const clip = parse(json);
     if (clip) return clip;
   }
   const flow = readType(getData, "application/x-splitpage-flow");
   if (flow) {
-    const clip = parseFlowBeats(flow);
+    const clip = parseFlowBeats(flow, parse);
     if (clip) return clip;
   }
   const html = readType(getData, "text/html");
   if (html.indexOf(BEATS_ATTR) !== -1) {
     const el = (ports as BeatClipPorts).text.inertBody(html).querySelector("[" + BEATS_ATTR + "]");
-    const clip = el ? parseBeatPayload(el.getAttribute(BEATS_ATTR)) : null;
+    const clip = el ? parse(el.getAttribute(BEATS_ATTR)) : null;
     if (clip) return clip;
   }
   if (html.indexOf("data-splitpage-flow") === -1) return null;
   const el = (ports as BeatClipPorts).text.inertBody(html).querySelector("[data-splitpage-flow]");
-  return el ? parseFlowBeats(el.getAttribute("data-splitpage-flow")) : null;
+  return el ? parseFlowBeats(el.getAttribute("data-splitpage-flow"), parse) : null;
 }
 
-function parseFlowBeats(json: string | null): ParsedBeatClipboard | null {
+function parseFlowBeats(json: string | null, parse: typeof parseBeatPayload): ParsedBeatClipboard | null {
   let wire: { format?: unknown; version?: unknown; text?: unknown; beats?: BeatPayloadInput; wholeIds?: unknown; headers?: unknown };
   try { wire = JSON.parse(json || "null") as typeof wire; } catch { return null; }
   if (!wire || wire.format !== "splitpage-flow" || wire.version !== 1 || typeof wire.text !== "string" ||
@@ -235,24 +235,27 @@ function parseFlowBeats(json: string | null): ParsedBeatClipboard | null {
       Array.from(header.scene.name).length > 200 || headers.some(previous => previous.index >= (header.index as number))) return null;
     headers.push({ index: header.index as number, scene: { name: header.scene.name } });
   }
-  const clip = wire.beats ? parseBeatPayload(wire.beats) : { rows: [], comments: [], people: [], productionTags: [], brollShots: [],
+  const clip = wire.beats ? parse(wire.beats) : { rows: [], comments: [], people: [], productionTags: [], brollShots: [],
     cut: null, source: { docId: null, title: "" }, carried: [], refs: [], galleryOverflow: [] };
   return clip && clip.rows.length === rawRows.length ? { ...clip, headers, preserveBrollDetails: true } : null;
 }
 
-export function parseBeatPayload(json: unknown): ParsedBeatClipboard | null {
+export function parseBeatPayload(json: unknown, stagePictures?: (save: () => void) => void): ParsedBeatClipboard | null {
   let p: BeatPayloadInput | null;
   try { p = (typeof json === "string" ? JSON.parse(json) : json) as BeatPayloadInput | null; } catch (e) { return null; }
   if (!p || typeof p !== "object" || p.format !== FORMAT || typeof p.version !== "number" || p.version < 1) return null;
   if (!Array.isArray(p.rows) || !p.rows.length) return null;
   const carried: string[] = [];
   const blobs = p.blobs && typeof p.blobs === "object" ? p.blobs as Record<string, unknown> : {};
-  Object.keys(blobs).forEach(function (sha) {
-    if (!isSha256Hex(sha) || typeof blobs[sha] !== "string") return;
-    const rec = (ports as BeatClipPorts).pictures.internDataUrl(blobs[sha]);
-    if (rec && rec.sha256 === sha) carried.push(sha);
-  });
-  if (carried.length) (ports as BeatClipPorts).pictures.queuePersist(carried);
+  function savePictures() {
+    for (const [sha, url] of Object.entries(blobs)) {
+      if (!isSha256Hex(sha) || typeof url !== "string") continue;
+      const rec = (ports as BeatClipPorts).pictures.internDataUrl(url);
+      if (rec && rec.sha256 === sha) carried.push(sha);
+    }
+    if (carried.length) (ports as BeatClipPorts).pictures.queuePersist(carried);
+  }
+  if (!stagePictures) savePictures();
   const list = function (v: unknown) { return Array.isArray(v) ? clone(v as unknown[]) : []; };
   const galleryOverflow: GalleryOverflow[] = [];
   const doc = (ports as BeatClipPorts).migrate({
@@ -263,8 +266,9 @@ export function parseBeatPayload(json: unknown): ParsedBeatClipboard | null {
     people: list(p.people),
     productionTags: list(p.productionTags),
     brollShots: list(p.brollShots)
-  }, overflow => { galleryOverflow.push(overflow); });
+  }, overflow => { galleryOverflow.push(overflow); }, stagePictures);
   if (!doc.rows.length) return null;
+  stagePictures?.(savePictures);
   const source = p.source && typeof p.source === "object" ? p.source as Record<string, unknown> : {};
   return {
     rows: doc.rows,

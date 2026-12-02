@@ -1,0 +1,44 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.U=window.__undoTest;window.W=window.__writerFlowTest;window.openDropDoc=()=>F.openFile(new File([JSON.stringify({schema:2,title:'Inline text drop',rows:[{id:'r1',audioText:'Source <strong>bold</strong>',visualText:'Base <strong>bold</strong>'},{id:'r2',audioText:'Other',visualText:'Dest'}],comments:[]})],'inline-drop.splitpage'));window.cell=(id,field)=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+field+'"]');window.state=()=>F.state().rows[1].visualText;window.dropText=()=>{var el=cell('r2','visualText');el.focus();var r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);var box=el.getBoundingClientRect(),dt=new DataTransfer();dt.setData('text/html','<strong>dropped</strong>');dt.setData('text/plain','dropped');var ev=new DragEvent('drop',{bubbles:true,cancelable:true,clientX:box.right-4,clientY:box.bottom-4,dataTransfer:dt});el.dispatchEvent(ev);return ev.defaultPrevented};window.pick=(el,word)=>{el.focus();var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),n;while(n=w.nextNode()){var at=n.nodeValue.indexOf(word);if(at<0)continue;var r=document.createRange();r.setStart(n,at);r.setEnd(n,at+word.length);getSelection().removeAllRanges();getSelection().addRange(r);return true}return false};window.clip=(type,el,dt)=>{var ev=new ClipboardEvent(type,{bubbles:true,cancelable:true,clipboardData:dt});el.dispatchEvent(ev);return ev.defaultPrevented};window.copyBold=()=>{var el=cell('r1','audioText'),dt=new DataTransfer();pick(el,'bold');clip('copy',el,dt);window.copied=dt;return dt.getData('text/html')};window.pasteEnd=(el,dt)=>{el.focus();var r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);return clip('paste',el,dt)};openDropDoc()
+wait F.state().title==='Inline text drop'&&cell('r2','visualText')
+eval dropText()
+wait state()==='Dest<strong>dropped</strong>'
+expect U.sizes().undo>0
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait state()==='Dest'
+eval U.flush();S.enter()
+wait S.read().peer!==null
+eval dropText()
+wait S.read().app.rows[1].visualText==='Dest<strong>dropped</strong>'&&S.read().peer.rows[1].visualText==='Dest<strong>dropped</strong>'
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.rows[1].visualText==='Dest'&&S.read().peer.rows[1].visualText==='Dest'
+eval copyBold()
+expect copied.getData('text/html')==='<strong>bold</strong>'
+eval pasteEnd(cell('r2','audioText'),copied)
+wait S.read().app.rows[1].audioText==='Other<strong>bold</strong>'&&S.read().peer.rows[1].audioText==='Other<strong>bold</strong>'
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.rows[1].audioText==='Other'&&S.read().peer.rows[1].audioText==='Other'
+eval (function(){var el=cell('r1','visualText'),dt=new DataTransfer();pick(el,'bold');clip('copy',el,dt);window.visualCopy=dt;return dt.getData('text/html')})()
+expect visualCopy.getData('text/html')==='<strong>bold</strong>'
+eval pasteEnd(cell('r2','visualText'),visualCopy)
+wait S.read().app.rows[1].visualText==='Dest<strong>bold</strong>'&&S.read().peer.rows[1].visualText==='Dest<strong>bold</strong>'
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.rows[1].visualText==='Dest'&&S.read().peer.rows[1].visualText==='Dest'
+click #btn-write
+wait W.on()
+eval W.openVisual('r1');true
+wait document.querySelector('.wr-flow-visual-text[data-id="r1"]')
+eval (function(){var el=document.querySelector('.wr-flow-visual-text'),dt=new DataTransfer();pick(el,'bold');clip('copy',el,dt);window.writerCopy=dt;return dt.getData('text/html')})()
+expect writerCopy.getData('text/html')==='<strong>bold</strong>'
+eval W.openVisual('r2');true
+wait document.querySelector('.wr-flow-visual-text[data-id="r2"]')
+eval pasteEnd(document.querySelector('.wr-flow-visual-text'),writerCopy)
+wait S.read().app.rows[1].visualText==='Dest<strong>bold</strong>'&&S.read().peer.rows[1].visualText==='Dest<strong>bold</strong>'
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.rows[1].visualText==='Dest'&&S.read().peer.rows[1].visualText==='Dest'

@@ -173,6 +173,8 @@ function expectation(route, state) {
     packets: count + Number(pending), steps: count + Number(pending), warnings: []
   });
   switch (route.name) {
+    case "cut":
+      return from === to ? { ...base, warnings: [] } : result("abef", from);
     case "paste":
       return result(typed.slice(0, from) + "pasted" + typed.slice(to), from + 6);
     case "Enter":
@@ -196,7 +198,7 @@ function expectation(route, state) {
   if (mark && state === "selection") {
     return { ...result("ab<" + mark + ">cd</" + mark + ">ef", 2), to: 4 };
   }
-  if (mark && pending) return { ...base, rows: typedRows, packets: 1, steps: 1 };
+  if (mark) return pending ? result(typed, from, 0) : { ...base, warnings: [] };
   return base;
 }
 
@@ -322,7 +324,7 @@ for (const order of ["forward", "reverse"]) {
         try {
           assert.equal(dispatch(route, elsewhere ? cell("r2") : node, access), true);
           assert.deepEqual(f.show.mock.calls.map(call => call.arguments), expected.warnings);
-          assert.deepEqual(access, route.type === "paste" ? ["text/plain"] : []);
+          assert.deepEqual(access, route.type === "paste" ? ["text/plain"] : route.type === "cut" && state === "selection" ? [["text/html", "cd"], ["text/plain", "cd"]] : []);
           assert.deepEqual(f.peer.encodeState(), before.peerBytes);
           assert.deepEqual(f.peer.document(), before.doc);
           assert.equal(f.outgoing.length, expected.packets);

@@ -1,5 +1,5 @@
 import { countInPieces, countInTags, findInCell, matchesInPieces, searchablePieces } from "../../core/text/search.ts";
-import type { FindControls, FindNativeReplace, FindPorts } from "./ports.ts";
+import type { FindControls, FindNativeAccess, FindNativeBulkTag, FindNativeReplace, FindPorts } from "./ports.ts";
 import type { FindOptions } from "../../application/find-options.ts";
 import type { BulkTagTotals } from "../../application/commands/bulk-tags.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
@@ -511,6 +511,8 @@ function mountWriterFindEvents() {
 }
 
 let bulkTagCat: string | null = null;
+let bulkTagPreview: { readonly native: FindNativeAccess; readonly needle: string; readonly matchCase: boolean;
+  readonly plan: BulkTagTotals; readonly apply: FindNativeBulkTag } | null = null;
 
 function bulkTagNeedle() {
   return withoutLoneSurrogates(findNeedle()).trim();
@@ -524,6 +526,7 @@ function bulkTagOpen() {
 }
 
 export function closeBulkTag() {
+  bulkTagPreview = null;
   const row = bulkTagRowEl();
   if (row) row.hidden = true;
   const btn = (document.getElementById("find-tag") as HTMLElement);
@@ -540,9 +543,13 @@ function bulkTagRefusal(needle: string, plan: BulkTagTotals) {
 }
 
 function renderBulkTagRow() {
+  const runtime = ports as FindRuntimePorts;
   const needle = bulkTagNeedle();
-  const plan = (ports as FindRuntimePorts).bulkTag((ports as FindRuntimePorts).document.current()?.rows ?? [], needle, (bulkTagCat as string), needle, (ports as FindRuntimePorts).options.matchesCase(), true);
+  const rows = runtime.document.current()?.rows ?? [], matchCase = runtime.options.matchesCase();
+  const plan = runtime.bulkTag(rows, needle, (bulkTagCat as string), needle, matchCase, true);
   const why = bulkTagRefusal(needle, plan);
+  const native = writerFind ? null : runtime.native?.();
+  bulkTagPreview = native && !why ? { native, needle, matchCase, plan, apply: native.captureBulkTags(rows, needle, matchCase) } : null;
   const ask = (document.getElementById("find-tag-ask") as HTMLElement);
   const go = (document.getElementById("find-tag-go") as HTMLButtonElement);
   const cat = tagCategory(bulkTagCat) || (TAG_CATEGORIES[0] as NonNullable<ReturnType<typeof tagCategory>>);
@@ -607,30 +614,45 @@ function refreshBulkTagRow() {
 
 export function runBulkTag() {
   if (findingInPresent()) return;
-  if ((ports as FindRuntimePorts).sharedCommands.refuseUnsupported()) return;
-  const doc = (ports as FindRuntimePorts).document.current();
+  const runtime = ports as FindRuntimePorts;
+  const native = writerFind ? null : runtime.native?.();
+  if (!native && runtime.sharedCommands.refuseUnsupported()) return;
+  const doc = runtime.document.current();
   if (!doc) return;
-  const needle = bulkTagNeedle();
+  const needle = bulkTagNeedle(), matchCase = runtime.options.matchesCase();
   const cat = tagCategory(bulkTagCat) || (TAG_CATEGORIES[0] as NonNullable<ReturnType<typeof tagCategory>>);
-  const plan = (ports as FindRuntimePorts).bulkTag(doc.rows, needle, cat.id, needle, (ports as FindRuntimePorts).options.matchesCase(), true);
-  const why = bulkTagRefusal(needle, plan);
-  if (why) { (ports as FindRuntimePorts).notices.show(why, "warn"); return; }
-  (ports as FindRuntimePorts).undo.breakCoalescing();
-  const done = plan;
-  const matchCase = (ports as FindRuntimePorts).options.matchesCase();
-  const tagged = rewrittenCopies(["visualText"], function (rows) { (ports as FindRuntimePorts).bulkTag(rows as DocumentRow[], needle, cat.id, needle, matchCase, false); });
-  if (!done.hits || !(ports as FindRuntimePorts).edits.edit(tagCellsCommand("bulk-tag", tagged, { cat: cat.id, name: needle }, (ports as FindRuntimePorts).edits.stamps))) {
-    (ports as FindRuntimePorts).notices.show(bulkTagRefusal(needle, done) || "Nothing to tag.", "warn");
-    return;
+  const preview = native && bulkTagPreview?.native === native && bulkTagPreview.needle === needle && bulkTagPreview.matchCase === matchCase
+    ? bulkTagPreview : null;
+  const done = preview?.plan ?? runtime.bulkTag(doc.rows, needle, cat.id, needle, matchCase, true);
+  const why = bulkTagRefusal(needle, done);
+  if (why) { runtime.notices.show(why, "warn"); return; }
+  let hits = done.hits;
+  if (native) {
+    const applied = (preview?.apply ?? native.captureBulkTags(doc.rows, needle, matchCase))(cat.id);
+    if (applied === null) return;
+    if (!applied) {
+      refreshBulkTagRow();
+      runtime.notices.show("These mentions changed. Try tagging again.", "warn");
+      return;
+    }
+    hits = applied;
+  } else {
+    runtime.undo.breakCoalescing();
+    const tagged = rewrittenCopies(["visualText"], rows => { runtime.bulkTag(rows as DocumentRow[], needle, cat.id, needle, matchCase, false); });
+    if (!runtime.edits.edit(tagCellsCommand("bulk-tag", tagged, { cat: cat.id, name: needle }, runtime.edits.stamps))) {
+      runtime.notices.show("Nothing to tag.", "warn");
+      return;
+    }
+    runtime.undo.breakCoalescing();
   }
-  (ports as FindRuntimePorts).undo.breakCoalescing();
   closeBulkTag();
   refreshFindMatches(false);
   revealFindMatch();
   let note = "";
+  const skipped = done.skipped + done.hits - hits;
   if (done.inTags) note += " \u00b7 " + done.inTags + " already tagged";
-  if (done.skipped) note += " \u00b7 " + done.skipped + " skipped";
-  (ports as FindRuntimePorts).notices.show("Tagged " + done.hits + " as " + cat.label + note, "ok");
+  if (skipped) note += " \u00b7 " + skipped + " skipped";
+  runtime.notices.show("Tagged " + hits + " as " + cat.label + note, "ok");
 }
 
 export function openFindBar() {
