@@ -271,7 +271,7 @@
       "replace": "  (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, build => deleteTagsCommand("
     },
     {
-      "label": "rule 73: removing a tag's labels in a shared session takes the standalone path, silent for a tag with no mentions",
+      "label": "rule 73: removing a tag's labels in a shared session shows the standalone success notice for zero mentions (Removed Lens from 0 mentions.)",
       "tests": [
         "src/test/shared-native-registries-app.test.mjs"
       ],

@@ -13,6 +13,7 @@ expect formatted.kind==='written'&&agree(['<strong>Hello</strong>','World'])&&pa
 eval window.erased=P.delete('r1',1,3);true
 expect erased.kind==='written'&&agree(['<strong>Hlo</strong>','World'])&&paint(['Hlo','World'])&&bold()==='Hlo'
 eval window.beforeDelete=S.read().app;P.hold('updates');place('r1',2,'r2',2)
+eval window.withoutDeleteStamps=doc=>({...doc,rows:doc.rows.map(row=>{if(row.id!=='r1'&&row.id!=='r2')return row;const {updatedAt,updatedBy,...content}=row;return content})});window.matchesBeforeDelete=(audioByRow={})=>{const expected={...beforeDelete,rows:beforeDelete.rows.map(row=>Object.hasOwn(audioByRow,row.id)?{...row,audioText:audioByRow[row.id]}:row)};const {app,peer}=S.read();return [app,peer].every(copy=>json(withoutDeleteStamps(copy))===json(withoutDeleteStamps(expected)))};true
 expect selection('r1',2,'r2',2)
 key Delete
 expect rows(S.read().app,['<strong>Hl</strong>','rld'])&&json(S.read().peer)===json(beforeDelete)&&paint(['Hl','rld'])
@@ -20,8 +21,10 @@ expect selection('r1',2,'r1',2)&&!document.querySelector('#toast-host .toast.war
 eval window.deletePackets=P.queuedUpdates();true
 expect deletePackets.length===1&&deletePackets[0].to==='peer'&&deletePackets[0].bytes.length>0
 expect json(P.release('forward'))===json(deletePackets)&&P.queuedUpdates().length===0&&agree(['<strong>Hl</strong>','rld'])
+expect matchesBeforeDelete({r1:'<strong>Hl</strong>',r2:'rld'})
 key ctrl KeyZ
 expect agree(['<strong>Hlo</strong>','World'])&&paint(['Hlo','World'])&&selection('r1',2,'r2',2)
+expect matchesBeforeDelete()
 eval P.hold('updates')
 eval window.first=P.delete('r1',2,3);window.second=P.delete('r2',0,2);place('r1',3,'r1',3)
 expect first.kind==='written'&&second.kind==='written'&&rows(S.read().peer,['<strong>Hl</strong>','rld'])

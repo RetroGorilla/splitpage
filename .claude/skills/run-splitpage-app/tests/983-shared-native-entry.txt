@@ -38,11 +38,17 @@ expect !warn() && document.activeElement === Q('audioText') && getSelection().fo
 key ctrl KeyY
 wait text() === 'Hexllo' && S.read().peer.rows[0].audioText === 'Hexllo' && Q('audioText').textContent === 'Hexllo'
 expect !warn() && document.activeElement === Q('audioText') && getSelection().focusOffset === 3
-eval window.before=JSON.stringify(S.read());true
+eval window.before=JSON.stringify(S.read());window.P=S.nativePeer;P.hold('updates');true
 eval clear()
 jsclick #rows .row[data-id="r1"] .audio-cell button[data-cmd="bold"]
+expect P.queuedUpdates().length === 0
 expect !warn() && JSON.stringify(S.read()) === window.before && document.activeElement === Q('audioText') && getSelection().focusOffset === 3
 press B
+wait text() === 'Hex<strong>B</strong>llo'
+eval window.boldPackets=P.queuedUpdates();true
+expect boldPackets.length === 1 && boldPackets[0].to === 'peer' && boldPackets[0].bytes.length > 0
+expect S.read().peer.rows[0].audioText === 'Hexllo'
+expect JSON.stringify(P.release('forward')) === JSON.stringify(boldPackets) && P.queuedUpdates().length === 0
 wait text() === 'Hex<strong>B</strong>llo' && S.read().peer.rows[0].audioText === text()
 expect Q('audioText').textContent === 'HexBllo' && Q('audioText').querySelector('strong')?.textContent === 'B'
 key ctrl KeyZ
