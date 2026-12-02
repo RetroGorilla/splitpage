@@ -1,0 +1,473 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { jsdomWindow } from "../editing/jsdom.mjs";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration } from "../../core/migrate-ports.ts";
+import { fakeCapabilities, fakeNotices, fakeStandaloneRecords } from "../fakes.ts";
+import { addShotPropCommand } from "../../../src/application/commands/broll-records.ts";
+import { recordCommandRun, RECORD_CHANGED } from "../../../src/application/commands/shared-records.ts";
+import { createTableColumnLayouts } from "../../../src/application/preferences/table-column-layout.ts";
+import { brollPropKey } from "../../../src/core/document/broll.ts";
+import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
+import type { BrollEntry } from "../../../src/core/production/broll.ts";
+import type { PresentedProductionEntry } from "../../../src/core/production/index.ts";
+import type { BrollSheetPorts } from "../../../src/features/broll/ports.ts";
+import { BROLL_SHEET_COLUMNS, createBrollSheetView } from "../../../src/features/broll/sheet.ts";
+import type { BrollSheetRenderContext } from "../../../src/features/broll/sheet.ts";
+import { noteLinks } from "../../../src/features/broll/sheet-inspector.ts";
+import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
+
+const win = jsdomWindow() as unknown as Window & typeof globalThis;
+const realm = globalThis as unknown as Record<string, unknown>;
+realm.window = win;
+realm.document = win.document;
+
+interface ShotPlace {
+  readonly rowId: string | null;
+  readonly rowIndex: number;
+  readonly shotNumber: string;
+  readonly beatNumber: string;
+  readonly orphaned?: boolean;
+}
+
+const PLACES: Record<string, ShotPlace> = {
+  gulls: { rowId: "r1", rowIndex: 0, shotNumber: "A1.1", beatNumber: "A1" },
+  pier: { rowId: "r1", rowIndex: 0, shotNumber: "A1.2", beatNumber: "A1" },
+  kite: { rowId: "r2", rowIndex: 1, shotNumber: "A6.1", beatNumber: "A6" },
+  lost: { rowId: null, rowIndex: -1, shotNumber: "", beatNumber: "", orphaned: true },
+  extra: { rowId: null, rowIndex: -1, shotNumber: "", beatNumber: "" }
+};
+
+function shot(id: string, name: string, extra: Record<string, unknown> = {}) {
+  return { id, name, desc: "", status: "unshot", reshoot: false, notes: "", owner: "", audioRef: "", location: "", props: [], origin: "script", ...extra };
+}
+
+function makeDoc(): ValidatedDocument {
+  return migrateRows({
+    title: "Harbour",
+    rows: [{ id: "r1", visualText: "", audioText: "Morning on the water." }, { id: "r2", visualText: "", audioText: "The kite rises." }],
+    people: [{ id: "p1", name: "Ana" }, { id: "p2", name: "Ben" }],
+    productionTags: [{ id: "t-kite", cat: "prop", name: "Kite" }, { id: "t-boat", cat: "prop", name: "Boat" }],
+    brollShots: [
+      shot("gulls", "Gulls over the pier", { location: "Harbour", owner: "p1", audioRef: "Morning on the water.", notes: "Wide lens", props: [{ id: "t-kite", name: "Kite" }, { id: "t-boat", name: "Boat" }] }),
+      shot("pier", "Pier at dawn", { status: "shot", location: "Pier" }),
+      shot("kite", "Kite close-up", { reshoot: true, props: [{ id: "t-kite", name: "Kite" }], notes: "See https://example.com/ref." }),
+      shot("lost", "Cut line"),
+      shot("extra", "Pickup")
+    ]
+  }, fakeMigration().ports);
+}
+
+function entriesOf(doc: ValidatedDocument): BrollEntry[] {
+  return doc.brollShots.map(rec => {
+    const place = PLACES[rec.id] ?? { rowId: null, rowIndex: -1, shotNumber: "", beatNumber: "" };
+    return {
+      ...place, orphaned: !!place.orphaned, rec, id: rec.id, name: rec.name, desc: rec.desc ?? "", ordinal: 0, markerless: false,
+      shortShotNumber: place.shotNumber, status: rec.status === "shot" ? "shot" : "unshot", reshoot: !!rec.reshoot,
+      notes: rec.notes ?? "", owner: rec.owner ?? "", audioRef: rec.audioRef ?? "", location: rec.location ?? "", origin: rec.origin,
+      props: (rec.props ?? []).flatMap(p => p ? [{ key: p.id ?? "", id: p.id ?? "", name: p.name ?? "", status: "", auto: false, hand: true, tracked: true,
+        ref: brollPropKey(p.id ?? "", p.name) }] : [])
+    };
+  });
+}
+
+function fixture() {
+  win.document.body.innerHTML = '<div id="list"></div><div id="insp"></div>';
+  const list = win.document.getElementById("list") as HTMLElement;
+  const insp = win.document.getElementById("insp") as HTMLElement;
+  const doc = makeDoc();
+  const caps = fakeCapabilities();
+  const ran: string[] = [];
+  const reveals: string[] = [];
+  const focused: string[] = [];
+  const renamed: [string, string][] = [];
+  const notices = fakeNotices();
+  const saved = new Map<string, string>();
+  const shared = fakeStandaloneRecords();
+  const edits: BrollSheetPorts["edits"] = {
+    edit: command => {
+      ran.push(command.name);
+      const plan = command.plan(doc, caps);
+      if (!plan || "refused" in plan) return false;
+      plan.apply(doc);
+      return true;
+    },
+    run: () => { throw new Error("standalone edits only"); }
+  };
+  const production = [{ cat: { id: "location" }, name: "Harbour" }, { cat: { id: "location" }, name: "Market" }, { cat: { id: "prop" }, name: "Kite" }] as unknown as PresentedProductionEntry[];
+  const ports: BrollSheetPorts = {
+    document: { current: () => doc, read: select => select(doc) },
+    edits,
+    shared,
+    ids: { id: prefix => prefix + "new", docId: () => "doc" },
+    production: { entries: () => production },
+    records: {
+      brollEntries: () => entriesOf(doc),
+      addBrollProp: (id, name) => recordCommandRun(edits, shared, s => addShotPropCommand(id, name, s)),
+      renameBrollInScript: (entry, name) => {
+        renamed.push([entry.id, name]);
+        const rec = doc.brollShots.find(r => r.id === entry.id);
+        if (rec) rec.name = name;
+        return RECORD_CHANGED;
+      }
+    },
+    columns: createTableColumnLayouts({ storage: () => ({ getItem: k => saved.get(k) ?? null, setItem: (k, v) => { saved.set(k, v); }, removeItem: k => { saved.delete(k); } }) }),
+    undo: { breakCoalescing: () => {} },
+    notices: notices.notices,
+    shotHiding: { reveal: rowId => { reveals.push(rowId); } },
+    rows: { focusField: (rowId, field) => { focused.push(rowId + ":" + field); } }
+  };
+  const view = createBrollSheetView(ports);
+  const state = { query: "", selectMode: false, inspected: null as string | null, renders: 0, exits: 0 };
+  let exitSelect: (() => void) | null = null;
+
+  function render(): void {
+    state.renders++;
+    const ctx: BrollSheetRenderContext = {
+      query: state.query,
+      selectMode: state.selectMode,
+      inspectedId: state.inspected,
+      openInspector: id => { state.inspected = id; render(); },
+      closeInspector: () => { state.inspected = null; render(); },
+      render
+    };
+    list.replaceChildren();
+    view.render(list, ctx);
+    if (state.inspected === null) { insp.replaceChildren(); return; }
+    if (insp.querySelector(".broll-insp") && insp.contains(win.document.activeElement)) view.refreshInspector(insp, state.inspected);
+    else { insp.replaceChildren(); view.inspect(insp, state.inspected); }
+  }
+
+  function startSelect(): void {
+    state.selectMode = true;
+    exitSelect = () => { state.selectMode = false; state.exits++; view.onExitSelect(); exitSelect = null; render(); };
+    render();
+  }
+
+  function bulk(): HTMLElement {
+    const host = win.document.createElement("div");
+    view.renderBulkBar(host, { exitSelect: () => exitSelect?.() });
+    win.document.body.append(host);
+    return host;
+  }
+
+  function rows(): HTMLTableRowElement[] {
+    return Array.from(list.querySelectorAll<HTMLTableRowElement>("tr.srow"));
+  }
+
+  function row(id: string): HTMLTableRowElement {
+    const found = list.querySelector<HTMLTableRowElement>('tr.srow[data-id="' + id + '"]');
+    assert.ok(found, "row " + id);
+    return found;
+  }
+
+  function stored(id: string) {
+    const rec = doc.brollShots.find(r => r.id === id);
+    assert.ok(rec, "shot " + id);
+    return rec;
+  }
+
+  function q(root: ParentNode, selector: string): HTMLElement {
+    const el = root.querySelector<HTMLElement>(selector);
+    assert.ok(el, selector);
+    return el;
+  }
+
+  function fire(el: Element, type: string): void {
+    el.dispatchEvent(new win.Event(type, { bubbles: true }));
+  }
+
+  function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+    el.value = value;
+    fire(el, "input");
+  }
+
+  function groupLabels(): string[] {
+    return Array.from(list.querySelectorAll("tr.sgrp td")).map(td => td.firstChild?.textContent ?? "");
+  }
+
+  render();
+  return { view, doc, list, insp, state, ran, reveals, focused, renamed, notices, saved, render, startSelect, bulk, rows, row, stored, q, fire, type, groupLabels };
+}
+
+test("b-roll sheet: the view is a workspace view named B-roll that counts shots still to film", () => {
+  const f = fixture();
+  const asView: WorkspaceView = f.view;
+  assert.equal(asView.id, "broll");
+  assert.equal(asView.label, "B-roll");
+  assert.equal(asView.count?.(), 4);
+  assert.equal(asView.supportsSelect, true);
+  assert.equal(f.view.hasItem("kite"), true);
+  assert.equal(f.view.hasItem("nope"), false);
+  assert.equal(f.q(f.list, ".broll-sheet-summary").textContent, "4 left · 5 shots");
+});
+
+test("b-roll sheet: groups switch between beat, location and prop, with no By scene button", () => {
+  const f = fixture();
+  const buttons = Array.from(f.list.querySelectorAll<HTMLButtonElement>("[data-group-by]"));
+  assert.deepEqual(buttons.map(b => b.textContent), ["By beat", "By location", "By prop"]);
+  assert.equal(buttons[0]?.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(f.groupLabels(), ["Beat A1", "Beat A6", "Added here"]);
+
+  (f.q(f.list, '[data-group-by="location"]') as HTMLButtonElement).click();
+  assert.deepEqual(f.groupLabels(), ["Harbour", "Pier", "No location"]);
+  assert.equal(f.q(f.list, '[data-group-by="location"]').getAttribute("aria-pressed"), "true");
+
+  (f.q(f.list, '[data-group-by="prop"]') as HTMLButtonElement).click();
+  assert.deepEqual(f.groupLabels(), ["Boat", "Kite", "No prop set"]);
+  const gullsRows = f.rows().filter(r => r.getAttribute("data-id") === "gulls").map(r => r.getAttribute("data-group"));
+  assert.deepEqual(gullsRows, ["prop:boat", "prop:kite"]);
+  const none = f.rows().filter(r => r.getAttribute("data-group") === "__none__").map(r => r.getAttribute("data-id"));
+  assert.deepEqual(none.sort(), ["extra", "lost", "pier"]);
+});
+
+test("b-roll sheet: columns come from the column layout, reorder and resize through bindTableColumns, and reset", () => {
+  const f = fixture();
+  const heads = () => Array.from(f.list.querySelectorAll<HTMLTableCellElement>("th[data-col-id]")).map(th => th.getAttribute("data-col-id"));
+  assert.deepEqual(heads(), BROLL_SHEET_COLUMNS.map(c => c.id));
+  assert.deepEqual(BROLL_SHEET_COLUMNS.map(c => [c.label, c.defaultWidth, c.minWidth]), [
+    ["Shot", 90, 68], ["Description", 260, 140], ["Location", 126, 82], ["Props", 148, 84], ["Owner", 108, 76], ["Cuts against", 210, 110], ["Notes", 230, 110]
+  ]);
+  const th = (f.q(f.list, 'th[data-col-id="notes"]') as HTMLTableCellElement);
+  assert.equal(th.draggable, true);
+  assert.ok(th.querySelector(".col-resizer"));
+  const cols = Array.from(f.list.querySelectorAll<HTMLTableColElement>("colgroup col")).map(c => c.style.width);
+  assert.equal(cols[0], "90px");
+  assert.equal(f.view.isColsCustom(), false);
+
+  const source = (f.q(f.list, 'th[data-col-id="notes"]') as HTMLTableCellElement);
+  const target = (f.q(f.list, 'th[data-col-id="shot"]') as HTMLTableCellElement);
+  source.dispatchEvent(new win.Event("dragstart", { bubbles: true }));
+  const drop = new win.MouseEvent("drop", { bubbles: true, cancelable: true, clientX: -1 });
+  target.dispatchEvent(drop);
+  assert.deepEqual(heads().slice(0, 2), ["notes", "shot"]);
+  assert.equal(f.view.isColsCustom(), true);
+  assert.ok(f.q(f.row("kite"), "td:first-child .broll-sheet-filmed"), "the leading cell carries the row controls");
+
+  const resizer = (f.q(f.list, 'th[data-col-id="desc"] .col-resizer') as HTMLElement);
+  resizer.dispatchEvent(new win.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+  f.view.resetCols();
+  f.render();
+  assert.deepEqual(heads(), BROLL_SHEET_COLUMNS.map(c => c.id));
+  assert.equal(f.view.isColsCustom(), false);
+});
+
+test("b-roll sheet: reshoot rows are tinted and flagged, the filmed box toggles without opening the inspector, and a row click opens it", () => {
+  const f = fixture();
+  const kite = f.row("kite");
+  assert.ok(kite.classList.contains("is-reshoot"));
+  assert.equal(f.q(kite, ".broll-sheet-flag").textContent, "Reshoot");
+  assert.ok(!f.row("gulls").classList.contains("is-reshoot"));
+  assert.ok(f.q(f.row("gulls"), ".broll-sheet-c-cuts").textContent?.includes("Morning on the water."));
+
+  const box = (f.q(f.row("gulls"), ".broll-sheet-filmed") as HTMLInputElement);
+  assert.equal(box.checked, false);
+  box.click();
+  assert.equal(f.stored("gulls").status, "shot");
+  assert.equal(f.state.inspected, null);
+  assert.equal(f.view.count(), 3);
+
+  (f.q(f.row("kite"), ".broll-sheet-c-desc") as HTMLElement).click();
+  assert.equal(f.state.inspected, "kite");
+  assert.ok(f.row("kite").classList.contains("active"));
+  assert.equal(f.q(f.insp, ".broll-insp-num").textContent, "A6.1");
+});
+
+test("b-roll inspector: status, reshoot, location, owner and props edit the shot", () => {
+  const f = fixture();
+  f.row("gulls").click();
+  (f.q(f.insp, '[data-act="status"][data-status="shot"]') as HTMLButtonElement).click();
+  assert.equal(f.stored("gulls").status, "shot");
+  assert.equal(f.q(f.insp, '[data-status="shot"]').getAttribute("aria-pressed"), "true");
+
+  const flag = (f.q(f.insp, '[data-act="reshoot"]') as HTMLButtonElement);
+  assert.equal(flag.textContent, "Flag reshoot");
+  flag.focus();
+  flag.click();
+  assert.equal(win.document.activeElement?.getAttribute("data-act"), "reshoot", "the redrawn toggle keeps focus");
+  assert.equal(f.stored("gulls").reshoot, true);
+  assert.equal(f.q(f.insp, '[data-act="reshoot"]').textContent, "Reshoot");
+  assert.ok(f.row("gulls").classList.contains("is-reshoot"));
+
+  const location = (f.q(f.insp, ".broll-insp-location") as HTMLSelectElement);
+  assert.deepEqual(Array.from(location.options).map(o => o.value), ["", "Harbour", "Market", "Pier"]);
+  location.value = "Market";
+  f.fire(location, "change");
+  assert.equal(f.stored("gulls").location, "Market");
+
+  const owner = (f.q(f.insp, ".broll-insp-owner") as HTMLSelectElement);
+  owner.value = "p2";
+  f.fire(owner, "change");
+  assert.equal(f.stored("gulls").owner, "p2");
+  assert.equal(f.q(f.row("gulls"), ".broll-sheet-c-owner").textContent, "Ben");
+
+  (f.q(f.insp, '.broll-insp-prop-remove[aria-label="Remove prop Boat"]') as HTMLButtonElement).click();
+  assert.deepEqual((f.stored("gulls").props ?? []).map(p => p?.name), ["Kite"]);
+  const add = (f.q(f.insp, ".broll-insp-prop-input") as HTMLInputElement);
+  f.type(add, "Drone");
+  (f.q(f.insp, ".broll-insp-prop-add") as HTMLFormElement).dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  assert.deepEqual((f.stored("gulls").props ?? []).map(p => p?.name), ["Kite", "Drone"]);
+  assert.equal((f.q(f.insp, ".broll-insp-prop-input") as HTMLInputElement).value, "");
+  assert.ok(f.ran.includes("add-broll-prop") && f.ran.includes("remove-broll-prop"));
+});
+
+test("b-roll inspector: notes reach every copy of a multi-prop row live without losing focus, then save on change", () => {
+  const f = fixture();
+  (f.q(f.list, '[data-group-by="prop"]') as HTMLButtonElement).click();
+  assert.equal(f.list.querySelectorAll('[data-note-cell="shot:gulls"]').length, 2);
+  f.row("gulls").click();
+  const notes = (f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement);
+  assert.equal(notes.value, "Wide lens");
+  assert.equal(f.q(f.insp, ".broll-insp-cuts").textContent, "Morning on the water.");
+  notes.focus();
+  notes.setSelectionRange(4, 4);
+  f.type(notes, "Wide lens, low tide https://maps.example.org/pier");
+  notes.setSelectionRange(9, 9);
+  const cells = Array.from(f.list.querySelectorAll('[data-note-cell="shot:gulls"]'));
+  assert.deepEqual(cells.map(c => c.textContent), ["Wide lens, low tide https://maps.example.org/pier", "Wide lens, low tide https://maps.example.org/pier"]);
+  assert.equal(f.stored("gulls").notes, "Wide lens");
+  assert.deepEqual(Array.from(f.insp.querySelectorAll<HTMLAnchorElement>(".broll-insp-link")).map(a => a.href), ["https://maps.example.org/pier"]);
+
+  f.render();
+  const kept = (f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement);
+  assert.equal(kept, notes, "a background redraw keeps the box being typed in");
+  assert.equal(win.document.activeElement, notes);
+  assert.equal(notes.selectionStart, 9);
+  assert.equal(f.list.querySelectorAll('[data-note-cell="shot:gulls"]')[1]?.textContent, "Wide lens, low tide https://maps.example.org/pier");
+
+  f.fire(notes, "change");
+  assert.equal(f.stored("gulls").notes, "Wide lens, low tide https://maps.example.org/pier");
+  assert.equal(notes.defaultValue, notes.value);
+});
+
+test("b-roll inspector: jump, rename and two-step delete", () => {
+  const f = fixture();
+  f.row("kite").click();
+  const jump = (f.q(f.insp, ".broll-insp-jump") as HTMLButtonElement);
+  assert.equal(jump.textContent, "Jump to A6 →");
+  jump.click();
+  assert.deepEqual(f.reveals, ["r2"]);
+  assert.deepEqual(f.focused, ["r2:visualText"]);
+
+  (f.q(f.insp, '[data-act="rename"]') as HTMLButtonElement).click();
+  f.type((f.q(f.insp, ".broll-insp-rename-input") as HTMLInputElement), "Not this");
+  (f.q(f.insp, '[data-act="rename-cancel"]') as HTMLButtonElement).click();
+  assert.equal(f.insp.querySelector(".broll-insp-rename-input"), null, "cancel closes the form even while its box holds text");
+  assert.equal(f.q(f.insp, ".broll-insp-name").textContent, "Kite close-up");
+
+  (f.q(f.insp, '[data-act="rename"]') as HTMLButtonElement).click();
+  const input = (f.q(f.insp, ".broll-insp-rename-input") as HTMLInputElement);
+  assert.equal(win.document.activeElement, input);
+  assert.equal(input.value, "Kite close-up");
+  f.type(input, "Kite against the sky");
+  (f.q(f.insp, ".broll-insp-rename") as HTMLFormElement).dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  assert.deepEqual(f.renamed, [["kite", "Kite against the sky"]]);
+  assert.equal(f.q(f.insp, ".broll-insp-name").textContent, "Kite against the sky");
+  assert.equal(f.insp.querySelector('[data-act="delete"]'), null, "a shot still in the script cannot be deleted from the list");
+
+  f.row("lost").click();
+  assert.equal(f.q(f.insp, ".broll-insp-num").textContent, "Orphan");
+  assert.equal(f.q(f.insp, ".broll-insp-orphan").textContent, "No longer in script");
+  assert.equal(f.insp.querySelector(".broll-insp-jump"), null);
+  const remove = (f.q(f.insp, '[data-act="delete"]') as HTMLButtonElement);
+  remove.focus();
+  remove.click();
+  assert.ok(f.stored("lost"));
+  (f.q(f.insp, '[data-act="delete-cancel"]') as HTMLButtonElement).click();
+  assert.equal(f.insp.querySelector('[data-act="delete-confirm"]'), null);
+  (f.q(f.insp, '[data-act="delete"]') as HTMLButtonElement).click();
+  const confirm = (f.q(f.insp, '[data-act="delete-confirm"]') as HTMLButtonElement);
+  assert.equal(confirm.textContent, "Confirm delete");
+  confirm.click();
+  assert.equal(f.doc.brollShots.some(r => r.id === "lost"), false);
+  assert.equal(f.state.inspected, null);
+  assert.equal(f.list.querySelector('tr.srow[data-id="lost"]'), null);
+  assert.equal(f.notices.shown.at(-1)?.message, "Removed from the list.");
+});
+
+test("b-roll sheet: select mode, bulk Mark Filmed, Done and onExitSelect", () => {
+  const f = fixture();
+  f.startSelect();
+  assert.ok(f.q(f.row("gulls"), ".broll-sheet-select"));
+  f.row("gulls").click();
+  assert.equal(f.state.inspected, null, "a row click selects in select mode");
+  const box = (f.q(f.row("kite"), ".broll-sheet-select") as HTMLInputElement);
+  box.click();
+  assert.ok(f.row("gulls").classList.contains("is-selected") && f.row("kite").classList.contains("is-selected"));
+  const bar = f.bulk();
+  assert.equal(f.q(bar, "strong").textContent, "2");
+  (f.q(bar, ".broll-sheet-bulk-filmed") as HTMLButtonElement).click();
+  assert.equal(f.stored("gulls").status, "shot");
+  assert.equal(f.stored("kite").status, "shot");
+  assert.equal(f.notices.shown.at(-1)?.message, "Marked 2 shots filmed.");
+  (f.q(bar, ".broll-sheet-bulk-done") as HTMLButtonElement).click();
+  assert.equal(f.state.exits, 1);
+  assert.equal(f.state.selectMode, false);
+  f.startSelect();
+  assert.equal(f.list.querySelectorAll(".broll-sheet-select:checked").length, 0, "leaving select mode clears the selection");
+});
+
+test("b-roll sheet: the inline form adds a shot and opens it", () => {
+  const f = fixture();
+  (f.q(f.list, ".broll-sheet-add") as HTMLButtonElement).click();
+  const input = (f.q(f.list, ".broll-sheet-add-input") as HTMLInputElement);
+  assert.equal(win.document.activeElement, input);
+  f.type(input, "Ferry wake");
+  f.render();
+  const again = (f.q(f.list, ".broll-sheet-add-input") as HTMLInputElement);
+  assert.equal(again.value, "Ferry wake", "a redraw keeps the typed name");
+  (f.q(f.list, ".broll-sheet-add-form") as HTMLFormElement).dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  const added = f.doc.brollShots.find(r => r.name === "Ferry wake");
+  assert.ok(added);
+  assert.equal(added.origin, "list");
+  assert.equal(f.state.inspected, added.id);
+  assert.ok(f.row(added.id));
+  assert.equal(f.list.querySelector(".broll-sheet-add-input"), null);
+});
+
+test("b-roll sheet: search matches notes, props, location, owner and the line it cuts against", () => {
+  const f = fixture();
+  const shown = (query: string) => { f.state.query = query; f.render(); return [...new Set(f.rows().map(r => r.getAttribute("data-id")))].sort(); };
+  assert.deepEqual(shown("wide"), ["gulls"]);
+  assert.deepEqual(shown("kite"), ["gulls", "kite"]);
+  assert.deepEqual(shown("pier"), ["gulls", "pier"]);
+  assert.deepEqual(shown("ana"), ["gulls"]);
+  assert.deepEqual(shown("kite rises"), []);
+  assert.deepEqual(shown("morning on"), ["gulls"]);
+  assert.deepEqual(shown("A6.1"), ["kite"]);
+  assert.equal(f.q(f.list, ".broll-sheet-summary").textContent, "1 left · 1 shot");
+  shown("zzz");
+  assert.equal(f.q(f.list, ".broll-sheet-empty").textContent, "No shots match this search.");
+});
+
+test("b-roll inspector: links come only from http and https addresses in the notes", () => {
+  assert.deepEqual(noteLinks("See https://example.com/ref. and http://a.test/x), not javascript:alert(1)"), ["https://example.com/ref", "http://a.test/x"]);
+  assert.deepEqual(noteLinks("nothing here"), []);
+});
+
+test("b-roll sheet: a shot name with replacement patterns keeps its row whole", () => {
+  const f = fixture();
+  f.stored("extra").name = "a $' $& b";
+  f.render();
+  const row = f.row("extra");
+  assert.equal(row.querySelectorAll("td").length, 7);
+  assert.equal((f.q(row, ".broll-sheet-filmed") as HTMLInputElement).getAttribute("aria-label"), "Filmed: a $' $& b");
+  assert.equal(f.q(row, ".broll-sheet-name").textContent, "a $' $& b");
+});
+
+test("b-roll inspector: a note typed and restored by hand stops overriding the stored note", () => {
+  const f = fixture();
+  f.row("gulls").click();
+  const notes = f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement;
+  notes.focus();
+  f.type(notes, "Wide lens, maybe");
+  assert.equal(f.q(f.row("gulls"), ".broll-sheet-c-notes").textContent, "Wide lens, maybe");
+  f.type(notes, "Wide lens");
+  assert.equal(f.q(f.row("gulls"), ".broll-sheet-c-notes").textContent, "Wide lens");
+  f.fire(notes, "change");
+  notes.blur();
+  f.stored("gulls").notes = "Changed elsewhere";
+  f.render();
+  assert.equal(f.q(f.row("gulls"), ".broll-sheet-c-notes").textContent, "Changed elsewhere");
+  assert.equal((f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement).value, "Changed elsewhere");
+});

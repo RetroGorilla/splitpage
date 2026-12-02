@@ -1,0 +1,364 @@
+import { isTableColumnLayoutCustom } from "../../application/preferences/table-column-layout.ts";
+import type { TableColumnDef, TableColumnLayout } from "../../application/preferences/table-column-layout.ts";
+import { escapeHtml } from "../../core/document/text-policy.ts";
+import type { BrollEntry } from "../../core/production/broll.ts";
+import { brollGroups } from "../../core/production/broll-view.ts";
+import { personById } from "../../core/production/records.ts";
+import { bindTableColumns } from "../common/table-columns.ts";
+import type { TableColumnController } from "../common/table-columns.ts";
+import type { BrollSheetPorts } from "./ports.ts";
+import { createBrollShotInspector, shotNumberLabel } from "./sheet-inspector.ts";
+import type { BrollShotInspector } from "./sheet-inspector.ts";
+import { createBrollShotWriters } from "./sheet-writers.ts";
+import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
+
+export interface BrollSheetRenderContext {
+  readonly query: string;
+  readonly selectMode: boolean;
+  readonly inspectedId: string | null;
+  readonly openInspector: (id: string) => void;
+  readonly closeInspector: () => void;
+  readonly render: () => void;
+}
+
+export interface BrollSheetView {
+  readonly id: "broll";
+  readonly label: "B-roll";
+  readonly count: () => number;
+  readonly render: (host: HTMLElement, ctx: BrollSheetRenderContext) => void;
+  readonly hasItem: (id: string) => boolean;
+  readonly inspect: (host: HTMLElement, id: string) => void;
+  readonly refreshInspector: (host: HTMLElement, id: string) => void;
+  readonly isColsCustom: () => boolean;
+  readonly resetCols: () => void;
+  readonly supportsSelect: true;
+  readonly onExitSelect: () => void;
+  readonly renderBulkBar: (host: HTMLElement, ctx: { readonly exitSelect: () => void }) => void;
+  readonly dispose: () => void;
+}
+
+export const BROLL_SHEET_TABLE = "broll";
+
+export const BROLL_SHEET_COLUMNS: readonly TableColumnDef[] = Object.freeze([
+  { id: "shot", label: "Shot", defaultWidth: 90, minWidth: 68 },
+  { id: "desc", label: "Description", defaultWidth: 260, minWidth: 140 },
+  { id: "location", label: "Location", defaultWidth: 126, minWidth: 82 },
+  { id: "props", label: "Props", defaultWidth: 148, minWidth: 84 },
+  { id: "owner", label: "Owner", defaultWidth: 108, minWidth: 76 },
+  { id: "cuts", label: "Cuts against", defaultWidth: 210, minWidth: 110 },
+  { id: "notes", label: "Notes", defaultWidth: 230, minWidth: 110 }
+]);
+
+export const BROLL_SHEET_GROUPS = Object.freeze([
+  { id: "scene", label: "By beat" },
+  { id: "location", label: "By location" },
+  { id: "prop", label: "By prop" }
+] as const);
+
+const SHEET_BOXES = ["broll-sheet-add-input"];
+
+type SheetGroup = typeof BROLL_SHEET_GROUPS[number]["id"];
+
+function plural(n: number, one: string, many: string): string {
+  return n + " " + (n === 1 ? one : many);
+}
+
+function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
+  return el.tagName.toLowerCase() === tag;
+}
+
+export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
+  const writers = createBrollShotWriters(ports);
+  let ctx: BrollSheetRenderContext | null = null;
+  let group: SheetGroup = "scene";
+  let columns: TableColumnController | null = null;
+  let listeners: (() => void)[] = [];
+  const selection = new Set<string>();
+  const drafts = createTypedDrafts(SHEET_BOXES, () => {});
+  let adding = false;
+  let addDraft = "";
+  let addFocused = false;
+
+  const inspector: BrollShotInspector = createBrollShotInspector(ports, writers, {
+    changed: () => ctx?.render(),
+    closeInspector: () => ctx?.closeInspector()
+  });
+
+  function ownerName(e: BrollEntry): string {
+    return ports.document.read(doc => personById(doc, e.owner))?.name ?? "";
+  }
+
+  function noteOf(e: BrollEntry): string {
+    return inspector.liveNote(e.id) ?? e.notes;
+  }
+
+  function matches(e: BrollEntry, query: string): boolean {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return [e.shotNumber, e.name ?? "", e.desc, e.beatNumber, e.location, ...e.props.map(p => p.name), ownerName(e), e.audioRef, noteOf(e)]
+      .some(text => text.toLowerCase().includes(q));
+  }
+
+  function layout(): TableColumnLayout {
+    return ports.columns.read(BROLL_SHEET_TABLE, BROLL_SHEET_COLUMNS);
+  }
+
+  function disposeRender(): void {
+    columns?.dispose();
+    columns = null;
+    for (const off of listeners) off();
+    listeners = [];
+  }
+
+  function listen<K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, handler: (event: HTMLElementEventMap[K]) => void): void {
+    el.addEventListener(type, handler);
+    listeners.push(() => el.removeEventListener(type, handler));
+  }
+
+  function cellHtml(col: string, e: BrollEntry): string {
+    if (col === "shot") {
+      return '<td class="broll-sheet-c-shot"><span class="broll-sheet-num">' + escapeHtml(shotNumberLabel(e)) + '</span>' +
+        (e.reshoot ? '<span class="broll-sheet-flag">Reshoot</span>' : '') + '</td>';
+    }
+    if (col === "desc") {
+      return '<td class="td-wrap broll-sheet-c-desc"><span class="broll-sheet-name">' + escapeHtml(e.name || "Untitled shot") + '</span>' +
+        (e.desc ? '<span class="broll-sheet-desc">' + escapeHtml(e.desc) + '</span>' : '') + '</td>';
+    }
+    if (col === "location") return '<td class="broll-sheet-c-location">' + escapeHtml(e.location) + '</td>';
+    if (col === "props") return '<td class="td-wrap broll-sheet-c-props">' + escapeHtml(e.props.map(p => p.name).join(", ")) + '</td>';
+    if (col === "owner") return '<td class="broll-sheet-c-owner">' + escapeHtml(ownerName(e)) + '</td>';
+    if (col === "cuts") return '<td class="td-wrap broll-sheet-c-cuts">' + escapeHtml(e.audioRef) + '</td>';
+    const note = noteOf(e);
+    return '<td class="td-note broll-sheet-c-notes" data-note-cell="' + escapeHtml("shot:" + e.id) + '" title="' + escapeHtml(note) + '">' +
+      escapeHtml(note) + '</td>';
+  }
+
+  function leadHtml(e: BrollEntry, selectMode: boolean): string {
+    const name = e.name || "Untitled shot";
+    return '<span class="broll-sheet-lead">' +
+      (selectMode ? '<input type="checkbox" class="broll-sheet-select" data-id="' + escapeHtml(e.id) + '" aria-label="' +
+        escapeHtml("Select " + name) + '"' + (selection.has(e.id) ? ' checked' : '') + '>' : '') +
+      '<input type="checkbox" class="broll-sheet-filmed" data-id="' + escapeHtml(e.id) + '" aria-label="' +
+        escapeHtml("Filmed: " + name) + '"' + (e.status === "shot" ? ' checked' : '') + '>' +
+      '</span>';
+  }
+
+  function rowHtml(e: BrollEntry, order: readonly string[], c: BrollSheetRenderContext, groupKey: string): string {
+    const classes = ["srow"];
+    if (e.reshoot) classes.push("is-reshoot");
+    if (e.status === "shot") classes.push("is-filmed");
+    if (c.inspectedId === e.id) classes.push("active");
+    if (c.selectMode && selection.has(e.id)) classes.push("is-selected");
+    const cells = order.map((col, i) => {
+      const html = cellHtml(col, e);
+      return i === 0 ? html.replace(/^<td[^>]*>/, open => open + leadHtml(e, c.selectMode)) : html;
+    });
+    return '<tr class="' + classes.join(" ") + '" data-id="' + escapeHtml(e.id) + '" data-group="' + escapeHtml(groupKey) + '">' + cells.join("") + '</tr>';
+  }
+
+  function subbarHtml(shown: readonly BrollEntry[]): string {
+    const left = shown.filter(e => e.status !== "shot").length;
+    return '<div class="broll-sheet-bar">' +
+      '<div class="broll-seg" role="group" aria-label="Group shots">' +
+        BROLL_SHEET_GROUPS.map(g => '<button type="button" class="broll-sheet-group" data-group-by="' + g.id + '" aria-pressed="' +
+          (g.id === group) + '">' + g.label + '</button>').join("") +
+      '</div>' +
+      '<span class="broll-sheet-summary">' + left + ' left · ' + plural(shown.length, "shot", "shots") + '</span>' +
+    '</div>';
+  }
+
+  function addHtml(): string {
+    return adding
+      ? '<form class="broll-sheet-add-form">' +
+          '<input type="text" class="broll-sheet-add-input" maxlength="200" placeholder="What to film" aria-label="New B-roll shot" value="' +
+            escapeHtml(addDraft) + '">' +
+          '<button type="submit" class="btn-outline is-small">Add</button>' +
+          '<button type="button" class="btn-outline is-small broll-sheet-add-cancel">Cancel</button>' +
+        '</form>'
+      : '<button type="button" class="broll-sheet-add">+ Add B-roll shot</button>';
+  }
+
+  function tableHtml(shown: readonly BrollEntry[], c: BrollSheetRenderContext, order: readonly string[]): string {
+    const doc = ports.document.current();
+    const groups = brollGroups(shown, group, { rows: doc?.rows ?? [], people: doc?.people ?? [] });
+    const defs = new Map(BROLL_SHEET_COLUMNS.map(d => [d.id, d]));
+    const head = order.map(id => '<th scope="col" data-col-tbl="' + BROLL_SHEET_TABLE + '" data-col-id="' + escapeHtml(id) + '">' +
+      escapeHtml(defs.get(id)?.label ?? id) + '</th>').join("");
+    const body = groups.map(g => {
+      const items = g.items as unknown as BrollEntry[];
+      const left = items.filter(e => e.status !== "shot").length;
+      return '<tr class="sgrp" data-group="' + escapeHtml(g.key) + '"><td colspan="' + order.length + '">' + escapeHtml(g.label || "Shots") +
+          '<span class="broll-sheet-group-count">' + left + ' left · ' + items.length + '</span></td></tr>' +
+        items.map(e => rowHtml(e, order, c, g.key)).join("");
+    }).join("");
+    return '<div class="stbl-wrap"><table class="stbl broll-sheet-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+  }
+
+  function emptyHtml(all: readonly BrollEntry[]): string {
+    return '<p class="broll-sheet-empty broll-muted">' +
+      (all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.") + '</p>';
+  }
+
+  function toggleFilmed(id: string, filmed: boolean): void {
+    const e = writers.entry(id);
+    if (!e || (e.status === "shot") === filmed) return;
+    writers.setShots([id], { status: filmed ? "shot" : "unshot" });
+    ctx?.render();
+  }
+
+  function submitAdd(input: HTMLInputElement): void {
+    const added: { id: string | null } = { id: null };
+    const wrote = drafts.submit("broll-sheet-add-input", "", input.value, (text, quiet) => {
+      const made = writers.add(text, quiet);
+      added.id = made.id;
+      return heldWrite(made.run);
+    });
+    if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
+    if (added.id === null) return;
+    adding = false;
+    addDraft = "";
+    addFocused = false;
+    ports.notices.show("Added to the b-roll list.", "ok");
+    ctx?.openInspector(added.id);
+    ctx?.render();
+  }
+
+  function bindList(root: HTMLElement, c: BrollSheetRenderContext): void {
+    listen(root, "click", event => {
+      const target = event.target as HTMLElement;
+      const groupBtn = target.closest<HTMLElement>("[data-group-by]");
+      if (groupBtn) {
+        const next = BROLL_SHEET_GROUPS.find(g => g.id === groupBtn.getAttribute("data-group-by"));
+        if (next && next.id !== group) { group = next.id; c.render(); }
+        return;
+      }
+      if (target.closest(".broll-sheet-add")) { adding = true; addFocused = true; c.render(); return; }
+      if (target.closest(".broll-sheet-add-cancel")) { adding = false; addDraft = ""; addFocused = false; c.render(); return; }
+      if (target.closest(".broll-sheet-lead")) {
+        event.stopPropagation();
+        return;
+      }
+      const row = target.closest<HTMLElement>("tr.srow[data-id]");
+      if (!row || target.closest(".col-resizer")) return;
+      const id = row.getAttribute("data-id") ?? "";
+      if (c.selectMode) {
+        if (selection.has(id)) selection.delete(id); else selection.add(id);
+        c.render();
+        return;
+      }
+      c.openInspector(id);
+    });
+    listen(root, "change", event => {
+      const target = event.target as HTMLElement;
+      if (!isTag(target, "input") || target.type !== "checkbox") return;
+      const id = target.getAttribute("data-id") ?? "";
+      if (target.classList.contains("broll-sheet-filmed")) toggleFilmed(id, target.checked);
+      else if (target.classList.contains("broll-sheet-select")) {
+        if (target.checked) selection.add(id); else selection.delete(id);
+        c.render();
+      }
+    });
+    listen(root, "submit", event => {
+      event.preventDefault();
+      const input = root.querySelector<HTMLInputElement>(".broll-sheet-add-input");
+      if (input) submitAdd(input);
+    });
+    listen(root, "input", event => {
+      const target = event.target as HTMLElement;
+      if (isTag(target, "input") && target.classList.contains("broll-sheet-add-input")) {
+        addDraft = target.value;
+        drafts.revise("broll-sheet-add-input", "", target.value, target.defaultValue);
+      }
+    });
+    listen(root, "focusin", event => {
+      if ((event.target as HTMLElement).classList.contains("broll-sheet-add-input")) addFocused = true;
+    });
+    listen(root, "focusout", event => {
+      const target = event.target as HTMLElement;
+      if (target.classList.contains("broll-sheet-add-input") && target.isConnected) addFocused = false;
+    });
+    listen(root, "keydown", event => {
+      const target = event.target as HTMLElement;
+      if (event.key === "Escape" && target.classList.contains("broll-sheet-add-input")) {
+        event.preventDefault();
+        adding = false; addDraft = ""; addFocused = false;
+        c.render();
+      }
+    });
+  }
+
+  function render(host: HTMLElement, c: BrollSheetRenderContext): void {
+    disposeRender();
+    ctx = c;
+    const all = writers.entries();
+    const live = new Set(all.map(e => e.id));
+    for (const id of [...selection]) if (!live.has(id)) selection.delete(id);
+    const shown = all.filter(e => matches(e, c.query));
+    const order = layout().order;
+
+    const root = document.createElement("div");
+    root.className = "broll-sheet";
+    root.innerHTML = subbarHtml(shown) + (shown.length ? tableHtml(shown, c, order) : emptyHtml(all)) +
+      '<div class="broll-sheet-add-row">' + addHtml() + '</div>';
+    host.append(root);
+    bindList(root, c);
+
+    const table = root.querySelector<HTMLTableElement>("table.broll-sheet-table");
+    if (table) {
+      columns = bindTableColumns({
+        table,
+        tableId: BROLL_SHEET_TABLE,
+        defs: BROLL_SHEET_COLUMNS,
+        layout: layout(),
+        onCommit: next => {
+          const before = layout().order.join("|");
+          ports.columns.write(BROLL_SHEET_TABLE, next, BROLL_SHEET_COLUMNS);
+          if (next.order.join("|") !== before) ctx?.render();
+        }
+      });
+    }
+    const addInput = root.querySelector<HTMLInputElement>(".broll-sheet-add-input");
+    if (addInput && addFocused) {
+      addInput.focus();
+      addInput.setSelectionRange(addInput.value.length, addInput.value.length);
+    }
+  }
+
+  return {
+    id: "broll",
+    label: "B-roll",
+    count: () => writers.entries().filter(e => e.status !== "shot").length,
+    render,
+    hasItem: id => writers.entries().some(e => e.id === id),
+    inspect: (host, id) => inspector.inspect(host, id),
+    refreshInspector: (host, id) => inspector.refresh(host, id),
+    isColsCustom: () => isTableColumnLayoutCustom(layout(), BROLL_SHEET_COLUMNS),
+    resetCols: () => { ports.columns.reset(BROLL_SHEET_TABLE, BROLL_SHEET_COLUMNS); },
+    supportsSelect: true,
+    onExitSelect: () => { selection.clear(); },
+    renderBulkBar(host, bulk) {
+      const all = writers.entries();
+      const chosen = all.filter(e => selection.has(e.id));
+      const allFilmed = chosen.length > 0 && chosen.every(e => e.status === "shot");
+      const bar = document.createElement("div");
+      bar.className = "bulk-bar broll-sheet-bulk";
+      bar.innerHTML = '<strong>' + chosen.length + '</strong> selected' +
+        '<button type="button" class="sheet-button broll-sheet-bulk-filmed"' + (chosen.length ? '' : ' disabled') + '>' +
+          (allFilmed ? 'Mark To film' : 'Mark Filmed') + '</button>' +
+        '<button type="button" class="sheet-button broll-sheet-bulk-done">Done</button>';
+      bar.querySelector(".broll-sheet-bulk-filmed")?.addEventListener("click", () => {
+        const ids = chosen.map(e => e.id);
+        const run = writers.setShots(ids, { status: allFilmed ? "unshot" : "shot" });
+        if (run.held) return;
+        if (run.changed) ports.notices.show("Marked " + plural(ids.length, "shot", "shots") + (allFilmed ? " to film." : " filmed."), "ok");
+        ctx?.render();
+      });
+      bar.querySelector(".broll-sheet-bulk-done")?.addEventListener("click", () => bulk.exitSelect());
+      host.append(bar);
+    },
+    dispose: () => {
+      disposeRender();
+      ctx = null;
+    }
+  };
+}

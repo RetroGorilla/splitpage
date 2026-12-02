@@ -18,7 +18,8 @@ const PAGE_ROOTS: Record<string, Feature> = {
 const INVENTORY: Record<Feature, Record<string, string>> = {
   broll: {
     "broll-notes-input": HELPER, "broll-ref-input": HELPER, "broll-loc-input": HELPER, "broll-rename-input": HELPER,
-    "broll-prop-input": HELPER, "broll-person-input": HELPER, "broll-bulk-input": HELPER, "broll-add-input": HELPER
+    "broll-prop-input": HELPER, "broll-person-input": HELPER, "broll-bulk-input": HELPER, "broll-add-input": HELPER,
+    "broll-insp-notes": HELPER, "broll-insp-rename-input": HELPER, "broll-insp-prop-input": HELPER, "broll-sheet-add-input": HELPER
   },
   comments: {
     "comment-body-editable": HELPER,
