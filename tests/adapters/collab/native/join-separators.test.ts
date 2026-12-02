@@ -95,6 +95,38 @@ for (const reverse of [false, true]) test("separator changes preserve peer typin
   assert.deepEqual(text(peer), joined);
 });
 
+for (const [oldId, newId] of [[3, 4], [4, 3]] as const) {
+  test("separator deletes for an old join and a concurrent rejoin both survive exchange " + oldId, t => {
+    const origin = noticeCopy(seed, 2);
+    t.after(origin.close);
+    assert.equal(origin.commands.joinRow("B", "A", " ").kind, "written");
+    const old = noticeCopy(origin.encodeState(), oldId), fresh = noticeCopy(origin.encodeState(), newId);
+    t.after(old.close);
+    t.after(fresh.close);
+    assert.equal(old.commands.replaceAll(hits, "").kind, "written");
+    assert.equal(fresh.commands.unjoinRow("B").kind, "written");
+    assert.equal(fresh.commands.joinRow("B", "A", " ").kind, "written");
+    assert.equal(fresh.commands.replaceAll(hits, "").kind, "written");
+    noticeDeliver(old, fresh);
+    noticeDeliver(fresh, old);
+    const edited = [["A", "abcdefgh", "widedetail"]], unedited = [["A", "abcd efgh", "wide<br>detail"]];
+    assert.deepEqual(text(fresh), edited);
+    assert.deepEqual(text(old), edited);
+    const reopened = noticeCopy(old.encodeState(), 5);
+    t.after(reopened.close);
+    assert.deepEqual(text(reopened), edited);
+    old.commands.undo();
+    noticeDeliver(old, fresh);
+    assert.deepEqual(text(fresh), edited);
+    fresh.commands.undo();
+    noticeDeliver(fresh, old);
+    assert.deepEqual(text(old), unedited);
+    fresh.commands.redo();
+    noticeDeliver(fresh, old);
+    assert.deepEqual(text(old), edited);
+  });
+}
+
 test("replacing part of an older multi-character separator keeps its surrounding text and restores the selected offsets", t => {
   const old = noticeCopy(seed, 2);
   t.after(old.close);

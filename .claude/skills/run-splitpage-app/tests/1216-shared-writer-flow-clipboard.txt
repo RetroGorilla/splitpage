@@ -1,0 +1,21 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.S=window.__sharedTest; window.W=window.__writerFlowTest
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Writer clipboard',rows:[{id:'a',audioText:'<strong>Hello</strong>',visualText:'Desk'},{id:'b',audioText:'World'}],sections:[{id:'s',name:'Intro',firstSceneId:'a'}],comments:[]})],'writer-clipboard.splitpage'))
+wait F.state().title==='Writer clipboard'
+eval S.enter()
+wait S.read().peer!==null
+click #btn-write
+wait W.on()
+eval window.point=(rowId,offset)=>({kind:'beat',rowId,offset}); window.heading=offset=>({kind:'heading',sceneId:'s',offset}); window.select=(anchor,head)=>W.place({anchor,head}); window.data=new DataTransfer(); window.clip=type=>document.querySelector('#writer-doc').dispatchEvent(new ClipboardEvent(type,{bubbles:true,cancelable:true,clipboardData:data}))
+eval select(heading(3),heading(0));clip('copy')
+expect data.getData('text/plain')==='Int'
+eval select(point('a',0),point('b',0));clip('copy')
+expect JSON.parse(data.getData('application/x-splitpage-flow')).wholeIds.join()==='a'
+eval select(point('b',0),point('b',0));clip('paste')
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer); window.beats=()=>S.read().app.rows.map(r=>[r.audioText,r.visualText||''])
+wait same() && JSON.stringify(beats())===JSON.stringify([['<strong>Hello</strong>','Desk'],['<strong>Hello</strong>','Desk'],['World','']])
+key ctrl KeyZ
+wait same() && beats().length===2
+key ctrl KeyY
+wait same() && beats().length===3 && beats()[1][1]==='Desk'

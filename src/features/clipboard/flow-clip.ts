@@ -5,10 +5,16 @@ import type { DocumentScene } from "../../core/document/scenes.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { galleryOverflowNotice } from "../../application/effects/gallery-overflow.ts";
-import { beatsOnClipboard, buildBeatPayload, insertBeats, isMove, parseBeatPayload, setLiveCut } from "./beat-clip.ts";
+import { BEATS_ATTR, BEATS_MIME, beatsOnClipboard, buildBeatPayload, insertBeats, isMove, parseBeatPayload, setLiveCut } from "./beat-clip.ts";
 
 const MIME = "application/x-splitpage-flow";
 const ATTR = "data-splitpage-flow";
+
+export function hasFlowClipboardData(data: Pick<DataTransfer, "types" | "getData">): boolean {
+  if (data.types.includes(MIME) || data.types.includes(BEATS_MIME)) return true;
+  const html = data.getData("text/html");
+  return html.includes(ATTR) || html.includes(BEATS_ATTR);
+}
 
 interface FlowWirePayload {
   readonly format: "splitpage-flow";

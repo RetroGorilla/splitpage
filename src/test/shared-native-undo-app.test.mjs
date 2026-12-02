@@ -2902,6 +2902,57 @@ for (const [gesture, act, backward] of [
   });
 }
 
+test("Writer: copying a heading selection leaves the document, selection and undo history intact", async t => {
+  const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Intro", firstSceneId: "r1" }]);
+  const view = writer(t), value = new Map(), before = hook.read();
+  const selected = { anchor: { kind: "heading", sceneId: "s1", offset: 3 }, head: { kind: "heading", sceneId: "s1", offset: 0 } };
+  view.flow.place(selected);
+  const copy = new window.Event("copy", { bubbles: true, cancelable: true });
+  Object.defineProperty(copy, "clipboardData", { value: { setData: (type, text) => value.set(type, text) } });
+  assert.equal(root().dispatchEvent(copy), false);
+  assert.equal(value.get("text/plain"), "Int");
+  assert.equal(JSON.parse(value.get("application/x-splitpage-flow")).text, "Int");
+  assert.deepEqual(view.flow.selection(), selected);
+  assert.deepEqual(hook.read(), before);
+  assert.equal(show.mock.callCount(), 0);
+});
+
+for (const htmlOnly of [false, true]) {
+  test("Writer: pasting a copied whole beat keeps its marks and Visual on both peers via " + (htmlOnly ? "HTML" : "custom MIME"), async t => {
+    const rows = [{ id: "r1", audioText: "<strong>Hello</strong>", visualText: "Shot" }, { id: "r2", audioText: "World" }];
+    const show = await enter(t, rows), view = writer(t), values = new Map();
+    const data = {
+      get types() { return [...values.keys()]; },
+      setData: (type, value) => values.set(type, value),
+      getData: type => values.get(type) ?? ""
+    };
+    const send = type => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: data });
+      assert.equal(root().dispatchEvent(event), false);
+    };
+    view.flow.place({ anchor: { kind: "beat", rowId: "r1", offset: 0 }, head: { kind: "beat", rowId: "r2", offset: 0 } });
+    send("copy");
+    assert.deepEqual(JSON.parse(data.getData("application/x-splitpage-flow")).wholeIds, ["r1"]);
+    if (htmlOnly) values.delete("application/x-splitpage-flow");
+    view.caret("r2", 0);
+    send("paste");
+    const check = async texts => {
+      await Promise.resolve();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText]), texts);
+      assert.deepEqual(peer, app);
+    };
+    const copied = ["<strong>Hello</strong>", "Shot"], target = ["World", ""];
+    await check([copied, copied, target]);
+    press(root(), "z");
+    await check([copied, target]);
+    press(root(), "y");
+    await check([copied, copied, target]);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
 test("Writer: a cross-beat cut leaves the selection and both replicas intact when the clipboard throws", async t => {
   const show = await enter(t, twoBeats), view = writer(t);
   crossBeatSelection(true);
@@ -2912,6 +2963,22 @@ test("Writer: a cross-beat cut leaves the selection and both replicas intact whe
   await Promise.resolve();
   assert.deepEqual(hook.read(), before);
   assert.deepEqual(view.flow.selection(), selection);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+});
+
+test("Writer: a pasted beat requiring a new comment leaves the selection and both copies intact", async t => {
+  const show = await enter(t, twoBeats), view = writer(t);
+  const before = hook.read();
+  view.caret("r1", 3, 1);
+  const selected = view.flow.selection(), event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const payload = { format: "splitpage-flow", version: 1, text: "New", wholeIds: ["r"], headers: [],
+    beats: { format: "splitpage-scenes", version: 1, rows: [{ id: "r", audioText: "New" }],
+      comments: [{ id: "note", rowId: "r", body: "Keep this note", author: "Anne" }] } };
+  Object.defineProperty(event, "clipboardData", { value: { types: ["application/x-splitpage-flow", "text/plain"],
+    getData: type => type === "application/x-splitpage-flow" ? JSON.stringify(payload) : type === "text/plain" ? "New" : "" } });
+  assert.equal(root().dispatchEvent(event), false);
+  assert.deepEqual(view.flow.selection(), selected);
+  assert.deepEqual(hook.read(), before);
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
 });
 

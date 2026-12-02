@@ -12,7 +12,8 @@ const NARRATION_SEPARATOR = "narrationSeparator";
 const VISUAL_SEPARATOR = "visualSeparator";
 
 export function isNativeSeparatorKey(key: string): boolean {
-  return key === NARRATION_SEPARATOR || key === VISUAL_SEPARATOR;
+  return key === NARRATION_SEPARATOR || key === VISUAL_SEPARATOR
+    || key.startsWith(NARRATION_SEPARATOR + ":") || key.startsWith(VISUAL_SEPARATOR + ":");
 }
 
 export function nativeJoinOf(record: unknown): NativeJoinValue | null {
@@ -30,14 +31,17 @@ function occurrence(join: NativeJoinValue): string {
 }
 
 export function nativeSeparatorOf(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): string {
-  const value: unknown = record.get(visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR);
+  const field = visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR, id = occurrence(join);
+  const current: unknown = record.get(field + ":" + id);
+  if (nativeWellFormed(current)) return current;
+  const value: unknown = record.get(field);
   if (value && typeof value === "object") {
     const override = value as Readonly<Record<string, unknown>>;
-    if (override.occurrence === occurrence(join) && nativeWellFormed(override.glue)) return override.glue;
+    if (override.occurrence === id && nativeWellFormed(override.glue)) return override.glue;
   }
   return visual ? "\n" : join.glue;
 }
 
 export function writeNativeSeparator(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean, glue: string): void {
-  record.set(visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR, { occurrence: occurrence(join), glue });
+  record.set((visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR) + ":" + occurrence(join), glue);
 }

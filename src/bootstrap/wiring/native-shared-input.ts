@@ -22,7 +22,7 @@ import type { Marks, Run } from "../../core/text/runs.ts";
 import { tagCategoryId } from "../../core/document/tags.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
-import { copyFlowClipboard } from "../../features/clipboard/flow-clip.ts";
+import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
 import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
 import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
@@ -34,7 +34,7 @@ import { showToolbarTagPicker } from "../../features/tags/toolbar-picker.ts";
 import { undoGesture } from "../../features/undo/routes.ts";
 import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { readSharedCellPaste, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { readSharedCellPaste, readSharedWriterPaste, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { narrationAt, narrationSurfaceOf, shownNarrationSurface, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { rowDrag } from "./editor-owners.ts";
@@ -1101,7 +1101,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     return anchor && head ? { anchor, head } : null;
   }
 
-  function applyWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts) => FlowOutcome,
+  function applyWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
     beforeWrite?: (doc: DocumentView) => void): void {
     if (stopped || draft?.composing) { beforePress(); return; }
     const refusal = admissionRefusal();
@@ -1134,14 +1134,14 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     };
   }
 
-  function writeWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts) => FlowOutcome,
+  function writeWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
     beforeWrite?: (doc: DocumentView) => void): FlowRange | undefined {
     const shown = documentReader.current();
     if (!shown) { session.refuse(STALE); return; }
     const beforeDoc = shown as unknown as FlowDoc;
     const attribution = editAttribution();
     const ports = { ...writerFlowPorts, operations: { id: randomIds.id("edit"), by: attribution.by } };
-    const outcome = operation(beforeDoc, ports);
+    const outcome = operation(beforeDoc, ports, shown);
     if (!outcome) return;
     if ("refused" in outcome) { refuseCommand(outcome.refused); return; }
     if ("move" in outcome) return { anchor: outcome.move, head: outcome.move };
@@ -1647,10 +1647,18 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return true;
     }
     if (event.type === "paste") {
-      const text = clipboardText((event as ClipboardEvent).clipboardData);
-      if (!spansBlocks && !text.includes("\n")) return false;
-      if (!text || cleanText(text) !== text) refuseCommand(UNSUPPORTED);
-      else applyWriterFlow(range, (doc, ports) => pasteText(doc, range, text.split(/\n+/), ports));
+      const data = (event as ClipboardEvent).clipboardData;
+      if (!data || data.files?.length) return false;
+      const text = clipboardText(data);
+      const structured = hasFlowClipboardData(data);
+      if (!structured && !spansBlocks && !text.includes("\n")) return false;
+      applyWriterFlow(range, (doc, ports, shown) => {
+        if (structured) {
+          const pasted = readSharedWriterPaste(shown, range, data, ports);
+          if (pasted !== undefined) return pasted;
+        }
+        return text && cleanText(text) === text ? pasteText(doc, range, text.split(/\n+/), ports) : { refused: UNSUPPORTED };
+      });
       return true;
     }
     if (!spansBlocks) return false;
@@ -2069,6 +2077,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const inputType = input?.inputType;
     const commandInput = input?.cancelable && !input.isComposing;
     const writer = cell?.id === "writer-doc";
+    if (writer && event.type === "copy") return;
     const modified = key && (key.ctrlKey || key.metaKey);
     const enter = key?.key === "Enter" && (writer || !modified);
     const line = key ? enter && !modified && !key.altKey && (key.shiftKey || !writer)
@@ -2356,10 +2365,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         const data = (event as ClipboardEvent).clipboardData;
         const selected = structureCaret(editableText, true, true);
         if (data && selected?.range) {
-          if (selected.surface === writerNarration) {
-            const doc = documentReader.current();
-            if (doc) writeSharedWriterCut(data, doc, selected.beat, selected.offset, selected.endOffset, writerFlowPorts);
-          } else if (!writeSharedTextCopy(data, sliceCell(scriptCellOf(selected.html ?? ""), selected.offset, selected.endOffset))) {
+          if (!writeSharedTextCopy(data, sliceCell(scriptCellOf(selected.html ?? ""), selected.offset, selected.endOffset))) {
             refuseCommand(UNSUPPORTED);
           }
         }
