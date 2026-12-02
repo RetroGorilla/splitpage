@@ -23,6 +23,7 @@ import type { BrollEntry } from "../../core/production/broll.ts";
 import type { FieldHtml } from "../../core/production/ports.ts";
 import type { Run } from "../../core/text/runs.ts";
 import type { ScreenState } from "../../application/screen.ts";
+import type { TableColumnLayouts } from "../../application/preferences/table-column-layout.ts";
 
 interface BrollHtmlLine {
   readonly nodes: Node[];
@@ -97,4 +98,18 @@ export interface BrollPanelState {
 
 export interface BrollPanelEventsPorts {
   readonly exportAs: (format: string) => unknown;
+}
+
+export interface BrollSheetPorts {
+  readonly document: Pick<DocumentReader, "current" | "read">;
+  readonly edits: Pick<DocumentEdits, "edit" | "run">;
+  readonly shared: EditorRegistryCommands;
+  readonly ids: IdSource;
+  readonly production: Pick<ProductionIndexOwner, "entries">;
+  readonly records: Pick<BrollRecords, "brollEntries" | "addBrollProp" | "renameBrollInScript">;
+  readonly columns: Pick<TableColumnLayouts, "read" | "write" | "reset">;
+  readonly undo: Pick<UndoControl, "breakCoalescing">;
+  readonly notices: Pick<NoticePort, "show">;
+  readonly shotHiding: Pick<ShotHiding, "reveal">;
+  readonly rows: { readonly focusField: (rowId: string, field: string) => void };
 }

@@ -1,0 +1,453 @@
+import { cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
+import { normalizeTagName } from "../../core/document/tags.ts";
+import type { BrollEntry } from "../../core/production/broll.ts";
+import { peopleOf, personById } from "../../core/production/records.ts";
+import type { Person } from "../../core/production/records.ts";
+import { cssAttr } from "../common/dom.ts";
+import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
+import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
+import type { BrollSheetPorts } from "./ports.ts";
+import type { BrollShotWriters } from "./sheet-writers.ts";
+
+export interface BrollShotInspectorHooks {
+  readonly changed: () => void;
+  readonly closeInspector: () => void;
+}
+
+export interface BrollShotInspector {
+  readonly inspect: (host: HTMLElement, id: string) => void;
+  readonly refresh: (host: HTMLElement, id: string) => void;
+  readonly liveNote: (id: string) => string | null;
+}
+
+const NOTES_BOX = "broll-insp-notes";
+const RENAME_BOX = "broll-insp-rename-input";
+const PROP_BOX = "broll-insp-prop-input";
+const INSPECTOR_BOXES = ["broll-insp-notes", "broll-insp-rename-input", "broll-insp-prop-input"];
+const LOCATION_MAX = 80;
+const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+const PARTS = ["head", "name", "status", "location", "owner", "props", "prop-add", "cuts", "notes", "foot"] as const;
+type InspectorPart = typeof PARTS[number];
+
+export function noteLinks(text: string): string[] {
+  const out: string[] = [];
+  for (const match of text.match(URL_RE) ?? []) {
+    const url = match.replace(/[.,;:!?)\]]+$/, "");
+    try {
+      const parsed = new URL(url);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && !out.includes(url)) out.push(url);
+    } catch { }
+  }
+  return out;
+}
+
+export function shotNumberLabel(e: BrollEntry): string {
+  if (e.orphaned) return "Orphan";
+  return e.shotNumber || "Added here";
+}
+
+function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
+  return el.tagName.toLowerCase() === tag;
+}
+
+export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollShotWriters, hooks: BrollShotInspectorHooks): BrollShotInspector {
+  const liveNotes = new Map<string, string>();
+  let renamingId: string | null = null;
+  let confirmingId: string | null = null;
+  const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
+
+  function goneDraft(draft: TypedDraft): void {
+    const what = draft.box === NOTES_BOX ? "note" : draft.box === RENAME_BOX ? "new name" : "prop";
+    ports.notices.show("The shot was removed, so its " + what + " was not saved.", "warn");
+  }
+
+  function people(): readonly Person[] {
+    return ports.document.read(doc => peopleOf(doc));
+  }
+
+  function locations(): readonly string[] {
+    const seen = new Set<string>(), out: string[] = [];
+    function add(name: string | undefined): void {
+      const clean = (name ?? "").trim(), key = normalizeTagName(clean);
+      if (!clean || seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    }
+    const doc = ports.document.current();
+    const entries = ports.production.entries as (doc: unknown) => ReturnType<BrollSheetPorts["production"]["entries"]>;
+    entries(doc).forEach(t => { if (t.cat.id === "location") add(t.name); });
+    (doc?.brollShots ?? []).forEach(r => add(r.location));
+    return out.sort((a, b) => a.localeCompare(b));
+  }
+
+  function propOptions(): string[] {
+    const seen = new Set<string>();
+    const entries = ports.production.entries as (doc: unknown) => ReturnType<BrollSheetPorts["production"]["entries"]>;
+    return entries(ports.document.current()).filter(t => t.cat.id === "prop").map(t => t.name)
+      .filter(n => { const k = normalizeTagName(n); if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => a.localeCompare(b));
+  }
+
+  function shownNote(e: BrollEntry): string {
+    return liveNotes.get(e.id) ?? drafts.draft(NOTES_BOX, e.id) ?? e.notes;
+  }
+
+  function linksHtml(text: string): string {
+    return noteLinks(text).map(url => '<a class="broll-insp-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' +
+      escapeHtml(url) + '</a>').join("");
+  }
+
+  function partHtml(part: InspectorPart, e: BrollEntry): string {
+    const id = escapeHtml(e.id);
+    const name = e.name || "Untitled shot";
+    switch (part) {
+      case "head":
+        return '<span class="broll-insp-num' + (e.orphaned ? ' is-orphan' : '') + '">' + escapeHtml(shotNumberLabel(e)) + '</span>' +
+          (e.rowId ? '<button type="button" class="broll-insp-jump" data-act="jump">' + escapeHtml("Jump to " + e.beatNumber + " →") + '</button>' : '') +
+          (e.orphaned ? '<p class="broll-insp-orphan" role="note">No longer in script</p>' : '');
+      case "name":
+        return renamingId === e.id
+          ? '<form class="broll-insp-rename" data-act="rename-form">' +
+              '<input type="text" class="broll-insp-rename-input" data-id="' + id + '" maxlength="200" aria-label="Shot name" value="' +
+                escapeHtml(drafts.draft(RENAME_BOX, e.id) ?? e.name ?? "") + '">' +
+              '<button type="submit" class="btn-outline is-small">Save</button>' +
+              '<button type="button" class="btn-outline is-small" data-act="rename-cancel">Cancel</button>' +
+            '</form>'
+          : '<h3 class="broll-insp-name">' + escapeHtml(name) + '</h3>' +
+            (e.desc ? '<p class="broll-insp-desc">' + escapeHtml(e.desc) + '</p>' : '');
+      case "status":
+        return '<span class="broll-insp-label">Status</span><div class="broll-insp-status">' +
+          '<div class="broll-seg" role="group" aria-label="Status">' +
+            '<button type="button" data-act="status" data-status="unshot" aria-pressed="' + (e.status !== "shot") + '">To film</button>' +
+            '<button type="button" data-act="status" data-status="shot" aria-pressed="' + (e.status === "shot") + '">Filmed</button>' +
+          '</div>' +
+          '<button type="button" class="broll-insp-reshoot' + (e.reshoot ? ' is-active' : '') + '" data-act="reshoot" aria-pressed="' +
+            e.reshoot + '">' + (e.reshoot ? 'Reshoot' : 'Flag reshoot') + '</button></div>';
+      case "location": {
+        const known = [...locations()];
+        if (e.location && !known.some(n => normalizeTagName(n) === normalizeTagName(e.location))) known.unshift(e.location);
+        return '<label class="broll-insp-label" for="broll-insp-loc-' + id + '">Location</label>' +
+          '<select class="broll-insp-location" id="broll-insp-loc-' + id + '" data-act="location">' +
+            '<option value=""' + (e.location ? '' : ' selected') + '>No location</option>' +
+            known.map(n => '<option value="' + escapeHtml(n) + '"' +
+              (normalizeTagName(n) === normalizeTagName(e.location) ? ' selected' : '') + '>' + escapeHtml(n) + '</option>').join("") +
+          '</select>';
+      }
+      case "owner":
+        return '<label class="broll-insp-label" for="broll-insp-owner-' + id + '">Owner</label>' +
+          '<select class="broll-insp-owner" id="broll-insp-owner-' + id + '" data-act="owner">' +
+            '<option value=""' + (e.owner ? '' : ' selected') + '>Unassigned</option>' +
+            people().map(p => '<option value="' + escapeHtml(p.id) + '"' + (p.id === e.owner ? ' selected' : '') + '>' +
+              escapeHtml(p.name) + '</option>').join("") +
+          '</select>';
+      case "props":
+        return '<span class="broll-insp-label">Props</span>' +
+          (e.props.length
+            ? '<ul class="broll-insp-props">' + e.props.map(p => '<li class="broll-insp-prop"><span>' + escapeHtml(p.name) + '</span>' +
+                '<button type="button" class="broll-insp-prop-remove" data-act="prop-remove" data-ref="' + escapeHtml(p.ref) + '" aria-label="' +
+                  escapeHtml("Remove prop " + p.name) + '">×</button></li>').join("") + '</ul>'
+            : '<p class="broll-muted">No props yet</p>');
+      case "prop-add":
+        return '<form class="broll-insp-prop-add" data-act="prop-form">' +
+            '<input type="text" class="broll-insp-prop-input" data-id="' + id + '" list="broll-insp-prop-options" maxlength="80" ' +
+              'placeholder="Add prop" aria-label="Add prop" value="' + escapeHtml(drafts.draft(PROP_BOX, e.id) ?? "") + '">' +
+            '<button type="submit" class="btn-outline is-small">Add prop</button>' +
+            '<datalist id="broll-insp-prop-options">' + propOptions().map(n => '<option value="' + escapeHtml(n) + '"></option>').join("") + '</datalist>' +
+          '</form>';
+      case "cuts":
+        return '<span class="broll-insp-label">Cuts against</span>' +
+          (e.audioRef ? '<blockquote class="broll-insp-cuts">' + escapeHtml(e.audioRef) + '</blockquote>' : '<p class="broll-muted">No line yet</p>');
+      case "notes": {
+        const shown = shownNote(e);
+        return '<label class="broll-insp-label" for="broll-insp-notes-' + id + '">Notes</label>' +
+          '<textarea class="broll-insp-notes" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" ' +
+            'placeholder="Notes for the shooter and producer">\n' + escapeHtml(e.notes) + '</textarea>' +
+          '<div class="broll-insp-links"' + (noteLinks(shown).length ? '' : ' hidden') + '>' + linksHtml(shown) + '</div>';
+      }
+      case "foot":
+        return '<button type="button" class="btn-outline is-small" data-act="rename">Rename</button>' +
+          (writers.deletable(e)
+            ? confirmingId === e.id
+              ? '<button type="button" class="btn-outline is-small is-danger" data-act="delete-confirm">Confirm delete</button>' +
+                '<button type="button" class="btn-outline is-small" data-act="delete-cancel">Cancel</button>'
+              : '<button type="button" class="btn-outline is-small is-danger" data-act="delete">Delete shot</button>'
+            : '');
+    }
+  }
+
+  function buildPart(part: InspectorPart, e: BrollEntry): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "broll-insp-part broll-insp-part-" + part;
+    el.setAttribute("data-part", part);
+    el.innerHTML = partHtml(part, e);
+    const notes = el.querySelector<HTMLTextAreaElement>(".broll-insp-notes");
+    const shown = shownNote(e);
+    if (notes && shown !== e.notes) {
+      notes.value = shown;
+      notes.setAttribute("data-unsaved", "true");
+    }
+    return el;
+  }
+
+  function buildRoot(e: BrollEntry): HTMLElement {
+    const root = document.createElement("div");
+    root.className = "broll-insp" + (e.reshoot ? " is-reshoot" : "");
+    root.setAttribute("data-id", e.id);
+    for (const part of PARTS) root.append(buildPart(part, e));
+    bind(root);
+    return root;
+  }
+
+  function noteCells(id: string): HTMLElement[] {
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr("shot:" + id) + '"]'));
+  }
+
+  function syncNoteCells(id: string, text: string): void {
+    for (const cell of noteCells(id)) {
+      if (cell.textContent !== text) cell.textContent = text;
+      cell.title = text;
+    }
+  }
+
+  function dropLiveNote(id: string, stored: string): void {
+    liveNotes.delete(id);
+    syncNoteCells(id, stored);
+  }
+
+  function notesSave(id: string): TypedSave {
+    return (text, quiet) => {
+      const run = writers.setNotes(id, text, quiet);
+      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      return heldWrite(run);
+    };
+  }
+
+  function commitNotes(box: HTMLTextAreaElement): TypedWrite | null {
+    const id = box.getAttribute("data-id");
+    if (id === null) return null;
+    if (box.value === box.defaultValue) {
+      dropLiveNote(id, box.defaultValue);
+      return null;
+    }
+    const wrote = drafts.submit("broll-insp-notes", id, box.value, notesSave(id));
+    if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); return wrote; }
+    liveNotes.delete(id);
+    box.defaultValue = box.value;
+    box.removeAttribute("data-unsaved");
+    if (wrote === "gone") syncNoteCells(id, "");
+    return wrote;
+  }
+
+  function renameSave(id: string): TypedSave {
+    return (text, quiet) => {
+      const run = writers.rename(id, text, quiet);
+      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      return heldWrite(run);
+    };
+  }
+
+  function propSave(id: string): TypedSave {
+    return text => heldWrite(writers.addProp(id, text));
+  }
+
+  function rootId(root: HTMLElement): string {
+    return root.getAttribute("data-id") ?? "";
+  }
+
+  function act(root: HTMLElement, action: string, target: HTMLElement): void {
+    const id = rootId(root);
+    const e = writers.entry(id);
+    if (!e) return;
+    if (action === "jump") {
+      if (!e.rowId) return;
+      ports.shotHiding.reveal(e.rowId);
+      ports.rows.focusField(e.rowId, "visualText");
+    } else if (action === "status") {
+      const status = target.getAttribute("data-status") === "shot" ? "shot" : "unshot";
+      if (status !== e.status && !writers.setShots([id], { status }).held) hooks.changed();
+    } else if (action === "reshoot") {
+      if (!writers.setShots([id], { reshoot: !e.reshoot }).held) hooks.changed();
+    } else if (action === "prop-remove") {
+      const ref = target.getAttribute("data-ref") ?? "";
+      if (!writers.removeProp(id, ref).held) hooks.changed();
+    } else if (action === "rename") {
+      renamingId = id;
+      confirmingId = null;
+      redraw(root, e, "name");
+      redraw(root, e, "foot");
+      root.querySelector<HTMLInputElement>(".broll-insp-rename-input")?.focus();
+    } else if (action === "rename-cancel") {
+      renamingId = null;
+      drafts.drop(RENAME_BOX, id);
+      redraw(root, e, "name");
+      root.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
+    } else if (action === "delete") {
+      confirmingId = id;
+      redraw(root, e, "foot");
+      root.querySelector<HTMLElement>('[data-act="delete-confirm"]')?.focus();
+    } else if (action === "delete-cancel") {
+      confirmingId = null;
+      redraw(root, e, "foot");
+      root.querySelector<HTMLElement>('[data-act="delete"]')?.focus();
+    } else if (action === "delete-confirm") {
+      const run = writers.remove(id);
+      if (run.held) return;
+      confirmingId = null;
+      drafts.drop(NOTES_BOX, id);
+      drafts.drop(RENAME_BOX, id);
+      drafts.drop(PROP_BOX, id);
+      liveNotes.delete(id);
+      if (run.changed) ports.notices.show("Removed from the list.", "ok");
+      hooks.closeInspector();
+      hooks.changed();
+    }
+  }
+
+  function submitRename(root: HTMLElement, input: HTMLInputElement): void {
+    const id = rootId(root);
+    const wrote = drafts.submit("broll-insp-rename-input", id, input.value, renameSave(id));
+    if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
+    renamingId = null;
+    const e = writers.entry(id);
+    if (e) redraw(root, e, "name");
+    root.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
+    hooks.changed();
+  }
+
+  function submitProp(root: HTMLElement, input: HTMLInputElement): void {
+    const id = rootId(root);
+    const text = input.value;
+    if (!plainText(text).trim()) return;
+    const wrote = drafts.submit("broll-insp-prop-input", id, text, propSave(id));
+    if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
+    input.value = "";
+    input.defaultValue = "";
+    hooks.changed();
+    const e = writers.entry(id);
+    if (e && root.isConnected) redraw(root, e);
+    input.focus();
+  }
+
+  function bind(root: HTMLElement): void {
+    root.addEventListener("click", event => {
+      const target = (event.target as Element | null)?.closest<HTMLElement>("[data-act]");
+      if (!target || !root.contains(target) || target.tagName === "FORM" || target.tagName === "SELECT") return;
+      act(root, target.getAttribute("data-act") ?? "", target);
+    });
+    root.addEventListener("submit", event => {
+      event.preventDefault();
+      const form = event.target as HTMLFormElement;
+      const action = form.getAttribute("data-act");
+      if (action === "rename-form") {
+        const input = form.querySelector<HTMLInputElement>(".broll-insp-rename-input");
+        if (input) submitRename(root, input);
+      } else if (action === "prop-form") {
+        const input = form.querySelector<HTMLInputElement>(".broll-insp-prop-input");
+        if (input) submitProp(root, input);
+      }
+    });
+    root.addEventListener("change", event => {
+      const target = event.target as HTMLElement;
+      const id = rootId(root);
+      if (isTag(target, "select")) {
+        const action = target.getAttribute("data-act");
+        if (action === "location") {
+          if (!writers.setShots([id], { location: cappedText(target.value, LOCATION_MAX) }).held) hooks.changed();
+        } else if (action === "owner") {
+          const owner = ports.document.read(doc => personById(doc, target.value)) ? target.value : "";
+          if (!writers.setShots([id], { owner }).held) hooks.changed();
+        }
+      } else if (isTag(target, "textarea") && target.classList.contains("broll-insp-notes")) {
+        if (commitNotes(target) === "saved") hooks.changed();
+      }
+    });
+    root.addEventListener("input", event => {
+      const target = event.target as HTMLElement;
+      const id = rootId(root);
+      if (isTag(target, "textarea") && target.classList.contains("broll-insp-notes")) {
+        drafts.revise(NOTES_BOX, id, target.value, target.defaultValue);
+        if (target.value === target.defaultValue) dropLiveNote(id, target.defaultValue);
+        else {
+          liveNotes.set(id, target.value);
+          syncNoteCells(id, target.value);
+        }
+        const links = root.querySelector<HTMLElement>(".broll-insp-links");
+        if (links) { links.innerHTML = linksHtml(target.value); links.hidden = !links.childElementCount; }
+      } else if (isTag(target, "input") && target.classList.contains("broll-insp-rename-input")) {
+        drafts.revise(RENAME_BOX, id, target.value, target.defaultValue);
+      } else if (isTag(target, "input") && target.classList.contains("broll-insp-prop-input")) {
+        drafts.revise(PROP_BOX, id, target.value, target.defaultValue);
+      }
+    });
+    root.addEventListener("keydown", event => {
+      const target = event.target as HTMLElement;
+      if (event.key === "Escape" && target.classList.contains("broll-insp-rename-input")) {
+        event.preventDefault();
+        act(root, "rename-cancel", target);
+      } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && isTag(target, "textarea")) {
+        event.preventDefault();
+        if (commitNotes(target) === "saved") hooks.changed();
+      }
+    });
+  }
+
+  function typingIn(el: Element | null): boolean {
+    if (!el) return false;
+    return el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text");
+  }
+
+  function focusKey(el: Element): string {
+    return [el.getAttribute("data-act"), el.getAttribute("data-status"), el.getAttribute("data-ref")].join("|");
+  }
+
+  function keepsTyping(part: HTMLElement): boolean {
+    const active = document.activeElement;
+    if (active && part.contains(active) && typingIn(active)) return true;
+    for (const box of part.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[type=text], textarea")) {
+      if (box.value !== box.defaultValue) return true;
+    }
+    return false;
+  }
+
+  function redraw(root: HTMLElement, e: BrollEntry, rebuilt: InspectorPart | null = null): void {
+    root.classList.toggle("is-reshoot", e.reshoot);
+    for (const part of PARTS) {
+      const old = root.querySelector<HTMLElement>(':scope > [data-part="' + part + '"]');
+      if (old && part !== rebuilt && keepsTyping(old)) continue;
+      const next = buildPart(part, e);
+      const active = document.activeElement;
+      const refocus = old && active && old.contains(active) && active.hasAttribute("data-act") ? focusKey(active) : null;
+      if (old) old.replaceWith(next); else root.append(next);
+      if (refocus !== null) {
+        const again = Array.from(next.querySelectorAll<HTMLElement>("[data-act]")).find(el => focusKey(el) === refocus);
+        again?.focus();
+      }
+    }
+  }
+
+  function inspect(host: HTMLElement, id: string): void {
+    const e = writers.entry(id);
+    if (renamingId !== id) renamingId = null;
+    if (confirmingId !== id) confirmingId = null;
+    if (!e) {
+      host.replaceChildren();
+      const missing = document.createElement("p");
+      missing.className = "broll-muted";
+      missing.textContent = "This shot is no longer in the list.";
+      host.append(missing);
+      return;
+    }
+    host.replaceChildren(buildRoot(e));
+  }
+
+  return {
+    inspect,
+    refresh(host, id) {
+      const root = host.querySelector<HTMLElement>(":scope > .broll-insp");
+      const e = writers.entry(id);
+      if (!root || rootId(root) !== id || !e) { inspect(host, id); return; }
+      redraw(root, e);
+    },
+    liveNote: id => liveNotes.get(id) ?? null
+  };
+}
