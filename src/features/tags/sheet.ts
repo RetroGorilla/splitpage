@@ -263,8 +263,8 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       }) : [];
       root.innerHTML = scenes.length ? scenes.join("") : '<div class="sec-empty">Nothing to prep yet.</div>';
       bindQuiet(root, ctx, target => {
-        const fold = target.closest<HTMLElement>("[data-fold]")?.dataset["fold"];
-        if (fold !== undefined) { if (!showFilmed.delete(fold)) showFilmed.add(fold); return true; }
+        const filmedScene = target.closest<HTMLElement>("[data-fold]")?.dataset["fold"];
+        if (filmedScene !== undefined) { if (!showFilmed.delete(filmedScene)) showFilmed.add(filmedScene); return true; }
         const beat = target.closest<HTMLElement>("[data-beat-toggle]")?.dataset["beatToggle"];
         if (beat !== undefined) { if (!openBeats.delete(beat)) openBeats.add(beat); return true; }
         return false;
