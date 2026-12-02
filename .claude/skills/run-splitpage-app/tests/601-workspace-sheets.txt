@@ -6,7 +6,8 @@
 # Jump to beat goes back to the script; a Notes edit in the B-roll inspector
 # or typed straight into the B-roll table saves and the click that ended it
 # still lands; on a wide window the tables fill their width; on a long script
-# the page's scroll bar shows in Split only, never beside the writer, the
+# the page's scroll bar shows in Split only, below the top bar, its thumb
+# dragging end to end and a click beside the top bar scrolling up, never beside the writer, the
 # writer hands Split back its place, and no step change moves the segment or
 # Search by more than 1px on any frame. Every `eval` is one line.
 
@@ -254,6 +255,25 @@ eval (function(){ var rows = []; for (var i = 0; i < 40; i++) rows.push({ id: 'L
 wait F.state().title === 'Long harbour' && document.querySelectorAll('#rows .row').length === 40 && __step() === 'split'
 eval window.__bar = function () { var s = document.querySelector('.flow-seg').getBoundingClientRect(), c = document.getElementById('btn-command').getBoundingClientRect(); return { seg: s.left + s.width / 2, cmd: c.right }; }; window.__home = __bar(); window.__still = function () { var b = __bar(); return Math.abs(b.seg - __home.seg) <= 1 && Math.abs(b.cmd - __home.cmd) <= 1; }; window.__drift = function (sel) { var worst = 0; var t0 = performance.now(); return new Promise(function (done) { function frame() { var b = __bar(); worst = Math.max(worst, Math.abs(b.seg - __home.seg), Math.abs(b.cmd - __home.cmd)); if (performance.now() - t0 < 450) requestAnimationFrame(frame); else done(worst); } document.querySelector(sel).click(); requestAnimationFrame(frame); }); }; window.__noPageBar = function () { return getComputedStyle(document.documentElement).overflowY === 'hidden' && document.documentElement.clientWidth === innerWidth; }; true
 expect document.documentElement.scrollHeight > innerHeight && document.documentElement.clientWidth < innerWidth
+eval window.__barTop = function () { return document.documentElement.style.getPropertyValue('--topbar-height') === document.querySelector('.topbar').offsetHeight + 'px'; }; window.scrollTo(0, 0); true
+sleep 300
+expect __barTop() && document.querySelector('.topbar').offsetHeight > 52
+mouse down ({x: innerWidth - 5, y: document.querySelector('.topbar').offsetHeight + 12})
+mouse move ({x: innerWidth - 5, y: 500})
+mouse move ({x: innerWidth - 5, y: innerHeight - 1})
+mouse up ({x: innerWidth - 5, y: innerHeight - 1})
+wait scrollY >= document.documentElement.scrollHeight - innerHeight - 1
+sleep 300
+expect __barTop() && document.querySelector('.topbar').classList.contains('is-condensed')
+eval window.__yBand = scrollY; true
+mouse click ({x: innerWidth - 5, y: 30})
+sleep 300
+expect scrollY < window.__yBand && scrollY > window.__yBand - 200
+mouse down ({x: innerWidth - 5, y: innerHeight - 12})
+mouse move ({x: innerWidth - 5, y: 400})
+mouse move ({x: innerWidth - 5, y: 0})
+mouse up ({x: innerWidth - 5, y: 0})
+wait scrollY === 0
 caret #rows .cell-editable[data-id="L20"][data-field="audioText"]
 eval document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').scrollIntoView({ block: 'center' }); true
 sleep 300

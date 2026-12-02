@@ -45,3 +45,38 @@ test("mounting sets --scrollbar-size, a resize measures again, and dispose takes
   assert.equal(seen.probes(), probes, "no measuring after dispose");
   assert.equal(root.style.getPropertyValue("--scrollbar-size"), "");
 });
+
+test("--topbar-height follows the top bar's height through its observer and resizes, and dispose takes it away", (t) => {
+  const h = viewHarness();
+  t.after(() => { h.window.close(); });
+  scrollbarOf(h, () => 10);
+  const topbar = h.document.querySelector<HTMLElement>(".topbar");
+  assert.ok(topbar);
+  let height = 144;
+  Object.defineProperty(topbar, "offsetHeight", { configurable: true, get: () => height });
+  const observed: { callback: () => void; targets: Element[]; disconnected: boolean }[] = [];
+  class FakeObserver {
+    entry: { callback: () => void; targets: Element[]; disconnected: boolean };
+    constructor(callback: () => void) { this.entry = { callback, targets: [], disconnected: false }; observed.push(this.entry); }
+    observe(target: Element): void { this.entry.targets.push(target); }
+    disconnect(): void { this.entry.disconnected = true; }
+  }
+  (h.window as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeObserver;
+  const root = h.document.documentElement;
+  const mounted = mountScrollbarRoom(h.window);
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "144px");
+  assert.equal(observed.length, 1);
+  assert.deepEqual(observed[0]?.targets, [topbar]);
+  height = 118;
+  observed[0]?.callback();
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "118px", "condensing the top bar moves the scroll bar's start");
+  height = 76;
+  h.window.dispatchEvent(new h.window.Event("resize"));
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "76px");
+  mounted.dispose();
+  assert.equal(observed[0]?.disconnected, true);
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "");
+  height = 144;
+  observed[0]?.callback();
+  assert.equal(root.style.getPropertyValue("--topbar-height"), "", "no measuring after dispose");
+});
