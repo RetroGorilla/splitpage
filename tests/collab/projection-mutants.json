@@ -219,8 +219,8 @@
     {
       "label": "neutral placeholder consumes the primary picture slot",
       "file": "src/core/collab/projection/gallery.ts",
-      "find": "let changed = entries.length !== ordered.length;",
-      "replace": "let changed = false;",
+      "find": "      if (!slot.imageRef && Object.keys(slot).every(key => key === \"imageRef\")) { changed = true; return; }\n",
+      "replace": "",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
@@ -254,9 +254,9 @@
     },
     {
       "label": "gallery links are revisited while folding",
-      "file": "src/core/collab/projection/gallery.ts",
-      "find": "foldLinks(first.links, slot);",
-      "replace": "foldLinks(first.links, { links: [...first.links.values(), ...links(slot)] });",
+      "file": "src/core/document/gallery.ts",
+      "find": "    for (const link of item.links ?? []) {",
+      "replace": "    for (const link of [...entry.links.values(), ...(item.links ?? [])]) {",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]

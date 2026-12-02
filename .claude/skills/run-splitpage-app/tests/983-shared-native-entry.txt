@@ -41,7 +41,13 @@ expect !warn() && document.activeElement === Q('audioText') && getSelection().fo
 eval window.before=JSON.stringify(S.read());true
 eval clear()
 jsclick #rows .row[data-id="r1"] .audio-cell button[data-cmd="bold"]
-expect warn() && JSON.stringify(S.read()) === window.before
+expect !warn() && JSON.stringify(S.read()) === window.before && document.activeElement === Q('audioText') && getSelection().focusOffset === 3
+press B
+wait text() === 'Hex<strong>B</strong>llo' && S.read().peer.rows[0].audioText === text()
+expect Q('audioText').textContent === 'HexBllo' && Q('audioText').querySelector('strong')?.textContent === 'B'
+key ctrl KeyZ
+wait JSON.stringify(S.read()) === window.before && Q('audioText').textContent === 'Hexllo'
+expect !warn() && document.activeElement === Q('audioText') && getSelection().focusOffset === 3
 eval clear()
 jsclick .add-row-btn
 wait S.read().app.rows.length === 3 && S.read().peer.rows.length === 3
