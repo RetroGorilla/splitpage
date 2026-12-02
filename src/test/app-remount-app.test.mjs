@@ -108,7 +108,7 @@ const RESOURCE_ROWS = {
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
     "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
     "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",
-    "#doc-title mouseenter/B", "window resize/B", "window scroll/B"
+    "#doc-title mouseenter/B", "window resize/B", "window resize/B", "window scroll/B"
   ],
   cellReach: ["#rows mousedown/B"],
   tagOccurrence: ["document mousedown/C", "document click/B", "document selectionchange/B"],
