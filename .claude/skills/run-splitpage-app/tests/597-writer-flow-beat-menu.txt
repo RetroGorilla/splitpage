@@ -4,6 +4,7 @@ eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; windo
 wait F.state().title === 'Beat menu'
 click #btn-write
 wait W.on()
+wait !document.querySelector('#writer .writer-scroll').getAnimations().some(a => a.id === 'flow-stage')
 mouse click tick('b')
 expect !!M()
 expect Array.from(M().querySelectorAll('button')).map(function(b){return b.textContent}).join() === 'Join Back,Join Next,Add Visual'
