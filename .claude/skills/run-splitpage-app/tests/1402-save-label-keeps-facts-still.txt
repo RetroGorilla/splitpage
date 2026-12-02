@@ -1,0 +1,27 @@
+# The header's save words change width with every state, shared or local, so on a
+# desktop width they sit last in the header's left half, after the document's facts
+# and your name, in a box whose width does not follow the words. Each label is painted
+# on #btn-save in Split and in Writer, local and shared, and the progress fact and your
+# name must not move by any amount, nor overlap the save words. In a shared script the
+# words a keystroke shows fit whole at 1440px.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ var d=document; d.getElementById('progress-chip').hidden=false; d.getElementById('progress-text').textContent='13/94 filmed'; d.getElementById('identity-name').textContent='Adam 2'; window.SHARED=['Saved to server','Saving on this device…','Saved on this device · syncing','Saved on this device','Saved on this device · uploading pictures','Offline · saved on this device','Offline · local work kept','Could not save on this device','Too large to sync · local work kept','Access removed · local work kept']; window.LOCAL=['Saved','Saving…','Unsaved changes','Not saved yet','Autosave off']; window.edge=function(id){ return d.getElementById(id).getBoundingClientRect().left; }; window.sweep=function(shared){ var b=d.getElementById('btn-save'); var keep=b.getAttribute('data-status'), keepShared=b.getAttribute('data-shared'); if(shared) b.setAttribute('data-shared','true'); else b.removeAttribute('data-shared'); var meta=d.querySelector('.doc-meta'); var save=d.querySelector('.save-state'); b.setAttribute('data-status',(shared?SHARED:LOCAL)[0]); var p0=edge('progress-chip'), n0=edge('identity-chip'); var bad=[]; (shared?SHARED:LOCAL).forEach(function(l){ b.setAttribute('data-status',l); var p=edge('progress-chip'), n=edge('identity-chip'); if(p!==p0||n!==n0) bad.push(l+' moved '+(p-p0)+'/'+(n-n0)); if(meta.getBoundingClientRect().right>save.getBoundingClientRect().left+0.5) bad.push(l+' overlaps'); if(getComputedStyle(b,'::before').content.indexOf(l)<0) bad.push(l+' not painted'); }); b.setAttribute('data-status',keep); if(keepShared===null) b.removeAttribute('data-shared'); else b.setAttribute('data-shared',keepShared); return bad.join(', '); }; window.fits=function(){ var b=d.getElementById('btn-save'); var keepShared=b.getAttribute('data-shared'); b.setAttribute('data-shared','true'); var s=getComputedStyle(b,'::before'); var m=d.createElement('span'); m.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font-family:'+s.fontFamily+';font-size:'+s.fontSize+';font-weight:'+s.fontWeight; d.body.appendChild(m); var room=d.querySelector('.save-state').getBoundingClientRect().width+2-parseFloat(getComputedStyle(b).paddingLeft)-parseFloat(getComputedStyle(b).paddingRight); var bad=[]; SHARED.slice(0,4).forEach(function(l){ m.textContent=l; var w=m.getBoundingClientRect().width; if(w>room+0.5) bad.push(l+' needs '+w+' has '+room); }); m.remove(); if(keepShared===null) b.removeAttribute('data-shared'); return bad.join(', '); }; return true; })()
+expect getComputedStyle(document.querySelector('.topbar-left > .save-state')).order === '2' && getComputedStyle(document.querySelector('.topbar-left > .doc-meta')).order === '1'
+expect document.querySelector('.doc-meta').getBoundingClientRect().right <= document.querySelector('.save-state').getBoundingClientRect().left
+eval window.sweep(false) + ' | ' + window.sweep(true) + ' | ' + window.fits()
+expect window.sweep(false) === ''
+expect window.sweep(true) === ''
+expect window.fits() === ''
+
+click #btn-write
+wait window.__writerFlowTest.on()
+sleep 200
+eval window.sweep(false) + ' | ' + window.sweep(true) + ' | ' + window.fits()
+expect window.sweep(false) === ''
+expect window.sweep(true) === ''
+expect window.fits() === ''

@@ -105,9 +105,58 @@ function paintWriterCollabStatus(shared: SharedSaveStatusView | null) {
   wrBtn.title = shared.title + (shared.actionable ? " Click to see recovery options." : "");
 }
 
+export const SHARED_CALM_HOLD_MS = 350;
+const SERVER_SAVED_LABEL = "Saved to server";
+let calmTimer: ReturnType<typeof setTimeout> | null = null;
+let calmHeld: { shared: SharedSaveStatusView; dirty: boolean } | null = null;
+
+function stopCalmHold() {
+  if (calmTimer) clearTimeout(calmTimer);
+  calmTimer = null;
+  calmHeld = null;
+}
+
+function calmTransient(shared: SharedSaveStatusView) {
+  if (shared.actionable || shared.banner) return false;
+  if (shared.state === "busy") return true;
+  if (shared.state === "pending") return !shared.label.endsWith("uploading pictures");
+  return shared.state === "ok" && shared.label !== SERVER_SAVED_LABEL;
+}
+
+function showsServerSaved() {
+  return wasShared && lastSharedViewKey.startsWith(SERVER_SAVED_LABEL + "\0");
+}
+
+function syncSharedDirty(dirty: boolean) {
+  const btn = document.getElementById("btn-save");
+  if (btn && btn.getAttribute("data-dirty") !== String(dirty)) btn.setAttribute("data-dirty", String(dirty));
+}
+
 function paintSharedSaveStatus(shared: SharedSaveStatusView, dirty: boolean) {
+  // why: a keystroke's quick local write and relay round trip would otherwise strobe three labels past a settled one
+  if (showsServerSaved() && calmTransient(shared)) {
+    calmHeld = { shared, dirty };
+    syncSharedDirty(dirty);
+    if (!calmTimer) {
+      calmTimer = setTimeout(function () {
+        const held = calmHeld;
+        calmTimer = null;
+        calmHeld = null;
+        if (held && ports) paintSharedSaveStatusNow(held.shared, held.dirty);
+      }, SHARED_CALM_HOLD_MS);
+    }
+    return;
+  }
+  stopCalmHold();
+  paintSharedSaveStatusNow(shared, dirty);
+}
+
+function paintSharedSaveStatusNow(shared: SharedSaveStatusView, dirty: boolean) {
   const viewKey = `${shared.label}\0${shared.state}\0${shared.actionable}\0${shared.title}\0${dirty}`;
-  if (wasShared && viewKey === lastSharedViewKey) return;
+  if (wasShared && viewKey === lastSharedViewKey) {
+    syncSharedDirty(dirty);
+    return;
+  }
   wasShared = true;
   lastSharedViewKey = viewKey;
   if (justNowTimer) {
@@ -145,6 +194,7 @@ function updateSaveStatus() {
     paintSharedSaveStatus(sharedSaveStatus(collab), collab.localPending || collab.localWriteError !== null);
     return;
   }
+  stopCalmHold();
   if (wasShared) {
     wasShared = false;
     lastSharedViewKey = "";
@@ -221,6 +271,7 @@ export function mountSaveStatus(nextPorts: SaveStatusPorts) {
       activeMount = null;
       if (justNowTimer) clearTimeout(justNowTimer);
       justNowTimer = null;
+      stopCalmHold();
       savedAt = 0;
       lastViewText = "";
       flowProblem = "";

@@ -5,7 +5,7 @@ import {
 } from "../../../src/application/collaboration/state.ts";
 import type { Home } from "../../../src/application/location/document-location.ts";
 import type { PreferenceName } from "../../../src/application/preferences/preferences.ts";
-import { mountSaveStatus } from "../../../src/features/title/save-status.ts";
+import { SHARED_CALM_HOLD_MS, mountSaveStatus } from "../../../src/features/title/save-status.ts";
 import { createSharedBanners } from "../../../src/features/title/shared-banners.ts";
 import { mountFileCopyBanner } from "../../../src/features/collaboration/file-copy-banner.ts";
 import { fakeFileCopy, fakeNotices, fakeSaveState } from "../fakes.ts";
@@ -95,7 +95,8 @@ test("a file copy banner mounted after the title stays actionable in Writer", as
   }
 });
 
-test("shared save status mirrors every state on #btn-save, #save-status, and #writer-collab-status", () => {
+test("shared save status mirrors every state on #btn-save, #save-status, and #writer-collab-status", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = setup();
   try {
     const btn = h.document.getElementById("btn-save") as HTMLButtonElement;
@@ -106,7 +107,7 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
     assert.equal(wrBtn.hidden, true);
     assert.equal(btn.hasAttribute("data-shared"), false);
 
-    const cases: { run: () => void; label: string; state: string; actionable: boolean }[] = [
+    const cases: { run: () => void; label: string; state: string; actionable: boolean; heldAfterServerSave?: true }[] = [
       {
         run: () => h.collab.enter({ localPending: true, relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } }),
         label: "Saving on this device…", state: "busy", actionable: false
@@ -121,7 +122,7 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
       },
       {
         run: () => h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2, serverSaved: false }),
-        label: "Saved on this device · syncing", state: "pending", actionable: false
+        label: "Saved on this device · syncing", state: "pending", actionable: false, heldAfterServerSave: true
       },
       {
         run: () => {
@@ -159,6 +160,10 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
 
     for (const c of cases) {
       c.run();
+      if (c.heldAfterServerSave) {
+        assert.equal(btn.textContent, "Saved to server");
+        t.mock.timers.tick(SHARED_CALM_HOLD_MS);
+      }
       assert.equal(btn.textContent, c.label);
       assert.equal(btn.getAttribute("data-status"), c.label);
       assert.equal(btn.getAttribute("data-state"), c.state);
@@ -283,6 +288,166 @@ test("entering shared mode hides any stale standalone save-error banner and deri
     h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2, serverSaved: false });
     h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 3, serverSaved: false });
     assert.equal(mutations, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+const SERVER_SAVED = { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true };
+
+function shownLabels(h: ReturnType<typeof setup>) {
+  return [
+    h.el("btn-save").textContent,
+    h.el("btn-save").getAttribute("data-status"),
+    h.el("save-status").textContent,
+    h.el("writer-collab-status").querySelector(".writer-collab-label")?.textContent
+  ];
+}
+
+function assertShown(h: ReturnType<typeof setup>, label: string) {
+  assert.deepEqual(shownLabels(h), [label, label, label, label]);
+}
+
+test("a keystroke's quick local save and relay sync keeps Saved to server on screen, with the dirty mark live", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = setup();
+  try {
+    const btn = h.el("btn-save");
+    h.collab.enter({ relay: SERVER_SAVED });
+    assertShown(h, "Saved to server");
+    assert.equal(btn.getAttribute("data-state"), "ok");
+    const painted: string[] = [];
+    const origSetAttribute = btn.setAttribute.bind(btn);
+    btn.setAttribute = (name: string, value: string) => { if (name === "data-status") painted.push(value); origSetAttribute(name, value); };
+
+    h.collab.setLocalPending(true);
+    assertShown(h, "Saved to server");
+    assert.equal(btn.getAttribute("data-dirty"), "true");
+    t.mock.timers.tick(100);
+    h.collab.setLocalPending(false);
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 1, serverSaved: false });
+    assertShown(h, "Saved to server");
+    assert.equal(btn.getAttribute("data-dirty"), "false");
+    t.mock.timers.tick(100);
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
+    assertShown(h, "Saved to server");
+    t.mock.timers.tick(100);
+    h.collab.setRelay(SERVER_SAVED);
+    t.mock.timers.tick(SHARED_CALM_HOLD_MS * 3);
+    assertShown(h, "Saved to server");
+    assert.equal(btn.getAttribute("data-state"), "ok");
+    assert.equal(btn.getAttribute("data-dirty"), "false");
+    assert.deepEqual(painted, []);
+
+    h.collab.setLocalPending(true);
+    h.status.dispose();
+    t.mock.timers.tick(SHARED_CALM_HOLD_MS * 3);
+    assert.deepEqual(painted, []);
+    assert.equal(btn.textContent, "Saved to server");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("leaving shared mode during a held keystroke drops the hold", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = setup();
+  try {
+    h.collab.enter({ relay: SERVER_SAVED });
+    h.collab.setLocalPending(true);
+    h.collab.leave();
+    const local = h.el("btn-save").textContent;
+    assert.notEqual(local, "Saved to server");
+    t.mock.timers.tick(SHARED_CALM_HOLD_MS * 3);
+    assert.equal(h.el("btn-save").textContent, local);
+    assert.equal(h.el("btn-save").hasAttribute("data-shared"), false);
+    assert.equal(h.el("writer-collab-status").hidden, true);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("a save or sync slower than the hold shows Saving on this device and syncing", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = setup();
+  try {
+    const btn = h.el("btn-save");
+    h.collab.enter({ relay: SERVER_SAVED });
+    h.collab.setLocalPending(true);
+    t.mock.timers.tick(SHARED_CALM_HOLD_MS - 1);
+    assertShown(h, "Saved to server");
+    t.mock.timers.tick(1);
+    assertShown(h, "Saving on this device…");
+    assert.equal(btn.getAttribute("data-state"), "busy");
+    assert.equal(btn.getAttribute("data-dirty"), "true");
+
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 1, serverSaved: false });
+    h.collab.setLocalPending(false);
+    assertShown(h, "Saved on this device · syncing");
+    assert.equal(btn.getAttribute("data-state"), "pending");
+    h.collab.setRelay(SERVER_SAVED);
+    assertShown(h, "Saved to server");
+
+    h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 2, serverSaved: false });
+    assertShown(h, "Saved to server");
+    t.mock.timers.tick(SHARED_CALM_HOLD_MS);
+    assertShown(h, "Saved on this device · syncing");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("errors, offline, picture uploads and actionable states paint at once, even during a hold", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = setup();
+  try {
+    const btn = h.el("btn-save");
+    const immediate: { run: () => void; label: string; state: string; actionable: boolean }[] = [
+      {
+        run: () => h.collab.setRelay({ connected: false, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false }),
+        label: "Offline · saved on this device", state: "warn", actionable: false
+      },
+      {
+        run: () => h.collab.setLocalWriteError({ reason: "quota", message: localWriteErrorMessage("quota"), code: "quota" }),
+        label: "Could not save on this device", state: "warn", actionable: true
+      },
+      {
+        run: () => {
+          h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
+          h.collab.setPictures({ checking: 0, uploading: 1, downloading: 0 });
+        },
+        label: "Saved on this device · uploading pictures", state: "pending", actionable: false
+      },
+      {
+        run: () => h.collab.setMergeTooLarge(MERGE_TOO_LARGE_MESSAGE),
+        label: "Too large to sync · local work kept", state: "warn", actionable: true
+      },
+      {
+        run: () => h.collab.setRefusal("access-removed"),
+        label: "Access removed · local work kept", state: "warn", actionable: true
+      },
+      {
+        run: () => h.collab.setConnectionProblem(FIRST_LOAD_INTERRUPTED_MESSAGE),
+        label: "Offline · local work kept", state: "warn", actionable: true
+      }
+    ];
+    for (const duringHold of [false, true]) {
+      for (const c of immediate) {
+        h.collab.enter({ relay: SERVER_SAVED });
+        assertShown(h, "Saved to server");
+        if (duringHold) {
+          h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 1, serverSaved: false });
+          assertShown(h, "Saved to server");
+        }
+        c.run();
+        assertShown(h, c.label);
+        assert.equal(btn.getAttribute("data-state"), c.state);
+        assert.equal(btn.getAttribute("data-actionable"), String(c.actionable));
+        t.mock.timers.tick(SHARED_CALM_HOLD_MS * 3);
+        assertShown(h, c.label);
+        h.collab.leave();
+      }
+    }
   } finally {
     h.cleanup();
   }

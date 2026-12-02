@@ -1,4 +1,12 @@
   .save-state { display: flex; align-items: center; flex: none; }
+  @media (min-width: 761px) {
+    /* why: the save words change width as they change, so they sit last and never push the facts or your name */
+    .topbar-left > .doc-meta { order: 1; }
+    .topbar-left > .save-state { order: 2; flex: 1 1 0; min-width: 106px; }
+    .topbar-left > .save-state:has(> .save-btn[data-shared]) { min-width: 210px; }
+    .topbar-left > .save-state .save-btn { max-width: 100%; margin-right: 0; overflow: hidden; }
+    .topbar-left > .save-state .save-btn::before { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  }
   .topbar .save-status {
     position: absolute;
     width: 1px;
