@@ -13,9 +13,12 @@ import { createBrollShotInspector, shotNumberLabel } from "./sheet-inspector.ts"
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
+import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
+import type { WorkspaceScope } from "../common/workspace-scope.ts";
 
 export interface BrollSheetRenderContext {
   readonly query: string;
+  readonly scope?: WorkspaceScope | null;
   readonly selectMode: boolean;
   readonly inspectedId: string | null;
   readonly openInspector: (id: string) => void;
@@ -28,7 +31,7 @@ export interface BrollSheetView {
   readonly label: "B-roll";
   readonly count: () => number;
   readonly render: (host: HTMLElement, ctx: BrollSheetRenderContext) => void;
-  readonly hasItem: (id: string) => boolean;
+  readonly hasItem: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refreshInspector: (host: HTMLElement, id: string) => void;
   readonly isColsCustom: () => boolean;
@@ -285,9 +288,14 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     return '<div class="stbl-wrap"><table class="stbl broll-sheet-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
   }
 
-  function emptyHtml(all: readonly BrollEntry[]): string {
-    return '<p class="broll-sheet-empty broll-muted">' +
-      (all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.") + '</p>';
+  function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {
+    const text = scope && all.length ? scopeEmptyText(scope, "shots")
+      : all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.";
+    return '<p class="broll-sheet-empty broll-muted">' + escapeHtml(text) + '</p>';
+  }
+
+  function inScope(e: BrollEntry, scope: WorkspaceScope | null | undefined): boolean {
+    return inWorkspaceScope(scope, [e.rowId]);
   }
 
   function toggleFilmed(id: string, filmed: boolean): void {
@@ -419,12 +427,12 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const all = writers.entries();
     const live = new Set(all.map(e => e.id));
     for (const id of [...selection]) if (!live.has(id)) selection.delete(id);
-    const shown = all.filter(e => matches(e, c.query));
+    const shown = all.filter(e => inScope(e, c.scope) && matches(e, c.query));
     const order = layout().order;
 
     const root = document.createElement("div");
     root.className = "broll-sheet";
-    root.innerHTML = subbarHtml(shown) + (shown.length ? tableHtml(shown, c, order) : emptyHtml(all)) +
+    root.innerHTML = subbarHtml(shown) + (shown.length ? tableHtml(shown, c, order) : emptyHtml(all, c.scope)) +
       '<div class="broll-sheet-add-row">' + addHtml() + '</div>';
     host.append(root);
     bindList(root, c);
@@ -456,7 +464,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     label: "B-roll",
     count: () => writers.entries().filter(e => e.status !== "shot").length,
     render,
-    hasItem: id => writers.entries().some(e => e.id === id),
+    hasItem: (id, scope) => writers.entries().some(e => e.id === id && inScope(e, scope)),
     inspectItem: (host, id) => inspector.inspectItem(host, id),
     refreshInspector: (host, id) => inspector.refresh(host, id),
     isColsCustom: () => isTableColumnLayoutCustom(layout(), BROLL_SHEET_COLUMNS),

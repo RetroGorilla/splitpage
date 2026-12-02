@@ -117,6 +117,15 @@
 }
 
 .sheet .active-bar .sheet-button { color: var(--visual); }
+.sheet .active-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.sheet .sheet-scope {
+  padding: 1px 8px;
+  border: 1px solid var(--visual);
+  border-radius: 999px;
+  color: var(--visual);
+  font-weight: 600;
+  white-space: nowrap;
+}
 .sheet .sheet-split { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .sheet .sheet-list { flex: 1; min-width: 0; padding: 14px 20px 32px; overflow: auto; }
 
@@ -260,6 +269,12 @@ body.ws-sheet .topbar-row, body.ws-leaving :is(#root, .topbar-row) { transition:
 body.ws-sheet #root > :is(.col-head, #rows, .add-row-bar) { display: none; }
 body.ws-sheet #root > #workspace { display: flex; flex: 1; min-height: 0; margin-inline: 0; }
 body.ws-sheet > :is(.toast-announcements, .section-hint-live) { top: 0; }
+body.ws-sheet .rundown-sections { pointer-events: auto; }
+body.ws-sheet .rd-section { cursor: pointer; }
+body.ws-sheet .rd-section:hover { color: var(--text); }
+body.ws-sheet .rd-section:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+body.ws-sheet .rd-section.is-filter { border-left-color: var(--visual); color: var(--visual); font-weight: 600; }
+body.ws-sheet .rd-block.is-filter { box-shadow: inset 0 0 0 2px var(--visual); }
 
 @media (max-width: 760px) {
   body.ws-sheet #root:has(> #workspace) { padding-bottom: var(--phone-bar-height); }

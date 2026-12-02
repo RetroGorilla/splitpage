@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import type { WorkspaceKind, WorkspaceRenderContext, WorkspaceShellPorts, WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
@@ -544,4 +545,43 @@ test("the inspector glides in when it opens from closed, and not while it stays 
   assert.equal(inspectorRuns()[0]?.cancelled, true, "closing cancels a glide still running");
   shell.openInspector("row-1");
   assert.equal(inspectorRuns().length, 2);
+});
+test("a beat filter shows as a badge beside Clear, reaches every view, and Clear drops it", (t) => {
+  const f = fixture(t);
+  let scope: WorkspaceScope | null = { kind: "beat", id: "r6", label: "Beat A.6", rowIds: new Set(["r6"]) };
+  let clears = 0;
+  f.ports.getScope = () => scope;
+  f.ports.clearScope = () => { clears++; scope = null; };
+  const shell = f.mount();
+  assert.equal(f.find(".active-bar").hidden, false);
+  assert.equal(f.find(".sheet-scope").textContent, "Beat A.6");
+  assert.equal(f.find(".sheet-scope").hidden, false);
+  assert.equal(f.button("Clear search and filters").disabled, false);
+  assert.deepEqual([...(f.context().scope?.rowIds ?? [])], ["r6"]);
+  f.ids.production = "shoot";
+  shell.render();
+  assert.equal(f.rendered.at(-1), "Shoot");
+  assert.equal(f.context().scope?.label, "Beat A.6");
+  f.button("Clear search and filters").click();
+  assert.equal(clears, 1);
+  assert.equal(f.context().scope, null);
+  assert.equal(f.find(".active-bar").hidden, true);
+  assert.equal(f.find(".sheet-scope").hidden, true);
+});
+
+test("a filter that leaves the inspected item out closes the inspector", (t) => {
+  const f = fixture(t);
+  let scope: WorkspaceScope | null = null;
+  f.ports.getScope = () => scope;
+  f.items.hasItem = (id, given) => id === "row-1" && (!given || given.rowIds.has("r1"));
+  const shell = f.mount();
+  shell.openInspector("row-1");
+  assert.equal(shell.inspectedId(), "row-1");
+  scope = { kind: "beat", id: "r1", label: "Beat A.1", rowIds: new Set(["r1"]) };
+  shell.render();
+  assert.equal(shell.inspectedId(), "row-1");
+  scope = { kind: "scene", id: "r2", label: "Scene B", rowIds: new Set(["r2", "r3"]) };
+  shell.render();
+  assert.equal(shell.inspectedId(), null);
+  assert.equal(f.host.querySelector(".sheet-insp"), null);
 });

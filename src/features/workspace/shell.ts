@@ -67,10 +67,13 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   toolbar.append(tabs, spacer, reset, searchBox, filter, select, csv, print);
 
   const activeBar = element("div", "active-bar");
+  const activeLabel = element("span", "active-label");
+  const scopeBadge = element("span", "sheet-scope");
   const summary = element("span");
+  activeLabel.append(scopeBadge, summary);
   const clearAll = button("Clear", "sheet-button");
   clearAll.setAttribute("aria-label", "Clear search and filters");
-  activeBar.append(summary, clearAll);
+  activeBar.append(activeLabel, clearAll);
 
   const split = element("div", "sheet-split");
   const list = element("div", "sheet-list");
@@ -212,7 +215,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       if (!lifetime.active()) return;
     }
     if (kind !== nextKind) search.value = "";
-    if (!sameView || !nextView?.inspectItem || (inspection !== null && nextView.hasItem?.(inspection) === false)) inspection = null;
+    const scope = nextKind === null ? null : ports.getScope?.() ?? null;
+    if (!sameView || !nextView?.inspectItem || (inspection !== null && nextView.hasItem?.(inspection, scope) === false)) inspection = null;
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
@@ -229,15 +233,17 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     filter.setAttribute("aria-label", filterSummary === null ? "Filter" : `Filter, ${filterSummary}`);
     select.hidden = !view?.supportsSelect;
     select.textContent = exitSelect ? "Done" : "Select";
-    activeBar.hidden = query.length === 0 && filterSummary === null;
+    activeBar.hidden = query.length === 0 && filterSummary === null && scope === null;
+    scopeBadge.hidden = scope === null;
+    scopeBadge.textContent = scope?.label ?? "";
     summary.textContent = [query && `“${query}”`, filterSummary].filter(Boolean).join(" · ");
-    clearAll.disabled = query.length === 0 && !view?.onClearFilters;
+    clearAll.disabled = query.length === 0 && !view?.onClearFilters && scope === null;
 
     const top = sameView ? list.scrollTop : 0;
     const left = sameView ? list.scrollLeft : 0;
     const tableLeft = sameView ? (list.querySelector(".stbl-wrap")?.scrollLeft ?? 0) : 0;
     list.replaceChildren();
-    view?.render(list, { query, selectMode: exitSelect !== null, inspectedId: inspection, openInspector, closeInspector, render });
+    view?.render(list, { query, scope, selectMode: exitSelect !== null, inspectedId: inspection, openInspector, closeInspector, render });
 
     if (tabShift !== null) glideIn(ownerWindow, list, tabGlide(tabShift));
     renderInspector(sameView);
@@ -304,7 +310,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   lifetime.listen(search, "input", render);
   lifetime.listen(clearSearch, "click", () => { search.value = ""; render(); search.focus(); });
   lifetime.listen(filter, "click", () => { view?.onOpenFilter?.(filter); });
-  lifetime.listen(clearAll, "click", () => { search.value = ""; view?.onClearFilters?.(); render(); search.focus(); });
+  lifetime.listen(clearAll, "click", () => { search.value = ""; view?.onClearFilters?.(); ports.clearScope?.(); render(); search.focus(); });
   lifetime.listen(select, "click", () => { (exitSelect ?? startSelection)(); });
   lifetime.listen(csv, "click", () => { if (kind && view) ports.exportCsv?.(kind, view.id); });
   lifetime.listen(print, "click", () => { if (kind && view) ports.print?.(kind, view.id); });

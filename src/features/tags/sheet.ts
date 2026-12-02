@@ -5,6 +5,8 @@ import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
+import type { WorkspaceScope } from "../common/workspace-scope.ts";
 import type { TagSheetPorts } from "./ports.ts";
 import { createTagSheetInspector } from "./sheet-inspector.ts";
 import type { TagSheetInspector } from "./sheet-inspector.ts";
@@ -55,7 +57,15 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
 
   function visible(ctx: TagSheetRenderContext, items: readonly PresentedProductionEntry[]): PresentedProductionEntry[] {
     const doc = ports.document.current();
-    return items.filter(item => matchesSheetQuery(doc, item, ctx.query));
+    return items.filter(item => mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query));
+  }
+
+  function emptyText(ctx: TagSheetRenderContext, noun: string, otherwise: string): string {
+    return ctx.scope ? scopeEmptyText(ctx.scope, noun) : otherwise;
+  }
+
+  function scopedHas(items: readonly PresentedProductionEntry[], key: string, scope: WorkspaceScope | null | undefined): boolean {
+    return items.some(item => item.key === key && mentionsInScope(scope, item));
   }
 
   function freshRoot(host: HTMLElement, className: string): HTMLElement {
@@ -80,6 +90,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     readonly groups: (items: readonly PresentedProductionEntry[]) => TagSheetGroup[];
     readonly count: () => number;
     readonly empty: string;
+    readonly noun: string;
     readonly addHtml?: (adding: boolean) => string;
     readonly add?: (form: HTMLFormElement) => boolean;
   }): TagSheetView {
@@ -93,7 +104,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
         lastCtx = ctx;
         const items = visible(ctx, opts.pool());
         const root = freshRoot(host, "tag-sheet-" + id);
-        root.innerHTML = (items.length ? sheet.html(opts.groups(items), ctx) : '<div class="sec-empty">' + escapeHtml(opts.empty) + '</div>') +
+        root.innerHTML = (items.length ? sheet.html(opts.groups(items), ctx) : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, opts.noun, opts.empty)) + '</div>') +
           (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(adding) + '</div>' : "");
         sheet.bind(root, ctx);
         const life = scoped(root);
@@ -112,7 +123,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
           ctx.render();
         });
       },
-      hasItem: key => opts.pool().some(item => item.key === key),
+      hasItem: (key, scope) => scopedHas(opts.pool(), key, scope),
       inspectItem: (host, key) => { inspector.inspectItem(host, key); },
       refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),
@@ -160,7 +171,8 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     pool: onSetItems,
     groups: byCategory,
     count: () => onSetItems().length,
-    empty: "No matching production items."
+    empty: "No matching production items.",
+    noun: "items"
   });
 
   const people = tableView("people", "People", {
@@ -168,6 +180,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     groups: byPerson,
     count: () => ports.document.current()?.people?.length ?? 0,
     empty: "No matching production items.",
+    noun: "items",
     addHtml: adding => inlineAdd(adding, "Add person",
       '<input type="text" class="sheet-person-name ev-field" name="name" data-add-first maxlength="60" placeholder="Crew member name…" aria-label="Crew member name">'),
     add: form => {
@@ -193,6 +206,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     },
     count: () => gearItems().length,
     empty: "No gear to pack yet.",
+    noun: "gear",
     addHtml: adding => inlineAdd(adding, "Add off-script gear",
       '<input type="text" class="sheet-add-name ev-field" name="name" data-add-first maxlength="80" placeholder="Gear item…" aria-label="Gear item">'),
     add: form => {
@@ -249,7 +263,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       const numbering = ports.document.numbering();
       const byRow = rowsByIndex(visible(ctx, onSetItems()));
       const scenes = doc ? numbering.scenes.flatMap(scene => {
-        const rows = doc.rows.slice(scene.start, scene.end).filter(row => byRow.has(row.id));
+        const rows = doc.rows.slice(scene.start, scene.end).filter(row => byRow.has(row.id) && (!ctx.scope || ctx.scope.rowIds.has(row.id)));
         if (!rows.length) return [];
         const key = scene.id ?? "scene:" + scene.letter;
         const filmed = rows.filter(row => row.status === "shot").length;
@@ -261,7 +275,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
             (showFilmed.has(key) ? "Hide filmed" : "Show filmed") + '</button>' : "") + '</h3>' +
           shown.map(row => beatHtml(row, byRow.get(row.id) ?? [], ctx)).join("") + '</section>'];
       }) : [];
-      root.innerHTML = scenes.length ? scenes.join("") : '<div class="sec-empty">Nothing to prep yet.</div>';
+      root.innerHTML = scenes.length ? scenes.join("") : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, "prep", "Nothing to prep yet.")) + '</div>';
       bindQuiet(root, ctx, target => {
         const filmedScene = target.closest<HTMLElement>("[data-fold]")?.dataset["fold"];
         if (filmedScene !== undefined) { if (!showFilmed.delete(filmedScene)) showFilmed.add(filmedScene); return true; }
@@ -270,7 +284,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
         return false;
       });
     },
-    hasItem: key => onSetItems().some(item => item.key === key),
+    hasItem: (key, scope) => scopedHas(onSetItems(), key, scope),
     inspectItem: (host, key) => { inspector.inspectItem(host, key); },
     refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };
@@ -303,7 +317,8 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       const numbering = ports.document.numbering();
       const others = visible(ctx, onSetItems()).filter(item => item.cat.id !== "location");
       const sections = doc ? locations().flatMap(loc => {
-        const rowIds = new Set(loc.mentions.map(mention => mention.rowId));
+        const rowIds = new Set(loc.mentions.map(mention => mention.rowId).filter(rowId => !ctx.scope || ctx.scope.rowIds.has(rowId)));
+        if (!rowIds.size && ctx.scope) return [];
         const rows = doc.rows.filter(row => rowIds.has(row.id));
         const needs = others.filter(item => item.mentions.some(mention => rowIds.has(mention.rowId)));
         if (ctx.query.trim() && !needs.length && !matchesSheetQuery(doc, loc, ctx.query)) return [];
@@ -316,10 +331,10 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
             '" data-jump-row="' + escapeHtml(row.id) + '">' + escapeHtml(numbering.beats[row.id]?.full ?? "") + '</button>').join("") + '</div>' +
           needs.map(item => quietItemHtml(item, ctx)).join("") + '</section>'];
       }) : [];
-      root.innerHTML = sections.length ? sections.join("") : '<div class="sec-empty">No locations tagged yet.</div>';
+      root.innerHTML = sections.length ? sections.join("") : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, "locations", "No locations tagged yet.")) + '</div>';
       bindQuiet(root, ctx, () => false);
     },
-    hasItem: key => onSetItems().some(item => item.key === key),
+    hasItem: (key, scope) => scopedHas(onSetItems(), key, scope),
     inspectItem: (host, key) => { inspector.inspectItem(host, key); },
     refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };

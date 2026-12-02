@@ -6,8 +6,18 @@ import type { PreferenceChanges, Preferences } from "../../application/preferenc
 import type { DocumentEdits } from "../../application/session/document-edits.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { TextServices } from "../../application/text/services.ts";
+import type { WorkspaceScope } from "../common/workspace-scope.ts";
+
+export interface RundownScopePort {
+  readonly open: () => boolean;
+  readonly selectBeat: (rowId: string) => boolean;
+  readonly selectScene: (rowId: string) => boolean;
+  readonly selected: () => WorkspaceScope | null;
+  readonly onChange: (listener: () => void) => () => void;
+}
 
 export interface RundownPorts {
+  readonly scope?: RundownScopePort;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
   readonly text: Pick<TextServices, "cellOf" | "productionReaders" | "cacheSeal">;
   readonly rowDrag: Pick<RowDrag, "dragging" | "end">;

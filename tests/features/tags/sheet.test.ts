@@ -16,7 +16,7 @@ import { PRODUCTION_SHEET_COLUMNS, createProductionSheetViews } from "../../../s
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { fakeDocument, fakeEdits, fakeNotices, fakeSharedCommands, fakeStandaloneRecords } from "../fakes.ts";
-import { click, rowKeys, sheetFixture } from "./sheet-support.ts";
+import { beatScope, click, rowKeys, sheetFixture } from "./sheet-support.ts";
 
 function views(h: ReturnType<typeof sheetFixture>) {
   const set = createProductionSheetViews(h.ports);
@@ -442,5 +442,54 @@ test("switching to Prep or Shoot unbinds the table's column listeners", () => {
   byId("items").render(h.list, h.ctx);
   h.list.querySelector("th[data-col-id='owner'] .col-resizer")?.dispatchEvent(new W.MouseEvent("dblclick", { bubbles: true }));
   assert.equal(h.shell.renders, 1);
+  set.dispose();
+});
+
+test("a beat or scene filter keeps only the items that beat needs, on every production view", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  h.shell.scope = beatScope("Beat A.2", "r2");
+  byId("items").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), [tagKey("location", "Beach"), tagKey("cast", "Ada")]);
+  assert.equal(byId("items").hasItem?.("prop hat", h.shell.scope), false);
+  assert.equal(byId("items").hasItem?.("prop hat", null), true);
+  assert.equal(byId("items").hasItem?.("cast ada", h.shell.scope), true);
+  byId("people").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), [tagKey("location", "Beach"), tagKey("cast", "Ada")]);
+  h.shell.scope = beatScope("Beat A.3", "r3");
+  byId("packing").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), [tagKey("gear", "Drone")]);
+  h.shell.scope = beatScope("Scene A", "r1", "r2");
+  byId("items").render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), [tagKey("prop", "Hat"), tagKey("location", "Beach"), tagKey("cast", "Ada")]);
+  set.dispose();
+});
+
+test("a filtered view with nothing in the beat says so, naming the beat", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  h.shell.scope = beatScope("Beat A.4", "r4");
+  byId("items").render(h.list, h.ctx);
+  assert.equal(h.list.querySelector(".sec-empty")?.textContent, "No items needed for Beat A.4.");
+  byId("packing").render(h.list, h.ctx);
+  assert.equal(h.list.querySelector(".sec-empty")?.textContent, "No gear needed for Beat A.4.");
+  byId("prep").render(h.list, h.ctx);
+  assert.equal(h.list.querySelector(".sec-empty")?.textContent, "No prep needed for Beat A.4.");
+  byId("shoot").render(h.list, h.ctx);
+  assert.equal(h.list.querySelector(".sec-empty")?.textContent, "No locations needed for Beat A.4.");
+  set.dispose();
+});
+
+test("Prep and Shoot show only the filtered beats and what those beats need", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  h.shell.scope = beatScope("Beat A.2", "r2");
+  byId("prep").render(h.list, h.ctx);
+  assert.deepEqual([...h.list.querySelectorAll(".prep-beat-num")].map(el => el.textContent), ["Beat A.2"]);
+  byId("shoot").render(h.list, h.ctx);
+  const section = h.list.querySelector('.shoot-loc[data-shoot-key="location beach"]');
+  assert.deepEqual([...section?.querySelectorAll<HTMLElement>(".shoot-beat-link") ?? []].map(el => el.dataset["jumpRow"]), ["r2"]);
+  assert.deepEqual([...section?.querySelectorAll<HTMLElement>(".sheet-quiet-row") ?? []].map(el => el.dataset["key"]), ["cast ada"]);
+  assert.equal(byId("shoot").hasItem?.("prop hat", h.shell.scope), false);
   set.dispose();
 });

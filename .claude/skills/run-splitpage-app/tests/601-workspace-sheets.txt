@@ -3,7 +3,9 @@
 # (All post, VFX & graphics, Music & SFX, Assets & paths) -> Split; the page
 # fills the window with the script and any side panel out of the way; opening
 # the Beat sidekick or the writer leaves it; columns resize, reorder and reset;
-# Jump to beat goes back to the script; a Notes edit in the B-roll inspector
+# Jump to beat goes back to the script; a beat or scene clicked in the rundown
+# filters every Production and Post tab until clicked again, cleared or left,
+# while in Split it still jumps to the beat; a Notes edit in the B-roll inspector
 # or typed straight into the B-roll table saves and the click that ended it
 # still lands; on a wide window the tables fill their width; on a long script
 # the page's scroll bar shows in Split only, below the top bar, its thumb
@@ -15,7 +17,7 @@ open
 viewport 1440 900
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} window.__opened = []; window.open = function (url) { window.__opened.push(url); return null; }; window.__copied = []; try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function (t) { window.__copied.push(t); return Promise.resolve(); } } }); } catch (e) {} return true; })()
-eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writerFlowTest; var tag = function (cat, name, text) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + text + '</span>'; }; var key = function (id) { return '<span class="broll-key" data-broll-id="' + id + '" contenteditable="false">B-roll:</span>'; }; var doc = { schema: 2, title: 'Harbour sheets', rows: [{ id: 'r1', visualText: 'Host at the ' + tag('location', 'Harbour', 'harbour') + ' wall.<br>' + key('bs1') + ' gulls over the ' + tag('prop', 'Fishing nets', 'nets') + '<br>' + key('bs2') + ' boats at dawn', audioText: 'Every morning the town wakes to the same sound.', status: 'todo' }, { id: 'r2', visualText: key('bs3') + ' steam off the ' + tag('prop', 'Kettle', 'kettle') + ' and a ' + tag('gear', 'Tripod', 'tripod'), audioText: 'Inside, the cafe has been open since five.', status: 'todo' }, { id: 'r3', visualText: 'Interview, two shot. ' + tag('vfx', 'Lower third', 'lower third') + ' ' + tag('sound', 'Gull ambience', 'gulls'), audioText: 'Mara has mended nets on this quay for thirty years.', status: 'todo' }], people: [{ id: 'p1', name: 'Jordan Sato' }, { id: 'p2', name: 'Ada Brenner' }], productionTags: [{ cat: 'prop', name: 'Fishing nets', status: 'have', owner: 'p1' }, { cat: 'prop', name: 'Kettle', status: 'sourcing' }, { cat: 'location', name: 'Harbour' }, { cat: 'gear', name: 'Tripod' }, { cat: 'vfx', name: 'Lower third', path: 'https://example.com/lower-third' }, { cat: 'sound', name: 'Gull ambience', path: 'edit/sfx/gulls.wav' }], brollShots: [{ id: 'bs1', name: 'gulls over the nets', status: 'unshot', location: 'Harbour', owner: 'p1', props: [{ name: 'Fishing nets' }] }, { id: 'bs2', name: 'boats at dawn', status: 'unshot', location: 'Harbour', owner: 'p2' }, { id: 'bs3', name: 'steam off the kettle', status: 'unshot', location: 'Cafe', props: [{ name: 'Kettle' }] }], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'harbour-sheets.splitpage')); return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writerFlowTest; var tag = function (cat, name, text) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + text + '</span>'; }; var key = function (id) { return '<span class="broll-key" data-broll-id="' + id + '" contenteditable="false">B-roll:</span>'; }; var doc = { schema: 2, title: 'Harbour sheets', rows: [{ id: 'r1', visualText: 'Host at the ' + tag('location', 'Harbour', 'harbour') + ' wall.<br>' + key('bs1') + ' gulls over the ' + tag('prop', 'Fishing nets', 'nets') + '<br>' + key('bs2') + ' boats at dawn', audioText: 'Every morning the town wakes to the same sound.', status: 'todo' }, { id: 'r2', visualText: key('bs3') + ' steam off the ' + tag('prop', 'Kettle', 'kettle') + ' and a ' + tag('gear', 'Tripod', 'tripod'), audioText: 'Inside, the cafe has been open since five.', status: 'todo' }, { id: 'r3', visualText: 'Interview, two shot. ' + tag('vfx', 'Lower third', 'lower third') + ' ' + tag('sound', 'Gull ambience', 'gulls'), audioText: 'Mara has mended nets on this quay for thirty years.', status: 'todo' }], sections: [{ id: 'sc1', name: 'Harbour', firstSceneId: 'r1' }, { id: 'sc2', name: 'Interview', firstSceneId: 'r3' }], people: [{ id: 'p1', name: 'Jordan Sato' }, { id: 'p2', name: 'Ada Brenner' }], productionTags: [{ cat: 'prop', name: 'Fishing nets', status: 'have', owner: 'p1' }, { cat: 'prop', name: 'Kettle', status: 'sourcing' }, { cat: 'location', name: 'Harbour' }, { cat: 'gear', name: 'Tripod' }, { cat: 'vfx', name: 'Lower third', path: 'https://example.com/lower-third' }, { cat: 'sound', name: 'Gull ambience', path: 'edit/sfx/gulls.wav' }], brollShots: [{ id: 'bs1', name: 'gulls over the nets', status: 'unshot', location: 'Harbour', owner: 'p1', props: [{ name: 'Fishing nets' }] }, { id: 'bs2', name: 'boats at dawn', status: 'unshot', location: 'Harbour', owner: 'p2' }, { id: 'bs3', name: 'steam off the kettle', status: 'unshot', location: 'Cafe', props: [{ name: 'Kettle' }] }], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'harbour-sheets.splitpage')); return true; })()
 wait F.state().title === 'Harbour sheets' && document.querySelector('#rows .row[data-id="r3"]')
 eval (function(){ window.__ws = function () { var w = document.getElementById('workspace'); return !w.hidden && document.body.classList.contains('ws-sheet'); }; window.__shown = function (id) { var e = document.getElementById(id); return !!e && !e.hidden; }; window.__tabs = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace .sheet-tab'), function (t) { return t.firstChild.textContent; }).join('|'); }; window.__tab = function () { var t = document.querySelector('#workspace .sheet-tab[aria-selected="true"]'); return t ? t.getAttribute('data-view-id') : ''; }; window.__full = function () { var r = document.getElementById('workspace').getBoundingClientRect(); return r.width > 0 && Math.abs(r.left) < 1 && Math.abs(r.right - document.documentElement.clientWidth) < 1; }; window.__step = function () { return document.body.getAttribute('data-flow-step'); }; window.__rowsGone = function () { return getComputedStyle(document.getElementById('rows')).display === 'none' && getComputedStyle(document.querySelector('.col-head')).display === 'none' && getComputedStyle(document.querySelector('.add-row-bar')).display === 'none'; }; window.shot = function (id) { return F.state().brollShots.filter(function (s) { return s.id === id; })[0]; }; window.brow = function (id) { return document.querySelector('#workspace tr.srow[data-id="' + id + '"]'); }; window.__mid = function (el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }; return true; })()
 
@@ -227,6 +229,53 @@ type five
 wait document.querySelector('.find-count').textContent.includes('1 of 1')
 click #btn-production
 wait __ws() && document.getElementById('findbar').hidden
+
+# ---- 9b. the rundown filters Production and Post to a beat or a scene -----
+eval window.__scope = function () { var b = document.querySelector('#workspace .active-bar'), s = document.querySelector('#workspace .sheet-scope'); return b && !b.hidden && s && !s.hidden ? s.textContent : null; }; window.__keys = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace tr.srow[data-key]'), function (r) { return r.getAttribute('data-key'); }).sort().join('|'); }; window.__shots = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace tr.srow[data-id]'), function (r) { return r.getAttribute('data-id'); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort().join('|'); }; window.__marked = function () { return Array.prototype.map.call(document.querySelectorAll('#rundown .rd-block.is-filter'), function (b) { return b.getAttribute('data-row'); }).join('|'); }; window.__section = function (start) { return document.querySelector('#rundown .rd-section[data-start="' + start + '"]'); }; true
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle' && __scope() === null
+click #rundown .rd-block[data-row="r2"]
+wait __ws() && __step() === 'production' && __scope() === 'Beat A.2'
+expect __keys() === 'gear tripod|prop kettle' && __marked() === 'r2'
+expect document.querySelector('#rundown .rd-block[data-row="r2"]').getAttribute('aria-pressed') === 'true' && document.querySelector('#rundown .rd-block[data-row="r1"]').getAttribute('aria-pressed') === 'false'
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && __shots() === 'bs3' && __scope() === 'Beat A.2'
+click #btn-post
+wait __ws() && __step() === 'post' && __scope() === 'Beat A.2'
+wait document.querySelector('#workspace .sec-empty').textContent === 'No post items or assets needed for Beat A.2.'
+click #rundown .rd-block[data-row="r3"]
+wait __scope() === 'Beat B.1' && __keys() === 'sound gull ambience|vfx lower third' && __marked() === 'r3'
+click #rundown .rd-block[data-row="r3"]
+wait __scope() === null && __marked() === '' && __keys() === 'sound gull ambience|vfx lower third'
+expect __ws() && __step() === 'post'
+click #btn-production
+wait __ws() && __step() === 'production'
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle'
+expect __section(0).getAttribute('role') === 'button' && __section(0).getAttribute('aria-pressed') === 'false'
+mouse click __mid(__section(0))
+wait __scope() === 'Scene A — Harbour' && __marked() === 'r1|r2' && __section(0).classList.contains('is-filter')
+expect __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle'
+mouse click __mid(__section(2))
+wait __scope() === 'Scene B — Interview' && __marked() === 'r3' && !__section(0).classList.contains('is-filter')
+wait document.querySelector('#workspace .sec-empty').textContent === 'No items needed for Scene B — Interview.'
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && __shots() === '' && document.querySelector('#workspace .broll-sheet-empty').textContent === 'No shots needed for Scene B — Interview.'
+mouse click __mid(__section(2))
+wait __scope() === null && __shots() === 'bs1|bs2|bs3'
+click #rundown .rd-block[data-row="r1"]
+wait __scope() === 'Beat A.1' && __shots() === 'bs1|bs2'
+eval Array.prototype.find.call(document.querySelectorAll('#workspace .active-bar .sheet-button'), function (b) { return b.textContent === 'Clear'; }).click(); true
+wait __scope() === null && __marked() === '' && __shots() === 'bs1|bs2|bs3'
+click #rundown .rd-block[data-row="r2"]
+wait __scope() === 'Beat A.2' && __marked() === 'r2'
+click #btn-split
+wait !__ws() && __step() === 'split' && __marked() === ''
+expect !document.querySelector('#rundown .rd-block[aria-pressed]') && !__section(0).hasAttribute('role')
+click #btn-production
+wait __ws() && __scope() === null && __marked() === ''
+click #btn-split
+wait !__ws() && __step() === 'split'
 click #rundown .rd-block[data-row="r3"]
 wait !__ws() && !!document.activeElement.closest('#rows .row[data-id="r3"]')
 click #btn-write

@@ -1,7 +1,10 @@
+import type { WorkspaceScope } from "../common/workspace-scope.ts";
+
 export type WorkspaceKind = "production" | "post";
 
 export interface WorkspaceRenderContext {
   readonly query: string;
+  readonly scope?: WorkspaceScope | null;
   readonly selectMode: boolean;
   readonly inspectedId: string | null;
   readonly openInspector: (id: string) => void;
@@ -14,7 +17,7 @@ export interface WorkspaceView {
   label: string;
   count?: () => number;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
-  hasItem?: (id: string) => boolean;
+  hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   inspectItem?: (host: HTMLElement, id: string) => void;
   refreshInspector?: (host: HTMLElement, id: string) => void;
   isColsCustom?: () => boolean;
@@ -33,6 +36,8 @@ export interface WorkspaceShellPorts {
   getViewId: (kind: WorkspaceKind) => string;
   setViewId: (kind: WorkspaceKind, viewId: string) => void;
   getViews: (kind: WorkspaceKind) => readonly WorkspaceView[];
+  getScope?: () => WorkspaceScope | null;
+  clearScope?: () => void;
   exportCsv?: (kind: WorkspaceKind, viewId: string) => void;
   print?: (kind: WorkspaceKind, viewId: string) => void;
 }

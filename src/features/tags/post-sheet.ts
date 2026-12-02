@@ -4,6 +4,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { TagSheetPorts } from "./ports.ts";
 import { createTagSheetInspector } from "./sheet-inspector.ts";
 import {
@@ -104,11 +105,12 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
         lastCtx = ctx;
         const doc = ports.document.current();
         if (draft && draft.docId !== (doc?.docId ?? null)) draft = null;
-        const items = pool().filter(item => matchesSheetQuery(doc, item, ctx.query));
+        const items = pool().filter(item => mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query));
+        const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : "No matching post items or assets.";
         const root = host.ownerDocument.createElement("div");
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
         host.replaceChildren(root);
-        root.innerHTML = (items.length ? sheet.html(groups(spec, items), ctx) : '<div class="sec-empty">No matching post items or assets.</div>') +
+        root.innerHTML = (items.length ? sheet.html(groups(spec, items), ctx) : '<div class="sec-empty">' + escapeHtml(empty) + '</div>') +
           '<div class="inline-add">' + addHtml(spec, draft !== null) + '</div>';
         if (draft) {
           const form = root.querySelector<HTMLFormElement>("[data-add-form]");
@@ -142,7 +144,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
           ctx.render();
         });
       },
-      hasItem: key => pool().some(item => item.key === key),
+      hasItem: (key, scope) => pool().some(item => item.key === key && mentionsInScope(scope, item)),
       inspectItem: (host, key) => { inspector.inspectItem(host, key); },
       refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),

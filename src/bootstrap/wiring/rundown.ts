@@ -6,6 +6,7 @@ import { changes as portChanges } from "./ports/preferences.ts";
 import { edits as portEdits } from "./ports/editing.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { screen as portScreen } from "./ports/screen.ts";
+import { workspaceScopePort } from "./ports/workspace.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { rundownMinimizeActions as minimizeDefinitions, rundownBeatActions as beatDefinitions } from "../../features/rundown/actions.ts";
 import type { RundownPorts, TargetMount, TargetPorts } from "../../features/rundown/ports.ts";
@@ -19,6 +20,7 @@ const rundown = owned<ReturnType<typeof mountRundown>>();
 export function mountRundownFeature(): ReturnType<typeof mountRundown> {
   return rundown.replace(function () {
     const ports: RundownPorts = {
+      scope: workspaceScopePort,
       document: portDocument,
       text: portText,
       rowDrag: { dragging: () => rowDrag().dragging(), end: () => { rowDrag().end(); } },

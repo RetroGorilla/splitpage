@@ -1,6 +1,7 @@
 import { createWorkspace } from "../../../application/workspace.ts";
 import type { Workspace } from "../../../application/workspace.ts";
 import { createWorkspaceViewStore } from "../../../application/preferences/workspace.ts";
+import type { RundownScopePort } from "../../../features/rundown/ports.ts";
 import type { WorkspaceKind } from "../../../features/workspace/ports.ts";
 import { viewFlags } from "../preferences-owner.ts";
 import type { WorkspaceScreen } from "../workspace-screen.ts";
@@ -55,6 +56,23 @@ export function closeWorkspace(): void {
 export function openWorkspaceInspector(id: string): void {
   screen?.inspectItem(id);
 }
+
+const scopeListeners = new Set<() => void>();
+
+export function workspaceScopeChanged(): void {
+  for (const listener of [...scopeListeners]) listener();
+}
+
+export const workspaceScopePort: RundownScopePort = {
+  open: () => screen?.shown() ?? false,
+  selectBeat: (rowId) => screen?.selectBeat(rowId) ?? false,
+  selectScene: (rowId) => screen?.selectScene(rowId) ?? false,
+  selected: () => screen?.scope() ?? null,
+  onChange: (listener) => {
+    scopeListeners.add(listener);
+    return () => { scopeListeners.delete(listener); };
+  }
+};
 
 export const workspacePort: Pick<Workspace, "current" | "stored" | "set" | "view" | "setView" | "onChange"> = {
   current: () => workspace().current(),

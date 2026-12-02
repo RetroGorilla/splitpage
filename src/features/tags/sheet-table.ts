@@ -11,6 +11,7 @@ import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import type { WorkspaceScope } from "../common/workspace-scope.ts";
 import type { TagSheetPorts } from "./ports.ts";
 
 export const ON_SET_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["prop", "location", "cast", "gear"]);
@@ -18,6 +19,7 @@ export const POST_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["vfx", "
 
 export interface TagSheetRenderContext {
   readonly query: string;
+  readonly scope?: WorkspaceScope | null;
   readonly selectMode: boolean;
   readonly inspectedId: string | null;
   readonly openInspector: (id: string) => void;
@@ -30,7 +32,7 @@ export interface TagSheetView {
   readonly label: string;
   readonly count?: () => number;
   readonly render: (host: HTMLElement, ctx: TagSheetRenderContext) => void;
-  readonly hasItem?: (id: string) => boolean;
+  readonly hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly inspectItem?: (host: HTMLElement, id: string) => void;
   readonly refreshInspector?: (host: HTMLElement, id: string) => void;
   readonly isColsCustom?: () => boolean;

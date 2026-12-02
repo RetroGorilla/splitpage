@@ -1,10 +1,14 @@
+import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { SidePanels } from "../../application/side-panels.ts";
 import type { Workspace, WorkspaceId } from "../../application/workspace.ts";
+import type { WorkspaceScope } from "../../features/common/workspace-scope.ts";
 import type { WorkspaceKind, WorkspaceShellHandle, WorkspaceShellPorts, WorkspaceView } from "../../features/workspace/ports.ts";
 
 export interface WorkspaceScreenPorts {
   readonly host: HTMLElement;
   readonly workspace: Pick<Workspace, "stored" | "set" | "view" | "setView" | "onChange">;
+  readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
+  readonly scopeChanged: () => void;
   readonly views: (kind: WorkspaceKind) => readonly WorkspaceView[];
   readonly closeFind: () => void;
   readonly panels: Pick<SidePanels, "closeAll">;
@@ -20,7 +24,31 @@ export interface WorkspaceScreen {
   readonly render: () => void;
   readonly inspectItem: (id: string) => void;
   readonly shown: () => boolean;
+  readonly selectBeat: (rowId: string) => boolean;
+  readonly selectScene: (rowId: string) => boolean;
+  readonly clearScope: () => void;
+  readonly scope: () => WorkspaceScope | null;
   readonly dispose: () => void;
+}
+
+interface ScopeChoice {
+  readonly kind: WorkspaceScope["kind"];
+  readonly id: string;
+}
+
+export function resolveWorkspaceScope(
+  document: Pick<DocumentReader, "current" | "numbering">, choice: ScopeChoice
+): WorkspaceScope | null {
+  const doc = document.current();
+  const beat = doc ? document.numbering().beats[choice.id] : undefined;
+  if (!doc || !beat) return null;
+  if (choice.kind === "beat") return { kind: "beat", id: choice.id, label: "Beat " + beat.full, rowIds: new Set([choice.id]) };
+  const rows = doc.rows.slice(beat.scene.start, beat.scene.end);
+  if (rows[0]?.id !== choice.id) return null;
+  return {
+    kind: "scene", id: choice.id, label: "Scene " + beat.scene.letter + (beat.scene.name ? " — " + beat.scene.name : ""),
+    rowIds: new Set(rows.map((row) => row.id))
+  };
 }
 
 export const PRODUCTION_VIEW_ORDER: readonly string[] = Object.freeze(["items", "broll", "prep", "shoot", "people", "packing"]);
@@ -57,6 +85,18 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
   const body = host.ownerDocument.body;
   let shown = false;
   let disposed = false;
+  let choice: ScopeChoice | null = null;
+
+  function scope(): WorkspaceScope | null {
+    return choice ? resolveWorkspaceScope(ports.document, choice) : null;
+  }
+
+  function dropScope(): boolean {
+    if (choice === null) return false;
+    choice = null;
+    ports.scopeChanged();
+    return true;
+  }
 
   const shell = ports.shell({
     host,
@@ -64,13 +104,39 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     getViewId: (kind) => workspace.view(kind),
     setViewId: (kind, viewId) => { workspace.setView(kind, viewId); },
     getViews: ports.views,
+    getScope: scope,
+    clearScope: () => { dropScope(); },
     exportCsv: ports.exportCsv,
     print: ports.print
   });
 
+  function choose(next: ScopeChoice): boolean {
+    if (disposed || !shown || kindOf(workspace.stored()) === null) return false;
+    if (!resolveWorkspaceScope(ports.document, next)) return false;
+    choice = choice?.kind === next.kind && choice.id === next.id ? null : next;
+    ports.scopeChanged();
+    shell.render();
+    return true;
+  }
+
+  function selectScene(rowId: string): boolean {
+    const doc = ports.document.current();
+    const beat = doc ? ports.document.numbering().beats[rowId] : undefined;
+    const first = beat ? doc?.rows[beat.scene.start]?.id : undefined;
+    return first !== undefined && choose({ kind: "scene", id: first });
+  }
+
+  function clearScope(): void {
+    if (dropScope()) render();
+  }
+
+  const stopReplaced = ports.document.onReplaced(() => { clearScope(); });
+
   function hide(): void {
     if (!shown) return;
     shown = false;
+    choice = null;
+    ports.scopeChanged();
     body.classList.add("ws-leaving");
     body.classList.remove("ws-sheet");
     // why: the page's padding comes back in one frame, so the full-width header never slides back into place
@@ -92,9 +158,11 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     if (ports.writer.isOpen()) ports.writer.close();
     ports.panels.closeAll();
     if (viewId) workspace.setView(kind, viewId);
+    const opening = !shown;
     shown = true;
     body.classList.add("ws-sheet");
     host.hidden = false;
+    if (opening) ports.scopeChanged();
     if (workspace.stored() === kind) shell.render();
     else workspace.set(kind);
   }
@@ -108,6 +176,8 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     const kind = shown ? kindOf(workspace.stored()) : null;
     if (!kind) return;
     const views = ports.views(kind);
+    const scoped = scope();
+    if (scoped && !views.some((view) => view.hasItem?.(id, scoped) === true)) dropScope();
     const current = views.find((view) => view.id === workspace.view(kind)) ?? views[0];
     if (current?.hasItem?.(id) !== true) {
       const holder = views.find((view) => view.inspectItem !== undefined && view.hasItem?.(id) === true);
@@ -133,11 +203,16 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     render,
     inspectItem: inspect,
     shown: () => shown,
+    selectBeat: (rowId) => choose({ kind: "beat", id: rowId }),
+    selectScene,
+    clearScope,
+    scope: () => shown ? scope() : null,
     dispose: () => {
       if (disposed) return;
       hide();
       disposed = true;
       stopListening();
+      stopReplaced();
       shell.dispose();
     }
   };

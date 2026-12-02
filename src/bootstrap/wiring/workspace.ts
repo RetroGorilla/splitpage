@@ -22,7 +22,7 @@ import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { shotHiding } from "./ports/shot-hiding.ts";
 import { tableColumnLayouts } from "./ports/table-columns.ts";
 import { text } from "./ports/text.ts";
-import { closeWorkspace, startWorkspaceScreen, workspacePort } from "./ports/workspace.ts";
+import { closeWorkspace, startWorkspaceScreen, workspacePort, workspaceScopeChanged } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { currentTagPanels } from "./production.ts";
 import { POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint } from "./workspace-screen.ts";
@@ -102,6 +102,8 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
     const made = createWorkspaceScreen({
       host,
       workspace: workspacePort,
+      document: documentReader,
+      scopeChanged: workspaceScopeChanged,
       views: (kind) => kind === "production" ? productionViews : postViews,
       closeFind: () => { if (viewFlags().findOpen()) actions.invoke("find", "button", "close"); },
       panels: panelControl,
