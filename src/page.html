@@ -225,27 +225,26 @@
         <span class="stat-dot"></span><span id="progress-text"></span>
       </span>
     </section>
-  </header>
-
-  <div class="findbar" id="findbar" hidden>
-    <input type="text" id="find-input" placeholder="Find in the script…" autocomplete="off" spellcheck="false" aria-label="Find">
-    <input type="text" id="replace-input" placeholder="Replace with…" autocomplete="off" spellcheck="false" aria-label="Replace with">
-    <button type="button" id="find-case" title="Match case" aria-pressed="false">Aa</button>
-    <button type="button" id="find-visuals" aria-pressed="false" hidden>Visuals</button>
-    <span class="find-count" id="find-count"></span>
-    <button type="button" id="find-prev" title="Previous match (Shift+Enter)">↑</button>
-    <button type="button" id="find-next" title="Next match (Enter)">↓</button>
-    <button type="button" id="find-replace">Replace</button>
-    <button type="button" id="find-replace-all">Replace all</button>
-    <button type="button" id="find-tag" aria-expanded="false" aria-controls="find-tag-row" title="Tag every Visual-column mention at once">Tag all as…</button>
-    <button type="button" class="notice-close" id="find-close" aria-label="Close find">×</button>
-    <div class="find-tag-row" id="find-tag-row" hidden>
-      <span class="find-tag-ask" id="find-tag-ask" aria-live="polite"></span>
-      <div class="tag-cats find-tag-cats" id="find-tag-cats" role="radiogroup" aria-label="Category"></div>
-      <button type="button" id="find-tag-go">Tag</button>
-      <button type="button" id="find-tag-cancel">Cancel</button>
+    <div class="findbar" id="findbar" hidden>
+      <input type="text" id="find-input" placeholder="Find in the script…" autocomplete="off" spellcheck="false" aria-label="Find">
+      <input type="text" id="replace-input" placeholder="Replace with…" autocomplete="off" spellcheck="false" aria-label="Replace with">
+      <button type="button" id="find-case" title="Match case" aria-pressed="false">Aa</button>
+      <button type="button" id="find-visuals" aria-pressed="false" hidden>Visuals</button>
+      <span class="find-count" id="find-count"></span>
+      <button type="button" id="find-prev" title="Previous match (Shift+Enter)">↑</button>
+      <button type="button" id="find-next" title="Next match (Enter)">↓</button>
+      <button type="button" id="find-replace">Replace</button>
+      <button type="button" id="find-replace-all">Replace all</button>
+      <button type="button" id="find-tag" aria-expanded="false" aria-controls="find-tag-row" title="Tag every Visual-column mention at once">Tag all as…</button>
+      <button type="button" class="notice-close" id="find-close" aria-label="Close find">×</button>
+      <div class="find-tag-row" id="find-tag-row" hidden>
+        <span class="find-tag-ask" id="find-tag-ask" aria-live="polite"></span>
+        <div class="tag-cats find-tag-cats" id="find-tag-cats" role="radiogroup" aria-label="Category"></div>
+        <button type="button" id="find-tag-go">Tag</button>
+        <button type="button" id="find-tag-cancel">Cancel</button>
+      </div>
     </div>
-  </div>
+  </header>
 
   <div class="update-bar" id="update-bar" hidden>
     <svg class="update-bar-icon" aria-hidden="true"><use href="#i-import"/></svg>

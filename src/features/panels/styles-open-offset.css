@@ -9,7 +9,7 @@
     }
   }
   @media (min-width: 761px) and (max-width: 1099px) {
-    body.panel-open .topbar .rundown {
+    body.panel-open .topbar .rundown, body.panel-open .topbar > .findbar {
       margin-right: calc(min(var(--open-panel-width, 488px), 100vw) - var(--page-gutter, 0px));
     }
   }

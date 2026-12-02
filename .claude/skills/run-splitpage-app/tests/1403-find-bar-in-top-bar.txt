@@ -1,0 +1,76 @@
+# The find bar is part of the sticky top bar. It used to sit below the bar as
+# an ordinary block of the page, so Next, Previous or Enter scrolled it away
+# behind the bar. Now it stays inside the top bar on screen, uncovered, and
+# every match it reveals lands below it. In Present it floats above the
+# prompter and goes back into the top bar when Present closes.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; var rows = []; for (var i = 1; i <= 60; i++) rows.push({ id: 'r' + i, status: 'todo', visualText: 'Shot ' + i, audioText: (i === 4 || i === 30 || i === 57 ? 'The camera rolls here. ' : '') + 'Filler words for scrolling. '.repeat(3) }); return F.openFile(new File([JSON.stringify({ schema: 2, title: 'Find bar', rows: rows, comments: [] })], 'findbar.splitpage')); })()
+wait F.state().title === 'Find bar' && document.querySelector('#rows .row[data-id="r60"]')
+eval (function(){ window.__count = function () { return document.getElementById('find-count').textContent; }; window.__check = function () { var bar = document.getElementById('findbar'), top = document.querySelector('.topbar'), row = document.querySelector('.topbar-row'); var b = bar.getBoundingClientRect(), t = top.getBoundingClientRect(), r = row.getBoundingClientRect(); var out = []; if (bar.parentElement !== top) out.push('not in the top bar'); if (b.top < r.bottom - 1) out.push('under the top row'); if (b.bottom > t.bottom + 1) out.push('outside the top bar'); if (b.top < 0 || b.bottom > innerHeight) out.push('off screen'); var e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); if (!e || !bar.contains(e)) out.push('covered'); var h = CSS.highlights.get('splitpage-find-match'); var m = h && h.size ? h.values().next().value.getBoundingClientRect() : null; if (!m) out.push('no match shown'); else { if (m.top < b.bottom - 1) out.push('match under the bar ' + Math.round(m.top) + '<' + Math.round(b.bottom)); if (m.bottom > innerHeight) out.push('match below the window'); } return out.join(', ') || 'ok'; }; return true; })()
+sleep 500
+
+# --- opened at the top, the bar is a strip of the top bar -------------------
+caret #rows .row[data-id="r1"] .audio-cell .cell-editable
+key ctrl KeyF
+wait !document.getElementById('findbar').hidden
+expect document.getElementById('findbar').parentElement === document.querySelector('.topbar')
+type camera
+sleep 800
+expect __count() == 1 of 3
+expect __check() == ok
+expect document.activeElement.id == find-input
+
+# --- Enter, the Next button and Shift+Enter keep it pinned in the bar -------
+key Enter
+sleep 1200
+expect __count() == 2 of 3
+expect window.scrollY > 200
+expect __check() == ok
+jsclick #find-next
+sleep 1200
+expect __count() == 3 of 3
+expect __check() == ok
+key shift Enter
+sleep 1200
+expect __count() == 2 of 3
+expect __check() == ok
+jsclick #find-prev
+sleep 1200
+expect __count() == 1 of 3
+expect __check() == ok
+expect document.activeElement.id == find-input
+key Enter
+sleep 1200
+shot 1403-find-bar-pinned
+
+# --- opened far down the page, the bar is still on screen -------------------
+jsclick #find-close
+wait document.getElementById('findbar').hidden
+eval window.scrollTo(0, document.documentElement.scrollHeight)
+sleep 500
+key ctrl KeyF
+wait !document.getElementById('findbar').hidden
+sleep 1200
+expect __check() == ok
+jsclick #find-close
+wait document.getElementById('findbar').hidden
+
+# --- in Present the bar floats above the prompter, then goes home -----------
+key ctrl KeyF
+wait !document.getElementById('findbar').hidden
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden && document.getElementById('findbar').classList.contains('is-present')
+expect document.getElementById('findbar').parentElement === document.body
+expect (function(){ var r = document.getElementById('find-input').getBoundingClientRect(); return document.getElementById('find-input').contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()
+jsclick #pp-close
+wait document.getElementById('prompter').hidden
+wait document.getElementById('findbar').hidden
+expect document.getElementById('findbar').parentElement === document.querySelector('.topbar')
+expect !document.getElementById('findbar').classList.contains('is-present')
+
+shot 1403-find-bar-in-top-bar
+quit

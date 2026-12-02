@@ -1,3 +1,4 @@
 @media (max-width: 760px) {
+      .findbar:not(.is-writer, .is-present) { padding: var(--space-8) var(--space-16); }
       .findbar button { padding: 9px 11px; font-size: 13px; }
 }
