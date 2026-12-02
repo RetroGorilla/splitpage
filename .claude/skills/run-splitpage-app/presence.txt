@@ -97,7 +97,7 @@ expect window.__writerFlowTest.on() && wbeat(window,'r2').getAnimations().some(a
 sleep 450
 expect peerDot('r1') && !peerDot('r2')
 eval window.top0=()=>document.querySelector('.shared-avatar-jump');window.peerView=()=>JSON.stringify([[...P.document.querySelectorAll('[data-presence-dots],[data-presence-visual]')].map(e=>e.className+'|'+(e.dataset.row??e.dataset.id??'')+'|'+e.getAttribute('style')),P.document.querySelector('body > .presence-carets')?.innerHTML??null]);true
-expect getComputedStyle(document.querySelector('.topbar .toolbar')).display==='flex' && top0().checkVisibility() && ['#shared-pill','#btn-command','#btn-present','#btn-production'].every(sel=>!document.querySelector(sel).checkVisibility())
+expect getComputedStyle(document.querySelector('.topbar .toolbar')).display==='flex' && top0().checkVisibility() && ['#shared-pill','#btn-command','#btn-sidekick','#btn-production'].every(sel=>document.querySelector(sel).checkVisibility()) && !document.querySelector('#btn-present').checkVisibility()
 expect top0().title==='Jump to Peer Editor' && top0().getAttribute('aria-label')==='Jump to Peer Editor' && !top0().disabled && top0().getBoundingClientRect().bottom<=document.querySelector('.topbar-row').getBoundingClientRect().bottom
 eval window.wdoc=document.querySelector('#writer-doc');wdoc.focus();getSelection().setBaseAndExtent(...pt(wbeat(window,'r1'),6),...pt(wbeat(window,'r1'),2));window.beforeTopJump=writerSelection();true
 wait peerDot('r1') && !peerDot('r2') && P.document.querySelector('body > .presence-carets .presence-selection')

@@ -7,7 +7,7 @@ click #btn-write
 wait W.on()
 eval document.fonts.ready.then(function(){ return true; })
 eval window.visible=function(id){var e=document.getElementById(id),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('#'+id)===e}; window.modeBox=document.getElementById('btn-write').getBoundingClientRect()
-expect visible('btn-file') && visible('btn-split') && visible('btn-write') && visible('btn-save') && !visible('wr-close') && visible('length-status')
+expect visible('btn-file') && visible('btn-split') && visible('btn-write') && visible('btn-save') && !visible('wr-close') && visible('btn-command') && visible('btn-sidekick') && document.getElementById('length-status').getBoundingClientRect().width === 0
 expect document.getElementById('wr-save') === null && document.getElementById('btn-write').getAttribute('aria-pressed') === 'true' && visible('wr-size')
 click #btn-file
 wait !document.getElementById('file-menu').hidden

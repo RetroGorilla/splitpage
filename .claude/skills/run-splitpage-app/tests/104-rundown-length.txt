@@ -23,7 +23,7 @@ eval (function(){ window.F = window.__splitpageFormats; window.RT = window.__run
 # --- no clock in the header -------------------------------------------------
 expect document.querySelector('.topbar-row #runtime-chip') === null
 expect document.querySelector('.program-clock, .program-clock-wrap') === null
-expect document.querySelectorAll('.topbar-row > *').length === 2
+expect document.querySelectorAll('.topbar-row > *').length === 3
 expect document.getElementById('runtime-chip').closest('#rundown .rundown-track') !== null
 expect getComputedStyle(document.getElementById('length-status')).display == none
 

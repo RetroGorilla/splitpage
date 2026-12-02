@@ -128,9 +128,9 @@ const TOUR_STEPS: HelpTourStep[] = [
     slug: "help-reopening-a-saved-project"
   },
   {
-    selector: "#btn-present",
+    selector: "#btn-command",
     title: "Present",
-    body: "Present opens the teleprompter, with Follow My Voice to scroll it as you read aloud.",
+    body: "Search runs any command. Present opens the teleprompter, with Follow My Voice to scroll it as you read aloud.",
     slug: "help-writing-and-planning"
   }
 ];

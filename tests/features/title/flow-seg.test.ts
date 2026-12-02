@@ -40,6 +40,9 @@ test("the production flow segment holds Write, Split, Production and Post in ord
   assert.ok(h.el("btn-post").querySelector("#post-badge"));
   assert.ok(h.el("btn-sidekick").querySelector("#comments-badge"));
   assert.ok(h.el("hide-shot-toggle").closest(".toolbar"), "Hide filmed beats moved out of the document meta");
+  const row = h.document.querySelector(".topbar-row");
+  assert.deepEqual([...(row?.children ?? [])].map((c) => c.className), ["topbar-left", "flow-seg", "toolbar"], "the segment is the row's middle column");
+  assert.equal(h.document.querySelector(".toolbar")?.lastElementChild?.id, "btn-command", "Search ends the toolbar");
   for (const id of ["btn-gear", "btn-broll", "btn-comments"]) assert.ok(h.el(id).closest(".flow-legacy[hidden]"), id + " stays in the page for its hooks");
   h.window.close();
 });
