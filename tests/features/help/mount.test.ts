@@ -78,6 +78,25 @@ test("help actions refuse before mount and over dialogs, and the tour reads its 
   }
 });
 
+test("closing Help gives the keyboard back without scrolling the page to it", () => {
+  const h = setup();
+  try {
+    h.loaded();
+    h.mount();
+    const outside = win.document.getElementById("outside") as HTMLElement;
+    const seen: unknown[] = [];
+    const focus = outside.focus.bind(outside);
+    outside.focus = (options?: FocusOptions) => { seen.push(options); focus(options); };
+    outside.focus();
+    seen.length = 0;
+    h.registry.invoke("help", "menu");
+    assert.equal(win.document.activeElement?.id, "help-close");
+    click("help-close");
+    assert.deepEqual(seen, [{ preventScroll: true }]);
+    assert.equal(win.document.activeElement, outside);
+  } finally { h.dispose(); }
+});
+
 test("tour refuses every screen overlay and loading without starting, while Help keeps its availability", () => {
   const h = setup();
   h.loaded();

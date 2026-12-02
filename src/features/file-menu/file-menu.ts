@@ -215,7 +215,7 @@ function toggleFileMenu(force?: boolean, opts?: Parameters<FileMenuDropdownMount
   if (!menu || !btn) return;
   const open = force === undefined ? menu.hidden : !!force;
   if (open === !menu.hidden) {
-    if (!open && opts.returnFocus) btn.focus();
+    if (!open && opts.returnFocus) btn.focus({ preventScroll: true });
     return;
   }
   const inside = menu.contains(document.activeElement);
@@ -232,7 +232,7 @@ function toggleFileMenu(force?: boolean, opts?: Parameters<FileMenuDropdownMount
     else menu.focus({ preventScroll: true });
   } else {
     closeSubmenus();
-    if (inside || opts.returnFocus) btn.focus();
+    if (inside || opts.returnFocus) btn.focus({ preventScroll: true });
   }
 }
 

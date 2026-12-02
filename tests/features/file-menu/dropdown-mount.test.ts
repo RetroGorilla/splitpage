@@ -91,6 +91,24 @@ function shown(notices: ReturnType<typeof fakeNotices>): unknown[] {
   return notices.shown.map((notice) => ({ message: notice.message, kind: notice.kind }));
 }
 
+test("closing the File menu gives its button the keyboard without scrolling the page", () => {
+  page();
+  const h = harness();
+  const mounted = startFileMenu(h.ports);
+  try {
+    const btn = win.document.getElementById("btn-file") as HTMLElement;
+    const seen: unknown[] = [];
+    const focus = btn.focus.bind(btn);
+    btn.focus = (options?: FocusOptions) => { seen.push(options); focus(options); };
+    mounted.toggleFileMenu(true);
+    assert.equal(win.document.activeElement?.id, "file-menu");
+    mounted.toggleFileMenu(false);
+    mounted.toggleFileMenu(false, { returnFocus: true });
+    assert.deepEqual(seen, [{ preventScroll: true }, { preventScroll: true }]);
+    assert.equal(win.document.activeElement, btn);
+  } finally { mounted.dispose(); }
+});
+
 test("a new script keeps the owners, arguments and order of the document-creating calls", () => {
   page();
   const h = harness();

@@ -1,0 +1,216 @@
+# Closing a dialog leaves the script where you scrolled it. Find's Escape
+# leaves its match selected in its cell; scrolled far from it, a dialog
+# opened from there gave the keyboard back with a plain focus() on close,
+# and the page jumped back to the old match (Export, Help, Set up). In the
+# Writer, Escape in Set up, Help and Paste also closed the Writer, which
+# lands on the caret. Each case: the match selected in its cell, the page
+# scrolled away (the header condensed before measuring), the dialog opened
+# and closed, and the page, focus and selection unchanged.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; var rows = []; for (var i = 1; i <= 80; i++) rows.push({ id: 'r' + i, status: 'todo', visualText: 'Shot ' + i + ' of the long scene', audioText: (i === 2 ? 'The needle is here. ' : '') + 'Line ' + i + ' says a few more words so the row has a real height on the page and keeps going for a while.' }); return F.openFile(new File([JSON.stringify({ schema: 2, title: 'Long', rows: rows, comments: [] })], 'long.splitpage')); })()
+wait F.state().title === 'Long' && document.querySelector('#rows .row[data-id="r80"]')
+sleep 600
+
+# --- Find leaves the match selected in beat 2 --------------------------------
+caret #rows .row[data-id="r1"] .visual-cell .cell-editable
+key ctrl KeyF
+wait !document.getElementById('findbar').hidden
+type needle
+sleep 400
+key Escape
+sleep 400
+expect document.getElementById('findbar').hidden
+expect document.activeElement.closest('.row[data-id="r2"]') !== null
+expect getSelection().toString() == needle
+eval window.cell = function () { return document.querySelector('#rows .row[data-id="r2"] .audio-cell .cell-editable'); }; window.arm = function (root, scroller, top) { root.focus({ preventScroll: true }); var w = document.createTreeWalker(root, 4), n; while ((n = w.nextNode())) { var i = n.data.indexOf('needle'); if (i >= 0) { var r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 6); getSelection().removeAllRanges(); getSelection().addRange(r); break; } } if (scroller) scroller.scrollTop = top; else window.scrollTo(0, top); return true; }; window.mark = function (scroller) { window.__at = scroller ? scroller.scrollTop : scrollY; return window.__at; }; window.held = function (scroller, root) { return (scroller ? scroller.scrollTop : scrollY) === window.__at && document.activeElement === root && getSelection().toString() === 'needle'; }; true
+
+# --- Export by Ctrl+E ---------------------------------------------------------
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 500})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+expect mark(null) > 2500
+key ctrl KeyE
+wait !document.getElementById('export-modal').hidden
+key Escape
+sleep 400
+expect document.getElementById('export-modal').hidden
+expect held(null, cell())
+
+# --- the command menu, and what it opens --------------------------------------
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 520})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+eval mark(null)
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+key Escape
+sleep 400
+expect held(null, cell())
+
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 500})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+eval mark(null)
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type user guide
+sleep 300
+key Enter
+wait !document.getElementById('help-modal').hidden
+key Escape
+sleep 400
+expect document.getElementById('help-modal').hidden
+expect held(null, cell())
+
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 520})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+eval mark(null)
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type set up
+sleep 300
+key Enter
+wait !document.getElementById('onboarding-modal').hidden
+key Escape
+sleep 400
+expect document.getElementById('onboarding-modal').hidden
+expect held(null, cell())
+
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 500})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+eval mark(null)
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type settings
+sleep 300
+key Enter
+wait document.querySelector('#settings-modal:not([hidden])')
+key Escape
+sleep 400
+expect held(null, cell())
+
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 520})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+eval mark(null)
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type about
+sleep 300
+key Enter
+wait document.querySelector('#about-modal:not([hidden])')
+key Escape
+sleep 400
+expect held(null, cell())
+
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 500})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+eval mark(null)
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type tagging reference
+sleep 300
+key Enter
+wait !document.getElementById('tagging-help').hidden
+key Escape
+sleep 400
+expect document.getElementById('tagging-help').hidden
+expect held(null, cell())
+
+# --- the File menu: Export from it gives the keyboard to File -----------------
+eval arm(cell(), null, 3000)
+mouse hover ({x: 400, y: 520})
+wait document.querySelector('.topbar').classList.contains('is-condensed')
+sleep 300
+click #btn-file
+sleep 300
+eval mark(null)
+jsclick [data-file-action="export"]
+wait !document.getElementById('export-modal').hidden
+key Escape
+sleep 400
+expect scrollY === window.__at
+expect document.activeElement.id == btn-file
+
+# --- the Writer: a dialog's Escape closes the dialog and nothing else ---------
+click #btn-write
+wait !document.getElementById('writer').hidden
+sleep 800
+eval window.wdoc = document.getElementById('writer-doc'); window.wscroll = document.getElementById('writer-scroll'); true
+
+eval arm(wdoc, wscroll, 4000)
+mouse hover ({x: 400, y: 500})
+sleep 300
+expect mark(wscroll) > 3000
+jsclick #btn-file
+sleep 300
+jsclick [data-file-action="setup"]
+wait !document.getElementById('onboarding-modal').hidden
+key Escape
+sleep 500
+expect document.getElementById('onboarding-modal').hidden
+expect !document.getElementById('writer').hidden
+expect wscroll.scrollTop === window.__at
+
+eval arm(wdoc, wscroll, 4000)
+mouse hover ({x: 400, y: 520})
+sleep 300
+eval mark(wscroll)
+jsclick #btn-file
+sleep 300
+jsclick [data-file-action="help"]
+wait !document.getElementById('help-modal').hidden
+key Escape
+sleep 500
+expect document.getElementById('help-modal').hidden
+expect !document.getElementById('writer').hidden
+expect wscroll.scrollTop === window.__at
+
+eval arm(wdoc, wscroll, 4000)
+mouse hover ({x: 400, y: 500})
+sleep 300
+eval mark(wscroll)
+jsclick #btn-file
+sleep 300
+jsclick [data-file-action="paste"]
+wait !document.getElementById('import-modal').hidden
+key Escape
+sleep 500
+expect document.getElementById('import-modal').hidden
+expect !document.getElementById('writer').hidden
+expect wscroll.scrollTop === window.__at
+
+eval arm(wdoc, wscroll, 4000)
+mouse hover ({x: 400, y: 520})
+sleep 300
+eval mark(wscroll)
+jsclick #btn-file
+sleep 300
+jsclick [data-file-action="gdoc-import"]
+wait !document.getElementById('gdoc-modal').hidden
+key Escape
+sleep 500
+expect document.getElementById('gdoc-modal').hidden
+expect !document.getElementById('writer').hidden
+expect wscroll.scrollTop === window.__at
+
+# --- with no dialog open, Escape still closes the Writer ----------------------
+key Escape
+sleep 600
+expect document.getElementById('writer').hidden
+
+quit

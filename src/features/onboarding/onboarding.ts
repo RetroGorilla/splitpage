@@ -53,7 +53,7 @@ function closeOnboarding() {
   if (!modal || modal.hidden) return;
   modal.hidden = true;
   if (onboardReturnFocus && typeof onboardReturnFocus.focus === "function") {
-    try { onboardReturnFocus.focus(); } catch (e) {}
+    try { onboardReturnFocus.focus({ preventScroll: true }); } catch (e) {}
   }
   onboardReturnFocus = null;
 }
