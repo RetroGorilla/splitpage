@@ -3,6 +3,7 @@ import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mountFlowTopbar } from "./flow-topbar.ts";
 import { mountFlowSeg } from "./flow-seg.ts";
 import type { FlowSegPorts } from "./flow-seg.ts";
+import { mountScrollbarRoom } from "./scrollbar-room.ts";
 
 interface PartMeasurement {
   top: number;
@@ -18,6 +19,7 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
   const { listen } = life;
   const flow = mountFlowTopbar(window);
   life.release(flow.dispose);
+  life.release(mountScrollbarRoom(window).dispose);
   if (steps) life.release(mountFlowSeg(window, steps).dispose);
   (function setupToolbarLabels() {
     const buttons = document.querySelectorAll<HTMLElement>(".toolbar .panel-toggle, .toolbar .btn-mode");

@@ -71,7 +71,11 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
   function hide(): void {
     if (!shown) return;
     shown = false;
+    body.classList.add("ws-leaving");
     body.classList.remove("ws-sheet");
+    // why: the page's padding comes back in one frame, so the full-width header never slides back into place
+    void body.ownerDocument.defaultView?.getComputedStyle(body.querySelector("#root") ?? body).paddingRight;
+    body.classList.remove("ws-leaving");
     host.hidden = true;
     shell.render();
   }

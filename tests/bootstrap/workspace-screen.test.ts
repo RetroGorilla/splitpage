@@ -123,6 +123,24 @@ test("closing goes back to Split, and closing again changes nothing", (t) => {
   assert.equal(f.workspace.stored(), "split");
 });
 
+test("leaving a workspace settles the page's padding while transitions are held off, then lets them run again", (t) => {
+  const f = fixture(t);
+  f.screen.open("production");
+  const body = f.document.body;
+  const settled: string[] = [];
+  const read = f.window.getComputedStyle.bind(f.window);
+  t.mock.method(f.window, "getComputedStyle", (el: Element) => {
+    settled.push((el as HTMLElement).id + ":" + body.className);
+    return read(el);
+  });
+  f.screen.close();
+  assert.deepEqual(settled, ["root:ws-leaving"]);
+  assert.equal(body.classList.contains("ws-leaving"), false);
+  assert.equal(body.classList.contains("ws-sheet"), false);
+  f.screen.close();
+  assert.equal(settled.length, 1, "closing again settles nothing");
+});
+
 test("a render while the workspace is hidden does no work at all", (t) => {
   const f = fixture(t);
   const renders = f.shellRenders();

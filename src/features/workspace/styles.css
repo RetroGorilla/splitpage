@@ -256,6 +256,7 @@
 
 body.ws-sheet #root:has(> #workspace) { display: flex; flex-direction: column; height: 100dvh; padding: 0; transition: none; }
 body.ws-sheet #root > .topbar { flex: none; margin-inline: 0; }
+body.ws-sheet .topbar-row, body.ws-leaving :is(#root, .topbar-row) { transition: none; }
 body.ws-sheet #root > :is(.col-head, #rows, .add-row-bar) { display: none; }
 body.ws-sheet #root > #workspace { display: flex; flex: 1; min-height: 0; margin-inline: 0; }
 body.ws-sheet > :is(.toast-announcements, .section-hint-live) { top: 0; }
