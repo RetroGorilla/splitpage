@@ -57,6 +57,16 @@ and power cuts are outside that guarantee. Older relays and sessions without a r
 keep the device save wording. The Leave dialog warns when the server has not confirmed
 the work and offers **Save a copy first…** alongside **Leave shared script**.
 
+While **Saved to server** is on screen, an edit's healthy local write and relay sync
+(**Saving on this device…**, **Saved on this device · syncing** or **Saved on this
+device**) repaint the header save control, the status line and the Writer bar only if
+they last longer than 350 ms (`SHARED_CALM_HOLD_MS` in `src/features/title/save-status.ts`),
+so typing does not strobe the label. The button's `data-dirty` changes at once. Errors,
+offline, picture uploads and every actionable state paint at once, and the File menu card
+reads the live state. On a desktop width the save control sits after the document's facts
+and your name, in a box that takes the room left over (at least 106px, 210px in a shared
+script) and cuts longer words short, so its changing words move nothing else in the header.
+
 See [INV-63](invariants.md#inv-63--server-save-status-requires-durable-evidence).
 
 ## Milestone foundation and subsequent updates
