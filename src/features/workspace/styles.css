@@ -258,6 +258,7 @@ body.ws-sheet #root:has(> #workspace) { display: flex; flex-direction: column; h
 body.ws-sheet #root > .topbar { flex: none; margin-inline: 0; }
 body.ws-sheet #root > :is(.col-head, #rows, .add-row-bar) { display: none; }
 body.ws-sheet #root > #workspace { display: flex; flex: 1; min-height: 0; margin-inline: 0; }
+body.ws-sheet > :is(.toast-announcements, .section-hint-live) { top: 0; }
 
 @media (max-width: 700px) {
   .sheet .sheet-bar { padding: 0 12px 6px; }

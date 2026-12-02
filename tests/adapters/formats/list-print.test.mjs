@@ -6,7 +6,7 @@ import { FILTERS, PAGE_GROUPS } from "../../../src/core/production/broll-view.ts
 import { TAG_STATUSES } from "../../../src/core/production/looks.ts";
 import { breakdownGroups, exportDateText, exportDay } from "../../../src/adapters/formats/export-kit.ts";
 import { brollShotListForPrint } from "../../../src/adapters/formats/export-projections.ts";
-import { buildPackingListPrintPage, buildShotListPrintPage, buildScriptWithListsPrintPage, listPrintSections } from "../../../src/adapters/formats/list-print.ts";
+import { buildBreakdownPrintPage, buildPackingListPrintPage, buildShotListPrintPage, buildScriptWithListsPrintPage, listPrintSections } from "../../../src/adapters/formats/list-print.ts";
 import { listFixture } from "./fixtures/list-print-fixture.mjs";
 
 function page(html) { return new JSDOM(html).window.document; }
@@ -43,6 +43,29 @@ test("gear and prop packing lists preserve alphabetic rows, captured facts, stat
   }
   assert.match(page(buildPackingListPrintPage(input, "prop")).body.textContent, /2 items · 1 have it · 1 sourcing/);
   assert.match(page(buildPackingListPrintPage(input, "gear")).body.textContent, /2 items · 1 needed · 1 returned/);
+});
+
+test("the breakdown print page keeps only the categories it is asked for, and says so when none are tagged", () => {
+  const { input } = listFixture();
+  const groups = breakdownGroups(input.doc);
+  const itemNames = (dom) => [...dom.querySelectorAll(".breakdown-table tbody tr:not(.list-group) td:first-child")].map((cell) => cell.firstChild.textContent);
+  const onSet = ["prop", "location", "cast", "gear"];
+  const setDom = page(buildBreakdownPrintPage(input, onSet));
+  assert.equal(setDom.title, input.doc.title + " — Production breakdown");
+  const setGroups = groups.filter((group) => onSet.includes(group.catId));
+  assert.equal(setGroups.length, 4);
+  assert.equal(setDom.querySelectorAll(".breakdown-table .list-group").length, setGroups.length);
+  assert.deepEqual(itemNames(setDom), setGroups.flatMap((group) => group.items.map((item) => item.name)));
+  const propDom = page(buildBreakdownPrintPage(input, ["prop"]));
+  assert.deepEqual(itemNames(propDom), groups.find((group) => group.catId === "prop").items.map((item) => item.name));
+  assert.equal(propDom.querySelectorAll(".breakdown-table .list-group").length, 1);
+  for (const html of [buildBreakdownPrintPage(input, ["vfx", "sound"]), buildBreakdownPrintPage(listFixture("empty").input)]) {
+    const dom = page(html);
+    assert.equal(dom.querySelector(".breakdown-table"), null);
+    assert.equal(dom.querySelector("h2").textContent, "Production breakdown");
+    assert.ok(dom.body.textContent.includes("Nothing tagged yet."));
+  }
+  assert.equal(page(buildBreakdownPrintPage(input)).querySelectorAll(".breakdown-table .list-group").length, groups.length);
 });
 
 test("shot lists use every existing filter and grouping with projected counts and full row content", () => {

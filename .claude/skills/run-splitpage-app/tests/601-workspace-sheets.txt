@@ -24,6 +24,7 @@ expect __full() && __rowsGone()
 expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
 expect !document.body.classList.contains('panel-open') && !__shown('production-panel')
 expect !document.getElementById('workspace').hasAttribute('role') && !document.getElementById('workspace').hasAttribute('aria-modal')
+expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
 wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 4
 click #workspace .sheet-tab[data-view-id="broll"]
 wait __tab() === 'broll' && !!brow('bs1') && !!brow('bs3')
@@ -80,6 +81,12 @@ expect Math.abs(document.querySelector('#workspace th[data-col-id="item"]').getB
 click #btn-post
 wait __ws() && __step() === 'post' && __tabs() === 'All post|VFX & graphics|Music & SFX|Assets & paths'
 expect __tab() === 'all' && __full()
+expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
+viewport 1280 720
+wait __full()
+expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
+viewport 1440 900
+wait __full()
 click #workspace .sheet-tab[data-view-id="vfx"]
 wait __tab() === 'vfx' && !!document.querySelector('#workspace tr.srow[data-key="vfx lower third"]')
 click #workspace .sheet-tab[data-view-id="sound"]

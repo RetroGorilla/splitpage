@@ -87,7 +87,10 @@ export function mountPanelListenersFeature(): void {
       if (!nativeEditorActive()) return;
       const { docFields } = changes;
       const people = docFields.includes("people"), tags = docFields.includes("productionTags"), shots = docFields.includes("brollShots");
-      if ((people || shots) && !tags) refreshTagViews();
+      if ((people || shots) && !tags) {
+        updateTagBadges();
+        renderProduction();
+      }
       if (people || tags || shots) {
         runBrollRefresh();
         renderWorkspace();
