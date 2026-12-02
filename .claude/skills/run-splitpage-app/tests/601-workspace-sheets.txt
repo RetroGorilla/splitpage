@@ -51,9 +51,11 @@ click #workspace tr.srow[data-id="bs1"] .broll-sheet-c-desc
 wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs1"]')
 caret #workspace .broll-insp-notes[data-id="bs1"]
 type Bring the long lens
-wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input').value === 'Bring the long lens'
+key Enter
+type Pack the tripod
+wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input').value === 'Bring the long lens\nPack the tripod'
 mouse click __mid(brow('bs2').querySelector('.broll-sheet-c-desc'))
-wait (shot('bs1').notes || '') === 'Bring the long lens'
+wait (shot('bs1').notes || '') === 'Bring the long lens\nPack the tripod'
 wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs2"]')
 expect brow('bs2').classList.contains('active') && !brow('bs1').classList.contains('active')
 caret #workspace .broll-insp-notes[data-id="bs2"]
@@ -66,6 +68,10 @@ expect brow('bs3').querySelector('.broll-sheet-filmed').checked
 # ---- 2b. B-roll Notes typed in the table: no inspector, saves, clicks land -
 click #workspace [aria-label="Close inspector"]
 wait !document.querySelector('#workspace .broll-insp')
+click #workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input
+wait document.activeElement === brow('bs1').querySelector('.broll-sheet-notes-input')
+key Tab
+expect shot('bs1').notes === 'Bring the long lens\nPack the tripod'
 mouse click __mid(brow('bs3').querySelector('.broll-sheet-notes-input'))
 wait document.activeElement === brow('bs3').querySelector('.broll-sheet-notes-input')
 expect !document.querySelector('#workspace .broll-insp') && !brow('bs3').classList.contains('active')
@@ -204,6 +210,44 @@ wait !!document.querySelector('#workspace .broll-insp-jump')
 click #workspace .broll-insp-jump
 wait !__ws() && __step() === 'split'
 wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
+click #btn-post
+click .inline-add-trigger
+click .sheet-add-name
+type New lower third
+click .sheet-add-path
+type edit/graphics.mov
+click tr[data-key="vfx lower third"] .sheet-item-name
+wait !!document.querySelector('#workspace .sheet-insp')
+expect document.querySelector('.sheet-add-name').value === 'New lower third' && document.querySelector('.sheet-add-path').value === 'edit/graphics.mov'
+click #workspace [data-add="cancel"]
+key ctrl KeyF
+wait !__ws() && document.activeElement.id === 'find-input'
+type five
+wait document.querySelector('.find-count').textContent.includes('1 of 1')
+click #btn-production
+wait __ws() && document.getElementById('findbar').hidden
+click #rundown .rd-block[data-row="r3"]
+wait !__ws() && !!document.activeElement.closest('#rows .row[data-id="r3"]')
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'r1',offset:3},head:{kind:'beat',rowId:'r1',offset:3}}); true
+click #btn-write
+type X
+wait F.state().rows[0].audioText.startsWith('EveXry morning')
+click #btn-split
+wait !W.on()
+viewport 375 812 mobile
+click #phone-bar [data-for="btn-production"]
+wait __ws()
+click #workspace .sheet-tab[data-view-id="broll"]
+mouse click __mid(Array.from(document.querySelectorAll('.sheet-bar button')).find(b => b.textContent === 'Select'))
+click .broll-sheet-select[data-id="bs2"]
+wait !document.querySelector('.broll-sheet-bulk-filmed').disabled
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs2').status === 'shot'
+viewport 1440 900
+click #btn-split
+wait !__ws() && __step() === 'split'
 
 # ---- 10. a long script: one page scroll bar in Split only, a still top bar --
 eval (function(){ var rows = []; for (var i = 0; i < 40; i++) rows.push({ id: 'L' + i, visualText: 'Shot ' + i + ' along the harbour wall.', audioText: 'Line ' + i + ' of the narration, long enough to wrap onto a second line in the audio column.', status: 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, title: 'Long harbour', rows: rows, comments: [] })], 'long-harbour.splitpage')); return true; })()

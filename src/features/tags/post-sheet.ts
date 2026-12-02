@@ -64,7 +64,6 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   }
 
   const sheet = createTagSheetTable(ports, { tableId: "post", defs: POST_SHEET_COLUMNS, label: "Post", cell });
-  let adding = false;
 
   function groups(spec: PostViewSpec, items: readonly PresentedProductionEntry[]): TagSheetGroup[] {
     if (!spec.grouped) return [{ label: null, items }];
@@ -74,7 +73,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
     });
   }
 
-  function addHtml(spec: PostViewSpec): string {
+  function addHtml(spec: PostViewSpec, adding: boolean): string {
     if (!adding) {
       return '<button type="button" class="inline-add-trigger" data-add="start">' + sheetIconHtml("i-plus") + 'Add post asset / edit note</button>';
     }
@@ -94,6 +93,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   }
 
   function view(spec: PostViewSpec): TagSheetView {
+    let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
     return {
       id: spec.id,
@@ -103,12 +103,18 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
       render(host, ctx) {
         lastCtx = ctx;
         const doc = ports.document.current();
+        if (draft && draft.docId !== (doc?.docId ?? null)) draft = null;
         const items = pool().filter(item => matchesSheetQuery(doc, item, ctx.query));
         const root = host.ownerDocument.createElement("div");
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
         host.replaceChildren(root);
         root.innerHTML = (items.length ? sheet.html(groups(spec, items), ctx) : '<div class="sec-empty">No matching post items or assets.</div>') +
-          '<div class="inline-add">' + addHtml(spec) + '</div>';
+          '<div class="inline-add">' + addHtml(spec, draft !== null) + '</div>';
+        if (draft) {
+          const form = root.querySelector<HTMLFormElement>("[data-add-form]");
+          if (draft.form && form) form.replaceWith(draft.form);
+          else draft.form = form;
+        }
         sheet.bind(root, ctx);
         life?.dispose();
         const win = root.ownerDocument.defaultView;
@@ -116,8 +122,14 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
         life = createViewLifetime(win, () => true);
         life.listen(root, "click", event => {
           const act = (event.target as Element).closest<HTMLElement>("[data-add]")?.dataset["add"];
-          if (act === "start") { adding = true; ctx.render(); root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus(); }
-          else if (act === "cancel") { adding = false; ctx.render(); }
+          if (act === "start") {
+            draft = { docId: doc?.docId ?? null, form: null };
+            ctx.render();
+            root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus();
+          } else if (act === "cancel") {
+            draft = null;
+            ctx.render();
+          }
         });
         life.listen(root, "submit", event => {
           const form = event.target as unknown as HTMLFormElement;
@@ -126,7 +138,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
           const name = value(form, "name").trim();
           const cat = value(form, "cat") === "sound" ? "sound" : "vfx";
           if (name && ports.writers.addItem(cat, name, value(form, "path")).held) return;
-          adding = false;
+          draft = null;
           ctx.render();
         });
       },

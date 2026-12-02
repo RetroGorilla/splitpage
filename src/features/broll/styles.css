@@ -496,7 +496,7 @@
   .sheet .stbl .broll-sheet-notes-input {
     display: block; width: 100%; min-width: 0; box-sizing: border-box; margin: 0; padding: 3px 6px;
     border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
-    color: var(--text); font: 400 12.5px var(--font-body); text-overflow: ellipsis; cursor: text;
+    color: var(--text); font: 400 12.5px var(--font-body); resize: vertical; cursor: text;
   }
   .sheet .stbl .broll-sheet-notes-input::placeholder { color: var(--text-faint); }
   .sheet .stbl .broll-sheet-notes-input:hover { border-color: var(--border); }

@@ -63,7 +63,7 @@ const SHEET_BOXES = ["broll-sheet-add-input", "broll-sheet-notes-input"];
 interface NoteFocus {
   readonly id: string;
   readonly group: string;
-  readonly el: HTMLInputElement;
+  readonly el: HTMLTextAreaElement;
   start: number;
   end: number;
 }
@@ -143,16 +143,16 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     if (col === "props") return '<td class="td-wrap broll-sheet-c-props">' + escapeHtml(e.props.map(p => p.name).join(", ")) + '</td>';
     if (col === "owner") return '<td class="broll-sheet-c-owner">' + escapeHtml(ownerName(e)) + '</td>';
     if (col === "cuts") return '<td class="td-wrap broll-sheet-c-cuts">' + escapeHtml(e.audioRef) + '</td>';
-    return '<td class="td-note broll-sheet-c-notes"><input class="broll-sheet-notes-input" type="text" data-id="' + escapeHtml(e.id) +
+    return '<td class="td-note broll-sheet-c-notes"><textarea class="broll-sheet-notes-input" rows="1" data-id="' + escapeHtml(e.id) +
       '" data-note-cell="' + escapeHtml("shot:" + e.id) + '" maxlength="' + BROLL_TEXT_MAX + '" placeholder="Add note…" aria-label="' +
-      escapeHtml("Notes for " + (e.name || "Untitled shot")) + '" value="' + escapeHtml(e.notes) + '"></td>';
+      escapeHtml("Notes for " + (e.name || "Untitled shot")) + '">\n' + escapeHtml(e.notes) + '</textarea></td>';
   }
 
-  function noteInputs(root: ParentNode, id: string): HTMLInputElement[] {
-    return Array.from(root.querySelectorAll<HTMLInputElement>('.broll-sheet-notes-input[data-id="' + cssAttr(id) + '"]'));
+  function noteInputs(root: ParentNode, id: string): HTMLTextAreaElement[] {
+    return Array.from(root.querySelectorAll<HTMLTextAreaElement>('.broll-sheet-notes-input[data-id="' + cssAttr(id) + '"]'));
   }
 
-  function syncNote(source: HTMLInputElement, id: string, text: string, saved: boolean): void {
+  function syncNote(source: HTMLTextAreaElement, id: string, text: string, saved: boolean): void {
     const root = source.closest(".broll-sheet") ?? document;
     for (const box of noteInputs(root, id)) {
       if (box === source) continue;
@@ -166,13 +166,13 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     notes.value = text;
   }
 
-  function reviseNote(input: HTMLInputElement): void {
+  function reviseNote(input: HTMLTextAreaElement): void {
     const id = input.getAttribute("data-id") ?? "";
     drafts.revise(NOTES_BOX, id, input.value, input.defaultValue);
     syncNote(input, id, input.value, false);
   }
 
-  function commitNote(input: HTMLInputElement): void {
+  function commitNote(input: HTMLTextAreaElement): void {
     const id = input.getAttribute("data-id") ?? "";
     if (input.value === input.defaultValue) {
       drafts.drop(NOTES_BOX, id);
@@ -195,7 +195,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     ctx?.render();
   }
 
-  function revertNote(input: HTMLInputElement): void {
+  function revertNote(input: HTMLTextAreaElement): void {
     const id = input.getAttribute("data-id") ?? "";
     drafts.drop(NOTES_BOX, id);
     input.value = input.defaultValue;
@@ -204,7 +204,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   }
 
   function placeNotes(root: HTMLElement): void {
-    for (const box of root.querySelectorAll<HTMLInputElement>(".broll-sheet-notes-input")) {
+    for (const box of root.querySelectorAll<HTMLTextAreaElement>(".broll-sheet-notes-input")) {
       const draft = drafts.draft(NOTES_BOX, box.getAttribute("data-id") ?? "");
       if (draft !== null) {
         box.value = draft;
@@ -218,7 +218,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const focus = noteFocus;
     const row = Array.from(root.querySelectorAll<HTMLElement>("tr.srow")).find(r =>
       r.getAttribute("data-id") === focus.id && r.getAttribute("data-group") === focus.group);
-    const box = row?.querySelector<HTMLInputElement>(".broll-sheet-notes-input");
+    const box = row?.querySelector<HTMLTextAreaElement>(".broll-sheet-notes-input");
     if (!box) { noteFocus = null; return; }
     box.focus();
     box.setSelectionRange(Math.min(focus.start, box.value.length), Math.min(focus.end, box.value.length));
@@ -342,7 +342,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     });
     listen(root, "change", event => {
       const target = event.target as HTMLElement;
-      if (isTag(target, "input") && target.classList.contains("broll-sheet-notes-input")) {
+      if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input")) {
         noteFocus = null;
         commitNote(target);
         return;
@@ -365,14 +365,14 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (isTag(target, "input") && target.classList.contains("broll-sheet-add-input")) {
         addDraft = target.value;
         drafts.revise("broll-sheet-add-input", "", target.value, target.defaultValue);
-      } else if (isTag(target, "input") && target.classList.contains("broll-sheet-notes-input")) {
+      } else if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input")) {
         reviseNote(target);
       }
     });
     listen(root, "focusin", event => {
       const target = event.target as HTMLElement;
       if (target.classList.contains("broll-sheet-add-input")) addFocused = true;
-      else if (isTag(target, "input") && target.classList.contains("broll-sheet-notes-input")) {
+      else if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input")) {
         const row = target.closest("tr.srow");
         noteFocus = {
           id: target.getAttribute("data-id") ?? "",
@@ -386,14 +386,14 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     listen(root, "focusout", event => {
       const target = event.target as HTMLElement;
       if (target.classList.contains("broll-sheet-add-input") && target.isConnected) addFocused = false;
-      else if (isTag(target, "input") && target.classList.contains("broll-sheet-notes-input") && target.isConnected) {
+      else if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input") && target.isConnected) {
         if (noteFocus?.el === target) noteFocus = null;
         commitNote(target);
       }
     });
     listen(root, "keydown", event => {
       const target = event.target as HTMLElement;
-      if (isTag(target, "input") && target.classList.contains("broll-sheet-notes-input") && !event.isComposing &&
+      if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input") && !event.isComposing &&
         (event.key === "Enter" || event.key === "Escape")) {
         event.preventDefault();
         noteFocus = null;

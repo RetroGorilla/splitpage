@@ -3,6 +3,7 @@ import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../feat
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
 import { syncAnchorResolvedClasses } from "../../features/common/comment-anchors.ts";
+import { closeWorkspace } from "./ports/workspace.ts";
 import type { ActionDefinition } from "../../application/actions.ts";
 import { rowActions } from "../../features/rows/actions.ts";
 import { owned } from "../../features/routing/owned.ts";
@@ -482,7 +483,12 @@ export function mountRowsFeature(): ReturnType<typeof mountRowRoutes> {
 export const stopRowsFeature = rowRoutes.stop;
 
 export function rowsActions(): ActionDefinition[] {
-  return rowActions({ reveal: (rowId) => { const doc = numberedDocument.current(); if (doc) sceneView().reveal(doc, rowId); shotHiding().reveal(rowId); } });
+  return rowActions({ reveal: (rowId) => {
+    closeWorkspace();
+    const doc = numberedDocument.current();
+    if (doc) sceneView().reveal(doc, rowId);
+    shotHiding().reveal(rowId);
+  } });
 }
 
 const rowsEditor = owned<ReturnType<typeof mountRowsEditor>>();

@@ -46,6 +46,7 @@ export interface FindControls {
 }
 
 export interface FindActionPorts {
+  readonly closeWorkspace: () => void;
   readonly flowWriterOpen?: () => boolean;
   readonly screen: () => ScreenState;
   readonly flags: Pick<ViewFlags, "findOpen">;

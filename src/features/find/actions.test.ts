@@ -18,7 +18,7 @@ test("find retains shortcuts, overlay rules, selection and close routing", () =>
   let opened = 0;
   let closed = 0;
   let current: FindControls | null = null;
-  const stop = registerAll(registry, findActions(() => current, { screen: screen.screen, flags: { findOpen: () => open } }));
+  const stop = registerAll(registry, findActions(() => current, { closeWorkspace() {}, screen: screen.screen, flags: { findOpen: () => open } }));
   assert.equal(registry.invoke("find", "menu").kind, "unavailable");
   current = { openFindBar: () => { opened++; open = true; }, closeFindBar: () => { closed++; open = false; }, dispose: () => {} };
   assert.deepEqual(registry.view("find")?.keys, ["mod+f", "mod+shift+f", "mod+alt+f", "mod+alt+shift+f"]);

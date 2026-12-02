@@ -9,6 +9,11 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 `.splitpage` files. Splitpage runs in a browser or as a
 [desktop app](#desktop-app) for Windows.
 
+## What's new since 0.6.0
+
+- From Production or Post, Find opens the script and clicking a rundown beat takes you to its narration. Clicking the active Write tab keeps your place.
+- B-roll table notes keep their line breaks, and the phone toolbar leaves room for bulk actions. You can open a Post item while filling in the Add form without losing the name or path.
+
 ## What's new in 0.6.0
 
 The instructions below describe this release.

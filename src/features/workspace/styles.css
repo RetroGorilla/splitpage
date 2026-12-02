@@ -261,6 +261,11 @@ body.ws-sheet #root > :is(.col-head, #rows, .add-row-bar) { display: none; }
 body.ws-sheet #root > #workspace { display: flex; flex: 1; min-height: 0; margin-inline: 0; }
 body.ws-sheet > :is(.toast-announcements, .section-hint-live) { top: 0; }
 
+@media (max-width: 760px) {
+  body.ws-sheet #root:has(> #workspace) { padding-bottom: var(--phone-bar-height); }
+  body.ws-sheet:has(#workspace .bulk-bar) #toast-host:has(> *) { top: var(--space-8); bottom: auto; }
+}
+
 @media (max-width: 700px) {
   .sheet .sheet-bar { padding: 0 12px 6px; }
   .sheet .sheet-tabs { flex-basis: 100%; }

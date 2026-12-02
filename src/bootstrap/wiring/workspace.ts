@@ -103,6 +103,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       host,
       workspace: workspacePort,
       views: (kind) => kind === "production" ? productionViews : postViews,
+      closeFind: () => { if (viewFlags().findOpen()) actions.invoke("find", "button", "close"); },
       panels: panelControl,
       writer: { isOpen: () => viewFlags().writerOpen(), close: () => { writerControls()?.closeWriter(); } },
       exportCsv: (kind, viewId) => { void localFileMenuControls().runExport(workspaceExport(kind, viewId)); },

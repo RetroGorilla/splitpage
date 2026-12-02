@@ -205,7 +205,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   function syncNoteCells(id: string, text: string): void {
     for (const cell of noteCells(id)) {
-      if (isTag(cell, "input")) {
+      if (isTag(cell, "input") || isTag(cell, "textarea")) {
         if (cell !== document.activeElement && cell.value !== text) cell.value = text;
       } else {
         if (cell.textContent !== text) cell.textContent = text;

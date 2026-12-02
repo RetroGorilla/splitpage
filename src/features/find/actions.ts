@@ -13,6 +13,7 @@ export function findActions(current: () => FindControls | null, ports: FindActio
     availability: () => current() ? availableUnless(["loading", ...everyOverlayBut("launcher").filter((overlay) => overlay !== "prompter" && !(overlay === "writer" && ports.flowWriterOpen?.()))], ports.screen()) : { enabled: false },
     run: (source, input) => {
       if (input === "close") { current()?.closeFindBar(); return; }
+      if (!ports.screen().prompter) ports.closeWorkspace();
       const field = document.getElementById("find-input");
       if (source === "shortcut" && ports.flags.findOpen() && field instanceof HTMLInputElement) { field.focus(); field.select(); }
       else current()?.openFindBar();
