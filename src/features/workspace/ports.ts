@@ -15,7 +15,7 @@ export interface WorkspaceView {
   count?: () => number;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
   hasItem?: (id: string) => boolean;
-  inspect?: (host: HTMLElement, id: string) => void;
+  inspectItem?: (host: HTMLElement, id: string) => void;
   refreshInspector?: (host: HTMLElement, id: string) => void;
   isColsCustom?: () => boolean;
   resetCols?: () => void;

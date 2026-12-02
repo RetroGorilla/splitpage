@@ -27,7 +27,7 @@ export interface BrollSheetView {
   readonly count: () => number;
   readonly render: (host: HTMLElement, ctx: BrollSheetRenderContext) => void;
   readonly hasItem: (id: string) => boolean;
-  readonly inspect: (host: HTMLElement, id: string) => void;
+  readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refreshInspector: (host: HTMLElement, id: string) => void;
   readonly isColsCustom: () => boolean;
   readonly resetCols: () => void;
@@ -330,7 +330,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     count: () => writers.entries().filter(e => e.status !== "shot").length,
     render,
     hasItem: id => writers.entries().some(e => e.id === id),
-    inspect: (host, id) => inspector.inspect(host, id),
+    inspectItem: (host, id) => inspector.inspectItem(host, id),
     refreshInspector: (host, id) => inspector.refresh(host, id),
     isColsCustom: () => isTableColumnLayoutCustom(layout(), BROLL_SHEET_COLUMNS),
     resetCols: () => { ports.columns.reset(BROLL_SHEET_TABLE, BROLL_SHEET_COLUMNS); },

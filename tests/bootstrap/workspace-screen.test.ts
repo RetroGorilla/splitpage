@@ -16,7 +16,7 @@ function view(id: string, label: string, items: readonly string[] = [], log: str
     label,
     render: (host) => { log.push(id); host.textContent = label; },
     hasItem: (item) => items.includes(item),
-    inspect: (host, item) => { host.textContent = label + ":" + item; }
+    inspectItem: (host, item) => { host.textContent = label + ":" + item; }
   };
 }
 
@@ -168,15 +168,15 @@ test("the writer opening over a workspace closes it, and Split from the top bar 
 test("the inspector opens on the view that holds the item, keeping the current view when it does", (t) => {
   const f = fixture(t);
   f.screen.open("production", "broll");
-  f.screen.inspect("prop kettle");
+  f.screen.inspectItem("prop kettle");
   assert.equal(f.selected(), "items");
   assert.equal(f.host.querySelector(".sheet-insp-body")?.textContent, "Items:prop kettle");
   f.screen.open("post", "sound");
-  f.screen.inspect("sound gulls");
+  f.screen.inspectItem("sound gulls");
   assert.equal(f.selected(), "sound");
   assert.equal(f.host.querySelector(".sheet-insp-body")?.textContent, "Music & SFX:sound gulls");
   f.screen.close();
-  f.screen.inspect("sound gulls");
+  f.screen.inspectItem("sound gulls");
   assert.equal(f.shown(), false);
 });
 

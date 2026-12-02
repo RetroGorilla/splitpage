@@ -113,7 +113,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
         });
       },
       hasItem: key => opts.pool().some(item => item.key === key),
-      inspect: (host, key) => { inspector.inspect(host, key); },
+      inspectItem: (host, key) => { inspector.inspectItem(host, key); },
       refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },
@@ -271,7 +271,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       });
     },
     hasItem: key => onSetItems().some(item => item.key === key),
-    inspect: (host, key) => { inspector.inspect(host, key); },
+    inspectItem: (host, key) => { inspector.inspectItem(host, key); },
     refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };
 
@@ -320,7 +320,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       bindQuiet(root, ctx, () => false);
     },
     hasItem: key => onSetItems().some(item => item.key === key),
-    inspect: (host, key) => { inspector.inspect(host, key); },
+    inspectItem: (host, key) => { inspector.inspectItem(host, key); },
     refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };
 

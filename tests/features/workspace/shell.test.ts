@@ -44,7 +44,7 @@ function fixture(t: TestContext) {
   const items: WorkspaceView = {
     ...makeView("items", "Items"),
     count: () => 0,
-    inspect: (body, id) => { body.textContent = `Editing ${id}`; },
+    inspectItem: (body, id) => { body.textContent = `Editing ${id}`; },
     isColsCustom: () => customColumns,
     resetCols: () => { resets++; customColumns = false; },
     supportsSelect: true,
@@ -283,7 +283,7 @@ test("Escape leaves inspection open for editable fields, composition and handled
   const editable = f.document.createElement("div");
   editable.setAttribute("contenteditable", "plaintext-only");
   editable.tabIndex = 0;
-  f.items.inspect = (body) => { body.append(notes, choice, editable); };
+  f.items.inspectItem = (body) => { body.append(notes, choice, editable); };
   const shell = f.mount();
   shell.openInspector("row-1");
 
@@ -309,9 +309,9 @@ test("clears a deleted inspection before rendering the list", (t) => {
   const f = fixture(t);
   const items = new Set(["row-1"]);
   f.items.hasItem = (id) => items.has(id);
-  assert.ok(f.items.inspect);
-  const inspected = t.mock.fn(f.items.inspect);
-  f.items.inspect = inspected;
+  assert.ok(f.items.inspectItem);
+  const inspected = t.mock.fn(f.items.inspectItem);
+  f.items.inspectItem = inspected;
   const shell = f.mount();
   shell.openInspector("row-1");
   assert.equal(f.context().inspectedId, "row-1");
@@ -327,7 +327,7 @@ test("clears a deleted inspection before rendering the list", (t) => {
 for (const refreshInPlace of [false, true]) {
   test(`preserves the inspector draft and selection ${refreshInPlace ? "with" : "without"} an in-place refresh callback`, (t) => {
     const f = fixture(t);
-    f.items.inspect = (body, id) => {
+    f.items.inspectItem = (body, id) => {
       const status = f.document.createElement("span");
       status.textContent = id;
       const notes = f.document.createElement("input");

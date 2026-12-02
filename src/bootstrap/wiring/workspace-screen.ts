@@ -17,7 +17,7 @@ export interface WorkspaceScreen {
   readonly open: (kind: WorkspaceKind, viewId?: string) => void;
   readonly close: () => void;
   readonly render: () => void;
-  readonly inspect: (id: string) => void;
+  readonly inspectItem: (id: string) => void;
   readonly shown: () => boolean;
   readonly dispose: () => void;
 }
@@ -104,7 +104,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     const views = ports.views(kind);
     const current = views.find((view) => view.id === workspace.view(kind)) ?? views[0];
     if (current?.hasItem?.(id) !== true) {
-      const holder = views.find((view) => view.inspect !== undefined && view.hasItem?.(id) === true);
+      const holder = views.find((view) => view.inspectItem !== undefined && view.hasItem?.(id) === true);
       if (holder && holder !== current) {
         workspace.setView(kind, holder.id);
         shell.render();
@@ -125,7 +125,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     open,
     close,
     render,
-    inspect,
+    inspectItem: inspect,
     shown: () => shown,
     dispose: () => {
       if (disposed) return;

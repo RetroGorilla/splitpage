@@ -138,7 +138,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   }
 
   function renderInspector(sameView: boolean): void {
-    if (inspection === null || !view?.inspect) {
+    if (inspection === null || !view?.inspectItem) {
       inspector.remove();
       inspectorBody.replaceChildren();
       renderedInspection = null;
@@ -157,7 +157,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     if (inspector.parentNode !== split) split.append(inspector);
     inspectorBody.replaceChildren();
     renderedInspection = inspection;
-    view.inspect(inspectorBody, inspection);
+    view.inspectItem(inspectorBody, inspection);
   }
 
   const timers: Window = window;
@@ -193,7 +193,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       if (!lifetime.active()) return;
     }
     if (kind !== nextKind) search.value = "";
-    if (!sameView || !nextView?.inspect || (inspection !== null && nextView.hasItem?.(inspection) === false)) inspection = null;
+    if (!sameView || !nextView?.inspectItem || (inspection !== null && nextView.hasItem?.(inspection) === false)) inspection = null;
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
@@ -235,7 +235,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   }
 
   function openInspector(id: string): void {
-    if (!lifetime.active() || !view?.inspect) return;
+    if (!lifetime.active() || !view?.inspectItem) return;
     const focusWasInList = list.contains(document.activeElement);
     inspection = id;
     render();

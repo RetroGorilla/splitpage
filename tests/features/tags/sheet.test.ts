@@ -195,7 +195,7 @@ test("the inspector shows status, owner, notes with links, mentions and the unta
   const { set, byId } = views(h);
   const items = byId("items");
   items.render(h.list, h.ctx);
-  items.inspect?.(h.inspectorHost, "prop hat");
+  items.inspectItem?.(h.inspectorHost, "prop hat");
   const host = h.inspectorHost;
   assert.equal(host.querySelector(".insp-title")?.textContent, "Hat");
   assert.equal(host.querySelector(".insp-cat-line")?.textContent, "Prop");
@@ -225,7 +225,7 @@ test("notes typing writes live, updates the note cell, and survives an inspector
   const { set, byId } = views(h);
   const items = byId("items");
   items.render(h.list, h.ctx);
-  items.inspect?.(h.inspectorHost, "prop hat");
+  items.inspectItem?.(h.inspectorHost, "prop hat");
   const W = h.win as Window & typeof globalThis;
   const notes = h.inspectorHost.querySelector<HTMLTextAreaElement>('[data-field="notes"]');
   if (!notes) throw new Error("no notes");
@@ -248,7 +248,7 @@ test("held drafts fill the inspector boxes", () => {
   const h = sheetFixture();
   h.drafts.set("notes|prop hat", "Unsaved words");
   const { set, byId } = views(h);
-  byId("items").inspect?.(h.inspectorHost, "prop hat");
+  byId("items").inspectItem?.(h.inspectorHost, "prop hat");
   const notes = h.inspectorHost.querySelector<HTMLTextAreaElement>('[data-field="notes"]');
   assert.equal(notes?.value, "Unsaved words");
   assert.equal(notes?.getAttribute("data-unsaved"), "true");
@@ -260,7 +260,7 @@ test("rename saves through the writer and reopens on the new key; remove takes t
   const { set, byId } = views(h);
   const items = byId("items");
   items.render(h.list, h.ctx);
-  items.inspect?.(h.inspectorHost, "prop hat");
+  items.inspectItem?.(h.inspectorHost, "prop hat");
   click(h.inspectorHost.querySelector('[data-act="rename"]'));
   const input = h.inspectorHost.querySelector<HTMLInputElement>('[data-field="rename"]');
   assert.ok(input);
@@ -269,7 +269,7 @@ test("rename saves through the writer and reopens on the new key; remove takes t
   assert.deepEqual(h.calls.at(-1), ["rename", "prop hat", "Cap"]);
   assert.deepEqual(h.shell.opened, ["prop cap"]);
 
-  items.inspect?.(h.inspectorHost, "gear tripod");
+  items.inspectItem?.(h.inspectorHost, "gear tripod");
   const remove = () => h.inspectorHost.querySelector<HTMLElement>('[data-act="remove"]');
   assert.equal(remove()?.textContent, "Delete from list");
   click(remove());
@@ -278,7 +278,7 @@ test("rename saves through the writer and reopens on the new key; remove takes t
   assert.deepEqual(h.calls.at(-1), ["delete", "gear tripod"]);
   assert.equal(h.shell.closed, 1);
 
-  items.inspect?.(h.inspectorHost, "cast ada");
+  items.inspectItem?.(h.inspectorHost, "cast ada");
   assert.equal(remove()?.textContent, "Remove label");
   click(remove());
   click(remove());
@@ -289,7 +289,7 @@ test("rename saves through the writer and reopens on the new key; remove takes t
 test("on-set items without a path show no path field", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);
-  byId("items").inspect?.(h.inspectorHost, "location beach");
+  byId("items").inspectItem?.(h.inspectorHost, "location beach");
   assert.equal(h.inspectorHost.querySelector('[data-field="path"]'), null);
   set.dispose();
 });
@@ -299,7 +299,7 @@ test("dispose removes the sheet and inspector listeners", () => {
   const { set, byId } = views(h);
   const items = byId("items");
   items.render(h.list, h.ctx);
-  items.inspect?.(h.inspectorHost, "prop hat");
+  items.inspectItem?.(h.inspectorHost, "prop hat");
   set.dispose();
   click(h.list.querySelector('tr.srow[data-key="cast ada"] td'));
   click(h.list.querySelector("[data-status-key]"));
@@ -417,7 +417,7 @@ test("an unmerged edit offers Use this, and the banner goes once the value match
   const { set, byId } = views(h);
   const entry = (h.doc.productionTags as unknown as Record<string, unknown>[]).find(tag => tag["name"] === "Hat");
   if (entry) entry["unmergedEdits"] = [{ field: "notes", value: "Wool" }, { field: "status", value: "needed" }];
-  byId("items").inspect?.(h.inspectorHost, "prop hat");
+  byId("items").inspectItem?.(h.inspectorHost, "prop hat");
   const banners = () => [...h.inspectorHost.querySelectorAll(".notice-box.is-warn")];
   assert.equal(banners().length, 1);
   assert.equal(h.inspectorHost.querySelector('[data-act="mine"]'), null);

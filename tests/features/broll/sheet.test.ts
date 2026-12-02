@@ -136,7 +136,7 @@ function fixture() {
     view.render(list, ctx);
     if (state.inspected === null) { insp.replaceChildren(); return; }
     if (insp.querySelector(".broll-insp") && insp.contains(win.document.activeElement)) view.refreshInspector(insp, state.inspected);
-    else { insp.replaceChildren(); view.inspect(insp, state.inspected); }
+    else { insp.replaceChildren(); view.inspectItem(insp, state.inspected); }
   }
 
   function startSelect(): void {

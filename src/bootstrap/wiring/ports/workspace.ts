@@ -53,7 +53,7 @@ export function closeWorkspace(): void {
 }
 
 export function openWorkspaceInspector(id: string): void {
-  screen?.inspect(id);
+  screen?.inspectItem(id);
 }
 
 export const workspacePort: Pick<Workspace, "current" | "stored" | "set" | "view" | "setView" | "onChange"> = {
