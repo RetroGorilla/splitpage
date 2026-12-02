@@ -1154,7 +1154,7 @@ function storedGallery(items: GalleryItem[], files: VideoLink[], conflicts: Gall
 function coverReplacement(base: ReadonlyMap<string, GalleryItem>, side: ReadonlyMap<string, GalleryItem>, baseLinks: ReadonlySet<string>): string {
   if (!base.has("c:") || side.has("c:")) return "";
   const additions = [...side].filter(([id]) => !base.has(id));
-  const inherited = additions.filter(([, item]) => item.links?.some(link => baseLinks.has(videoLinkKey(link))));
+  const inherited = additions.filter(([, item]) => item.links?.some(link => !link.poster && baseLinks.has(videoLinkKey(link))));
   if (inherited.length === 1) return inherited[0]?.[0] ?? "";
   const onlyAddition = additions[0]?.[0];
   const first = side.keys().next().value;

@@ -11,7 +11,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
 import {
-  addGalleryPicture, addGalleryVideo, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey
+  addGalleryFile, addGalleryPicture, addGalleryVideo, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey
 } from "../core/document/gallery.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
@@ -137,6 +137,19 @@ test("filling the links-only cover uses its base links for picture and video rep
   }
 });
 
+test("filling the only slot with its own video link still takes a concurrent secondary link", () => {
+  const link = { href: "https://example.test/video" }, added = { name: "other-take.mp4", size: 12 };
+  const base = doc([{ imageLinks: [link] }]);
+  const filled = structuredClone(base), edited = structuredClone(base);
+  assert.equal(addGalleryVideo(filled.rows[0], link, P1), 0);
+  assert.equal(addGalleryFile(edited.rows[0], added), 0);
+  for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]), [[P1, [{ ...link, poster: true }, added]]]);
+    assert.deepEqual(result.conflicts, []);
+  }
+});
+
 test("a picture that filled the links-only cover keeps its base links after a video moves above it", () => {
   const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
   const poster = { href: "https://example.test/watch", poster: true };
@@ -152,6 +165,32 @@ test("a picture that filled the links-only cover keeps its base links after a vi
     assert.deepEqual(rowSlots(reopened.rows[0]).map(slot => [slot.ref, slot.links]), [[P2, [poster, gone]], [P1, [kept]]]);
   }
 });
+
+for (const addLink of [false, true]) {
+  for (const filledIsMine of [false, true]) {
+    test("an independent video keeps its poster while the filled cover takes a link " +
+      (addLink ? "addition" : "deletion") + " with the fill " + (filledIsMine ? "local" : "incoming"), () => {
+      const shared = { href: "https://example.test/shared" }, kept = { href: "https://example.test/kept" };
+      const added = { name: "other-take.mp4", size: 12 };
+      const base = doc([{ imageLinks: [shared, kept], moreImages: [{ imageRef: P2 }] }]);
+      const filled = structuredClone(base), edited = structuredClone(base);
+      assert.equal(addGalleryPicture(filled.rows[0], P1, "Former cover"), 0);
+      assert.equal(addGalleryVideo(filled.rows[0], shared, P3), 2);
+      assert.equal(moveGallerySlot(filled.rows[0], 2, 0), true);
+      if (addLink) assert.equal(addGalleryFile(edited.rows[0], added), 0);
+      else assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(shared)), true);
+      const [mine, theirs] = filledIsMine ? [filled, edited] : [edited, filled];
+      const result = mergeStates(base, mine, theirs);
+      const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+      assert.deepEqual(result.conflicts, []);
+      assert.deepEqual(rowSlots(reopened.rows[0]).map(slot => [slot.ref, slot.links]), [
+        [P3, [{ ...shared, poster: true }]],
+        [P1, addLink ? [shared, kept, added] : [kept]],
+        [P2, []]
+      ]);
+    });
+  }
+}
 
 test("links shared by two new pictures cannot identify which one filled the links-only cover", () => {
   const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
