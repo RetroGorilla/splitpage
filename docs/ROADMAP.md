@@ -1,10 +1,10 @@
 # Roadmap
 
-Release 0.6.0 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
+Release 0.7.0 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
 
 ## Current release
 
-Splitpage **0.6.0**, dated **2026-11-30** ([v0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0)), adds relay accounts with Owner, Editor and Viewer roles, sharing from the browser, ownership transfer, restoring a shared version for everyone and **Saved to server** confirmation. Its relay upgrades storage to version 17 on first start, after a verified backup. The previous release was [0.5.1](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.1) on 2026-11-27; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) the same day.
+Splitpage **0.7.0**, dated **2026-12-02** ([v0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0)), adds the Write, Split, Production and Post views with a full-width Production and Post workspace, the Beat sidekick, file paths and links on production items, and rich editing in shared scripts, plus a batch of import, export, title and gallery fixes. The relay is unchanged. The previous release was [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0) on 2026-11-30, which added relay accounts, roles and **Saved to server**; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) on 2026-11-27.
 
 The old plans used “3.x”, “4.0” and “4.1” as milestone names. See the remote tags and [releases](https://github.com/RetroGorilla/splitpage/releases) for shipped versions.
 
@@ -89,6 +89,22 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 | Deleting a comment removes every span of its mark; draft recovery keeps both sides of a competing comment edit; leaving an untouched beat with a comment inside a tag stores nothing. | #1865, #1864, #1867 |
 | Help, the relay setup guide and the README cover relay trust, accounts, hosting grants, browser sharing, legacy claims, ownership transfer and the storage upgrade. | #1837, #1843, #1857, #1860 |
 | Test and tooling fixes: PowerShell harness loopback invitations, Rundown lens sweep and glide timing, locale-independent clock suite, Leave Cancel coverage, the non-relay join check, the close-check smoke, shared media Open smoke, the Windows test-browser proxy, and typed tag completion moved into the tags feature. | #1826, #1829, #1854, #1848, #1849, #1850, #1851, #1841, #1856, #1844 |
+
+## Ships in 0.7.0
+
+| Work | Evidence |
+| --- | --- |
+| Write, Split, Production and Post in the top bar, the Beat sidekick with Beat and Comments tabs, and directional view transitions. | #1937, #1947, #1948, #1949 |
+| Full-width Production (Items, B-roll, Prep, Shoot, People, Packing) and Post (All post, VFX & graphics, Music & SFX, Assets & paths) sheets with inspectors, CSV, category Print, movable and resizable columns kept per device and in app-data backups, and rundown beat or scene filtering. | #1930, #1935, #1939, #1940, #1942, #1943, #1944, #1946, #1950, #1954 |
+| Optional file paths and links on production tags, through files, merge, undo, shared scripts and breakdown exports; desktop reveal and pick for Post assets; B-roll grouping by prop. | #1931, #1933, #1934 |
+| Rich clipboard, inline formatting, links, Find replacement and multi-beat Writer selections in shared scripts. | #1956 |
+| Save status as a symbol that stays calm while typing, filmed progress in the rundown, a top bar that no longer shifts, and one scroll bar in Writer. | #1945, #1951, #1952, #1953, #1955 |
+| Cast and Music/SFX wrap symbols, which tag only words they touch; separate adjacent stage directions; Find keeps its selected occurrence. | #1872, #1900, #1878, #1876 |
+| Gallery limits enforced on add and reported on open, paste, draft restore and reload, without dropping existing content; videos with shared thumbnails stay distinct. | #1887, #1913, #1915, #1927, #1928 |
+| Title length, literal brackets, empty and padded titles, pipe titles in Markdown projects, Unicode file names, SplitShare `<` escaping and the stacked Markdown reader. | #1890, #1891, #1898, #1873, #1904, #1910, #1923 |
+| Imports and exports: Word wrapped text, tracked insertions and header aliases, tab-separated columns, CSV formula guard. | #1874, #1875, #1877, #1879 |
+| Editing fixes: undo from a focused script button, comment draft kept on backdrop click, phone Writer without Comments, tour above New Tab, Present beat count, zero-length rundown, reading speed and target validation, merged item notes, B-roll Delete from list, media detection from decoded runs. | #1893, #1881, #1883, #1892, #1905, #1909, #1886, #1882, #1911, #1880, #1916 |
+| Tooling: Settings suite flake, dependency batch, performance record, CI test weights and batched CI gate cases. | #1871, #1925, #1924, #1941, #1957 |
 
 ## Parked and manual checks
 
