@@ -379,10 +379,11 @@ open when a command runs from the keyboard or a menu.
 | `save` | Shared header save status, command menu, `mod+s`, desktop menu | `21-events.js` button listeners, `18d-command-menu.js` button mirror, an `18b-file-menu.js` keydown listener |
 | `save-as` | File menu, command menu, `mod+shift+s`, desktop menu | `18-local-files.js`, `18d-command-menu.js`, `18b-file-menu.js` keydown |
 | `open` | File menu, command menu, `mod+o`, desktop menu | `18-local-files.js`, `18d-command-menu.js`, `18b-file-menu.js` keydown |
-| `panel-production`, `panel-gear`, `panel-broll`, `panel-comments` | Header buttons, command menu, desktop menu | `21-events.js` and `08d-broll-panel.js` click listeners, `18d-command-menu.js` button mirror |
+| `panel-gear`, `panel-broll`, `panel-comments` | Header buttons, command menu, desktop menu | `21-events.js` and `08d-broll-panel.js` click listeners, `18d-command-menu.js` button mirror |
+| `panel-production` | Unlisted: the legacy Production side panel, run by id only (`runMenuCommand("panel-production")`) | `21-events.js` click listener; the header button, command menu and desktop menu moved to `workspace-production` |
 | `write` | Header button, command menu, desktop menu | `21-events.js` click listener, `18d-command-menu.js` |
 | `split`, `workspace-post` | The header's production flow segment, command menu | New with the segment (`features/title/flow-seg.ts`) |
-| `workspace-production` | The header's Production step (the command menu lists `panel-production` instead) | Moved from the tags feature's `#btn-production` listener to the segment |
+| `workspace-production` | The header's Production step, command menu, desktop menu (`toggle-production`) | Moved from the tags feature's `#btn-production` listener to the segment |
 | `panel-beat` | The header's Beat button, command menu | New with the sidekick (`features/sidekick/`) |
 | `present` | Header button, command menu, desktop menu | `21-events.js` click listener, `18d-command-menu.js` |
 | `settings`, `help`, `tour`, `setup` | File menu (Settings, and Help ▸ User guide, Take the tour, Getting started…), command menu, desktop menu (F1 for the user guide); Help and Tour also from the Settings dialog's and the setup wizard's buttons; Tour also from the New Tab page | Capture-phase File menu listeners in `20s-settings.js`, `20c-help.js` and `20b-onboarding.js`; `18d-command-menu.js`; direct calls in `20s-settings.js`, `20b-onboarding.js` and `20j-newtab.js` |

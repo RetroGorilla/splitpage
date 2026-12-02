@@ -13,7 +13,7 @@ click #rows .tag-toolbar-picker[aria-hidden=false] [data-tag-cat=prop]
 wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]')&&S.read().app.productionTags.some(t=>t.cat==='prop'&&t.name==='Lamp')
 key ctrl KeyZ
 wait same()&&!V('r1').querySelector('.tag-anchor')&&S.read().app.productionTags.length===1
-eval Q('#btn-production').click();Q('#production-modes [data-group="cat"]').click()
+eval window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click()
 wait Q('#production-list .tag-entity[data-key="prop lamp"] .tag-orphan-badge')?.textContent==='Not in script'
 eval Q('#production-list .tag-entity[data-key="prop lamp"] [data-action=tag-expand]').click()
 expect Q('#production-list .tag-entity[data-key="prop lamp"] [data-action=tag-delete]')?.textContent==='Delete from list'

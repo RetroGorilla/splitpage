@@ -14,7 +14,7 @@ expect F.state().productionTags.some(function (t) { return t.name === 'x'.repeat
 expect loose() === 0
 eval (function(){ U.flush(); window.__before = F.state().rows[0].visualText; window.__n = U.sizes().undo; return true; })()
 
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait document.querySelector('#production-list') && document.querySelectorAll('#production-list .tag-entity-head').length > 0
 eval (function(){ var h = document.querySelector('#production-list .tag-entity-head'); h.click(); return !!h; })()

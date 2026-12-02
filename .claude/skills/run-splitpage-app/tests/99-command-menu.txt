@@ -40,7 +40,8 @@ expect C.results('tag')[0].items[0].id == tagging-help
 expect document.querySelectorAll('#cmdk-list .cmdk-item').length > 30
 expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="export-pdf"]') !== null
 expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="export-narration-txt"]') !== null
-expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="panel-production"]') !== null
+expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="workspace-production"]') !== null
+expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="panel-production"]') === null
 expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="find"]') !== null
 # desktop-only items the menu hides are not offered here either
 expect document.querySelector('#cmdk-list .cmdk-item[data-cmd="prompter-open-in-browser"]') === null
@@ -52,7 +53,7 @@ shot 99-command-menu
 
 # --- typing narrows, by name and by the words people use -------------------
 type gear
-wait Array.prototype.map.call(document.querySelectorAll('#cmdk-list .cmdk-item'), function(r){return r.getAttribute('data-cmd');}).join(',') === 'panel-gear,export-packing-gear'
+wait Array.prototype.map.call(document.querySelectorAll('#cmdk-list .cmdk-item'), function(r){return r.getAttribute('data-cmd');}).join(',') === 'panel-gear,workspace-production,export-packing-gear'
 # nothing is tagged Gear yet: listed, greyed, with the same reason the
 # Export dialog gives
 expect document.querySelector('#cmdk-list [data-cmd="export-packing-gear"]').getAttribute('aria-disabled') == true
@@ -69,18 +70,18 @@ wait document.querySelector('#cmdk-list .cmdk-empty').textContent.indexOf('No co
 
 # --- ↑/↓ move, Enter runs: the Production panel opens -----------------------
 eval (function(){var i=document.getElementById('cmdk-input');i.value='';i.dispatchEvent(new Event('input'));return true;})()
-type panel
-wait document.querySelector('#cmdk-list .cmdk-item.is-active').getAttribute('data-cmd') === 'panel-production'
+type production
+wait document.querySelector('#cmdk-list .cmdk-item.is-active').getAttribute('data-cmd') === 'workspace-production'
 key ArrowDown
-expect document.querySelector('#cmdk-list .cmdk-item.is-active').getAttribute('data-cmd') !== 'panel-production'
+expect document.querySelector('#cmdk-list .cmdk-item.is-active').getAttribute('data-cmd') !== 'workspace-production'
 key ArrowUp
-expect document.querySelector('#cmdk-list .cmdk-item.is-active').getAttribute('data-cmd') == panel-production
-expect document.getElementById('production-panel').hidden
+expect document.querySelector('#cmdk-list .cmdk-item.is-active').getAttribute('data-cmd') == workspace-production
+expect document.getElementById('workspace').hidden
 key Enter
-wait document.getElementById('cmdk').hidden && !document.getElementById('production-panel').hidden
-expect JSON.parse(localStorage.getItem('splitpage-recent-commands'))[0] == panel-production
-jsclick #production-close
-wait document.getElementById('production-panel').hidden
+wait document.getElementById('cmdk').hidden && !document.getElementById('workspace').hidden && document.getElementById('production-panel').hidden
+expect JSON.parse(localStorage.getItem('splitpage-recent-commands'))[0] == workspace-production
+jsclick #btn-split
+wait document.getElementById('workspace').hidden
 
 # --- the same handler the menu runs: Find & replace -------------------------
 key ctrl KeyK
@@ -95,7 +96,7 @@ wait document.getElementById('findbar').hidden
 # --- with nothing typed, what ran last comes first --------------------------
 key ctrl KeyK
 wait document.querySelector('#cmdk-list .cmdk-group').textContent === 'Recent'
-expect Array.prototype.map.call(document.querySelectorAll('#cmdk-list [role="group"]:first-child .cmdk-item'), function(r){return r.getAttribute('data-cmd');}).join(',') === 'find,panel-production'
+expect Array.prototype.map.call(document.querySelectorAll('#cmdk-list [role="group"]:first-child .cmdk-item'), function(r){return r.getAttribute('data-cmd');}).join(',') === 'find,workspace-production'
 expect document.querySelectorAll('#cmdk-list .cmdk-item[data-cmd="find"]').length === 1
 # Enter on an unavailable command does nothing
 type gear packing

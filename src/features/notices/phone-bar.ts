@@ -5,7 +5,8 @@ const PANEL_CLOSERS: [string, string][] = [
   ["gear-panel", "gear-close"],
   ["broll-panel", "broll-close"],
   ["comments-panel", "comments-panel-close"],
-  ["history-panel", "history-close"]
+  ["history-panel", "history-close"],
+  ["workspace", "btn-split"]
 ];
 
 const COUNT_WORDS: Record<string, [string, string]> = {

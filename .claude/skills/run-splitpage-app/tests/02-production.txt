@@ -12,7 +12,7 @@ press  Another shot of the [boom pole] in the {kitchen}.
 sleep 500
 expect document.querySelectorAll('#rows .tag-anchor').length == 4
 
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 sleep 500
 expect !document.getElementById('production-panel').hidden

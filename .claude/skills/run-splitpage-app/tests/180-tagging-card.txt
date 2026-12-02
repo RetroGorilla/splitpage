@@ -105,7 +105,7 @@ sleep 300
 expect document.getElementById('find-count').textContent == 1 of 1
 jsclick #find-close
 sleep 200
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 sleep 500
 expect document.getElementById('production-panel').hidden == false
@@ -115,7 +115,7 @@ expect document.querySelector('#production-list').textContent.indexOf('lens flar
 # --- it moves left of an open side panel, and back ------------------------------
 expect window.__rect().right <= document.getElementById('production-panel').getBoundingClientRect().left - 16
 expect window.__rect().left >= 0
-jsclick #btn-split
+eval (!document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 500
 expect document.getElementById('production-panel').hidden == true
 expect Math.abs(document.documentElement.clientWidth - window.__rect().right - 20) <= 1

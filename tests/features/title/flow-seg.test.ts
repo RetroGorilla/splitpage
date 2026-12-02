@@ -80,19 +80,20 @@ test("from the writer every step but Write runs its action, Production included"
   assert.deepEqual(s.calls, [{ id: "workspace-production", source: "button" }, { id: "split", source: "button" }]);
 });
 
-test("opening or closing the Production panel elsewhere keeps the workspace in step", async (t) => {
+test("the Production side panel opening or closing leaves the workspace step alone", async (t) => {
   const s = setup();
   t.after(() => { s.mounted.dispose(); s.h.window.close(); });
   const panel = s.h.el("production-panel");
   panel.hidden = false;
   await settle();
-  assert.equal(s.ws.workspace.stored(), "production");
-  assert.deepEqual(s.pressed(), ["btn-production"]);
+  assert.equal(s.ws.workspace.stored(), "split");
+  assert.deepEqual(s.pressed(), ["btn-split"]);
   s.ws.workspace.set("post");
   panel.hidden = true;
   await settle();
-  assert.equal(s.ws.workspace.stored(), "split");
-  assert.deepEqual(s.pressed(), ["btn-split"]);
+  assert.equal(s.ws.workspace.stored(), "post");
+  assert.deepEqual(s.pressed(), ["btn-post"]);
+  assert.deepEqual(s.ws.sets, ["post"]);
 });
 
 test("the Post badge counts post items once edits settle, and hides at zero", async (t) => {

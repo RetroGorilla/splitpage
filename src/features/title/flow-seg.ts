@@ -16,7 +16,6 @@ const STEP_BUTTONS: readonly (readonly [FlowStep, string])[] = [
   ["post", "btn-post"]
 ];
 
-const PRODUCTION_PANEL = "production-panel";
 const BADGE_SETTLE_MS = 400;
 
 export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: () => void; dispose: () => void } {
@@ -44,15 +43,6 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
     badge.hidden = count === 0;
   }
 
-  function followPanel(): void {
-    const panel = document.getElementById(PRODUCTION_PANEL);
-    if (!panel) return;
-    const stored = ports.workspace.stored();
-    if (!panel.hidden && stored === "split") ports.workspace.set("production");
-    else if (panel.hidden && stored !== "split") ports.workspace.set("split");
-    refresh();
-  }
-
   let badgeTimer = 0;
   function scheduleBadge(): void {
     if (!life.active()) return;
@@ -71,13 +61,6 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
   life.release(ports.workspace.onChange(refresh));
   life.release(ports.onDocumentChange(scheduleBadge));
   life.release(function () { if (badgeTimer) window.clearTimeout(badgeTimer); badgeTimer = 0; });
-  const panel = document.getElementById(PRODUCTION_PANEL);
-  const Observer = (window as Window & typeof globalThis).MutationObserver;
-  if (panel && typeof Observer === "function") {
-    const observer = new Observer(followPanel);
-    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-    life.release(function () { observer.disconnect(); });
-  }
   life.release(function () { body.removeAttribute("data-flow-step"); });
   refresh();
   refreshBadge();

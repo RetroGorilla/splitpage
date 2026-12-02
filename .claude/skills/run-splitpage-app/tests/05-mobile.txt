@@ -86,10 +86,17 @@ expect document.querySelectorAll('#rows .visual-cell .tag-anchor').length == 1
 # Production from the bottom bar: it clicks the header's button, which a
 # phone does not draw (#169, B-Phone)
 click #phone-bar [data-for="btn-production"]
+wait !document.getElementById('workspace').hidden
+expect document.querySelector('#phone-bar [data-for="btn-production"]').getAttribute('aria-current') == page
+expect !document.querySelector('#phone-bar [data-for="script"]').hasAttribute('aria-current')
+expect document.documentElement.scrollWidth <= innerWidth
+click #phone-bar [data-for="script"]
+wait document.getElementById('workspace').hidden
+expect document.querySelector('#phone-bar [data-for="script"]').getAttribute('aria-current') == page
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 sleep 600
 expect document.querySelectorAll('#production-list .tag-entity').length >= 1
-expect document.querySelector('#phone-bar [data-for="btn-production"]').getAttribute('aria-current') == page
 expect !document.querySelector('#phone-bar [data-for="script"]').hasAttribute('aria-current')
 # a sheet from the top of the screen down to the bar, which stays
 expect Math.round(document.getElementById('production-panel').getBoundingClientRect().top) == 0
@@ -180,7 +187,7 @@ eval (function(){var m=document.getElementById('cmdk');m.dispatchEvent(new Mouse
 sleep 300
 expect document.getElementById('cmdk').hidden
 # the panel back over the screen, for the writer's check below
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 400
 expect !document.getElementById('production-panel').hidden
 

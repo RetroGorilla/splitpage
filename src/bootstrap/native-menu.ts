@@ -6,7 +6,7 @@ import { screen } from "./wiring/ports/screen.ts";
 
 const HEADER_ACTIONS: Readonly<Record<string, string>> = {
   "save": "save",
-  "toggle-production": "panel-production",
+  "toggle-production": "workspace-production",
   "toggle-gear": "panel-gear",
   "toggle-comments": "panel-comments",
   "write": "write",

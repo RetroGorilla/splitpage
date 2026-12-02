@@ -15,7 +15,7 @@ export interface TagSheetNavigation {
 }
 
 export interface TagSheetInspector {
-  readonly inspect: (host: HTMLElement, key: string) => void;
+  readonly inspectItem: (host: HTMLElement, key: string) => void;
   readonly refresh: (host: HTMLElement, key: string) => void;
   readonly dispose: () => void;
 }
@@ -357,7 +357,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   }
 
   return Object.freeze({
-    inspect,
+    inspectItem: inspect,
     refresh,
     dispose: () => { release(); renaming = null; armed = null; }
   });

@@ -131,7 +131,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
         });
       },
       hasItem: key => pool().some(item => item.key === key),
-      inspect: (host, key) => { inspector.inspect(host, key); },
+      inspectItem: (host, key) => { inspector.inspectItem(host, key); },
       refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },

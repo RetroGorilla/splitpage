@@ -138,7 +138,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   }
 
   function renderInspector(sameView: boolean): void {
-    if (inspection === null || !view?.inspect) {
+    if (inspection === null || !view?.inspectItem) {
       inspector.remove();
       inspectorBody.replaceChildren();
       renderedInspection = null;
@@ -157,11 +157,32 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     if (inspector.parentNode !== split) split.append(inspector);
     inspectorBody.replaceChildren();
     renderedInspection = inspection;
-    view.inspect(inspectorBody, inspection);
+    view.inspectItem(inspectorBody, inspection);
+  }
+
+  const timers: Window = window;
+  let pressing = false;
+  let renderHeld = false;
+  let heldTimer = 0;
+
+  function endPress(): void {
+    if (!pressing) return;
+    pressing = false;
+    if (!renderHeld || heldTimer) return;
+    heldTimer = timers.setTimeout(() => {
+      heldTimer = 0;
+      if (!renderHeld || pressing) return;
+      render();
+    }, 0);
   }
 
   function render(): void {
     if (!lifetime.active()) return;
+    if (pressing) {
+      renderHeld = true;
+      return;
+    }
+    renderHeld = false;
     const nextKind = ports.getKind();
     const views = nextKind === null ? [] : ports.getViews(nextKind);
     const requestedId = nextKind === null ? undefined : ports.getViewId(nextKind);
@@ -172,7 +193,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       if (!lifetime.active()) return;
     }
     if (kind !== nextKind) search.value = "";
-    if (!sameView || !nextView?.inspect || (inspection !== null && nextView.hasItem?.(inspection) === false)) inspection = null;
+    if (!sameView || !nextView?.inspectItem || (inspection !== null && nextView.hasItem?.(inspection) === false)) inspection = null;
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
@@ -214,7 +235,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   }
 
   function openInspector(id: string): void {
-    if (!lifetime.active() || !view?.inspect) return;
+    if (!lifetime.active() || !view?.inspectItem) return;
     const focusWasInList = list.contains(document.activeElement);
     inspection = id;
     render();
@@ -268,6 +289,14 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   lifetime.listen(csv, "click", () => { if (kind && view) ports.exportCsv?.(kind, view.id); });
   lifetime.listen(print, "click", () => { if (kind && view) ports.print?.(kind, view.id); });
   lifetime.listen(close, "click", closeInspector);
+  lifetime.listen(sheet, "pointerdown", () => { pressing = true; }, true);
+  lifetime.listen(window, "pointerup", endPress, true);
+  lifetime.listen(window, "pointercancel", endPress, true);
+  lifetime.listen(window, "blur", endPress);
+  lifetime.release(() => {
+    if (heldTimer) timers.clearTimeout(heldTimer);
+    heldTimer = 0;
+  });
   lifetime.listen(document, "keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || inspection === null) return;
     const focused = document.activeElement;

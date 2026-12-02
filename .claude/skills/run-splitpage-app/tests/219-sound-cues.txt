@@ -107,7 +107,7 @@ shot 219-cue-prompter
 jsclick #pp-close
 wait document.getElementById('prompter').hidden
 
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 sleep 400
 jsclick #production-panel .prep-requirements-toggle

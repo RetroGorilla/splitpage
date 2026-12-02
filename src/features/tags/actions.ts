@@ -8,7 +8,7 @@ import type { NoticePort } from "../../application/effects/ports.ts";
 import { cleanMarks } from "../../core/text/runs.ts";
 
 export function tagPanelActions(current: () => TagPanelMount | null, screen: () => ScreenState, panels: Pick<SidePanels, "close">): ActionDefinition[] {
-  function panel(id: string, label: string, buttonId: string, panelId: string, words: string, open: (owner: TagPanelMount) => void): ActionDefinition {
+  function panel(id: string, label: string, buttonId: string, panelId: string, words: string, open: (owner: TagPanelMount) => void, listed = true): ActionDefinition {
     return {
       id,
       label,
@@ -19,7 +19,7 @@ export function tagPanelActions(current: () => TagPanelMount | null, screen: () 
         if (!current()) return { enabled: false };
         const button = document.getElementById(buttonId);
         const availability = firstRefusal(availableUnless(["loading"], screen()), availableUnless(EVERY_OVERLAY, screen()));
-        return button !== null && !button.hidden ? availability : { ...availability, visible: false };
+        return listed && button !== null && !button.hidden ? availability : { ...availability, visible: false };
       },
       run: () => {
         const owner = current();
@@ -32,7 +32,7 @@ export function tagPanelActions(current: () => TagPanelMount | null, screen: () 
   }
   return [
     panel("panel-production", "Production panel", "btn-production", "production-panel",
-      "breakdown tags props locations cast show hide toggle", (owner) => { owner.openProductionPanel(); }),
+      "breakdown tags props locations cast show hide toggle", (owner) => { owner.openProductionPanel(); }, false),
     panel("panel-gear", "Gear panel", "btn-gear", "gear-panel",
       "gear equipment kit camera show hide toggle", (owner) => { owner.openGearPanel(); })
   ];

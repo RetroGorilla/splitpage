@@ -31,12 +31,13 @@ export const FORMATS = [
   { id: "pdf print page", label: "PDF: print page HTML" },
   { id: "packing-gear print page", label: "Gear packing list PDF: print page HTML" },
   { id: "packing-prop print page", label: "Props packing list PDF: print page HTML" },
-  { id: "b-roll pdf print page", label: "B-roll shot list PDF: print page HTML" }
+  { id: "b-roll pdf print page", label: "B-roll shot list PDF: print page HTML" },
+  { id: "breakdown pdf print page", label: "Breakdown PDF: print page HTML" }
 ];
 
 export const NOT_COMPARED = [
   {
-    what: "PDF bytes (pdf, packing-gear, packing-prop, b-roll pdf)",
+    what: "PDF bytes (pdf, packing-gear, packing-prop, b-roll pdf, breakdown pdf)",
     why: "the browser's print dialog or Electron's printToPDF renders them from the print page compared above; neither runs here",
     covered: "browser suite 384-browser-print, desktop/test/print-pdf.test.mjs, tests/adapters/formats/list-print.test.mjs"
   },

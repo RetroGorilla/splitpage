@@ -16,6 +16,7 @@ import { BROLL_SHEET_COLUMNS, createBrollSheetView } from "../../../src/features
 import type { BrollSheetRenderContext } from "../../../src/features/broll/sheet.ts";
 import { noteLinks } from "../../../src/features/broll/sheet-inspector.ts";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
+import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -135,7 +136,7 @@ function fixture() {
     view.render(list, ctx);
     if (state.inspected === null) { insp.replaceChildren(); return; }
     if (insp.querySelector(".broll-insp") && insp.contains(win.document.activeElement)) view.refreshInspector(insp, state.inspected);
-    else { insp.replaceChildren(); view.inspect(insp, state.inspected); }
+    else { insp.replaceChildren(); view.inspectItem(insp, state.inspected); }
   }
 
   function startSelect(): void {
@@ -470,4 +471,43 @@ test("b-roll inspector: a note typed and restored by hand stops overriding the s
   f.render();
   assert.equal(f.q(f.row("gulls"), ".broll-sheet-c-notes").textContent, "Changed elsewhere");
   assert.equal((f.q(f.insp, ".broll-insp-notes") as HTMLTextAreaElement).value, "Changed elsewhere");
+});
+
+test("b-roll sheet in the workspace shell: saving Notes as the box loses focus keeps the next row and Filmed box under the pointer", async () => {
+  const f = fixture();
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
+  const settle = (): Promise<void> => new Promise(resolve => { win.setTimeout(resolve, 0); });
+  const row = (id: string): HTMLTableRowElement => f.q(host, 'tr.srow[data-id="' + id + '"]') as HTMLTableRowElement;
+  try {
+    row("gulls").click();
+    const notes = f.q(host, '.broll-insp-notes[data-id="gulls"]') as HTMLTextAreaElement;
+    notes.focus();
+    f.type(notes, "Long lens");
+    const next = row("kite");
+    f.fire(next, "pointerdown");
+    f.fire(notes, "change");
+    assert.equal(f.stored("gulls").notes, "Long lens");
+    assert.ok(next.isConnected, "the row pressed is still the one under the pointer");
+    f.fire(next, "pointerup");
+    next.click();
+    assert.ok(host.querySelector('.broll-insp-notes[data-id="kite"]'), "the click opened the next shot");
+    await settle();
+
+    const box = f.q(host, '.broll-insp-notes[data-id="kite"]') as HTMLTextAreaElement;
+    box.focus();
+    f.type(box, "Wait for wind");
+    const filmed = f.q(row("extra"), ".broll-sheet-filmed") as HTMLInputElement;
+    f.fire(filmed, "pointerdown");
+    f.fire(box, "change");
+    assert.ok(filmed.isConnected);
+    f.fire(filmed, "pointerup");
+    filmed.click();
+    assert.equal(f.stored("kite").notes, "Wait for wind");
+    assert.equal(f.stored("extra").status, "shot");
+  } finally {
+    shell.dispose();
+    host.remove();
+  }
 });

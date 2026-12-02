@@ -13,7 +13,7 @@
 
 open
 viewport 1400 900
-eval (function(){ window.D = window.__desktopTest; window.__picked = []; window.showSaveFilePicker = function () { window.__picked.push('save'); return Promise.reject(new DOMException('cancelled', 'AbortError')); }; window.showOpenFilePicker = function () { window.__picked.push('open'); return Promise.reject(new DOMException('cancelled', 'AbortError')); }; window.__take = function () { var p = window.__picked.join(','); window.__picked = []; return p; }; window.__shown = function (id) { var e = document.getElementById(id); return !!e && !e.hidden; }; window.__toasts = function () { var t = Array.prototype.map.call(document.querySelectorAll('#toast-host .toast'), function (x) { return x.textContent; }).join('|'); document.getElementById('toast-host').innerHTML = ''; return t; }; window.__hide = function () { return localStorage.getItem('splitpage-hide-shot') || '0'; }; window.__run = function (cmd) { D.runMenuCommand(cmd); return true; }; window.__panels = function () { return ['production-panel', 'gear-panel', 'comments-panel', 'history-panel'].filter(__shown).join(','); }; window.__tidy = function () { if (__shown('export-modal')) document.getElementById('export-close').click(); if (__shown('cmdk')) document.getElementById('cmdk-close').click(); if (__shown('findbar')) document.getElementById('find-close').click(); [['production-panel', 'btn-production'], ['gear-panel', 'btn-gear'], ['comments-panel', 'btn-comments'], ['history-panel', 'history-close']].forEach(function (p) { if (__shown(p[0])) document.getElementById(p[1]).click(); }); window.__h0 = __hide(); __take(); __toasts(); return true; }; window.__toastUp = function () { return document.querySelectorAll('#toast-host .toast').length > 0; }; window.__pickedAny = function () { return window.__picked.length > 0; }; window.__settled = function () { return document.getAnimations().every(function (a) { return a.playState === 'finished' || a.playState === 'idle' || a.effect.getTiming().iterations === Infinity; }); }; return !!(D && D.runMenuCommand); })()
+eval (function(){ window.D = window.__desktopTest; window.__picked = []; window.showSaveFilePicker = function () { window.__picked.push('save'); return Promise.reject(new DOMException('cancelled', 'AbortError')); }; window.showOpenFilePicker = function () { window.__picked.push('open'); return Promise.reject(new DOMException('cancelled', 'AbortError')); }; window.__take = function () { var p = window.__picked.join(','); window.__picked = []; return p; }; window.__shown = function (id) { var e = document.getElementById(id); return !!e && !e.hidden; }; window.__toasts = function () { var t = Array.prototype.map.call(document.querySelectorAll('#toast-host .toast'), function (x) { return x.textContent; }).join('|'); document.getElementById('toast-host').innerHTML = ''; return t; }; window.__hide = function () { return localStorage.getItem('splitpage-hide-shot') || '0'; }; window.__run = function (cmd) { D.runMenuCommand(cmd); return true; }; window.__panels = function () { return ['production-panel', 'gear-panel', 'comments-panel', 'history-panel'].filter(__shown).join(','); }; window.__tidy = function () { if (__shown('export-modal')) document.getElementById('export-close').click(); if (__shown('cmdk')) document.getElementById('cmdk-close').click(); if (__shown('findbar')) document.getElementById('find-close').click(); if (__shown('workspace')) document.getElementById('btn-split').click(); [['production-panel', 'btn-production'], ['gear-panel', 'btn-gear'], ['comments-panel', 'btn-comments'], ['history-panel', 'history-close']].forEach(function (p) { if (__shown(p[0])) document.getElementById(p[1]).click(); }); window.__h0 = __hide(); __take(); __toasts(); return true; }; window.__toastUp = function () { return document.querySelectorAll('#toast-host .toast').length > 0; }; window.__pickedAny = function () { return window.__picked.length > 0; }; window.__settled = function () { return document.getAnimations().every(function (a) { return a.playState === 'finished' || a.playState === 'idle' || a.effect.getTiming().iterations === Infinity; }); }; return !!(D && D.runMenuCommand); })()
 
 # --- with nothing open, each command acts -----------------------------------
 eval __tidy()
@@ -43,9 +43,12 @@ wait __hide() !== window.__h0
 eval __run('toggle-hide-shot')
 wait __hide() === window.__h0
 eval __run('toggle-production')
-wait __panels() === 'production-panel'
+wait __shown('workspace') && __panels() === ''
 eval __run('toggle-production')
-wait __panels() === ''
+sleep 200
+expect __shown('workspace')
+eval __tidy()
+wait !__shown('workspace')
 eval __run('history')
 wait __panels() === 'history-panel'
 eval __tidy()
@@ -241,9 +244,6 @@ eval __run('present')
 wait __toastUp()
 expect !__shown('prompter')
 expect __toasts() === 'Close the writer first.'
-eval __run('toggle-production')
-wait __toastUp()
-expect __toasts() === 'Close the writer first.'
 eval __run('toggle-gear')
 wait __toastUp()
 expect __toasts() === 'Close the writer first.'
@@ -299,9 +299,12 @@ eval __tidy()
 jsclick #btn-save
 wait __pickedAny()
 expect __take() === 'save'
-jsclick #wr-close
-wait document.getElementById('writer').hidden
+eval __run('toggle-production')
+wait document.getElementById('writer').hidden && __shown('workspace')
+expect __toasts().indexOf('first.') === -1
 wait __settled()
+eval __tidy()
+wait !__shown('workspace')
 
 # why: #350 permits Find in Present; the other foreground restrictions still apply.
 jsclick #btn-present

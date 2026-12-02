@@ -44,7 +44,7 @@ function fixture(t: TestContext) {
   const items: WorkspaceView = {
     ...makeView("items", "Items"),
     count: () => 0,
-    inspect: (body, id) => { body.textContent = `Editing ${id}`; },
+    inspectItem: (body, id) => { body.textContent = `Editing ${id}`; },
     isColsCustom: () => customColumns,
     resetCols: () => { resets++; customColumns = false; },
     supportsSelect: true,
@@ -111,6 +111,43 @@ function fixture(t: TestContext) {
     context: () => { assert.ok(context); return context; }
   };
 }
+
+test("a render asked for during a press in the sheet waits for the press to end, so the click lands on the row pressed", async (t) => {
+  const f = fixture(t);
+  const shell = f.mount();
+  const settle = (): Promise<void> => new Promise((resolve) => { f.window.setTimeout(resolve, 0); });
+  const press = (target: Element, type: string): void => { target.dispatchEvent(new f.window.Event(type, { bubbles: true })); };
+  const row = f.find(".stbl-wrap button");
+  const before = f.rendered.length;
+  press(row, "pointerdown");
+  shell.render();
+  assert.equal(f.rendered.length, before, "nothing is rebuilt under the pointer");
+  assert.ok(row.isConnected);
+  press(row, "pointerup");
+  row.click();
+  assert.equal(f.rendered.length, before + 1, "the click's own render runs at once");
+  assert.equal(shell.inspectedId(), "row-1");
+  assert.equal(f.find(".sheet-insp-body").textContent, "Editing row-1");
+  await settle();
+  assert.equal(f.rendered.length, before + 1, "the held render is not run twice");
+
+  const next = f.find(".stbl-wrap button");
+  press(next, "pointerdown");
+  shell.render();
+  shell.render();
+  assert.equal(f.rendered.length, before + 1);
+  press(next, "pointercancel");
+  assert.equal(f.rendered.length, before + 1);
+  await settle();
+  assert.equal(f.rendered.length, before + 2, "a held render runs once after the press ends with no click");
+
+  press(f.find(".stbl-wrap button"), "pointerdown");
+  shell.render();
+  shell.dispose();
+  press(f.window.document.body, "pointerup");
+  await settle();
+  assert.equal(f.rendered.length, before + 2, "nothing runs after dispose");
+});
 
 test("renders accessible tabs and preserves scroll only within the same view and workspace", (t) => {
   const f = fixture(t);
@@ -246,7 +283,7 @@ test("Escape leaves inspection open for editable fields, composition and handled
   const editable = f.document.createElement("div");
   editable.setAttribute("contenteditable", "plaintext-only");
   editable.tabIndex = 0;
-  f.items.inspect = (body) => { body.append(notes, choice, editable); };
+  f.items.inspectItem = (body) => { body.append(notes, choice, editable); };
   const shell = f.mount();
   shell.openInspector("row-1");
 
@@ -272,9 +309,9 @@ test("clears a deleted inspection before rendering the list", (t) => {
   const f = fixture(t);
   const items = new Set(["row-1"]);
   f.items.hasItem = (id) => items.has(id);
-  assert.ok(f.items.inspect);
-  const inspected = t.mock.fn(f.items.inspect);
-  f.items.inspect = inspected;
+  assert.ok(f.items.inspectItem);
+  const inspected = t.mock.fn(f.items.inspectItem);
+  f.items.inspectItem = inspected;
   const shell = f.mount();
   shell.openInspector("row-1");
   assert.equal(f.context().inspectedId, "row-1");
@@ -290,7 +327,7 @@ test("clears a deleted inspection before rendering the list", (t) => {
 for (const refreshInPlace of [false, true]) {
   test(`preserves the inspector draft and selection ${refreshInPlace ? "with" : "without"} an in-place refresh callback`, (t) => {
     const f = fixture(t);
-    f.items.inspect = (body, id) => {
+    f.items.inspectItem = (body, id) => {
       const status = f.document.createElement("span");
       status.textContent = id;
       const notes = f.document.createElement("input");

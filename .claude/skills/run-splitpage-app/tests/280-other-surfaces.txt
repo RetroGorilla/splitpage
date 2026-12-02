@@ -79,10 +79,13 @@ expect !document.getElementById('file-menu').hidden
 eval D.runMenuCommand('toggle-production'); true
 sleep 300
 expect document.getElementById('file-menu').hidden
-expect __shown('production-panel')
+expect __shown('workspace') && !__shown('production-panel')
 eval D.runMenuCommand('toggle-production'); true
 sleep 300
-expect !__shown('production-panel')
+expect __shown('workspace')
+jsclick #btn-split
+sleep 300
+expect !__shown('workspace')
 eval D.runMenuCommand('toggle-gear'); true
 sleep 300
 expect __shown('gear-panel')

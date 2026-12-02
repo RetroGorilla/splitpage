@@ -68,7 +68,7 @@ expect !!document.querySelector('#rows .row[data-id="'+window.__r2+'"] .cmt-anch
 # is now the very first row, and its still-focused field's mini-toolbar sits
 # right where a real click's coordinates would otherwise land
 eval document.activeElement.blur()
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 500
 jsclick #production-modes [data-group="scene"]
 sleep 300

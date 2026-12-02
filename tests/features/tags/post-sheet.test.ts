@@ -75,7 +75,7 @@ test("the inspector path field writes live, syncs the table cell and routes Open
   const { set, byId } = views(h);
   const all = byId("all");
   all.render(h.list, h.ctx);
-  all.inspect?.(h.inspectorHost, "vfx title card");
+  all.inspectItem?.(h.inspectorHost, "vfx title card");
   const host = h.inspectorHost;
   assert.match(host.querySelector('label[for$="-notes"]')?.textContent ?? "", /Edit notes & links/);
   const open = () => host.querySelector<HTMLButtonElement>('[data-act="open-path"]');
@@ -112,7 +112,7 @@ test("a held path draft refills the path field", () => {
   const h = sheetFixture();
   h.drafts.set("path|vfx explosion", "edit/draft.mov");
   const { set, byId } = views(h);
-  byId("all").inspect?.(h.inspectorHost, "vfx explosion");
+  byId("all").inspectItem?.(h.inspectorHost, "vfx explosion");
   const input = h.inspectorHost.querySelector<HTMLInputElement>('[data-field="path"]');
   assert.equal(input?.value, "edit/draft.mov");
   assert.equal(input?.getAttribute("data-unsaved"), "true");
@@ -124,7 +124,7 @@ test("Browse… picks a file and writes it through setPath", async () => {
   const { set, byId } = views(h);
   const all = byId("all");
   all.render(h.list, h.ctx);
-  all.inspect?.(h.inspectorHost, "vfx title card");
+  all.inspectItem?.(h.inspectorHost, "vfx title card");
   click(h.inspectorHost.querySelector('[data-act="browse"]'));
   await settle();
   assert.equal(h.picks(), 1);
@@ -136,7 +136,7 @@ test("Browse… picks a file and writes it through setPath", async () => {
 test("a cancelled pick writes nothing, and Browse… is hidden when picking is unavailable", async () => {
   const cancelled = sheetFixture({ picked: null });
   const first = views(cancelled);
-  first.byId("all").inspect?.(cancelled.inspectorHost, "vfx title card");
+  first.byId("all").inspectItem?.(cancelled.inspectorHost, "vfx title card");
   click(cancelled.inspectorHost.querySelector('[data-act="browse"]'));
   await settle();
   assert.deepEqual(cancelled.calls, []);
@@ -144,7 +144,7 @@ test("a cancelled pick writes nothing, and Browse… is hidden when picking is u
 
   const h = sheetFixture({ canPick: false });
   const { set, byId } = views(h);
-  byId("all").inspect?.(h.inspectorHost, "vfx title card");
+  byId("all").inspectItem?.(h.inspectorHost, "vfx title card");
   assert.ok(h.inspectorHost.querySelector('[data-act="open-path"]'));
   assert.equal(h.inspectorHost.querySelector('[data-act="browse"]'), null);
   set.dispose();
@@ -197,7 +197,7 @@ test("dispose stops path clicks and inspector writes", () => {
   const { set, byId } = views(h);
   const all = byId("all");
   all.render(h.list, h.ctx);
-  all.inspect?.(h.inspectorHost, "sound boom");
+  all.inspectItem?.(h.inspectorHost, "sound boom");
   set.dispose();
   click(h.list.querySelector(".path-link"));
   click(h.inspectorHost.querySelector('[data-act="open-path"]'));

@@ -266,7 +266,7 @@ expect window.__basePad < 200
 # of its own (as a drag would leave it) for the switch below to be a switch
 # between two widths at all.
 eval (function(){localStorage.setItem('splitpage-panel-widths', JSON.stringify({'comments-panel': 400}));return true;})()
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 expect document.body.classList.contains('panel-open')
 expect getComputedStyle(document.getElementById('root')).transitionDuration == 0.18s
 expect window.__openW() == 488
@@ -305,7 +305,7 @@ expect window.__pad() === window.__basePad
 # fifth of a second behind the edge under the pointer. Driven with synthetic
 # mousedown/mousemove/mouseup, the same way 50-panel-resize.txt drives one.
 # =============================================================================
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 400
 expect window.__pad() == 508
 # the header row keeps the window's width over the open panel (#169): it

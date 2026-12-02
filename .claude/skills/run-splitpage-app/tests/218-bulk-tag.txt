@@ -61,7 +61,7 @@ expect F.state().rows[2].visualText.indexOf('<a href="https://e.x/"') !== -1
 expect F.state().rows[0].audioText == The drone hums.
 expect U.sizes().undo === window.__n + 1
 # the Production panel's count follows
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait document.querySelector('#production-list') && document.querySelector('#production-list').textContent.indexOf('drone') !== -1
 eval document.activeElement && document.activeElement.blur && document.activeElement.blur()

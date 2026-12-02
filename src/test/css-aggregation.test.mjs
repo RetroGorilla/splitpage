@@ -116,7 +116,8 @@ test("CSS aggregation preserves listed order, separators and single-file bytes",
     "src/styles/overrides.css",
     "src/features/tags/styles-outline.css",
     "src/features/title/styles-flow-seg.css",
-    "src/features/sidekick/styles.css"
+    "src/features/sidekick/styles.css",
+    "src/features/workspace/styles.css"
   ]);
   assert.equal(cssInputs[0], "src/styles/base.css");
   assert.equal(appCss(), cssInputs.map((path) => readFileSync(new URL(path, repoUrl), "utf8")).join("\n"));

@@ -15,7 +15,7 @@ export interface BrollShotInspectorHooks {
 }
 
 export interface BrollShotInspector {
-  readonly inspect: (host: HTMLElement, id: string) => void;
+  readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refresh: (host: HTMLElement, id: string) => void;
   readonly liveNote: (id: string) => string | null;
 }
@@ -441,7 +441,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   return {
-    inspect,
+    inspectItem: inspect,
     refresh(host, id) {
       const root = host.querySelector<HTMLElement>(":scope > .broll-insp");
       const e = writers.entry(id);

@@ -5,6 +5,7 @@ import { panelWidths } from "./preferences-owner.ts";
 import { mountScriptPlace } from "../../features/panels/script-place.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { newTabControls } from "./newtab.ts";
+import { closeWorkspace } from "./ports/workspace.ts";
 
 const scriptPlace = owned<ReturnType<typeof mountScriptPlace>>();
 
@@ -34,10 +35,17 @@ export function mountSidePanelsFeature(): void {
     ids: SIDE_PANEL_IDS,
     buttons: PANEL_BUTTONS,
     readWidth: panelWidthNow,
-    holdPlace: () => scriptPlace.owner()?.holdScriptPlace(),
+    holdPlace: () => {
+      closeWorkspace();
+      scriptPlace.owner()?.holdScriptPlace();
+    },
     opening: (open) => scriptPlace.owner()?.sidePanelOpening(open)
   });
-  const stops = [startSidePanels(panels), panels.registerPage("newtab-page", () => { newTabControls()?.closeNewTabPage(); })];
+  const stops = [
+    startSidePanels(panels),
+    panels.registerPage("newtab-page", () => { newTabControls()?.closeNewTabPage(); }),
+    panels.registerPage("workspace", () => { closeWorkspace(); })
+  ];
   stopSidePanels = () => {
     while (stops.length) stops.pop()?.();
   };
