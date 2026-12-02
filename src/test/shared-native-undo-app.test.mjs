@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -9,6 +10,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { domToPos, posToDom, readSelection } from "../features/common/cell-dom.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
+import { bytesForSync } from "../adapters/storage/02c-blobs.ts";
 import { scriptCellOf, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { enterSharedSession, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
@@ -2917,6 +2919,23 @@ test("Writer: copying a heading selection leaves the document, selection and und
   assert.equal(show.mock.callCount(), 0);
 });
 
+test("Writer: Copy includes selected typing still in the buffer without flushing it", async t => {
+  const show = await enter(t, twoBeats), view = writer(t), value = new Map();
+  view.caret("r1", 5);
+  typeKeys(root(), "X");
+  view.caret("r1", 6, 5);
+  const copy = new window.Event("copy", { bubbles: true, cancelable: true });
+  Object.defineProperty(copy, "clipboardData", { value: { setData: (type, text) => value.set(type, text) } });
+  assert.equal(root().dispatchEvent(copy), false);
+  assert.equal(value.get("text/plain"), "X");
+  assert.equal(JSON.parse(value.get("application/x-splitpage-flow")).text, "X");
+  assert.deepEqual([app(), peer()], ["Hello", "Hello"]);
+  assert.deepEqual(view.at(), ["r1", 6, 5]);
+  await flushed();
+  assert.deepEqual([app(), peer()], ["HelloX", "HelloX"]);
+  assert.equal(show.mock.callCount(), 0);
+});
+
 for (const htmlOnly of [false, true]) {
   test("Writer: pasting a copied whole beat keeps its marks and Visual on both peers via " + (htmlOnly ? "HTML" : "custom MIME"), async t => {
     const rows = [{ id: "r1", audioText: "<strong>Hello</strong>", visualText: "Shot" }, { id: "r2", audioText: "World" }];
@@ -2971,15 +2990,28 @@ test("Writer: a pasted beat requiring a new comment leaves the selection and bot
   const before = hook.read();
   view.caret("r1", 3, 1);
   const selected = view.flow.selection(), event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const bytes = Buffer.from([255,216,255,192,0,17,8,0,2,0,7,3,1,34,0,2,17,1,3,17,1,255,217]);
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const imageRef = { sha256: sha, width: 7, height: 2, mime: "image/jpeg" };
   const payload = { format: "splitpage-flow", version: 1, text: "New", wholeIds: ["r"], headers: [],
-    beats: { format: "splitpage-scenes", version: 1, rows: [{ id: "r", audioText: "New" }],
+    beats: { format: "splitpage-scenes", version: 1, rows: [{ id: "r", audioText: "New", imageRef }],
+      blobs: { [sha]: "data:image/jpeg;base64," + bytes.toString("base64") },
       comments: [{ id: "note", rowId: "r", body: "Keep this note", author: "Anne" }] } };
   Object.defineProperty(event, "clipboardData", { value: { types: ["application/x-splitpage-flow", "text/plain"],
     getData: type => type === "application/x-splitpage-flow" ? JSON.stringify(payload) : type === "text/plain" ? "New" : "" } });
+  assert.equal(bytesForSync(sha), null);
   assert.equal(root().dispatchEvent(event), false);
   assert.deepEqual(view.flow.selection(), selected);
   assert.deepEqual(hook.read(), before);
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+  assert.equal(bytesForSync(sha), null);
+  payload.beats.comments = [];
+  view.caret("r1", 0);
+  assert.equal(root().dispatchEvent(event), false);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app.rows[0].imageRef, imageRef);
+  assert.deepEqual(hook.read().peer.rows[0].imageRef, imageRef);
+  assert.deepEqual(bytesForSync(sha), new Uint8Array(bytes));
 });
 
 const outOfScope = [

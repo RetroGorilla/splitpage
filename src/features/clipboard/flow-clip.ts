@@ -47,16 +47,18 @@ export function copyFlowClipboard(doc: DocumentView, range: FlowRange, data: Pic
 }
 
 export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pick<DataTransfer, "getData">, ports: FlowPorts,
-  inertBody: (html: string) => ParentNode, migrate: (input: unknown) => ValidatedDocument): FlowOutcome | undefined {
+  inertBody: (html: string) => ParentNode, migrate: (input: unknown) => ValidatedDocument,
+  stagePictures?: (save: () => void) => void): FlowOutcome | undefined {
   let wire: unknown;
   const json = data.getData(MIME) || inertBody(data.getData("text/html")).querySelector("[" + ATTR + "]")?.getAttribute(ATTR);
   try { wire = json ? JSON.parse(json) as unknown : null; } catch { return undefined; }
-  const legacy = !json ? beatsOnClipboard(type => data.getData(type)) : null;
+  const parse = (payload: unknown) => parseBeatPayload(payload, stagePictures);
+  const legacy = !json ? beatsOnClipboard(type => data.getData(type), parse) : null;
   if (legacy) wire = { format: "splitpage-flow", version: 1, text: data.getData("text/plain"), wholeIds: legacy.rows.map(row => row.id), headers: [] };
   if (!wire || typeof wire !== "object") return undefined;
   const input = wire as Partial<FlowWirePayload>;
   if (input.format !== "splitpage-flow" || input.version !== 1 || typeof input.text !== "string") return undefined;
-  const clip = legacy ?? (input.beats ? parseBeatPayload(input.beats) : null);
+  const clip = legacy ?? (input.beats ? parse(input.beats) : null);
   if (!legacy && input.beats !== null && !clip) return undefined;
   if (!Array.isArray(input.wholeIds) || !Array.isArray(input.headers)) return undefined;
   const wholeIds: readonly unknown[] = input.wholeIds;

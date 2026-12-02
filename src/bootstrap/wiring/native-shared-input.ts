@@ -1102,7 +1102,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   }
 
   function applyWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
-    beforeWrite?: (doc: DocumentView) => void): void {
+    beforeWrite?: (doc: DocumentView) => void): boolean | undefined {
     if (stopped || draft?.composing) { beforePress(); return; }
     const refusal = admissionRefusal();
     if (refusal) { refuseCommand(refusal); return; }
@@ -1112,6 +1112,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (!selection || JSON.stringify(selection) !== JSON.stringify(range) || !paintIsCurrent()) { session.refuse(STALE); return; }
     const after = writeWriterFlow(range, operation, beforeWrite);
     if (after) control.place(after, true);
+    return !!after;
   }
 
   function captureVisualSelection(range: FlowRange) {
@@ -1653,13 +1654,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const structured = hasFlowClipboardData(data);
       if (structured && !paintIsCurrent()) { session.refuse(STALE); return true; }
       if (!structured && !spansBlocks && !text.includes("\n")) return false;
-      applyWriterFlow(range, (doc, ports, shown) => {
+      let savePictures: (() => void) | undefined;
+      const applied = applyWriterFlow(range, (doc, ports, shown) => {
         if (structured) {
-          const pasted = readSharedWriterPaste(shown, range, data, ports);
+          const pasted = readSharedWriterPaste(shown, range, data, ports, save => { savePictures = save; });
           if (pasted !== undefined) return pasted;
         }
         return text && cleanText(text) === text ? pasteText(doc, range, text.split(/\n+/), ports) : { refused: UNSUPPORTED };
       });
+      if (applied) savePictures?.();
       return true;
     }
     if (!spansBlocks) return false;
@@ -2078,7 +2081,20 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const inputType = input?.inputType;
     const commandInput = input?.cancelable && !input.isComposing;
     const writer = cell?.id === "writer-doc";
-    if (writer && event.type === "copy") return;
+    if (writer && event.type === "copy") {
+      const buffered = draft, data = (event as ClipboardEvent).clipboardData;
+      if (!buffered || buffered.surface !== writerNarration || !data) return;
+      const range = writerControls()?.writerFlowControl()?.selection(), shown = documentReader.current();
+      if (!shown || !range || isCollapsed(range)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try {
+        const audioText = textServices.storedHtmlFromDom(buffered.cell.innerHTML);
+        const rows = shown.rows.map(row => row.id === buffered.beat ? { ...row, audioText } : row);
+        copyFlowClipboard({ ...shown, rows }, range, data, writerFlowPorts, null, migrateRows);
+      } catch (error) { report(error); session.refuse(UNSUPPORTED); }
+      return;
+    }
     const modified = key && (key.ctrlKey || key.metaKey);
     const enter = key?.key === "Enter" && (writer || !modified);
     const line = key ? enter && !modified && !key.altKey && (key.shiftKey || !writer)
