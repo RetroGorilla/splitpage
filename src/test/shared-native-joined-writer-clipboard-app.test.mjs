@@ -17,19 +17,20 @@ const peer = hook.nativePeer;
 const root = () => document.getElementById("writer-doc");
 const point = (rowId, offset) => ({ kind: "beat", rowId, offset });
 
-async function openJoinedWriter(t) {
-  adoptReplacement(migrateRows({ title: "Script", paragraphsDecided: true, rows: [
-    { id: "r1", audioText: "ab" },
-    { id: "r2", audioText: "cd", visualText: "shot" },
-    { id: "r3", audioText: "ef", paragraphStart: true }
-  ] }));
+async function openJoinedWriter(t, rows = [
+  { id: "r1", audioText: "ab" },
+  { id: "r2", audioText: "cd", visualText: "shot" },
+  { id: "r3", audioText: "ef", paragraphStart: true }
+], glue = " ") {
+  adoptReplacement(migrateRows({ title: "Script", paragraphsDecided: true, rows }));
   const writer = writerControls();
   t.after(() => {
     writer.closeWriter();
     if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true });
   });
   assert.deepEqual(await hook.enter(), { ok: true });
-  assert.equal(peer.join("r2", "r1", " ").kind, "written");
+  assert.equal(peer.join("r2", "r1", glue).kind, "written");
+  if (rows.some(row => row.id === "r4")) assert.equal(peer.join("r4", "r3", glue).kind, "written");
   await Promise.resolve();
   writer.openWriter();
   return t.mock.method(notices, "show", () => {});
@@ -91,4 +92,41 @@ test("Writer multiline paste keeps the joined Visual and a concurrent edit in th
   replay("y");
   await assertRows([["aOne", "shot wide"], ["Twob c!d", ""], ["ef", ""]]);
   assert.equal(show.mock.callCount(), 0);
+});
+
+for (const operation of ["cut", "paste"]) {
+  test(`Writer cross-beat ${operation} preserves separator fragments and restores both joins in one undo`, async t => {
+    await openJoinedWriter(t, [
+      { id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" },
+      { id: "r3", audioText: "ef" }, { id: "r4", audioText: "gh" }
+    ], " / ");
+    const anchor = point("r1", operation === "cut" ? 4 : 1), head = point("r3", 3);
+    select(anchor, head);
+    clipboard(operation, operation === "cut" ? { setData() {} } : {
+      types: ["text/plain"], getData: type => type === "text/plain" ? "One\nTwo" : ""
+    });
+    const after = operation === "cut" ? [["ab /", ""], ["/ gh", ""]] : [["aOne", ""], ["Two", ""], ["/ gh", ""]];
+    await assertRows(after);
+    replay("z");
+    await assertRows([["ab / cd", ""], ["ef / gh", ""]]);
+    assert.deepEqual(writerControls().writerFlowControl().selection(), { anchor, head });
+    replay("y");
+    await assertRows(after);
+  });
+}
+
+test("Writer multiline paste carries text typed concurrently into an empty joined suffix", async t => {
+  await openJoinedWriter(t, [
+    { id: "r1", audioText: "ab" }, { id: "r2", audioText: "", visualText: "shot" }, { id: "r3", audioText: "ef" }
+  ], " / ");
+  select(point("r1", 1));
+  peer.hold();
+  assert.equal(peer.type("r2", 0, "!").kind, "written");
+  clipboard("paste", { types: ["text/plain"], getData: type => type === "text/plain" ? "One\nTwo" : "" });
+  peer.deliver();
+  await assertRows([["aOne", "shot"], ["Twob / !", ""], ["ef", ""]]);
+  replay("z");
+  await assertRows([["ab / !", "shot"], ["ef", ""]]);
+  replay("y");
+  await assertRows([["aOne", "shot"], ["Twob / !", ""], ["ef", ""]]);
 });

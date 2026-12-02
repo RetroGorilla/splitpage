@@ -86,6 +86,17 @@ export interface NativeSpanContent {
   readonly items: readonly NativeDeltaItem[];
 }
 
+export interface NativeNarrationPiece {
+  readonly text: Y.Text;
+  readonly start: number;
+  readonly items: readonly NativeDeltaItem[];
+  readonly from: number;
+  readonly until: number;
+  readonly projectedFrom: number;
+  readonly projectedTo: number;
+  readonly empty?: { readonly beat: string; readonly place: NativeSpanPlace };
+}
+
 export interface NativeRankedBlock {
   readonly kind: "beat" | "heading";
   readonly id: string;
@@ -961,12 +972,21 @@ export class NativeScriptReader {
     return null;
   }
 
-  narrationPieces(row: string, from: number, to: number) {
+  narrationPieces(row: string, from: number, to: number,
+    emptyAfter?: { readonly text: Y.Text; readonly start: number; readonly includeEnd: boolean }): NativeNarrationPiece[] {
     if (row === this.stray) return [];
-    return this.narrationSpansOnScreen(row).flatMap(({ text, span: { start, items }, offset, view }) => {
+    const spans = this.narrationSpansOnScreen(row);
+    const after = emptyAfter ? spans.findIndex(({ text, span }) => text === emptyAfter.text && span.start === emptyAfter.start) : -1;
+    return spans.flatMap<NativeNarrationPiece>(({ text, span, offset, view }, index) => {
+      const { start, end, items, key } = span;
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
-      return first < last ? [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
-        projectedFrom: offset + first, projectedTo: offset + last }] : [];
+      if (first < last) return [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
+        projectedFrom: offset + first, projectedTo: offset + last }];
+      if (!emptyAfter || after < 0 || index <= after || start !== end || offset < from
+        || (emptyAfter.includeEnd ? offset > to : offset >= to) || !key?.startsWith("b:")) return [];
+      const beat = key.slice(2), place = this.places.get(beat);
+      return place && this.spanAt(place) === span
+        ? [{ text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
     });
   }
 

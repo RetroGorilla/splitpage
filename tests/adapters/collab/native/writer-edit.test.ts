@@ -157,6 +157,84 @@ test("native Writer multiline paste matches standalone at and across joined narr
   }
 });
 
+for (const operation of ["cut", "paste"] as const) {
+  test(`native Writer cross-beat ${operation} matches standalone at every pair of joined offsets`, t => {
+    const seed = noticeCopy(compoundSeed({ A: "ab", B: "cd", C: "ef", D: "gh" }), 2);
+    t.after(seed.close);
+    assert.equal(seed.commands.joinRow("B", "A", " / ").kind, "written");
+    assert.equal(seed.commands.joinRow("D", "C", " / ").kind, "written");
+    const state = seed.encodeState(), original = seed.document();
+    const before: FlowDoc = { rows: original.rows, comments: [] };
+    assert.deepEqual(before.rows.map(row => row.audioText), ["ab / cd", "ef / gh"]);
+    const ports = { ...createFlowLoadRuntime().ports, operations: { id: "writer", by: stamp.by } };
+    for (let from = 0; from <= 7; from++) for (let to = 0; to <= 7; to++) {
+      const writer = noticeCopy(state, 3), peer = noticeCopy(state, 4);
+      try {
+        const a = beatPos("A", from), c = beatPos("C", to);
+        const range = (from + to) % 2 ? { anchor: c, head: a } : { anchor: a, head: c };
+        const outcome = operation === "cut" ? replaceRange(before, range, [], ports) : pasteText(before, range, ["One", "Two"], ports);
+        assert.ok(outcome && "rows" in outcome);
+        const plan = writerEditPlan(before, outcome, range, ports);
+        assert.ok(plan);
+        const noOp = operation === "cut" && from === 7 && to === 0;
+        assert.equal(writer.commands.writerEdit(plan, stamp).kind, noOp ? "unchanged" : "written", `${from} to ${to}`);
+        noticeDeliver(writer, peer);
+        assert.deepEqual(peer.document(), writer.document());
+        assert.deepEqual(content(writer.document()), content(outcome), `${from} to ${to}`);
+        if (!noOp) assert.equal(writer.commands.undo().kind, "written");
+        assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+        noticeDeliver(writer, peer);
+        assert.deepEqual(peer.document(), writer.document());
+        assert.deepEqual(content(writer.document()), content(original));
+      } finally {
+        writer.close();
+        peer.close();
+      }
+    }
+  });
+}
+
+for (const inline of [false, true]) for (const [writerId, peerId] of [[3, 4], [4, 3]] as const) {
+  test(`native Writer split carries peer typing in an empty ${inline ? "inline" : "segment-head"} suffix (${writerId}, ${peerId})`, t => {
+    const seed = noticeCopy(inline ? compoundSeed({ A: "ab" }) : compoundSeed({ A: "ab", B: "" }, { B: "shot" }), 2);
+    let suffix = "B";
+    if (inline) {
+      const split = seed.commands.splitRow(noticeRange(seed, "A", "narration", 2));
+      assert.equal(split.kind, "written");
+      suffix = split.created;
+      assert.equal(seed.commands.replaceText(noticeRange(seed, suffix, "visual", 0), [{ text: "shot", marks: {} }]).kind, "written");
+    }
+    assert.equal(seed.commands.joinRow(suffix, "A", " / ").kind, "written");
+    const state = seed.encodeState();
+    seed.close();
+    const writer = noticeCopy(state, writerId), peer = noticeCopy(state, peerId);
+    t.after(() => { writer.close(); peer.close(); });
+    const before: FlowDoc = { rows: writer.document().rows, comments: [] };
+    const range = caretAt(beatPos("A", 1));
+    const ports = { ...createFlowLoadRuntime().ports, operations: { id: "writer", by: stamp.by } };
+    const outcome = pasteText(before, range, ["One", "Two"], ports);
+    assert.ok(outcome && "rows" in outcome);
+    const plan = writerEditPlan(before, outcome, range, ports);
+    assert.ok(plan);
+    assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
+    assert.deepEqual(content(writer.document()), content(outcome));
+    assert.equal(peer.commands.replaceText(noticeRange(peer, suffix, "narration", 0), [{ text: "!", marks: {} }]).kind, "written");
+    noticeDeliver(peer, writer);
+    noticeDeliver(writer, peer);
+    assert.deepEqual(writer.document(), peer.document());
+    assert.deepEqual(writer.document().rows.map(row => [row.audioText, row.visualText]), [["aOne", "shot"], ["Twob / !", ""]]);
+    assert.equal(writer.commands.undo().kind, "written");
+    assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+    noticeDeliver(writer, peer);
+    assert.deepEqual(writer.document(), peer.document());
+    assert.deepEqual(writer.document().rows.map(row => [row.audioText, row.visualText]), [["ab / !", "shot"]]);
+    assert.equal(writer.commands.redo().kind, "written");
+    noticeDeliver(writer, peer);
+    assert.deepEqual(writer.document(), peer.document());
+    assert.deepEqual(writer.document().rows.map(row => [row.audioText, row.visualText]), [["aOne", "shot"], ["Twob / !", ""]]);
+  });
+}
+
 for (const from of [0, 2]) {
   test("a Visual split at " + from + " preserves a peer deletion inside the selected narration", t => {
     const state = compoundSeed({ A: "abcdef" });

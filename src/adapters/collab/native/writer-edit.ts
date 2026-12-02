@@ -8,8 +8,9 @@ import type { NativePlainMark } from "./format-commands.ts";
 import { nativeCellView, nativeLeftAt, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import { nativeAdjacentPlacement } from "./insert-commands.ts";
-import { NATIVE_JOIN } from "./join-separators.ts";
+import { NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import { nativeSegmentSpans } from "./reader.ts";
+import type { NativeNarrationPiece } from "./reader.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -20,7 +21,7 @@ import { encodeNativeValue, mintNativeId, nativeWellFormed } from "./values.ts";
 
 interface FlowInsertion { readonly boundary?: string; readonly before?: boolean; readonly heading?: boolean; readonly runs: readonly Run[] }
 interface FlowSplice { readonly id: string; readonly name: boolean; readonly visual?: boolean; readonly from: number; readonly to: number; readonly insert: readonly FlowInsertion[] }
-interface JoinedSuffix { readonly piece: NativeLivePiece; readonly glue: string }
+interface JoinedSuffix { readonly piece: NativeNarrationPiece; readonly glue: string }
 interface SuffixMember { readonly id: string; readonly into: string; readonly glue: string }
 
 export interface NativeWriterEdit {
@@ -39,10 +40,14 @@ function blockKey(kind: "beat" | "heading", id: string): string {
   return (kind === "heading" ? "h:" : "b:") + id;
 }
 
-function joinedSuffix(script: NativeScript, id: string, from: number, to: number): JoinedSuffix[] {
+function joinedSuffix(script: NativeScript, id: string, from: number, to: number, first: NativeLivePiece, includeEnd: boolean): JoinedSuffix[] {
   const seams = script.reader.projectedSeams(id, false);
   let previous = from, index = 0;
-  return script.reader.narrationPieces(id, from, to).map(piece => {
+  return script.reader.narrationPieces(id, from, to, { text: first.text, start: first.start, includeEnd }).map(piece => {
+    if (piece.empty) {
+      const record = script.roots.beats.get(piece.empty.beat), join = nativeJoinOf(record);
+      return { piece, glue: record instanceof Y.Map && join ? nativeSeparatorOf(record, join, false) : "" };
+    }
     let seam = seams[index];
     while (seam && seam.end <= previous) seam = seams[++index];
     let glue = "";
@@ -95,21 +100,45 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   }
   const separators: NativeSeparatorEdits = new Map();
   let carrierCount = 0, carrierPrefix: string | undefined;
-  function carry(parent: string, piece: NativeLivePiece, into: string, glue: string, hasNarration: boolean): SuffixMember | null {
+  function carry(parent: string, piece: NativeNarrationPiece, into: string, glue: string, hasNarration: boolean): SuffixMember | null {
     carrierPrefix ??= mintNativeId(script.doc, "wc");
     const id = carrierPrefix + "-" + (++carrierCount).toString(36), key = blockKey("beat", id);
     if (additions.has(key) || roots.beats.has(id) || roots.visuals.has(id) || roots.segments.has(key)
       || stored.has(key) || reader.hasBeatMarker(id)) return null;
-    const runs = !hasNarration && glue ? prepareNativeRuns([{ text: glue, marks: {} }]) : [];
-    if (!runs) return null;
-    splice(piece.text, piece.from, piece.from, () => {
-      piece.text.insertEmbed(piece.from, { b: id }, {});
-      writeNativeRuns(script.doc, piece.text, piece.from + 1, runs, null);
-    });
+    if (piece.empty) {
+      const { beat, place } = piece.empty;
+      // why: place the carrier before the old insertion anchor so concurrent typing lands after it in either order.
+      if (place.span === 0) {
+        const segment = roots.segments.get(place.segment);
+        if (!segment || !stored.has(place.segment)) return null;
+        writes.push(() => {
+          const placeholder = new Y.Map<unknown>();
+          roots.segments.set(key, placeholder);
+          placeholder.set("head", { b: beat });
+          placeholder.set("text", new Y.Text());
+          roots.order.insert(roots.order.toArray().indexOf(place.segment), [key]);
+          segment.set("head", { b: id });
+        });
+      } else {
+        const at = piece.start - 1;
+        splice(piece.text, at, at, () => {
+          piece.text.insertEmbed(at, { b: beat }, {});
+          piece.text.insertEmbed(at + 1, { b: id }, {});
+          piece.text.delete(at + 2, 1);
+        });
+      }
+    } else {
+      const runs = !hasNarration && glue ? prepareNativeRuns([{ text: glue, marks: {} }]) : [];
+      if (!runs) return null;
+      splice(piece.text, piece.from, piece.from, () => {
+        piece.text.insertEmbed(piece.from, { b: id }, {});
+        writeNativeRuns(script.doc, piece.text, piece.from + 1, runs, null);
+      });
+    }
     additions.set(key, { id, parent, narration: [], visual: [], fields: {} });
     boundaries.add(key);
     rankedBoundaries.add(key);
-    return { id, into, glue: hasNarration ? glue : "" };
+    return { id, into, glue: hasNarration || piece.empty ? glue : "" };
   }
   for (const change of edit.splices) {
     const pieces = nativeFlowPieces(script, change.id, change.name, change.from, change.to, change.visual);
@@ -123,11 +152,30 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     const leftPiece = leftSeam && reader.narrationPieces(change.id, leftSeam.start - 1, leftSeam.start).at(-1);
     if (leftSeam && !leftPiece) return null;
     const first = leftPiece ? { ...leftPiece, from: leftPiece.until } : pieces[0];
+    const inserting = change.insert.some(chunk => chunk.runs.length > 0 || chunk.boundary !== undefined);
+    let separatorFrom = change.from, separatorTo = change.to, remainingPrefix = "";
+    if (!change.name && !change.visual && !inserting && change.from < change.to) {
+      const seams = reader.projectedSeams(change.id, false);
+      const left = seams.find(seam => seam.start < change.from && change.from <= seam.end);
+      const right = seams.find(seam => seam.start <= change.to && change.to < seam.end);
+      // why: projection hides a join when either side is emptied, so the surviving glue needs a text owner.
+      if (left && change.to === cellLength(reader.row(change.id)?.narration ?? [])) {
+        separatorFrom = left.start;
+        remainingPrefix = left.glue.slice(0, change.from - left.start);
+      }
+      if (right && change.from === 0) {
+        separatorTo = right.end;
+        const suffix = reader.narrationPieces(change.id, right.end, right.end + 1)[0];
+        const runs = prepareNativeRuns([{ text: right.glue.slice(change.to - right.start), marks: {} }]);
+        if (!suffix || !runs) return null;
+        splice(suffix.text, suffix.from, suffix.from, () => writeNativeRuns(script.doc, suffix.text, suffix.from, runs, null));
+      }
+    }
     const prefix = change.name ? "" : planNativeSeparatorEdit(script, separators, change.id, change.visual === true,
-      change.from, change.to, change.insert.some(chunk => chunk.runs.length > 0 || chunk.boundary !== undefined));
+      separatorFrom, separatorTo, inserting);
     if (prefix === null) return null;
     const chunks: { boundary: string | undefined; heading: boolean | undefined; runs: NativePreparedRun[] }[] = [];
-    const leading = (leftSeam?.glue ?? "") + prefix;
+    const leading = (leftSeam?.glue ?? "") + prefix + remainingPrefix;
     if (leading) {
       const runs = prepareNativeRuns([{ text: leading, marks: {} }]);
       if (!runs) return null;
@@ -161,14 +209,15 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (grouped) {
       const lastBoundary = change.insert.findLast(chunk => chunk.boundary !== undefined);
       if (lastBoundary?.boundary && !lastBoundary.heading && !lastBoundary.before) {
-        const end = boundaryStarts.get(change.id)?.reduce((end, at) => at > change.from ? Math.min(end, at) : end,
-          cellLength(group.narration)) ?? cellLength(group.narration);
+        const next = (boundaryStarts.get(change.id) ?? []).reduce((end, at) => at > change.from ? Math.min(end, at) : end, Infinity);
+        const last = next === Infinity;
+        const end = last ? cellLength(group.narration) : next;
         if (change.to > end) return null;
         const carriers: SuffixMember[] = [];
         let into = lastBoundary.boundary;
         let hasNarration = change.insert.slice(change.insert.indexOf(lastBoundary)).some(chunk => chunk.runs.length);
         // why: extra boundaries keep the suffix in its original Y.Text while the joined members keep their Visual cells.
-        for (const { piece, glue } of joinedSuffix(script, change.id, change.to, end)) {
+        for (const { piece, glue } of joinedSuffix(script, change.id, change.to, end, first, last)) {
           if (piece.text === first.text && piece.start === first.start) {
             carriedPrefix = glue;
           } else {
@@ -177,7 +226,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
             carriers.push(member);
             into = member.id;
           }
-          hasNarration = true;
+          hasNarration ||= !piece.empty;
         }
         if (carriers.length) carried.set(lastBoundary.boundary, carriers);
       }
