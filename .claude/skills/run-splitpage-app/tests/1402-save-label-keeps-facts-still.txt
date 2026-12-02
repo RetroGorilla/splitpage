@@ -1,27 +1,25 @@
-# The header's save words change width with every state, shared or local, so on a
-# desktop width they sit last in the header's left half, after the document's facts
-# and your name, in a box whose width does not follow the words. Each label is painted
-# on #btn-save in Split and in Writer, local and shared, and the progress fact and your
-# name must not move by any amount, nor overlap the save words. In a shared script the
-# words a keystroke shows fit whole at 1440px.
+# The header's save status is a fixed-width symbol beside the title, its words kept in
+# the button's text, aria-label and tooltip. Every label and icon, local and shared,
+# is painted on #btn-save in Split and in Writer, and the button, the title and your
+# name (in the toolbar) must not move or change size by any amount. Each icon draws
+# its own symbol, and none of the words show beside it.
 
 open
 viewport 1440 900
 wait document.querySelectorAll('#rows .row').length > 0
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ var d=document; d.getElementById('progress-chip').hidden=false; d.getElementById('progress-text').textContent='13/94 filmed'; d.getElementById('identity-name').textContent='Adam 2'; window.SHARED=['Saved to server','Saving on this device…','Saved on this device · syncing','Saved on this device','Saved on this device · uploading pictures','Offline · saved on this device','Offline · local work kept','Could not save on this device','Too large to sync · local work kept','Access removed · local work kept']; window.LOCAL=['Saved','Saving…','Unsaved changes','Not saved yet','Autosave off']; window.edge=function(id){ return d.getElementById(id).getBoundingClientRect().left; }; window.sweep=function(shared){ var b=d.getElementById('btn-save'); var keep=b.getAttribute('data-status'), keepShared=b.getAttribute('data-shared'); if(shared) b.setAttribute('data-shared','true'); else b.removeAttribute('data-shared'); var meta=d.querySelector('.doc-meta'); var save=d.querySelector('.save-state'); b.setAttribute('data-status',(shared?SHARED:LOCAL)[0]); var p0=edge('progress-chip'), n0=edge('identity-chip'); var bad=[]; (shared?SHARED:LOCAL).forEach(function(l){ b.setAttribute('data-status',l); var p=edge('progress-chip'), n=edge('identity-chip'); if(p!==p0||n!==n0) bad.push(l+' moved '+(p-p0)+'/'+(n-n0)); if(meta.getBoundingClientRect().right>save.getBoundingClientRect().left+0.5) bad.push(l+' overlaps'); if(getComputedStyle(b,'::before').content.indexOf(l)<0) bad.push(l+' not painted'); }); b.setAttribute('data-status',keep); if(keepShared===null) b.removeAttribute('data-shared'); else b.setAttribute('data-shared',keepShared); return bad.join(', '); }; window.fits=function(){ var b=d.getElementById('btn-save'); var keepShared=b.getAttribute('data-shared'); b.setAttribute('data-shared','true'); var s=getComputedStyle(b,'::before'); var m=d.createElement('span'); m.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font-family:'+s.fontFamily+';font-size:'+s.fontSize+';font-weight:'+s.fontWeight; d.body.appendChild(m); var room=d.querySelector('.save-state').getBoundingClientRect().width+2-parseFloat(getComputedStyle(b).paddingLeft)-parseFloat(getComputedStyle(b).paddingRight); var bad=[]; SHARED.slice(0,4).forEach(function(l){ m.textContent=l; var w=m.getBoundingClientRect().width; if(w>room+0.5) bad.push(l+' needs '+w+' has '+room); }); m.remove(); if(keepShared===null) b.removeAttribute('data-shared'); return bad.join(', '); }; return true; })()
-expect getComputedStyle(document.querySelector('.topbar-left > .save-state')).order === '2' && getComputedStyle(document.querySelector('.topbar-left > .doc-meta')).order === '1'
-expect document.querySelector('.doc-meta').getBoundingClientRect().right <= document.querySelector('.save-state').getBoundingClientRect().left
-eval window.sweep(false) + ' | ' + window.sweep(true) + ' | ' + window.fits()
+eval (function(){ var d=document; d.getElementById('progress-chip').hidden=false; d.getElementById('progress-text').textContent='13/94 filmed'; d.getElementById('identity-name').textContent='Adam 2'; window.SHARED=[['Saved to server','server-saved'],['Saving on this device…','syncing'],['Saved on this device · syncing','syncing'],['Saved on this device','saved'],['Offline · saved on this device','offline'],['Offline · local work kept','offline'],['Could not save on this device','alert'],['Access removed · local work kept','alert']]; window.LOCAL=[['Saved','saved'],['Saving…','syncing'],['Unsaved changes','unsaved'],['Not saved yet','save'],['Autosave off','save'],['Not saving','alert']]; window.SYMBOL={saved:'#i-check-circle','server-saved':'#i-cloud-check',syncing:'#i-sync',save:'#i-save',unsaved:'#i-save',offline:'#i-cloud-off',alert:'#i-alert'}; window.box=function(e){ var r=e.getBoundingClientRect(); return [r.left,r.top,r.width,r.height].join(','); }; window.sweep=function(shared){ var b=d.getElementById('btn-save'), use=b.querySelector('.save-btn-icon use'), label=b.querySelector('.save-btn-label'); var keep={status:b.getAttribute('data-status'), icon:b.getAttribute('data-icon'), shared:b.getAttribute('data-shared'), href:use.getAttribute('href'), text:label.textContent}; if(shared) b.setAttribute('data-shared','true'); else b.removeAttribute('data-shared'); var parts=function(){ return [box(b), box(d.getElementById('doc-title')), box(d.getElementById('writer-title')), box(d.getElementById('identity-chip'))].join(' | '); }; var bad=[]; var first=null; (shared?SHARED:LOCAL).forEach(function(s){ b.setAttribute('data-status',s[0]); b.setAttribute('data-icon',s[1]); use.setAttribute('href',SYMBOL[s[1]]); label.textContent=s[0]; var now=parts(); if(first===null) first=now; else if(now!==first) bad.push(s[0]+' moved '+now+' from '+first); var ic=b.querySelector('.save-btn-icon').getBoundingClientRect(); if(ic.width<12||ic.height<12) bad.push(s[0]+' icon not drawn'); if(!d.querySelector(SYMBOL[s[1]])) bad.push(s[1]+' has no symbol'); if(label.getBoundingClientRect().width>1) bad.push(s[0]+' words visible'); if(b.textContent!==s[0]) bad.push(s[0]+' not the text'); }); b.setAttribute('data-status',keep.status); b.setAttribute('data-icon',keep.icon); use.setAttribute('href',keep.href); label.textContent=keep.text; if(keep.shared===null) b.removeAttribute('data-shared'); else b.setAttribute('data-shared',keep.shared); return bad.join(', '); }; return true; })()
+expect Math.round(document.getElementById('btn-save').getBoundingClientRect().width) === 28 && Math.round(document.getElementById('btn-save').getBoundingClientRect().height) === 28
+expect document.getElementById('doc-title').getBoundingClientRect().right <= document.querySelector('.save-state').getBoundingClientRect().left
+expect document.getElementById('identity-chip').closest('.toolbar') !== null && document.getElementById('progress-chip').parentElement.id === 'rundown'
+eval window.sweep(false) + ' | ' + window.sweep(true)
 expect window.sweep(false) === ''
 expect window.sweep(true) === ''
-expect window.fits() === ''
 
 click #btn-write
 wait window.__writerFlowTest.on()
 sleep 200
-eval window.sweep(false) + ' | ' + window.sweep(true) + ' | ' + window.fits()
+eval window.sweep(false) + ' | ' + window.sweep(true)
 expect window.sweep(false) === ''
 expect window.sweep(true) === ''
-expect window.fits() === ''

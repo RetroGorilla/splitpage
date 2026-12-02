@@ -7,8 +7,9 @@
 
 @media (max-width: 760px) {
       .save-state { grid-column: 2; grid-row: 3; margin-left: 5px; }
-      .save-btn { min-width: 0; height: auto; margin: 0 0 -8px; padding: 0 0 var(--space-8); }
-      .save-btn::before { font-size: 12px; line-height: 16px; }
+      .save-btn { width: 24px; height: 24px; margin: -4px 0 -4px -6px; }
+      .save-btn-icon { width: 14px; height: 14px; }
+      .save-btn[data-icon="unsaved"]::after { top: 4px; right: 4px; width: 5px; height: 5px; }
 }
 
 @media (max-width: 760px) {

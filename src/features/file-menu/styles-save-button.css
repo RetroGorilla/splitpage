@@ -1,12 +1,4 @@
   .save-state { display: flex; align-items: center; flex: none; }
-  @media (min-width: 761px) {
-    /* why: the save words change width as they change, so they sit last and never push the facts or your name */
-    .topbar-left > .doc-meta { order: 1; }
-    .topbar-left > .save-state { order: 2; flex: 1 1 0; min-width: 106px; }
-    .topbar-left > .save-state:has(> .save-btn[data-shared]) { min-width: 210px; }
-    .topbar-left > .save-state .save-btn { max-width: 100%; margin-right: 0; overflow: hidden; }
-    .topbar-left > .save-state .save-btn::before { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  }
   .topbar .save-status {
     position: absolute;
     width: 1px;
@@ -17,32 +9,61 @@
     white-space: nowrap;
   }
   .save-btn {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    justify-content: flex-start;
-    min-width: 108px;
-    height: 32px;
-    padding: 0 var(--space-6);
-    margin: 0 -2px;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-faint);
     font-size: 0;
-    white-space: nowrap;
     cursor: pointer;
     transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   }
-  .save-btn::before {
-    content: attr(data-status);
-    font-family: var(--font-body);
-    font-size: 13px;
-    line-height: 16px;
-    font-weight: 450;
+  .save-btn-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .save-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .save-btn:hover { background: var(--hover); color: var(--text-dim); }
-  .save-btn[data-state="busy"] { color: var(--text-faint); }
-  .save-btn[data-state="pending"] { color: var(--text-dim); }
-  .save-btn[data-state="warn"] { color: var(--accent); }
+  .save-btn[data-icon="syncing"] { color: var(--text-dim); }
+  .save-btn[data-icon="syncing"] .save-btn-icon { animation: save-sync-spin 1.2s linear infinite; }
+  .save-btn[data-icon="unsaved"] { color: var(--text-dim); }
+  .save-btn[data-icon="unsaved"]::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--audio);
+    box-shadow: 0 0 0 1.5px var(--bg);
+  }
+  .save-btn[data-icon="offline"] { color: var(--accent); }
+  .save-btn[data-icon="alert"] { color: var(--danger); }
   .save-btn:disabled { cursor: default; }
   .save-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  @keyframes save-sync-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .save-btn[data-icon="syncing"] .save-btn-icon { animation: none; }
+  }

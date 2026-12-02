@@ -28,10 +28,6 @@
   .writer-flow-bar #wr-close { display: none; flex: 0 0 100px; justify-content: center; align-items: center; height: 32px; padding: 0 10px; line-height: 20px; }
   .writer-flow-bar #writer-title { display: none; }
   .writer-flow-bar .length-status { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--text-dim); background: none; border: 0; padding: 6px; font: inherit; }
-  .writer-flow-bar .save-btn { width: auto; padding: 0 6px; }
-  .writer-flow-bar .save-btn::before { content: attr(data-status); width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; }
-  .writer-flow-bar .save-btn[data-actionable="true"] { color: var(--audio); text-decoration: underline; text-underline-offset: 3px; }
-  .writer-flow-bar .save-btn[data-state="warn"] { color: var(--danger); }
   /* why: only the writer's own scroller shows a bar; the page behind it keeps its offset for Split */
   html:has(> body.writer-flow-open) { overflow: hidden; }
   .writer-flow-open .topbar { z-index: 146; }
@@ -75,7 +71,7 @@
   @media (min-width: 761px) and (max-width: 999px) {
     .writer-flow-bar .topbar-left { gap: 6px; }
     .writer-flow-bar .doc-title { min-width: 0; }
-    .writer-flow-bar .doc-meta #identity-name { max-width: 8ch; }
+    .writer-flow-bar .toolbar #identity-name { max-width: 8ch; }
   }
   @media (max-width: 850px) {
     #writer-doc.is-flow { max-width: calc(100% - 120px); margin-left: 0; }
