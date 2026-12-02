@@ -8,7 +8,7 @@
 
 open
 
-click #btn-comments
+jsclick #btn-comments
 sleep 500
 expect document.querySelectorAll('.comment-card').length == 1
 expect document.querySelector('.comment-card').classList.contains('is-jumpable')
@@ -26,9 +26,9 @@ sleep 300
 expect document.querySelector('.cmt-anchor').textContent.indexOf('word for word-ish') !== -1
 
 # --- reopen the panel to pick up the render --------------------------------
-click #btn-comments
+jsclick #btn-comments
 sleep 300
-click #btn-comments
+jsclick #btn-comments
 sleep 500
 expect document.querySelectorAll('.comment-card').length == 1
 expect document.querySelector('.comment-card').classList.contains('is-jumpable')
@@ -66,9 +66,9 @@ sleep 300
 eval document.activeElement.blur()
 sleep 300
 
-click #btn-comments
+jsclick #btn-comments
 sleep 300
-click #btn-comments
+jsclick #btn-comments
 sleep 500
 expect document.querySelectorAll('.comment-card').length == 1
 expect document.querySelector('.comment-card').classList.contains('is-jumpable') === false
@@ -88,9 +88,9 @@ expect document.querySelector('.comment-quote').textContent.indexOf('word for wo
 
 # --- an orphan with an empty quote: the tag alone, no empty quote marks -----
 eval (function(){var c=window.__splitpageFormats.state().comments[0];c.quotedText='';return c.id;})()
-click #btn-comments
+jsclick #btn-comments
 sleep 300
-click #btn-comments
+jsclick #btn-comments
 sleep 500
 expect document.querySelector('.comment-quote').classList.contains('orphaned')
 expect document.querySelector('.comment-quote .comment-quote-words') === null

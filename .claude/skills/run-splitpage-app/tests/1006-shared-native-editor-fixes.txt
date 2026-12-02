@@ -36,7 +36,7 @@ expect !warn() && document.getElementById('writer-title').value === 'Ep 1: Share
 key ctrl KeyZ
 wait S.read().app.title === 'Ep 1: Shared Title Act 1 !' && agree()
 expect !warn() && document.activeElement === document.getElementById('writer-title')
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 eval clear();S.nativePeer.type('r2',4,' edited');true
 wait S.read().app.rows[1].audioText === 'Beta edited' && agree()

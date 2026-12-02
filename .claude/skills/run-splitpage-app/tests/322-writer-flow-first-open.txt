@@ -14,7 +14,7 @@ eval W.place({anchor:{kind:'beat',rowId:'b',offset:0},head:{kind:'beat',rowId:'b
 key Backspace
 expect F.state().rows[1].paragraphStart === undefined
 expect U.sizes().undo === beforeUndo + 1
-click #wr-close
+jsclick #wr-close
 click #btn-write
 wait W.on()
 expect F.state().rows[1].paragraphStart === undefined && F.state().paragraphsDecided === true

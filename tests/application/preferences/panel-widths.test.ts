@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SIDE_PANEL_IDS, createPanelWidths } from "../../../src/application/preferences/panel-widths.ts";
+import { SIDE_PANEL_IDS, createPanelWidths, sidekickCap } from "../../../src/application/preferences/panel-widths.ts";
 import type { KeyValueStorage } from "../../../src/application/recovery/conflict-stash.ts";
 
 function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string> } {
@@ -13,9 +13,20 @@ function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string
   };
 }
 
-test("the side panels are the five the app has, in the order it closes them", () => {
-  assert.deepEqual([...SIDE_PANEL_IDS], ["comments-panel", "production-panel", "gear-panel", "broll-panel", "history-panel"]);
+test("the side panels are the six the app has, in the order it closes them", () => {
+  assert.deepEqual([...SIDE_PANEL_IDS], ["comments-panel", "production-panel", "gear-panel", "broll-panel", "history-panel", "beat-panel"]);
   assert.equal(Object.isFrozen(SIDE_PANEL_IDS), true);
+});
+
+test("the sidekick is capped so it pushes the script inward on narrow desktop windows", () => {
+  assert.equal(sidekickCap("beat-panel", 1150, 488), 348);
+  assert.equal(sidekickCap("beat-panel", 1180, 488), 348);
+  assert.equal(sidekickCap("comments-panel", 1181, 488), 376);
+  assert.equal(sidekickCap("comments-panel", 1300, 600), 376);
+  assert.equal(sidekickCap("beat-panel", 1301, 600), 600);
+  assert.equal(sidekickCap("beat-panel", 1150, 300), 300, "a narrower saved width is kept");
+  assert.equal(sidekickCap("production-panel", 1150, 488), 488, "other panels are not capped");
+  assert.equal(sidekickCap("beat-panel", NaN, 488), 488);
 });
 
 test("a width reads as the default until saved, is clamped to 280 to 720, and saving keeps the other panels' widths", () => {

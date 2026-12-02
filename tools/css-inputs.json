@@ -79,5 +79,7 @@
   "src/features/file-menu/styles-merge.css",
   "src/features/collaboration/styles.css",
   "src/styles/overrides.css",
-  "src/features/tags/styles-outline.css"
+  "src/features/tags/styles-outline.css",
+  "src/features/title/styles-flow-seg.css",
+  "src/features/sidekick/styles.css"
 ]

@@ -23,7 +23,7 @@ test("panels: every S29 handle registration and phase across dispose and remount
     [id + "-resize-handle", "mousedown"],
     [id + "-resize-handle", "touchstart", "B", false],
     [id + "-resize-handle", "dblclick"]
-  ] as Registration[]);
+  ] as Registration[]).concat([["window", "resize"]] as Registration[]);
   h.assertRemount(() => [h.mount()], expected);
   h.window.close();
 });
@@ -35,7 +35,7 @@ test("panels: dispose during mouse and touch resizing removes supporting routes 
     const handle = h.el("history-panel-resize-handle");
     h.fire(handle, touch ? "touchstart" : "mousedown", touch ? { touches: [{ clientX: 100 }] } : { clientX: 100 });
     assert.deepEqual(h.order.slice(-4), ["document:mousemove/B", "document:mouseup/B", "document:touchmove/B/passive:false", "document:touchend/B"]);
-    assert.equal(h.entries.length, 19);
+    assert.equal(h.entries.length, 20);
     h.calls.length = 0;
     h.fire(h.document, touch ? "touchmove" : "mousemove", touch ? { touches: [{ clientX: 80 }] } : { clientX: 80 });
     assert.deepEqual(h.calls, [{ name: "apply", args: ["history-panel", 508] }]);
@@ -64,9 +64,34 @@ test("panels: release persists clamped width once and double click resets", () =
   h.fire(handle, "dblclick");
   assert.deepEqual(h.calls, [
     { name: "apply", args: ["comments-panel", 720] }, { name: "save", args: ["comments-panel", 720] },
-    { name: "apply", args: ["comments-panel", 488] }, { name: "save", args: ["comments-panel", 488] }
+    { name: "save", args: ["comments-panel", 488] }, { name: "apply", args: ["comments-panel", 488] }
   ]);
-  assert.equal(h.entries.length, 15);
+  assert.equal(h.entries.length, 16);
+  owner.dispose();
+  h.window.close();
+});
+
+test("panels: a window resize and a double click both apply the width as read now, so a capped panel stays capped", () => {
+  const h = viewHarness();
+  let viewport = 1400;
+  const owner = mountPanels({ window: h.window, ports: {
+    ids, readWidth: (id) => (id === "comments-panel" && viewport <= 1180 ? 348 : 488), defaultWidth: () => 488,
+    clampWidth: (width) => width,
+    applyWidth: h.log("apply"),
+    saveWidth: h.log("save")
+  } });
+  h.el("comments-panel").hidden = false;
+  h.calls.length = 0;
+  viewport = 1180;
+  h.fire(h.window, "resize");
+  assert.deepEqual(h.calls, [{ name: "apply", args: ["comments-panel", 348] }], "only the open panel, capped for the narrower window");
+  h.calls.length = 0;
+  h.fire(h.el("comments-panel-resize-handle"), "dblclick");
+  assert.deepEqual(h.calls, [{ name: "save", args: ["comments-panel", 488] }, { name: "apply", args: ["comments-panel", 348] }]);
+  h.calls.length = 0;
+  h.document.body.classList.add("is-panel-resizing");
+  h.fire(h.window, "resize");
+  assert.deepEqual(h.calls, [], "a resize mid-drag leaves the dragged width alone");
   owner.dispose();
   h.window.close();
 });

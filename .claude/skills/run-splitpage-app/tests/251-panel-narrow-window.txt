@@ -37,7 +37,7 @@ sleep 800
 eval window.__a = window.__snap()
 eval JSON.stringify(window.__a)
 expect window.innerWidth - document.documentElement.clientWidth === 10
-click #btn-comments
+jsclick #btn-comments
 sleep 600
 eval window.__b = window.__snap()
 eval JSON.stringify(window.__b)
@@ -78,7 +78,7 @@ click #rundown .rundown-toggle
 wait !document.getElementById('rundown').classList.contains('is-min')
 
 # closing: the bar is back and still nothing moved
-click #btn-comments
+jsclick #btn-comments
 sleep 600
 eval JSON.stringify(window.__snap())
 expect document.getElementById('comments-panel').hidden

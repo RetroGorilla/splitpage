@@ -31,6 +31,8 @@ import { fileMenuExportActions } from "./wiring/file-menu-export.ts";
 import { hideShotActions } from "./wiring/hide-shot.ts";
 import { desktopActions } from "./wiring/desktop.ts";
 import { registerCollaborationActions } from "./wiring/collaboration.ts";
+import { flowActions } from "./wiring/flow.ts";
+import { sidekickActions } from "./wiring/sidekick.ts";
 
 let running: (() => void) | null = null;
 
@@ -49,7 +51,7 @@ export function startActions(registry: ActionRegistry, keyTarget: EventTarget): 
     },
     () => {
       const views = writerActions();
-      return registerAll(registry, [...tagPanelActions(), ...brollPanelActions(), ...commentsPanelActions(), ...views, ...prompterActions()]);
+      return registerAll(registry, [...tagPanelActions(), ...brollPanelActions(), ...commentsPanelActions(), ...views, ...flowActions(), ...sidekickActions(), ...prompterActions()]);
     },
     () => {
       return registerAll(registry, [...settingsActions(), ...helpActions(), ...fileMenuActions().slice(6), ...onboardingActions(), ...updateActions(), ...commentsHelpActions(), ...appDataActions()]);

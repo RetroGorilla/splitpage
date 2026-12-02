@@ -8,7 +8,7 @@ wait W.on()
 expect W.selection().head.rowId === 'r90' && W.selection().head.offset === 5
 expect visible(document.querySelector('.wr-beat[data-id="r90"]'),document.getElementById('writer-scroll'))
 eval W.place({anchor:{kind:'beat',rowId:'r70',offset:7},head:{kind:'beat',rowId:'r70',offset:7}});document.querySelector('.wr-beat[data-id="r70"]').scrollIntoView({block:'center'});true
-click #wr-close
+jsclick #wr-close
 wait !W.on()
 expect window.getSelection().focusNode.parentElement.closest('.cell-editable').dataset.id === 'r70' && window.getSelection().focusOffset === 7
 expect visible(document.querySelector('#rows .row[data-id="r70"] .audio-cell .cell-editable'))

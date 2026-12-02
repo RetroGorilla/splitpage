@@ -95,7 +95,7 @@ press v
 wait A('r3','audioText') === 'ovne' && same()
 expect S.read().app.rows.map(function(r){return r.id}).join() === 'r1,r3,r2,r4,r5' && Array.from(document.querySelectorAll('#writer-doc .wr-beat'),function(el){return el.dataset.id}).join() === 'r1,r3,r2,r4,r5'
 expect document.querySelector('#writer-doc .wr-beat[data-id="r3"]').textContent.replace(/\u200b/g,'') === 'ovne' && window.__writerFlowTest.selection().head.rowId === 'r3' && window.__writerFlowTest.selection().head.offset === 2
-click #wr-close
+jsclick #wr-close
 wait !window.__writerFlowTest.on()
 key ctrl KeyF
 wait !document.querySelector('.findbar').hidden

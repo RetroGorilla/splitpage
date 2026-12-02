@@ -115,7 +115,7 @@ expect document.querySelector('#production-list').textContent.indexOf('lens flar
 # --- it moves left of an open side panel, and back ------------------------------
 expect window.__rect().right <= document.getElementById('production-panel').getBoundingClientRect().left - 16
 expect window.__rect().left >= 0
-jsclick #btn-production
+jsclick #btn-split
 sleep 500
 expect document.getElementById('production-panel').hidden == true
 expect Math.abs(document.documentElement.clientWidth - window.__rect().right - 20) <= 1

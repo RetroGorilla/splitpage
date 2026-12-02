@@ -65,7 +65,7 @@ sleep 700
 expect window.__written === window.__w0
 wait __cycled()
 expect __disk('r2').status === 'todo'
-click #btn-production
+click #btn-split
 wait document.getElementById('production-panel').hidden
 sleep 300
 expect __same()

@@ -128,7 +128,7 @@ sleep 200
 expect document.querySelectorAll('.hidden-shot-strip').length == 1
 expect document.querySelector('.hidden-shot-strip').textContent.indexOf("2 filmed beats hidden") !== -1
 
-click #btn-comments
+jsclick #btn-comments
 wait document.querySelectorAll('.comment-card').length == 1
 click .comment-card
 wait document.querySelector('#rows .row[data-id="r2"]') !== null

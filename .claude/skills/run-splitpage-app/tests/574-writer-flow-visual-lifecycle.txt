@@ -26,7 +26,7 @@ eval document.querySelector('#wr-visual').click(); window.visual=document.queryS
 expect document.querySelector('.wr-flow-visual-text').textContent === 'Kept composition' && F.state().rows[0].visualText === 'Remote!'
 eval visual.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'Kept composition'}))
 expect F.state().rows[0].visualText === 'Kept composition'
-click #wr-close
+jsclick #wr-close
 expect F.state().rows[0].visualText === 'Kept composition' && !document.querySelector('#wr-visual') && !document.querySelector('.wr-flow-visual-box')
 click #btn-write
 wait W.on()
