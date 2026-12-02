@@ -1,16 +1,24 @@
+import "../../../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { buildSplitpageFile, parseProjectFileState } from "../../../../src/adapters/formats/project-file.ts";
+import type { ProjectFileServices } from "../../../../src/application/formats/project-file-services.ts";
+import { migrateRows as migrateDocument } from "../../../../src/bootstrap/document-ports.ts";
+import { buildExportDocument } from "../../../../src/core/document/export-document.ts";
+import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import { migrateRows } from "../../../../src/core/migrate.ts";
+import { fakeMigration } from "../../../core/migrate-ports.ts";
 import { convertedScript } from "./helpers.ts";
 import { noticeCopy, noticeDeliver } from "./notice-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const TITLE = { beat: "", cell: "title" } as const;
 
-function makeSeed(title = "Draft", rows: Record<string, string> = { A: "Alpha" }): Uint8Array {
-  const doc = { ...structureScript(rows), title };
+function makeSeed(title = "Draft", rows: Record<string, string> = { A: "Alpha" }, fields: Record<string, unknown> = {}): Uint8Array {
+  const doc = { ...structureScript(rows), title, ...fields };
   const script = convertedScript(doc);
   try {
     return Y.encodeStateAsUpdate(script.doc);
@@ -185,4 +193,72 @@ test("title writes respect the session size limit while deletions remain allowed
   assert.deepEqual(copy.commands.typeTitle(titleRange(copy, 0), "y"), { kind: "refused", reason: "full" });
   assert.equal(copy.commands.deleteTitle(titleRange(copy, 5, 405)).kind, "written");
   assert.equal(copy.document().title, "Draft");
+});
+
+for (const edit of ["typeTitle", "replaceTitle"] as const) {
+  test(`#1896: a title typed with ${edit} in a shared script is marked as typed, so landing keeps its angle brackets`, t => {
+    const seed = makeSeed("lesson", { A: "Alpha" }, { titleOrigin: "file" });
+    const copy = noticeCopy(seed, 2), peer = noticeCopy(seed, 3);
+    t.after(() => { copy.close(); peer.close(); });
+    assert.equal(copy.document().titleOrigin, "file");
+    const typed = "Understanding <div> tags";
+    const result = edit === "typeTitle" ? copy.commands.typeTitle(titleRange(copy, 0, 6), typed)
+      : copy.commands.replaceTitle(titleRange(copy, 0, 6), typed);
+    assert.equal(result.kind, "written");
+    noticeDeliver(copy, peer);
+    for (const side of [copy, peer]) {
+      assert.equal(migrateRows(structuredClone(side.document()), fakeMigration().ports).title, typed);
+      assert.equal(side.document().titleOrigin, "user");
+    }
+  });
+}
+
+async function splitpageRoundTrip(source: DocumentShape): Promise<ValidatedDocument> {
+  const services: ProjectFileServices = {
+    migrateRows: raw => migrateDocument(raw),
+    migrateDocument: raw => migrateDocument(raw),
+    sanitizeHtml: html => html,
+    tagFieldOccurrences: html => ({ hits: 0, html }),
+    inertBody: () => ({ ownerDocument: { getElementById: () => null } }),
+    askMarkdownRows: () => Promise.resolve("keep")
+  };
+  const exported = buildExportDocument(migrateDocument(structuredClone(source)), "2026-01-01T00:00:00Z", { production: [], commentNumbers: {}, broll: [] });
+  const text = buildSplitpageFile(exported, services);
+  const parsed = await parseProjectFileState({ name: "landed.splitpage", text: () => Promise.resolve(text) }, null, services);
+  assert.ok(parsed && "state" in parsed);
+  return parsed.state;
+}
+
+test("#1896: undoing one copy's title edit keeps the other copy's typed edit marked as typed through a .splitpage round trip", async t => {
+  const seed = makeSeed("Lesson", { A: "Alpha" }, { titleOrigin: "file" });
+  const alice = noticeCopy(seed, 2), bob = noticeCopy(seed, 3);
+  t.after(() => { alice.close(); bob.close(); });
+  assert.equal(alice.commands.typeTitle(titleRange(alice, 6), " <div>").kind, "written");
+  noticeDeliver(alice, bob);
+  const prefix = String.fromCodePoint(0x1F98D) + " <em> ";
+  assert.equal(bob.commands.typeTitle(titleRange(bob, 0), prefix).kind, "written");
+  noticeDeliver(bob, alice);
+  assert.equal(alice.commands.undo().kind, "written");
+  noticeDeliver(alice, bob);
+  const expected = prefix + "Lesson";
+  for (const side of [alice, bob]) {
+    assert.equal(side.document().title, expected);
+    assert.equal(side.document().titleOrigin, "user");
+    const landed = await splitpageRoundTrip(side.document());
+    assert.equal(landed.title, expected);
+    assert.equal(landed.titleOrigin, "user");
+  }
+});
+
+test("#1896: undoing the only typed title edit restores the file title origin, and redo marks it typed again", t => {
+  const copy = noticeCopy(makeSeed("Lesson", { A: "Alpha" }, { titleOrigin: "file" }), 2);
+  t.after(copy.close);
+  assert.equal(copy.commands.typeTitle(titleRange(copy, 6), " <div>").kind, "written");
+  assert.equal(copy.document().titleOrigin, "user");
+  assert.equal(copy.commands.undo().kind, "written");
+  assert.equal(copy.document().title, "Lesson");
+  assert.equal(copy.document().titleOrigin, "file");
+  assert.equal(copy.commands.redo().kind, "written");
+  assert.equal(copy.document().title, "Lesson <div>");
+  assert.equal(copy.document().titleOrigin, "user");
 });
