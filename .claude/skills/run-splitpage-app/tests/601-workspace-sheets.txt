@@ -57,9 +57,6 @@ wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-note
 mouse click __mid(brow('bs2').querySelector('.broll-sheet-c-desc'))
 wait (shot('bs1').notes || '') === 'Bring the long lens\nPack the tripod'
 wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs2"]')
-click #workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input
-key Tab
-expect shot('bs1').notes === 'Bring the long lens\nPack the tripod'
 expect brow('bs2').classList.contains('active') && !brow('bs1').classList.contains('active')
 caret #workspace .broll-insp-notes[data-id="bs2"]
 type Low tide only
@@ -71,6 +68,10 @@ expect brow('bs3').querySelector('.broll-sheet-filmed').checked
 # ---- 2b. B-roll Notes typed in the table: no inspector, saves, clicks land -
 click #workspace [aria-label="Close inspector"]
 wait !document.querySelector('#workspace .broll-insp')
+click #workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input
+wait document.activeElement === brow('bs1').querySelector('.broll-sheet-notes-input')
+key Tab
+expect shot('bs1').notes === 'Bring the long lens\nPack the tripod'
 mouse click __mid(brow('bs3').querySelector('.broll-sheet-notes-input'))
 wait document.activeElement === brow('bs3').querySelector('.broll-sheet-notes-input')
 expect !document.querySelector('#workspace .broll-insp') && !brow('bs3').classList.contains('active')
