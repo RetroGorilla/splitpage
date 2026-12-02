@@ -1651,6 +1651,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (!data || data.files?.length) return false;
       const text = clipboardText(data);
       const structured = hasFlowClipboardData(data);
+      if (structured && !paintIsCurrent()) { session.refuse(STALE); return true; }
       if (!structured && !spansBlocks && !text.includes("\n")) return false;
       applyWriterFlow(range, (doc, ports, shown) => {
         if (structured) {
