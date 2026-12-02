@@ -122,6 +122,7 @@ wait __ws()
 click #btn-write
 wait W.on() && !__ws() && __step() === 'write'
 expect !document.body.classList.contains('ws-sheet') && document.getElementById('workspace').hidden
+wait document.getAnimations().every(function (a) { return a.playState === 'finished' || a.playState === 'idle' || a.effect.getTiming().iterations === Infinity; })
 click #btn-split
 wait !W.on() && __step() === 'split' && !__ws()
 

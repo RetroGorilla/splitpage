@@ -31,6 +31,7 @@ export const CONFIGURATION = Object.freeze({
   "src/bootstrap/wiring/location-owner.ts": { functions: ["startLocation"] },
   "src/bootstrap/wiring/effects-owner.ts": { functions: ["startEffects"] },
   "src/bootstrap/wiring/ports/panels.ts": { functions: ["startSidePanels"] },
+  "src/bootstrap/wiring/ports/workspace.ts": { functions: ["startWorkspaceScreen"] },
   "src/bootstrap/wiring/desktop-owners.ts": { functions: ["startDesktopDocumentState", "handDesktopTo"] },
   "src/application/desktop/menu-commands.ts": { functions: ["runMenuCommandsWith"] },
   "src/bootstrap/wiring/script-zoom.ts": { functions: ["mountScriptZoomFeature"] },
