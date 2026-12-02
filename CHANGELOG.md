@@ -18,21 +18,21 @@ gallery bugs. The relay is unchanged from 0.6.0.
 - **Production** fills the window with sheets for **Items**, **B-roll**,
   **Prep**, **Shoot**, **People** and **Packing**. **Post** has **All
   post**, **VFX & graphics**, **Music & SFX** and **Assets & paths**. Click a
-  row to open it in the inspector beside the sheet. Each sheet has a **CSV**
-  export, and the breakdown prints by category.
+  row to open it in the inspector beside the sheet. **CSV** exports the
+  breakdown or the B-roll shot list, and the breakdown prints by category.
 - Drag a sheet's column headers to move columns, and drag their edges to
   resize them. Column layouts are kept on this device and included in
   **Export app data**.
 - Click a beat or scene in the rundown while in Production or Post to show
   only what that beat or scene needs. The filter stays when you switch tabs;
   click it again or press **Clear** to show everything.
-- The **B-roll** sheet groups shots by beat, location, person or **Prop**,
+- The **B-roll** sheet groups shots **By beat**, **By location** or **By prop**,
   and you can type a shot's notes straight into the table. The Shot
   Inspector edits the rest.
-- A Production or Post item can hold a file path or a link. In the desktop
-  app, **Browse…** picks a file and **Show** opens its folder; a link opens in
-  your browser. The VFX and sound breakdown exports add a **File path /
-  link** column when any item has one.
+- A post item can hold a file path or a link. In the desktop
+  app, **Browse…** picks a file and **Open** shows it in its folder; a link opens in
+  your browser. The CSV and Excel breakdowns add a **File path /
+  link** column when a VFX or sound item has one.
 - **Beat** in the top bar opens a sidekick with the current beat's on-set
   items, B-roll, post items and comments, with **Comments** as its second
   tab. Click a row to open it, then step through or go back.
@@ -48,9 +48,9 @@ gallery bugs. The relay is unchanged from 0.6.0.
 - The **X / Y filmed** count moved from the top bar into the rundown.
   **Hide filmed** shows only in Split.
 - Search commands is the magnifier at the right of the top bar. Present runs
-  from Search or the View menu; on a phone it is the header's play button.
-- Gear, B-roll and Comments open from the Beat sidekick, Production and the
-  command menu instead of their own header buttons.
+  from Search or the desktop View menu; on a phone it is the header's play button.
+- Gear and B-roll are in **Production**, and **Comments** is a tab in the
+  Beat sidekick. Search commands can also open each panel.
 - Opening Writer leaves the Beat and Comments sidekick as it was, open or
   closed.
 - The top bar no longer shifts when you switch views or the save status
@@ -69,7 +69,7 @@ gallery bugs. The relay is unchanged from 0.6.0.
 - Clicking outside the comment composer no longer throws away the comment
   you were typing.
 - On a phone, **Write** no longer opens the Comments panel over the Writer.
-- Finishing the welcome wizard with **Take the tour** closes the New Tab page
+- Finishing the welcome wizard with **Take the 5-step tour** closes the New Tab page
   first, so the tour isn't hidden behind it.
 - Present's beat counter counts every beat, so it reads **Beat A.30 of 30**
   even with **Skip filmed** on.
