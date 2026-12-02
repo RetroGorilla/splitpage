@@ -6,6 +6,9 @@ eval window.a=function(i){return document.querySelectorAll('#rows .row')[i].quer
 click #rows .row:nth-of-type(1) .audio-cell [data-tag-cat="sound"]
 click #tag-edit-action
 eval a(0).focus();var r=document.createRange();var t=a(0).querySelector('[data-tag-cat="sound"]').firstChild;r.setStart(t,8);r.setEnd(t,16);getSelection().removeAllRanges();getSelection().addRange(r);true
+# why: The occurrence opens Production beside Split, moving the toolbar while the root padding animates.
+wait !document.getElementById('root').getAnimations().some(a=>a.transitionProperty==='padding-right')
+expect getSelection().toString() === 'umbrella'
 click #rows .row:nth-of-type(1) .audio-cell .tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="gear"]

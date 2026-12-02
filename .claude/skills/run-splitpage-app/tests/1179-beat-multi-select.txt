@@ -231,13 +231,16 @@ wait ids() === 'r2,r4,r5,r6,r7'
 key ctrl KeyZ
 wait ids() === 'r1,r2,r3,r4,r5,r6,r7'
 eval out()
-sleep 300
+eval window.scrollTo({ top: 0, behavior: 'instant' })
+wait cell('r1', 'audioText').contains(document.elementFromPoint(audio('r1').x, audio('r1').y))
 
 mouse ctrl click audio('r1')
+expect T.ids().join() === 'r1'
 key ctrl KeyC
 key Escape
 mouse ctrl click audio('r2')
 mouse ctrl click audio('r4')
+expect T.ids().join() === 'r2,r4'
 key ctrl KeyV
 wait F.state().rows.length === 8
 expect F.state().rows[4].id !== 'r5' && F.state().rows[5].id === 'r5'
@@ -245,7 +248,8 @@ expect F.state().rows[4].visualText === 'One visual'
 key ctrl KeyZ
 wait ids() === 'r1,r2,r3,r4,r5,r6,r7'
 eval out()
-sleep 300
+eval window.scrollTo({ top: 0, behavior: 'instant' })
+wait cell('r1', 'audioText').contains(document.elementFromPoint(audio('r1').x, audio('r1').y))
 
 eval (function(){ U.flush(); window.__u = U.sizes().undo; window.__doc = JSON.stringify(F.state()); return true; })()
 mouse ctrl click audio('r1')
@@ -259,6 +263,7 @@ expect JSON.stringify(F.state()) === __doc
 
 mouse ctrl click audio('r3')
 mouse ctrl click audio('r1')
+expect T.ids().join() === 'r1,r3'
 eval T.openMenu(200, 200)
 jsclick #scene-menu [data-scene-action="new"]
 wait F.state().title === 'Gaps — 2 beats'
