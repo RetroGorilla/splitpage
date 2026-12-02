@@ -12,6 +12,7 @@ import type { BrollShotWriters } from "./sheet-writers.ts";
 export interface BrollShotInspectorHooks {
   readonly changed: () => void;
   readonly closeInspector: () => void;
+  readonly sheetNote: (id: string) => string | null;
 }
 
 export interface BrollShotInspector {
@@ -89,7 +90,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function shownNote(e: BrollEntry): string {
-    return liveNotes.get(e.id) ?? drafts.draft(NOTES_BOX, e.id) ?? e.notes;
+    return liveNotes.get(e.id) ?? drafts.draft(NOTES_BOX, e.id) ?? hooks.sheetNote(e.id) ?? e.notes;
   }
 
   function linksHtml(text: string): string {
@@ -204,8 +205,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   function syncNoteCells(id: string, text: string): void {
     for (const cell of noteCells(id)) {
-      if (cell.textContent !== text) cell.textContent = text;
-      cell.title = text;
+      if (isTag(cell, "input")) {
+        if (cell !== document.activeElement && cell.value !== text) cell.value = text;
+      } else {
+        if (cell.textContent !== text) cell.textContent = text;
+        cell.title = text;
+      }
     }
   }
 

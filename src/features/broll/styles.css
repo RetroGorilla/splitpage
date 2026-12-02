@@ -493,6 +493,16 @@
   .sheet .broll-sheet-add:hover { background: var(--hover); color: var(--text); }
   .sheet .broll-sheet-add-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .sheet .broll-sheet-add-input { flex: 1 1 220px; min-width: 0; }
+  .sheet .stbl .broll-sheet-notes-input {
+    display: block; width: 100%; min-width: 0; box-sizing: border-box; margin: 0; padding: 3px 6px;
+    border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text); font: 400 12.5px var(--font-body); text-overflow: ellipsis; cursor: text;
+  }
+  .sheet .stbl .broll-sheet-notes-input::placeholder { color: var(--text-faint); }
+  .sheet .stbl .broll-sheet-notes-input:hover { border-color: var(--border); }
+  .sheet .stbl .broll-sheet-notes-input:focus {
+    border-color: var(--border); background: var(--surface); outline: 2px solid var(--focus-ring); outline-offset: -1px;
+  }
 
   .sheet .broll-insp { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 20px; }
   .sheet .broll-insp-part:empty { display: none; }
