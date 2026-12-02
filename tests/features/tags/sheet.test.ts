@@ -399,3 +399,48 @@ test("addItem registers a new post asset with its path; disposed writers do noth
   mounted.sheet.setPath(tagKey("vfx", "Glow"), "x");
   assert.equal(h.edits.ran.length, 0);
 });
+
+test("adding a name that is already listed warns and leaves the existing item alone", () => {
+  const h = panelFixture();
+  const notices = fakeNotices();
+  const mounted = startTagPanels({ ...h.ports, notices: notices.notices });
+  try {
+    const run = mounted.sheet.addItem("vfx", " glow ", "edit/other.mov");
+    assert.deepEqual(run, { changed: false, held: false });
+    assert.equal(h.edits.ran.length, 0);
+    assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["glow is already in the list", "warn"]]);
+  } finally { mounted.dispose(); }
+});
+
+test("an unmerged edit offers Use this, and the banner goes once the value matches", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const entry = (h.doc.productionTags as unknown as Record<string, unknown>[]).find(tag => tag["name"] === "Hat");
+  if (entry) entry["unmergedEdits"] = [{ field: "notes", value: "Wool" }, { field: "status", value: "needed" }];
+  byId("items").inspect?.(h.inspectorHost, "prop hat");
+  const banners = () => [...h.inspectorHost.querySelectorAll(".notice-box.is-warn")];
+  assert.equal(banners().length, 1);
+  assert.equal(h.inspectorHost.querySelector('[data-act="mine"]'), null);
+  const use = h.inspectorHost.querySelector('[data-act="theirs"]');
+  assert.equal(use?.textContent, "Use this");
+  if (entry) entry["notes"] = "Wool";
+  click(use);
+  assert.deepEqual(h.calls.at(-1), ["notes", "prop hat", "Wool", true]);
+  assert.equal(banners().length, 0);
+  set.dispose();
+});
+
+test("switching to Prep or Shoot unbinds the table's column listeners", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  byId("items").render(h.list, h.ctx);
+  const resizer = h.list.querySelector("th[data-col-id='owner'] .col-resizer");
+  const W = h.win as Window & typeof globalThis;
+  byId("prep").render(h.list, h.ctx);
+  resizer?.dispatchEvent(new W.MouseEvent("dblclick", { bubbles: true }));
+  assert.equal(h.shell.renders, 0);
+  byId("items").render(h.list, h.ctx);
+  h.list.querySelector("th[data-col-id='owner'] .col-resizer")?.dispatchEvent(new W.MouseEvent("dblclick", { bubbles: true }));
+  assert.equal(h.shell.renders, 1);
+  set.dispose();
+});

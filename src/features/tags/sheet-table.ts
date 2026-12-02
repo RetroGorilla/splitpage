@@ -142,6 +142,7 @@ export interface TagSheetTableOptions {
 export interface TagSheetTable {
   readonly html: (groups: readonly TagSheetGroup[], ctx: TagSheetRenderContext) => string;
   readonly bind: (root: HTMLElement, ctx: TagSheetRenderContext) => void;
+  readonly unbind: () => void;
   readonly selected: () => readonly string[];
   readonly clearSelection: () => void;
   readonly isCustom: () => boolean;
@@ -247,6 +248,7 @@ export function createTagSheetTable(ports: TagSheetPorts, options: TagSheetTable
   return Object.freeze({
     html,
     bind,
+    unbind: release,
     selected: () => [...selection],
     clearSelection: () => { selection.clear(); },
     isCustom: () => isTableColumnLayoutCustom(ports.columns.read(tableId, defs), defs),

@@ -59,6 +59,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   }
 
   function freshRoot(host: HTMLElement, className: string): HTMLElement {
+    for (const made of tables) made.unbind();
     const root = host.ownerDocument.createElement("div");
     root.className = "tag-sheet " + className;
     host.replaceChildren(root);

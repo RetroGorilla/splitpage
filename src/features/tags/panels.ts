@@ -1422,6 +1422,10 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   const clean = cappedText(name, 80);
   if (!clean) return NOTHING_RAN;
   const p = ports as TagPanelPorts;
+  if (findTagByKey(tagKey(cat, clean))) {
+    p.notices.show(clean + " is already in the list", "warn");
+    return NOTHING_RAN;
+  }
   const change: TagChange = path.trim() ? { path: cappedText(path, PATH_MAX) } : {};
   const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change)
     ?? editRecords(shared => updateTagsCommand([{ cat, name: clean }], change, p.ids, shared));

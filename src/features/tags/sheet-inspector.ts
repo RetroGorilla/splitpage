@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
-import { TAG_CATEGORIES, TAG_STATUSES, tagStatus } from "../../core/production/looks.ts";
+import { TAG_STATUSES, tagStatus } from "../../core/production/looks.ts";
 import { personById } from "../../core/production/records.ts";
 import { cssAttr } from "../common/dom.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
@@ -63,14 +63,14 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
 
   function unmergedHtml(item: PresentedProductionEntry): string {
     const doc = ports.document.current();
-    return (item.unmergedEdits ?? []).map(({ field, value }) => {
+    const current: Record<string, string> = { notes: item.notes, owner: item.owner, path: item.path ?? "", status: item.status };
+    return (item.unmergedEdits ?? []).filter(({ field, value }) => current[field] !== value).map(({ field, value }) => {
       const label = field === "notes" ? "Notes" : field === "owner" ? "Owner" : field === "path" ? "File path / link" : "Status";
       const text = field === "owner" ? personById(doc, value)?.name ?? value : field === "status" ? tagStatus(value)?.label ?? value : value;
       return '<div class="notice-box is-warn" role="group" aria-label="Unmerged edit"><div><strong>Unmerged edit</strong> · ' +
         escapeHtml(label) + ': “' + escapeHtml(text) + '”</div><div class="notice-acts">' +
         '<button type="button" class="btn-outline is-small" data-act="theirs" data-field="' + escapeHtml(field) + '" data-value="' +
-        escapeHtml(value) + '">Theirs</button>' +
-        '<button type="button" class="tag-quiet-btn" data-act="mine" data-field="' + escapeHtml(field) + '">Mine</button></div></div>';
+        escapeHtml(value) + '">Use this</button></div></div>';
     }).join("");
   }
 
@@ -107,14 +107,10 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         TAG_STATUSES.map(s => '<button type="button" data-act="status" data-status="' + escapeHtml(s.id) + '" aria-pressed="' +
           (s.id === st?.id) + '">' + tagStatusLampHtml(s.id) + escapeHtml(s.label) + '</button>').join("") +
       '</div></div>' +
-      '<div class="fld-row"><div class="fld"><label class="fld-lbl" for="' + uid + '-owner">Owner</label>' +
+      '<div class="fld"><label class="fld-lbl" for="' + uid + '-owner">Owner</label>' +
         '<select id="' + uid + '-owner" class="ev-field" data-field="owner"><option value=""' + (item.owner ? "" : " selected") + '>Unassigned</option>' +
         people.map(p => '<option value="' + escapeHtml(p.id) + '"' + (p.id === item.owner ? " selected" : "") + '>' + escapeHtml(p.name) + '</option>').join("") +
         '</select></div>' +
-        '<div class="fld"><label class="fld-lbl" for="' + uid + '-cat">Category</label>' +
-        '<select id="' + uid + '-cat" class="ev-field" data-field="category" disabled title="Relabel it in the script to change its category">' +
-        TAG_CATEGORIES.map(c => '<option value="' + escapeHtml(c.id) + '"' + (c.id === item.cat.id ? " selected" : "") + '>' + escapeHtml(c.label) + '</option>').join("") +
-        '</select></div></div>' +
       (post || hasPath
         ? '<div class="fld"><label class="fld-lbl" for="' + uid + '-path">File path / link</label><div class="path-row">' +
             '<input type="text" id="' + uid + '-path" class="path-in ev-field" data-field="path" data-key="' + k +
@@ -235,7 +231,6 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       case "jump": ports.beats.reveal(button.dataset["row"] ?? ""); return;
       case "tag-all": ports.writers.tagAll(key); changed(); return;
       case "theirs": applyTheirs(key, button.dataset["field"] ?? "", button.dataset["value"] ?? ""); return;
-      case "mine": button.closest(".notice-box")?.remove(); return;
       case "rename":
         renaming = key;
         draw();
