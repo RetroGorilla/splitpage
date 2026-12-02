@@ -56,7 +56,6 @@
 }
 .video-embed-card .vec-host { color: var(--text-faint); }
 @media (max-width: 760px) {
-  .doc-meta::before, .doc-meta > :not([hidden]) ~ :not([hidden])::before { content: "·"; margin: 0 var(--space-6); color: var(--text-faint); }
   .row-head { grid-row: 1; grid-column: 1; align-self: baseline; margin-top: var(--space-12); padding-left: var(--space-16); gap: var(--space-10); cursor: default; }
   :root { --phone-bar-height: calc(72px + env(safe-area-inset-bottom)); }
   .phone-bar {

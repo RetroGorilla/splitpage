@@ -1254,6 +1254,7 @@ export function startRundown(given: RundownPorts): RundownOwner {
   if (typeof ResizeObserver === "function") {
     const resized = new ResizeObserver(function () { renderRundown(); });
     resized.observe(strip);
+    if (track) resized.observe(track);
     offs.push(function () { resized.disconnect(); });
   }
   exposeTestHook("__rundownTest", (): RundownTestHooks => ({ lens: lensDebug, setMinimized: setRundownMinimized, x: rundownX }), (withdraw) => { offs.push(withdraw); });
