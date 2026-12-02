@@ -9,14 +9,31 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 `.splitpage` files. Splitpage runs in a browser or as a
 [desktop app](#desktop-app) for Windows.
 
-## What's new since 0.6.0
-
-- From Production or Post, Find opens the script and clicking a rundown beat takes you to its narration. Clicking the active Write tab keeps your place.
-- B-roll table notes keep their line breaks, and the phone toolbar leaves room for bulk actions. You can open a Post item while filling in the Add form without losing the name or path.
-
-## What's new in 0.6.0
+## What's new in 0.7.0
 
 The instructions below describe this release.
+
+- **Four views.** **Write**, **Split**, **Production** and **Post** sit in
+  the middle of the top bar.
+- **Production and Post workspace.** Full-width sheets for items, B-roll,
+  prep, the shoot, people, packing and post work, each with an inspector,
+  CSV export and columns you can move and resize. Click a beat or scene in
+  the rundown to show only what it needs.
+- **Paths and links on items.** Give a Production or Post item a file path
+  or a link. In the desktop app, **Browse…** picks a file and you can open
+  its folder.
+- **Beat sidekick.** **Beat** in the top bar shows everything the current
+  beat needs, with its comments on the second tab.
+- **Shared scripts.** Rich cut, copy and paste, formatting, links and Find
+  replacement now work in shared scripts.
+- **Calmer top bar.** The save status is a symbol, the filmed count lives in
+  the rundown, and the top bar stays still when you switch views.
+- **Wrap symbols.** `^Maya^` makes a Cast tag and `|rain|` a Music/SFX tag,
+  only when the symbols touch the words.
+- Many fixes to Word, CSV and Markdown imports and exports, titles, file
+  names, gallery limits, Find and undo.
+
+## What's new in 0.6.0
 
 - **Saved to server.** A shared script says **Saved to server** once the
   relay confirms your changes. **Leave** warns you if it hasn't yet.

@@ -10,7 +10,7 @@ collaborate on a script, and read the narration from a teleprompter.
 
 ## Get Splitpage
 
-The latest published release is [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0)
+The latest published release is [0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0)
 ([changelog](CHANGELOG.md) · [roadmap](docs/ROADMAP.md)).
 
 Download the Windows installer (`x64` or `arm64`) or the portable `.zip` from the
