@@ -236,7 +236,7 @@ export function fakeWriterPorts(initial: DocumentView) {
       selection: () => selection, paint: () => paint
     },
     undo: { breakCoalescing: () => {}, last: () => null, nextRedo: () => null, mark: () => 0, lifetime: () => state.lifetime, serial: () => state.serial },
-    panels: () => ({ closeAll: () => { calls.push(["closeAll"]); }, open: (id) => { calls.push(["openPanel", id]); } }),
+    panels: () => ({ closeAll: () => { calls.push(["closeAll"]); } }),
     preferences: () => ({ writerSize: () => state.size, setWriterSize: (size) => { state.size = size; } }),
     view: () => ({ writerOpen: () => state.open, findOpen: () => false, setWriterOpen: (open) => { state.open = open; calls.push(["setOpen", open]); } }),
     notices: notices.notices,
