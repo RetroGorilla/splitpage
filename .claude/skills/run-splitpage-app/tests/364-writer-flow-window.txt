@@ -9,7 +9,8 @@ expect getComputedStyle(document.getElementById('btn-save'),'::before').content.
 click #btn-write
 wait W.on()
 wait hit(document.getElementById('comments-panel'))
-expect ['btn-file','btn-write','btn-split','btn-save','length-status','wr-size','wr-words'].every(id=>hit(document.getElementById(id)))
+expect ['btn-file','btn-write','btn-split','btn-save','btn-sidekick','btn-command','wr-size','wr-words'].every(id=>hit(document.getElementById(id)))
+expect document.getElementById('length-status').getBoundingClientRect().width === 0
 expect Math.abs(document.getElementById('btn-write').getBoundingClientRect().x-box.x)<1 && Math.abs(document.getElementById('btn-write').getBoundingClientRect().y-box.y)<1
 expect document.getElementById('writer-doc').getBoundingClientRect().width >= 450
 expect document.querySelector('.wr-visual-note').hidden || document.querySelector('.wr-visual-note').getBoundingClientRect().right <= document.getElementById('comments-panel').getBoundingClientRect().left

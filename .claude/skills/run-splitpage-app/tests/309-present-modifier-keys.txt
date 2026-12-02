@@ -13,7 +13,7 @@
 
 open
 
-click #btn-present
+jsclick #btn-present
 sleep 800
 expect !document.getElementById('prompter').hidden
 expect !document.getElementById('prompter-scroll').classList.contains('flip')
@@ -105,7 +105,7 @@ caret #rows .row:nth-of-type(1) .audio-cell .cell-editable
 sleep 200
 eval window.__cellText = document.querySelector('#rows .row:nth-of-type(1) .audio-cell .cell-editable').textContent
 expect window.__cellText.length > 0
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 expect document.activeElement.closest('#prompter') !== null
 press mf

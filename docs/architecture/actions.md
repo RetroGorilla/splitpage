@@ -385,7 +385,7 @@ open when a command runs from the keyboard or a menu.
 | `split`, `workspace-post` | The header's production flow segment, command menu | New with the segment (`features/title/flow-seg.ts`) |
 | `workspace-production` | The header's Production step, command menu, desktop menu (`toggle-production`) | Moved from the tags feature's `#btn-production` listener to the segment |
 | `panel-beat` | The header's Beat button, command menu | New with the sidekick (`features/sidekick/`) |
-| `present` | Header button, command menu, desktop menu | `21-events.js` click listener, `18d-command-menu.js` |
+| `present` | Command menu, desktop menu, the phone header's button (the desktop header has none) | `21-events.js` click listener, `18d-command-menu.js` |
 | `settings`, `help`, `tour`, `setup` | File menu (Settings, and Help ▸ User guide, Take the tour, Getting started…), command menu, desktop menu (F1 for the user guide); Help and Tour also from the Settings dialog's and the setup wizard's buttons; Tour also from the New Tab page | Capture-phase File menu listeners in `20s-settings.js`, `20c-help.js` and `20b-onboarding.js`; `18d-command-menu.js`; direct calls in `20s-settings.js`, `20b-onboarding.js` and `20j-newtab.js` |
 | `about`, `tagging-help` | File menu (Help ▸), command menu, desktop menu; Tagging reference also from the Settings dialog | `18-local-files.js` dispatch, `18d-command-menu.js`, `20s-settings.js` direct calls and File menu clicks |
 | `export-app-data`, `import-app-data` | Settings ▸ Data, command menu (since #1163 no longer the File menu) | `20s-settings.js` direct calls, `18d-command-menu.js` |

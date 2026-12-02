@@ -10,10 +10,8 @@ export function prompterActions(owner: () => Pick<PrompterRuntime, "openPrompter
     icon: "i-play",
     words: "teleprompter prompter autocue read play",
     availability: () => {
-      const button = document.getElementById("btn-present");
       const availability = availableUnless(["loading", ...everyOverlayBut("prompter")], ports.screen());
-      const mounted = owner() ? availability : { ...availability, enabled: false };
-      return button !== null && !button.hidden ? mounted : { ...mounted, visible: false };
+      return owner() ? availability : { ...availability, enabled: false };
     },
     run: () => { owner()?.openPrompter(); }
   }];

@@ -5,7 +5,7 @@ expect document.getElementById('toast-status').getAttribute('role') === 'status'
 expect document.getElementById('toast-alert').getAttribute('role') === 'alert'
 caret #rows .row:first-of-type .audio-cell .cell-editable
 eval window.__editorOrigin=document.activeElement;window.__editorTextLength=__editorOrigin.textContent.length
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 click #pp-fullscreen
 wait document.fullscreenElement !== null
@@ -74,7 +74,7 @@ press z
 expect __editorOrigin.textContent.length === __editorTextLength + 1
 wait document.getElementById('prompter').getAnimations().every(function(a){return a.playState !== 'running';})
 shot sweep-ui-present-close-focus
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 click #pp-fullscreen
 wait document.fullscreenElement === document.documentElement

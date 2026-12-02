@@ -4,7 +4,7 @@ eval (function(){window.F=window.__splitpageFormats;window.D=window.__desktopTes
 wait F.state().title === 'Find in Present'
 expect F.state().comments[0].body === 'comment secret'
 eval (function(){window.__query=function(q){var i=document.getElementById('find-input');i.value=q;i.dispatchEvent(new Event('input',{bubbles:true}));return true;};window.__count=function(){return document.getElementById('find-count').textContent;};window.__all=function(){return CSS.highlights.get('splitpage-present-matches');};window.__hit=function(){var h=CSS.highlights.get('splitpage-find-match');return h&&h.values().next().value;};window.__aligned=function(){var r=__hit(),n=r.startContainer.parentElement.closest('.w'),s=document.getElementById('prompter-scroll');return Math.abs(n.offsetTop-s.scrollTop-s.clientHeight/2)<2;};window.__top=function(el){var r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));};window.__before=JSON.stringify(F.state());window.__dirtyBefore=document.getElementById('btn-save').textContent;return true;})()
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 click #pp-skip-shot
 click #pp-play
@@ -74,7 +74,7 @@ key Escape
 wait document.getElementById('prompter').hidden
 expect JSON.stringify(F.state()) === __before
 expect document.getElementById('btn-save').textContent === __dirtyBefore
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 eval (function(){window.__locks=[];window.__unlocks=0;var k=navigator.keyboard;if(k&&k.lock){var l=k.lock.bind(k),u=k.unlock.bind(k);k.lock=function(keys){var r={keys:keys,state:'pending'};__locks.push(r);return l(keys).then(function(){r.state='granted';},function(e){r.state=e.name;throw e;});};k.unlock=function(){__unlocks++;return u();};}return true;})()
 click #pp-fullscreen
@@ -104,7 +104,7 @@ wait document.getElementById('prompter').hidden
 expect document.fullscreenElement === null
 eval (function(){var rows=Array.from({length:300},function(_,i){return {id:'long'+i,audioText:('Some narration words for the long script. ').repeat(6)+'needle '+i+'.',status:'todo'};});return F.openFile(new File([JSON.stringify({schema:2,title:'Long Present find',rows:rows})],'long-find.splitpage'));})()
 wait F.state().title === 'Long Present find'
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 key ctrl KeyF
 wait !document.getElementById('findbar').hidden

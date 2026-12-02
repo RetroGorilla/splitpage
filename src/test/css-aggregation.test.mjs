@@ -10,7 +10,7 @@ import { build } from "../../build.mjs";
 test("avatar and ownership styles are present only in collaboration builds", () => {
   const shared = build(false, true);
   const local = build(false, false);
-  for (const rule of [".shared-avatar-jump {", ".writer-flow-open .topbar .toolbar:has(> .shared-avatars:not([hidden]))",
+  for (const rule of [".shared-avatar-jump {", ".presence-caret-flag {",
     ".sharing-details [data-ownership] > section"]) {
     assert.equal(shared.includes(rule), true, rule);
     assert.equal(local.includes(rule), false, rule);

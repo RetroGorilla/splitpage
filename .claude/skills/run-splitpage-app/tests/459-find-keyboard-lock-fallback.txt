@@ -1,8 +1,9 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
 eval Object.defineProperty(navigator,'keyboard',{value:undefined,configurable:true})
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
+sleep 400
 click #pp-fullscreen
 wait document.fullscreenElement !== null
 key ctrl KeyF
@@ -17,8 +18,9 @@ wait document.getElementById('prompter').hidden
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
 eval Object.defineProperty(navigator,'keyboard',{value:{lock:function(){return Promise.reject(new DOMException('Refused by test','NotAllowedError'));},unlock:function(){window.__unexpectedUnlock=true;}},configurable:true});window.__unexpectedUnlock=false
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
+sleep 400
 click #pp-fullscreen
 wait document.fullscreenElement !== null
 key ctrl KeyF

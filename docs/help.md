@@ -682,9 +682,11 @@ picture back as it was. Saving is one step of the script's undo, so
 
 ### Presenting
 
-**Present** in the header opens the teleprompter. In the desktop app, the
-dropdown beside it offers **Present ▸ Present in browser…** to open a read-only
-teleprompter in your default browser, with the desktop app doing the listening.
+**Present** opens the teleprompter: run it from Search (the magnifier at the
+right of the header, or <kbd>Ctrl</kbd>+<kbd>K</kbd>) or the View menu; on a
+phone it is the header's play button. In the desktop app, **Present in browser…**
+opens a read-only teleprompter in your default browser, with the desktop app
+doing the listening.
 Save the script first. This replaces the old Chromium speech-recognition option.
 
 - <kbd>Space</kbd> plays and pauses, <kbd>↑</kbd> / <kbd>↓</kbd> change the
@@ -1077,7 +1079,8 @@ commands…**, and below it:
 Two full-width rows along the bottom: **Settings**, and **Help**, which opens User
 guide, Take the tour, Getting started…, Tagging reference and About
 Splitpage. Export and Import app data live in **Settings ▸ Data**. Hide filmed
-beats, Minimise rundown and Present in browser are beside their header controls.
+beats and Minimise rundown are beside their header controls; Present in browser
+is in Search and the View menu.
 An item that can't work right now says why.
 
 ### Keyboard shortcuts

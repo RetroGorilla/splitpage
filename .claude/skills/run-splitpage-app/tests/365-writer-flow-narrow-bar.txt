@@ -10,6 +10,7 @@ click #btn-write
 wait window.__writerFlowTest.on()
 wait hit(document.getElementById('comments-panel'))
 expect textStatus()
-expect ['btn-file','btn-write','btn-split','btn-save','length-status','wr-size','wr-words'].every(id=>hit(document.getElementById(id)))
+expect ['btn-file','btn-write','btn-split','btn-save','btn-sidekick','btn-command','wr-size','wr-words'].every(id=>hit(document.getElementById(id)))
+expect document.getElementById('length-status').getBoundingClientRect().width === 0
 expect document.querySelector('.writer-bar').getBoundingClientRect().bottom < 250
 shot phase-7-comments-800

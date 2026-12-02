@@ -16,7 +16,7 @@ const help = await import("../../../src/features/help/help.ts");
 
 function page() {
   win.document.body.innerHTML = '<button id="outside">Outside</button><div id="rows"><div class="row"><div class="visual-cell"><div class="cell-editable"></div></div></div></div>' +
-    '<button id="btn-comments"></button><button id="btn-save"></button><button id="btn-present"></button>' +
+    '<button id="btn-comments"></button><button id="btn-save"></button><button id="btn-command"></button>' +
     '<div id="help-modal" hidden><button id="help-close"></button><div id="help-body"></div><nav id="help-toc"></nav></div>' +
     '<div id="tagging-help" hidden><div class="tagging-help-foot"></div></div>' +
     '<div id="tour-overlay" hidden><div id="tour-cutout"></div><div id="tour-card"><span id="tour-step"></span><h2 id="tour-title"></h2><p id="tour-body"></p>' +
