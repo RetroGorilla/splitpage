@@ -153,6 +153,7 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
         if (ruler) out.push(ruler);
         if (track) out.push(track);
       }
+      for (const child of Array.from(topbar.children)) if (!child.matches(".topbar-row, .rundown")) out.push(child);
       let sib = topbar.nextElementSibling;
       while (sib) { out.push(sib); sib = sib.nextElementSibling; }
       return out;

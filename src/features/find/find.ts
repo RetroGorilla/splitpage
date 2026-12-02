@@ -267,7 +267,12 @@ function revealFindMatch(navigate = true) {
   }
   if (!hit || !navigate) return;
   const row = hit.cell.closest(".row");
-  if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (!row) return;
+  const top = Math.max(0, document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0);
+  const room = window.innerHeight - top;
+  const rowBox = row.getBoundingClientRect();
+  const box = rowBox.height <= room ? rowBox : hit.range.getBoundingClientRect();
+  window.scrollTo({ top: Math.max(0, window.scrollY + box.top - top - (room - box.height) / 2), behavior: "smooth" });
 }
 
 export function findQueryChanged() {
@@ -667,11 +672,15 @@ export function openFindBar() {
   const present = (ports as FindRuntimePorts).present.isOpen();
   writerFind = present ? null : (ports as FindRuntimePorts).writer?.() ?? null;
   const writerFrom = writerFind?.selection() ?? null;
-  if (writerFind && !restoreFindBar) {
-    const parent = bar.parentNode;
-    const next = bar.nextSibling;
-    document.getElementById("writer")?.append(bar);
-    restoreFindBar = () => { parent?.insertBefore(bar, next?.parentNode === parent ? next : null); };
+  // why: the top bar is its own stacking context below the Writer and Present layers, so the bar floats from theirs
+  const layer = present ? document.body : writerFind ? document.getElementById("writer") : null;
+  if (layer && bar.parentNode !== layer) {
+    if (!restoreFindBar) {
+      const parent = bar.parentNode;
+      const next = bar.nextSibling;
+      restoreFindBar = () => { parent?.insertBefore(bar, next?.parentNode === parent ? next : null); };
+    }
+    layer.append(bar);
     closeBulkTag();
   }
   bar.classList.toggle("is-writer", !!writerFind);
