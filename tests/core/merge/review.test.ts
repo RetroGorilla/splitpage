@@ -101,7 +101,7 @@ test("gallery moves (#1252): a video only in another folder names both folders a
 test("gallery moves (#1252): a copy beside the script is kept over a path, and every place reads as a folder", () => {
   const bundled = { imageLinks: [take(IN("take.mp4"))] }, byPath = { imageLinks: [take(AT("/Users/adam/take.mp4"))] };
   for (const [m, t, kept] of [[bundled, byPath, "mine"], [byPath, bundled, "theirs"]] as const) {
-    const moves = mergeGalleryMoves("imageLinks", null, m, t);
+    const moves = mergeGalleryMoves("imageLinks", byPath, m, t);
     assert.deepEqual([moves.kept, moves.bundled, moves.only], [kept, true, true]);
   }
   const keys = mergeGalleryMoves("imageLinks", null, bundled, byPath).keys;

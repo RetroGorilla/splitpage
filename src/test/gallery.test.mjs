@@ -11,7 +11,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
 import {
-  addGalleryPicture, addGalleryVideo, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey
+  addGalleryFile, addGalleryPicture, addGalleryVideo, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey
 } from "../core/document/gallery.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
@@ -78,6 +78,192 @@ test("merging timestamp twins sharing a thumbnail keeps deletion and separate li
     const items = mergeStates(bare, mine, theirs).merged.rows[0].moreImages;
     assert.deepEqual(items.filter(item => item.links), survivor.rows[0].moreImages);
     assert.deepEqual(items.filter(item => !item.links), [{ imageRef: P2 }]);
+  }
+});
+
+test("a promoted timestamp twin keeps a secondary link deleted in the other copy", () => {
+  const first = { href: "https://example.test/watch?t=10", poster: true };
+  const second = { href: "https://example.test/watch?t=20", poster: true };
+  const removed = { href: "https://example.test/removed" };
+  const kept = { href: "https://example.test/kept" };
+  const file = { name: "notes.pdf", size: 30 };
+  const base = doc([{ imageRef: P1, imageLinks: [first, file], moreImages: [{ imageRef: P1, links: [second, removed, kept] }] }]);
+  const promoted = structuredClone(base), edited = structuredClone(base);
+  assert.equal(removeGallerySlot(promoted.rows[0], 0), true);
+  assert.equal(removeGalleryLink(edited.rows[0], 1, videoLinkKey(removed)), true);
+  for (const [mine, theirs] of [[promoted, edited], [edited, promoted]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]), [[P1, [second, kept, file]]]);
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+    assert.deepEqual(rowSlots(reopened.rows[0]), rowSlots(result.merged.rows[0]));
+  }
+});
+
+test("moving a video to the cover composes with edits on that video", () => {
+  const poster = { href: "https://example.test/watch", poster: true };
+  const extra = { href: "https://example.test/extra" };
+  const base = doc([{ imageRef: P1, moreImages: [{ imageRef: P2, links: [poster] }, { imageRef: P3 }] }]);
+  const moved = structuredClone(base), edited = structuredClone(base), otherMove = structuredClone(base);
+  assert.equal(moveGallerySlot(moved.rows[0], 1, 0), true);
+  assert.equal(moveGallerySlot(otherMove.rows[0], 2, 0), true);
+  edited.rows[0].moreImages[0].links.push(extra);
+  for (const [mine, theirs] of [[moved, edited], [edited, moved]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]), [[P2, [poster, extra]], [P1, []], [P3, []]]);
+  }
+  assert.deepEqual(rowSlots(mergeStates(base, moved, otherMove).merged.rows[0]).map(slot => slot.ref), [P3, P2, P1]);
+  assert.deepEqual(rowSlots(mergeStates(base, otherMove, moved).merged.rows[0]).map(slot => slot.ref), [P2, P3, P1]);
+});
+
+test("filling the links-only cover uses its base links for picture and video replacements", () => {
+  const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
+  const added = { href: "https://example.test/added" };
+  const base = doc([{ imageLinks: [gone, kept] }]);
+  const edited = structuredClone(base);
+  assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(gone)), true);
+  edited.rows[0].imageLinks.push(added);
+  for (const fill of [row => addGalleryPicture(row, P1, "Cover"), row => addGalleryVideo(row, gone, P1)]) {
+    const filled = structuredClone(base);
+    assert.equal(fill(filled.rows[0]), 0);
+    const poster = filled.rows[0].imageLinks.filter(link => link.poster);
+    for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+      const result = mergeStates(base, mine, theirs);
+      const slots = rowSlots(result.merged.rows[0]);
+      assert.equal(slots.length, 1);
+      assert.deepEqual(slots[0].ref, P1);
+      assert.deepEqual(slots[0].links, [kept, added, ...poster]);
+    }
+  }
+});
+
+test("filling the only slot with its own video link still takes a concurrent secondary link", () => {
+  const link = { href: "https://example.test/video" }, added = { name: "other-take.mp4", size: 12 };
+  const base = doc([{ imageLinks: [link] }]);
+  const filled = structuredClone(base), edited = structuredClone(base);
+  assert.equal(addGalleryVideo(filled.rows[0], link, P1), 0);
+  assert.equal(addGalleryFile(edited.rows[0], added), 0);
+  for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]), [[P1, [{ ...link, poster: true }, added]]]);
+    assert.deepEqual(result.conflicts, []);
+  }
+});
+
+test("a picture that filled the links-only cover keeps its base links after a video moves above it", () => {
+  const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
+  const poster = { href: "https://example.test/watch", poster: true };
+  const base = doc([{ imageLinks: [gone, kept], moreImages: [{ imageRef: P2, links: [poster, gone] }] }]);
+  const filled = structuredClone(base), edited = structuredClone(base);
+  assert.equal(addGalleryPicture(filled.rows[0], P1, "Former cover"), 0);
+  assert.equal(moveGallerySlot(filled.rows[0], 1, 0), true);
+  assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(gone)), true);
+  for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+    const result = mergeStates(base, mine, theirs);
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(rowSlots(reopened.rows[0]).map(slot => [slot.ref, slot.links]), [[P2, [poster, gone]], [P1, [kept]]]);
+  }
+});
+
+for (const addLink of [false, true]) {
+  for (const filledIsMine of [false, true]) {
+    test("an independent video keeps its poster while the filled cover takes a link " +
+      (addLink ? "addition" : "deletion") + " with the fill " + (filledIsMine ? "local" : "incoming"), () => {
+      const shared = { href: "https://example.test/shared" }, kept = { href: "https://example.test/kept" };
+      const added = { name: "other-take.mp4", size: 12 };
+      const base = doc([{ imageLinks: [shared, kept], moreImages: [{ imageRef: P2 }] }]);
+      const filled = structuredClone(base), edited = structuredClone(base);
+      assert.equal(addGalleryPicture(filled.rows[0], P1, "Former cover"), 0);
+      assert.equal(addGalleryVideo(filled.rows[0], shared, P3), 2);
+      assert.equal(moveGallerySlot(filled.rows[0], 2, 0), true);
+      if (addLink) assert.equal(addGalleryFile(edited.rows[0], added), 0);
+      else assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(shared)), true);
+      const [mine, theirs] = filledIsMine ? [filled, edited] : [edited, filled];
+      const result = mergeStates(base, mine, theirs);
+      const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+      assert.deepEqual(result.conflicts, []);
+      assert.deepEqual(rowSlots(reopened.rows[0]).map(slot => [slot.ref, slot.links]), [
+        [P3, [{ ...shared, poster: true }]],
+        [P1, addLink ? [shared, kept, added] : [kept]],
+        [P2, []]
+      ]);
+    });
+  }
+}
+
+test("links shared by two new pictures cannot identify which one filled the links-only cover", () => {
+  const gone = { href: "https://example.test/gone" }, kept = { href: "https://example.test/kept" };
+  const base = doc([{ imageLinks: [gone, kept] }]);
+  const edited = structuredClone(base);
+  assert.equal(removeGalleryLink(edited.rows[0], 0, videoLinkKey(gone)), true);
+  const filled = doc([{ imageRef: P1, imageLinks: [gone, kept], moreImages: [{ imageRef: P2, links: [gone, kept] }] }]);
+  for (const [mine, theirs] of [[filled, edited], [edited, filled]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]), [[P1, [gone, kept]], [P2, [gone, kept]]]);
+  }
+});
+
+test("rename-only edits follow picture identity in both positions, and competing names survive as cards", () => {
+  const base = doc([{ imageRef: P1, imageName: "One", moreImages: [{ imageRef: P2, name: "Two" }] }]);
+  const renamed = structuredClone(base), renamedAgain = structuredClone(base);
+  renamed.rows[0].imageName = "New & improved";
+  renamed.rows[0].moreImages[0].name = "Second new";
+  renamedAgain.rows[0].imageName = "Another name";
+  for (const [mine, theirs] of [[renamed, base], [base, renamed]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => slot.name), ["New & improved", "Second new"]);
+    assert.deepEqual(result.conflicts, []);
+  }
+  for (const [mine, theirs] of [[renamed, renamedAgain], [renamedAgain, renamed]]) {
+    const result = mergeStates(base, mine, theirs);
+    assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => slot.name), [theirs.rows[0].imageName, "Second new"]);
+    assert.deepEqual(result.conflicts, [{ rowId: "r0", field: "pictureName", mine: mine.rows[0].imageName, theirs: theirs.rows[0].imageName }]);
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+    assert.deepEqual(reopened.comments.map(card => [card.rowId, card.field, card.conflictField, card.body]),
+      [["r0", "pictureName", "Picture name", mine === renamed ? "New &amp; improved" : "Another name"]]);
+  }
+});
+
+test("competing thumbnails and bundled locations retain both pictures and record the other location", () => {
+  const link = name => ({ name: "take.mp4", size: 3, poster: true, location: { kind: "bundled", name } });
+  const base = doc([{ imageLinks: [link("base.mp4")] }]);
+  const left = doc([{ imageRef: P1, imageLinks: [link("left.mp4")] }]);
+  const right = doc([{ imageRef: P2, imageLinks: [link("right.mp4")] }]);
+  for (const ancestor of [base, null]) {
+    for (const [mine, theirs] of [[left, right], [right, left]]) {
+      const result = mergeStates(ancestor, mine, theirs);
+      assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]),
+        [[theirs.rows[0].imageRef, theirs.rows[0].imageLinks], [mine.rows[0].imageRef, []]]);
+      const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(result.merged))), { kind: "file" });
+      assert.deepEqual(reopened.comments.map(card => [card.rowId, card.field, card.conflictField, card.body]),
+        [["r0", "videoLocation", "Video location", mine.rows[0].imageLinks[0].location.name]]);
+    }
+  }
+});
+
+test("a competing thumbnail does not rename or move an existing picture showing that image", () => {
+  const poster = { href: "https://example.test/watch", poster: true };
+  const later = [{ imageRef: P3 }, { imageRef: P1, name: "Picture name" }];
+  const base = doc([{ imageLinks: [poster], moreImages: later }]);
+  const mine = doc([{ imageRef: P1, imageName: "Video name", imageLinks: [poster], moreImages: later }]);
+  const theirs = doc([{ imageRef: P2, imageLinks: [poster], moreImages: later }]);
+  const result = mergeStates(base, mine, theirs);
+  assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.name]), [
+    [P2, "Video name"], [P3, ""], [P1, "Picture name"]
+  ]);
+});
+
+test("independent video additions sharing their first frame each keep their poster", () => {
+  const left = doc([{ imageRef: P1, imageLinks: [{ href: "https://example.test/watch?t=10", poster: true }] }]);
+  const right = doc([{ imageRef: P1, imageLinks: [{ href: "https://example.test/watch?t=20", poster: true }] }]);
+  for (const base of [null, doc([{}])]) {
+    for (const [mine, theirs] of [[left, right], [right, left]]) {
+      const result = mergeStates(base, mine, theirs);
+      assert.deepEqual(rowSlots(result.merged.rows[0]).map(slot => [slot.ref, slot.links]),
+        [[P1, theirs.rows[0].imageLinks], [P1, mine.rows[0].imageLinks]]);
+      assert.deepEqual(result.conflicts, []);
+    }
   }
 });
 

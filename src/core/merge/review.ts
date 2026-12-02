@@ -1,4 +1,4 @@
-import { galleryFieldKey, galleryItemKey, mergeGalleryField, videoLinkKey, videoLinkLabel, withoutVideoLocations } from "../document/gallery.ts";
+import { galleryContentKey, galleryFieldKey, galleryItemKey, isOtherFileLink, mergeGallery, videoLinkKey, videoLinkLabel, withoutVideoLocations } from "../document/gallery.ts";
 import type { GallerySide, VideoLink } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
 import { escapeHtml } from "../document/text-policy.ts";
@@ -165,17 +165,25 @@ function fileLinksOf(row: ReviewRow, f: string): Map<string, VideoLink> {
 function unlocatedKey(row: Readonly<Record<string, unknown>>, f: string): string | null {
   const probe = JSON.parse(JSON.stringify({ [f]: row[f] ?? null })) as Record<string, unknown>;
   withoutVideoLocations([probe]);
-  return galleryFieldKey(probe, f);
+  return f === "moreImages" ? galleryContentKey(probe as GallerySide) : galleryFieldKey(probe, f);
 }
 
-export function mergeGalleryMoves(f: string, b: ReviewRow, m: Readonly<Record<string, unknown>>, t: Readonly<Record<string, unknown>>): GalleryMoves {
+export function mergeGalleryMoves(f: string, b: ReviewRow, m: Readonly<Record<string, unknown>>, t: Readonly<Record<string, unknown>>,
+    result = mergeGallery(b as GallerySide | null, m as GallerySide, t as GallerySide)): GalleryMoves {
   const mine = fileLinksOf(m, f), theirs = fileLinksOf(t, f);
-  const merged = fileLinksOf({ [f]: mergeGalleryField(f, (b || null) as GallerySide | null, m as GallerySide, t as GallerySide) }, f);
+  const cover = (row: ReviewRow | GallerySide) => ({ imageRef: row?.imageRef, links: row?.imageLinks as VideoLink[] | undefined });
+  const mineCover = galleryItemKey(cover(m)), theirCover = galleryItemKey(cover(t));
+  const items = [cover(result), ...(result.moreImages ?? [])];
+  const mergedLinks = mineCover === theirCover ? items.find(item => galleryItemKey(item) === mineCover)?.links ?? [] : [];
+  const merged = f === "imageLinks"
+    ? fileLinksOf({ imageLinks: mergedLinks.concat((result.imageLinks ?? []).filter(isOtherFileLink)) }, f)
+    : fileLinksOf({ moreImages: items }, f);
   const keys = new Set<string>(), sides = new Set<"theirs" | "mine">();
   let bundled = true;
   mine.forEach(function (ml, k) {
     const tl = theirs.get(k);
     if (!tl || linkPlace(ml) === linkPlace(tl)) return;
+    if (f === "imageLinks" && mineCover !== theirCover && !isOtherFileLink(ml)) return;
     keys.add(k);
     const kept = merged.get(k);
     const side = kept && linkPlace(kept) === linkPlace(ml) ? "mine" : "theirs";
@@ -206,6 +214,9 @@ export function mergeGallerySummary(row: ReviewRow, f: string, shown?: ReadonlyS
   if (f === "imageLinks") return v.map(function (l) { return label("", l); }).join(", ");
   if (!v.length) return "";
   const links: string[] = [];
-  v.forEach(function (it) { (it.links || []).forEach(function (l) { links.push(label(galleryItemKey(it) + "\n", l)); }); });
+  v.forEach(function (it) {
+    if (it.name) links.push(it.name);
+    (it.links || []).forEach(function (l) { links.push(label(galleryItemKey(it) + "\n", l)); });
+  });
   return v.length + (v.length === 1 ? " picture" : " pictures") + (links.length ? " · " + links.join(", ") : "");
 }
