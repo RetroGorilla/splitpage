@@ -231,8 +231,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const writtenTo: Home | null = retarget || reusing;
       const retargeted = saveAs && retarget !== null;
       let tied = false;
-      // why: an out-of-date save may only give its kept home a stamp a fresh read ties to these bytes;
-      // otherwise the old stamp stays and the next Save still checks the disk
+      // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
+      // to the text this save wrote
       if (writtenTo && !retargeted && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
         return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;

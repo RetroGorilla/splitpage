@@ -317,6 +317,21 @@ rightToday("F2-restore-unstamped", "a file save that lands after a history resto
   await nextSaveKeepsOutsideEdit(target, home);
 }));
 
+rightToday("F2-restore-zero-stamp", "a file save that reads back its own text with timestamp zero keeps the next save's disk check after a history restore", beat(async (t) => {
+  const target = heldFile(script("Restored", { docId: ID("3") }));
+  const { saving, home } = await restoreWhileSaving(target, () => {
+    const getFile = target.handle.getFile;
+    t.mock.method(target.handle, "getFile", async () => {
+      const file = await getFile();
+      return target.commits.length === 1 ? new File([file], file.name, { lastModified: 0 }) : file;
+    });
+  });
+  await saving;
+  assert.ok(target.text().includes("A line the restore takes away."));
+  await writeFromOutside(target, "Written by another program.");
+  await nextSaveKeepsOutsideEdit(target, home);
+}));
+
 rightToday("F3", "a Save As that is cancelled or fails leaves Save's target and the document id as they were", beat(async () => {
   const target = heldFile(script("Saved as", { docId: ID("1") }));
   await openFrom(target);
