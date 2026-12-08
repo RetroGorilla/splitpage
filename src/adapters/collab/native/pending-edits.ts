@@ -84,10 +84,10 @@ function isReadBeat(value: unknown): value is NativeReadBeat {
 
 function isPeriods(value: unknown): value is NativeNoticePeriods {
   return isRecord(value)
-    && (value.start === undefined || isNonNegativeInt(value.start))
-    && (value.settled === undefined || isNonNegativeInt(value.settled))
-    && (value.prefix === undefined || isNonNegativeInt(value.prefix))
-    && (value.peer === undefined || isNonNegativeInt(value.peer));
+    && (value.start === null || isReadBeat(value.start))
+    && isRecord(value.settled)
+    && (value.prefix === undefined || isRecord(value.prefix))
+    && typeof value.peer === "boolean";
 }
 
 function isEncodedPlacement(value: unknown, orderCount: number): boolean {
