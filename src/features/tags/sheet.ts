@@ -29,12 +29,17 @@ type DocumentRowView = DocumentView["rows"][number];
 export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   let lastCtx: TagSheetRenderContext | null = null;
   const lifetimes: ReturnType<typeof createViewLifetime>[] = [];
+  const clearDrafts: (() => void)[] = [];
   const nav = {
     rerender: () => { lastCtx?.render(); },
     reopen: (key: string) => { lastCtx?.openInspector(key); },
     close: () => { lastCtx?.closeInspector(); }
   };
   const inspector: TagSheetInspector = createTagSheetInspector(ports, nav);
+  const stopReplaced = ports.document.onReplaced(() => {
+    while (lifetimes.length) lifetimes.pop()?.dispose();
+    for (const clear of clearDrafts) clear();
+  });
   const onSet = inCategories(ON_SET_CATEGORIES);
 
   function cell(colId: string, item: PresentedProductionEntry): string {
@@ -96,6 +101,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   }): TagSheetView {
     const sheet = table(label);
     let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
+    if (opts.add) clearDrafts.push(() => { draft = null; });
     return {
       id, label,
       count: opts.count,
@@ -355,6 +361,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   return Object.freeze({
     views: Object.freeze([items, prep, shoot, people, packing]),
     dispose: () => {
+      stopReplaced();
       for (const made of tables) made.dispose();
       while (lifetimes.length) lifetimes.pop()?.dispose();
       inspector.dispose();
