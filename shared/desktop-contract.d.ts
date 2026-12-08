@@ -138,7 +138,7 @@ export interface DesktopWireDraftSuccess {
   previousSession?: string;
   usedPrevGeneration: boolean;
   file?: DesktopWireFile | null;
-  fileProblem?: "missing" | "unreadable" | null;
+  fileProblem?: "missing" | "unreadable" | "open-elsewhere" | null;
 }
 
 type DesktopDraftFailureFields = {

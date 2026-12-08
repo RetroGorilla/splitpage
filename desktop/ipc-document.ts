@@ -11,12 +11,12 @@ import type { DesktopFileService } from "./file-service.ts";
 import type { LAST_KNOWN_TITLE_MAX as DesktopTitleLimit } from "./desktop-state.ts";
 
 const fs: typeof NodeFs = require("node:fs");
-const { readFileEntry }: DesktopFileService = require("./file-service.ts");
+const { readFileEntry, pathKey }: DesktopFileService = require("./file-service.ts");
 const { restoreDoneAction }: { restoreDoneAction: typeof RestoreDoneAction } = require("./drafts.ts");
 const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit } = require("./desktop-state.ts");
 
 function createDocumentIpc({
-  tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile
@@ -124,7 +124,10 @@ function createDocumentIpc({
       const filePath = origin && (origin as Record<string, unknown>).kind === "file" && typeof (origin as Record<string, unknown>).filePath === "string" ? (origin as { filePath: string }).filePath : "";
       taken.file = null;
       taken.fileProblem = null;
-      if (filePath) {
+      const owner = filePath ? pathToTabId.get(pathKey(filePath)) : undefined;
+      if (owner && owner !== tab.id && tabs.has(owner)) {
+        taken.fileProblem = "open-elsewhere";
+      } else if (filePath) {
         try {
           const stat = fs.statSync(filePath);
           if (!stat.isFile()) {

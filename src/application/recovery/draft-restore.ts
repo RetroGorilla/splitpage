@@ -203,7 +203,7 @@ export function missingFileName(mine: ValidatedDocument, origin: TakenOrigin): s
 export function missingFileCopy(t: TakenDraft, missingName: string): DraftCopy {
   const gone = t.fileProblem === "unreadable"
     ? "couldn't be read"
-    : "isn't where it was";
+    : t.fileProblem === "open-elsewhere" ? "is already open in another tab" : "isn't where it was";
   return {
     notice: "The file these recovered changes belong to (" + missingName + ") " + gone +
       " — they are open here as an unsaved copy.",
