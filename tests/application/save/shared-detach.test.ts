@@ -129,6 +129,7 @@ function job(kind: string, calls: string[]): SaveJob<{ kind: string }> {
     request: { kind }, generation: 0,
     operation: () => { calls.push("operation"); assert.fail("unexpected operation"); },
     owns: () => { calls.push("owns"); return true; }, alive: () => { calls.push("alive"); return true; },
+    sameDocument: () => { calls.push("sameDocument"); return true; },
     moved: () => { calls.push("moved"); }, landed: () => { calls.push("landed"); }
   };
 }
@@ -216,11 +217,11 @@ test("Save As waiting for bundle copies asks the current session before holding 
   const saving = mountFileSaving(ports);
   t.after(saving.dispose);
   const pending = saving.destination().write(job("saveAs", calls));
-  assert.deepEqual(calls, ["resume", "owns", "bundle.begin"]);
+  assert.deepEqual(calls, ["sameDocument", "resume", "owns", "bundle.begin"]);
   capability = SHARED;
   drained(true);
   assert.deepEqual(await pending, { kind: "cancelled" });
-  assert.deepEqual(calls, ["resume", "owns", "bundle.begin", "bundle.end"]);
+  assert.deepEqual(calls, ["sameDocument", "resume", "owns", "bundle.begin", "sameDocument", "bundle.end"]);
   assert.deepEqual(notices.shown.map(({ message, kind }) => [message, kind]), [["Save destinations are not available in a shared session.", "warn"]]);
 });
 
