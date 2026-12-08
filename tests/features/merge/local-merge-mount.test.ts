@@ -24,7 +24,7 @@ realm.document = win.document;
 const DOC_ID = "d" + "1".repeat(32);
 
 interface Row { id: string; audioText: string; visualText: string; status: string; imageRef?: unknown; paragraphStart?: true; lengthSeconds?: number }
-interface Doc { schema: number; title: string; docId: string; rows: Row[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[] }
+interface Doc { schema: number; title: string; docId: string; rows: Row[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[]; targetSeconds?: number }
 
 function row(id: string, audioText: string, extra: Partial<Row> = {}): Row {
   return { id, audioText, visualText: "", status: "todo", ...extra };
@@ -183,6 +183,45 @@ test("merge review: a beat deleted on one side while the other only renamed a ta
       } finally {
         merge.dispose();
       }
+    }
+  }
+});
+
+test("merge review lists a beat length, a comment and a target length the merge brings in", async () => {
+  const note = { id: "c1", rowId: "a", field: "audioText", body: "Re-record this", resolved: false, kind: "anchor", author: "Sam",
+    assignee: "", anchorId: null, quotedText: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] };
+  const base = doc([row("a", "Hello", { lengthSeconds: 30 })]);
+  const with_ = (over: Partial<Doc>) => validated({ ...copy(base), ...over } as Doc);
+  const cases = [
+    { theirs: with_({ rows: [row("a", "Hello", { lengthSeconds: 45 })] }), group: "Beat A.1", label: "Beat length", outcome: "theirs", mine: "0:30", disk: "0:45" },
+    { theirs: with_({ rows: [row("a", "Hello")] }), group: "Beat A.1", label: "Beat length", outcome: "theirs", mine: "0:30", disk: "(empty)" },
+    { theirs: with_({ comments: [note] }), group: "Comments", label: "Comment: Sam", outcome: "both", mine: "(empty)", disk: "Re-record this" },
+    { theirs: with_({ comments: [{ ...note, resolved: true, replies: [{ id: "r1", author: "Bo", body: "Done", createdAt: "2026-01-02T00:00:00.000Z" }] }] }),
+      mine: "(empty)", group: "Comments", label: "Comment: Sam", outcome: "both", disk: "Re-record this · Resolved · Done" },
+    { theirs: with_({ targetSeconds: 120 }), group: "Target length", label: "Target length", outcome: "theirs", mine: "(empty)", disk: "2:00" }
+  ];
+  for (const c of cases) {
+    const mine = copy(base);
+    const { ports } = setup({ mine, parsed: () => Promise.resolve({ state: copy(c.theirs) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      assert.match(el("merge-review-detail").textContent ?? "", /^One field differs/, c.label);
+      assert.deepEqual(heads(), [c.group]);
+      const entry = win.document.querySelector(".merge-entry") as HTMLElement;
+      assert.equal((entry.querySelector(".merge-entry-head")?.firstChild as Text).textContent, c.label);
+      assert.equal(entry.getAttribute("data-outcome"), c.outcome);
+      const sides = Array.from(entry.querySelectorAll(".merge-side-body"), (s) => s.textContent);
+      assert.deepEqual(sides, [c.mine, c.disk], c.label);
+      const migration = fakeMigration();
+      const merged = mergeStates(base, mine, c.theirs, { migrate: migration.ports, ids: migration.ids, decode,
+        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" }).merged as unknown as Doc;
+      const shown = (d: Doc) => [d.rows[0]?.lengthSeconds, d.targetSeconds,
+        (d.comments as { id: string; body: string; resolved: boolean; replies: unknown[] }[]).map((k) => [k.id, k.body, k.resolved, k.replies])];
+      assert.deepEqual(shown(merged), shown(c.theirs), "the merge takes what the review says: " + c.label);
+    } finally {
+      merge.dispose();
     }
   }
 });

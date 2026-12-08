@@ -11,13 +11,16 @@ import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
+import { hasSetLength, targetLengthOf } from "../../core/document/timing.ts";
+import { formatDuration } from "../../core/production/timing.ts";
+import { mergeTargetLength } from "../../core/merge/scalars.ts";
 import type { GallerySide } from "../../core/document/gallery.ts";
 import type { MergeReviewControl, MergeReviewPorts } from "./ports.ts";
 import type { Home } from "../../application/location/document-location.ts";
 import type { DocumentShape, DocumentRow, DocumentShot, ValidatedDocument } from "../../core/document/validated.ts";
 import type { Frozen } from "../../core/document/freeze.ts";
 
-type MergeReviewDocument = Frozen<Pick<DocumentShape, "docId" | "title" | "rows" | "productionTags" | "brollShots" | "people">> & { readonly sections?: unknown };
+type MergeReviewDocument = Frozen<Pick<DocumentShape, "docId" | "title" | "rows" | "productionTags" | "brollShots" | "people" | "comments" | "targetSeconds">> & { readonly sections?: unknown };
 type MergeCandidate = { theirs: ValidatedDocument; base: ReturnType<typeof fileMergeBase>; home: Home | null; fileName: string; lastModified: number | null };
 import {
   mergeDiffPairHtml,
@@ -127,6 +130,15 @@ function mergeFieldText(row: DocumentRow | null, field: string) {
   return htmlToPlainText(row[field] || "");
 }
 
+function setLengthOf(row: DocumentRow | null) {
+  const holder = row ? { lengthSeconds: row.lengthSeconds } : null;
+  return hasSetLength(holder) ? holder.lengthSeconds : null;
+}
+
+function lengthText(seconds: number | null) {
+  return seconds === null ? "" : formatDuration(seconds);
+}
+
 function mergeStatusLabel(id: unknown) {
   const s = rowStatus(id);
   return s ? s.label : "To do";
@@ -144,6 +156,17 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
       outcome: mergeFieldOutcome(b ? ((b as MergeReviewDocument).title || "") : null, mineTitle, theirTitle),
       mineHtml: titlePair.mine,
       theirsHtml: titlePair.theirs
+    }] });
+  }
+
+  const mineTarget = targetLengthOf(mine), theirTarget = targetLengthOf(theirs);
+  if (mineTarget !== theirTarget) {
+    const targetPair = mergeDiffPairHtml(lengthText(mineTarget), lengthText(theirTarget));
+    groups.push({ label: "Target length", entries: [{
+      label: "Target length",
+      outcome: mergeTargetLength(b, mine as MergeReviewDocument, theirs) === mineTarget ? "mine" : "theirs",
+      mineHtml: targetPair.mine,
+      theirsHtml: targetPair.theirs
     }] });
   }
 
@@ -205,6 +228,12 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         theirsHtml: pair.theirs
       });
     });
+    const ml = setLengthOf(m), tl = setLengthOf(t);
+    if (m && t && ml !== tl) {
+      const useMine = bb ? tl === setLengthOf(bb) : tl === null;
+      const lengthPair = mergeDiffPairHtml(lengthText(ml), lengthText(tl));
+      entries.push({ label: "Beat length", outcome: useMine ? "mine" : "theirs", mineHtml: lengthPair.mine, theirsHtml: lengthPair.theirs });
+    }
     if (m && t && m.status !== t.status) {
       const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status));
       entries.push({ label: "Status", outcome: "status", mineHtml: statusPair.mine, theirsHtml: statusPair.theirs });
@@ -240,6 +269,15 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         (Array.isArray(s.props) ? s.props : []).map(function (p: NonNullable<DocumentShot["props"]>[number]) { return p && p.name; }).filter(Boolean).join(", ")]);
     });
   if (brollEntries.length) groups.push({ label: "B-roll", entries: brollEntries });
+
+  const commentEntries = mergeListEntries("Comment", (mine as MergeReviewDocument).comments, theirs.comments,
+    function (c) { return c.id; },
+    function (c) { return typeof c.author === "string" && c.author ? c.author : htmlToPlainText(c.body || ""); },
+    function (c) {
+      return mergeItemSummary([htmlToPlainText(c.body || ""), c.resolved ? "Resolved" : "", c.assignee,
+        (c.replies || []).map(function (r) { return htmlToPlainText(r.body || ""); }).filter(Boolean).join(", ")]);
+    });
+  if (commentEntries.length) groups.push({ label: "Comments", entries: commentEntries });
 
   return groups;
 }

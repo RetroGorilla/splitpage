@@ -38,6 +38,24 @@ test("every heading finalization route refuses protected heading content and pre
   }
 });
 
+test("a heading line holding a mention, a B-roll key or a link stays narration with everything in it", () => {
+  for (const html of [
+    'Kitchen with <span class="who-anchor" data-who="Ann" contenteditable="false">@Ann</span>',
+    'Opening <span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> drone shot',
+    'Visit <a href="https://example.com" target="_blank" rel="noopener">the site</a>'
+  ]) {
+    for (const enter of [null, projection(cells("# " + html)).length]) {
+      const doc: FlowDoc = { rows: [{ id: "a", audioText: "# " + html + "<br>She walks in.", visualText: "" }, { id: "b", audioText: "Body", paragraphStart: true }], comments: [] };
+      const out = finalizeHeading(doc, "a", enter, null, ports);
+      assert.ok(out && "rows" in out, html);
+      assert.equal(out.notice, "A scene header can't hold mentions, links or B-roll.", html);
+      assert.equal(out.sections, undefined, html);
+      assert.deepEqual(out.rows.map(row => row.id), ["a", "b"]);
+      assert.deepEqual(cells(out.rows[0]?.audioText), cells(html + "<br>She walks in."), html);
+    }
+  }
+});
+
 test("ordinary inline formatting in a heading is discarded while protected later narration stays intact", () => {
   const tail = tag("Camera") + '<span class="cmt-anchor" data-cmt="c">Later</span>';
   const doc: FlowDoc = { rows: [{ id: "a", audioText: "# <strong>Title</strong><br>" + tail }], comments: [{ id: "c", rowId: "a" }] };
