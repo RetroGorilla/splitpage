@@ -1,11 +1,13 @@
 import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { createWorkspace } from "../../../src/application/workspace.ts";
+import { createWorkspaceScreen } from "../../../src/bootstrap/wiring/workspace-screen.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import { createPostSheetViews } from "../../../src/features/tags/post-sheet.ts";
 import { createProductionSheetViews } from "../../../src/features/tags/sheet.ts";
 import type { TagSheetViewSet } from "../../../src/features/tags/sheet-table.ts";
-import type { WorkspaceKind } from "../../../src/features/workspace/ports.ts";
+import type { WorkspaceKind, WorkspaceShellHandle } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 import { beatScope, click, rowKeys, sheetFixture } from "./sheet-support.ts";
 
@@ -13,28 +15,38 @@ function mountWorkspace(t: TestContext, h: ReturnType<typeof sheetFixture>, set:
   viewId: string, getScope: () => WorkspaceScope | null = () => null) {
   const host = h.win.document.createElement("section");
   h.win.document.body.append(host);
-  const shell = createWorkspaceShell({ host, getKind: () => kind, getViewId: () => viewId, setViewId() {}, getViews: () => set.views, getScope });
-  t.after(() => { shell.dispose(); set.dispose(); h.win.close(); });
+  const workspace = createWorkspace({ writerOpen: () => false, onWriterChange: () => () => {}, readView: () => viewId, saveView() {} });
+  let shell: WorkspaceShellHandle | undefined;
+  const screen = createWorkspaceScreen({
+    host, workspace, document: h.document.document, views: () => set.views, scopeChanged() {}, closeFind() {},
+    panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} }, exportCsv() {}, print() {},
+    shell: ports => {
+      shell = createWorkspaceShell({ ...ports, getScope });
+      return shell;
+    }
+  });
+  t.after(() => { screen.dispose(); workspace.dispose(); set.dispose(); h.win.close(); });
+  assert.ok(shell);
+  screen.open(kind, viewId);
   return { host, shell };
 }
 
 function productionForm(t: TestContext, id: string) {
   const h = sheetFixture();
-  const { host, shell } = mountWorkspace(t, h, createProductionSheetViews(h.ports), "production", id);
+  const { host } = mountWorkspace(t, h, createProductionSheetViews(h.ports), "production", id);
   click(host.querySelector('[data-add="start"]'));
   const input = host.querySelector<HTMLInputElement>('[data-add-form] input[name="name"]');
   assert.ok(input);
   assert.equal(h.win.document.activeElement, input);
   input.value = "Outgoing name";
   input.dispatchEvent(new h.win.Event("input", { bubbles: true }));
-  return { h, host, shell, input };
+  return { h, host, input };
 }
 
 for (const id of ["people", "packing"]) {
   test(`${id} cannot submit an outgoing draft after a same-ID replacement`, { timeout: 5000 }, t => {
-    const { h, host, shell } = productionForm(t, id);
+    const { h, host } = productionForm(t, id);
     h.document.replace({ ...structuredClone(h.doc), title: "Replacement" });
-    shell.render();
     const form = host.querySelector<HTMLFormElement>("[data-add-form]");
     form?.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
     assert.deepEqual(h.calls, []);
@@ -83,7 +95,6 @@ function assets(t: TestContext) {
     replace() {
       doc = { ...structuredClone(doc), title: "Replacement" };
       h.document.replace(doc);
-      shell.render();
     }
   };
 }
