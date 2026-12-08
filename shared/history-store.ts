@@ -39,7 +39,7 @@ type HistoryStoreOptions<B extends SharedHistoryBackend> = {
   backend?: B | null; now?: (() => number) | null; hashText?: ((text: string) => unknown) | null;
   capBytes?: number | null | ((total: number | null) => unknown); maxBodyBytes?: unknown; holds?: (() => unknown) | null;
 };
-type HistoryStoreOperationOptions = { older?: unknown; protect?: unknown };
+type HistoryStoreOperationOptions = { older?: unknown; protect?: unknown; imported?: unknown };
 type HistoryStorePutSuccess = { stored: true; duplicate?: boolean; evicted: number; overCap: boolean };
 type HistoryStorePutResult = HistoryStorePutSuccess | { stored: false; code: string; evicted?: number; overCap?: boolean };
 type HistoryStorePutOnceResult = { duplicate: true; evicted?: undefined; overCap?: undefined } |
@@ -388,12 +388,13 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
     });
   }
 
-  function putOnce(bucket: string, clean: HistoryStoreMeta, stateJson: string, sha: string, size: number, cap: number, held: HistoryStoreHold[]): Promise<HistoryStorePutOnceResult> {
+  function putOnce(bucket: string, clean: HistoryStoreMeta, stateJson: string, sha: string, size: number, cap: number, held: HistoryStoreHold[], imported: boolean): Promise<HistoryStorePutOnceResult> {
     return run(true, function (tx) {
       return listIndex(tx).then(function (index) {
         const rec = index[bucket] || null;
         if (findEntry(rec, clean.id)) return { duplicate: true };
-        const m: HistoryStoreEntry = historyStampAfter(entryOf(clean, sha) as HistoryStoreEntry, newestAtMs(rec));
+        const entry = entryOf(clean, sha) as HistoryStoreEntry;
+        const m: HistoryStoreEntry = imported ? entry : historyStampAfter(entry, newestAtMs(rec));
         m.sizeBytes = size;
         if (!storedEntry(m)) throw new Error("history: the backup timestamp is invalid");
         return tx.put(sha, stateJson).then(function () {
@@ -405,7 +406,8 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
           next.lastOpenedAt = t;
           const changes: HistoryStoreChanges = {};
           changes[bucket] = next;
-          const plan = planChanges(index, changes, cap, t, held.concat([{ docId: bucket, id: m.id }]), [sha]);
+          // why: An import can be older than the newest; protecting it would trim a newer snapshot instead.
+          const plan = planChanges(index, changes, cap, t, imported ? held : held.concat([{ docId: bucket, id: m.id }]), [sha]);
           const retained = findEntry(Object.prototype.hasOwnProperty.call(plan.changes, bucket) ? plan.changes[bucket] : index[bucket], m.id);
           if (!retained || retained.sha !== sha) throw new Error("history: the backup was not retained");
           return commitAndNote(tx, index, plan.changes, plan.dropped).then(function () {
@@ -439,10 +441,11 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
     const size = historyUtf8Length(stateJson);
     if (size > maxBodyBytes) return Promise.resolve({ stored: false, code: "too-large" });
     const held = allHolds(o.protect);
+    const imported = o.imported === true;
 
     return Promise.all([hash(stateJson), readCap(lastTotal)]).then(function (pre) {
       const sha = pre[0], cap = pre[1];
-      function attempt() { return putOnce(docId as string, clean as HistoryStoreMeta, stateJson as string, sha, size, cap, held); }
+      function attempt() { return putOnce(docId as string, clean as HistoryStoreMeta, stateJson as string, sha, size, cap, held, imported); }
       function stored(r: HistoryStorePutOnceResult, evictedBefore: number) {
         const out: HistoryStorePutSuccess = { stored: true, evicted: evictedBefore, overCap: false };
         if (r.duplicate) { out.duplicate = true; return out; }

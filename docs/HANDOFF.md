@@ -506,12 +506,14 @@ tabs**.
   only `(docId, snapshot id)`. Per-tab holds (`historyHolds`, dropped in
   `forgetTab`) join every eviction. **Channels** (six since #83 step 4,
   all `invoke`, app origin, table in `desktop/ipc-channels.ts`):
-  `history-put(docId|null, meta, stateJson, {protect?, older?})` →
+  `history-put(docId|null, meta, stateJson, {protect?, older?, imported?})` →
   `{ok, sizeBytes, duplicate, evicted, overCap}` or `{ok:false, code,
   evicted?}` — `{older:true}` (literally `true`) with a **null** docId
   writes into Older, put-if-absent with no stamp (what
   `history-import-older` was; the renderer's `importOlder` is one such put
-  per entry); `history-list(docId|null)` → `{entries, older,
+  per entry); `{imported:true}` with a docId is an app-data import's put:
+  it keeps the snapshot's own `atMs` and is not protected from the trim
+  it causes; `history-list(docId|null)` → `{entries, older,
   olderExpiresAt, usage}`, `usage` = `{totalBytes, capBytes, overCap,
   docCount, readOnly}` or null (what `history-usage` was; the panel always
   asked for both);
@@ -1074,7 +1076,8 @@ per-document history, drafts, duplicate-tab detection. Invariants #35–#37.
 
 **Per-document version history**, capped 50 snapshots/document, keyed by
 `docId`. ONE store since #83, `shared/history-store.ts` (put-if-absent by
-snapshot id, the stamp after the bucket's newest, the trim to 50, cap
+snapshot id, the stamp after the bucket's newest (an imported put keeps
+its own), the trim to 50, cap
 eviction, the quota retry, Older's creation and expiry, holds, index-only
 copy, which bodies may go), run over a backend per place: in the browser
 over `03c-history-idb.ts`'s IndexedDB (`splitpage-history` v3: an `index`
