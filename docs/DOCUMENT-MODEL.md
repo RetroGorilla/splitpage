@@ -30,8 +30,10 @@ Both fields are optional, retain only literal `true` on load, and are never
 written as `false`. Schema stays at 2. Unflagged project files retain their
 bytes through load and save. Clone and whole-beat clipboard retain row flags;
 both project formats retain the flag and document marker in their data record.
-Project Markdown's table still matches rows by position: accepting externally
-inserted or deleted table rows can attach a stored break to different text.
+Project Markdown's table matches unchanged rows by text first and pairs
+remaining rows in each gap by position, so externally inserted, deleted or
+reordered beats keep their stored breaks; only unanchored rows edited within
+the same gap fall back to position.
 The human-readable table and narration exports do not display the flag.
 
 The row flag merges like `lengthSeconds`: a change against the base wins,
