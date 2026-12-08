@@ -74,12 +74,20 @@ function initDesktop() {
   const intent = ((ports as DesktopPorts).shell() as DesktopShell).launchIntent && (((ports as DesktopPorts).shell() as DesktopShell).launchIntent as NonNullable<DesktopShell["launchIntent"]>).type;
   (ports as DesktopPorts).documentState.awaitHanded(intent);
 
-  const failed = ((ports as DesktopPorts).shell() as DesktopShell).onOpenFileFailed;
-  if (typeof failed === "function") failed(function (failure) {
-    if (!ports) return;
-    const mine = ports;
+  const mine = ports as DesktopPorts;
+  const shell = mine.shell() as DesktopShell;
+  let openRequestId: number | undefined;
+  const current = (requestId: number | undefined) => ports === mine && requestId === openRequestId;
+  shell.onOpenFileStarted?.(requestId => {
+    if (ports !== mine) return;
+    openRequestId = requestId;
+    mine.documentState.awaitHanded("open-file", requestId);
+  });
+
+  shell.onOpenFileFailed?.(function (failure) {
     function report() {
-      mine.notices.show("Could not read " + ((failure && failure.name) || "that file") + ".", "error");
+      if (!current(failure.requestId)) return;
+      mine.notices.show("Could not read " + (failure.name || "that file") + ".", "error");
       mine.documentState.settled();
     }
     const ready = mine.document.current() ? null : mine.startup.ready();
@@ -87,19 +95,19 @@ function initDesktop() {
     else report();
   });
 
-  ((ports as DesktopPorts).shell() as DesktopShell).onOpenFile(function (entry) {
-    if (!ports) return;
-    const mine = ports;
+  shell.onOpenFile(function (entry, requestId) {
     function proceed() {
+      if (!current(requestId)) return;
       if (mine.entry.before()) { mine.documentState.settled(); return; }
       const handle = mine.makeHandle(entry);
       mine.opening.track(() => handle.getFile().then(function (file) {
+        if (!current(requestId)) return false;
         return mine.documents.open({ kind: "file", file: file, handle: handle });
       }).catch(function () {
-        mine.notices.show("Could not open " + ((entry && entry.name) || "that file") + ".", "error");
-      }).then(mine.documentState.settled));
+        if (current(requestId)) mine.notices.show("Could not open " + ((entry && entry.name) || "that file") + ".", "error");
+      }).then(() => { if (current(requestId)) mine.documentState.settled(); }));
     }
-    const ready = (ports as DesktopPorts).document.current() ? null : (ports as DesktopPorts).startup.ready();
+    const ready = mine.document.current() ? null : mine.startup.ready();
     if (ready) ready.then(proceed);
     else proceed();
   });

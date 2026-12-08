@@ -56,7 +56,8 @@ export interface DesktopPort extends HistoryDesktopPort {
 
   readonly onRestoreNotice: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:restore-notice">[0]>) => void;
   readonly onReassignDocId: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:reassign-doc-id">[0]>) => void;
-  readonly onOpenFile: (cb: Listener<DesktopFileEntry>) => void;
+  readonly onOpenFileStarted: (cb: Listener<number>) => void;
+  readonly onOpenFile: (cb: (entry: DesktopFileEntry, requestId?: number) => void) => void;
   readonly onOpenFileFailed: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:open-file-failed">[0]>) => void;
   readonly onJoinHandoff?: (cb: ((...ids: DesktopIpcReceiveArgs<"splitpage:join-handoff">) => void) | null) => void;
   readonly onMenuCommand: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:menu-command">[0]>) => void;
@@ -125,7 +126,7 @@ export const DESKTOP_PORT_MEMBERS = [
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore",
   "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "routeOpen",
   "listRecents", "removeRecent", "clearRecents",
-  "onRestoreNotice", "onReassignDocId", "onOpenFile", "onOpenFileFailed", "onMenuCommand", "setDocumentState",
+  "onRestoreNotice", "onReassignDocId", "onOpenFileStarted", "onOpenFile", "onOpenFileFailed", "onMenuCommand", "setDocumentState",
   "writeDraft", "discardDraft", "takeDraft", "draftRestoreDone", "onDraftFlush",
   "historyPut", "historyList", "historyGet", "historyCopy", "historyTouch", "historyListDocs",
   "blobPut", "blobGet", "blobMissing", "printToPdf",

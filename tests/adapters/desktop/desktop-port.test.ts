@@ -171,8 +171,9 @@ const CALLS: Partial<Record<DesktopMember, Call>> = {
 const LISTENERS: Partial<Record<DesktopMember, { readonly channel: string; readonly payload: readonly unknown[]; readonly heard: unknown }>> = {
   onRestoreNotice: { channel: "splitpage:restore-notice", payload: [{ skipped: [] }], heard: { skipped: [] } },
   onReassignDocId: { channel: "splitpage:reassign-doc-id", payload: [{ toId: "d2" }], heard: { toId: "d2" } },
-  onOpenFile: { channel: "splitpage:open-file", payload: [{ id: "f1", name: "a.splitpage" }], heard: { id: "f1", name: "a.splitpage" } },
-  onOpenFileFailed: { channel: "splitpage:open-file-failed", payload: [{ name: "a.csv" }], heard: { name: "a.csv" } },
+  onOpenFileStarted: { channel: "splitpage:open-file-started", payload: [1], heard: 1 },
+  onOpenFile: { channel: "splitpage:open-file", payload: [{ id: "f1", name: "a.splitpage" }, 1], heard: { id: "f1", name: "a.splitpage" } },
+  onOpenFileFailed: { channel: "splitpage:open-file-failed", payload: [{ name: "a.csv", requestId: 1 }], heard: { name: "a.csv", requestId: 1 } },
   onBundleCarry: {
     channel: "splitpage:bundle-carry",
     payload: [{ job: "carry1", from: "A files", to: "B files", done: 1, total: 2 }],

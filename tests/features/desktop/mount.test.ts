@@ -29,7 +29,8 @@ async function settled() {
 function harness(start: { running?: boolean; intent?: string; doc?: boolean } = {}) {
   const handlers: {
     openFile?: (entry: DesktopOpenedFile) => void;
-    openFileFailed?: (failure: { readonly name: string }) => void;
+    openFileStarted?: (requestId: number) => void;
+    openFileFailed?: (failure: { readonly name: string; readonly requestId: number }) => void;
     failedHeardBeforeReady?: boolean;
     restore?: (notice: DesktopRestoreNotice) => void;
     reassign?: (msg: DesktopReassign | null) => void;
@@ -42,7 +43,8 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   const shell = {
     launchIntent: { type: start.intent ?? "blank" },
     onOpenFile: (cb: (entry: DesktopOpenedFile) => void) => { handlers.openFile = cb; handlers.failedHeardBeforeReady = !!handlers.openFileFailed; },
-    onOpenFileFailed: (cb: (failure: { readonly name: string }) => void) => { handlers.openFileFailed = cb; },
+    onOpenFileStarted: (cb: (requestId: number) => void) => { handlers.openFileStarted = cb; },
+    onOpenFileFailed: (cb: (failure: { readonly name: string; readonly requestId: number }) => void) => { handlers.openFileFailed = cb; },
     onRestoreNotice: (cb: (notice: DesktopRestoreNotice) => void) => { handlers.restore = cb; },
     onReassignDocId: (cb: (msg: DesktopReassign | null) => void) => { handlers.reassign = cb; },
     onMenuCommand: (cb: (command: string) => void) => { handlers.menu = cb; },
@@ -124,8 +126,9 @@ test("a file the shell could not read is reported and settles the handed documen
   try {
     mounted.initDesktop();
     assert.equal(h.handlers.failedHeardBeforeReady, true, "listening for a failed read starts before the shell is told the page is ready");
+    h.handlers.openFileStarted?.(1);
     h.log.length = 0;
-    h.handlers.openFileFailed?.({ name: "Shots.csv" });
+    h.handlers.openFileFailed?.({ name: "Shots.csv", requestId: 1 });
     await settled();
     assert.deepEqual(h.log, []);
     ready();
@@ -147,6 +150,33 @@ test("C8 refused desktop open-with settles the handoff before creating a handle 
     h.handlers.openFile?.({ id: "f1", name: "Refused.splitpage" }); await settled();
     assert.deepEqual(h.opened, []); assert.deepEqual(h.log, ["settled"]); assert.deepEqual(h.notices.shown, []);
   } finally { mounted.dispose(); }
+});
+
+test("only the current failed open can report or settle after startup", { timeout: 2000 }, async () => {
+  page();
+  const h = harness({ intent: "open-file", doc: false });
+  let ready: () => void = () => {};
+  const startup = new Promise<void>(resolve => { ready = resolve; });
+  const mounted = mount({ ...h.ports, startup: { ready: () => startup } });
+  try {
+    mounted.initDesktop();
+    h.handlers.openFileStarted?.(1);
+    h.handlers.openFileFailed?.({ name: "First.md", requestId: 1 });
+    h.handlers.openFileStarted?.(2);
+    h.handlers.openFileFailed?.({ name: "First.md", requestId: 1 });
+    h.log.length = 0;
+    ready();
+    await settled();
+    assert.deepEqual(h.log, []);
+    assert.equal(h.notices.shown.length, 0);
+
+    h.handlers.openFileFailed?.({ name: "Second.md", requestId: 2 });
+    await settled();
+    assert.deepEqual(h.log, ["settled"]);
+    assert.deepEqual(h.notices.shown.map(n => n.message), ["Could not read Second.md."]);
+  } finally {
+    mounted.dispose();
+  }
 });
 
 test("a reassigned id reports the document only when the reassignment took", () => {

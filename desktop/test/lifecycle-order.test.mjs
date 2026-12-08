@@ -5,12 +5,13 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
+import { createDesktopDocumentState } from "../../src/application/desktop/document-state.ts";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -169,7 +170,9 @@ function loadMain(world) {
     electron,
     "./file-service.ts": {
       ...realFiles,
-      readFileEntry: (id, absPath) => world.unreadable.has(absPath)
+      readFileEntry: (id, absPath) => world.reads.has(absPath)
+        ? world.reads.get(absPath).promise.then(() => realFiles.readFileEntry(id, absPath))
+        : world.unreadable.has(absPath)
         ? Promise.reject(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }))
         : realFiles.readFileEntry(id, absPath)
     },
@@ -198,6 +201,9 @@ function loadMain(world) {
   process.env.SPLITPAGE_NO_UPDATE_CHECK = "1";
   process.env.SPLITPAGE_USER_DATA = userData;
   world.main = load({}, fakeRequire, { exports: {} }, mainPath, desktop);
+  const handlers = new Map();
+  world.main.registerDocumentIpc({ ipcHandle: noop, ipcOn: (name, handler) => handlers.set(name, handler) });
+  world.send = (tab, name, ...args) => handlers.get(`splitpage:${name}`)({ sender: tab.view.webContents }, ...args);
   world.app = app;
   world.windows = windows;
   world.main.initDraftStore();
@@ -211,6 +217,7 @@ function makeWorld(collabUi = false) {
     entries: [],
     sent: [],
     unreadable: new Set(),
+    reads: new Map(),
     answers: [],
     dialogs: [],
     onAsk: null,
@@ -325,7 +332,9 @@ for (const reused of [false, true]) {
     assert.equal(opened?.where, reused ? "this-tab" : "new-tab");
     const failed = w.main.tabs.get(opened.tabId);
     if (!reused) w.main.flushPendingPayload(failed);
-    assert.deepEqual(await sentTo(w, failed, "splitpage:open-file-failed"), { name: "present.md" });
+    const requestId = await sentTo(w, failed, "splitpage:open-file-started");
+    assert.equal(typeof requestId, "number");
+    assert.deepEqual(await sentTo(w, failed, "splitpage:open-file-failed"), { name: "present.md", requestId });
     assert.equal(failed.source.kind, "blank", "the tab no longer holds the path");
     assert.equal(w.sent.some((s) => s.channel === "splitpage:open-file"), false);
 
@@ -342,6 +351,89 @@ for (const reused of [false, true]) {
 
 const ASK_ONE_LEAVE = "ask You have unsaved changes [Leave without saving|Stay] If you leave now, your changes will be lost.";
 const ASK_ONE_TAB = "ask You have unsaved changes [Leave without saving|Stay] If you close this tab now, your changes will be lost.";
+
+for (const succeeds of [false, true]) {
+  test(`closing an edited tab asks while its pending read will ${succeeds ? "succeed" : "fail"}`, async w => {
+    const rec = w.window();
+    w.tab(rec, "T1");
+    const read = Promise.withResolvers();
+    w.reads.set(w.existing, read);
+    const opened = w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
+    const tab = w.main.tabs.get(opened.tabId);
+    let edited = false;
+    const state = createDesktopDocumentState({
+      facts: {
+        running: () => true, document: () => ({ title: "Untitled Script" }), restoring: () => false,
+        unsaved: () => edited, pristine: () => !edited, fileId: () => null
+      },
+      publish: report => w.send(tab, "set-document-state", report)
+    });
+    state.awaitHanded("open-file");
+    w.send(tab, "renderer-ready");
+    state.notify();
+    edited = true;
+    state.listeners().session();
+    try {
+      w.answers.push("cancel");
+      w.main.requestCloseTab(tab.id);
+      await w.until(ASK_ONE_TAB);
+      assert.equal(w.main.tabs.get(tab.id), tab);
+      assert.equal(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).tabId, tab.id, "the edit leaves the pending file claimed");
+    } finally {
+      if (succeeds) read.resolve();
+      else read.reject(new Error("read failed"));
+    }
+    const result = await sentTo(w, tab, succeeds ? "splitpage:open-file" : "splitpage:open-file-failed");
+    assert.equal(result.name, "present.md");
+  });
+}
+
+test("a superseded read cannot tell the page to settle the newer open or keep its own path", async w => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const second = path.join(w.userData, "next.md");
+  fs.writeFileSync(second, "# next\n");
+  const olderRead = Promise.withResolvers();
+  const newerRead = Promise.withResolvers();
+  w.reads.set(w.existing, olderRead);
+  w.reads.set(second, newerRead);
+  const firstOpen = w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
+  const tab = w.main.tabs.get(firstOpen.tabId);
+  w.send(tab, "renderer-ready");
+
+  w.app.emit("second-instance", {}, ["electron", "app", second], w.userData);
+  assert.deepEqual(tab.source, { kind: "file", absPath: second });
+  olderRead.reject(new Error("read failed"));
+  newerRead.resolve();
+  const entry = await sentTo(w, tab, "splitpage:open-file");
+  assert.equal(entry.name, "next.md");
+  for (const { channel } of w.sent) {
+    if (channel === "splitpage:open-file-failed") w.send(tab, "set-document-state", { fileId: null });
+  }
+  assert.equal(w.main.routeOpenPath(second, { fromWindowId: rec.id }).where, "other-tab", "the newer path is still claimed");
+  assert.equal(w.sent.some(s => s.channel === "splitpage:open-file-failed"), false);
+  w.reads.delete(w.existing);
+  assert.equal(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).where, "this-tab");
+  assert.equal(tab.source.absPath, w.existing, "the superseded path can be opened again");
+});
+
+test("the page settling a failure already sent cannot clear a file claimed since then", async w => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const second = path.join(w.userData, "next.md");
+  fs.writeFileSync(second, "# next\n");
+  w.unreadable.add(w.existing);
+  const opened = w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
+  const tab = w.main.tabs.get(opened.tabId);
+  w.send(tab, "renderer-ready");
+  const failed = await sentTo(w, tab, "splitpage:open-file-failed");
+
+  w.app.emit("second-instance", {}, ["electron", "app", second], w.userData);
+  assert.equal(w.main.routeOpenPath(second, { fromWindowId: rec.id }).where, "other-tab");
+  w.send(tab, "set-document-state", { fileId: null, openRequestId: failed.requestId });
+  assert.equal(w.main.routeOpenPath(second, { fromWindowId: rec.id }).where, "other-tab");
+  await sentTo(w, tab, "splitpage:open-file");
+});
 const askMany = (count, leave, titles) =>
   `ask You have unsaved changes in ${count} documents [Review|${leave}|Cancel] ${titles.map((t) => "• " + t).join(" / ")} / If you continue, these changes will be lost.`;
 const QUITS_AFTER_LAST_WINDOW = process.platform !== "darwin"

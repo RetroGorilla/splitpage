@@ -365,7 +365,7 @@ export interface DesktopIpcContract {
   "splitpage:voice-start": DesktopChannelCall<[microphone?: string], DesktopWireVoiceStart>;
   "splitpage:voice-microphones": DesktopChannelCall<[], DesktopWireMicrophones>;
   "splitpage:voice-stop": DesktopChannelCall<[session?: number], { ok: true }>;
-  "splitpage:set-document-state": DesktopChannelCall<[{ title?: string; dirty?: boolean; pristine?: boolean; docId?: string | null; fileId?: string | null }], void>;
+  "splitpage:set-document-state": DesktopChannelCall<[{ title?: string; dirty?: boolean; pristine?: boolean; docId?: string | null; fileId?: string | null; openRequestId?: number }], void>;
   "splitpage:renderer-ready": DesktopChannelCall<[], void>;
   "splitpage:route-open": DesktopChannelCall<[{ kind: "file" | "shared"; fileId: string }], { where: DesktopRouteWhere }>;
   "splitpage:draft-write": DesktopChannelCall<[unknown], DesktopWireDraftWrite>;
@@ -383,8 +383,9 @@ export interface DesktopIpcContract {
   "splitpage:blob-get": DesktopChannelCall<[string], { bytes: Uint8Array; mime: string } | null>;
   "splitpage:blob-missing": DesktopChannelCall<[readonly string[]], string[]>;
   "splitpage:print-to-pdf": DesktopChannelCall<[string], Uint8Array>;
-  "splitpage:open-file": DesktopChannelCall<[DesktopWireFile], void>;
-  "splitpage:open-file-failed": DesktopChannelCall<[{ name: string }], void>;
+  "splitpage:open-file-started": DesktopChannelCall<[number], void>;
+  "splitpage:open-file": DesktopChannelCall<[DesktopWireFile, number], void>;
+  "splitpage:open-file-failed": DesktopChannelCall<[{ name: string; requestId: number }], void>;
   "splitpage:join-handoff": DesktopChannelCall<[deployment: string, script: string], void>;
   "splitpage:menu-command": DesktopChannelCall<[string], void>;
   "splitpage:restore-notice": DesktopChannelCall<[{ skipped: { name: string; reason: string }[] }], void>;
