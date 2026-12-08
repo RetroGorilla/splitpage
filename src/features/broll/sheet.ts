@@ -101,6 +101,11 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     closeInspector: () => ctx?.closeInspector(),
     sheetNote: id => drafts.draft(NOTES_BOX, id)
   });
+  const stopReplaced = ports.document.onReplaced(() => {
+    inspector.reset();
+    drafts.clear();
+    noteFocus = null;
+  });
 
   function ownerName(e: BrollEntry): string {
     return ports.document.read(doc => personById(doc, e.owner))?.name ?? "";
@@ -492,6 +497,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       host.append(bar);
     },
     dispose: () => {
+      stopReplaced();
       disposeRender();
       noteFocus = null;
       ctx = null;

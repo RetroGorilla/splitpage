@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeCapabilities, fakeNotices, fakeStandaloneRecords } from "../fakes.ts";
+import { fakeCapabilities, fakeDocument, fakeNotices, fakeStandaloneRecords } from "../fakes.ts";
 import { addShotPropCommand } from "../../../src/application/commands/broll-records.ts";
 import { recordCommandRun, RECORD_CHANGED } from "../../../src/application/commands/shared-records.ts";
 import { createTableColumnLayouts } from "../../../src/application/preferences/table-column-layout.ts";
@@ -78,6 +78,7 @@ function fixture() {
   const list = win.document.getElementById("list") as HTMLElement;
   const insp = win.document.getElementById("insp") as HTMLElement;
   const doc = makeDoc();
+  const document = fakeDocument(doc);
   const caps = fakeCapabilities();
   const ran: string[] = [];
   const reveals: string[] = [];
@@ -98,7 +99,7 @@ function fixture() {
   };
   const production = [{ cat: { id: "location" }, name: "Harbour" }, { cat: { id: "location" }, name: "Market" }, { cat: { id: "prop" }, name: "Kite" }] as unknown as PresentedProductionEntry[];
   const ports: BrollSheetPorts = {
-    document: { current: () => doc, read: select => select(doc) },
+    document: document.document,
     edits,
     shared,
     ids: { id: prefix => prefix + "new", docId: () => "doc" },
@@ -190,7 +191,7 @@ function fixture() {
   }
 
   render();
-  return { view, doc, list, insp, state, ran, reveals, focused, renamed, notices, saved, render, startSelect, bulk, rows, row, stored, q, fire, type, groupLabels };
+  return { view, doc, document, list, insp, state, ran, reveals, focused, renamed, notices, saved, render, startSelect, bulk, rows, row, stored, q, fire, type, groupLabels };
 }
 
 test("b-roll sheet: the view is a workspace view named B-roll that counts shots still to film", () => {
@@ -386,6 +387,20 @@ test("b-roll inspector: jump, rename and two-step delete", () => {
   assert.equal(f.state.inspected, null);
   assert.equal(f.list.querySelector('tr.srow[data-id="lost"]'), null);
   assert.equal(f.notices.shown.at(-1)?.message, "Removed from the list.");
+});
+
+test("reopening a script disarms the B-roll inspector even with identical shot ids", { timeout: 5000 }, (t) => {
+  const f = fixture();
+  t.after(() => f.view.dispose());
+  f.row("lost").click();
+  f.q(f.insp, '[data-act="delete"]').click();
+  assert.equal(f.q(f.insp, '[data-act="delete-confirm"]').textContent, "Confirm delete");
+
+  f.document.replace(makeDoc());
+  f.row("lost").click();
+  assert.equal(f.insp.querySelector('[data-act="delete-confirm"]'), null);
+  f.q(f.insp, '[data-act="delete"]').click();
+  assert.ok(f.stored("lost"));
 });
 
 test("b-roll sheet: select mode, bulk Mark Filmed, Done and onExitSelect", () => {

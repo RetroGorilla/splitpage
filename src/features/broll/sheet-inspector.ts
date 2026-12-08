@@ -19,6 +19,7 @@ export interface BrollShotInspector {
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refresh: (host: HTMLElement, id: string) => void;
   readonly liveNote: (id: string) => string | null;
+  readonly reset: () => void;
 }
 
 const NOTES_BOX = "broll-insp-notes";
@@ -453,6 +454,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       if (!root || rootId(root) !== id || !e) { inspect(host, id); return; }
       redraw(root, e);
     },
-    liveNote: id => liveNotes.get(id) ?? null
+    liveNote: id => liveNotes.get(id) ?? null,
+    reset() {
+      renamingId = null;
+      confirmingId = null;
+      liveNotes.clear();
+      drafts.clear();
+    }
   };
 }

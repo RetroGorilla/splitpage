@@ -44,6 +44,7 @@ export interface WorkspaceShellPorts {
 
 export interface WorkspaceShellHandle {
   render: () => void;
+  resetDocumentState: () => void;
   openInspector: (id: string) => void;
   closeInspector: () => void;
   inspectedId: () => string | null;

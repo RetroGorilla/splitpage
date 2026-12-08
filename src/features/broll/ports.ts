@@ -101,7 +101,7 @@ export interface BrollPanelEventsPorts {
 }
 
 export interface BrollSheetPorts {
-  readonly document: Pick<DocumentReader, "current" | "read">;
+  readonly document: Pick<DocumentReader, "current" | "read" | "onReplaced">;
   readonly edits: Pick<DocumentEdits, "edit" | "run">;
   readonly shared: EditorRegistryCommands;
   readonly ids: IdSource;
