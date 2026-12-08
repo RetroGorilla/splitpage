@@ -46,6 +46,7 @@ type BundleChoice = "copy" | "move" | "leave";
 
 interface SaveAsk {
   readonly handle: unknown;
+  readonly stillSaving: (() => boolean) | undefined;
   readonly resolve: (links: readonly BundledPathLink[] | null) => void;
   readonly reject: (error: unknown) => void;
   readonly focused: Element | null;
@@ -448,6 +449,10 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
   function chose(choice: BundleSaveChoice): void {
     const was = takeSaveAsk();
     if (!was) return;
+    if (was.stillSaving?.() === false) {
+      was.resolve(null);
+      return;
+    }
     ports.saves.choose(was.handle, choice).then(function (links) {
       was.resolve(links ? links : choice === "copy" ? [] : null);
     }, was.reject);
@@ -474,15 +479,16 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
     if (copy) { try { copy.focus({ preventScroll: true }); } catch (e) { } }
   }
 
-  function ask(handle: unknown, body: string): Promise<readonly BundledPathLink[] | null> {
+  function ask(handle: unknown, body: string, stillSaving?: () => boolean): Promise<readonly BundledPathLink[] | null> {
     if (!life.active()) return Promise.resolve([]);
     const names = bundledNamesInProject(body);
     if (!names.length) return Promise.resolve([]);
     return ports.saves.plan(handle, names).then(function (plan) {
+      if (stillSaving?.() === false) return null;
       if (!plan || !life.active()) return [];
       closeSaveAsk();
       return new Promise<readonly BundledPathLink[] | null>(function (resolve, reject) {
-        saveAsk = { handle, resolve, reject, focused: page.activeElement };
+        saveAsk = { handle, stillSaving, resolve, reject, focused: page.activeElement };
         showSaveAsk(plan);
       });
     });

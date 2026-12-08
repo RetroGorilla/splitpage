@@ -20,6 +20,7 @@ export interface OperationPorts {
 export interface Operations {
   readonly capture: () => OperationContext;
   readonly stillOwns: (ctx: OperationContext) => boolean;
+  readonly documentLifetime?: () => object;
 }
 
 export function createOperations(ports: OperationPorts): Operations {

@@ -156,9 +156,9 @@ function job(kind: string, owns = true) {
     generation: 1,
     operation: () => ({}) as OperationContext,
     owns: () => owns,
+    sameDocument: () => true,
     alive: () => true,
     moved: () => { moves.push("moved"); },
-    writesTo: () => true,
     landed: (steps) => { if (owns) steps.current(); else steps.obsolete(); }
   };
   return { value, moves };

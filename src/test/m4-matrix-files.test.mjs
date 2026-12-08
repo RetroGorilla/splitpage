@@ -27,12 +27,13 @@ const { confirmSavedNow, fileConflicts, requestSave, saveDoc, savesWaiting, setA
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const flushEdits = () => undoOwner().flush();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
-const { localFileMenuControls, importSavingOwner } = await import("../bootstrap/wiring/local-files.ts");
+const { localFileMenuControls, localFilesOwner, importSavingOwner } = await import("../bootstrap/wiring/local-files.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
 const { openPrompterInBrowser } = await import("../bootstrap/wiring/desktop-owners.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 
 after(closeApp);
 
@@ -413,18 +414,168 @@ rightToday("F5-saveas-failed", "after a Save As that moved to its new file fails
   assert.ok(target.text().includes("Second save's text."), "the file ends with the later save's text");
 }));
 
+async function assertBeforeOpening(docId, name, text) {
+  await window.__historyTest.idle();
+  const history = await historyOwner().listDocHistory(docId);
+  const snapshot = history.entries.find(entry => entry.label === "Before opening " + name);
+  assert.ok(snapshot, "Version History kept the script before opening " + name);
+  const stored = await historyOwner().getHistorySnapshot({ docId, id: snapshot.id });
+  assert.ok(stored, "Version History can read the saved snapshot");
+  assert.equal(JSON.parse(stored.stateJson).rows[0].audioText, text);
+}
+
+rightToday("F5-saveas-reopen-original", "reopening the original during a picker leaves only the newer Save As writing the copy", beat(async () => {
+  const fake = window.__desktopTest.makeFakeBackend({ history: true });
+  const original = await fake.saveFileDialog({ suggestedName: "original.splitpage" });
+  const copy = await fake.saveFileDialog({ suggestedName: "copy.splitpage" });
+  const docId = ID("e");
+  const write = fake.writeFile.bind(fake);
+  await write(original.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(script("Original", { docId })))));
+  const older = "Older text before reopening the original.";
+  const newer = "Newer text after reopening the original.";
+  const gates = createGates();
+  gates.hold("picker");
+  gates.hold("stale-write");
+  const staleWrite = Promise.withResolvers();
+  const commits = [];
+  fake.saveFileDialog = async () => { await gates.pass("picker"); return copy; };
+  fake.writeFile = async (id, data) => {
+    const text = JSON.parse(new TextDecoder().decode(data)).rows[0].audioText;
+    if (text === older) {
+      staleWrite.resolve();
+      await gates.pass("stale-write");
+    }
+    const result = await write(id, data);
+    commits.push(text);
+    return result;
+  };
+  window.__desktopTest.setBackend(fake);
+  const openOriginal = async () => {
+    const handle = makeDesktopHandle(original);
+    await openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
+    assert.equal(currentDocument().docId, docId);
+  };
+  try {
+    await openOriginal();
+    edit(older);
+    const stale = requestSave({ kind: "saveAs" });
+    await gates.arrived("picker");
+    await openOriginal();
+    await assertBeforeOpening(docId, original.name, older);
+    edit(newer);
+    gates.release("picker");
+    await Promise.race([stale, staleWrite.promise]);
+    const latest = requestSave({ kind: "saveAs" });
+    if (savesWaiting()) gates.releaseAll("stale-write");
+    assert.deepEqual(await latest, { kind: "saved", acknowledged: true });
+    gates.releaseAll("stale-write");
+    const olderOutcome = await stale;
+    assert.equal(document.getElementById("save-status").textContent, "Saved");
+    const bytes = (await fake.readFile(copy.id)).bytes;
+    assert.equal(JSON.parse(new TextDecoder().decode(bytes)).rows[0].audioText, newer, "the acknowledged save's text stays on disk");
+    assert.deepEqual(commits, [newer], "the replaced script never writes any bytes");
+    assert.equal(olderOutcome.kind, "cancelled");
+  } finally {
+    gates.releaseAll("picker");
+    gates.releaseAll("stale-write");
+  }
+}));
+
+for (const control of ["ordinary", "onto itself", "write fails", "picker cancelled", "typing", "reload", "autosave"]) {
+  test("Save As control: " + control, { timeout: 6000 }, beat(async () => {
+    const original = heldFile(script("Original", { docId: ID("d") }), "original.splitpage");
+    const copy = createHeldFileHandle({ name: "copy.splitpage" });
+    await openFrom(original);
+    const home = homeModule.currentHome();
+    edit("Captured text.");
+    const gates = createGates();
+    gates.hold("picker");
+    const target = control === "onto itself" ? original : copy;
+    window.showSaveFilePicker = async () => {
+      await gates.pass("picker");
+      if (control === "picker cancelled") throw abortError();
+      return target.handle;
+    };
+    if (control === "write fails") copy.failNext("close", new Error("disk full"));
+    const saving = requestSave({ kind: "saveAs" });
+    let automatic;
+    try {
+      await gates.arrived("picker");
+      if (control === "typing") edit("Later text.");
+      if (control === "reload") {
+        await localFilesOwner().reloadProjectFromDisk();
+        assert.equal(currentDocument().rows[0].audioText, "One.");
+      }
+      if (control === "autosave") {
+        setAutoSaveEnabled(true);
+        edit("Autosaved text.");
+        automatic = requestSave({ kind: "autosave" });
+      }
+    } finally {
+      gates.releaseAll("picker");
+    }
+    const result = await saving;
+    if (automatic) {
+      assert.deepEqual(await automatic, { kind: "saved", acknowledged: true });
+      assert.equal(copy.commits.length, 2);
+      assert.equal(JSON.parse(new TextDecoder().decode(copy.commits[0].bytes)).rows[0].audioText, "Captured text.");
+    }
+    if (control === "write fails" || control === "picker cancelled") {
+      assert.equal(result.kind, control === "write fails" ? "failed" : "cancelled");
+      assert.equal(homeModule.currentHome(), home);
+      assert.equal(unsavedChanges(), true);
+      assert.equal(copy.commits.length + original.commits.length, 0);
+    } else {
+      assert.deepEqual(result, control === "reload" ? { kind: "obsolete", here: true } : { kind: "saved", acknowledged: true });
+      assert.equal(homeModule.currentHome().handle, control === "reload" ? original.handle : target.handle);
+      assert.equal(JSON.parse(target.text()).rows[0].audioText, automatic ? "Autosaved text." : "Captured text.");
+      assert.equal(unsavedChanges(), control === "typing");
+      if (control === "typing") assert.equal(currentDocument().rows[0].audioText, "Later text.");
+    }
+  }));
+}
+
+for (const stage of ["createWritable", "write"]) {
+  test("Save As stops before commit when the browser " + stage + " resumes after replacement", { timeout: 6000 }, beat(async () => {
+    const docId = ID("f");
+    const original = heldFile(script("Original", { docId }), "original.splitpage");
+    const copy = createHeldFileHandle({ name: "copy.splitpage" });
+    const other = heldFile(script("Other script", { docId: ID("9") }), "other.splitpage");
+    await openFrom(original);
+    edit("Text from the replaced script.");
+    window.showSaveFilePicker = async () => copy.handle;
+    copy.holdOp(stage);
+    const saving = requestSave({ kind: "saveAs" });
+    try {
+      await copy.arrivedAt(stage);
+      await openDocument({ kind: "file", file: await other.handle.getFile(), handle: other.handle, options: { silent: true } });
+      await assertBeforeOpening(docId, "other.splitpage", "Text from the replaced script.");
+    } finally {
+      copy.gates.releaseAll("file." + stage);
+    }
+    const outcome = await saving;
+    assert.equal(copy.commits.length, 0);
+    assert.equal(copy.calls.includes("write"), stage === "write");
+    assert.equal(copy.calls.includes("close"), false);
+    assert.equal(outcome.kind, "cancelled");
+    assert.equal(homeModule.currentHome().handle, other.handle);
+  }));
+}
+
 async function rollbackThenReopen(failure, reopen) {
   const projectText = (bytes) => JSON.parse(new TextDecoder().decode(bytes)).rows[0].audioText;
   const onDisk = (doc, bundled) => {
     if (bundled) doc.rows[0].imageLinks = [{ name: "take.mp4", size: 4, location: { kind: "bundled", name: "take.mp4" } }];
     return new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(doc)));
   };
-  const fake = window.__desktopTest.makeFakeBackend();
+  const fake = window.__desktopTest.makeFakeBackend({ history: true });
   const original = await fake.saveFileDialog({ suggestedName: "original.splitpage" });
   const copy = await fake.saveFileDialog({ suggestedName: "copy.splitpage" });
+  const third = await fake.saveFileDialog({ suggestedName: "third.splitpage" });
   const write = fake.writeFile.bind(fake);
   await write(original.id, onDisk(script("Original", { docId: ID("a") }), failure === "cancel"));
   await write(copy.id, onDisk(script("Existing copy", { docId: ID("b") }), false));
+  await write(third.id, onDisk(script("Third script", { docId: ID("c") }), false));
   const gates = createGates();
   gates.hold("second-picker");
   gates.hold("older-copy-write");
@@ -438,7 +589,8 @@ async function rollbackThenReopen(failure, reopen) {
     return copy;
   };
   fake.planBundleSave = async () => pickerCalls === 2 ? { ok: true, plan: null } : { ok: true, plan: { from: "Original files", to: "Copy files", files: 1, bytes: 4, copyBytes: 4, linkable: true } };
-  fake.chooseBundleSave = async () => ({ ok: true, links: [] });
+  let bundleChoices = 0;
+  fake.chooseBundleSave = async () => { bundleChoices++; return { ok: true, links: [] }; };
   fake.openPrompterInBrowser = async () => ({ ok: true });
   fake.writeFile = async (id, data) => {
     const text = projectText(data);
@@ -455,19 +607,20 @@ async function rollbackThenReopen(failure, reopen) {
   window.__desktopTest.setBackend(fake);
   const openEntry = async (entry) => {
     const handle = makeDesktopHandle(entry);
-    await openDocument({ kind: "file", file: await handle.getFile(), handle: handle, options: { skipSnapshot: true, silent: true } });
+    await openDocument({ kind: "file", file: await handle.getFile(), handle: handle, options: { silent: true } });
     assert.equal(homeModule.currentHome().handle._desktopId, entry.id, "setup: " + entry.name + " is open");
   };
   const fileText = async (entry) => projectText((await fake.readFile(entry.id)).bytes);
   try {
-    return await rollbackSteps({ failure, reopen, gates, original, copy, commits, openEntry, fileText });
+    const result = await rollbackSteps({ failure, reopen, gates, original, copy, third, commits, openEntry, fileText });
+    return { ...result, bundleChoices };
   } finally {
     if (!document.getElementById("bundle-save-modal").hidden) document.getElementById("bundle-save-cancel").click();
     ["second-picker", "older-copy-write", "failed-write"].forEach((gate) => gates.releaseAll(gate));
   }
 }
 
-async function rollbackSteps({ failure, reopen, gates, original, copy, commits, openEntry, fileText }) {
+async function rollbackSteps({ failure, reopen, gates, original, copy, third, commits, openEntry, fileText }) {
   useDocument(script("Placeholder"));
   await openEntry(original);
   edit("Older text from the original.");
@@ -479,6 +632,16 @@ async function rollbackSteps({ failure, reopen, gates, original, copy, commits, 
     await gates.arrived("failed-write");
   }
   assert.equal(homeModule.currentHome().handle._desktopId, copy.id, "setup: the first Save As already points Save at the copy");
+  if (reopen === "during the bundle prompt") {
+    await openEntry(third);
+    await assertBeforeOpening(ID("a"), third.name, "Older text from the original.");
+    document.getElementById("bundle-save-copy").click();
+    gates.releaseAll("older-copy-write");
+    const older = await firstSaveAs;
+    assert.equal(await fileText(copy), "One.", "a late bundle choice cannot overwrite the picked script");
+    assert.equal(homeModule.currentHome().handle._desktopId, third.id);
+    return { older, commits };
+  }
   const secondSaveAs = requestSave({ kind: "saveAs" });
   assert.equal(savesWaiting(), 1, "setup: the second Save As waits behind the first");
   if (failure === "cancel") document.getElementById("bundle-save-cancel").click();
@@ -486,6 +649,26 @@ async function rollbackSteps({ failure, reopen, gates, original, copy, commits, 
   assert.equal((await firstSaveAs).kind, failure === "cancel" ? "cancelled" : "failed", "setup: the first Save As ends without writing");
   await gates.arrived("second-picker");
   assert.equal(homeModule.currentHome().handle._desktopId, original.id, "setup: the failed Save As put Save back on the original");
+  if (reopen === "save the copy and switch away") {
+    await openEntry(copy);
+    await assertBeforeOpening(ID("a"), copy.name, "Older text from the original.");
+    edit("Newer text in the copy.");
+    assert.deepEqual(await requestSave({ kind: "save" }), { kind: "saved", acknowledged: true });
+    assert.equal(unsavedChanges(), false);
+    assert.equal(await fileText(copy), "Newer text in the copy.");
+    await openEntry(third);
+    const thirdHome = homeModule.currentHome();
+    const thirdBaseline = mergeBase();
+    gates.releaseAll("older-copy-write");
+    gates.release("second-picker");
+    const older = await secondSaveAs;
+    assert.equal(await fileText(copy), "Newer text in the copy.", "the acknowledged copy save stays on disk after switching away");
+    assert.equal(await fileText(original), "One.");
+    assert.equal(homeModule.currentHome(), thirdHome);
+    assert.equal(mergeBase(), thirdBaseline);
+    assert.equal(unsavedChanges(), false);
+    return { older, commits };
+  }
   let presenting = null;
   if (reopen === "while the write is held") {
     gates.release("second-picker");
@@ -494,6 +677,7 @@ async function rollbackSteps({ failure, reopen, gates, original, copy, commits, 
     edit("Newer text in the copy.");
   } else {
     await openEntry(copy);
+    await assertBeforeOpening(ID("a"), copy.name, "Older text from the original.");
     edit("Newer text in the copy.");
     if (reopen === "and saved before the picker answers") {
       presenting = openPrompterInBrowser();
@@ -516,7 +700,20 @@ async function rollbackSteps({ failure, reopen, gates, original, copy, commits, 
   return { older: older, commits: commits, copyText: copyText };
 }
 
+rightToday("F5-saveas-bundle-replaced", "a bundle choice after opening another script starts no copy and writes no project file", beat(async () => {
+  const { older, commits, bundleChoices } = await rollbackThenReopen("cancel", "during the bundle prompt");
+  assert.equal(bundleChoices, 0);
+  assert.deepEqual(commits, []);
+  assert.equal(older.kind, "cancelled");
+}));
+
 for (const failure of ["throw", "cancel"]) {
+  rightToday("F5-saveas-switched-away-" + failure, "a drained save of the copy stays on disk after opening a third script and answering a stale picker", beat(async () => {
+    const { older, commits } = await rollbackThenReopen(failure, "save the copy and switch away");
+    assert.deepEqual(commits, [{ file: "copy", text: "Newer text in the copy." }]);
+    assert.equal(older.kind, "cancelled");
+  }));
+
   for (const [id, reopen] of [["", "before the picker answers"], ["-saved", "and saved before the picker answers"]]) {
     rightToday("F5-saveas-reopened" + id + "-" + failure, "a Save As queued behind one that " + (failure === "throw" ? "failed" : "was cancelled") + " writes nothing once the picked file was opened " + reopen.replace("before the picker answers", "before its picker answered"), beat(async () => {
       const run = await rollbackThenReopen(failure, reopen);

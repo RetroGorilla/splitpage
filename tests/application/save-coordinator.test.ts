@@ -291,30 +291,20 @@ test("a save that moves the document to the place it picked owns that place, and
   assert.equal(w.coordinator.confirmed(place("file-a")).generation, NEVER_CONFIRMED, "the place it left is not acknowledged");
 });
 
-test("a save that lost its document writes another place only when no save of that place could run beside it, and then saves of that place wait for it", async () => {
+test("a save job can distinguish a new destination from a new document", async () => {
   const w = world();
   w.coordinator.noteChange();
-  const stale = w.coordinator.request({ kind: "saveAs" });
-  w.epoch = 2;
+  const saving = w.coordinator.request({ kind: "saveAs" });
+  const { job, answer } = nth(w, 0);
   w.destination = place("picked");
-  assert.equal(nth(w, 0).job.owns(), false, "setup: the document was replaced");
-  assert.equal(nth(w, 0).job.writesTo(place("picked")), false, "the place now open is never written beside its own saves");
-  w.destination = place("file-b");
-  const busy = w.coordinator.request({ kind: "save" });
-  assert.equal(nth(w, 0).job.writesTo(place("file-b")), false, "nor a place another save is writing");
-  nth(w, 1).answer(SAVED);
-  await busy;
-  w.destination = place("file-c");
-  assert.equal(nth(w, 0).job.writesTo(place("elsewhere")), true, "a place nothing else saves can be written");
-  w.destination = place("elsewhere");
-  const later = w.coordinator.request({ kind: "save" });
-  assert.equal(w.pending.length, 2, "a save of that place asked for meanwhile waits for the stale write");
-  nth(w, 0).answer(SAVED);
-  assert.deepEqual(await stale, { kind: "obsolete", here: false });
-  await turns();
-  assert.equal(w.pending.length, 3, "and runs once it is done");
-  nth(w, 2).answer(SAVED);
-  assert.deepEqual(await later, { kind: "saved", acknowledged: true });
+  assert.equal(job.owns(), false);
+  assert.equal(job.sameDocument(), true);
+  job.moved();
+  assert.equal(job.owns(), true);
+  w.epoch = 2;
+  assert.equal(job.sameDocument(), false, "even a replacement at the same destination ends the save's document lifetime");
+  answer({ kind: "cancelled" });
+  assert.deepEqual(await saving, { kind: "cancelled" });
 });
 
 test("one queue per destination: saves for different places do not wait on each other", async () => {

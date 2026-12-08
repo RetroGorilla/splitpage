@@ -1,6 +1,7 @@
 export interface FileWritable {
   readonly write: (body: unknown) => Promise<unknown>;
   readonly close: () => Promise<unknown>;
+  readonly abort?: () => Promise<unknown>;
 }
 
 export interface FileHandle {
@@ -55,9 +56,16 @@ function stampOf(closed: unknown): number | null {
   return typeof stamp === "number" && Number.isFinite(stamp) ? stamp : null;
 }
 
-export async function writeToHandle(handle: FileHandle, body: unknown): Promise<Written> {
+async function abandonWrite(writable: FileWritable): Promise<null> {
+  try { await writable.abort?.(); } catch {}
+  return null;
+}
+
+export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean): Promise<Written | null> {
   const writable = await handle.createWritable();
+  if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
+  if (stillSaving?.() === false) return abandonWrite(writable);
   const stamped = stampOf(await writable.close());
   if (stamped !== null) return Object.freeze({ lastModified: stamped });
   try {
