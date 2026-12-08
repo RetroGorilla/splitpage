@@ -1,4 +1,5 @@
-import { cellLength, cleanMarks, cleanText, isDirRun, normalizeCell, projection, tagStack, withTagStack } from "./runs.ts";
+import { tagKey } from "../document/tags.ts";
+import { cellLength, cleanMarks, cleanText, isDirRun, normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "./runs.ts";
 import type { AtomRun, BrollRun, CellInput, MarkName, Marks, NormalizeOptions, Run } from "./runs.ts";
 
 export type AtomChar = { atom: AtomRun; ch?: undefined; marks?: undefined };
@@ -307,12 +308,27 @@ export function commentRange(cell: CellInput, id: string): TextSpan | null {
   return from === -1 ? null : { from: from, to: chars.length };
 }
 
+function productionItem(id: string): string {
+  const t = tagNameOf(id);
+  return t ? tagKey(t.cat, t.name) : id;
+}
+
 export function retag(cell: CellInput, fromId: string, toId: string | null | undefined): Run[] {
+  const target = toId ? productionItem(toId) : null;
+  const merging = target !== null && productionItem(fromId) !== target;
   return normalizeCell(normalizeCell(cell).map(function (r) {
     if (r.atom || tagStack(r.marks).indexOf(fromId) === -1) return r;
-    const stack = tagStack(r.marks);
-    const ids = stack.flatMap(function (id) { return id !== fromId ? [id] : toId && stack.indexOf(toId) === -1 ? [toId] : []; });
-    const m = withTagStack(r.marks, ids);
+    const kept: { id: string; renamed: boolean }[] = [];
+    tagStack(r.marks).forEach(function (id) {
+      const renamed = id === fromId;
+      const next = renamed ? toId : id;
+      if (!next) return;
+      const twice = merging && productionItem(next) === target && kept.some(function (k) {
+        return k.renamed !== renamed && productionItem(k.id) === target;
+      });
+      if (!twice) kept.push({ id: next, renamed: renamed });
+    });
+    const m = withTagStack(r.marks, kept.map(function (k) { return k.id; }));
     return { text: r.text, marks: m };
   }));
 }

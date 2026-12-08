@@ -114,6 +114,34 @@ test("a cell whose text or link address only names a picture or video card keeps
   assert.equal(retagMentions(text, doc, slam), 1);
 });
 
+function mentionsOf(html: string, cat: string, name: string): number {
+  return text.productionReaders.tagsInField(html).filter(function (t) { return t.catId === cat && t.name.toLowerCase() === name; }).length;
+}
+
+test("a rename that only changes case keeps every label of that item", () => {
+  const doc = documentWith([{ id: "r1", visualText: tag("prop", "Cup", "blue") + " and " + tag("prop", "cup", "green"), audioText: "" }]);
+  const rewrites = retagRewrites(text, [{ cat: "prop", name: "Cup" }], "cup")(doc);
+  assert.deepEqual(rewrites, [{ rowId: "r1", field: "visualText", html: tag("prop", "cup", "blue") + " and " + tag("prop", "cup", "green") }]);
+  assert.equal(mentionsOf((rewrites[0] as { html: string }).html, "prop", "cup"), 2);
+});
+
+test("merging a tag into a tag nested inside it keeps every other tag's span and nesting", () => {
+  const html = tag("prop", "Mug", tag("location", "Park", "a " + tag("prop", "Cup", "blue") + " mug"));
+  const doc = documentWith([{ id: "r1", visualText: html, audioText: "" }]);
+  const rewrites = retagRewrites(text, [mug], "Cup")(doc);
+  const merged = tag("prop", "Cup", tag("location", "Park", "a blue mug"));
+  assert.deepEqual(rewrites, [{ rowId: "r1", field: "visualText", html: merged }]);
+  assert.equal(mentionsOf(merged, "prop", "cup"), 1);
+  assert.equal(mentionsOf(merged, "location", "park"), 1);
+});
+
+test("merging a tag into an item that encloses it under another spelling leaves that item once", () => {
+  const doc = documentWith([{ id: "r1", visualText: tag("prop", "cup", "the " + tag("prop", "Mug", "blue mug")), audioText: "" }]);
+  const rewrites = retagRewrites(text, [mug], "Cup")(doc);
+  assert.deepEqual(rewrites, [{ rowId: "r1", field: "visualText", html: tag("prop", "cup", "the blue mug") }]);
+  assert.equal(mentionsOf((rewrites[0] as { html: string }).html, "prop", "cup"), 1);
+});
+
 test("null documents, absent tags and empty selections return exact empty results", () => {
   const doc = documentWith([{ id: "r1", visualText: "plain", audioText: null }]);
   assert.equal(retagMentions(text, null, [mug]), 0);
