@@ -1174,7 +1174,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
   const loose = blocks.filter(function (n) { return n.localName === "p" && !isHeadingPara(n); });
   const withText = loose.filter(function (n) { return exportServices().htmlToPlainText(docxParaToHtml(n, linkMap, paraOpts)); });
   const boldCount = withText.filter(isAllBoldPara).length;
-  const boldMeansVisual = boldCount > 0 && boldCount < withText.length * 0.7;
+  const boldMeansVisual = !ownExport && boldCount > 0 && boldCount < withText.length * 0.7;
 
   const rows: ImportedRow[] = [];
   let title: string | null = null, pending: ImportedRow | null = null;
@@ -1265,7 +1265,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       return;
     }
 
-    const bracketed = /^\s*[[(].*[\])]\s*$/.test(plain) && plain.length < 200;
+    const bracketed = !ownExport && /^\s*[[(].*[\])]\s*$/.test(plain) && plain.length < 200;
     if ((boldMeansVisual && isAllBoldPara(node)) || bracketed) {
       flush();
       pending = newRow({ visualText: html });
