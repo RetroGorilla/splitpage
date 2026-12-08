@@ -1,0 +1,35 @@
+# Opening another script while the title box has focus shows the new script's
+# title in the box. The next keystroke extends the new title; it used to write
+# the old script's title plus that character into the new script. Typing in the
+# title box is still left alone by the redraw each keystroke makes: a key typed
+# at the start of the box stays at the start.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; if (F.autosave.enabled()) F.autosave.toggle(); window.__script = function (title) { return new File([JSON.stringify({ schema: 2, title: title, rows: [{ id: 'r1', status: 'todo', visualText: 'Wide', audioText: 'Hello ' + title + '.' }], comments: [] })], title.replace(/ /g, '-') + '.splitpage'); }; return F.openFile(__script('Script A')); })()
+wait F.state().title === 'Script A' && document.getElementById('doc-title').value === 'Script A'
+
+# --- open B while A's title box has focus -----------------------------------
+click #doc-title
+expect document.activeElement.id == doc-title
+eval F.openFile(__script('Script B'))
+wait F.state().title === 'Script B'
+expect document.getElementById('doc-title').value === 'Script B'
+
+# --- the next keystroke extends B's title -----------------------------------
+eval document.getElementById('doc-title').focus(); true
+key End
+press !
+wait F.state().title === 'Script B!'
+expect document.getElementById('doc-title').value === 'Script B!'
+
+# --- ordinary typing is not disturbed by the redraw --------------------------
+key Home
+press >
+wait F.state().title === '>Script B!'
+expect document.getElementById('doc-title').value === '>Script B!'
+press >
+wait F.state().title === '>>Script B!'
+expect document.activeElement.id == doc-title

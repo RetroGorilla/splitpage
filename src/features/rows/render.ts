@@ -931,18 +931,20 @@ function paintsWhole(change: ScreenChange): boolean {
   return change.kind !== "amend" && c.cells.some(function (cell) { return !ONE_ROW[cell.field as string]; });
 }
 
+function showTitle(): void {
+  const title = ports.document.current()?.title || "";
+  ["doc-title", "writer-title"].forEach(function (id) {
+    const input = document.getElementById(id) as HTMLInputElement | null;
+    if (input) input.value = title;
+  });
+}
+
 function paintSessionChange(change: ScreenChange): void {
   if (!state.screen.drawn) return;
-  if (ABSORBED[change.kind]) { absorbRender(REDRAW_FAILED); return; }
+  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED)) showTitle(); return; }
   if (state.screenStale || state.paintBroke) return;
   const c = change.changes;
-  if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) {
-    const title = ports.document.current()?.title || "";
-    ["doc-title", "writer-title"].forEach(function (id) {
-      const input = document.getElementById(id) as HTMLInputElement | null;
-      if (input) input.value = title;
-    });
-  }
+  if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) showTitle();
   if (ports.editing.paint().shown()) {
     const left = rowsTouched(c.cells, ON_SCREEN_ALREADY);
     if (left.length) {
