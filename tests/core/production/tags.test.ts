@@ -137,6 +137,14 @@ test("tagOccurrences finds whole words outside tags, links and line breaks, fold
   assert.deepEqual(occ([T("kettle")], null), []);
 });
 
+test("tagOccurrences finds a Greek name ending in a capital sigma whether or not the cell also holds a dotted capital I", () => {
+  const name = "ΚΩΣΤΑΣ", lower = "κωστας";
+  assert.deepEqual(occ([T(name + " waves")], name), [[0, 6]]);
+  assert.deepEqual(occ([T("İstanbul: " + name + " waves")], name), [[10, 16]]);
+  assert.deepEqual(occ([T("İstanbul: " + name + " waves")], lower), [[10, 16]]);
+  assert.deepEqual(occ([T("İstanbul: " + lower + " waves")], name), [[10, 16]]);
+});
+
 test("tagOccurrences skips a match whose characters carry different comments", () => {
   assert.deepEqual(occ([T("ket"), T("tle", { cmt: ["c1"] }), T(" "), T("kettle", { cmt: ["c1"] })], "kettle"), [[7, 13]]);
 });

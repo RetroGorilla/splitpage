@@ -433,16 +433,23 @@ export function planQuickAdd(state: ValidatedDocument, readers: ProductionReader
 }
 
 const TAG_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const FINAL_SIGMA = String.fromCharCode(0x3c2);
+const SIGMA = String.fromCharCode(0x3c3);
 
 function foldCaseKeepLength(s: string): string {
   const lower = s.toLowerCase();
-  if (lower.length === s.length) return lower;
+  if (lower.length === s.length) return oneSigma(lower);
   let out = "";
   for (let i = 0; i < s.length; i++) {
     const c = s.charAt(i).toLowerCase();
     out += c.length === 1 ? c : s.charAt(i);
   }
-  return out;
+  return oneSigma(out);
+}
+
+// why: whole-string lowering gives a word-final capital sigma its final form, per-character lowering does not
+function oneSigma(s: string): string {
+  return s.indexOf(FINAL_SIGMA) === -1 ? s : s.split(FINAL_SIGMA).join(SIGMA);
 }
 
 function sameCmt(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
