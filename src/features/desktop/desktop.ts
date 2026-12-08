@@ -74,6 +74,19 @@ function initDesktop() {
   const intent = ((ports as DesktopPorts).shell() as DesktopShell).launchIntent && (((ports as DesktopPorts).shell() as DesktopShell).launchIntent as NonNullable<DesktopShell["launchIntent"]>).type;
   (ports as DesktopPorts).documentState.awaitHanded(intent);
 
+  const failed = ((ports as DesktopPorts).shell() as DesktopShell).onOpenFileFailed;
+  if (typeof failed === "function") failed(function (failure) {
+    if (!ports) return;
+    const mine = ports;
+    function report() {
+      mine.notices.show("Could not read " + ((failure && failure.name) || "that file") + ".", "error");
+      mine.documentState.settled();
+    }
+    const ready = mine.document.current() ? null : mine.startup.ready();
+    if (ready) ready.then(report);
+    else report();
+  });
+
   ((ports as DesktopPorts).shell() as DesktopShell).onOpenFile(function (entry) {
     if (!ports) return;
     const mine = ports;

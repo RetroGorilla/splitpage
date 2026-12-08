@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,7 +47,7 @@ function loadMain(world) {
     wc.reload = noop;
     wc.close = () => { log(`view closed ${tagOfContents(wc)}`); wc.destroyed = true; };
     wc.send = (channel, reqId, keep) => {
-      if (channel !== "splitpage:draft-flush") return;
+      if (channel !== "splitpage:draft-flush") { world.sent.push({ contents: wc, channel, payload: reqId }); return; }
       const tag = tagOfContents(wc);
       log(`flush ${tag} keep=${keep}`);
       const mode = world.flushAnswer(tag);
@@ -164,8 +164,15 @@ function loadMain(world) {
     markCleanExit: () => log("draft markCleanExit")
   };
   const realState = require(path.join(desktop, "desktop-state.ts"));
+  const realFiles = require(path.join(desktop, "file-service.ts"));
   const stubs = {
     electron,
+    "./file-service.ts": {
+      ...realFiles,
+      readFileEntry: (id, absPath) => world.unreadable.has(absPath)
+        ? Promise.reject(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }))
+        : realFiles.readFileEntry(id, absPath)
+    },
     "./drafts.ts": { ...realDrafts, createDraftStore: () => draftStore },
     "./desktop-state.ts": {
       ...realState,
@@ -202,6 +209,8 @@ function makeWorld(collabUi = false) {
     userData,
     collabUi,
     entries: [],
+    sent: [],
+    unreadable: new Set(),
     answers: [],
     dialogs: [],
     onAsk: null,
@@ -295,6 +304,41 @@ test("opening an associated file takes a fresh slot when recovery releases the p
   assert.equal(tab.source.kind, "blank");
   assert.deepEqual(world.main.fileCopies.forPath(world.existing), record);
 }, true);
+
+async function sentTo(world, tab, channel) {
+  const end = Date.now() + 2000;
+  for (;;) {
+    const found = world.sent.find((s) => s.contents === tab.view.webContents && s.channel === channel);
+    if (found) return found.payload;
+    if (Date.now() > end) assert.fail(`timed out waiting for ${channel}; sent so far: ${world.sent.map((s) => s.channel).join(", ")}`);
+    await wait(10);
+  }
+}
+
+for (const reused of [false, true]) {
+  test(`a file that cannot be read gives ${reused ? "the reused" : "its new"} tab back untitled, says so, and opens again later`, async (w) => {
+    const rec = w.window();
+    const first = w.tab(rec, "T1");
+    first.ready = reused;
+    w.unreadable.add(w.existing);
+    const opened = await w.main.routeOpenPath(w.existing, { fromWindowId: rec.id, fromTabId: first.id });
+    assert.equal(opened?.where, reused ? "this-tab" : "new-tab");
+    const failed = w.main.tabs.get(opened.tabId);
+    if (!reused) w.main.flushPendingPayload(failed);
+    assert.deepEqual(await sentTo(w, failed, "splitpage:open-file-failed"), { name: "present.md" });
+    assert.equal(failed.source.kind, "blank", "the tab no longer holds the path");
+    assert.equal(w.sent.some((s) => s.channel === "splitpage:open-file"), false);
+
+    failed.pristine = false;
+    w.unreadable.delete(w.existing);
+    const again = await w.main.routeOpenPath(w.existing, { fromWindowId: rec.id, fromTabId: failed.id });
+    assert.equal(again?.where, "new-tab", "opening the file again is not sent to the untitled tab");
+    const retry = w.main.tabs.get(again.tabId);
+    assert.notEqual(retry.id, failed.id);
+    w.main.flushPendingPayload(retry);
+    assert.equal((await sentTo(w, retry, "splitpage:open-file")).name, "present.md");
+  });
+}
 
 const ASK_ONE_LEAVE = "ask You have unsaved changes [Leave without saving|Stay] If you leave now, your changes will be lost.";
 const ASK_ONE_TAB = "ask You have unsaved changes [Leave without saving|Stay] If you close this tab now, your changes will be lost.";

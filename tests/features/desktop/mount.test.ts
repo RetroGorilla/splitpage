@@ -29,6 +29,8 @@ async function settled() {
 function harness(start: { running?: boolean; intent?: string; doc?: boolean } = {}) {
   const handlers: {
     openFile?: (entry: DesktopOpenedFile) => void;
+    openFileFailed?: (failure: { readonly name: string }) => void;
+    failedHeardBeforeReady?: boolean;
     restore?: (notice: DesktopRestoreNotice) => void;
     reassign?: (msg: DesktopReassign | null) => void;
     menu?: (command: string) => void;
@@ -39,7 +41,8 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   const state = { running: start.running ?? true, doc: start.doc ?? true, unsaved: false, menuTaken: false, reassigned: true, onDisk: true };
   const shell = {
     launchIntent: { type: start.intent ?? "blank" },
-    onOpenFile: (cb: (entry: DesktopOpenedFile) => void) => { handlers.openFile = cb; },
+    onOpenFile: (cb: (entry: DesktopOpenedFile) => void) => { handlers.openFile = cb; handlers.failedHeardBeforeReady = !!handlers.openFileFailed; },
+    onOpenFileFailed: (cb: (failure: { readonly name: string }) => void) => { handlers.openFileFailed = cb; },
     onRestoreNotice: (cb: (notice: DesktopRestoreNotice) => void) => { handlers.restore = cb; },
     onReassignDocId: (cb: (msg: DesktopReassign | null) => void) => { handlers.reassign = cb; },
     onMenuCommand: (cb: (command: string) => void) => { handlers.menu = cb; },
@@ -107,6 +110,29 @@ test("an opened file goes through the document sources and settles the handed do
     await settled();
     assert.deepEqual(h.opened, [{ kind: "file", file: new File([], "file:Pilot.md", { lastModified: 0 }), handle: h.opened[0] && (h.opened[0] as { handle: unknown }).handle }]);
     assert.deepEqual(h.log, ["settled"]);
+  } finally {
+    mounted.dispose();
+  }
+});
+
+test("a file the shell could not read is reported and settles the handed document, once the page is ready", async () => {
+  page();
+  const h = harness({ intent: "open-file" });
+  let ready: () => void = () => {};
+  h.state.doc = false;
+  const mounted = mount({ ...h.ports, startup: { ready: () => new Promise<void>((resolve) => { ready = resolve; }) } });
+  try {
+    mounted.initDesktop();
+    assert.equal(h.handlers.failedHeardBeforeReady, true, "listening for a failed read starts before the shell is told the page is ready");
+    h.log.length = 0;
+    h.handlers.openFileFailed?.({ name: "Shots.csv" });
+    await settled();
+    assert.deepEqual(h.log, []);
+    ready();
+    await settled();
+    assert.deepEqual(h.log, ["settled"]);
+    assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), [["Could not read Shots.csv.", "error"]]);
+    assert.deepEqual(h.opened, []);
   } finally {
     mounted.dispose();
   }

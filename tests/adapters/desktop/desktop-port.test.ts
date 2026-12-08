@@ -172,6 +172,7 @@ const LISTENERS: Partial<Record<DesktopMember, { readonly channel: string; reado
   onRestoreNotice: { channel: "splitpage:restore-notice", payload: [{ skipped: [] }], heard: { skipped: [] } },
   onReassignDocId: { channel: "splitpage:reassign-doc-id", payload: [{ toId: "d2" }], heard: { toId: "d2" } },
   onOpenFile: { channel: "splitpage:open-file", payload: [{ id: "f1", name: "a.splitpage" }], heard: { id: "f1", name: "a.splitpage" } },
+  onOpenFileFailed: { channel: "splitpage:open-file-failed", payload: [{ name: "a.csv" }], heard: { name: "a.csv" } },
   onBundleCarry: {
     channel: "splitpage:bundle-carry",
     payload: [{ job: "carry1", from: "A files", to: "B files", done: 1, total: 2 }],

@@ -1528,6 +1528,16 @@ function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
     tab.fileId = id;
     tab.view.webContents.send("splitpage:open-file", entry);
     noteRecentDocumentAndPersist(absPath, tab.title || "");
+  }, () => {
+    if (tab.view.webContents.isDestroyed()) return;
+    if (tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(absPath)) {
+      unindexTabSource(tab);
+      tab.source = { kind: "blank" };
+      indexTabSource(tab);
+      pushShellState(tab.windowId);
+      persistShellState();
+    }
+    tab.view.webContents.send("splitpage:open-file-failed", { name: path.basename(String(absPath)) });
   }).catch(() => { });
 }
 

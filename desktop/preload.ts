@@ -61,6 +61,7 @@ if (location.origin === "splitpage://app") {
   const receive = <C extends PreloadChannelName<"receive">>(name: C, handler: (event: unknown, ...args: DesktopIpcReceiveArgs<C>) => void) => ipcRenderer.on(channel(name, "receive"), handler);
 
   let openFileCallback: Parameters<DesktopPort["onOpenFile"]>[0] | null = null;
+  let openFileFailedCallback: Parameters<DesktopPort["onOpenFileFailed"]>[0] | null = null;
   let menuCommandCallback: Parameters<DesktopPort["onMenuCommand"]>[0] | null = null;
   let restoreNoticeCallback: Parameters<DesktopPort["onRestoreNotice"]>[0] | null = null;
   let reassignDocIdCallback: Parameters<DesktopPort["onReassignDocId"]>[0] | null = null;
@@ -70,6 +71,9 @@ if (location.origin === "splitpage://app") {
 
   receive("splitpage:open-file", (_event, entry) => {
     if (openFileCallback) openFileCallback(reviveFileEntry(entry));
+  });
+  receive("splitpage:open-file-failed", (_event, failure) => {
+    if (openFileFailedCallback) openFileFailedCallback(failure);
   });
   receive("splitpage:menu-command", (_event, command) => {
     if (menuCommandCallback) menuCommandCallback(command);
@@ -188,6 +192,10 @@ if (location.origin === "splitpage://app") {
     onOpenFile(cb) {
       openFileCallback = cb;
       send("splitpage:renderer-ready");
+    },
+
+    onOpenFileFailed(cb) {
+      openFileFailedCallback = cb;
     },
 
     onMenuCommand(cb) {
