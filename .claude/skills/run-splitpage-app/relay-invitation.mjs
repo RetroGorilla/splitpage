@@ -261,6 +261,92 @@ test("a guest approval shows no preview until the owner approves the device", { 
   t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
 
+test("an approved guest asks again after the owner sets a link password and reconnects once approved", { timeout: 60_000 }, async t => {
+  const kit = serverHarness(t, 55_000);
+  const origin = "http://127.0.0.1:" + await freePort();
+  const password = "Approval " + randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({
+    SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
+    SPLITPAGE_DEPLOYMENT_ID: randomUUID(), SPLITPAGE_APP_DIR: kit.directory
+  });
+  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seed());
+  assert.ok(owner && guest);
+  const scope = `scripts/${scriptId}/sharing-people`;
+  const change = value => relay.owner(scope, { method: "PATCH", body: JSON.stringify(value) }, owner.token);
+  assert.equal((await change(["policy", "approval"])).status, 200);
+  const link = `${origin}/?join=${scriptId}#${guest.token}`;
+  await writeFile(join(kit.directory, "approval-link.html"), `<!doctype html><a id="invite" href="${link}">Open invitation</a>`);
+  const banner = "document.getElementById('collab-access-banner')";
+  const recovery = "#collab-access-reenter-password";
+  const reentryInput = "#link-password-modal input[type=password]";
+  const connected = "window.__sharedTest?.read().app?.rows[0]?.audioText==='word' && " +
+    "document.getElementById('shared-pill')?.getAttribute('aria-label')==='Shared · Connected'";
+  const suite = join(kit.directory, "approval-password.txt");
+  await writeFile(suite, [
+    "open /approval-link.html", "click #invite",
+    "wait document.querySelector('#join-script-modal [type=submit]')?.textContent==='Request to join'",
+    "eval document.querySelector('#join-script-name').value='Approved guest';true",
+    "click #join-script-modal [type=submit]",
+    "wait document.querySelector('#join-script-status')?.textContent.includes('Waiting for the owner')",
+    'eval "approve"',
+    "wait document.querySelector('#join-script-summary').hidden===false",
+    "click #join-script-modal [type=submit]",
+    "wait " + connected,
+    'eval "set-password"',
+    "wait !" + banner + ".hidden && !document.querySelector('" + recovery + "').hidden",
+    "click " + recovery,
+    "wait document.querySelector(" + JSON.stringify(reentryInput + ":not(:disabled)") + ")",
+    `eval {document.querySelector(${JSON.stringify(reentryInput)}).value=${JSON.stringify(password)};}true`,
+    "click #link-password-modal [type=submit]",
+    "wait document.querySelector('#link-password-modal [role=status]')?.textContent==='Waiting for the owner to approve this device.'",
+    'eval "approve"',
+    "wait " + connected,
+    "expect !document.querySelector('#link-password-modal') && " + banner + ".hidden",
+    "quit"
+  ].join("\n"));
+  const approve = async () => {
+    const response = await relay.owner(scope, {}, owner.token);
+    assert.equal(response.status, 200);
+    const pending = (await response.json()).requests.filter(entry => entry.displayName === "Approved guest");
+    assert.equal(pending.length, 1);
+    assert.equal((await change(["request", pending[0].id, "editor"])).status, 200);
+  };
+  const actions = [["approve", approve], ["set-password", async () => {
+    const response = await relay.owner(`scripts/${scriptId}/password`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password })
+    }, owner.token);
+    assert.equal(response.status, 204);
+  }], ["approve", approve]];
+  const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 50_000, signal: t.signal });
+  let seen = 0;
+  let work = Promise.resolve();
+  let actionFailure;
+  let buffer = "";
+  running.child.stdout.on("data", chunk => {
+    buffer += chunk;
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (line !== actions[seen]?.[0]) continue;
+      const action = actions[seen++][1];
+      work = work.then(action);
+      void work.catch(error => { actionFailure = error; running.child.kill(); });
+    }
+  });
+  const result = await running.catch(error => error);
+  await work.catch(() => {});
+  const logs = [result.stdout, result.stderr, relay.output(), relay.errors()].join("\n");
+  for (const secret of [password, guest.token, owner.token]) {
+    assert.equal(logs.includes(secret), false, "captured logs must exclude passwords and invitations");
+  }
+  if (actionFailure) throw actionFailure;
+  assert.ok(!result.code && !result.killed, logs);
+  assert.equal(seen, actions.length);
+  assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
+});
+
 test("Link policy prefers a signed-in viewer's role and still admits a signed-in non-member by link", { timeout: 45_000 }, async t => {
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();

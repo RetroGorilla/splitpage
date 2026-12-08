@@ -15,6 +15,7 @@ import { ownerOwnershipHttp } from "../../adapters/collab/native/ownership-http.
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
+import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage } from "../../application/collaboration/state.ts";
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
@@ -48,6 +49,7 @@ const desktopSharing = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_C
   }
   : () => undefined;
 const exchangePassword = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? exchangeLinkPassword : null;
+const requestApproval = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? requestJoinApproval : null;
 const browserOwnerSharing = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? createBrowserOwnerSharing() : null;
 const accountClient = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? relayAccountsPort : null;
 const ownershipHttp = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? ownerOwnershipHttp : null;
@@ -77,7 +79,7 @@ interface RetainedSharingControls {
     readonly install: (token: string, level: "owner" | "editor") => Promise<"opened" | "reopen" | "unavailable">;
   } | null;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
-  readonly reenter: (password: string | null, signal: AbortSignal) => Promise<string | null>;
+  readonly reenter: (password: string | null, signal: AbortSignal, waiting?: () => void) => Promise<string | null>;
   readonly retryPasswordCheck: () => void;
 }
 
@@ -430,6 +432,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let credentialForReopen: NativeMembershipRecord | undefined;
       let retryAccessCheck: (() => void) | undefined;
       let recoveryPasswordRequired: boolean | null = null;
+      let recoveryApplicant: { readonly token: string; readonly displayName: string } | undefined;
       async function installAccount(token: string, level: "owner" | "editor") {
         await managementFinished;
         const previous = credentialForReopen ?? membership, relay = liveRelay, stage = replica?.membership?.stageInvitation;
@@ -560,7 +563,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                     return;
                   }
                   retryAccessCheck = undefined;
-                  recoveryPasswordRequired = outcome.kind === "eligible" ? outcome.passwordRequired : null;
+                  recoveryPasswordRequired = outcome.kind === "eligible" ? outcome.passwordRequired
+                    : outcome.kind === "approval" ? false : null;
                   owner.setRefusal(outcome.kind === "denied" ? "access-removed"
                     : event.reason === "password-changed" ? "password-changed" : "device-credential-expired");
                 };
@@ -662,7 +666,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             return sessionCurrent() && !!settings?.address
               && new URL(settings.address).origin === pictureOrigin;
           },
-          async reenter(password: string | null, signal: AbortSignal) {
+          async reenter(password: string | null, signal: AbortSignal, waiting = () => {}) {
             const previous = membership;
             const stage = replica.membership?.stageInvitation;
             const relay = liveRelay;
@@ -673,8 +677,19 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             const lifetime = AbortSignal.any([signal, recoveryLifetime.signal]);
             const guestLinkToken = previous.guestLinkToken ?? previous.token;
             try {
-              const result = await exchangePassword(pictureOrigin, entry.script, guestLinkToken, password, lifetime);
+              let result = await exchangePassword(pictureOrigin, entry.script, guestLinkToken, password, lifetime);
               lifetime.throwIfAborted();
+              if (result.kind === "failed" && result.reason === "awaiting-approval" && requestApproval) {
+                const bytes = crypto.getRandomValues(new Uint8Array(32));
+                recoveryApplicant ??= { displayName: ports.editor(),
+                  token: btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+                result = await requestApproval(pictureOrigin, entry.script, guestLinkToken, { ...recoveryApplicant, waiting },
+                  password, lifetime);
+                lifetime.throwIfAborted();
+                if (result.kind === "credential" || result.reason === "declined" || result.reason === "expired") {
+                  recoveryApplicant = undefined;
+                }
+              }
               if (result.kind === "failed") {
                 if (result.reason === "access-removed") {
                   recoveryPasswordRequired = null;

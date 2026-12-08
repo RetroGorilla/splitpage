@@ -161,6 +161,34 @@ for (const [reason, message] of [
   });
 }
 
+for (const [reason, message] of [
+  ["declined", "The owner declined your request to join."],
+  ["expired", "Your request expired. Open the invitation again to make a new request."],
+  ["request-limit", "This script has too many approval requests. Try again later."]
+] as const) {
+  test("Re-enter password waits for the owner's approval and explains " + reason, async t => {
+    let answer!: (reason: string | null) => void;
+    const recovery = mountPasswordDialog({
+      title: "Re-enter password", submit: "Reconnect",
+      recovery: {
+        check: (_signal, waiting) => new Promise(resolve => {
+          waiting();
+          answer = resolve;
+        })
+      },
+      save: async () => null
+    });
+    t.after(recovery.dispose);
+    await Promise.resolve();
+    const status = recovery.part("[role=status]");
+    assert.equal(status.textContent, "Waiting for the owner to approve this device.");
+    answer(reason);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(status.textContent, message);
+  });
+}
+
 test("Leave only disconnects after Save a copy first succeeds", async t => {
   const leave = t.mock.fn(async () => true);
   let saved = false;
