@@ -6,7 +6,7 @@ export interface FileWritable {
 export interface FileHandle {
   readonly name: string;
   readonly createWritable: () => Promise<FileWritable>;
-  readonly getFile: () => Promise<{ readonly lastModified: number }>;
+  readonly getFile: () => Promise<{ readonly lastModified: number; readonly text?: () => Promise<string> }>;
 }
 
 export type FileTarget<H extends FileHandle> =
@@ -64,6 +64,17 @@ export async function writeToHandle(handle: FileHandle, body: unknown): Promise<
     return Object.freeze({ lastModified: (await handle.getFile()).lastModified });
   } catch {
     return Object.freeze({ lastModified: null });
+  }
+}
+
+export async function holdsWrite(handle: Pick<FileHandle, "getFile">, body: string, lastModified: number | null): Promise<boolean> {
+  if (lastModified === null) return false;
+  try {
+    const file = await handle.getFile();
+    if (file.lastModified !== lastModified || typeof file.text !== "function") return false;
+    return (await file.text()) === body;
+  } catch {
+    return false;
   }
 }
 

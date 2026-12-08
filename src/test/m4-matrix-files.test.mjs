@@ -266,6 +266,57 @@ rightToday("F2-restore", "a file save that lands after a history restore records
   assert.equal(unsavedChanges(), false, "and the document is saved");
 }));
 
+async function restoreWhileSaving(target, afterClose) {
+  await openFrom(target);
+  const ticket = keepSnapshot("A point to go back to", cloneState(currentDocument()));
+  await ticket.done;
+  edit("A line the restore takes away.");
+  target.holdOp("close");
+  const saving = saveDoc();
+  await target.arrivedAt("close");
+  const card = document.createElement("button");
+  card.setAttribute("data-id", ticket.id);
+  assert.equal(await restoreSnapshotFromCard(card), "restored", "setup: the history version was restored while the save was writing");
+  const home = homeModule.currentHome();
+  afterClose();
+  target.releaseOp("close");
+  return { saving, home };
+}
+
+async function writeFromOutside(target, text) {
+  const writable = await target.handle.createWritable();
+  await writable.write(text);
+  await writable.close();
+}
+
+async function nextSaveKeepsOutsideEdit(target, home) {
+  const outside = target.text();
+  currentDocument().rows[1].audioText = "Two, revised after the restore.";
+  noteSessionEdit();
+  await saveDoc();
+  assert.equal(target.text(), outside, "the outside change is still on disk after the next save");
+  assert.notEqual(fileConflicts().current(), null, "and that save shows it as a conflict");
+  assert.equal(home.lastModified, 1000, "the kept home still has the stamp from before the late save");
+}
+
+rightToday("F2-restore-outside", "a file save that lands after a history restore never takes another program's later stamp as its own", beat(async () => {
+  const target = heldFile(script("Restored", { docId: ID("3") }));
+  const { saving, home } = await restoreWhileSaving(target, () => target.holdOp("getFile"));
+  await target.arrivedAt("getFile");
+  await writeFromOutside(target, "Written by another program.");
+  target.releaseOp("getFile");
+  await saving;
+  await nextSaveKeepsOutsideEdit(target, home);
+}));
+
+rightToday("F2-restore-unstamped", "a file save that lands after a history restore and cannot read its stamp back keeps the next save's disk check", beat(async () => {
+  const target = heldFile(script("Restored", { docId: ID("3") }));
+  const { saving, home } = await restoreWhileSaving(target, () => target.failNext("getFile", new Error("read back failed")));
+  await saving;
+  await writeFromOutside(target, "Written by another program.");
+  await nextSaveKeepsOutsideEdit(target, home);
+}));
+
 rightToday("F3", "a Save As that is cancelled or fails leaves Save's target and the document id as they were", beat(async () => {
   const target = heldFile(script("Saved as", { docId: ID("1") }));
   await openFrom(target);
