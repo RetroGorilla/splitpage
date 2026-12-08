@@ -134,7 +134,7 @@ interface RenderState {
   pendingMarks: PendingMarks | null;
   partTemplate: HTMLTemplateElement | null;
   paintBroke: boolean;
-  drawnTitle: string | null;
+  heldTitle: string | null;
   screen: { drawn: boolean; edit: boolean };
   renderCalls: number;
   rowsPainted: number;
@@ -152,7 +152,7 @@ function freshState(): RenderState {
     pendingMarks: null,
     partTemplate: null,
     paintBroke: false,
-    drawnTitle: null,
+    heldTitle: null,
     screen: { drawn: false, edit: true },
     renderCalls: 0,
     rowsPainted: 0,
@@ -757,7 +757,7 @@ function paintAll(): void {
   state.screen.edit = ports.edits.allowed();
   const plan = planRows(rowsEl, doc);
   const title = doc.title || "";
-  state.drawnTitle = title;
+  state.heldTitle = title;
 
   resetTransientUiState();
   const focus = captureRenderFocus(rowsEl);
@@ -944,9 +944,10 @@ function showTitle(): void {
 
 function paintSessionChange(change: ScreenChange): void {
   if (!state.screen.drawn) return;
-  const drawnTitle = state.drawnTitle;
+  const before = state.heldTitle;
+  state.heldTitle = ports.document.current()?.title || "";
   // why: entering or leaving a shared session adopts the same script again; only a new title replaces the box
-  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED) && state.drawnTitle !== drawnTitle) showTitle(); return; }
+  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED) && state.heldTitle !== before) showTitle(); return; }
   if (state.screenStale || state.paintBroke) return;
   const c = change.changes;
   if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) showTitle();

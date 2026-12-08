@@ -8,11 +8,15 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 after(closeApp);
 
-const { adoptReplacement, currentDocument, noteDiskUpdate, noteRecovery, noteReload, runCommand } = await import("../bootstrap/wiring/session-owner.ts");
+const { adoptReplacement, currentDocument, noteDiskUpdate, noteRecovery, noteReload, runCommand, sharedSession } = await import("../bootstrap/wiring/session-owner.ts");
+const { forceLeaveSharedSession } = await import("../bootstrap/wiring/shared-session.ts");
 const { setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { titleCommand } = await import("../application/commands/title.ts");
+const { keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
+const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
+const { writerControls } = await import("../bootstrap/wiring/writer.ts");
 
 setAutoSaveEnabled(false);
 
@@ -60,6 +64,65 @@ for (const [name, replace] of Object.entries(replacements)) {
     assert.equal(currentDocument().title, "Script B!");
   });
 }
+
+const sameTitle = {
+  ...Object.fromEntries(Object.entries({
+    "opening another script": () => adoptReplacement(script("Script A")),
+    "a change on disk": () => noteDiskUpdate(script("Script A")),
+    "a recovered draft": () => noteRecovery(script("Script A")),
+    "a reload from disk": () => noteReload({ title: "Script A", rows: [{ id: "r1", visualText: "Wide", audioText: "Hello Script A." }] })
+  }).map(([name, replace]) => [name, async () => replace()])),
+  "restoring a version from history": async () => {
+    const ticket = keepSnapshot("Before typing", script("Script A"));
+    await ticket.done;
+    const button = document.createElement("button");
+    button.setAttribute("data-id", ticket.id);
+    assert.equal(await restoreSnapshotFromCard(button), "restored");
+  }
+};
+
+for (const writer of [false, true]) {
+  const surface = writer ? "the Writer's title box" : "the title box";
+  for (const [name, replace] of Object.entries(sameTitle)) {
+    test(name + " with the same title after typing into " + surface + " shows the incoming title", async (t) => {
+      startOn("Script A");
+      let box = titleBox();
+      if (writer) {
+        t.after(() => writerControls().closeWriter());
+        writerControls().openWriter();
+        box = document.getElementById("writer-title");
+        box.focus();
+        assert.equal(box.value, "Script A");
+      }
+      typeInto(box, " in progress");
+      assert.equal(currentDocument().title, "Script A in progress");
+      await replace();
+      assert.equal(currentDocument().title, "Script A");
+      assert.equal(box.value, "Script A");
+      typeInto(box, "!");
+      assert.equal(currentDocument().title, "Script A!");
+    });
+  }
+}
+
+test("typing in the title box and then entering and leaving a shared session keeps the typed title and its selection", async (t) => {
+  t.after(() => { if (sharedSession()) forceLeaveSharedSession(); });
+  const box = startOn("Script A");
+  typeInto(box, " in progress");
+  box.setSelectionRange(2, 6, "backward");
+  const verify = () => {
+    assert.equal(document.activeElement, box);
+    assert.equal(box.value, "Script A in progress");
+    assert.equal(currentDocument().title, "Script A in progress");
+    assert.deepEqual([box.selectionStart, box.selectionEnd, box.selectionDirection], [2, 6, "backward"]);
+  };
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  assert.equal(sharedSession(), true);
+  verify();
+  assert.deepEqual(window.__sharedTest.leave(), { ok: true });
+  assert.equal(sharedSession(), false);
+  verify();
+});
 
 test("an ordinary redraw leaves the focused title box as typed", () => {
   const box = startOn("Script A");
