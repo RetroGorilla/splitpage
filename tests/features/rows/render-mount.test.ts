@@ -43,7 +43,7 @@ function fixture(withBeat = false) {
     deletes: () => ({ disarm: () => {} }),
     tagPanel: { setTagAddingPerson: () => {} },
     ids: { id: () => "id" },
-    production: { stats: () => ({ derived: 0, flushes: 0 }), resetStats: () => {}, scan: () => {}, occurrences: () => ({ html: "", hits: 0 }) }
+    production: { stats: () => ({ derived: 0, flushes: 0 }), resetStats: () => {}, scan: () => {} }
   };
   return { ports, paint, tracks: () => tracks };
 }

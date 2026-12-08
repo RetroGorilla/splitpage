@@ -509,14 +509,14 @@ export function tagFieldOccurrences(
   cat: string,
   name: unknown,
   countOnly: unknown,
-  onlyOccurrence: number | undefined,
+  onlyWithin: TextSpan | undefined,
   readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   const cell = decodeField(readers, html);
   let found = tagOccurrences(cell, phrase);
   if (countOnly) return { hits: found.length, html: html };
-  if (onlyOccurrence !== undefined) found = found[onlyOccurrence] ? [found[onlyOccurrence] as TextSpan] : [];
+  if (onlyWithin) found = found.filter(function (m) { return m.from >= onlyWithin.from && m.to <= onlyWithin.to; }).slice(0, 1);
   return writeTags(html, cell, found, cat, name, readers, writeMedia);
 }
 

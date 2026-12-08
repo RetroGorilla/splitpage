@@ -682,3 +682,40 @@ for (const [command, html] of [["bold", "Before "], ["italic", "Before "], ["bol
     assert.equal(run(true), run(false));
   });
 }
+
+function labelAudioSelection(audioText, pick) {
+  fixture("", audioText);
+  document.querySelectorAll("#toasts .toast, .toast").forEach((el) => el.remove());
+  const cell = document.querySelector("#rows .audio-cell .cell-editable");
+  const [node, from, to] = pick(cell);
+  caret(cell, node, from);
+  window.getSelection().getRangeAt(0).setEnd(node, to);
+  const before = undoOwner().sizes().undo;
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  assert.equal(document.getElementById("tag-modal").hidden, false);
+  document.getElementById("tag-apply").click();
+  return { html: currentDocument().rows[0].audioText, steps: undoOwner().sizes().undo - before };
+}
+
+test("Audio: labelling a linked word never labels a later plain mention of it", () => {
+  const audio = 'Call Bob. Then <a href="https://example.com">Bob</a> again. Bob';
+  const { html, steps } = labelAudioSelection(audio, (cell) => [cell.querySelector("a").firstChild, 0, 3]);
+  assert.doesNotMatch(html, /tag-anchor/);
+  assert.equal(steps, 0);
+  assert.match(notice(), /Could not find that text any more\./);
+});
+
+test("Audio: labelling part of a word never labels a later whole word", () => {
+  const { html, steps } = labelAudioSelection("the cat category cat", (cell) => [cell.firstChild, 8, 11]);
+  assert.equal(html, "the cat category cat");
+  assert.equal(steps, 0);
+  assert.match(notice(), /Could not find that text any more\./);
+});
+
+test("Audio: the selected mention is the one labelled, in one undoable edit", () => {
+  const { html, steps } = labelAudioSelection("mug mug mug", (cell) => [cell.firstChild, 4, 8]);
+  assert.match(html, /^mug <span class="tag-anchor"[^>]*>mug<\/span> mug$/);
+  assert.equal(steps, 1);
+  undoOwner().undo();
+  assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
+});

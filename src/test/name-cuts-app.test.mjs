@@ -82,7 +82,7 @@ for (const [what, c] of CASES) {
 
   test("07 applyTag, the tag composer's name: " + what + " (#344, #419)", () => {
     load();
-    openTagComposer({ quotedText: "mug", cat: "prop", rowId: "r1", field: "audioText", occurrenceIndex: 0 });
+    openTagComposer({ quotedText: "mug", cat: "prop", rowId: "r1", field: "audioText", from: 4, to: 7 });
     document.getElementById("tag-name").value = c.typed(80);
     document.getElementById("tag-all").checked = true;
     applyTag();
@@ -249,7 +249,7 @@ test("07 registerProductionTag cuts by code point and refuses a name that cleans
 
 test("07 the tag composer offers the selected words cut by code point (#344)", () => {
   load();
-  openTagComposer({ quotedText: x(79) + GRIN + "y", cat: "prop", rowId: "r1", field: "audioText", occurrenceIndex: 0 });
+  openTagComposer({ quotedText: x(79) + GRIN + "y", cat: "prop", rowId: "r1", field: "audioText", from: 0, to: 0 });
   const value = document.getElementById("tag-name").value;
   assert.equal(value, x(79) + GRIN);
   assert.ok(!LONE.test(value));

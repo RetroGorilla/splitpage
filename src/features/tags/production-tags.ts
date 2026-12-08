@@ -12,7 +12,7 @@ type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">
 type TagGhostState = { cellEl: Element; node: Text; openAt: number; offset: number; phrase: string; entry: TagCompletion };
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
 type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion>; boundedInPattern: boolean };
-type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; occurrenceIndex?: number };
+type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; from: number; to: number };
 type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
@@ -590,8 +590,8 @@ function wrapTagInHtml(html: string, cell: readonly Run[], found: readonly TextS
   return (sanitizeHtml as NonNullable<typeof sanitizeHtml>)(body.innerHTML);
 }
 
-export function tagFieldOccurrences(html: FieldHtml, phrase: unknown, cat: string, name: unknown, countOnly: unknown, onlyOccurrence?: number) {
-  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyOccurrence, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
+export function tagFieldOccurrences(html: FieldHtml, phrase: unknown, cat: string, name: unknown, countOnly: unknown, onlyWithin?: TextSpan) {
+  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyWithin,(tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
 export function bulkTagCell(html: FieldHtml, phrase: unknown, cat: string, name: unknown, matchCase: unknown, countOnly: unknown) {
@@ -734,7 +734,7 @@ export function applyTag() {
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   function tagged(doc: DocumentView | null): CellRewrite[] {
     const row = doc ? doc.rows[rowIndexOf(doc, (ctx.rowId as NonNullable<typeof ctx.rowId>))] : null;
-    const res = row ? tagFieldOccurrences(row[(ctx.field as NonNullable<typeof ctx.field>)] as FieldHtml, phrase, cat, name, false, ctx.occurrenceIndex || 0) : null;
+    const res = row ? tagFieldOccurrences(row[(ctx.field as NonNullable<typeof ctx.field>)] as FieldHtml, phrase, cat, name, false, { from: ctx.from, to: ctx.to }) : null;
     return res && res.hits ? [{ rowId: (ctx.rowId as NonNullable<typeof ctx.rowId>), field: (ctx.field as NonNullable<typeof ctx.field>), html: res.html as string }] : [];
   }
   if (!(readSession as NonNullable<typeof readSession>)(tagged).length) { (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn"); return; }

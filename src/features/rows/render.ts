@@ -1273,25 +1273,17 @@ export function handleToolbarCmd(btn: Element, cellOverride?: HTMLElement, wrapO
       });
       return;
     }
-    if (!tsel.rangeCount || tsel.isCollapsed || !rangeInside(tsel.getRangeAt(0), cellEl)) {
+    const tagSpan = tsel.rangeCount && !tsel.isCollapsed && rangeInside(tsel.getRangeAt(0), cellEl) ? cellSelection(cellEl) : null;
+    if (!tagSpan) {
       ports.notices.show("Select the words you want to label first.", "warn");
       return;
     }
-    const tagQuoted = tsel.toString().trim();
-    const tagRange = tsel.getRangeAt(0);
-    const beforeRange = document.createRange();
-    beforeRange.selectNodeContents(cellEl);
-    beforeRange.setEnd(tagRange.startContainer, tagRange.startOffset);
-    const beforeDiv = document.createElement("div");
-    beforeDiv.appendChild(beforeRange.cloneContents());
-    const tagOccurrenceIndex = tagQuoted
-      ? ports.production.occurrences(beforeDiv.innerHTML, tagQuoted, "x", "x", true).hits
-      : 0;
     ports.actions.invoke("tag-selection", "button", {
       rowId: cellEl.getAttribute("data-id"),
       field: cellEl.getAttribute("data-field"),
-      quotedText: tagQuoted,
-      occurrenceIndex: tagOccurrenceIndex
+      quotedText: tsel.toString().trim(),
+      from: tagSpan.from,
+      to: tagSpan.to
     });
     return;
   }
