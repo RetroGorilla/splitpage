@@ -30,7 +30,9 @@ test("snapshot indexes the tag registry once for 2,000 one-prop shots", () => {
     tags.forEach = callback => {
       for (const [index, tag] of tags.entries()) { visits++; callback(tag, index, tags); }
     };
-    projectNativeRegistries(document, script.roots, () => { throw new Error("No removed records"); });
+    let scans = 0;
+    projectNativeRegistries(document, script.roots, () => { scans++; return script.reader.rows(); });
+    assert.equal(scans, 1);
     assert.equal(visits, count);
     assert.deepEqual(document.brollShots, migrateRows({ ...source(), ...registries(count) }).brollShots);
   } finally { script.doc.destroy(); }
@@ -46,7 +48,9 @@ test("the snapshot prop lookup resolves aliases and idless references to the low
     const props = [{ id: "t_second", name: "Stale" }, { id: "", name: "Lamp" }, { id: "t_other", name: "Old" }];
     const brollShots = [{ id: "bs1", name: "Wide", props }];
     const document = { ...source(), productionTags, brollShots };
-    projectNativeRegistries(document, script.roots, () => { throw new Error("No removed records"); });
+    let scans = 0;
+    projectNativeRegistries(document, script.roots, () => { scans++; return script.reader.rows(); });
+    assert.equal(scans, 1);
     assert.deepEqual(document.brollShots[0]?.props, [{ id: "t_first", name: "Lamp" }, { id: "t_other", name: "Strap" }]);
   } finally { script.doc.destroy(); }
 });

@@ -268,7 +268,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: NativeRo
   document.brollShots = shotsRemoved ? repairNames(normalized, BROLL_NAME_MAX, normalizeTagName) : normalized;
   const { stored, tags, groups, propLookup, published } = projectTags(document.productionTags, people);
   const visible = rows();
-  const derived: DocumentTag[] = missingRegistryTags(document.rows, stored, nativeRegistryProduction(visible).readers);
+  const derived: DocumentTag[] = missingRegistryTags(document.rows, published, nativeRegistryProduction(visible).readers);
   if (derived.length) {
     ensureTagIds([...stored, ...derived]);
     for (const tag of derived) hydrateTagAlternatives(tag, roots.tags);
