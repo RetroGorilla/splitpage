@@ -513,7 +513,8 @@ tabs**.
   `history-import-older` was; the renderer's `importOlder` is one such put
   per entry); `{imported:true}` with a docId is an app-data import's put:
   it keeps the snapshot's own `atMs` and is not protected from the trim
-  it causes; `history-list(docId|null)` → `{entries, older,
+  it causes; its quota retry plans the room with the import present and
+  evicts nothing when that plan drops the import; `history-list(docId|null)` → `{entries, older,
   olderExpiresAt, usage}`, `usage` = `{totalBytes, capBytes, overCap,
   docCount, readOnly}` or null (what `history-usage` was; the panel always
   asked for both);
