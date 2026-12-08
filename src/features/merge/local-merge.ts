@@ -172,7 +172,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
 
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
   const textCtx = textMergeContext(b, mine, theirs);
-  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx);
+  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx, { original: b ?? {}, kept: side === "mine" ? mine : theirs });
   const order: string[] = [], seen = idMap<boolean>();
   theirs.rows.forEach(function (r) { order.push(r.id); seen[r.id] = true; });
   (mine as MergeReviewDocument).rows.forEach(function (r) { if (!seen[r.id]) { order.push(r.id); seen[r.id] = true; } });

@@ -187,6 +187,49 @@ test("merge review: a beat deleted on one side while the other only renamed a ta
   }
 });
 
+test("merge review: a deleted beat whose other copy renamed a tag beside another change is shown coming back, as the merge does", { timeout: 10000 }, async () => {
+  const tagged = (name: string) => ({ html: "Pour the " + '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
+    cell: [{ text: "Pour the ", marks: {} }, { text: "mug", marks: { tag: "t:prop:" + name } }] });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], tagged("Mug"), tagged("Cup")]);
+  const second = { imageRef: { sha256: "b".repeat(64), width: 10, height: 10, mime: "image/png" }, name: "second.png" };
+  const withTag = (name: string) => validated({ schema: 2, title: "T", docId: DOC_ID,
+    rows: [row("r0", "Intro"), { ...row("r1", tagged(name).html), moreImages: [second] } as Row],
+    sections: [{ id: "s1", name: "Opening", firstSceneId: "r0" }],
+    productionTags: [{ id: "t_m", cat: "prop", name, owner: "", notes: "", status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withTag("Mug");
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  const edits: Record<string, (d: Doc & ValidatedDocument) => void> = {
+    "a second picture's file name": (d) => { (d.rows[1] as Row & { moreImages: { name: string }[] }).moreImages[0]!.name = "kitchen.png"; },
+    "a beat note": (d) => { d.comments.push({ id: "n1", rowId: "r1", field: "visualImage", anchorId: null, quotedText: "", body: "Reshoot this",
+      author: "Sam", resolved: false, assignee: "", kind: "anchor", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] }); },
+    "a scene starting at the beat": (d) => { d.sections = [...(d.sections ?? []), { id: "s2", name: "Kitchen", firstSceneId: "r1" }]; },
+    "a beat field the merge has never heard of": (d) => { (d.rows[1] as Row & { fieldFromALaterVersion?: string }).fieldFromALaterVersion = "kept"; }
+  };
+  for (const [what, edit] of Object.entries(edits)) {
+    const renamed = withTag("Cup");
+    edit(renamed);
+    for (const deletedSide of ["mine", "theirs"] as const) {
+      const mine = deletedSide === "mine" ? deleted : renamed, theirs = deletedSide === "mine" ? renamed : deleted;
+      const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+      const merge = startLocalMerge(ports);
+      try {
+        await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+        merge.open();
+        assert.equal(win.document.querySelector(".merge-group-note")?.textContent, deletedSide === "mine"
+          ? "You deleted this beat, but it changed on disk — it comes back."
+          : "Deleted in the file on disk, but you changed it — your version stays.", what + ", deleted in " + deletedSide);
+        const migration = fakeMigration();
+        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"], what + ", deleted in " + deletedSide);
+      } finally {
+        merge.dispose();
+      }
+    }
+  }
+});
+
 test("merge review lists a beat length, a comment and a target length the merge brings in", async () => {
   const note = { id: "c1", rowId: "a", field: "audioText", body: "Re-record this", resolved: false, kind: "anchor", author: "Sam",
     assignee: "", anchorId: null, quotedText: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] };

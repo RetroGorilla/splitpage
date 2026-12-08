@@ -3,6 +3,7 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
 import { galleryFieldKey, mergeGalleryField } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
+import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
@@ -110,17 +111,32 @@ function isTextField(f: string): boolean {
   return !GALLERY_FIELDS[f] && f !== "imageRef";
 }
 
-export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext): boolean {
+type BeatLinks = { readonly comments?: unknown; readonly sections?: unknown };
+
+function linkedTo(doc: BeatLinks, id: unknown): string {
+  const linked = (list: unknown, key: string) => (Array.isArray(list) ? list as unknown[] : [])
+    .filter(item => !!item && typeof item === "object" && (item as Record<string, unknown>)[key] === id);
+  return canonicalSourceJson([linked(doc.comments, "rowId"), linked(doc.sections, "firstSceneId")]);
+}
+
+function unstamped(row: Readonly<Record<string, unknown>>): string {
+  const rest: Record<string, unknown> = { ...row };
+  delete rest.updatedAt;
+  delete rest.updatedBy;
+  return canonicalSourceJson(rest);
+}
+
+export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
+  docs: { readonly original: BeatLinks; readonly kept: BeatLinks }): boolean {
   if (b.imageName !== row.imageName) return false;
   if (rowContentEqual(b, row)) return true;
-  if (b.status !== row.status || JSON.stringify(b.imageAnnotation) !== JSON.stringify(row.imageAnnotation)) return false;
   const compared = { ...row };
   for (const field of ROW_FIELDS) {
     if (!isTextField(field)) continue;
     if (!textFieldUnchanged(b[field], row[field], side, text)) return false;
     compared[field] = b[field];
   }
-  return rowContentEqual(b, compared);
+  return unstamped(b) === unstamped(compared) && linkedTo(docs.original, b.id) === linkedTo(docs.kept, b.id);
 }
 
 function oneSideCopy(row: MergeRow, side: "mine" | "theirs", text: TextMergeContext): MergeRow {
@@ -213,7 +229,7 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   theirs.rows.forEach(function (t) {
     const b = baseRows[t.id], m = mineRows[t.id];
     if (!m) {
-      if (b && rowUnchanged(b, t, "theirs", ctx.text)) return;
+      if (b && rowUnchanged(b, t, "theirs", ctx.text, { original: base ?? {}, kept: theirs })) return;
       merged.push(oneSideCopy(t, "theirs", ctx.text));
       placed[t.id] = true;
       return;
@@ -225,7 +241,7 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   mine.rows.forEach(function (m, idxInMine) {
     if (placed[m.id] || theirRows[m.id]) return;
     const b = baseRows[m.id];
-    if (b && rowUnchanged(b, m, "mine", ctx.text)) return;
+    if (b && rowUnchanged(b, m, "mine", ctx.text, { original: base ?? {}, kept: mine })) return;
     if (!b) stats.rowsAddedByMe++;
     let anchorIdx = -1;
     for (let k = idxInMine - 1; k >= 0; k--) {

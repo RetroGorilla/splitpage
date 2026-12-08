@@ -959,6 +959,83 @@ for (const side of ["mine", "theirs"]) {
   });
 }
 
+const coverPicture = { sha256: "a".repeat(64), width: 160, height: 90, mime: "image/png" };
+const secondPicture = { sha256: "b".repeat(64), width: 160, height: 90, mime: "image/png" };
+const secondDrawn = { sha256: "c".repeat(64), width: 160, height: 90, mime: "image/png" };
+const stroke = (n) => ({ kind: "pen", color: "#e5383b", width: 0.01, points: [0, 0, n / 10, n / 10] });
+const beatComment = (id, extra) => ({ id, rowId: "r1", field: "visualImage", anchorId: null, quotedText: "", body: "Check the light",
+  author: "Sam", resolved: false, assignee: "", kind: "anchor", createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z", replies: [], ...extra });
+function galleryBeatDoc() {
+  return migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" },
+    { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug"), imageRef: coverPicture, imageName: "cover.png",
+      imageLinks: [{ href: "https://www.youtube.com/watch?v=12345678901", duration: 30 }],
+      moreImages: [{ imageRef: secondDrawn, name: "second.png", annotation: { imageRef: secondPicture, marks: [stroke(4)] } }] }],
+  productionTags: [mugRecord], sections: [{ id: "s1", name: "Opening", firstSceneId: "r0" }], comments: [beatComment("c1")] });
+}
+const BESIDE_THE_RENAME = {
+  "a second picture's file name": [(d) => { d.rows[1].moreImages[0].name = "kitchen.png"; },
+    (r) => assert.equal(r.rows.find((row) => row.id === "r1")?.moreImages?.[0]?.name, "kitchen.png")],
+  "a stroke added to a second picture's drawing": [(d) => { d.rows[1].moreImages[0].annotation.marks.push(stroke(8)); },
+    (r) => assert.equal(r.rows.find((row) => row.id === "r1")?.moreImages?.[0]?.annotation?.marks?.length, 2)],
+  "a beat note": [(d) => { d.comments.push(beatComment("n1", { body: "Reshoot this" })); },
+    (r) => assert.equal(r.comments.find((c) => c.id === "n1")?.rowId, "r1")],
+  "a reply on the beat's comment": [(d) => { d.comments[0].replies = [{ id: "rp1", body: "Done", author: "Ada", createdAt: "2026-01-02T00:00:00.000Z" }]; },
+    (r) => assert.deepEqual(r.comments.find((c) => c.id === "c1")?.replies?.map((x) => x.id), ["rp1"])],
+  "a scene starting at the beat": [(d) => { d.sections.push({ id: "s2", name: "Kitchen", firstSceneId: "r1" }); },
+    (r) => assert.deepEqual(r.sections?.map((s) => [s.name, s.firstSceneId]), [["Opening", "r0"], ["Kitchen", "r1"]])],
+  "a video link's length": [(d) => { d.rows[1].imageLinks[0].duration = 45; },
+    (r) => assert.equal(r.rows.find((row) => row.id === "r1")?.imageLinks?.[0]?.duration, 45)]
+};
+
+for (const side of ["mine", "theirs"]) {
+  const renamedGalleryBeat = (base) => {
+    const renamed = cloneState(base);
+    renamed.productionTags[0].name = "Cup";
+    renamed.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug");
+    return renamed;
+  };
+  const deletedGalleryBeat = (base) => {
+    const deleted = cloneState(base);
+    deleted.rows.splice(1, 1);
+    deleted.comments = deleted.comments.filter((c) => c.rowId !== "r1");
+    return deleted;
+  };
+  const mergeAgainstDelete = (base, kept) => {
+    const deleted = deletedGalleryBeat(base);
+    const [mine, theirs] = side === "mine" ? [kept, deleted] : [deleted, kept];
+    return mergeStates(base, migrateRows(cloneState(mine)), migrateRows(cloneState(theirs))).merged;
+  };
+
+  test(`a gallery beat deleted on the other side stays deleted when ${side} only renamed a tag in it`, { timeout: 10000 }, () => {
+    const base = galleryBeatDoc();
+    const result = mergeAgainstDelete(base, renamedGalleryBeat(base));
+    assert.deepEqual(result.rows.map((row) => row.id), ["r0"]);
+    assert.deepEqual(result.comments.map((c) => c.id), []);
+  });
+
+  for (const [what, [edit, survived]] of Object.entries(BESIDE_THE_RENAME)) {
+    test(`a rename on ${side} beside ${what} keeps a beat the other side deleted`, { timeout: 10000 }, () => {
+      const base = galleryBeatDoc();
+      const kept = renamedGalleryBeat(base);
+      edit(kept);
+      const result = mergeAgainstDelete(base, kept);
+      assert.deepEqual(result.rows.map((row) => row.id), ["r0", "r1"]);
+      assert.equal(result.rows[1].audioText, "Pour the " + span("prop", "Cup", "mug"));
+      survived(result);
+    });
+  }
+
+  test(`a rename on ${side} beside a beat field the merge has never heard of keeps a beat the other side deleted`, { timeout: 10000 }, () => {
+    const base = galleryBeatDoc();
+    const kept = migrateRows(renamedGalleryBeat(base));
+    kept.rows[1].fieldFromALaterVersion = "kept";
+    const deleted = migrateRows(deletedGalleryBeat(base));
+    const [mine, theirs] = side === "mine" ? [kept, deleted] : [deleted, kept];
+    assert.deepEqual(mergeStates(base, mine, theirs).merged.rows.map((row) => row.id), ["r0", "r1"]);
+  });
+}
+
 test("a formatting change on one side and a text change on the other: both", () => {
   const base = cellDoc("a quick brown fox");
   const mine = cellDoc("a <strong>quick</strong> brown fox");
