@@ -6,7 +6,7 @@ type PasswordExchange =
 
 type PasswordRecoveryCheck =
   | { readonly kind: "eligible"; readonly passwordRequired: boolean }
-  | { readonly kind: "denied" | "retryable" };
+  | { readonly kind: "approval" | "denied" | "retryable" };
 
 export async function checkLinkPasswordRecovery(origin: string, script: string, linkToken: string,
   signal: AbortSignal): Promise<PasswordRecoveryCheck> {
@@ -15,6 +15,7 @@ export async function checkLinkPasswordRecovery(origin: string, script: string, 
     return result.token === linkToken ? { kind: "eligible", passwordRequired: false } : { kind: "retryable" };
   }
   if (result.reason === "password-required") return { kind: "eligible", passwordRequired: true };
+  if (result.reason === "awaiting-approval") return { kind: "approval" };
   return { kind: result.reason === "access-removed" ? "denied" : "retryable" };
 }
 

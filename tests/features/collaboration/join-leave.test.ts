@@ -161,6 +161,40 @@ for (const [reason, message] of [
   });
 }
 
+for (const [reason, message] of [
+  ["declined", "The owner declined your request to join."],
+  ["expired", "Your request expired. Open the invitation again to make a new request."],
+  ["request-limit", "This script has too many approval requests. Try again later."],
+  ["password-save-failed", "Could not save the new access on this device. Check your storage and try again."]
+] as const) {
+  test("Re-enter password explains " + reason + " and retries approval without a password", { timeout: 5000 }, async t => {
+    let answer!: (reason: string | null) => void;
+    const check = t.mock.fn((_signal: AbortSignal, waiting: () => void) => new Promise<string | null>(resolve => {
+      waiting();
+      answer = resolve;
+    }));
+    const recovery = mountPasswordDialog({
+      title: "Re-enter password", submit: "Reconnect",
+      recovery: { check },
+      save: async () => null
+    });
+    t.after(recovery.dispose);
+    await Promise.resolve();
+    const status = recovery.part("[role=status]");
+    assert.equal(status.textContent, "Waiting for the owner to approve this device.");
+    answer(reason);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(status.textContent, message);
+    const submit = recovery.part("[type=submit]") as HTMLButtonElement;
+    assert.equal(submit.textContent, "Reconnect");
+    assert.equal(document.activeElement, submit);
+    submit.click();
+    assert.equal(check.mock.callCount(), 2);
+    assert.equal(status.textContent, "Waiting for the owner to approve this device.");
+  });
+}
+
 test("Leave only disconnects after Save a copy first succeeds", async t => {
   const leave = t.mock.fn(async () => true);
   let saved = false;

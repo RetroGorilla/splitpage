@@ -15,8 +15,9 @@ import { ownerOwnershipHttp } from "../../adapters/collab/native/ownership-http.
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
+import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
-import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage } from "../../application/collaboration/state.ts";
+import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage, VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
 import { guardUnload, waitDuringLifetime } from "../startup/page-lifetime.ts";
@@ -38,6 +39,8 @@ import { activateSharedHistory, createSharedHistory } from "./shared-history.ts"
 import { relayHttpOrigin } from "./relay-address.ts";
 import { desktopHandoffHref } from "../../../shared/shared-script.ts";
 import { setSharedMediaIdentity } from "./ports/shared-media.ts";
+import { currentRowsRender } from "./render.ts";
+import { repaintWriterAfterPublish } from "./writer.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -48,6 +51,7 @@ const desktopSharing = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_C
   }
   : () => undefined;
 const exchangePassword = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? exchangeLinkPassword : null;
+const requestApproval = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? requestJoinApproval : null;
 const browserOwnerSharing = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? createBrowserOwnerSharing() : null;
 const accountClient = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? relayAccountsPort : null;
 const ownershipHttp = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI ? ownerOwnershipHttp : null;
@@ -77,7 +81,7 @@ interface RetainedSharingControls {
     readonly install: (token: string, level: "owner" | "editor") => Promise<"opened" | "reopen" | "unavailable">;
   } | null;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
-  readonly reenter: (password: string | null, signal: AbortSignal) => Promise<string | null>;
+  readonly reenter: (password: string | null, signal: AbortSignal, waiting?: () => void) => Promise<string | null>;
   readonly retryPasswordCheck: () => void;
 }
 
@@ -397,7 +401,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let membership = prepared.membership;
       if (!replica || !membership) throw new Error("The retained copy was not prepared.");
       const { token } = membership;
-      const readOnly = membership.role === "viewer";
+      const readOnly = () => membership?.role === "viewer";
       if (staged && entry.invitation && !replica.restored && !pictureOrigin &&
           (!state || !applyNativePeerUpdate(replica.session, state) || !replica.session.isStoredScript())) {
         throw new Error("The invitation did not contain a shared script.");
@@ -415,7 +419,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           pictureOrigin,
           script: entry.script,
           token,
-          readOnly,
+          get readOnly() { return readOnly(); },
           sessionCurrent,
           onLocalError: error => { pictureWriteError = error; syncLocalError(); },
           onRelayConnected: entry.onRelayConnected,
@@ -447,7 +451,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         }
         staged.commit();
         retryAccessCheck = undefined;
-        if (readOnly) {
+        if (readOnly()) {
           credentialForReopen = next;
           collaborationState().clearRefusal();
           return "reopen" as const;
@@ -508,7 +512,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           pictureBinding.bindCopy(replica);
           let presence: ReturnType<ReturnType<typeof sharedPresence>["bind"]> | undefined;
           const relay = openNativeRelay(replica.session, {
-            url: entry.relayUrl, name: entry.script, token, readOnly, reopen: replica.reopen,
+            url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
             sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
             pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
@@ -543,7 +547,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 return;
               }
               if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI
-                && event.kind === "authentication-failed" && origin && previous?.role === "guest"
+                && event.kind === "authentication-failed" && origin && (previous?.role === "guest" || previous?.role === "viewer")
                 && (event.reason === "password-changed" || (event.reason === "permission-denied" && previous.guestLinkToken))) {
                 const linkToken = previous.guestLinkToken ?? previous.token;
                 const check = async () => {
@@ -560,7 +564,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                     return;
                   }
                   retryAccessCheck = undefined;
-                  recoveryPasswordRequired = outcome.kind === "eligible" ? outcome.passwordRequired : null;
+                  recoveryPasswordRequired = outcome.kind === "eligible" ? outcome.passwordRequired
+                    : outcome.kind === "approval" ? false : null;
                   owner.setRefusal(outcome.kind === "denied" ? "access-removed"
                     : event.reason === "password-changed" ? "password-changed" : "device-credential-expired");
                 };
@@ -632,7 +637,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const history = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && entry.relayUrl && pictureOrigin
         ? createSharedHistory(pictureOrigin, entry.script, recoveryLifetime.signal, () => membership?.token ?? "",
           () => sessionCurrent() && !recoveryLifetime.signal.aborted && collaborationState().snapshot().relay.connected,
-          readOnly ? undefined : beat => backend.offlineReview?.putBack(beat) ?? false,
+          beat => backend.offlineReview?.putBack(beat) ?? false,
           async signal => {
             if (!liveRelay) throw new Error("Shared version history needs a connection.");
             return liveRelay.readHistoryBase(signal);
@@ -649,7 +654,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         return {
           role: membership?.role ?? "guest",
           accountEditor: membership?.accountEditor === true,
-          localOnlyEdits: readOnly && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
+          localOnlyEdits: readOnly() && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
           link: membership?.role === "owner" ? link?.href ?? null : null,
           desktopHandoff,
           passwordRequired: membership?.linkPasswordRequired ?? false,
@@ -662,19 +667,65 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             return sessionCurrent() && !!settings?.address
               && new URL(settings.address).origin === pictureOrigin;
           },
-          async reenter(password: string | null, signal: AbortSignal) {
-            const previous = membership;
+          async reenter(password: string | null, signal: AbortSignal, waiting = () => {}) {
+            let previous = membership;
             const stage = replica.membership?.stageInvitation;
             const relay = liveRelay;
+            const relayUrl = entry.relayUrl;
             const owner = collaborationState();
-            if (!exchangePassword || !sessionCurrent() || !relay || !stage || !pictureOrigin || previous?.role !== "guest"
-              || managing || !canReenterLinkPassword(owner.snapshot().refusal)) return "access-removed";
+            if (!exchangePassword || !sessionCurrent() || !relay || !relayUrl || !stage || !pictureOrigin || !previous
+              || previous.role === "owner" || managing || !canReenterLinkPassword(owner.snapshot().refusal)) return "access-removed";
             managing = true;
             const lifetime = AbortSignal.any([signal, recoveryLifetime.signal]);
             const guestLinkToken = previous.guestLinkToken ?? previous.token;
+            let releaseEdits: (() => void) | undefined;
+            let finishManagement = () => {};
+            const storeAccess = async (next: NativeMembershipRecord, current: NativeMembershipRecord) => {
+              const staged = await stage(next, current, lifetime);
+              if (lifetime.aborted || !sessionCurrent()) {
+                await staged.rollback();
+                return false;
+              }
+              staged.commit();
+              membership = next;
+              return true;
+            };
             try {
-              const result = await exchangePassword(pictureOrigin, entry.script, guestLinkToken, password, lifetime);
+              let viewer = false;
+              let result = await exchangePassword(pictureOrigin, entry.script, guestLinkToken, password, lifetime);
               lifetime.throwIfAborted();
+              if (result.kind === "failed" && result.reason === "awaiting-approval" && requestApproval) {
+                if (membership !== previous || accountInstallation) return "access-removed";
+                managementFinished = new Promise<void>(resolve => {
+                  finishManagement = () => { managementFinished = undefined; resolve(); };
+                });
+                let applicant = previous.approvalRecovery;
+                const reused = applicant !== undefined;
+                if (!applicant) {
+                  const bytes = crypto.getRandomValues(new Uint8Array(32));
+                  applicant = { displayName: ports.editor(),
+                    token: btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+                  const pending = { ...previous, approvalRecovery: applicant };
+                  if (!await storeAccess(pending, previous)) return "cancelled";
+                  previous = pending;
+                }
+                result = await requestApproval(pictureOrigin, entry.script, guestLinkToken, { ...applicant, waiting },
+                  password, lifetime);
+                let seed: Awaited<ReturnType<typeof readInvitationSeed>> | null = null;
+                if (reused && result.kind === "failed" && result.reason === "access-removed") {
+                  seed = await readInvitationSeed(relayUrl, entry.script, applicant.token, lifetime).catch(() => null);
+                  if (seed) result = { kind: "credential", token: applicant.token };
+                }
+                if (result.kind === "failed" && (result.reason === "declined" || result.reason === "expired")) {
+                  const cleared = { ...previous };
+                  delete cleared.approvalRecovery;
+                  if (!await storeAccess(cleared, previous)) return "cancelled";
+                }
+                lifetime.throwIfAborted();
+                if (result.kind === "credential") {
+                  viewer = (seed ?? await readInvitationSeed(relayUrl, entry.script, result.token, lifetime)).readOnly === true;
+                }
+              }
               if (result.kind === "failed") {
                 if (result.reason === "access-removed") {
                   recoveryPasswordRequired = null;
@@ -682,22 +733,31 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 }
                 return result.reason;
               }
-              const next = { role: "guest" as const, token: result.token, guestLinkToken };
-              const stagedCredential = await stage(next, previous, lifetime);
-              if (lifetime.aborted || !sessionCurrent()) {
-                await stagedCredential.rollback();
-                return "cancelled";
+              const next: NativeMembershipRecord = { role: viewer ? "viewer" : "guest", token: result.token, guestLinkToken };
+              if (viewer) {
+                if (backend.settle()) return "password-save-failed";
+                releaseEdits = editorSession?.hold(VIEWER_READ_ONLY);
+                if (replica.hasUnstoredChanges() && (await replica.flush()).kind !== "stored") return "password-save-failed";
+                lifetime.throwIfAborted();
               }
-              stagedCredential.commit();
-              membership = next;
+              if (!await storeAccess(next, previous)) return "cancelled";
               recoveryPasswordRequired = null;
               owner.clearRefusal();
               pictureBinding?.replaceToken(relay.session(), next.token);
-              relay.reconnectWithToken(next.token);
+              relay.reconnectWithToken(next.token, viewer);
+              if (viewer) owner.dismissOfflineClashes();
+              if (viewer || previous.role === "viewer") {
+                currentRowsRender()?.render();
+                repaintWriterAfterPublish();
+              }
               return null;
-            } catch {
-              return lifetime.aborted ? "cancelled" : "password-save-failed";
-            } finally { managing = false; }
+            } catch (error) {
+              return lifetime.aborted ? "cancelled" : error instanceof InvitationSnapshotError ? error.reason : "password-save-failed";
+            } finally {
+              releaseEdits?.();
+              managing = false;
+              finishManagement();
+            }
           },
           async people(change?: SharingChange) {
             if (!sessionCurrent() || !pictureOrigin || membership?.role !== "owner" || recoveryLifetime.signal.aborted) return null;
@@ -808,7 +868,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         pictureBinding?.detach();
       };
       const retained: SharedEditorBackend = { ...backend,
-        readOnly,
+        get readOnly() { return readOnly(); },
         bind(session) { editorSession = session; backend.bind(session); },
         ...(entry.created && { async finishEntry() {
           if (!await entry.created?.complete()) throw new Error("Could not complete sharing.");
@@ -820,7 +880,9 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           backend.start();
           if (entry.created) freshRevision = editorSession?.readAt((_document, revision) => revision);
           if (entry.relayUrl) sharingControls = controls;
-          if (history) stopHistory = activateSharedHistory(history);
+          if (history) stopHistory = activateSharedHistory({ ...history,
+            get putBack() { return readOnly() ? undefined : history.putBack; }
+          });
           stopUnload = guardUnload(window, pending);
           leaveWithFile = leave;
           setSharedRetryLocalWrite(async () => {
