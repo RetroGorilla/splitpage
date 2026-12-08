@@ -219,14 +219,15 @@ function liveBeatHarness(t: TestContext, initial: { id: string; audioText: strin
 }
 
 test("Present shows a peer's rewrite of a beat and keeps the word on the reading line", (t) => {
-  const initial = [{ id: "a", audioText: "One two." }, { id: "b", audioText: "Old line." }, { id: "c", audioText: "Three four five." }];
+  const first = { id: "a", audioText: "One two." }, last = { id: "c", audioText: "Three four five." };
+  const initial = [first, { id: "b", audioText: "Old line." }, last];
   const { runtime, scroller, words, change } = liveBeatHarness(t, initial, false);
   const content = () => document.getElementById("prompter-content")?.textContent ?? "";
   try {
     runtime.openPrompter();
     scroller.scrollTop = 500;
     assert.equal(words()[5]?.textContent, "four");
-    change([initial[0]!, { id: "b", audioText: "A much longer new line." }, initial[2]!], { cells: [{ rowId: "b", field: "audioText" }] });
+    change([first, { id: "b", audioText: "A much longer new line." }, last], { cells: [{ rowId: "b", field: "audioText" }] });
     assert.match(content(), /A much longer new line\./);
     assert.doesNotMatch(content(), /Old line/);
     assert.equal(words()[8]?.textContent, "four");
@@ -235,7 +236,8 @@ test("Present shows a peer's rewrite of a beat and keeps the word on the reading
 });
 
 test("Skip filmed drops a beat a peer marks Filmed while Present is open, and the counter still counts every beat", (t) => {
-  const initial = [{ id: "a", audioText: "One." }, { id: "b", audioText: "Two." }, { id: "c", audioText: "Three." }];
+  const first = { id: "a", audioText: "One." }, last = { id: "c", audioText: "Three." };
+  const initial = [first, { id: "b", audioText: "Two." }, last];
   const { runtime, change } = liveBeatHarness(t, initial, true);
   const readout = () => document.getElementById("pp-scene-readout")?.textContent;
   const content = () => document.getElementById("prompter-content")?.textContent ?? "";
@@ -245,7 +247,7 @@ test("Skip filmed drops a beat a peer marks Filmed while Present is open, and th
     runtime.stepBeat(1);
     runtime.stepBeat(1);
     assert.equal(readout(), "Beat A.3 of 3");
-    change([initial[0]!, { id: "b", audioText: "Two.", status: "shot" }, initial[2]!], { cells: [{ rowId: "b", field: "status" }] });
+    change([first, { id: "b", audioText: "Two.", status: "shot" }, last], { cells: [{ rowId: "b", field: "status" }] });
     assert.doesNotMatch(content(), /Two\./);
     assert.equal(readout(), "Beat A.3 of 3");
     runtime.stepBeat(-1);
