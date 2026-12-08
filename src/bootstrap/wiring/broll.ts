@@ -29,7 +29,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
 import { cellEditing, paintGuard } from "./editor-owners.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { currentDocument, heldDocument, requestRefresh } from "./session-owner.ts";
+import { currentDocument, heldDocument, onDocumentReplaced, requestRefresh } from "./session-owner.ts";
 
 const broll = owned<BrollRecordsMount>();
 
@@ -100,7 +100,7 @@ export function mountBrollPanelStateFeature(): BrollPanelState {
       view: portBrollView,
       preferences: portPreferences,
       changes,
-      document: portDocument,
+      document: { ...portDocument, onReplaced: listener => onDocumentReplaced(listener, "document") },
       lifetime: portLifetime,
       edits: portEdits,
       shared: sharedRecordCommands,
