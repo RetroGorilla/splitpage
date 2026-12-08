@@ -268,12 +268,13 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
 
   function copied(c: Copy, res: DesktopBundleCopy | DesktopBundleMove): void {
     if (res.ok) {
-      if (c.created && "outcome" in res && res.outcome === "moved") ports.files.movedPath(c.video.path);
+      const moved = "outcome" in res && res.outcome === "moved";
+      if (c.created && moved) ports.files.movedPath(c.video.path);
       // why: a Save As stopped waiting for this copy, so its bytes may already be captured without the link
-      if (c.cancelled && saving) return;
+      if (c.cancelled && saving && !moved) return;
       if (!ports.ownership.stillOwns(c.offer.ctx)) return;
       // why: after a move the original is gone, so the link must follow the file whatever the session now allows
-      const relinks = ("outcome" in res && res.outcome === "moved") || (c.created ? ports.capability.bundles() : ports.capability.folders()).allowed;
+      const relinks = moved || (c.created ? ports.capability.bundles() : ports.capability.folders()).allowed;
       if (relinks && c.created) relinkPath(c.video.path, res.name);
       else if (relinks) relink(c.offer, c.from, res.name);
     }

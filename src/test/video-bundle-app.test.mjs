@@ -201,6 +201,54 @@ test("Cancel on the wait for a copy that never answers ends the Save As at once,
   }
 });
 
+test("a move that beats Cancel relinks the video when its reply arrives during a Save As retry", { timeout: 10000 }, async () => {
+  setAutoSaveEnabled(false);
+  const fake = window.__desktopTest.makeFakeBackend();
+  const moveReply = Promise.withResolvers();
+  const moveStarted = Promise.withResolvers();
+  const picker = Promise.withResolvers();
+  const pickerOpened = Promise.withResolvers();
+  let picked = false;
+  fake.moveVideoFile = (_token, job) => {
+    moveStarted.resolve(job);
+    return moveReply.promise;
+  };
+  window.__desktopTest.setBackend(fake);
+  try {
+    const before = await openFromDesktop(fake, script("Episode 12", ID("6")), "Episode 12.splitpage");
+    fake.saveFileDialog = () => {
+      picked = true;
+      pickerOpened.resolve();
+      return picker.promise;
+    };
+    videoFiles.grant(new File([new Uint8Array(DROP.size)], DROP.name, { type: "video/mp4" }), LINK);
+    offerBundleAfterDrop("r1", [DROP], null);
+    document.getElementById("bundle-move").click();
+    const job = await moveStarted.promise;
+    const saving = saveDoc({ saveAs: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    document.getElementById("bundle-cancel").click();
+    await saving;
+    assert.ok(fake._bundleCancels?.includes(job), "Cancel reaches the move job");
+    assert.equal(picked, false, "cancelling the wait stops the first Save As");
+
+    const retry = saveDoc({ saveAs: true });
+    await pickerOpened.promise;
+    moveReply.resolve({ ok: true, name: "take one (2).mp4", outcome: "moved" });
+    await new Promise((resolve) => setImmediate(resolve));
+    picker.resolve(null);
+    await retry;
+
+    assert.equal(homeModule.currentHome().handle, before);
+    assert.deepEqual(linkIn(currentDocument()), { kind: "bundled", name: "take one (2).mp4" });
+  } finally {
+    picker.resolve(null);
+    moveReply.resolve({ ok: false, code: "CANCELLED" });
+    window.__desktopTest.restoreBackend();
+    document.getElementById("toast-host").replaceChildren();
+  }
+});
+
 test("a drop that lands while a Save As writes gets no prompt and keeps its path when the write fails", async () => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
