@@ -47,6 +47,7 @@ export interface MergeOutcome<D = unknown> {
   readonly result: MergedStates | null;
   readonly snapshot: UndoPointTicket | null;
   readonly replaced?: true;
+  readonly edited?: true;
   readonly reason?: string;
 }
 
@@ -69,6 +70,7 @@ export interface ApplyMergePorts<Ctx, D = unknown, B = unknown, T = unknown> {
   readonly setBase: (next: B | null, why: string) => void;
   readonly capture: () => Ctx;
   readonly stillOwns: (ctx: Ctx) => boolean;
+  readonly edits: () => number;
   readonly view: MergeView;
 }
 
@@ -129,8 +131,10 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
   if (!opts.awaitUndoPoint) return adopt();
   const written = snap?.done ?? null;
   const ctx = ports.capture();
+  const editsAtMerge = ports.edits();
   return Promise.resolve(written).then(null, () => undefined).then((): MergeOutcome<D | T | ValidatedDocument> => {
     if (!ports.stillOwns(ctx)) return { state: ports.current(), result: null, snapshot: snap, replaced: true };
+    if (ports.edits() !== editsAtMerge) return { state: ports.current(), result: null, snapshot: snap, edited: true };
     return adopt();
   });
 }

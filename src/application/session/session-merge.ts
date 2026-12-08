@@ -128,7 +128,8 @@ function sessionMergePorts() {
     armUndo: function (record) { mergeUndo().arm(record); },
     setBase: function (next, why) { setBaseState(next, why); },
     capture: function () { return captureRestore(); },
-    stillOwns: function (ctx) { return stillRestoring(ctx); }
+    stillOwns: function (ctx) { return stillRestoring(ctx); },
+    edits: function () { return saveChanges(); }
   };
   Object.keys(api).forEach(function (key) {
     const call = (api as unknown as Record<string, SessionMergeCallable>)[key] as SessionMergeCallable;

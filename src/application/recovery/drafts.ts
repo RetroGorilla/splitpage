@@ -85,6 +85,8 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     backoffMax: 60000
   };
 
+  const MERGE_ATTEMPTS = 3;
+
   let draftSchedule: CaptureSchedule | null = null;
 
   function schedule(): CaptureSchedule {
@@ -517,25 +519,32 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       return "applied";
     }
 
-    const replaced = prepareIdentityReplacement(base, mine, disk, live().entry.cell);
-    const prepared = { ...replaced, mine: keepCompetingThreadText(base, replaced.mine, replaced.disk) };
-    const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
-      recovery: true,
-      awaitUndoPoint: true,
-      keepLabel: "Your unsaved changes, recovered",
-      newBase: diskCopy,
-      historyFrom: mine.docId,
-      chips: true,
-      noAutoSave: true,
-      toast: {
-        text: mergedFileNotice(file.name),
-        tone: "warn",
-        sticky: true
+    let theirs = disk;
+    for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
+      const replaced = prepareIdentityReplacement(base, mine, theirs, live().entry.cell);
+      const prepared = { ...replaced, mine: keepCompetingThreadText(base, replaced.mine, replaced.disk) };
+      const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
+        recovery: true,
+        awaitUndoPoint: true,
+        keepLabel: attempt === 0 ? "Your unsaved changes, recovered" : null,
+        newBase: diskCopy,
+        historyFrom: mine.docId,
+        chips: true,
+        noAutoSave: true,
+        toast: {
+          text: mergedFileNotice(file.name),
+          tone: "warn",
+          sticky: true
+        }
+      });
+      if (merged && (merged.replaced || merged.reason !== undefined)) return keptForNextLaunch();
+      if (!merged || !merged.edited) {
+        documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
+        return "merged";
       }
-    });
-    if (merged && (merged.replaced || merged.reason !== undefined)) return keptForNextLaunch();
-    documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
-    return "merged";
+      theirs = cloneState(presentDocument());
+    }
+    return keptForNextLaunch();
   }
 
   function adoptUntitledDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null): DraftRestoreOutcome {

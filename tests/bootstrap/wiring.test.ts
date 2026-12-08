@@ -152,7 +152,8 @@ function mergePorts(): LegacyMergePorts {
     armUndo: () => {},
     setBase: () => {},
     capture: () => captureOperation(),
-    stillOwns: () => true
+    stillOwns: () => true,
+    edits: () => 0
   };
 }
 

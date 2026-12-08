@@ -45,6 +45,7 @@ function world(): World {
       setBase: () => {},
       capture: () => 1,
       stillOwns: () => true,
+      edits: () => 0,
       view: {
         banner: (result, undo) => { seen.push("banner " + result.merged.title + " " + String(undo)); },
         absorbed: (kind) => { seen.push("absorbed " + kind); },

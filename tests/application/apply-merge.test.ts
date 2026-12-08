@@ -28,6 +28,7 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
   const calls: string[] = [];
   let current: unknown = start;
   let owner = 1;
+  let edits = 0;
   let undo: MergeUndoRecord | null | "untouched" = "untouched";
   let base: unknown = "untouched";
   let pending: ((v?: unknown) => void) | null = null;
@@ -58,6 +59,7 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     setBase: (next, why) => { calls.push("setBase:" + why); base = next; },
     capture: () => owner,
     stillOwns: (ctx) => ctx === owner,
+    edits: () => edits,
     view: {
       chips: () => { calls.push("chips"); },
       report: (_r, opts) => { calls.push("report:" + opts.kind + ":" + opts.noAutoSave); },
@@ -72,7 +74,8 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     get base() { return base; },
     get merges() { return merges; },
     release: () => { pending?.(); },
-    replace: () => { owner++; }
+    replace: () => { owner++; },
+    edit: () => { edits++; }
   };
 }
 
@@ -194,6 +197,21 @@ test("awaitUndoPoint: a document replaced while the undo point is written is lef
   assert.equal(out.result, null);
   assert.equal(out.state, h.current);
   assert.equal(titleOf(h.current), "start");
+  assert.ok(!h.calls.some((c) => c.startsWith("adopt") || c === "armUndo"));
+});
+
+test("awaitUndoPoint: an edit made while the undo point is written is left on screen and answered as edited", async () => {
+  const h = harness();
+  const p = applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), undoPoint: doc("t"), source: "stash", awaitUndoPoint: true, newBase: "nb", report: false }, h.ports);
+  h.edit();
+  h.release();
+  const out = await p;
+  assert.equal(out.edited, true);
+  assert.equal(out.replaced, undefined);
+  assert.equal(out.result, null);
+  assert.equal(out.state, h.current);
+  assert.equal(titleOf(h.current), "start");
+  assert.equal(h.base, "untouched");
   assert.ok(!h.calls.some((c) => c.startsWith("adopt") || c === "armUndo"));
 });
 
