@@ -787,7 +787,15 @@ until step 4.
      literal Markdown punctuation backslash-escaped per CommonMark and a
      direction as `((beat))`. A cell line starting with `#` is written
      `\#`, so it never reads back as a heading, and the title is one line
-     (`Untitled Script` when blank). Its meta line ends in
+     (`Untitled Script` when blank). A Visual line that is empty or only
+     white space ends in a `\` hard break in place of the two spaces, since
+     the reader ends the Visual at any line that trims to nothing; the
+     reader keeps the spaces after it, as after any line break. A `▶`
+     media line writes each line terminator in a file name as a space, so
+     the reader still skips it. A beat
+     with no Visual whose Audio starts with a line the reader would skip
+     as a picture or `▶` media line gets an empty `*Visual —*` line before
+     the Audio. Its meta line ends in
      `<!-- CommonMark sha256:<hex> -->`, the SHA-256 of the whole export
      (line endings as LF, ends trimmed) with that marker written as
      `<!-- CommonMark -->`. The writer and the check share one function for

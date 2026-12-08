@@ -326,6 +326,18 @@ test("a Splitpage .docx reopens with its directions as directions; ((…)) in a 
   assert.equal(rows[1].audioText, "Then (quietly) on.", "single brackets are prose");
 });
 
+test("a direction over a line break reopens from .docx as one direction, round trip after round trip", async () => {
+  const audio = "Two " + DIR("beat<br>then more") + " lines<br>" + DIR("one") + "<br>" + DIR("two");
+  let state = migrateRows({ schema: 2, title: "Lines", rows: [{ id: "r0", status: "todo", visualText: "Shot", audioText: audio }] });
+  for (let trip = 1; trip <= 2; trip++) {
+    const [script, narration] = withState(state, () => [buildDocx(...liveWithAssets()), buildNarrationDocx(liveDoc(), { directions: true })]);
+    const back = (await docxToRows(new File([script], "script.docx"))).rows;
+    assert.equal(back[0].audioText, audio, "script, trip " + trip);
+    assert.equal((await docxToRows(new File([narration], "narration.docx"))).rows[0].audioText, audio, "narration, trip " + trip);
+    state = migrateRows({ schema: 2, title: "Lines", rows: [{ id: "r0", status: "todo", visualText: back[0].visualText, audioText: back[0].audioText }] });
+  }
+});
+
 test("a Word file's Audio lines that open with a direction keep main's cue reading: the stacked Markdown's rule is not applied", async () => {
   const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";

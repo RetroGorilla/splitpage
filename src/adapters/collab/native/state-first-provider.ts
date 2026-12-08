@@ -139,16 +139,11 @@ export class StateFirstProvider extends HocuspocusProvider {
       }
       if (this.sentState && type === MessageType.SyncStatus) {
         const applied = readVarInt(decoder) === 1;
-        if (applied) {
-          const held = this.heldSync;
-          this.heldSync = null;
-          super.onMessage(event);
-          this.confirmations?.onSyncStatus(true);
-          for (const frame of held) this.onMessage(frame);
-          return;
-        }
+        const held = this.heldSync;
+        this.heldSync = null;
         super.onMessage(event);
-        this.confirmations?.onSyncStatus(false);
+        this.confirmations?.onSyncStatus(applied);
+        for (const frame of held) this.onMessage(frame);
         return;
       }
     }

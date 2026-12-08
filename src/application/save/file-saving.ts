@@ -64,6 +64,7 @@ function pickTarget(dialogs: FileSaveDialogs): Promise<FileSaveTarget | { readon
 function existingTarget(handle: FileSaveHandle): FileSaveTarget { return mountedPorts().files.existing(handle); }
 function checkFileConflict(handle: FileSaveHandle, lastModified: number | null | undefined): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(handle, lastModified); }
 function writeToHandle(...args: Parameters<FileSavingPorts["files"]["write"]>): ReturnType<FileSavingPorts["files"]["write"]> { return mountedPorts().files.write(...args); }
+function holdsWrite(handle: FileSaveHandle, body: string, lastModified: number | null): Promise<boolean> { return mountedPorts().files.holds(handle, body, lastModified); }
 function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
 function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
 function autoSavePolicy(): ReturnType<FileSavingPorts["saves"]["policy"]> { return mountedPorts().saves.policy(); }
@@ -88,13 +89,18 @@ const FILE_CHANGED = "The file changed on disk since it was opened";
 const CONFLICTED: WriterResult = Object.freeze({ kind: "refused", reason: "The file changed on disk since it was opened" });
 
 function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
-  links: readonly BundledPathLink[] | null = null, retargeted = false): SaveLanding {
+  links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false): SaveLanding {
   return {
     current: function () {
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
     },
-    obsolete: function () { adoptSavedCopyDocId(forkDocId, docIdAtSave, false); }
+    obsolete: function () {
+      const still = retargeted || !tied || !job.alive() ? null : landed();
+      // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
+      if (still && currentSavePermitted()) mountedCompletion().recordLanding(still, published);
+      adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
+    }
   };
 }
 
@@ -226,10 +232,15 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const landedOn = await writeToHandle(handle, body, saveAs ? job.sameDocument : undefined);
       if (!landedOn) return CANCELLED;
       wrote = true;
+      const writtenTo: Home | null = retarget || reusing;
+      const retargeted = saveAs && retarget !== null;
+      let tied = false;
+      // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
+      // to the text this save wrote
+      if (writtenTo && !retargeted && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
-        const landedHome = fileHome() && (fileHome() as Home).handle === handle ? currentHome() : null;
-        return landedHome ? { home: landedHome, lastModified: landedOn.lastModified } : null;
-      }, naming, links.length ? links : null, saveAs && retarget !== null));
+        return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
+      }, naming, links.length ? links : null, retargeted, tied));
       if (pickedFor && (!saveAs || job.sameDocument()) && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
       if (!auto) showToast((saveAs ? "Saved a new copy: " : "Saved to ") + handle.name, "ok");
       warnImagesLeftOut(imagesLeftOut, handle.name);

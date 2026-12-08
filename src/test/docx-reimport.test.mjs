@@ -533,6 +533,20 @@ test("a coloured underline is the export's drawing only in the export's own file
   assert.equal(ours.rows[0].audioText, "red line");
 });
 
+test("a narration export reopens beat for beat; a bold or bracketed line is a Visual guess only in anyone else's file", async () => {
+  const lines = ["First line.", "<strong>THE END IS NEAR.</strong>", "Third line.", DIR("laughs"), "Fifth line.", "Sixth line.", "Seventh line."];
+  loadTestDocument(migrateRows({ schema: 2, title: "Narration", rows: lines.map((audioText, i) => ({ id: "r" + i, status: "todo", visualText: "", audioText })), comments: [] }));
+  const ours = await docxToRows(asFile(buildNarrationDocx(liveDoc(), { directions: true })));
+  assert.deepEqual(ours.rows.map((r) => ({ v: r.visualText, a: r.audioText })), currentDocument().rows.map((r) => ({ v: "", a: r.audioText })));
+
+  const bold = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>THE END IS NEAR.</w:t></w:r></w:p>';
+  const body = para("First line.") + bold + para("Third line.") + para("(laughs)") + para("Fifth line.") + para("Sixth line.") + para("Seventh line.");
+  assert.deepEqual(plainRows((await docxToRows(asFile(foreignDocx(body)))).rows), [
+    { v: "", a: "First line." }, { v: "THE END IS NEAR.", a: "Third line." }, { v: "(laughs)", a: "Fifth line." },
+    { v: "", a: "Sixth line." }, { v: "", a: "Seventh line." }
+  ]);
+});
+
 test("the breakdown's heads, old and new, are never read as a scene", async () => {
   for (const head of [["Category", "Item", "Status", "Assigned to", "Mentions", "Scenes", "Notes"], ["Item", "Status", "Scenes", "Assigned to", "Notes"]].flatMap(head => [head, head.map(word => word === "Scenes" ? "Beats" : word)])) {
     const body = table(null, [["Visual", "Audio"], ["Shot", "Line."]]) + table(null, [head, head.map((h) => h + " value")]);
