@@ -226,6 +226,41 @@ test("merge review lists a beat length, a comment and a target length the merge 
   }
 });
 
+test("merge review gives a fold-only beat the same deleted fate as the merge", { timeout: 10000 }, async () => {
+  const tagged = (name: string) => ({
+    html: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
+    cell: [{ text: "mug", marks: { tag: "t:prop:" + name } }]
+  });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], tagged("Mug"), tagged("Cup")]);
+  const mug = { id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" };
+  const cup = { ...mug, id: "t_c", name: "Cup" };
+  const base = validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r0", "Intro"), row("r1", tagged("Mug").html)],
+    productionTags: [mug, cup], people: [], brollShots: [], comments: [] });
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  const folded = copy(base);
+  const foldedBeat = folded.rows[1];
+  assert.ok(foldedBeat);
+  foldedBeat.audioText = tagged("Cup").html;
+  folded.productionTags.splice(0, 1);
+  for (const [mine, theirs, expected] of [[deleted, folded, "You deleted this beat — it stays deleted."],
+    [folded, deleted, "Deleted in the file on disk — it goes."]] as const) {
+    const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      assert.equal(win.document.querySelector(".merge-group-note")?.textContent, expected);
+      const migration = fakeMigration();
+      const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+      assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0"]);
+    } finally {
+      merge.dispose();
+    }
+  }
+});
+
 test("merge review gives every text and media entry the whole beat's retained or deleted fate", async () => {
   const imageRef = { sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" };
   const withMedia = { ...row("a", "Audio", { visualText: "Visual", imageRef }),

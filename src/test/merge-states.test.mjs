@@ -18,6 +18,8 @@ import { cloneState } from "../core/document/clone.ts";
 import { loadTestDocument } from "./_document.mjs";
 import { holdMergeBase, mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { toHtml } from "../core/text/html.ts";
+import { renameRegistryTag } from "../core/production/records.ts";
 
 startRecovery({
   capability: createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) }),
@@ -835,6 +837,83 @@ test("a beat deleted on one side stays deleted when the other side only renamed 
     assert.deepEqual(res.merged.rows.map((r) => r.id), ["r0", "r1"], "a real edit beside the rename still keeps the beat");
   }
 });
+
+const mugRecord = { id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "Blue one", status: "have" };
+const cupRecord = { id: "t_c", cat: "prop", name: "Cup", owner: "", notes: "On the shelf", status: "needed" };
+const inlineMedia = toHtml([
+  { atom: "video", href: "https://www.youtube.com/watch?v=12345678901", host: "youtube.com" },
+  { atom: "image", ref: { sha256: "a".repeat(64), width: 160, height: 90, mime: "image/png" } }
+]);
+const inlineKinds = toHtml([
+  { atom: "who", name: "Ada" },
+  { atom: "broll", id: "shot", text: "B-roll:" },
+  { text: "linked and formatted", marks: { href: "https://example.com/", b: true, i: true, u: true, s: true, hl: true, cmt: ["note"] } },
+  { text: "\nPause", marks: { dir: true } },
+  { text: "\nMusic: Theme", marks: { cue: true } },
+  { text: "\nwide angle", marks: { tag: "t:gear:Wide" } }
+]);
+
+for (const side of ["mine", "theirs"]) {
+  test(`a beat recovered from ${side} keeps all its inline content through a tag rename`, { timeout: 10000 }, () => {
+    const original = "Pour the " + span("prop", "Mug", "mug") + "<br>" + inlineKinds;
+    const base = migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" }, { id: "r1", visualText: original }],
+      productionTags: [mugRecord], brollShots: [{ id: "shot" }], comments: [{ id: "note", anchorId: "note", rowId: "r1", field: "visualText", body: "Keep this" }] });
+    assert.equal(base.rows[1].visualText, original, "the fixture preserves every non-media inline kind through migration");
+    const renamed = cloneState(base);
+    renamed.productionTags.find((tag) => tag.id === "t_m").name = "Cup";
+    renamed.rows.splice(1, 1);
+    const edited = cloneState(base);
+    edited.rows[1].visualText = "Fill the " + span("prop", "Mug", "mug") + "<br>" + inlineMedia + inlineKinds;
+    const [mine, theirs] = side === "mine" ? [edited, renamed] : [renamed, edited];
+    const result = mergeStates(base, mine, theirs).merged;
+    assert.equal(result.rows[1].visualText, "Fill the " + span("prop", "Cup", "mug") + "<br>" + inlineKinds);
+    assert.equal(result.comments.find((comment) => comment.id === "note").body, "Keep this");
+    assert.deepEqual(result.comments.filter((comment) => comment.id !== "note").map((comment) => comment.body.split("<br>")[1]).join(""), inlineMedia);
+  });
+
+  test(`a tag folded on ${side} reaches a beat added on the other side`, { timeout: 10000 }, () => {
+    const base = cellDoc("Pour the " + span("prop", "Mug", "mug"), [mugRecord, cupRecord]);
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[0].audioText = "Pour the " + span("prop", "Cup", "mug");
+    const added = cloneState(base);
+    added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") });
+    const [mine, theirs] = side === "mine" ? [folded, added] : [added, folded];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r2").audioText, "Fill the " + span("prop", "Cup", "mug"));
+    assert.deepEqual(result.productionTags.map(({ id, name, notes, status }) => [id, name, notes, status]),
+      [["t_c", "Cup", "On the shelf\nBlue one", "have"]]);
+  });
+
+  test(`a fold on ${side} alone does not recover a deleted beat`, { timeout: 10000 }, () => {
+    const base = migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" },
+      { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug") }], productionTags: [mugRecord, cupRecord] });
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug");
+    const deleted = cloneState(base);
+    deleted.rows.splice(1, 1);
+    const merge = (retained) => side === "mine" ? mergeStates(base, retained, deleted).merged : mergeStates(base, deleted, retained).merged;
+    assert.deepEqual(merge(folded).rows.map((row) => row.id), ["r0"]);
+    base.rows[0].visualText = deleted.rows[0].visualText = span("prop", "Mug", "mug");
+    folded.rows[0].visualText = span("prop", "Cup", "mug");
+    folded.rows[1].audioText += " slowly";
+    assert.deepEqual(merge(folded).rows.map((row) => row.id), ["r0", "r1"]);
+  });
+
+  test(`a case-only rename on ${side} updates stored markup in a one-side beat`, { timeout: 10000 }, () => {
+    const base = cellDoc("Pour the " + span("prop", "Mug", "mug"), [mugRecord]);
+    const renamed = cloneState(base);
+    renamed.productionTags[0].name = "MUG";
+    renamed.rows[0].audioText = "Pour the " + span("prop", "MUG", "mug");
+    const added = cloneState(base);
+    added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") });
+    const [mine, theirs] = side === "mine" ? [renamed, added] : [added, renamed];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r2").audioText, "Fill the " + span("prop", "MUG", "mug"));
+    assert.deepEqual(result.productionTags.map(({ id, name }) => [id, name]), [["t_m", "MUG"]]);
+  });
+}
 
 test("a formatting change on one side and a text change on the other: both", () => {
   const base = cellDoc("a quick brown fox");
