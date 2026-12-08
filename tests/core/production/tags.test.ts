@@ -190,15 +190,15 @@ test("a cell whose text or link address only names a picture or video card is ta
     hits: 2, inTags: 0, skipped: 0,
     html: toHtml([tag("prop", "Kettle", "kettle"), T(", video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")])
   });
-  assert.deepEqual(tagFieldOccurrences(html, "kettle", "prop", "Kettle", false, 1, tagReaders, NO_MEDIA),
+  assert.deepEqual(tagFieldOccurrences(html, "kettle", "prop", "Kettle", false, { from: 42, to: 48 }, tagReaders, NO_MEDIA),
     { hits: 1, html: toHtml([T("kettle, video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")]) });
 });
 
 test("tagFieldOccurrences tags one occurrence, all of them, or counts them", () => {
   const mugs = cells.html([T("mug, mug and mug")]);
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 1, tagReaders, NO_MEDIA),
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, { from: 5, to: 8 }, tagReaders, NO_MEDIA),
     { hits: 1, html: toHtml([T("mug, "), tag("prop", "Mug", "mug"), T(" and mug")]) });
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 5, tagReaders, NO_MEDIA), { hits: 0, html: mugs });
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, { from: 9, to: 12 }, tagReaders, NO_MEDIA), { hits: 0, html: mugs });
   assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", true, undefined, tagReaders, NO_MEDIA), { hits: 3, html: mugs });
   assert.equal(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, undefined, tagReaders, NO_MEDIA).hits, 3);
   assert.deepEqual(tagFieldOccurrences(undefined, "mug", "prop", "Mug", false, undefined, tagReaders, NO_MEDIA), { hits: 0, html: undefined });
