@@ -706,6 +706,32 @@ test("disposal during a write: the stopped coordinator's save settles obsolete a
   assert.deepEqual(w.toasts, ["Saved to a.splitpage"]);
 });
 
+test("a Save As that moved to its picked file and then failed leaves later saves of the original file in one queue", async () => {
+  const w = world();
+  const a = disk("a.splitpage");
+  const home = open(w, a, OLD_ID, "One.");
+  edit(w, "Before.");
+  const b = disk("b.splitpage");
+  b.fails = new Error("disk full");
+  const heldCopy = hold(b);
+  w.picks.push({ kind: "handle", handle: b, picked: true });
+  const savingAs = request(w, "saveAs");
+  await heldCopy.arrived;
+  const auto = request(w, "auto");
+  const heldOriginal = hold(a);
+  heldCopy.release();
+  assert.equal((await savingAs).kind, "failed");
+  assert.equal(w.location.home(), home, "the failed Save As put the original file back");
+  await heldOriginal.arrived;
+  const manual = request(w, "save");
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(a.writes, 0, "the save asked for during the autosave waits for it instead of writing beside it");
+  heldOriginal.release();
+  assert.deepEqual(await auto, { kind: "saved", acknowledged: true });
+  assert.deepEqual(await manual, { kind: "saved", acknowledged: true });
+  assert.equal(a.writes, 2);
+});
+
 test("a save that lands after a replacement kept its home records only the write's stamp and disk base on that home", async () => {
   const w = world();
   const a = disk("a.splitpage");

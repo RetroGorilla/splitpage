@@ -46,7 +46,7 @@ import { updateSaveStatus } from "./save-status.ts";
 import { showToast } from "./effects-owner.ts";
 import { panelWidths, preferences } from "./preferences-owner.ts";
 import { sidePanels } from "./ports/panels.ts";
-import { SIDE_PANEL_IDS } from "../../application/preferences/panel-widths.ts";
+import { SIDE_PANEL_IDS, sidekickCap } from "../../application/preferences/panel-widths.ts";
 import { panelWidthNow } from "./side-panels.ts";
 import { flowSegPorts } from "./flow.ts";
 import { mountPanels } from "../../features/panels/mount.ts";
@@ -264,7 +264,7 @@ export function mountPanelsFeature(): Disposable {
       ids: SIDE_PANEL_IDS,
       readWidth: panelWidthNow,
       defaultWidth: (id) => panelWidths().defaultWidth(id),
-      clampWidth: (width, id) => panelWidths().clamp(width, id),
+      clampWidth: (width, id) => sidekickCap(id, window.innerWidth, panelWidths().clamp(width, id)),
       applyWidth: (id, width) => { sidePanels().applyWidth(id, width); },
       saveWidth: (id, width) => { panelWidths().save(id, width); }
     } });

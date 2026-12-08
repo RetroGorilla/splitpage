@@ -40,7 +40,7 @@ export interface FileSaveTargets {
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string) => Promise<{ readonly lastModified: number | null }>;
+  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean) => Promise<{ readonly lastModified: number | null } | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly isAbort: (error: unknown) => boolean;
 }
@@ -90,7 +90,7 @@ export interface FileSavingPorts {
 
 export interface BundleSaveWindow {
   readonly drained: Promise<boolean> | null;
-  readonly ask: (handle: FileSaveHandle, body: string) => Promise<readonly BundledPathLink[] | null>;
+  readonly ask: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean) => Promise<readonly BundledPathLink[] | null>;
   readonly end: () => void;
 }
 

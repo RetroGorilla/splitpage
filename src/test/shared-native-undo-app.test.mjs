@@ -693,7 +693,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
-  test(name + ": toggled typing marks and a spelling replacement sync and undo", async t => {
+  for (const payload of ["data", "dataTransfer"]) test(name + ": a spelling replacement via " + payload + " keeps typing marks, syncs and undoes", { timeout: 10000 }, async t => {
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 2);
     assert.equal(press(kind.surface(), "b"), true);
@@ -701,7 +701,13 @@ for (const [name, kind] of Object.entries(views)) {
     await flushed();
     assert.deepEqual([app(), peer()], ["He<strong>xy</strong>llo", "He<strong>xy</strong>llo"]);
     kind.caret(view, "r1", 2, 4);
-    assert.equal(beforeInput(kind.surface(), "insertReplacementText", "z"), true);
+    const event = new window.InputEvent("beforeinput", {
+      bubbles: true, cancelable: true, inputType: "insertReplacementText", data: payload === "data" ? "z" : null
+    });
+    if (payload === "dataTransfer") Object.defineProperty(event, "dataTransfer", {
+      value: { getData: type => type === "text/plain" ? "z" : "" }
+    });
+    assert.equal(kind.surface().dispatchEvent(event), false);
     await flushed();
     assert.deepEqual([app(), peer()], ["He<strong>z</strong>llo", "He<strong>z</strong>llo"]);
     assert.equal(press(kind.surface(), "z"), true);
