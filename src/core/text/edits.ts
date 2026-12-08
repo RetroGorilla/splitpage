@@ -17,8 +17,12 @@ export function headingLine(cell: readonly Run[], marker: string, nameMax: numbe
   const end = enterAt === null ? lineEnd : Math.min(enterAt, lineEnd);
   const name = text.slice(marker.length, end).trim();
   if (!name) return {};
-  if (sliceCell(cell, 0, end).some(run => !!run.marks.tag || !!run.marks.cmt?.length)) {
+  const line = sliceCell(cell, 0, end);
+  if (line.some(run => !!run.marks.tag || !!run.marks.cmt?.length)) {
     return { notice: "A scene header can't hold tags or comments." };
+  }
+  if (line.some(run => !!run.atom || !!run.marks.href)) {
+    return { notice: "A scene header can't hold mentions, links or B-roll." };
   }
   if (enterAt === null && newline === -1 && hasRunOn) {
     return { notice: "A scene header can't hold several beats. Press Enter after the header's words." };
