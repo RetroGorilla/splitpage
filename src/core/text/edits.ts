@@ -306,7 +306,8 @@ export function commentRange(cell: CellInput, id: string): TextSpan | null {
 export function retag(cell: CellInput, fromId: string, toId: string | null | undefined): Run[] {
   return normalizeCell(normalizeCell(cell).map(function (r) {
     if (r.atom || tagStack(r.marks).indexOf(fromId) === -1) return r;
-    const ids = tagStack(r.marks).flatMap(function (id) { return id !== fromId ? [id] : toId ? [toId] : []; });
+    const stack = tagStack(r.marks);
+    const ids = stack.flatMap(function (id) { return id !== fromId ? [id] : toId && stack.indexOf(toId) === -1 ? [toId] : []; });
     const m = withTagStack(r.marks, ids);
     return { text: r.text, marks: m };
   }));

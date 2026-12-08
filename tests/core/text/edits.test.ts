@@ -131,6 +131,15 @@ test("replacing typed words with a tag, and retagging, keep a tag one stretch", 
   assert.deepEqual(key, { cell: [T("x "), B("bs3"), T("y")], end: 3 });
 });
 
+test("merging a tag into a tag it is nested with leaves that tag once", () => {
+  const CUP = "t:prop:Cup", MUG = "t:prop:Mug", PARK = "t:location:Park";
+  assert.deepEqual(retag([T("the "), T("blue mug", { tag: CUP, innerTags: [MUG] })], MUG, CUP), [T("the "), T("blue mug", { tag: CUP })]);
+  assert.deepEqual(retag([T("blue mug", { tag: MUG, innerTags: [CUP] })], MUG, CUP), [T("blue mug", { tag: CUP })]);
+  assert.deepEqual(retag([T("mug", { tag: PARK, innerTags: [CUP, MUG] })], MUG, CUP), [T("mug", { tag: PARK, innerTags: [CUP] })]);
+  assert.deepEqual(retag([T("mug", { tag: CUP, innerTags: [PARK, MUG] })], MUG, CUP), [T("mug", { tag: CUP, innerTags: [PARK] })]);
+  assert.deepEqual(retag([T("mug", { tag: MUG, innerTags: [MUG] })], MUG, CUP), [T("mug", { tag: CUP, innerTags: [CUP] })], "a repeat that was there stays");
+});
+
 test("replacing keeps the first replaced character's marks, comment, link and tag included; a b-roll key there means typing marks", () => {
   assert.deepEqual(replaceText([T("a"), T("bc", { b: true })], 1, 3, "x"), [T("a"), T("x", { b: true })]);
   assert.deepEqual(replaceText([T("a", { i: true }), T("bc")], 2, 1, "x"), [T("a", { i: true }), T("xc")]);
