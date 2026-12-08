@@ -458,7 +458,7 @@ export class NativeScriptReader {
     if (!this.structural && !this.dirtySegments.size && !this.dirtyBeats.size && !this.dirtyHeadings.size) return;
     this.reparse();
     if (this.structural) {
-      if (this.registryCache?.inputs.tags || this.registryCache?.inputs.shots) this.registryCache = null;
+      this.registryCache = null;
       this.restructure();
     }
     const dirtyRows = new Set<string>();

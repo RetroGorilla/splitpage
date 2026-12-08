@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { mintTagId } from "../core/document/tags.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -134,7 +135,8 @@ test("redo restores the original label name when a peer renamed its orphaned ent
   assert.equal(native.commands.redo().kind, "written");
   await exchange(native, peer);
   assert.deepEqual(tags(), [["prop", "Lamp", "Lamp"]]);
-  assert.deepEqual(currentDocument().productionTags.map(tag => [tag.id, tag.name]), [[id, "New lamp"]]);
+  assert.deepEqual(currentDocument().productionTags.map(tag => [tag.id, tag.name]), [[id, "New lamp"], [mintTagId("prop", "Lamp"), "Lamp"]]);
+  assert.deepEqual(migrateRows(JSON.parse(JSON.stringify(currentDocument()))).productionTags, currentDocument().productionTags);
 });
 
 async function exchange(native, peer) {
