@@ -538,7 +538,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (draftEntryRefused()) return "kept";
     if (saveChanges() !== editsBeforeBackup) {
       showToast(EDITED_WHILE_RESTORING_NOTICE, "warn", true);
-      return "kept";
+      return "kept-after-edit";
     }
 
     void countRestore(openDocument(opening));
@@ -619,7 +619,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     try {
       const t = taken as TakenDraft | null | undefined;
       const resume = draftResume();
-      let outcome: string;
+      let outcome: DraftRestoreOutcome;
       try {
         outcome = draftEntryRefused() ? "kept" : await runDraftRestore(t);
       } catch (e) {
@@ -634,7 +634,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       notifyDesktopDocumentState();
       noteDraftChange();
       keepWake();
-      return outcome;
+      return outcome === "kept-after-edit" ? "kept" : outcome;
     } finally { outstanding.restore--; }
   }
 

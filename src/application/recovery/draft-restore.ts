@@ -32,7 +32,7 @@ export interface HeaderedDraft extends TakenDraft {
   readonly header: TakenHeader;
 }
 
-export type DraftRestoreOutcome = "nothing-unsaved" | "failed" | "untitled-copy" | "unreadable" | "kept" | "applied" | "merged";
+export type DraftRestoreOutcome = "nothing-unsaved" | "failed" | "untitled-copy" | "unreadable" | "kept" | "kept-after-edit" | "applied" | "merged";
 
 export type DraftRoute = "file" | "import" | "untitled";
 

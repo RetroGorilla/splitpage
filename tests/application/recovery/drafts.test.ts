@@ -719,7 +719,7 @@ for (const meanwhile of ["edited", "replaced"] as const) {
       w.store();
       assert.equal(await outcome, "kept");
       assert.deepEqual(w.calls, ["keep:Before merging your unsaved changes:Disk", "keep:Your unsaved changes, recovered:Mine"]);
-      assert.deepEqual(w.h.restoreDone, ["kept"]);
+      assert.deepEqual(w.h.restoreDone, [meanwhile === "edited" ? "kept-after-edit" : "kept"]);
       assert.deepEqual(w.h.toasts.map((t) => t.message), [meanwhile === "edited"
         ? "The script was edited while the changes from the last session were being restored — they have been kept for the next launch."
         : "Another script was opened while the changes from the last session were being restored — they have been kept for the next launch."]);

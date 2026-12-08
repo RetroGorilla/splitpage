@@ -36,7 +36,8 @@ const { openDocument, keepSnapshot } = await import("../bootstrap/wiring/transit
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 
 const require = createRequire(import.meta.url);
-const { createDraftStore, restoreDoneAction } = require("../../desktop/drafts.ts");
+const { createDraftStore } = require("../../desktop/drafts.ts");
+const { createDocumentIpc } = require("../../desktop/ipc-document.ts");
 
 after(closeApp);
 
@@ -341,10 +342,20 @@ async function withHeldDraftStore({ original, mine }) {
   const fake = window.__desktopTest.makeFakeBackend();
   fake.writeDraft = (p) => store.write(DRAFT_TAB, storeHeader(p), p.stateJson, p.baseJson === undefined ? null : p.baseJson, p.seq);
   fake.discardDraft = (seq) => store.discardClean(DRAFT_TAB, seq);
-  fake.draftRestoreDone = (outcome) => { if (restoreDoneAction(outcome) === "release") store.release(DRAFT_TAB); };
+  const tab = { id: DRAFT_TAB, pendingPayload: { kind: "open-file" } };
+  const listeners = new Map();
+  const { registerDocumentIpc } = createDocumentIpc({ tabOf: () => tab, draftStore: () => store });
+  registerDocumentIpc({ ipcHandle: () => {}, ipcOn: (name, handler) => listeners.set(name, handler) });
+  fake.draftRestoreDone = (outcome) => listeners.get("splitpage:draft-restore-done")({}, { outcome });
   window.__desktopTest.setBackend(createHeldDesktop(fake).desktop);
   return {
     fake: fake,
+    take: () => store.take(DRAFT_TAB),
+    draftsAfterCrash: async () => {
+      const reopened = openDraftStore(dir);
+      const { drafts } = reopened.init();
+      return Promise.all(drafts.map(({ tabId }) => reopened.take(tabId)));
+    },
     afterCrash: async () => {
       const taken = await openDraftStore(dir).take(DRAFT_TAB);
       return taken && typeof taken.stateJson === "string" ? JSON.parse(taken.stateJson) : null;
@@ -525,6 +536,48 @@ rightToday("K1g", "an edit typed while a file-draft merge stores its backup keep
   } finally {
     window.__historyTest.injectFault(null);
     restore();
+    homeModule.setHome("none");
+  }
+});
+
+rightToday("K1h", "after typing interrupts a file-draft restore, a crash leaves both the previous draft and the startup edits", async () => {
+  useDocument(script("Startup", { docId: idOf("0") }));
+  const versions = changedFileDraft();
+  const desk = await withHeldDraftStore(versions);
+  try {
+    const stored = await desk.take();
+    const taken = await takenFileDraft(desk.fake, versions);
+    window.__historyTest.injectFault("delay-put");
+    const restoring = applyTakenDraft({ ...stored, file: taken.file });
+    await settleIo(20);
+    typeInto("Typed during the backup.");
+    window.__historyTest.releaseDelayedPut();
+    assert.equal(await restoring, "kept");
+    assert.equal(currentDocument().title, "Startup");
+
+    for (const text of ["Typed after the backup.", "Typed before the crash."]) {
+      currentDocument().rows[1].audioText = text;
+      noteSessionEdit();
+      const flushed = await flushDraftNow();
+      assert.equal(flushed.ok, true, "the startup draft write lands: " + JSON.stringify(flushed));
+    }
+
+    const recovered = await desk.draftsAfterCrash();
+    assert.equal(recovered.length, 2);
+    const old = recovered.find((draft) => draft.header.docId === versions.mine.docId);
+    assert.deepEqual(old?.header, stored.header);
+    assert.equal(old?.stateJson, stored.stateJson);
+    assert.equal(old?.baseJson, stored.baseJson);
+    const startup = recovered.find((draft) => draft.header.docId === idOf("0"));
+    assert.deepEqual(JSON.parse(startup.stateJson).rows.map((row) => row.audioText), ["Typed during the backup.", "Typed before the crash."]);
+
+    confirmSavedNow();
+    await flushDraftNow();
+    const afterClean = await desk.draftsAfterCrash();
+    assert.deepEqual(afterClean.map((draft) => draft.header), [stored.header]);
+  } finally {
+    window.__historyTest.injectFault(null);
+    await desk.restore();
     homeModule.setHome("none");
   }
 });
