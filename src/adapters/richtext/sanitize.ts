@@ -16,7 +16,7 @@ export interface SanitizeContext {
   readonly ids: IdSource;
   readonly split: SplitBudget;
   readonly inLink?: boolean;
-  readonly table?: { hasRow: boolean };
+  readonly table?: { hasRow: boolean } | undefined;
 }
 
 const SPLIT_UNITS_PER_INPUT_UNIT = 8;
@@ -334,14 +334,14 @@ export function walkSanitize(srcParent: Node, destParent: Node, ctx: SanitizeCon
     }
     if (tag === "BR") { destParent.appendChild(doc.createElement("br")); return; }
     if (tag === "TABLE") {
-      walkSanitize(el, destParent, { ...ctx, table: { hasRow: false } });
+      walkSanitize(el, destParent, { ...ctx, table: ctx.inLink ? undefined : { hasRow: false } });
       return;
     }
     if (tag === "TR" && ctx.table) {
       if (ctx.table.hasRow) destParent.appendChild(doc.createElement("br"));
       ctx.table.hasRow = true;
     }
-    if ((tag === "TD" || tag === "TH") && el.previousElementSibling?.matches("td, th")) {
+    if (ctx.table && (tag === "TD" || tag === "TH") && el.previousElementSibling?.matches("td, th")) {
       destParent.appendChild(doc.createTextNode("\t"));
     }
 
