@@ -387,7 +387,33 @@ rightToday("F5-saveas", "a save asked for while a Save As is writing its new fil
   assert.equal(unsavedChanges(), false, "and the document is saved");
 }));
 
-rightToday("F5-replaced", "a save waiting behind a running save is dropped when the document is replaced, not run against the replacement", beat(async () => {
+rightToday("F5-saveas-failed", "after a Save As that moved to its new file fails, saves of the original file still wait for each other", beat(async () => {
+  const target = heldFile(script("Saving as", { docId: ID("5") }));
+  await openFrom(target);
+  const copy = createHeldFileHandle({ name: "copy.splitpage" });
+  window.showSaveFilePicker = async () => copy.handle;
+  edit("First save's text.");
+  copy.holdOp("close");
+  copy.failNext("close", new Error("disk full"));
+  const savingAs = saveDoc({ saveAs: true });
+  await copy.arrivedAt("close");
+  assert.equal(homeModule.currentHome().handle, copy.handle, "setup: Save As already points Save at the new file");
+  document.getElementById("save-error-retry").click();
+  await turns(20);
+  target.holdOp("write");
+  copy.releaseOp("close");
+  await savingAs;
+  assert.equal(homeModule.currentHome().handle, target.handle, "setup: the failed Save As put Save back on the original file");
+  await target.arrivedAt("write");
+  edit("Second save's text.");
+  document.getElementById("save-error-retry").click();
+  await turns(60);
+  assert.equal(writers(target), 1, "no second writer was opened on the original file while the first was writing");
+  await finishSaves(target);
+  assert.ok(target.text().includes("Second save's text."), "the file ends with the later save's text");
+}));
+
+rightToday("F5-replaced","a save waiting behind a running save is dropped when the document is replaced, not run against the replacement", beat(async () => {
   const target = await firstSaveInFlight();
   document.getElementById("save-error-retry").click();
   await turns(20);

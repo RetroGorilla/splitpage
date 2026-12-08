@@ -164,6 +164,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   function undoRetarget(): void {
     if (retarget && !wrote && currentHome() === retarget && currentSavePermitted()) {
       documentLocation().restoreHome(prevHome as Home);
+      job.moved();
     }
     retarget = null;
   }
