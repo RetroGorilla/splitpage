@@ -506,12 +506,31 @@ test("session states, take never deletes, list fields, init sweeps trash and old
   assert.equal(await b.take("nope"), null);
 });
 
-test("restore-done: failed keeps the draft and opens the tab's file, kept keeps it and drops the open, anything else releases it (K1)", async () => {
+test("restore-done opens the file on failure, drops superseded opens, and separates drafts when typing interrupts the backup", async () => {
   assert.equal(restoreDoneAction("failed"), "open", "an unreadable draft: open the file the tab was restoring");
   assert.equal(restoreDoneAction("kept"), "drop", "the user opened another script meanwhile: keep the draft, open nothing over their script");
+  assert.equal(restoreDoneAction("kept-after-edit"), "separate");
   for (const outcome of ["applied", "merged", "nothing-unsaved", "untitled-copy", "unreadable", "server-copy", "server-resumed", "", "bogus"]) {
     assert.equal(restoreDoneAction(outcome), "release", outcome);
   }
+});
+
+test("a user discard of the active tab removes only its new draft after the previous draft is kept separately", async () => {
+  const dir = freshDir();
+  const store = makeStore(dir);
+  store.init();
+  assert.equal((await store.write(TAB, header("previous session"), stateJ("old"), baseJ("old"), 1)).ok, true);
+  store.hold(TAB);
+  const pendingWrite = store.write(TAB, header("startup"), stateJ("early"), baseJ("startup"), 2);
+  store.keepDraftSeparately(TAB);
+  assert.deepEqual(await pendingWrite, { ok: false, code: "STALE_SEQ" });
+  assert.equal(store.isHeld(TAB), false);
+  assert.equal((await store.write(TAB, header("startup"), stateJ("new"), baseJ("startup"), 3)).ok, true);
+
+  assert.equal(store.discardForUserDecision(TAB, "close").ok, true);
+  const reopened = makeStore(dir);
+  assert.deepEqual(reopened.init().drafts.map((draft) => draft.tabId), [TAB]);
+  assert.equal((await reopened.take(TAB)).stateJson, stateJ("old"));
 });
 
 const failures = [];

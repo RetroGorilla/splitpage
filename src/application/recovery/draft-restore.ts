@@ -32,7 +32,7 @@ export interface HeaderedDraft extends TakenDraft {
   readonly header: TakenHeader;
 }
 
-export type DraftRestoreOutcome = "nothing-unsaved" | "failed" | "untitled-copy" | "unreadable" | "kept" | "applied" | "merged";
+export type DraftRestoreOutcome = "nothing-unsaved" | "failed" | "untitled-copy" | "unreadable" | "kept" | "kept-after-edit" | "applied" | "merged";
 
 export type DraftRoute = "file" | "import" | "untitled";
 
@@ -64,6 +64,8 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const UNREADABLE_NOTICE = "The changes recovered from the last session couldn't be read — they have been kept for the next launch.";
 
 export const KEPT_NOTICE = "Another script was opened while the changes from the last session were being restored — they have been kept for the next launch.";
+
+export const EDITED_WHILE_RESTORING_NOTICE = "The script was edited while the changes from the last session were being restored — they have been kept for the next launch.";
 
 export const RESTORE_FAILED_NOTICE = "Could not restore the changes from the last session — they have been kept for the next launch.";
 

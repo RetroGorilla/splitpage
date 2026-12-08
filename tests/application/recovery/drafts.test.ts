@@ -80,6 +80,7 @@ function harness(start: { running?: boolean; unsaved?: boolean; hasDraft?: boole
     },
     entry: { migrate: (raw) => migrateRows(raw, fakeMigration().ports), cell: () => [] },
     identity: { copyHistory: (fromId, toId) => { log.push("copy:" + fromId + ">" + toId); }, sync: () => { log.push("sync"); } },
+    history: { keep: () => null },
     transitions: {
       recover: (recovery) => {
         recovered.push(recovery);
@@ -643,6 +644,85 @@ for (const answer of ["merged", "refused"] as const) {
       assert.deepEqual(h.log.filter(entry => entry.startsWith("writtenOut:")), answer === "refused" ? [] : ["writtenOut:true"]);
       assert.deepEqual(h.toasts.map(toast => /kept for the next launch/.test(toast.message)), answer === "refused" ? [true] : []);
       assert.deepEqual(h.restoreDone, [outcome]);
+    } finally {
+      drafts.dispose();
+    }
+  });
+}
+
+function undoPointWorld(meanwhile: (h: ReturnType<typeof harness>) => void = () => {}) {
+  const h = harness();
+  const docId = "d0123456789abcdef0123456789abcdef";
+  const version = (title: string) => migrateRows({ title, docId, rows: [] }, fakeMigration().ports);
+  const calls: string[] = [];
+  const stored = deferred<unknown>();
+  let owned = true;
+  const ports: DraftsPorts = {
+    ...h.ports,
+    files: {
+      handle: () => ({ getFile: () => Promise.resolve({ name: "pilot.splitpage" }) }),
+      parse: () => Promise.resolve({ state: version("Disk"), kind: "splitpage", docIdEmbedded: true })
+    },
+    history: {
+      keep: (label, doc) => {
+        calls.push("keep:" + label + ":" + String((doc as { title?: string } | null | undefined)?.title));
+        return label === "Before merging your unsaved changes" ? { id: "s1", docId, done: stored.promise } : null;
+      }
+    },
+    documents: { open: () => { calls.push("open"); return Promise.resolve(true); } },
+    recovery: {
+      ...h.ports.recovery,
+      stillRestoring: () => owned,
+      applyStashedWork: (state, _override, options) => {
+        calls.push("merge:" + String((options?.["undoPointKept"] as { id?: string } | null | undefined)?.id) + ":" + String(options?.["awaitUndoPoint"]));
+        return { state, report: null, snapshot: null };
+      }
+    }
+  };
+  const taken = {
+    header: { origin: { kind: "file" }, docIdWrittenOut: true },
+    file: { id: "f1", name: "pilot.splitpage" },
+    stateJson: JSON.stringify(version("Mine")),
+    baseJson: JSON.stringify(version("Base"))
+  };
+  return {
+    h, calls, ports, taken,
+    store: () => { meanwhile(h); stored.resolve({ stored: true }); },
+    replace: () => { owned = false; }
+  };
+}
+
+test("a file draft merge stores its undo point before the file opens, then opens and merges at once with that undo point", async () => {
+  const w = undoPointWorld();
+  const drafts = mount(w.ports);
+  try {
+    const outcome = drafts.applyTaken(w.taken);
+    await settle();
+    assert.deepEqual(w.calls, ["keep:Before merging your unsaved changes:Disk", "keep:Your unsaved changes, recovered:Mine"]);
+    w.store();
+    assert.equal(await outcome, "merged");
+    assert.deepEqual(w.calls.slice(2), ["open", "merge:s1:undefined"]);
+    assert.deepEqual(w.h.restoreDone, ["merged"]);
+  } finally {
+    drafts.dispose();
+  }
+});
+
+for (const meanwhile of ["edited", "replaced"] as const) {
+  test("a file draft merge whose screen is " + meanwhile + " while its undo point is stored opens nothing, merges nothing and keeps the draft", async () => {
+    const w = undoPointWorld((h) => { if (meanwhile === "edited") h.state.editSeq++; });
+    const drafts = mount(w.ports);
+    try {
+      const outcome = drafts.applyTaken(w.taken);
+      await settle();
+      if (meanwhile === "replaced") w.replace();
+      w.store();
+      assert.equal(await outcome, "kept");
+      assert.deepEqual(w.calls, ["keep:Before merging your unsaved changes:Disk", "keep:Your unsaved changes, recovered:Mine"]);
+      assert.deepEqual(w.h.restoreDone, [meanwhile === "edited" ? "kept-after-edit" : "kept"]);
+      assert.deepEqual(w.h.toasts.map((t) => t.message), [meanwhile === "edited"
+        ? "The script was edited while the changes from the last session were being restored — they have been kept for the next launch."
+        : "Another script was opened while the changes from the last session were being restored — they have been kept for the next launch."]);
     } finally {
       drafts.dispose();
     }

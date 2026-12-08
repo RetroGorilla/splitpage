@@ -9,8 +9,10 @@ import type { Notice, NoticeKind } from "../effects/ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CaptureSchedule, CaptureTiming } from "./capture-schedule.ts";
 import type { StashedWork } from "./conflict-stash.ts";
+import { UNDO_LABELS } from "../session/apply-merge.ts";
+import type { UndoPointTicket } from "../session/apply-merge.ts";
 import {
-  KEPT_NOTICE, RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftMigrate as migrateDraft, draftReasonFor, draftRefId,
+  EDITED_WHILE_RESTORING_NOTICE, KEPT_NOTICE, RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftMigrate as migrateDraft, draftReasonFor, draftRefId,
   hasHeader, importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
   takenDraftFate, unreadableFileCopy, untitledRestoredNotice
 } from "./draft-restore.ts";
@@ -26,6 +28,12 @@ interface DraftToast {
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+function undoPointTicket(kept: unknown): UndoPointTicket | null {
+  if (!kept || typeof kept !== "object") return null;
+  const { id, docId } = kept as Partial<UndoPointTicket>;
+  return typeof id === "string" && typeof docId === "string" ? kept as UndoPointTicket : null;
+}
 
 interface DraftTiming extends Mutable<CaptureTiming> {
   largeBytes: number;
@@ -53,6 +61,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   function persist(refs: readonly string[]): Promise<string[]> { return live().pictures.persist(refs); }
   function inlineStateJson(json: string, failed: readonly string[]): string { return live().pictures.inline(json, failed); }
   function copyDocHistorySafe(fromId: string, toId: string): void { live().identity.copyHistory(fromId, toId); }
+  function keepSnapshot(label: string, doc: ValidatedDocument): UndoPointTicket | null { return undoPointTicket(live().history.keep(label, doc)); }
   function syncDocIdentity(): void { live().identity.sync(); }
   function resetProductionPanelState(): void { live().resetProductionPanel(); }
   function showToast(message: string, kind?: NoticeKind, sticky?: boolean): Notice { return live().notices.show(message, kind, sticky); }
@@ -500,16 +509,17 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (different) return recoverAsCopy(t, different, mine);
     if (refId) disk.docId = refId;
 
-    void countRestore(openDocument({ kind: "file", file: file, handle: handle, parsed: parsed, options: { skipSnapshot: true, silent: true } }));
-    const diskCopy = cloneState(disk);
+    const opening: DraftOpening = { kind: "file", file: file, handle: handle, parsed: parsed, options: { skipSnapshot: true, silent: true } };
 
     if (sameDocContent(mine, disk)) {
+      void countRestore(openDocument(opening));
       documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
       showToast(alreadySavedNotice(disk, file.name), "ok");
       return "nothing-unsaved";
     }
 
     if (sameDocContent(base, disk)) {
+      void countRestore(openDocument(opening));
       documentTransitions().restore({ from: { document: mine } });
       documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
       noteAbsorbedDirty("recovery");
@@ -519,10 +529,23 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     const replaced = prepareIdentityReplacement(base, mine, disk, live().entry.cell);
     const prepared = { ...replaced, mine: keepCompetingThreadText(base, replaced.mine, replaced.disk) };
+    const editsBeforeBackup = saveChanges();
+    const undoPoint = keepSnapshot(UNDO_LABELS["stash"] as string, cloneState(prepared.disk));
+    keepSnapshot("Your unsaved changes, recovered", prepared.mine);
+    // why: the file opens only once its undo point is stored, so nothing can be typed into it before the merge lands
+    if (undoPoint?.done) await Promise.resolve(undoPoint.done).then(null, () => undefined);
+    if (!stillRestoring(ctx)) return keptForNextLaunch();
+    if (draftEntryRefused()) return "kept";
+    if (saveChanges() !== editsBeforeBackup) {
+      showToast(EDITED_WHILE_RESTORING_NOTICE, "warn", true);
+      return "kept-after-edit";
+    }
+
+    void countRestore(openDocument(opening));
+    const diskCopy = cloneState(disk);
     const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
       recovery: true,
-      awaitUndoPoint: true,
-      keepLabel: "Your unsaved changes, recovered",
+      undoPointKept: undoPoint,
       newBase: diskCopy,
       historyFrom: mine.docId,
       chips: true,
@@ -596,7 +619,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     try {
       const t = taken as TakenDraft | null | undefined;
       const resume = draftResume();
-      let outcome: string;
+      let outcome: DraftRestoreOutcome;
       try {
         outcome = draftEntryRefused() ? "kept" : await runDraftRestore(t);
       } catch (e) {
@@ -611,7 +634,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       notifyDesktopDocumentState();
       noteDraftChange();
       keepWake();
-      return outcome;
+      return outcome === "kept-after-edit" ? "kept" : outcome;
     } finally { outstanding.restore--; }
   }
 
