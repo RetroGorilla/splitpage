@@ -423,6 +423,15 @@ function beatPastReadingLine(scrollTop: number, wordTop: number, guideTop: numbe
   return (wordTop - scrollTop) <= guideTop;
 }
 
+function beatEndPassed(scroller: HTMLElement): boolean {
+  if (!state.promptBeatMode || state.promptBeatEndWordOffset == null) return false;
+  const lastWord = state.promptWords[(state.beatWordEnd[state.promptBeatIndex] as number) - 1];
+  // why: A+/A- and window resizes reflow the text, so the beat's end is measured where it is now.
+  if (lastWord) state.promptBeatEndWordOffset = lastWord.el.offsetTop + state.promptBeatEndPadding;
+  state.promptBeatGuideOffset = scroller.clientHeight / 2;
+  return beatPastReadingLine(scroller.scrollTop, state.promptBeatEndWordOffset, state.promptBeatGuideOffset);
+}
+
 export function updateBeatReadout(): void {
   const el = document.getElementById("pp-scene-readout");
   if (!el) return;
@@ -647,8 +656,7 @@ function prompterTick(ts: number): void {
   const dt = (ts - state.prompterLastTs) / 1000;
   state.prompterLastTs = ts;
   scroller.scrollTop += state.prompterSpeed * dt;
-  if (state.promptBeatMode && state.promptBeatEndWordOffset != null &&
-      beatPastReadingLine(scroller.scrollTop, state.promptBeatEndWordOffset, state.promptBeatGuideOffset)) {
+  if (beatEndPassed(scroller)) {
     setPrompterPlaying(false);
     advanceBeatAfterAutoPause();
     return;
@@ -1312,8 +1320,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   exposeTestHook("__prompterTest", (): PrompterTestHooks => ({
     checkSceneBoundaryNow: function () {
       const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-      if (!state.promptBeatMode || state.promptBeatEndWordOffset == null) return false;
-      if (!beatPastReadingLine(scroller.scrollTop, state.promptBeatEndWordOffset, state.promptBeatGuideOffset)) return false;
+      if (!beatEndPassed(scroller)) return false;
       setPrompterPlaying(false);
       advanceBeatAfterAutoPause();
       return true;

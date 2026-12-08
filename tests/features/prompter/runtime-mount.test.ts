@@ -214,6 +214,43 @@ function liveBeatHarness(t: TestContext, initial: { id: string; audioText: strin
   return { runtime, scroller, words, insert };
 }
 
+test("Beat mode pauses where the beat's last word is after the text reflows, not where it was when cued", (t) => {
+  const initial = [{ id: "a", audioText: "One two." }, { id: "b", audioText: "Three four." }, { id: "c", audioText: "Five." }];
+  const { runtime, scroller, words } = liveBeatHarness(t, initial, true);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const moveWord = (word: HTMLElement | undefined, top: number): void => {
+    assert.ok(word);
+    Object.defineProperty(word, "offsetTop", { value: top, configurable: true });
+  };
+  const tick = (): void => {
+    const next = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(next);
+    next(0);
+  };
+  try {
+    runtime.openPrompter();
+    assert.equal(readout(), "Beat A.1 of 3");
+    moveWord(words()[1], 500);
+    scroller.scrollTop = 101;
+    runtime.setPrompterPlaying(true);
+    tick();
+    assert.equal(runtime.playing(), true);
+    assert.equal(readout(), "Beat A.1 of 3");
+    scroller.scrollTop = 301;
+    tick();
+    assert.equal(runtime.playing(), false);
+    assert.equal(readout(), "Beat A.2 of 3");
+
+    moveWord(words()[3], 250);
+    scroller.scrollTop = 60;
+    runtime.setPrompterPlaying(true);
+    tick();
+    assert.equal(runtime.playing(), false);
+    assert.equal(readout(), "Beat A.3 of 3");
+  } finally { runtime.dispose(); }
+});
+
 test("Present stays at the end when a peer restores a long beat above it", (t) => {
   const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Last." }];
   const restored = { id: "restored", audioText: "A long restored beat with enough words to move the ending down." };
