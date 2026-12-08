@@ -79,6 +79,7 @@ export interface HistoryOwner {
 export interface DesktopHistoryOptions {
   readonly protect?: readonly { docId: string; id: string }[];
   readonly older?: boolean;
+  readonly imported?: boolean;
 }
 
 export interface HistoryDesktopPort {
@@ -138,7 +139,7 @@ export interface HistoryTestingStorage extends HistoryStorage {
 export interface HistoryResolvedBackend {
   name: string;
   persistent: boolean;
-  readonly put: (docId: string, meta: HistorySnapshotMeta, stateJson: string) => Promise<HistoryWriteResult>;
+  readonly put: (docId: string, meta: HistorySnapshotMeta, stateJson: string, options?: { imported?: boolean }) => Promise<HistoryWriteResult>;
   readonly list: (docId: string | null, options?: { strict?: boolean }) => Promise<{
     entries: HistorySnapshotMeta[];
     older: HistorySnapshotMeta[];

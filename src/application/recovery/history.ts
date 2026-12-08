@@ -734,7 +734,7 @@ async function importHistoryBundle(bundle: unknown) {
               function next(): Promise<null> | null {
                 if (progress.done >= batch.length) return null;
                 const e = batch[progress.done] as HistorySnapshotRead;
-                return Promise.resolve(backend.put(id, e.meta, e.stateJson)).then(function (r) {
+                return Promise.resolve(backend.put(id, e.meta, e.stateJson, { imported: true })).then(function (r) {
                   r = r || { stored: false, code: "io" };
                   if (!r.stored && historyImportIsQuota(r.code)) { progress.quota = true; return null; }
                   progress.done++;
