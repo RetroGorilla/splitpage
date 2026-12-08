@@ -72,7 +72,7 @@ export interface BrollPanelPorts {
   readonly view: Pick<BrollView, "load" | "current" | "setFilter" | "setGroup" | "setPageGroup">;
   readonly preferences: Pick<Preferences, "panelGrouping" | "setPanelGrouping">;
   readonly changes: PreferenceChanges;
-  readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
+  readonly document: Pick<DocumentReader, "current" | "read" | "numbering" | "onReplaced">;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly edits: Pick<DocumentEdits, "edit" | "run">;
   readonly shared: EditorRegistryCommands;

@@ -280,6 +280,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     leaveSelection();
     inspection = null;
     pressing = false;
+    if (heldTimer) timers.clearTimeout(heldTimer);
+    heldTimer = 0;
     render();
   }
 

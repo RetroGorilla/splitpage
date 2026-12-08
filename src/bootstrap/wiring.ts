@@ -53,6 +53,7 @@ import type { RecordsReconciler } from "../application/production/broll-records.
 import { captureOperation, documentSources, startTransitions, stillOwns } from "./wiring/transition-owners.ts";
 import type { LegacyDocumentSource, LegacyTransitionPorts } from "./wiring/transition-owners.ts";
 import { routeUndoReplays, startUndo, undoOwner, undoPorts, undoSessionPort } from "./wiring/undo.ts";
+import { blurFocusedBrollNote } from "../features/broll/sheet.ts";
 import { exposeTestHook } from "../features/common/test-hooks.ts";
 import { capabilities, entryCapabilities } from "./wiring/ports/capabilities.ts";
 
@@ -434,7 +435,9 @@ export function wireApp(deps: WiringDeps): Wiring {
   }, (stop) => stop);
   build("saves", () => startSaves(checkedSaves(deps.saves({ capture: captureOperation, stillOwns: stillOwns })), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
   build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
-  build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }), (stop) => stop);
+  build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, () => {
+    if (typeof document !== "undefined") blurFocusedBrollNote(document);
+  }), (stop) => stop);
   build("document sources", () => registerSources(checkedSources(deps.sources())), (drop) => drop);
   build("merge", () => startMerge(checkedMerge(deps.merge())), (stop) => stop);
   build("recovery", () => startRecovery(checkedRecovery(deps.recovery())), (stop) => stop);

@@ -397,6 +397,7 @@ test("reopening a script disarms the B-roll inspector even with identical shot i
   assert.equal(f.q(f.insp, '[data-act="delete-confirm"]').textContent, "Confirm delete");
 
   f.document.replace(makeDoc());
+  f.render();
   f.row("lost").click();
   assert.equal(f.insp.querySelector('[data-act="delete-confirm"]'), null);
   f.q(f.insp, '[data-act="delete"]').click();

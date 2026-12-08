@@ -60,6 +60,12 @@ export const BROLL_SHEET_GROUPS = Object.freeze([
   { id: "prop", label: "By prop" }
 ] as const);
 
+export function blurFocusedBrollNote(page: Document): void {
+  page.querySelector<HTMLTextAreaElement>(
+    ".broll-sheet-notes-input:focus, .broll-insp-notes:focus, .broll-notes-input:focus"
+  )?.blur();
+}
+
 const NOTES_BOX = "broll-sheet-notes-input";
 const SHEET_BOXES = ["broll-sheet-add-input", "broll-sheet-notes-input"];
 
@@ -102,9 +108,13 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     sheetNote: id => drafts.draft(NOTES_BOX, id)
   });
   const stopReplaced = ports.document.onReplaced(() => {
+    disposeRender();
     inspector.reset();
     drafts.clear();
     noteFocus = null;
+    adding = false;
+    addDraft = "";
+    addFocused = false;
   });
 
   function ownerName(e: BrollEntry): string {
@@ -499,6 +509,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     dispose: () => {
       stopReplaced();
       disposeRender();
+      inspector.reset();
       noteFocus = null;
       ctx = null;
     }

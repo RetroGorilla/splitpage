@@ -52,7 +52,7 @@ function running(): Started {
   return started;
 }
 
-export function startTransitions(ports: LegacyTransitionPorts): () => void {
+export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void): () => void {
   if (started) throw new Error("The document transitions are already started; stop them first");
   const operations = createOperations({
     session: {
@@ -87,7 +87,10 @@ export function startTransitions(ports: LegacyTransitionPorts): () => void {
     try { return run(); } finally { release(); }
   }
   const transitions: Transitions<DocumentDestination> = {
-    open: arrival => entered(() => original.open(arrival), true),
+    open: arrival => entered(() => {
+      beforeFileReplacement?.();
+      return original.open(arrival);
+    }, true),
     startNew: arrival => entered(() => original.startNew(arrival), true),
     recover: recovery => entered(() => original.recover(recovery), false),
     restore: restoration => entered(() => original.restore(restoration), false),
