@@ -787,9 +787,12 @@ until step 4.
      literal Markdown punctuation backslash-escaped per CommonMark and a
      direction as `((beat))`. A cell line starting with `#` is written
      `\#`, so it never reads back as a heading, and the title is one line
-     (`Untitled Script` when blank). A blank line in the Visual is written
-     as a `\` hard break, since the reader ends the Visual at a blank line;
-     the reader keeps the spaces after it, as after any line break. A beat
+     (`Untitled Script` when blank). A Visual line that is empty or only
+     white space ends in a `\` hard break in place of the two spaces, since
+     the reader ends the Visual at any line that trims to nothing; the
+     reader keeps the spaces after it, as after any line break. A `▶`
+     media line writes each line terminator in a file name as a space, so
+     the reader still skips it. A beat
      with no Visual whose Audio starts with a line the reader would skip
      as a picture or `▶` media line gets an empty `*Visual —*` line before
      the Audio. Its meta line ends in

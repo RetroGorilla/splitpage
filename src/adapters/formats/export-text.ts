@@ -303,13 +303,17 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
     });
     const vlinks = rowVideoLinks(row);
     vlinks.forEach(function (l) {
-      lines.push(l.href
+      const line = l.href
         ? "▶ [" + videoLinkLabel(l).replace(/([[\]()])/g, "\\$1") + "](" + l.href.replace(/[()\s]/g, encodeURIComponent) + ")"
-        : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_"));
+        : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_");
+      // why: the reader's media pattern stops at any character "." does not match, so the line holds none.
+      lines.push(line.replace(/(?!.)\s/g, " "));
     });
     if (vlinks.length) lines.push("");
-    // why: the reader ends the Visual at a blank line and skips media-like lines before it, so neither is left to it.
-    const vmd = mdCellMarkdown(row.visualText, nums, services).replace(/\n(?=\n)/g, "\n\\");
+    const vlines = mdCellMarkdown(row.visualText, nums, services).split("\n");
+    // why: the reader ends the Visual at a line that trims to nothing and skips media-like lines before it,
+    // so neither is left to it.
+    const vmd = vlines.map((l, i) => (i && !l.trim() ? (l && vlines[i + 1] ? l.slice(0, -2) : l) + "\\" : l)).join("\n");
     const amd = mdCellMarkdown(row.audioText, nums, services);
     if (vmd) {
       lines.push("*Visual —* " + vmd);

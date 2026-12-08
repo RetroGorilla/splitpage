@@ -660,8 +660,26 @@ test("an untouched stacked export whose comment author holds a carriage return i
 
 test("a beat with no Visual and a file name holding a line separator keeps its Audio line that starts with ▶", () => {
   const name = "outline" + String.fromCharCode(0x2028) + "final.pdf";
-  const { md } = exportOf("Media", [{ audioText: "▶ Start recording", imageLinks: [{ name }] }]);
-  assert.ok(readCells(md)[0][1].includes("▶ Start recording"), JSON.stringify(md));
+  const clip = "take" + String.fromCharCode(0x2029) + "two.mov";
+  const { md } = exportOf("Media", [{ audioText: "▶ Start recording", imageLinks: [{ name }] }, { audioText: "▶ Roll", imageLinks: [{ name: clip }] }]);
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), [["", "▶ Start recording"], ["", "▶ Roll"]], JSON.stringify(md));
+});
+
+test("a Visual line holding only spaces, a tab or a no-break space keeps the Visual whole through a stacked export", () => {
+  const tab = String.fromCharCode(9), nbsp = String.fromCharCode(0xa0), wide = String.fromCharCode(0x3000);
+  const rows = [
+    { visualText: "Opening<br>  <br>After", audioText: "Hello" },
+    { visualText: "Opening<br>" + tab + "<br>After", audioText: "Hello" },
+    { visualText: "Opening<br>&nbsp;<br>After", audioText: "Hello" },
+    { visualText: "a<br>" + wide + "<br>b", audioText: "c" },
+    { visualText: "a<br>  <br><br>b", audioText: "c" },
+    { visualText: "a<br><br> " + nbsp + " <br>  b", audioText: "c" }
+  ];
+  const { doc, md } = exportOf("Space lines", rows);
+  assert.ok(md.includes("\n*Visual —* Opening  \n  \\\nAfter\n\nHello\n"), JSON.stringify(md));
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), cells(doc.rows), md);
 });
 
 test("a Visual holding blank lines keeps them, and the Audio after it, through a stacked export", () => {
