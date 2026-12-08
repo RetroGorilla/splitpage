@@ -1180,16 +1180,16 @@ export class NativeScriptReader {
     return Object.freeze({ before, after: after ?? "" });
   }
 
-  headingPlacement(beat: string, id: string, rank: string): { readonly segment: string; readonly at: number | null } | null {
+  headingPlacement(beat: string, id: string, rank: string, overrides?: ReadonlyMap<string, string>): { readonly segment: string; readonly at: number | null } | null {
     this.sync();
     const own = this.places.get(beat), first = this.narrationSpans(beat)[0];
     if (!own || !first) return null;
-    const boundary = this.previewHeading(beat, id, rank, own, false);
-    return boundary ?? (first === own ? null : this.previewHeading(beat, id, rank, first, true));
+    const boundary = this.previewHeading(beat, id, rank, own, false, overrides);
+    return boundary ?? (first === own ? null : this.previewHeading(beat, id, rank, first, true, overrides));
   }
 
   // why: a marker can redirect recovered text even when it leaves every narration item untouched
-  private previewHeading(beat: string, id: string, rank: string, place: NativeSpanPlace, prefix: boolean) {
+  private previewHeading(beat: string, id: string, rank: string, place: NativeSpanPlace, prefix: boolean, overrides?: ReadonlyMap<string, string>) {
     const segment = this.parsed.get(place.segment), span = segment?.spans[place.span];
     if (!segment || !span) return null;
     const key = "h:" + id, standalone = !prefix && place.span === 0;
@@ -1203,7 +1203,7 @@ export class NativeScriptReader {
       if (entry === place.segment) return { hasText: true, spans: proposed };
       return this.parsed.get(entry) ?? null;
     };
-    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank });
+    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank }, overrides);
     const index = ranked.findIndex(({ block }) => block.kind === "h" && block.id === id);
     const target = ranked[index + 1]?.block;
     if (index < 0 || target?.kind !== "b" || target.id !== beat) return null;
