@@ -6,6 +6,7 @@ import type { NoticePort } from "../../application/effects/ports.ts";
 import type { MicrophoneDevices } from "../../application/microphones.ts";
 import type { PreferenceChanges, PreferenceName, Preferences } from "../../application/preferences/preferences.ts";
 import type { ScreenState } from "../../application/screen.ts";
+import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { SettingsControls } from "../../application/settings-actions.ts";
 import type { RelayOwnerControls } from "../../../shared/desktop-contract.d.ts";
 import type { RelayAccountOperation, RelayAccountReply } from "../../../shared/relay-account-contract.d.ts";
@@ -32,6 +33,7 @@ export interface SettingsPorts {
   readonly actions: Pick<ActionRegistry, "invoke" | "view">;
   readonly notices: Pick<NoticePort, "show">;
   readonly changes: PreferenceChanges;
+  readonly capability: Pick<CapabilityPort, "autosave">;
   readonly elsewhere: (listener: (name: PreferenceName | null) => void) => () => void;
   readonly preferences: Pick<Preferences,
     "theme" | "setTheme" | "clock" | "setClock" | "scriptScale" | "setScriptScale" |

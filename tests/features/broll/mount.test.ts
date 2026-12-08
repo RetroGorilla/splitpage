@@ -7,9 +7,9 @@ import { fakeScreen } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 const targets: Record<string, string[]> = {
-  "broll-panel": ["click", "change", "focusout", "keydown", "input"],
+  "broll-panel": ["click", "change", "focusout", "keydown", "input", "pointerdown/C"],
   "broll-page": ["click", "change", "focusout", "keydown", "input", "change", "keydown"],
-  window: ["keydown", "keydown"], document: ["focusin", "mousedown"],
+  window: ["pointerup/C", "pointercancel/C", "blur", "keydown", "keydown"], document: ["focusin", "mousedown"],
   "broll-add-save": ["click"], "broll-close": ["click"], "btn-broll": ["click"]
 };
 
@@ -81,12 +81,13 @@ test("shot-list Escape and focus yield to the screen overlay in front", () => {
   } finally { owner.dispose(); h.win.close(); }
 });
 
-test("b-roll: all 19 S28 registrations preserve order, phase and multiplicity across disposal and remount", () => {
+test("b-roll: all 23 registrations preserve order, phase and multiplicity across disposal and remount", () => {
   const h = harness();
   let owner = h.mount();
-  assert.equal(h.order.length, 19);
+  assert.equal(h.order.length, 23);
   assert.deepEqual(h.order, [
     ...(targets["broll-panel"] ?? []).map((type) => "broll-panel:" + type),
+    "window:pointerup/C", "window:pointercancel/C", "window:blur",
     ...(targets["broll-page"] ?? []).map((type) => "broll-page:" + type),
     "window:keydown", "document:focusin", "broll-add-save:click", "broll-close:click", "btn-broll:click", "document:mousedown", "window:keydown"
   ]);
@@ -101,11 +102,11 @@ test("b-roll: all 19 S28 registrations preserve order, phase and multiplicity ac
     assert.equal(r.active.length, r.expected.length, r.id);
   }
   h.calls.length = 0;
-  for (const r of h.records) for (const type of new Set(r.expected)) h.fire(r.target, type);
+  for (const r of h.records) for (const type of new Set(r.expected)) h.fire(r.target, type.replace("/C", ""));
   assert.deepEqual(h.calls, ["click:broll-panel", "change", "focusout", "keydown", "input", "click:broll-page", "change", "focusout", "keydown", "input", "add", "close-panel", "open-panel"]);
   owner.dispose();
   h.calls.length = 0;
-  for (const r of h.records) for (const type of new Set(r.expected)) h.fire(r.target, type);
+  for (const r of h.records) for (const type of new Set(r.expected)) h.fire(r.target, type.replace("/C", ""));
   assert.deepEqual(h.calls, []);
   h.win.close();
 });
@@ -187,7 +188,7 @@ test("b-roll: an absent panel installs no resources and an absent page omits onl
   const h = harness();
   h.el("broll-page").remove();
   let owner = h.mount();
-  assert.equal(h.order.length, 10);
+  assert.equal(h.order.length, 14);
   owner.dispose();
   h.el("broll-panel").remove();
   h.order.length = 0;
@@ -215,10 +216,10 @@ test("broll: disposal removes every listener newest first and silences retained 
   }
   const owner = h.mount();
   try {
-    assert.equal(added.length, 19);
+    assert.equal(added.length, 23);
     owner.dispose();
     owner.dispose();
-    assert.equal(removed.length, 19);
+    assert.equal(removed.length, 23);
     assert.deepEqual(removed, [...added].reverse());
     h.calls.length = 0;
     for (const entry of added) {

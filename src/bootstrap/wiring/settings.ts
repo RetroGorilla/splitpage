@@ -12,6 +12,7 @@ import { launch, microphones } from "./ports/desktop.ts";
 import { screen } from "./ports/screen.ts";
 import { installSettingsControls, openSettings } from "../../application/settings-actions.ts";
 import { actions as portActions } from "./ports/actions.ts";
+import { capabilities } from "./ports/capabilities.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
 import { presence } from "./ports/desktop-presence.ts";
@@ -79,6 +80,7 @@ export function mountSettingsFeature(): SettingsMount {
       actions: portActions,
       notices: portNotices,
       changes: portChanges,
+      capability: capabilities,
       elsewhere: (listener) => {
         const onStorage = (event: StorageEvent): void => {
           if (event.key && event.key.indexOf("splitpage-") === 0) listener(preferences().nameOf(event.key));

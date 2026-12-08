@@ -39,6 +39,7 @@ export interface SaveCompletionPorts<B = ValidatedDocument, P extends B = B> {
 
 export interface SaveCompletion<B = ValidatedDocument, P extends B = B> {
   readonly confirmWrite: (write: CompletedWrite<B, P>) => void;
+  readonly recordLanding: (landed: LandedWrite<B>, published: P) => void;
   readonly adoptSavedCopyDocId: (forkDocId: string | null, docIdAtSave: string, owned: boolean) => void;
 }
 
@@ -53,13 +54,15 @@ export function createSaveCompletion<B, P extends B = B>(ports: SaveCompletionPo
     ports.deferred.syncIdentity();
   }
 
+  function recordLanding(landed: LandedWrite<B>, published: P): void {
+    ports.location.amendHome(landed.home, { diskBase: published, lastModified: landed.lastModified });
+  }
+
   function confirmWrite(write: CompletedWrite<B, P>): void {
     const stamp = write.captured.document;
     ports.document.stamp(editStamp({ rev: stamp.rev, lastEditedBy: stamp.lastEditedBy, lastEditedAt: stamp.lastEditedAt }));
     ports.deferred.setBaseline(write.published, "saveDoc: the bytes just written");
-    if (write.landed) {
-      ports.location.amendHome(write.landed.home, { diskBase: write.published, lastModified: write.landed.lastModified });
-    }
+    if (write.landed) recordLanding(write.landed, write.published);
     adoptSavedCopyDocId(write.forkDocId, write.docIdAtSave, true);
     const links = write.links && write.links.length ? write.links : null;
     const relinked = links ? ports.history.amendRows(function (rows) { return pathVideoLinks(rows, links); }) : "unchanged";
@@ -73,7 +76,7 @@ export function createSaveCompletion<B, P extends B = B>(ports: SaveCompletionPo
     if (named && relinked !== "refused" && ports.saves.changes() === savedChanges) ports.saves.confirmSavedNow();
   }
 
-  return Object.freeze({ confirmWrite, adoptSavedCopyDocId });
+  return Object.freeze({ confirmWrite, recordLanding, adoptSavedCopyDocId });
 }
 
 export interface ImportCompletionPorts {

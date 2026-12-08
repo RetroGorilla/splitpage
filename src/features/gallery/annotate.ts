@@ -1,6 +1,6 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { slotPoster } from "../common/gallery.ts";
-import { ANNOTATION_COLORS, annotateGallerySlot, normalizeMarks, rowSlots, slotOriginal } from "../../core/document/gallery.ts";
+import { ANNOTATION_COLORS, MAX_MARKS, annotateGallerySlot, normalizeMarks, rowSlots, slotOriginal } from "../../core/document/gallery.ts";
 import { cappedLongText, codePointPrefix } from "../../core/document/text-policy.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
@@ -237,7 +237,7 @@ function redraw() {
   ctx.clearRect(0, 0, c.width, c.height);
   const skip = ed.text ? ed.text.index : -1;
   const list = ed.marks.filter(function (m, i) { return i !== skip; });
-  if (ed.gesture && ed.gesture.kind === "draw") list.push(ed.gesture.mark);
+  if (ed.gesture?.kind === "draw" && ed.marks.length < MAX_MARKS) list.push(ed.gesture.mark);
   drawMarks(ctx, list, c.width, c.height);
 }
 
@@ -424,6 +424,8 @@ function onPointerDown(e: PointerEvent) {
     focusTool();
     if (tool === "text") return;
   }
+  const labelAt = tool === "text" ? textAt(p.x, p.y) : -1;
+  if (ed.marks.length >= MAX_MARKS && tool !== "eraser" && labelAt === -1) return;
   try { frameEl().setPointerCapture(e.pointerId); } catch (err) { }
   if (tool === "pen" || tool === "highlight") {
     ed.gesture = { kind: "draw", id: e.pointerId, last: p,
@@ -433,10 +435,9 @@ function onPointerDown(e: PointerEvent) {
     ed.gesture = { kind: "erase", id: e.pointerId, last: p, removed: false };
     eraseAt(p.x, p.y);
   } else if (tool === "text") {
-    const at = textAt(p.x, p.y);
-    ed.gesture = at === -1
+    ed.gesture = labelAt === -1
       ? { kind: "place", id: e.pointerId, at: p }
-      : { kind: "text", id: e.pointerId, index: at, start: p, x: (ed.marks[at] as LabelMark).x, y: (ed.marks[at] as LabelMark).y, moved: false };
+      : { kind: "text", id: e.pointerId, index: labelAt, start: p, x: (ed.marks[labelAt] as LabelMark).x, y: (ed.marks[labelAt] as LabelMark).y, moved: false };
   }
 }
 
@@ -488,7 +489,7 @@ function onPointerUp(e: PointerEvent) {
   if (!g || e.pointerId !== g.id) return;
   ed.gesture = null;
   frameEl().classList.remove("is-moving");
-  if (g.kind === "draw") {
+  if (g.kind === "draw" && ed.marks.length < MAX_MARKS) {
     if (e.type === "pointerup") {
       const p = pointOf(e);
       if (Math.hypot(p.x - g.last.x, p.y - g.last.y) >= STEP_PX && g.mark.points.length < MAX_POINTS * 2) {
@@ -497,7 +498,7 @@ function onPointerUp(e: PointerEvent) {
     }
     remember();
     ed.marks.push(g.mark);
-  } else if (g.kind === "place") {
+  } else if (g.kind === "place" && ed.marks.length < MAX_MARKS) {
     startText(-1, g.at);
   } else if (g.kind === "text" && !g.moved) {
     startText(g.index);
@@ -669,7 +670,9 @@ function paintTools() {
   (document.getElementById("annotate-redo") as HTMLButtonElement).disabled = !ed.redo.length;
   (document.getElementById("annotate-clear") as HTMLButtonElement).disabled = !ed.marks.length && !ed.text;
   (document.getElementById("annotate-done") as HTMLButtonElement).disabled = !ed.ready || ed.saving;
-  if (ed.ready && !ed.saving) setStatus(HINTS[tool] || "");
+  if (ed.ready && !ed.saving) {
+    setStatus(ed.marks.length >= MAX_MARKS ? `This picture has ${MAX_MARKS} marks. Erase a mark to add another.` : HINTS[tool]);
+  }
 }
 
 function setStatus(text: string) {

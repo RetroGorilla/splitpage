@@ -15,6 +15,7 @@ export interface Arrival<D> {
 
 export interface Opening<D> extends Arrival<D> {
   readonly writtenOut?: boolean | undefined;
+  readonly reload?: boolean;
   readonly onGalleryOverflow?: ReportGalleryOverflow;
 }
 
@@ -54,8 +55,8 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
     return !!ports.history.keep(arrival.keep);
   }
 
-  function arrive(doc: ValidatedDocument, forkedFrom: string | null, kept: boolean): Arrived {
-    ports.live.assign(doc);
+  function arrive(doc: ValidatedDocument, forkedFrom: string | null, kept: boolean, reload?: boolean): Arrived {
+    ports.live.assign(doc, reload);
     return Object.freeze({ document: doc, forkedFrom: forkedFrom, kept: kept });
   }
 
@@ -69,7 +70,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
   function open(opening: Opening<D>): Arrived {
     const doc = enter(opening.from, opening.onGalleryOverflow);
     const kept = keep(opening);
-    return settle(opening, doc, opening.writtenOut, arrive(doc, null, kept));
+    return settle(opening, doc, opening.writtenOut, arrive(doc, null, kept, opening.reload));
   }
 
   function startNew(arrival: Arrival<D>): Arrived {

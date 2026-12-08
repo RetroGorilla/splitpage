@@ -294,6 +294,51 @@ test("a read-only SyncStatus(0) refusal does not clear the pending journal entry
   assert.equal(relay.status().pendingChangeCount > 0, true);
 });
 
+test("a refused reconnect reply keeps its offline entries until a later reply is applied", { timeout: 20_000 }, async t => {
+  const state = seedTwoBeats();
+  let refuse = true;
+  const kit = await openRelayFixture(t, {
+    async onLoadDocument() { return state; },
+    async onAuthenticate({ connectionConfig }) { connectionConfig.readOnly = refuse; }
+  });
+  const bridge = kit.bridge();
+  const address = await bridge.listen();
+  const { signals } = kit;
+
+  const writer = openNativeSession({ kind: "state", state }, JOURNAL_OPTIONS);
+  writer.subscribe(() => signals.notify());
+  typeAt(writer, 0, "offline ", "B");
+  assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
+  const notices: ReturnType<typeof writer.offlineNotice>[] = [];
+  const relay = openNativeRelay(writer, {
+    url: address, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
+    onEvent(event) {
+      if (event.kind === "synced") {
+        try { notices.push(writer.offlineNotice("returning")); } finally { relay.releaseOfflineGate(); }
+      }
+      signals.notify();
+    }
+  });
+  t.after(() => relay.close());
+  await signals.until(() => notices.length === 1 && relay.status().firstSyncDone || undefined);
+  assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
+
+  refuse = false;
+  const peer = kit.copy();
+  await signals.until(() => peer.relay.status().firstSyncDone || undefined);
+  assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
+  await signals.until(() => !writer.document().rows.some(row => row.id === "B") || undefined);
+  assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
+
+  bridge.links[0]?.cut();
+  await signals.until(() => notices.length === 2 || undefined);
+  const clashes = notices[1] ?? [];
+  assert.deepEqual(clashes.map(clash => clash.id), ["B"]);
+  assert.equal(clashes[0]?.possibleRemoval, true);
+  assert.equal(clashes[0]?.mine?.narration.map(run => run.text).join(""), "offline beta");
+  assert.equal(writer.pendingEdits?.hasPending(), false);
+});
+
 test("a known viewer sends neither retained edits nor new local changes over its socket", { timeout: 20_000 }, async t => {
   const state = seedTwoBeats();
   const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });

@@ -1,6 +1,6 @@
 import { mountFileSaving } from "../../application/save/file-saving.ts";
 import type { FileSavingDeferredPorts, FileSavingMount, FileSavingPorts } from "../../application/save/file-saving-ports.ts";
-import { checkFileConflict, existingTarget, isAbort, pickTarget, writeToHandle } from "../../adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, holdsWrite, isAbort, pickTarget, writeToHandle } from "../../adapters/files/file-target.ts";
 import type { FileHandle, SaveDialogs } from "../../adapters/files/file-target.ts";
 import { rememberLastFileHandle } from "../../adapters/files/last-file.ts";
 import { saveDialogs } from "../../adapters/files/save-dialogs.ts";
@@ -58,7 +58,8 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
       checkConflict: (handle, lastModified) => checkFileConflict(handle as FileHandle, lastModified),
-      write: (handle, body) => writeToHandle(handle as FileHandle, body),
+      write: (handle, body, stillSaving) => writeToHandle(handle as FileHandle, body, stillSaving),
+      holds: (handle, body, lastModified) => holdsWrite(handle as FileHandle, body, lastModified),
       isAbort
     },
     delivery: fileDelivery,

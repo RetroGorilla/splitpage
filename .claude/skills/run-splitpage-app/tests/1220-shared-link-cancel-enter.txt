@@ -1,0 +1,17 @@
+open
+wait window.__sharedTest && document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Shared link cancel',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello world'}],comments:[]})],'link-cancel.splitpage'))
+wait F.state().title === 'Shared link cancel'
+eval S.enter()
+expect S.read().peer?.rows[0].audioText === 'Hello world'
+eval window.cell=document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');cell.focus();getSelection().setBaseAndExtent(cell.firstChild,0,cell.firstChild,5);true
+jsclick #rows .audio-cell [data-cmd="link"]
+wait !document.querySelector('#rows .audio-cell .link-popover').hidden
+type example.com
+eval window.cancel=document.querySelector('#rows .audio-cell [data-action="link-cancel"]');cancel.focus();true
+expect document.activeElement === cancel
+key Enter
+wait document.querySelector('#rows .audio-cell .link-popover').hidden
+expect S.read().app.rows[0].audioText === 'Hello world'
+expect S.read().peer.rows[0].audioText === 'Hello world'
+quit

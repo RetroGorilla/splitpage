@@ -150,7 +150,8 @@ function createDocumentIpc({
 
     ipcOn("splitpage:draft-restore-done", (event, payload) => {
       const tab = tabOf(event);
-      if (!tab || !draftStore()) return;
+      const store = draftStore();
+      if (!tab || !store) return;
       const outcome = payload && typeof payload.outcome === "string" ? payload.outcome : "";
       const action = restoreDoneAction(outcome);
       if (action === "open") {
@@ -158,7 +159,9 @@ function createDocumentIpc({
         return;
       }
       if (action === "release") {
-        try { (draftStore() as ReturnType<typeof createDraftStore>).release(tab.id); } catch { }
+        try { store.release(tab.id); } catch { }
+      } else if (action === "separate") {
+        store.keepDraftSeparately(tab.id);
       }
       tab.pendingPayload = null;
     });

@@ -15,7 +15,7 @@ export const NO_DESTINATION: DocumentDestination = Object.freeze({ kind: "none" 
 
 export interface LiveDocumentPort {
   readonly current: DocumentReader["current"];
-  readonly assign: (doc: NonNullable<ReturnType<StandaloneDocumentSession["adopt"]>>) => void;
+  readonly assign: (doc: NonNullable<ReturnType<StandaloneDocumentSession["adopt"]>>, reload?: boolean) => void;
 }
 
 export interface DestinationPort<D> {

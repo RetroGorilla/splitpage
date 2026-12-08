@@ -121,6 +121,41 @@ for (const [kind, make] of Object.entries(BACKENDS)) {
     assert.equal(r2.stored, true);
   });
 
+  const fullBucket = async (store) => {
+    for (let i = 1; i <= 50; i++) await store.put(DOC_A, meta("s" + String(i).padStart(3, "0"), 1000 + i * 10), body("n" + String(i).padStart(3, "0"), 50));
+    return ids(store, DOC_A);
+  };
+
+  for (const at of ["put", "commit"]) {
+    it(`a quota refusal (at ${at}) never evicts a newer snapshot to admit an older import`, async () => {
+      const { store, backend } = fixture();
+      const before = await fullBucket(store);
+      const bodies = await backend.bodyCount();
+      backend.failNext(at, "quota", 1);
+      const r = await store.put(DOC_A, meta("old", 5), body("old", 50), { imported: true });
+      assert.equal(r.stored, false);
+      assert.deepEqual(await ids(store, DOC_A), before);
+      assert.equal(await backend.bodyCount(), bodies);
+      backend.clearFaults();
+      backend.failNext(at, "quota", 1);
+      const r2 = await store.put(DOC_A, meta("s051", 1), body("n051", 50));
+      assert.deepEqual([r2.stored, r2.evicted], [true, 1], "an ordinary put still makes room after the refused import");
+    });
+
+    it(`a quota refusal (at ${at}) for an import inside the kept set takes only the oldest`, async () => {
+      const { store, backend } = fixture();
+      const before = await fullBucket(store);
+      backend.failNext(at, "quota", 1);
+      const r = await store.put(DOC_A, meta("m025", 1255), body("m025", 50), { imported: true });
+      assert.deepEqual([r.stored, r.evicted], [true, 1]);
+      const after = await ids(store, DOC_A);
+      assert.deepEqual(after.filter((id) => id !== "m025"), before.filter((id) => id !== "s001"));
+      assert.equal(after.length, 50);
+      assert.equal((await store.get(DOC_A, "m025")).meta.atMs, 1255);
+      assert.equal(await backend.bodyCount(), 50);
+    });
+  }
+
   it("a non-quota failure is 'io' and leaves no body behind", async () => {
     const { store, backend } = fixture();
     backend.failNext("commit", "io", 1);

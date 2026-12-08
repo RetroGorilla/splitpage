@@ -7,11 +7,13 @@ export interface KeyChord {
 
 export interface KeyInput {
   readonly key?: string | undefined;
+  readonly code?: string | undefined;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly shiftKey: boolean;
   readonly altKey: boolean;
   readonly isComposing?: boolean;
+  readonly getModifierState?: (key: string) => boolean;
 }
 
 export interface KeyedAction {
@@ -27,6 +29,8 @@ export interface ChordReader {
 
 const MODIFIERS: readonly string[] = Object.freeze(["mod", "shift", "alt"]);
 const FUNCTION_KEY = /^f([1-9]|1[0-9]|2[0-4])$/i;
+const NON_LATIN_LETTER = /^(?!\p{Script=Latin})\p{Letter}$/u;
+const PHYSICAL_LETTER = /^Key([A-Z])$/;
 
 export function parseChord(text: string): KeyChord {
   const parts = text.split("+").map((p) => p.trim()).filter((p) => p !== "");
@@ -63,16 +67,20 @@ export function createChordReader(): ChordReader {
     }
     return chord;
   };
+  const findAction = (actions: readonly KeyedAction[], input: KeyInput): KeyedAction | null =>
+    actions.find(action => action.keys.some(k => chordMatches(chordFor(k), input))) ?? null;
   return {
     chordKey(text) {
       const chord = chordFor(text);
       return [chord.mod ? "mod" : "", chord.alt ? "alt" : "", chord.shift ? "shift" : "", chord.key].filter((p) => p !== "").join("+");
     },
     actionForKey(actions, input) {
-      for (const action of actions) {
-        if (action.keys.some((k) => chordMatches(chordFor(k), input))) return action;
-      }
-      return null;
+      const direct = findAction(actions, input);
+      if (direct || input.isComposing || !input.key || !NON_LATIN_LETTER.test(input.key) || input.getModifierState?.("AltGraph")) return direct;
+      const key = PHYSICAL_LETTER.exec(input.code ?? "")?.[1];
+      if (!key) return null;
+      const { ctrlKey, metaKey, altKey, shiftKey } = input;
+      return findAction(actions, { key, ctrlKey, metaKey, altKey, shiftKey });
     }
   };
 }

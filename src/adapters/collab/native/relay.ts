@@ -188,7 +188,9 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
 
     let offlineThrough = journal?.hasPending() ? journal.through() : 0;
     let maxBlockedConfirmation = 0;
+    let refusedReconnect = false;
     releaseGate = () => {
+      if (refusedReconnect) return;
       const gate = Math.max(offlineThrough, maxBlockedConfirmation);
       if (gate <= 0) return;
       offlineThrough = 0;
@@ -256,6 +258,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         unsent = false;
         sent();
         if (journal?.hasPending()) offlineThrough = Math.max(offlineThrough, journal.through());
+        refusedReconnect = false;
         pendingSends.push({ kind: "reconnect" });
       },
       onConnectedUpdateSent() {
@@ -277,6 +280,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       onSyncStatus(applied: boolean) {
         const entry = pendingSends.shift();
         if (!applied) {
+          if (entry?.kind === "reconnect") refusedReconnect = true;
           refusedWrite = true;
           clearBarrier();
           setServerSaved(false);
@@ -469,11 +473,12 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     emit({ kind: "session-replaced", session: current, undoHistory: "fresh" });
   }
 
-  function reconnectWithToken(next: string): void {
+  function reconnectWithToken(next: string, nextReadOnly = readOnly): void {
     if (closing || current.isClosingOrClosed()) throw new Error("The shared session is closing.");
     if (!publicationStopped) provider.destroy();
     credentialGeneration++;
     token = next;
+    readOnly = nextReadOnly;
     publicationStopped = false;
     updateStatus(initialStatus);
     provider = attach(current);
