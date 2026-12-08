@@ -537,7 +537,7 @@ for (const failure of ["throw", "cancel"]) {
   }));
 }
 
-rightToday("F5-replaced","a save waiting behind a running save is dropped when the document is replaced, not run against the replacement", beat(async () => {
+rightToday("F5-replaced", "a save waiting behind a running save is dropped when the document is replaced, not run against the replacement", beat(async () => {
   const target = await firstSaveInFlight();
   document.getElementById("save-error-retry").click();
   await turns(20);
