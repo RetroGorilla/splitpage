@@ -15,10 +15,10 @@ import type { ValidatedDocument } from "../../../src/core/document/validated.ts"
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { readOperation } from "../../../src/core/collab/read-operation.ts";
 import {
-  adoptReplacement, adoptShared, currentCapabilities, currentDocument, heldDocument, liveSession, onDocumentReplaced,
-  onSessionChange, runCommand, sharedRecoverySession, sharedSession, standaloneSession, startSessionBridge
+  adoptReplacement, adoptShared, currentCapabilities, currentDocument, heldDocument, landStandalone, liveSession, onDocumentReplaced,
+  onSessionChange, runCommand, saveDocumentLifetime, sharedRecoverySession, sharedSession, standaloneSession, startSessionBridge
 } from "../../../src/bootstrap/wiring/session-owner.ts";
-import type { SharedOwnerPorts } from "../../../src/bootstrap/wiring/session-owner.ts";
+import type { OwnerSwap, SharedOwnerPorts } from "../../../src/bootstrap/wiring/session-owner.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeClock } from "../session-fakes.ts";
 import { fakeReplica, sharedCommand } from "./shared-session-support.ts";
@@ -90,12 +90,13 @@ interface Entered {
   readonly replica: FakeReplica;
   readonly given: () => SharedOwnerPorts;
   readonly owner: () => SharedDocumentSession;
+  readonly swap: OwnerSwap;
 }
 
 function enter(replica: FakeReplica = fakeReplica()): Entered {
   let given: SharedOwnerPorts | null = null;
   let owner: SharedDocumentSession | null = null;
-  adoptShared(ports => {
+  const swap = adoptShared(ports => {
     given = ports;
     owner = createSharedSession({
       replica: replica.port, entry: ports.entry, undo: { record: () => {} },
@@ -105,7 +106,7 @@ function enter(replica: FakeReplica = fakeReplica()): Entered {
     return owner;
   }, capabilities("shared"));
   return {
-    replica,
+    replica, swap,
     given: () => { if (!given) throw new Error("not built"); return given; },
     owner: () => { if (!owner) throw new Error("not built"); return owner; }
   };
@@ -289,6 +290,31 @@ test("D3, D37: leaving without the standalone capabilities is refused by name; w
     assert.deepEqual(currentCapabilities().edit(), { allowed: false, reason: "read only" });
     assert.equal(entered.replica.observers(), 0);
     assert.equal(standaloneSession().held()?.title, "Left");
+  } finally { made.stop(); }
+});
+
+test("a refused shared entry puts the previous document back with its own save lifetime", () => {
+  const made = start();
+  try {
+    const before = saveDocumentLifetime();
+    const entered = enter();
+    assert.notEqual(saveDocumentLifetime(), before, "setup: entering starts a new lifetime");
+    entered.swap.restore();
+    assert.deepEqual([sharedSession(), currentDocument()?.title], [false, "Local 2"]);
+    assert.equal(saveDocumentLifetime(), before, "a save that was running for the document put back still belongs to it");
+  } finally { made.stop(); }
+});
+
+test("a refused standalone landing puts the shared document back with its own save lifetime", () => {
+  const made = start();
+  try {
+    hydrated(made);
+    const shared = saveDocumentLifetime();
+    const landed = landStandalone(migrateRows(projection("Left"), made.migration.ports), capabilities("standalone"));
+    assert.notEqual(saveDocumentLifetime(), shared, "setup: landing starts a new lifetime");
+    landed.restore();
+    assert.deepEqual([sharedSession(), currentDocument()?.title], [true, "Shared"]);
+    assert.equal(saveDocumentLifetime(), shared, "a save that was running for the shared document still belongs to it");
   } finally { made.stop(); }
 });
 

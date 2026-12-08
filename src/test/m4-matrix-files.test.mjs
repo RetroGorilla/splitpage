@@ -36,6 +36,8 @@ const { keepSnapshot, openDocument } = await import("../bootstrap/wiring/transit
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
 const { cloneState } = await import("../core/document/clone.ts");
+const { startNewScript } = await import("../bootstrap/wiring/file-menu-controls.ts");
+const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
 
 after(closeApp);
 
@@ -660,6 +662,83 @@ for (const stage of ["createWritable", "write"]) {
     assert.equal(homeModule.currentHome().handle, other.handle);
   }));
 }
+
+async function replaceUntitled(replacement, other, ticket) {
+  if (replacement === "opening another file") {
+    await openDocument({ kind: "file", file: await other.handle.getFile(), handle: other.handle, options: { silent: true } });
+    assert.equal(homeModule.currentHome().handle, other.handle, "setup: the other file is open");
+  } else if (replacement === "a new script") {
+    assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+  } else if (replacement === "a history restore") {
+    const card = document.createElement("button");
+    card.setAttribute("data-id", ticket.id);
+    assert.equal(await restoreSnapshotFromCard(card), "restored", "setup: the history version was restored");
+  } else if (replacement === "a session restore") {
+    const left = script("Left behind", { docId: ID("8") });
+    left.rows[0].audioText = "Typed before the crash.";
+    const draft = { header: { origin: { kind: "untitled" }, docIdWrittenOut: false, writtenAt: Date.now() - 60000 }, stateJson: JSON.stringify(left), ageMs: 60000 };
+    assert.equal(await applyTakenDraft(draft), "applied", "setup: the unsaved work was restored");
+  } else {
+    assert.equal(replacement, "nothing");
+  }
+}
+
+async function untitledSave(replacement, stage) {
+  const docId = ID("7");
+  useDocument(script("Untitled", { docId }));
+  const ticket = keepSnapshot("A point to go back to", cloneState(currentDocument()));
+  await ticket.done;
+  edit("Text from the replaced script.");
+  const copy = createHeldFileHandle({ name: "copy.splitpage" });
+  const other = heldFile(script("Other script", { docId: ID("9") }), "other.splitpage");
+  const gates = createGates();
+  gates.hold("picker");
+  window.showSaveFilePicker = async () => {
+    if (!stage) await gates.pass("picker");
+    return copy.handle;
+  };
+  if (stage) copy.holdOp(stage);
+  const saving = requestSave({ kind: "save" });
+  let before = null;
+  try {
+    if (stage) await copy.arrivedAt(stage);
+    else await gates.arrived("picker");
+    await replaceUntitled(replacement, other, ticket);
+    before = observed();
+  } finally {
+    gates.releaseAll("picker");
+    if (stage) copy.gates.releaseAll("file." + stage);
+  }
+  return { outcome: await saving, copy, other, before };
+}
+
+for (const replacement of ["opening another file", "a new script", "a history restore", "a session restore"]) {
+  test("an untitled script's Save writes nothing once " + replacement + " replaced it while the picker was open", { timeout: 6000 }, beat(async () => {
+    const { outcome, copy, before } = await untitledSave(replacement, null);
+    assert.equal(outcome.kind, "cancelled", "the save of the replaced script is cancelled");
+    assert.deepEqual(copy.calls.filter((call) => call === "createWritable" || call === "write" || call === "close"), [], "the picked file is never opened for writing");
+    assertSame(before, "replacement");
+  }));
+}
+
+for (const stage of ["createWritable", "write"]) {
+  test("an untitled script's Save stops before commit when the browser " + stage + " resumes after replacement", { timeout: 6000 }, beat(async () => {
+    const { outcome, copy, other } = await untitledSave("opening another file", stage);
+    assert.equal(copy.commits.length, 0);
+    assert.equal(copy.calls.includes("write"), stage === "write");
+    assert.equal(copy.calls.includes("close"), false);
+    assert.equal(outcome.kind, "cancelled");
+    assert.equal(homeModule.currentHome().handle, other.handle);
+  }));
+}
+
+test("an untitled script's Save control: with nothing replaced it writes the picked file and Save points at it", { timeout: 6000 }, beat(async () => {
+  const { outcome, copy } = await untitledSave("nothing", null);
+  assert.deepEqual(outcome, { kind: "saved", acknowledged: true });
+  assert.equal(JSON.parse(copy.text()).rows[0].audioText, "Text from the replaced script.");
+  assert.equal(homeModule.currentHome().handle, copy.handle);
+  assert.equal(unsavedChanges(), false);
+}));
 
 async function rollbackThenReopen(failure, reopen) {
   const projectText = (bytes) => JSON.parse(new TextDecoder().decode(bytes)).rows[0].audioText;
