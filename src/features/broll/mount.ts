@@ -25,7 +25,7 @@ export interface BrollPorts {
   readonly reset: () => void;
 }
 
-export function mountBroll(mount: { window: Window; ports: BrollPorts }): { dispose: () => void } {
+export function mountBroll(mount: { window: Window; ports: BrollPorts }): { deferPanelRender: () => boolean; dispose: () => void } {
   const win = mount.window;
   const doc = win.document;
   const ports = mount.ports;
@@ -37,6 +37,19 @@ export function mountBroll(mount: { window: Window; ports: BrollPorts }): { disp
   const life = createViewLifetime(win, (target) =>
     !!panel && current(panel) && (target === win || target === doc || current(target as HTMLElement)));
   const { listen } = life;
+  let pressing = false;
+  let renderHeld = false;
+  let heldTimer = 0;
+
+  function endPress(): void {
+    pressing = false;
+    if (!renderHeld || heldTimer) return;
+    heldTimer = win.setTimeout(() => {
+      heldTimer = 0;
+      if (life.active() && renderHeld && !pressing) ports.render();
+    }, 0);
+  }
+
   function rootListeners(root: HTMLElement): void {
     listen(root, "click", (event) => ports.click(event, root));
     listen(root, "change", ports.change);
@@ -46,6 +59,11 @@ export function mountBroll(mount: { window: Window; ports: BrollPorts }): { disp
   }
   if (panel) {
     rootListeners(panel);
+    listen(panel, "pointerdown", () => { pressing = true; }, true);
+    listen(win, "pointerup", endPress, true);
+    listen(win, "pointercancel", endPress, true);
+    listen(win, "blur", endPress);
+    life.release(() => { if (heldTimer) win.clearTimeout(heldTimer); });
     if (page) {
       rootListeners(page);
       listen(page, "change", (event) => {
@@ -90,6 +108,10 @@ export function mountBroll(mount: { window: Window; ports: BrollPorts }): { disp
     });
   }
   return {
+    deferPanelRender() {
+      renderHeld = life.active() && pressing;
+      return renderHeld;
+    },
     dispose(): void {
       if (!life.active()) return;
       life.dispose();
