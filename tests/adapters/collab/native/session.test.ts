@@ -15,6 +15,7 @@ import { nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts
 import type { NativeSessionChange, NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";
 import { scenesInOrder } from "../../../../src/core/document/scenes.ts";
+import { cellLength } from "../../../../src/core/text/runs.ts";
 import { arrangePackets, cells } from "./helpers.ts";
 import { AT, beatField, commentInput, replyInput } from "./record-harness.ts";
 import { structureScript } from "./structure-harness.ts";
@@ -533,6 +534,18 @@ test("finalizing a Markdown heading publishes once and replays its before and af
   assert.equal(redo.kind, "written");
   assert.deepEqual(redo.selection?.head, { target: body, offset: 0 });
   assert.deepEqual(session.document().rows.map(row => [row.id, row.audioText]), [["B", "Body"]]);
+});
+
+test("a shared Markdown heading holding a mention or a link stays narration with the mention and the link", t => {
+  for (const line of ['Kitchen with <span class="who-anchor" data-who="Ann" contenteditable="false">@Ann</span>', 'Visit <a href="https://example.com" target="_blank" rel="noopener">the site</a>']) {
+    const session = fromDocument({ A: "# " + line, B: "Body" });
+    t.after(session.close);
+    const step = session.commands.finalizeHeading("A", cellLength(cells("# " + line)), true);
+    assert.equal(step.kind, "written", line);
+    assert.equal(step.kind === "written" && step.notice, "A scene header can't hold mentions, links or B-roll.", line);
+    assert.equal(scenesInOrder(session.document())?.length ?? 0, 0, line);
+    assert.deepEqual(cells(session.document().rows[0]?.audioText ?? ""), cells(line), line);
+  }
 });
 
 for (const tail of ["", "Body"]) test("two peers finalizing the same Markdown heading converge with " + (tail ? "a tail" : "a new blank beat"), t => {
