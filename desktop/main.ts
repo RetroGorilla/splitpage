@@ -1274,7 +1274,7 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
     fileId: null,
     title: "",
     dirty: false,
-    pristine: true,
+    pristine: o.launchIntent?.type !== "restore-draft",
     docId: null,
     launchIntent: o.launchIntent || { type: "blank" },
     ready: false,
@@ -2348,7 +2348,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
