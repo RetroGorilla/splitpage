@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFileConflict, existingTarget, isAbort, pickTarget, writeToHandle } from "../../../src/adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, holdsWrite, isAbort, pickTarget, writeToHandle } from "../../../src/adapters/files/file-target.ts";
 import type { FileHandle, FileWritable } from "../../../src/adapters/files/file-target.ts";
 
 interface Fake extends FileHandle {
@@ -118,4 +118,14 @@ test("the file-change check tells a refused permission from a file it cannot fin
   }
   const missing = Object.assign(new Error("gone"), { name: "NotFoundError" });
   assert.deepEqual(await checkFileConflict(fakeHandle("gone.md", { stat: missing }), 42), { ok: false, current: null });
+});
+
+test("a write's stamp is tied to its bytes only when a fresh read finds that stamp with exactly those bytes", async () => {
+  const onDisk = (lastModified: number, text: string): Pick<FileHandle, "getFile"> => ({ getFile: async () => new File([text], "a.md", { lastModified }) });
+  assert.equal(await holdsWrite(onDisk(7, "body"), "body", 7), true);
+  assert.equal(await holdsWrite(onDisk(7, "other"), "body", 7), false, "another writer's bytes at the same stamp");
+  assert.equal(await holdsWrite(onDisk(9, "body"), "body", 7), false, "a newer stamp");
+  assert.equal(await holdsWrite(onDisk(7, "body"), "body", null), false, "an unknown stamp");
+  assert.equal(await holdsWrite(fakeHandle("a.md", { stat: 7 }), "body", 7), false, "a read with no text");
+  assert.equal(await holdsWrite(fakeHandle("a.md", { stat: new Error("gone") }), "body", 7), false, "a read that fails");
 });

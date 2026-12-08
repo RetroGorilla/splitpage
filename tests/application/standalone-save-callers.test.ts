@@ -14,7 +14,7 @@ const DESTINATIONS = {
   "application/save/coordinator.ts#SaveCoordinator.request": { "bootstrap/wiring/save-owners.ts": 1 },
   "application/save/file-saving-ports.ts#FileSaveTargets.pick": { "application/save/file-saving.ts": 1 },
   "application/save/file-saving-ports.ts#FileSaveTargets.write": { "application/save/file-saving.ts": 1 },
-  "application/save/file-saving-ports.ts#FileSavingPorts.files": { "application/save/file-saving.ts": 6 },
+  "application/save/file-saving-ports.ts#FileSavingPorts.files": { "application/save/file-saving.ts": 7 },
   "application/save/file-saving-ports.ts#FileSaveTargets.checkConflict": { "application/save/file-saving.ts": 1 },
   "application/save/file-saving.ts#writeDoc": { "application/save/file-saving.ts": 1 },
   "application/save/file-saving.ts#writeCaptured": { "application/save/file-saving.ts": 2 },

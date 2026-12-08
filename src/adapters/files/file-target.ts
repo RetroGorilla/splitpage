@@ -6,7 +6,7 @@ export interface FileWritable {
 export interface FileHandle {
   readonly name: string;
   readonly createWritable: () => Promise<FileWritable>;
-  readonly getFile: () => Promise<{ readonly lastModified: number }>;
+  readonly getFile: () => Promise<{ readonly lastModified: number; readonly text?: () => Promise<string> }>;
 }
 
 export type FileTarget<H extends FileHandle> =
@@ -67,6 +67,21 @@ export async function writeToHandle(handle: FileHandle, body: unknown): Promise<
   }
 }
 
+function hasFileTimestamp(lastModified: number | null | undefined): boolean {
+  return Boolean(lastModified);
+}
+
+export async function holdsWrite(handle: Pick<FileHandle, "getFile">, body: string, lastModified: number | null): Promise<boolean> {
+  if (!hasFileTimestamp(lastModified)) return false;
+  try {
+    const file = await handle.getFile();
+    if (file.lastModified !== lastModified || typeof file.text !== "function") return false;
+    return (await file.text()) === body;
+  } catch {
+    return false;
+  }
+}
+
 export type FileCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly current: { readonly lastModified: number } | null }
@@ -78,7 +93,7 @@ function permissionRefused(error: unknown): boolean {
 }
 
 export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFile">> | null | undefined, lastModified: number | null | undefined): Promise<FileCheck> {
-  if (!lastModified) return { ok: true };
+  if (!hasFileTimestamp(lastModified)) return { ok: true };
   let current: { readonly lastModified: number };
   try {
     current = await (handle as Pick<FileHandle, "getFile">).getFile();
@@ -86,7 +101,7 @@ export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFil
     if (permissionRefused(error)) return { ok: false, current: null, denied: true };
     return { ok: false, current: null };
   }
-  if (current.lastModified && current.lastModified !== lastModified) {
+  if (hasFileTimestamp(current.lastModified) && current.lastModified !== lastModified) {
     return { ok: false, current: current };
   }
   return { ok: true };

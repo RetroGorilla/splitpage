@@ -38,11 +38,13 @@ interface Disk extends FileSaveHandle {
   writes: number;
   changedOnDisk: boolean;
   fails: Error | null;
+  unstamped: boolean;
+  outsideAfterWrite: string | null;
   held: { readonly arrived: () => void; readonly released: Promise<void> } | null;
 }
 
 function disk(name: string, text = ""): Disk {
-  return { name, text, lastModified: 1000, writes: 0, changedOnDisk: false, fails: null, held: null };
+  return { name, text, lastModified: 1000, writes: 0, changedOnDisk: false, fails: null, unstamped: false, outsideAfterWrite: null, held: null };
 }
 
 function hold(target: Disk): { readonly arrived: Promise<void>; readonly release: () => void } {
@@ -196,7 +198,12 @@ function world(): World {
         target.text = body;
         target.lastModified += 1000;
         target.writes++;
-        return { lastModified: target.lastModified };
+        if (target.outsideAfterWrite !== null) { target.text = target.outsideAfterWrite; target.lastModified += 1000; }
+        return { lastModified: target.unstamped ? null : target.lastModified };
+      },
+      holds: (handle, body, lastModified) => {
+        const target = handle as Disk;
+        return Promise.resolve(target.text === body && target.lastModified === lastModified);
       },
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
@@ -697,6 +704,64 @@ test("disposal during a write: the stopped coordinator's save settles obsolete a
   assert.deepEqual(snapshot(w), before);
   assert.deepEqual(w.confirms, []);
   assert.deepEqual(w.toasts, ["Saved to a.splitpage"]);
+});
+
+test("a save that lands after a replacement kept its home records only the write's stamp and disk base on that home", async () => {
+  const w = world();
+  const a = disk("a.splitpage");
+  const home = open(w, a, OLD_ID, "One.");
+  edit(w, "Before.");
+  const held = hold(a);
+  const saving = request(w, "save");
+  await held.arrived;
+  w.session.adopt(script(OLD_ID, "Restored."));
+  const before = snapshot(w);
+  held.release();
+  assert.deepEqual(await saving, { kind: "obsolete", here: true });
+  assert.equal(w.location.home(), home);
+  assert.deepEqual(snapshot(w), { ...before, lastModified: 2000, diskBase: "Before." });
+  assert.equal(a.lastModified, 2000);
+  assert.deepEqual(w.confirms, []);
+  assert.deepEqual(await request(w, "save"), { kind: "saved", acknowledged: true });
+  assert.ok(a.text.includes("Restored."));
+});
+
+test("a save that lands after a replacement kept its home leaves that home alone when its stamp is unknown or belongs to another writer", async () => {
+  for (const landing of ["outside", "unstamped"] as const) {
+    const w = world();
+    const a = disk("a.splitpage");
+    const home = open(w, a, OLD_ID, "One.");
+    edit(w, "Before.");
+    if (landing === "outside") a.outsideAfterWrite = "Written by another program.";
+    else a.unstamped = true;
+    const held = hold(a);
+    const saving = request(w, "save");
+    await held.arrived;
+    w.session.adopt(script(OLD_ID, "Restored."));
+    const before = snapshot(w);
+    held.release();
+    assert.deepEqual(await saving, { kind: "obsolete", here: true }, landing);
+    assert.equal(w.location.home(), home, landing);
+    assert.deepEqual(snapshot(w), before, landing);
+    assert.equal(home.lastModified, 1000, landing);
+  }
+});
+
+test("a save that lands after the same file was reopened leaves the reopened home's stamp and disk base alone", async () => {
+  const w = world();
+  const a = disk("a.splitpage");
+  open(w, a, OLD_ID, "One.");
+  edit(w, "Before.");
+  const held = hold(a);
+  const saving = request(w, "save");
+  await held.arrived;
+  const reopened = open(w, a, OLD_ID, "One.");
+  const before = snapshot(w);
+  held.release();
+  assert.deepEqual(await saving, { kind: "obsolete", here: true });
+  assert.equal(w.location.home(), reopened);
+  assert.deepEqual(snapshot(w), before);
+  assert.equal(reopened.lastModified, 1000);
 });
 
 test("history that never resolves: a forked Save As still settles saved, and a forked obsolete one still settles obsolete", async () => {

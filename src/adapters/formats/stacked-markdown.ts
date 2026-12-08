@@ -29,11 +29,19 @@ function lineBreakKeepingSpaces(state: StateInline, silent: boolean): boolean {
   return true;
 }
 
+function backslashBreakKeepingSpaces(state: StateInline, silent: boolean): boolean {
+  if (state.src.charCodeAt(state.pos) !== 0x5c || state.src.charCodeAt(state.pos + 1) !== 0x0a) return false;
+  if (!silent) state.push("hardbreak", "br", 0);
+  state.pos += 2;
+  return true;
+}
+
 function stackedParser(): MarkdownIt {
   const md = markdownit("default", { html: true, linkify: false, typographer: false });
   md.disable(["linkify", "backticks", "image", "autolink", "entity", "text_join"]);
   // why: a cell keeps the spaces round its line breaks; CommonMark's paragraph rule would drop them.
   md.inline.ruler.at("newline", lineBreakKeepingSpaces);
+  md.inline.ruler.before("escape", "backslash_break", backslashBreakKeepingSpaces);
   md.normalizeLink = function (url: string): string { return url; };
   md.validateLink = function (url: string): boolean { return safeHref(url) !== null; };
   return md;
@@ -106,6 +114,8 @@ function unpairedAsText(pieces: Piece[]): void {
 export function stackedAudioCell(md: string): Run[] {
   return importCues(stackedMarkdownCell(md, true), true);
 }
+
+export const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
 
 const UNSIGNED_MARKER = "<!-- CommonMark -->";
 const SIGNED_META_RE = /^(_.*)<!-- CommonMark sha256:([0-9a-f]{64}) -->_$/;
