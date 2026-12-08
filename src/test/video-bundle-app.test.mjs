@@ -201,53 +201,65 @@ test("Cancel on the wait for a copy that never answers ends the Save As at once,
   }
 });
 
-test("a move that beats Cancel relinks the video when its reply arrives during a Save As retry", { timeout: 10000 }, async () => {
-  setAutoSaveEnabled(false);
-  const fake = window.__desktopTest.makeFakeBackend();
-  const moveReply = Promise.withResolvers();
-  const moveStarted = Promise.withResolvers();
-  const picker = Promise.withResolvers();
-  const pickerOpened = Promise.withResolvers();
-  let picked = false;
-  fake.moveVideoFile = (_token, job) => {
-    moveStarted.resolve(job);
-    return moveReply.promise;
-  };
-  window.__desktopTest.setBackend(fake);
-  try {
-    const before = await openFromDesktop(fake, script("Episode 12", ID("6")), "Episode 12.splitpage");
-    fake.saveFileDialog = () => {
-      picked = true;
-      pickerOpened.resolve();
-      return picker.promise;
+for (const cancelAt of ["file picker", "bundle choice"]) {
+  test(`a move that beats Cancel relinks the video when its reply arrives during the Save As retry's ${cancelAt}`, { timeout: 10000 }, async () => {
+    setAutoSaveEnabled(false);
+    const fake = window.__desktopTest.makeFakeBackend();
+    const moveReply = Promise.withResolvers();
+    const moveStarted = Promise.withResolvers();
+    const picker = Promise.withResolvers();
+    const pickerOpened = Promise.withResolvers();
+    const choosingBundle = cancelAt === "bundle choice";
+    const doc = script("Episode 12", ID("6"));
+    if (choosingBundle) doc.rows.push({ ...bundledScript(ID("6")).rows[0], id: "r2" });
+    let picked = false;
+    fake.moveVideoFile = (_token, job) => {
+      moveStarted.resolve(job);
+      return moveReply.promise;
     };
-    videoFiles.grant(new File([new Uint8Array(DROP.size)], DROP.name, { type: "video/mp4" }), LINK);
-    offerBundleAfterDrop("r1", [DROP], null);
-    document.getElementById("bundle-move").click();
-    const job = await moveStarted.promise;
-    const saving = saveDoc({ saveAs: true });
-    await new Promise((resolve) => setImmediate(resolve));
-    document.getElementById("bundle-cancel").click();
-    await saving;
-    assert.ok(fake._bundleCancels?.includes(job), "Cancel reaches the move job");
-    assert.equal(picked, false, "cancelling the wait stops the first Save As");
+    fake.planBundleSave = async () => ({ ok: true, plan: { from: "Episode 12 files", to: "Copy files", files: 1, bytes: 4, copyBytes: 4, linkable: true } });
+    window.__desktopTest.setBackend(fake);
+    try {
+      const before = await openFromDesktop(fake, doc, "Episode 12.splitpage");
+      const saveFileDialog = fake.saveFileDialog;
+      fake.saveFileDialog = (opts) => {
+        picked = true;
+        pickerOpened.resolve();
+        return choosingBundle ? saveFileDialog.call(fake, opts) : picker.promise;
+      };
+      videoFiles.grant(new File([new Uint8Array(DROP.size)], DROP.name, { type: "video/mp4" }), LINK);
+      offerBundleAfterDrop("r1", [DROP], null);
+      document.getElementById("bundle-move").click();
+      const job = await moveStarted.promise;
+      const saving = saveDoc({ saveAs: true });
+      await new Promise((resolve) => setImmediate(resolve));
+      document.getElementById("bundle-cancel").click();
+      await saving;
+      assert.ok(fake._bundleCancels?.includes(job), "Cancel reaches the move job");
+      assert.equal(picked, false, "cancelling the wait stops the first Save As");
 
-    const retry = saveDoc({ saveAs: true });
-    await pickerOpened.promise;
-    moveReply.resolve({ ok: true, name: "take one (2).mp4", outcome: "moved" });
-    await new Promise((resolve) => setImmediate(resolve));
-    picker.resolve(null);
-    await retry;
+      const retry = saveDoc({ saveAs: true });
+      await pickerOpened.promise;
+      if (choosingBundle) {
+        assert.ok(await until(() => !document.getElementById("bundle-save-modal").hidden));
+        assert.notEqual(homeModule.currentHome().handle, before);
+      }
+      moveReply.resolve({ ok: true, name: "take one (2).mp4", outcome: "moved" });
+      await new Promise((resolve) => setImmediate(resolve));
+      if (choosingBundle) document.getElementById("bundle-save-cancel").click();
+      else picker.resolve(null);
+      await retry;
 
-    assert.equal(homeModule.currentHome().handle, before);
-    assert.deepEqual(linkIn(currentDocument()), { kind: "bundled", name: "take one (2).mp4" });
-  } finally {
-    picker.resolve(null);
-    moveReply.resolve({ ok: false, code: "CANCELLED" });
-    window.__desktopTest.restoreBackend();
-    document.getElementById("toast-host").replaceChildren();
-  }
-});
+      assert.equal(homeModule.currentHome().handle, before);
+      assert.deepEqual(linkIn(currentDocument()), { kind: "bundled", name: "take one (2).mp4" });
+    } finally {
+      picker.resolve(null);
+      moveReply.resolve({ ok: false, code: "CANCELLED" });
+      window.__desktopTest.restoreBackend();
+      document.getElementById("toast-host").replaceChildren();
+    }
+  });
+}
 
 test("a drop that lands while a Save As writes gets no prompt and keeps its path when the write fails", async () => {
   setAutoSaveEnabled(false);

@@ -141,6 +141,7 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
   let asking: Offer[] = [];
   const pending: Copy[] = [];
   const drainWaiters: ((drained: boolean) => void)[] = [];
+  const relinkAfterSave: (() => void)[] = [];
   let carrying: string | null = null;
   let jobs = 0;
   let saving = 0;
@@ -266,13 +267,15 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
     ports.viewer.refresh();
   }
 
-  function copied(c: Copy, res: DesktopBundleCopy | DesktopBundleMove): void {
+  function copied(c: Copy, res: DesktopBundleCopy | DesktopBundleMove, moved: boolean): void {
     if (res.ok) {
-      const moved = "outcome" in res && res.outcome === "moved";
-      if (c.created && moved) ports.files.movedPath(c.video.path);
       // why: a Save As stopped waiting for this copy, so its bytes may already be captured without the link
       if (c.cancelled && saving && !moved) return;
-      if (!ports.ownership.stillOwns(c.offer.ctx)) return;
+      if (!ports.ownership.stillOwns(c.offer.ctx)) {
+        // why: a cancelled Save As restores its original destination before the window ends
+        if (c.cancelled && saving && moved) relinkAfterSave.push(() => copied(c, res, moved));
+        return;
+      }
       // why: after a move the original is gone, so the link must follow the file whatever the session now allows
       const relinks = moved || (c.created ? ports.capability.bundles() : ports.capability.folders()).allowed;
       if (relinks && c.created) relinkPath(c.video.path, res.name);
@@ -343,7 +346,9 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
     if (!life.active()) return;
     const at = pending.indexOf(c);
     if (at !== -1) pending.splice(at, 1);
-    copied(c, res);
+    const moved = res.ok && "outcome" in res && res.outcome === "moved";
+    if (c.created && moved) ports.files.movedPath(c.video.path);
+    copied(c, res, moved);
     showNext();
     drained();
   }
@@ -495,7 +500,13 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
     answer("leave");
     creation.close();
     let open = true;
-    const end = function (): void { if (open) { open = false; saving--; creation.ready(); } };
+    const end = function (): void {
+      if (!open) return;
+      open = false;
+      saving--;
+      if (!saving) relinkAfterSave.splice(0).forEach((relink) => relink());
+      creation.ready();
+    };
     if (!busy()) return { drained: null, ask, end };
     tuck(false);
     showNext();
@@ -534,6 +545,7 @@ export function startVideoBundles(ports: VideoBundlePorts): VideoBundleMount {
       if (exporting) ports.files.cancelBundle(exporting.job);
       exporting = null;
       pending.length = 0;
+      relinkAfterSave.length = 0;
       carrying = null;
       drained();
       closeSaveAsk();
