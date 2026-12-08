@@ -129,6 +129,7 @@ function freshState(): PrompterState {
 
 let ports: PrompterFeaturePorts;
 const state = freshState();
+let beatRebuildFrame: number | null = null;
 let initialReadyTimer: TimerHandle | null = null;
 let voiceSession = 0;
 let wakeLockGen = 0;
@@ -170,6 +171,7 @@ export function trimPrompterCell(cell: CellInput): Run[] {
 
 
 export function buildPrompterContent(): void {
+  cancelBeatRebuild();
   const skippingShot = ports.state.skipsShot() || ports.viewFlags.hideShot();
   const doc = ports.document.current() as PrompterDoc;
   const membership = new Map<string, number>();
@@ -383,6 +385,7 @@ function releaseWakeLock(): void {
 }
 
 export function disposePrompterView(): void {
+  cancelBeatRebuild();
   setPrompterPlaying(false);
   stopVoiceFollow();
   releaseWakeLock();
@@ -484,12 +487,40 @@ export function cueBeatForCurrentPosition(): void {
 interface WordPlace {
   readonly rowIds: readonly string[];
   readonly offset: number;
+  readonly words: readonly string[];
+}
+
+function beatWords(start: number, end: number): string[] {
+  return state.promptWords.slice(start, end).map((word) => word.el.textContent ?? "");
 }
 
 function wordPlace(word: number): WordPlace | null {
   if (word < 0 || word >= state.promptWords.length || !state.beatRowIds.length) return null;
   const beat = beatAtWord(word);
-  return { rowIds: state.beatRowIds.slice(beat), offset: word - (state.beatWordStart[beat] as number) };
+  const start = state.beatWordStart[beat] as number;
+  return { rowIds: state.beatRowIds.slice(beat), offset: word - start, words: beatWords(start, state.beatWordEnd[beat] as number) };
+}
+
+function offsetAfterEdit(place: WordPlace, words: readonly string[]): number {
+  const { offset, words: before } = place;
+  const fromEnd = offset + words.length - before.length;
+  if (fromEnd >= 0 && before.slice(offset).every((word, i) => word === words[fromEnd + i])) return fromEnd;
+  const oldIndex = Math.min(offset, words.length - 1);
+  if (before.slice(0, offset).every((word, i) => word === words[i])) return oldIndex;
+
+  let best = oldIndex;
+  let bestScore = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] !== before[offset]) continue;
+    let score = 0;
+    if (offset > 0 && words[i - 1] === before[offset - 1]) score++;
+    if (offset + 1 < before.length && words[i + 1] === before[offset + 1]) score++;
+    if (score > bestScore || (score === bestScore && Math.abs(i - offset) < Math.abs(best - offset))) {
+      best = i;
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 function wordAtPlace(place: WordPlace): number {
@@ -498,7 +529,7 @@ function wordAtPlace(place: WordPlace): number {
     const beat = state.beatRowIds.indexOf(place.rowIds[i] as string);
     if (beat === -1) continue;
     const start = state.beatWordStart[beat] as number, end = state.beatWordEnd[beat] as number;
-    const word = i === 0 && end > start ? Math.min(start + place.offset, end - 1) : start;
+    const word = i === 0 && end > start ? start + offsetAfterEdit(place, beatWords(start, end)) : start;
     return Math.min(word, state.promptWords.length - 1);
   }
   return state.promptWords.length - 1;
@@ -536,9 +567,21 @@ function rebuildForBeatChange(): void {
   updatePrompterStatus();
 }
 
-function hearsBeatChange(change: ChangeSet): boolean {
-  return change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0 ||
-    change.cells.some((cell) => cell.field === "audioText" || cell.field === "status");
+function cancelBeatRebuild(): void {
+  if (beatRebuildFrame === null) return;
+  cancelAnimationFrame(beatRebuildFrame);
+  beatRebuildFrame = null;
+}
+
+function hearBeatChange(change: ChangeSet): void {
+  if (change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0) {
+    rebuildForBeatChange();
+  } else if (beatRebuildFrame === null && change.cells.some((cell) => cell.field === "audioText" || cell.field === "status")) {
+    beatRebuildFrame = requestAnimationFrame(() => {
+      beatRebuildFrame = null;
+      rebuildForBeatChange();
+    });
+  }
 }
 
 function advanceBeatAfterAutoPause(): void {
@@ -598,6 +641,7 @@ export function openPrompter(): void {
 }
 
 export function closePrompter(): void {
+  cancelBeatRebuild();
   setPrompterPlaying(false);
   stopVoiceFollow();
   stopHearingMicrophones();
@@ -1302,6 +1346,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     dismissSearch = null;
     disposePrompterView();
   }
+  cancelBeatRebuild();
   ports = nextPorts;
   prompterMirror = ports.preferences.prompterFlag("prompterMirror");
 
@@ -1331,7 +1376,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   }), (withdraw) => { withdrawHook = withdraw; });
 
   const stopDocumentChanges = ports.document.onChange(function (change) {
-    if (ports === nextPorts && ports.state.isOpen() && hearsBeatChange(change.changes)) rebuildForBeatChange();
+    if (ports === nextPorts && ports.state.isOpen()) hearBeatChange(change.changes);
   });
 
   const launch = readPrompterLaunch();

@@ -188,7 +188,12 @@ for (const skipFilmed of [false, true]) {
   });
 }
 
-function liveBeatHarness(t: TestContext, initial: { id: string; audioText: string; status?: string }[], beatMode: boolean) {
+function liveBeatHarness(
+  t: TestContext,
+  initial: { id: string; audioText: string; status?: string }[],
+  beatMode: boolean,
+  voice?: Partial<PrompterFeaturePorts["voice"]>
+) {
   harness();
   const rows = (list: typeof initial) => migrateRows({ rows: list }, fakeMigration().ports);
   const h = fakePrompterPorts(rows(initial));
@@ -203,7 +208,7 @@ function liveBeatHarness(t: TestContext, initial: { id: string; audioText: strin
     scrollHeight: { get: () => 400 + words().length * 100 }
   });
   let hear: SessionListener | null = null;
-  const runtime = startPrompter({ ...h.ports, document: { ...h.ports.document, onChange: (listener) => {
+  const runtime = startPrompter({ ...h.ports, voice: { ...h.ports.voice, ...voice }, document: { ...h.ports.document, onChange: (listener) => {
     hear = listener;
     return () => { hear = null; };
   } } });
@@ -222,12 +227,16 @@ test("Present shows a peer's rewrite of a beat and keeps the word on the reading
   const first = { id: "a", audioText: "One two." }, last = { id: "c", audioText: "Three four five." };
   const initial = [first, { id: "b", audioText: "Old line." }, last];
   const { runtime, scroller, words, change } = liveBeatHarness(t, initial, false);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
   const content = () => document.getElementById("prompter-content")?.textContent ?? "";
   try {
     runtime.openPrompter();
     scroller.scrollTop = 500;
     assert.equal(words()[5]?.textContent, "four");
     change([first, { id: "b", audioText: "A much longer new line." }, last], { cells: [{ rowId: "b", field: "audioText" }] });
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
     assert.match(content(), /A much longer new line\./);
     assert.doesNotMatch(content(), /Old line/);
     assert.equal(words()[8]?.textContent, "four");
@@ -239,6 +248,7 @@ test("Skip filmed drops a beat a peer marks Filmed while Present is open, and th
   const first = { id: "a", audioText: "One." }, last = { id: "c", audioText: "Three." };
   const initial = [first, { id: "b", audioText: "Two." }, last];
   const { runtime, change } = liveBeatHarness(t, initial, true);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
   const readout = () => document.getElementById("pp-scene-readout")?.textContent;
   const content = () => document.getElementById("prompter-content")?.textContent ?? "";
   try {
@@ -248,10 +258,97 @@ test("Skip filmed drops a beat a peer marks Filmed while Present is open, and th
     runtime.stepBeat(1);
     assert.equal(readout(), "Beat A.3 of 3");
     change([first, { id: "b", audioText: "Two.", status: "shot" }, last], { cells: [{ rowId: "b", field: "status" }] });
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
     assert.doesNotMatch(content(), /Two\./);
     assert.equal(readout(), "Beat A.3 of 3");
     runtime.stepBeat(-1);
     assert.equal(readout(), "Beat A.1 of 3");
+  } finally { runtime.dispose(); }
+});
+
+test("A peer edit in the cued beat keeps the word on the reading line", { timeout: 5000 }, (t) => {
+  const first = { id: "a", audioText: "First." };
+  const beat = { id: "b", audioText: "Once we reach this point we stop." };
+  const { runtime, scroller, words, change } = liveBeatHarness(t, [first, beat], true);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const replace = (audioText: string) => {
+    change([first, { ...beat, audioText }], { cells: [{ rowId: "b", field: "audioText" }] });
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
+  };
+  try {
+    runtime.openPrompter();
+    runtime.stepBeat(1);
+    scroller.scrollTop = 500;
+    assert.equal(words()[5]?.textContent, "point");
+
+    replace("New words Once we reach this point we stop.");
+    assert.equal(words()[7]?.textContent, "point");
+    assert.equal(scroller.scrollTop, 700);
+
+    replace("New words Once we reach this point we wait here.");
+    assert.equal(scroller.scrollTop, 700);
+
+    replace("Different start with a point ahead then reach this point we end.");
+    assert.equal(words()[10]?.textContent, "point");
+    assert.equal(scroller.scrollTop, 1000);
+
+    replace("An entirely new script has plenty of words for us to read.");
+    assert.equal(scroller.scrollTop, 1000);
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.2 of 2");
+  } finally { runtime.dispose(); }
+});
+
+test("Follow My Voice keeps the highlighted word when a peer adds words before it", { timeout: 5000 }, async (t) => {
+  const beat = { id: "a", audioText: "Once we reach this point we stop." };
+  class Recognition {
+    onstart: (() => void) | null = null;
+    onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
+    start() { this.onstart?.(); }
+    stop() {}
+  }
+  const recognition = new Recognition();
+  const { runtime, scroller, change } = liveBeatHarness(t, [beat], true, {
+    available: () => true, hasRelay: () => true, createRelay: () => recognition
+  });
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  scroller.scrollTo = () => {};
+  const highlightedWord = () => document.querySelector("#prompter-content .current-word")?.textContent;
+  try {
+    runtime.openPrompter();
+    await runtime.startVoiceFollow();
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: "reach this point" } }] });
+    assert.equal(highlightedWord(), "point");
+    change([{ ...beat, audioText: "New words " + beat.audioText }], { cells: [{ rowId: "a", field: "audioText" }] });
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
+    assert.equal(highlightedWord(), "point");
+    assert.equal(runtime.voiceActive(), true);
+  } finally { runtime.dispose(); }
+});
+
+test("Present rebuilds once with the latest text after 20 peer notices in one frame", { timeout: 5000 }, (t) => {
+  const beat = { id: "a", audioText: "Original text." };
+  const { runtime, words, change } = liveBeatHarness(t, [beat], false);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  try {
+    runtime.openPrompter();
+    const rebuilt = t.mock.fn();
+    runtime.onViewChange(rebuilt);
+    for (let i = 1; i <= 20; i++) {
+      change([{ ...beat, audioText: "Revision " + i + "." }], { cells: [{ rowId: "a", field: "audioText" }] });
+    }
+    assert.equal(rebuilt.mock.callCount(), 0);
+    assert.equal(frame.mock.callCount(), 1);
+    const rebuild = frame.mock.calls[0]?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
+    assert.equal(rebuilt.mock.callCount(), 1);
+    assert.deepEqual(words().map(word => word.textContent), ["Revision", "20."]);
   } finally { runtime.dispose(); }
 });
 
