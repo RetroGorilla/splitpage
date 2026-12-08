@@ -95,31 +95,44 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     readonly add?: (form: HTMLFormElement) => boolean;
   }): TagSheetView {
     const sheet = table(label);
-    let adding = false;
+    let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
     return {
       id, label,
       count: opts.count,
       supportsSelect: true,
       render(host, ctx) {
         lastCtx = ctx;
+        const docId = ports.document.current()?.docId ?? null;
+        if (draft && draft.docId !== docId) draft = null;
         const items = visible(ctx, opts.pool());
         const root = freshRoot(host, "tag-sheet-" + id);
         root.innerHTML = (items.length ? sheet.html(opts.groups(items), ctx) : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, opts.noun, opts.empty)) + '</div>') +
-          (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(adding) + '</div>' : "");
+          (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(draft !== null) + '</div>' : "");
+        if (draft) {
+          const form = root.querySelector<HTMLFormElement>("[data-add-form]");
+          if (draft.form && form) form.replaceWith(draft.form);
+          else draft.form = form;
+        }
         sheet.bind(root, ctx);
         const life = scoped(root);
         if (!life || !opts.add) return;
         life.listen(root, "click", event => {
           const act = (event.target as Element).closest<HTMLElement>("[data-add]")?.dataset["add"];
-          if (act === "start") { adding = true; ctx.render(); root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus(); }
-          else if (act === "cancel") { adding = false; ctx.render(); }
+          if (act === "start") {
+            draft = { docId, form: null };
+            ctx.render();
+            root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus();
+          } else if (act === "cancel") {
+            draft = null;
+            ctx.render();
+          }
         });
         life.listen(root, "submit", event => {
           const form = event.target as unknown as HTMLFormElement;
           if (!form.matches("[data-add-form]")) return;
           event.preventDefault();
           if (!opts.add?.(form)) return;
-          adding = false;
+          draft = null;
           ctx.render();
         });
       },

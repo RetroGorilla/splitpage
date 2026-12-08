@@ -216,7 +216,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     }
     if (kind !== nextKind) search.value = "";
     const scope = nextKind === null ? null : ports.getScope?.() ?? null;
-    if (!sameView || !nextView?.inspectItem || (inspection !== null && nextView.hasItem?.(inspection, scope) === false)) inspection = null;
+    const hasItem = renderedInspection === inspection ? nextView?.canKeepInspector ?? nextView?.hasItem : nextView?.hasItem;
+    if (!sameView || !nextView?.inspectItem || (inspection !== null && hasItem?.(inspection, scope) === false)) inspection = null;
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
