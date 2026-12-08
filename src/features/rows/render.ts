@@ -134,6 +134,7 @@ interface RenderState {
   pendingMarks: PendingMarks | null;
   partTemplate: HTMLTemplateElement | null;
   paintBroke: boolean;
+  heardTitle: string | null;
   screen: { drawn: boolean; edit: boolean };
   renderCalls: number;
   rowsPainted: number;
@@ -151,6 +152,7 @@ function freshState(): RenderState {
     pendingMarks: null,
     partTemplate: null,
     paintBroke: false,
+    heardTitle: null,
     screen: { drawn: false, edit: true },
     renderCalls: 0,
     rowsPainted: 0,
@@ -940,8 +942,11 @@ function showTitle(): void {
 }
 
 function paintSessionChange(change: ScreenChange): void {
+  const heard = state.heardTitle;
+  state.heardTitle = ports.document.current()?.title || "";
   if (!state.screen.drawn) return;
-  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED)) showTitle(); return; }
+  // why: entering or leaving a shared session adopts the same script again; only a new title replaces the box
+  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED) && state.heardTitle !== heard) showTitle(); return; }
   if (state.screenStale || state.paintBroke) return;
   const c = change.changes;
   if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) showTitle();
