@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeGalleryField as currentMergeGalleryField, mergeGalleryThumbnailRemovals, videoLinkKey } from "../../../src/core/document/gallery.ts";
+import { mergeGallery, mergeGalleryField as currentMergeGalleryField, mergeGalleryThumbnailRemovals, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import type { GalleryItem, GallerySide, VideoLink } from "../../../src/core/document/gallery.ts";
 import type { ImageRef } from "../../../src/core/document/ports.ts";
 
@@ -304,4 +304,38 @@ test("video removals (#1278, seeded differential): main differs only for a remov
   }
   for (const [what, n] of Object.entries(seen)) assert.ok(n > 50, what + " covered only " + n + " times");
   for (const [kind, n] of changes.entries()) assert.ok(n > 300, "change " + kind + " covered only " + n + " times");
+});
+
+test("whole gallery merge preserves link set decisions in either direction when item identities and order are stable", () => {
+  const seen = { added: 0, removed: 0, twins: 0 };
+  for (let seed = 1; seed <= 1000; seed++) {
+    const r = seeded(seed);
+    const item = (time: number): GalleryItem => ({
+      imageRef: image(Math.floor(r() * 2)),
+      links: [{ href: "https://example.test/watch?t=" + time, poster: true },
+        { href: "https://example.test/base/" + time }]
+    });
+    const cover = item(10);
+    const more = [item(20), item(30)];
+    if (more.some(tile => tile.imageRef?.sha256 === cover.imageRef?.sha256)) seen.twins++;
+    const base: GallerySide = { imageRef: cover.imageRef, imageLinks: cover.links, moreImages: more };
+    const edit = (name: string) => {
+      const row = copy(base);
+      for (const links of [row.imageLinks, ...(row.moreImages ?? []).map(tile => tile.links)]) {
+        if (!links) continue;
+        if (r() < 0.5) { links.splice(1, 1); seen.removed++; }
+        if (r() < 0.5) { links.push({ href: "https://example.test/" + name }); seen.added++; }
+      }
+      return row;
+    };
+    const left = edit("left"), right = edit("right");
+    for (const [mine, theirs] of [[left, right], [right, left]] as const) {
+      const result = mergeGallery(base, mine, theirs);
+      assert.deepEqual(result.conflicts, [], "seed " + seed);
+      assert.deepEqual(result.imageRef, base.imageRef, "seed " + seed);
+      assert.deepEqual(result.imageLinks, currentMergeGalleryField("imageLinks", base, mine, theirs), "seed " + seed);
+      assert.deepEqual(result.moreImages, currentMergeGalleryField("moreImages", base, mine, theirs), "seed " + seed);
+    }
+  }
+  for (const [what, count] of Object.entries(seen)) assert.ok(count > 500, what + " covered only " + count + " times");
 });

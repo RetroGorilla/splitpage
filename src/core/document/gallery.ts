@@ -922,12 +922,8 @@ function mergeLink(b: VideoLink | undefined, m: VideoLink, t: VideoLink): VideoL
 }
 
 function gallerySideItems(side: GallerySide): GalleryItem[] {
-  const first: GalleryItem = {};
-  if (side.imageRef) first.imageRef = side.imageRef;
-  if (side.imageName) first.name = side.imageName;
-  if (side.imageAnnotation) first.annotation = side.imageAnnotation;
-  if (side.imageLinks) first.links = side.imageLinks;
-  return [first].concat(side.moreImages || []);
+  const more = Array.isArray(side.moreImages) ? side.moreImages : [];
+  return [rowCover(side), ...more.filter(item => !!item && typeof item === "object")];
 }
 
 function galleryDetailsEqual(base: GalleryItem, candidate: GalleryItem): boolean {
@@ -1046,12 +1042,210 @@ export function mergeGalleryField(f: string, b: GallerySide | null | undefined, 
   return list.length ? list : undefined;
 }
 
+export interface GalleryConflict {
+  field: "pictureName" | "videoLocation";
+  mine: string;
+  theirs: string;
+}
+
+export function galleryConflictLabel(field: unknown): string {
+  if (field === "pictureName") return "Picture name";
+  if (field === "videoLocation") return "Video location";
+  return "";
+}
+
+export interface MergedGallery extends GallerySide {
+  imageRef: ImageRef | null;
+  conflicts: GalleryConflict[];
+}
+
+function galleryLinks(item: GalleryItem): VideoLink[] {
+  return Array.isArray(item.links) ? item.links.filter(link => !!link && typeof link === "object") : [];
+}
+
+function itemList(side: GallerySide | null | undefined): GalleryItem[] {
+  return side ? gallerySideItems(side).map(item => withLinks({ ...item }, galleryLinks(item).filter(link => !isAttachment(link))))
+    .filter(item => galleryItemKey(item) || item.links?.length) : [];
+}
+
+function withLinks(item: GalleryItem, links: VideoLink[]): GalleryItem {
+  if (links.length) item.links = links; else delete item.links;
+  return item;
+}
+
+function itemIdentity(item: GalleryItem | undefined): string {
+  return item ? galleryItemKey(item) || "c:" : "";
+}
+
+function sideFiles(side: GallerySide | null | undefined): VideoLink[] {
+  return side ? gallerySideItems(side).flatMap(item => galleryLinks(item).filter(isAttachment)) : [];
+}
+
+function locationText(location: VideoLocation): string {
+  return location.kind === "bundled" ? location.name : location.path;
+}
+
+function mergeLocatedLink(conflicts: GalleryConflict[], b: VideoLink | undefined, m: VideoLink, t: VideoLink): VideoLink {
+  const bk = locationKey(b), mk = locationKey(m), tk = locationKey(t);
+  if (m.location && t.location && mk !== tk && mk !== bk && tk !== bk) {
+    conflicts.push({ field: "videoLocation", mine: locationText(m.location), theirs: locationText(t.location) });
+    return copy(t);
+  }
+  return mergeLink(b, m, t);
+}
+
+function mergeItem(b: GalleryItem | undefined, m: GalleryItem, t: GalleryItem, links: VideoLink[], conflicts: GalleryConflict[]): GalleryItem[] {
+  const bs = pictureSha(b), ms = pictureSha(m), ts = pictureSha(t);
+  const useMine = ms !== ts && ts === bs;
+  const losingPicture = ms && ms !== ts && ms !== bs && ts !== bs;
+  const picture = useMine ? m : t;
+  const out = picture.imageRef ? pictureTile(picture) : {};
+  const bn = b?.name || "", mn = m.name || "", tn = t.name || "";
+  if (out.imageRef) {
+    const name = tn === bn ? mn : tn;
+    if (name) out.name = name; else delete out.name;
+  }
+  if (mn !== tn && mn !== bn && tn !== bn) {
+    conflicts.push({ field: "pictureName", mine: mn, theirs: tn });
+  }
+  return losingPicture ? [withLinks(out, links), pictureTile(m)] : [withLinks(out, links)];
+}
+
+function insertGalleryItems(order: string[], source: string[], keys: ReadonlyMap<string, GalleryItem[]>): void {
+  const placed = new Set(order);
+  let predecessor = "";
+  for (const id of source) {
+    if (!keys.has(id)) continue;
+    if (!placed.has(id)) {
+      const anchor = predecessor ? order.indexOf(predecessor) + 1 : 0;
+      order.splice(anchor, 0, id);
+      placed.add(id);
+    }
+    predecessor = id;
+  }
+}
+
+function galleryOrder(base: string[], mine: string[], theirs: string[], survivors: ReadonlyMap<string, GalleryItem[]>): string[] {
+  const mineKeys = new Set(mine), theirKeys = new Set(theirs);
+  const common = new Set(base.filter(id => mineKeys.has(id) && theirKeys.has(id)));
+  const commonOrder = (ids: string[]) => ids.filter(id => common.has(id)).join("\n");
+  const original = commonOrder(base);
+  const useMine = commonOrder(mine) !== original && commonOrder(theirs) === original;
+  const order = (useMine ? mine : theirs).filter(id => survivors.has(id));
+  insertGalleryItems(order, useMine ? theirs : mine, survivors);
+  const [b] = base, [m] = mine, [t] = theirs;
+  const mCover = m && m !== "c:" && m !== b && survivors.has(m) ? m : null;
+  const tCover = t && t !== "c:" && t !== b && survivors.has(t) ? t : null;
+  const covers = tCover && mCover && tCover !== mCover ? [tCover, mCover] : [tCover || mCover].filter((id): id is string => !!id);
+  return covers.concat(order.filter(id => !covers.includes(id)));
+}
+
+function storedGallery(items: GalleryItem[], files: VideoLink[], conflicts: GalleryConflict[]): MergedGallery {
+  const [cover, ...more] = foldGalleryItems(items.filter(item => galleryItemKey(item) || item.links?.length)).map(entry => entry.item);
+  const result: MergedGallery = { imageRef: cover?.imageRef ?? null, conflicts };
+  if (cover?.name) result.imageName = cover.name;
+  if (cover?.annotation) result.imageAnnotation = cover.annotation;
+  const links = (cover?.links ?? []).concat(files);
+  if (links.length) result.imageLinks = links;
+  if (more.length) result.moreImages = more;
+  return copy(result);
+}
+
+function coverReplacement(base: ReadonlyMap<string, GalleryItem>, side: ReadonlyMap<string, GalleryItem>, baseLinks: ReadonlySet<string>): string {
+  if (!base.has("c:") || side.has("c:")) return "";
+  const additions = [...side].filter(([id]) => !base.has(id));
+  const inherited = additions.filter(([, item]) => item.links?.some(link => !link.poster && baseLinks.has(videoLinkKey(link))));
+  if (inherited.length === 1) return inherited[0]?.[0] ?? "";
+  const onlyAddition = additions[0]?.[0];
+  const first = side.keys().next().value;
+  return !inherited.length && additions.length === 1 && onlyAddition === first ? onlyAddition ?? "" : "";
+}
+
+function repeatedPoster(items: GalleryItem[]): boolean {
+  const posters = items.filter(item => posterLink(item.links)).map(galleryItemKey);
+  return new Set(posters).size !== posters.length;
+}
+
+export function mergeGallery(b: GallerySide | null | undefined, m: GallerySide, t: GallerySide): MergedGallery {
+  const base = itemList(b), mine = itemList(m), theirs = itemList(t);
+  // why: an unfolded legacy snapshot can reassign a repeated poster onto a picture already in the base
+  if ([base, mine, theirs].some(repeatedPoster)) {
+    const imageLinks = mergeGalleryField("imageLinks", b, m, t) as VideoLink[] | undefined;
+    const moreImages = mergeGalleryField("moreImages", b, m, t) as GalleryItem[] | undefined;
+    const cover = rowCover(pictureSha(rowCover(t)) === pictureSha(b ? rowCover(b) : undefined) ? m : t);
+    return storedGallery([withLinks(cover, imageLinks ?? []), ...(moreImages ?? [])], [], []);
+  }
+  const bm = new Map(base.map(item => [itemIdentity(item), item]));
+  const mm = new Map(mine.map(item => [itemIdentity(item), item]));
+  const tm = new Map(theirs.map(item => [itemIdentity(item), item]));
+  const baseCover = bm.get("c:");
+  const coverLinks = new Set(baseCover?.links?.map(videoLinkKey));
+  const cm = coverReplacement(bm, mm, coverLinks), ct = coverReplacement(bm, tm, coverLinks);
+  const conflicts: GalleryConflict[] = [];
+  const mergeLinks = (bi: GalleryItem | undefined, mi: GalleryItem | undefined, ti: GalleryItem | undefined) =>
+    mergeSet(bi?.links, mi?.links, ti?.links, videoLinkKey, (bl, ml, tl) => mergeLocatedLink(conflicts, bl, ml, tl));
+  const survivors = new Map<string, GalleryItem[]>();
+  const removedThumbnails = new Set<string>();
+  for (const id of new Set([...tm.keys(), ...mm.keys()])) {
+    if (id === "c:" && (cm || ct)) continue;
+    const bi = bm.get(id), mi = mm.get(id), ti = tm.get(id);
+    if (id === cm || id === ct) {
+      const fromCover = (side: ReadonlyMap<string, GalleryItem>, replacement: string) =>
+        side.get("c:") ?? { links: (side.get(replacement)?.links ?? []).filter(link => !link.poster && coverLinks.has(videoLinkKey(link))) };
+      const links = mergeLinks(baseCover, mi ?? fromCover(mm, cm), ti ?? fromCover(tm, ct));
+      const picked = mi ?? ti;
+      const poster = posterLink(picked?.links);
+      if (poster) {
+        const at = links.findIndex(link => videoLinkKey(link) === videoLinkKey(poster));
+        if (at >= 0) links[at] = { ...links[at], poster: true };
+        else links.push(poster);
+      }
+      if (mi && ti) survivors.set(id, mergeItem(undefined, mi, ti, links, conflicts));
+      else if (picked) survivors.set(id, [withLinks({ ...picked }, links)]);
+    } else if (mi && ti) {
+      survivors.set(id, mergeItem(bi, mi, ti, mergeLinks(bi, mi, ti), conflicts));
+    } else {
+      const item = mi ?? ti;
+      if (!item) continue;
+      if (!bi) survivors.set(id, [item]);
+      else if (posterLink(item.links) && item.imageRef && thumbnailMatches(bi, item)) {
+        survivors.set(id, [pictureTile(item)]);
+        const sha = pictureSha(bi);
+        // why: removing a poster can leave its old thumbnail as a plain picture in that copy (#1278)
+        const oldPicture = (mi ? tm : mm).get(sha);
+        if (oldPicture && !bm.has(sha) && !(mi ? mm : tm).has(sha) &&
+            (oldPicture.name || "") === (bi.name || "") &&
+            !oldPicture.links?.some(link => !bi.links?.some(old => videoLinkKey(old) === videoLinkKey(link)))) {
+          removedThumbnails.add(sha);
+        }
+      }
+      else if (posterLink(item.links) && item.imageRef && pictureSha(bi) !== pictureSha(item)) survivors.set(id, [item]);
+    }
+  }
+  for (const sha of removedThumbnails) survivors.delete(sha);
+  const order = galleryOrder([...bm.keys()], [...mm.keys()], [...tm.keys()], survivors);
+  const items = order.flatMap(id => {
+    const group = survivors.get(id) ?? [];
+    const spare = group[1];
+    return spare && survivors.has(pictureSha(spare)) ? group.slice(0, 1) : group;
+  });
+  const files = mergeSet(sideFiles(b), sideFiles(m), sideFiles(t), videoLinkKey, mergeLink);
+  return storedGallery(items, files, conflicts);
+}
+
 export function galleryFieldKey(row: Readonly<Record<string, unknown>> | null | undefined, f: string): string | null {
   const v = row && row[f];
   if (!Array.isArray(v) || !v.length) return null;
   if (f === "imageLinks") return (v as VideoLink[]).map(function (l) { return videoLinkKey(l) + (l.poster ? "*" : "") + locationKey(l); }).join("\n");
-  return (v as GalleryItem[]).map(function (it) {
+  return (v as GalleryItem[]).filter(it => !!it && typeof it === "object").map(function (it) {
     const thumbnail = it.imageRef && posterLink(it.links) ? "|" + pictureSha(it) : "";
-    return galleryItemKey(it) + thumbnail + "[" + (Array.isArray(it.links) ? it.links.map(function (l) { return videoLinkKey(l) + locationKey(l); }).join("\n") : "") + "]";
+    return galleryItemKey(it) + thumbnail + "[" + galleryLinks(it).map(link => videoLinkKey(link) + locationKey(link)).join("\n") + "]";
   }).join("\n");
+}
+
+export function galleryContentKey(row: GallerySide | null | undefined): string {
+  return JSON.stringify(gallerySideItems(row ?? {}).map(item => [
+    pictureSha(item), item.name || "", item.annotation ?? null,
+    galleryLinks(item).map(link => [videoLinkKey(link), !!link.poster, locationKey(link)])
+  ]));
 }

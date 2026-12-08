@@ -61,6 +61,7 @@ import { normalizeTagName } from "../../core/document/tags.ts";
 import { EDITOR_NAME_MAX } from "../../core/document/fields.ts";
 import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
+import { galleryConflictLabel } from "../../core/document/gallery.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
 
 let ports: CommentStatePorts | null = null;
@@ -422,7 +423,7 @@ function formatRelativeTime(iso: string | null | undefined) {
 function commentLocationHtml(rowId: string, field: string) {
   if (field === "title") return "Document title";
   const idx = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
-  const fieldLabel = field === "audioText" ? "Audio" : "Visual";
+  const fieldLabel = field === "audioText" ? "Audio" : galleryConflictLabel(field) || "Visual";
   if (idx === -1) return "Deleted beat · " + fieldLabel;
   return 'Beat <span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
 }
@@ -1190,6 +1191,7 @@ const CONFLICT_ICON_SVG =
   '</svg>';
 
 function conflictCardHtml(c: CommentRenderRecord) {
+  const gallery = galleryConflictLabel(c.field);
   return (
     '<div class="comment-card is-conflict' + (c.resolved ? ' is-resolved' : '') + '" data-id="' + c.id + '">' +
       '<div class="comment-card-head">' +
@@ -1200,11 +1202,12 @@ function conflictCardHtml(c: CommentRenderRecord) {
       '</div>' +
       '<ol class="comment-thread" aria-label="Your version">' +
         commentEntryHtml(c.author, c.createdAt,
-          '<div class="conflict-body">' + (c.emptyValue ? "<em>(you had cleared this)</em>" : conflictBodyHtml(c)) + '</div>', false) +
+          '<div class="conflict-body' + (gallery ? ' is-plain' : '') + '">' +
+            (c.emptyValue ? "<em>(you had cleared this)</em>" : conflictBodyHtml(c)) + '</div>', false) +
       '</ol>' +
       '<div class="comment-actions comment-foot">' +
-        '<button type="button" class="btn-outline" data-action="restore-conflict" data-id="' + c.id + '"' +
-          (nativeComments() ? ' disabled' : '') + '>Use my version</button>' +
+        (gallery ? '' : '<button type="button" class="btn-outline" data-action="restore-conflict" data-id="' + c.id + '"' +
+          (nativeComments() ? ' disabled' : '') + '>Use my version</button>') +
         '<button type="button" class="btn-outline" data-action="toggle-resolve" data-id="' + c.id + '">' +
           (c.resolved ? "Unresolve" : "Keep theirs") + '</button>' +
         commentMoreHtml(c) +
@@ -1219,6 +1222,7 @@ export function restoreConflictValue(commentId: string | null) {
   const ci = findCommentIndex(commentId);
   if (ci === -1) return;
   const c = doc.comments[ci] as CommentRenderRecord;
+  if (galleryConflictLabel(c.field)) return;
   if (c.field === "title") {
     (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
     (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") }, (ports as CommentsRuntimePorts).edits.stamps));

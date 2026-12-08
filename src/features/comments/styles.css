@@ -158,6 +158,8 @@
     background: var(--bg);
   }
 
+  .conflict-body.is-plain { white-space: break-spaces; overflow-wrap: anywhere; }
+
   .comment-card.flash, .cmt-anchor.flash { animation: cmt-flash var(--dur-flash) var(--ease-standard); }
 
   #comment-modal .modal-panel { max-width: 520px; }

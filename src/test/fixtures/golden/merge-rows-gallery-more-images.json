@@ -252,20 +252,20 @@
           },
           {
             "imageRef": {
-              "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-              "width": 640,
-              "height": 360,
-              "mime": "image/png"
-            }
-          },
-          {
-            "imageRef": {
               "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
               "width": 640,
               "height": 360,
               "mime": "image/png"
             },
             "name": "d.png"
+          },
+          {
+            "imageRef": {
+              "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            }
           }
         ]
       }

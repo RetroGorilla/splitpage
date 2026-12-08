@@ -225,5 +225,9 @@ test("the merge: my annotation of the cover goes with my picture; an item's with
   const res = mergeStates(base, mine, theirs2);
   assert.equal(res.merged.rows[0].imageRef.sha256, F1b.sha256);
   assert.deepEqual(res.merged.rows[0].imageAnnotation.marks, [TEXT]);
-  assert.equal(res.merged.comments.length, 1);
+  assert.deepEqual(res.merged.rows[0].moreImages, [
+    { imageRef: F1, annotation: { imageRef: O1, marks: [PEN] } },
+    { imageRef: F2, annotation: { imageRef: O2, marks: [TEXT] } }
+  ]);
+  assert.deepEqual(res.merged.comments, []);
 });

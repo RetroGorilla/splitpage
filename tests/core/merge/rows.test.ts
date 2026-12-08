@@ -138,15 +138,16 @@ test("rows: a word changed two ways is a conflict that keeps theirs and is not s
   assert.deepEqual(r.stats, { rowsFromThem: 1, rowsFromMe: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 });
 });
 
-test("rows: a picture only I changed comes with its name and drawing; changed both ways it is a conflict", () => {
+test("rows: a picture only I changed comes with its name and drawing; two replacement covers both stay", () => {
   const ann = { imageRef: pic("f"), marks: [{ kind: "pen" }] };
   const base = { rows: [row("r1", "", { imageRef: pic("a"), imageName: "a.png" }), row("r2", "", { imageRef: pic("b") })] };
   const mine = { rows: [row("r1", "", { imageRef: pic("e"), imageAnnotation: ann }), row("r2", "", { imageRef: pic("1") })] };
   const theirs = { rows: [row("r1", "", { imageRef: pic("a"), imageName: "a.png" }), row("r2", "", { imageRef: pic("2") })] };
   const r = runRows([], base, mine, theirs);
   assert.deepEqual(r.rows[0], row("r1", "", { imageRef: pic("e"), imageAnnotation: ann, updatedAt: FIXED_ISO, updatedBy: EDITOR }));
-  assert.deepEqual(r.rows[1], theirs.rows[1]);
-  assert.deepEqual(r.conflicts, [{ rowId: "r2", field: "imageRef", mine: pic("1"), theirs: pic("2") }]);
+  assert.deepEqual(r.rows[1], row("r2", "", { imageRef: pic("2"), moreImages: [{ imageRef: pic("1") }],
+    updatedAt: FIXED_ISO, updatedBy: EDITOR }));
+  assert.deepEqual(r.conflicts, []);
 });
 
 test("rows: the further status wins, a set length follows the side that changed it, and gallery lists merge", () => {
