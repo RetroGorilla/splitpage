@@ -121,6 +121,34 @@ test("select mode toggles rows, the bulk bar marks them, and leaving select clea
   set.dispose();
 });
 
+for (const [id, name, write] of [
+  ["people", "New crew member", ["person", "New crew member"]],
+  ["packing", "Spare battery", ["add", "gear", "Spare battery", ""]]
+] as const) {
+  test(`${id} keeps an unsubmitted name when its rows repaint`, { timeout: 5000 }, (t) => {
+    const h = sheetFixture();
+    const { set, byId } = views(h);
+    t.after(() => { set.dispose(); h.win.close(); });
+    const view = byId(id);
+    const render = () => view.render(h.list, h.ctx);
+    const field = () => h.list.querySelector<HTMLInputElement>('[data-add-form] input[name="name"]');
+    render();
+    click(h.list.querySelector('[data-add="start"]'));
+    render();
+    const input = field();
+    assert.ok(input);
+    input.value = name;
+    input.dispatchEvent(new h.win.Event("input", { bubbles: true }));
+    click(h.list.querySelector("[data-status-key]"));
+    render();
+    assert.equal(field()?.value, name);
+    field()?.form?.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+    assert.deepEqual(h.calls.at(-1), write);
+    render();
+    assert.equal(field(), null);
+  });
+}
+
 test("People groups by crew member then Unassigned and adds a person inline", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);
