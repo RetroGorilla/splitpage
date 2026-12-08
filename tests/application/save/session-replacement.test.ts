@@ -93,7 +93,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
         if (mode === "queued conflict") return { ok: false, current: null };
         return { ok: true };
       },
-      write: async (handle, body) => { writes.push([handle.name, body]); if (mode === "failure") throw new Error("write failed"); return { lastModified: 10 }; }, isAbort: () => false
+      write: async (handle, body) => { writes.push([handle.name, body]); if (mode === "failure") throw new Error("write failed"); return { lastModified: 10 }; }, holds: async () => true, isAbort: () => false
     },
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
     saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, changes: saveChanges,
