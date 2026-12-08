@@ -142,11 +142,15 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
     }
     deleteNativePieces(live);
   }
+  writeBoundaryBeat(script, at.text, index, created, ranked ? rank : undefined);
+  return Object.freeze({ kind: "written", created });
+}
+
+function writeBoundaryBeat(script: NativeScript, text: Y.Text, index: number, beat: string, rank: unknown): void {
   // why: given the formatting in force at its place, the boundary writes no formatting change of its own that a
   // later undo of that formatting could leave behind
-  at.text.insertEmbed(index, { b: created }, index > 0 ? attributesBefore(at.text, index) : {});
-  writeBeatRecord(script, created, ranked ? rank : undefined);
-  return Object.freeze({ kind: "written", created });
+  text.insertEmbed(index, { b: beat }, index > 0 ? attributesBefore(text, index) : {});
+  writeBeatRecord(script, beat, rank);
 }
 
 function writeBeatRecord({ roots }: NativeScript, beat: string, rank: unknown): void {
@@ -282,15 +286,6 @@ function blankBeatAvailable(script: NativeScript, id: string): boolean {
     !roots.order.toArray().includes(key) && !reader.hasBeatMarker(id);
 }
 
-function writeBlankBeat(script: NativeScript, id: string, rank: string): void {
-  const { roots } = script, key = "b:" + id, segment = new Y.Map<unknown>();
-  roots.segments.set(key, segment);
-  segment.set("head", { b: id });
-  segment.set("text", new Y.Text());
-  roots.order.push([key]);
-  writeBeatRecord(script, id, rank);
-}
-
 type NativeMarkdownHeadingOutcome =
   | { readonly kind: "written"; readonly beat: string; readonly offset: number; readonly consumed: number;
       readonly heading?: string; readonly notice?: string }
@@ -341,8 +336,10 @@ export function finalizeNativeHeading(script: NativeScript, beat: string, offset
     eraseCuts(ranges);
     for (const segment of removed?.heads ?? []) segment.delete("head");
     writeNativeHeading(script, { ...heading, at: shifted });
-    if (blank && blankRank) writeBlankBeat(script, blank, blankRank);
-    if (precedingBlank && precedingRank) writeBlankBeat(script, precedingBlank, precedingRank);
+    // why: like a split's, a blank beat is a boundary in narration text that already exists, so the creator's undo
+    // removes only the boundary and keeps what a peer typed or split after it
+    if (blank && blankRank) writeBoundaryBeat(script, heading.text, shifted === null ? 0 : shifted + 1, blank, blankRank);
+    if (precedingBlank && precedingRank) writeBoundaryBeat(script, heading.text, shifted ?? 0, precedingBlank, precedingRank);
     const landing = remove ? blank ?? next ?? beat : beat;
     roots.beats.get(landing)?.delete("paragraphStart");
     return { kind: "written", beat: landing, offset: 0, consumed: count, heading: heading.id };
