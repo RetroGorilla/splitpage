@@ -537,7 +537,8 @@ function rebuildForBeatChange(): void {
 }
 
 function hearsBeatChange(change: ChangeSet): boolean {
-  return change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0;
+  return change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0 ||
+    change.cells.some((cell) => cell.field === "audioText" || cell.field === "status");
 }
 
 function advanceBeatAfterAutoPause(): void {

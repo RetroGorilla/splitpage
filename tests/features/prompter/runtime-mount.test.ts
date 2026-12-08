@@ -188,7 +188,7 @@ for (const skipFilmed of [false, true]) {
   });
 }
 
-function liveBeatHarness(t: TestContext, initial: { id: string; audioText: string }[], beatMode: boolean) {
+function liveBeatHarness(t: TestContext, initial: { id: string; audioText: string; status?: string }[], beatMode: boolean) {
   harness();
   const rows = (list: typeof initial) => migrateRows({ rows: list }, fakeMigration().ports);
   const h = fakePrompterPorts(rows(initial));
@@ -211,8 +211,47 @@ function liveBeatHarness(t: TestContext, initial: { id: string; audioText: strin
     h.reader.replace(rows(list));
     hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, rowsInserted: [beat.id] } });
   };
-  return { runtime, scroller, words, insert };
+  const change = (list: typeof initial, part: Partial<ChangeSet>): void => {
+    h.reader.replace(rows(list));
+    hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, ...part } });
+  };
+  return { runtime, scroller, words, insert, change };
 }
+
+test("Present shows a peer's rewrite of a beat and keeps the word on the reading line", (t) => {
+  const initial = [{ id: "a", audioText: "One two." }, { id: "b", audioText: "Old line." }, { id: "c", audioText: "Three four five." }];
+  const { runtime, scroller, words, change } = liveBeatHarness(t, initial, false);
+  const content = () => document.getElementById("prompter-content")?.textContent ?? "";
+  try {
+    runtime.openPrompter();
+    scroller.scrollTop = 500;
+    assert.equal(words()[5]?.textContent, "four");
+    change([initial[0]!, { id: "b", audioText: "A much longer new line." }, initial[2]!], { cells: [{ rowId: "b", field: "audioText" }] });
+    assert.match(content(), /A much longer new line\./);
+    assert.doesNotMatch(content(), /Old line/);
+    assert.equal(words()[8]?.textContent, "four");
+    assert.equal(scroller.scrollTop, 800);
+  } finally { runtime.dispose(); }
+});
+
+test("Skip filmed drops a beat a peer marks Filmed while Present is open, and the counter still counts every beat", (t) => {
+  const initial = [{ id: "a", audioText: "One." }, { id: "b", audioText: "Two." }, { id: "c", audioText: "Three." }];
+  const { runtime, change } = liveBeatHarness(t, initial, true);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const content = () => document.getElementById("prompter-content")?.textContent ?? "";
+  try {
+    runtime.setSkipShot(true);
+    runtime.openPrompter();
+    runtime.stepBeat(1);
+    runtime.stepBeat(1);
+    assert.equal(readout(), "Beat A.3 of 3");
+    change([initial[0]!, { id: "b", audioText: "Two.", status: "shot" }, initial[2]!], { cells: [{ rowId: "b", field: "status" }] });
+    assert.doesNotMatch(content(), /Two\./);
+    assert.equal(readout(), "Beat A.3 of 3");
+    runtime.stepBeat(-1);
+    assert.equal(readout(), "Beat A.1 of 3");
+  } finally { runtime.dispose(); }
+});
 
 test("Present stays at the end when a peer restores a long beat above it", (t) => {
   const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Last." }];
