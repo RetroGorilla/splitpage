@@ -25,7 +25,7 @@ import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
-import { signStackedMarkdown } from "./stacked-markdown.ts";
+import { MD_BEAT_MEDIA_RE, signStackedMarkdown } from "./stacked-markdown.ts";
 
 type Row = Frozen<DocumentRow>;
 interface MarkdownOptions {
@@ -308,12 +308,16 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
         : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_"));
     });
     if (vlinks.length) lines.push("");
-    const vmd = mdCellMarkdown(row.visualText, nums, services);
+    // why: the reader ends the Visual at a blank line and skips media-like lines before it, so neither is left to it.
+    const vmd = mdCellMarkdown(row.visualText, nums, services).replace(/\n(?=\n)/g, "\n\\");
+    const amd = mdCellMarkdown(row.audioText, nums, services);
     if (vmd) {
       lines.push("*Visual —* " + vmd);
       lines.push("");
+    } else if (MD_BEAT_MEDIA_RE.test((amd.split("\n")[0] as string).trim())) {
+      lines.push("*Visual —*");
+      lines.push("");
     }
-    const amd = mdCellMarkdown(row.audioText, nums, services);
     if (amd) {
       lines.push(amd);
       lines.push("");
