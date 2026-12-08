@@ -1272,7 +1272,7 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
     fileId: null,
     title: "",
     dirty: false,
-    pristine: true,
+    pristine: o.launchIntent?.type !== "restore-draft",
     docId: null,
     launchIntent: o.launchIntent || { type: "blank" },
     ready: false,
