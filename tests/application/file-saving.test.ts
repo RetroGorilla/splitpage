@@ -158,6 +158,7 @@ function job(kind: string, owns = true) {
     owns: () => owns,
     alive: () => true,
     moved: () => { moves.push("moved"); },
+    writesTo: () => true,
     landed: (steps) => { if (owns) steps.current(); else steps.obsolete(); }
   };
   return { value, moves };

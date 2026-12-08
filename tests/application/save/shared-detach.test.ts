@@ -129,7 +129,7 @@ function job(kind: string, calls: string[]): SaveJob<{ kind: string }> {
     request: { kind }, generation: 0,
     operation: () => { calls.push("operation"); assert.fail("unexpected operation"); },
     owns: () => { calls.push("owns"); return true; }, alive: () => { calls.push("alive"); return true; },
-    moved: () => { calls.push("moved"); }, landed: () => { calls.push("landed"); }
+    moved: () => { calls.push("moved"); }, writesTo: () => { calls.push("writesTo"); return true; }, landed: () => { calls.push("landed"); }
   };
 }
 

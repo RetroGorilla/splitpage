@@ -31,6 +31,7 @@ export interface SaveJob<R> {
   readonly owns: () => boolean;
   readonly alive: () => boolean;
   readonly moved: () => void;
+  readonly writesTo: (identity: unknown) => boolean;
   readonly landed: (steps: SaveLanding) => void;
 }
 
@@ -231,6 +232,14 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         if (stopped) return;
         operation = ports.ownership.capture();
         follow(queue);
+      },
+      writesTo: function (identity: unknown) {
+        if (stopped) return true;
+        const key = ports.destination.keyOf(identity);
+        if (sameKey(key, keyNow())) return false;
+        for (const q of queues) if (q !== queue && sameKey(q.key, key)) return false;
+        queue.key = key;
+        return true;
       },
       landed: function (steps: SaveLanding) { decide(steps); }
     });

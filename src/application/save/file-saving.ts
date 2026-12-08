@@ -174,6 +174,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(slug));
     if (target.kind === "cancelled") return CANCELLED;
     if (target.kind === "handle" && target.picked) {
+      if (!job.owns() && !job.writesTo({ kind: "file", handle: target.handle })) return CANCELLED;
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       naming = fileTitleChange(captured.document, target.handle.name, firstSave);
       if (naming) {
