@@ -1,6 +1,6 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
 import { MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
-import { signedAsStackedCommonMark } from "./stacked-markdown.ts";
+import { MD_BEAT_MEDIA_RE, signedAsStackedCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
   const norm = String(text || "").replace(/\r\n/g, "\n").trim();
@@ -47,7 +47,6 @@ const MD_BEAT_META_RE = /^_\d+ (?:scenes?|beats?) · (est\. )?\S+ running time( 
 const MD_BEAT_FACTS_RE = /^\*\*[^*]+\*\* · Read \d+(:\d\d)+(, set by hand)?$/;
 const MD_MARKER_RE = /<sup>\d+<\/sup>/g;
 const MD_VISUAL_LEAD_RE = /^\*Visual —\*\s?/;
-const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
 
 function writtenTailAt(lines: readonly string[], at: number): boolean {
   return lines[at - 2] === "---" && lines[at - 1] === "" && lines[at + 1] === "" && (lines[at] as string).trim() === lines[at];

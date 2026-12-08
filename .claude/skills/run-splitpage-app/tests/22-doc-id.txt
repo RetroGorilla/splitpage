@@ -123,15 +123,11 @@ expect window.fakeF._text(window.fakeF.__picked[1]).indexOf(window.__failIdA) ==
 expect window.fakeF._text(window.__failFileA).indexOf(window.__failIdA) !== -1
 expect F.docId() === window.__failIdA
 
-# ---- a document opened while the Save As dialog is up keeps its identity ---
-# A double-click in Explorer reaches the running app while the native dialog
-# is open. The copy is still written with the fork, and the fork still takes
-# the saved document's history — but the document now on screen keeps its
-# own id and its own file.
+# why: The write must already be committing to exercise the obsolete save's fork and history copy.
 eval (function(){ window.__raceIdA = F.docId(); window.__raceIdB = 'd' + 'e'.repeat(32); window.__raceMdB = F.buildMarkdown().replace(/("docId":\s*")[^"]*(")/, '$1' + window.__raceIdB + '$2'); return window.__raceMdB.indexOf(window.__raceIdB);})()
 expect window.__raceMdB.indexOf(window.__raceIdB) !== -1
 expect window.__raceIdA !== window.__raceIdB
-eval (function(){ var f = window.fakeF; var dlg = f.saveFileDialog; window.__raceFileB = f._addFile('race-other.md', window.__raceMdB); window.__raceCopy = null; f.saveFileDialog = function(o){ f.saveFileDialog = dlg; return F.openFile(new File([window.__raceMdB], 'race-other.md'), D.makeHandle({id: window.__raceFileB, name: 'race-other.md'})).then(function(){ return dlg.call(f, o); }).then(function(r){ window.__raceCopy = r && r.id; return r; }); }; window.__raceEvBefore = F.docIdEvents().length; return true; })()
+eval (function(){ var f = window.fakeF; var dlg = f.saveFileDialog; var wr = f.writeFile; window.__raceFileB = f._addFile('race-other.md', window.__raceMdB); window.__raceCopy = null; f.saveFileDialog = function(o){ f.saveFileDialog = dlg; return dlg.call(f, o).then(function(r){ window.__raceCopy = r && r.id; return r; }); }; f.writeFile = function(id, data){ f.writeFile = wr; return F.openFile(new File([window.__raceMdB], 'race-other.md'), D.makeHandle({id: window.__raceFileB, name: 'race-other.md'})).then(function(){ return wr.call(f, id, data); }); }; window.__raceEvBefore = F.docIdEvents().length; return true; })()
 eval (async function(){ await F.save({saveAs: true}); return true; })()
 expect window.__raceCopy !== null
 expect F.docId() === window.__raceIdB

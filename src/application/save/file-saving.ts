@@ -63,7 +63,8 @@ function saveDialogs(slug: string): FileSaveDialogs { return mountedPorts().file
 function pickTarget(dialogs: FileSaveDialogs): Promise<FileSaveTarget | { readonly kind: "cancelled" }> { return mountedPorts().files.pick(dialogs); }
 function existingTarget(handle: FileSaveHandle): FileSaveTarget { return mountedPorts().files.existing(handle); }
 function checkFileConflict(handle: FileSaveHandle, lastModified: number | null | undefined): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(handle, lastModified); }
-function writeToHandle(handle: FileSaveHandle, body: string): Promise<{ readonly lastModified: number | null }> { return mountedPorts().files.write(handle, body); }
+function writeToHandle(...args: Parameters<FileSavingPorts["files"]["write"]>): ReturnType<FileSavingPorts["files"]["write"]> { return mountedPorts().files.write(...args); }
+function holdsWrite(handle: FileSaveHandle, body: string, lastModified: number | null): Promise<boolean> { return mountedPorts().files.holds(handle, body, lastModified); }
 function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
 function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
 function autoSavePolicy(): ReturnType<FileSavingPorts["saves"]["policy"]> { return mountedPorts().saves.policy(); }
@@ -88,13 +89,18 @@ const FILE_CHANGED = "The file changed on disk since it was opened";
 const CONFLICTED: WriterResult = Object.freeze({ kind: "refused", reason: "The file changed on disk since it was opened" });
 
 function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
-  links: readonly BundledPathLink[] | null = null, retargeted = false): SaveLanding {
+  links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false): SaveLanding {
   return {
     current: function () {
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
     },
-    obsolete: function () { adoptSavedCopyDocId(forkDocId, docIdAtSave, false); }
+    obsolete: function () {
+      const still = retargeted || !tied || !job.alive() ? null : landed();
+      // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
+      if (still && currentSavePermitted()) mountedCompletion().recordLanding(still, published);
+      adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
+    }
   };
 }
 
@@ -104,13 +110,13 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   const canAuto = opts?.auto ? mountedPorts().capability.autosave() : null;
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
   opts = opts || {};
-  let saveAs = !!opts.saveAs;
   const auto = !!opts.auto;
+  const converting = !opts.saveAs && currentHome().kind === "file" && currentHome().format === "html";
+  const saveAs = !!opts.saveAs || converting;
+  if (saveAs && !job.sameDocument()) return CANCELLED;
   if (!auto) resumeAutoSave();
 
-  const converting = !saveAs && currentHome().kind === "file" && currentHome().format === "html";
   if (converting) {
-    saveAs = true;
     showToast("Older .html projects are saved as Markdown from now on — choose where to keep it.", "ok");
   }
 
@@ -119,6 +125,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   try {
     // why: no copy into the old folder may still be running once the bytes that carry the folder along are captured
     if (bundles.drained && !(await bundles.drained)) return CANCELLED;
+    if (!job.sameDocument()) return CANCELLED;
     if (!currentSavePermitted()) return CANCELLED;
     // why: the save clears undo history at its commit, so an undo before then would land in a history about to go
     const release = mountedPorts().history.hold();
@@ -162,8 +169,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     job.moved();
   }
   function undoRetarget(): void {
-    if (retarget && !wrote && currentHome() === retarget && currentSavePermitted()) {
+    if (retarget && !wrote && (!saveAs || job.sameDocument()) && currentHome() === retarget && currentSavePermitted()) {
       documentLocation().restoreHome(prevHome as Home);
+      job.moved();
     }
     retarget = null;
   }
@@ -171,7 +179,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   let written: WriterResult;
   try {
     const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(slug));
-    if (target.kind === "cancelled") return CANCELLED;
+    if (target.kind === "cancelled" || (saveAs && !job.sameDocument())) return CANCELLED;
     if (target.kind === "handle" && target.picked) {
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       naming = fileTitleChange(captured.document, target.handle.name, firstSave);
@@ -198,6 +206,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     }
 
     await ensureBytes(refsIn(published));
+    if (saveAs && !job.sameDocument()) return CANCELLED;
     const imagesLeftOut = fileImagesMissing(captured).length;
 
     const filename = slug + (kind === "splitpage" ? ".splitpage" : ".md");
@@ -211,8 +220,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
 
     if (target.kind === "handle") {
       const handle = target.handle;
-      const links = bundles ? await bundles.ask(handle, body) : [];
-      if (!links) return CANCELLED;
+      const links = bundles ? await bundles.ask(handle, body, job.sameDocument) : [];
+      if (!links || (saveAs && !job.sameDocument())) return CANCELLED;
       if (links.length) {
         const linked = cloneState(captured.document);
         pathVideoLinks(linked.rows, links);
@@ -220,13 +229,19 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         published = cloneState(captured.document);
         body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
       }
-      const landedOn = await writeToHandle(handle, body);
+      const landedOn = await writeToHandle(handle, body, saveAs ? job.sameDocument : undefined);
+      if (!landedOn) return CANCELLED;
       wrote = true;
+      const writtenTo: Home | null = retarget || reusing;
+      const retargeted = saveAs && retarget !== null;
+      let tied = false;
+      // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
+      // to the text this save wrote
+      if (writtenTo && !retargeted && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
-        const landedHome = fileHome() && (fileHome() as Home).handle === handle ? currentHome() : null;
-        return landedHome ? { home: landedHome, lastModified: landedOn.lastModified } : null;
-      }, naming, links.length ? links : null, saveAs && retarget !== null));
-      if (pickedFor && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
+        return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
+      }, naming, links.length ? links : null, retargeted, tied));
+      if (pickedFor && (!saveAs || job.sameDocument()) && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
       if (!auto) showToast((saveAs ? "Saved a new copy: " : "Saved to ") + handle.name, "ok");
       warnImagesLeftOut(imagesLeftOut, handle.name);
       written = SAVED;
@@ -239,7 +254,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = SAVED;
     }
   } catch (err) {
-    if (isAbort(err)) {
+    if ((saveAs && !wrote && !job.sameDocument()) || isAbort(err)) {
       written = CANCELLED;
     } else {
       const why = err && (err as Error).message ? (err as Error).message : "please try again";

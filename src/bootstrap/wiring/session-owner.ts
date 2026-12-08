@@ -56,6 +56,7 @@ interface Started {
   capability: CapabilityPort;
   ended: boolean;
   mergeBase: ValidatedDocument | null;
+  documentLifetime: object;
 }
 
 let started: Started | null = null;
@@ -296,7 +297,7 @@ export function startSessionBridge(ports: SessionBridgePorts): () => void {
   if (started) throw new Error("The document session is already started; stop it first");
   const numbering = createNumberingReader();
   const capability = captureSessionCapabilities(ports.capability);
-  const mine: Started = { ports: ports, numbering, capability, current: { kind: "standalone", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null };
+  const mine: Started = { ports: ports, numbering, capability, current: { kind: "standalone", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {} };
   const releases: (() => void)[] = [];
   const release = (): void => {
     if (started === mine) started = null;
@@ -331,7 +332,7 @@ export function sessionStarted(): boolean {
   return started !== null;
 }
 
-export function adoptReplacement(doc: ValidatedDocument, capability?: CapabilityPort): void {
+export function adoptReplacement(doc: ValidatedDocument, capability?: CapabilityPort, reload = false): void {
   const now = running();
   if (now.ended) return;
   const old = now.current.session;
@@ -340,6 +341,7 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
   now.current = { kind: "standalone", session: next };
   now.capability = nextCapability;
+  if (!reload) now.documentLifetime = {};
   old.dispose();
   next.adopt(unwrapped(doc));
   announceReplaced("document");
@@ -350,6 +352,7 @@ function swapBack(now: Started, previous: Owner, previousCapability: CapabilityP
     if (now.current.session !== replaced) return;
     now.current = previous;
     now.capability = previousCapability;
+    now.documentLifetime = {};
     try { replaced.dispose(); } finally { announceReplaced("session"); }
   };
 }
@@ -388,6 +391,7 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
   now.current = { kind: "shared", session: made, entered: entered };
   now.capability = nextCapability;
+  now.documentLifetime = {};
   announceReplaced("session");
   return { commit: () => { if (now.current.session === made) old.dispose(); }, restore: swapBack(now, previous, previousCapability, made) };
 }
@@ -398,13 +402,16 @@ export function landStandalone(doc: ValidatedDocument, capability: CapabilityPor
   const previous = now.current, previousCapability = now.capability, old = previous.session;
   const nextCapability = captureSessionCapabilities(capability);
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
+  const previousLifetime = now.documentLifetime;
   now.current = { kind: "standalone", session: next };
   now.capability = nextCapability;
+  now.documentLifetime = {};
   try {
     next.adopt(unwrapped(doc));
   } catch (error) {
     now.current = previous;
     now.capability = previousCapability;
+    now.documentLifetime = previousLifetime;
     next.dispose();
     throw error;
   }
@@ -451,8 +458,12 @@ export function documentNumbering() {
 
 export const liveDocumentPort: LiveDocumentPort = Object.freeze({
   current: currentDocument,
-  assign: adoptReplacement
+  assign: (doc: ValidatedDocument, reload?: boolean) => adoptReplacement(doc, undefined, reload)
 });
+
+export function saveDocumentLifetime(): object {
+  return running().documentLifetime;
+}
 
 export function mergeBase(): ValidatedDocument | null {
   return started ? started.mergeBase : null;

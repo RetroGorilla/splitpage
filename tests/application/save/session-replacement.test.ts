@@ -77,7 +77,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
       markWrittenOut: value => { touch("written out"); location.markWrittenOut(value); }
     },
     lastFile: { remember: async handle => { remembered.push(handle.name); touch("remember"); } },
-    pictures: { ensureBytes: async () => { if (mode === "assets" || mode === "failure") { entered.resolve(undefined); await gate.promise; } return []; } },
+    pictures: { ensureBytes: async () => { if (mode === "assets") { entered.resolve(undefined); await gate.promise; } return []; } },
     exports: { captureExportDocument: options => {
       const current = currentDocument();
       assert.ok(current);
@@ -93,7 +93,15 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
         if (mode === "queued conflict") return { ok: false, current: null };
         return { ok: true };
       },
-      write: async (handle, body) => { writes.push([handle.name, body]); if (mode === "failure") throw new Error("write failed"); return { lastModified: 10 }; }, isAbort: () => false
+      write: async (handle, body) => {
+        writes.push([handle.name, body]);
+        if (mode === "failure") {
+          entered.resolve(undefined);
+          await gate.promise;
+          throw new Error("write failed");
+        }
+        return { lastModified: 10 };
+      }, holds: async () => true, isAbort: () => false
     },
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
     saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, changes: saveChanges,
@@ -140,64 +148,57 @@ for (const mode of ["standalone", "shared"] as const) {
     assert.equal(h.clock.armed(), 0);
   });
 
-  test(mode + " replacement: a completed captured Save As remembers its handle only when the current session permits it", async t => {
+  test(mode + " replacement: a Save As waiting for assets cannot write or remember its picked handle", async t => {
     const h = harness(t);
     const saving = requestSave({ kind: "saveAs" });
     await h.entered;
     const home = h.location.home();
     h.replace(true, mode);
     h.release();
-    assert.deepEqual(await saving, { kind: "obsolete", here: true });
-    assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
-    assert.deepEqual(h.remembered, mode === "standalone" ? ["copy.splitpage"] : []);
-    assert.deepEqual(h.effects, mode === "standalone" ? ["remember"] : []);
+    assert.deepEqual(await saving, { kind: "cancelled" });
+    assert.deepEqual(h.writes, []);
+    assert.deepEqual(h.remembered, []);
+    assert.deepEqual(h.effects, []);
     assert.equal(h.location.home(), home);
-    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), mode === "standalone"
-      ? [["Saved a new copy: copy.splitpage", "ok"]]
-      : [["Save destinations are not available in a shared session.", "warn"], ["Saved a new copy: copy.splitpage", "ok"]]);
+    assert.deepEqual(h.notices.shown, []);
     assert.equal(h.clock.armed(), 0);
   });
 
-  test(mode + " replacement: a failed captured Save As rolls back its target only when the current session permits it", async t => {
+  test(mode + " replacement: a late write failure leaves the replacement's home alone", async t => {
     const h = harness(t, "failure");
-    const previousHome = h.location.home();
     const saving = requestSave({ kind: "saveAs" });
     await h.entered;
     const home = h.location.home();
     h.replace(true, mode);
     h.release();
-    assert.deepEqual(await saving, { kind: "failed", error: new Error("write failed") });
-    assert.equal(h.location.home(), mode === "standalone" ? previousHome : home);
+    assert.deepEqual(await saving, { kind: "cancelled" });
+    assert.equal(h.location.home(), home);
     assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
     assert.deepEqual(h.remembered, []);
-    assert.deepEqual(h.effects, mode === "standalone" ? ["restore home"] : []);
-    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), mode === "standalone"
-      ? [["Could not save — write failed.", "error"]]
-      : [["Could not save — write failed.", "error"], ["Save destinations are not available in a shared session.", "warn"]]);
+    assert.deepEqual(h.effects, []);
+    assert.deepEqual(h.notices.shown, []);
     assert.equal(h.clock.armed(), 0);
   });
 
-  test(mode + " replacement: an uncaptured Save As leaving bundle drain asks the current session before capture", async t => {
+  test(mode + " replacement: an uncaptured Save As leaving bundle drain stops before capturing the replacement", async t => {
     const h = harness(t, "bundle");
     const saving = requestSave({ kind: "saveAs" });
     await h.entered;
     h.replace(false, mode);
     h.release();
-    assert.deepEqual(await saving, mode === "standalone" ? { kind: "obsolete", here: false } : { kind: "cancelled" });
-    assert.deepEqual(h.captured, mode === "standalone" ? ["Standalone replacement text."] : []);
-    assert.deepEqual(h.writes, mode === "standalone" ? [["copy.splitpage", "Standalone replacement text."]] : []);
-    assert.deepEqual(h.effects, mode === "standalone" ? ["hold", "current document", "current document"] : []);
+    assert.deepEqual(await saving, { kind: "cancelled" });
+    assert.deepEqual(h.captured, []);
+    assert.deepEqual(h.writes, []);
+    assert.deepEqual(h.effects, []);
     assert.deepEqual(h.remembered, []);
     assert.deepEqual(h.location.home(), { kind: "none" });
-    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), mode === "standalone"
-      ? [["Saved a new copy: copy.splitpage", "ok"]]
-      : [["Save destinations are not available in a shared session.", "warn"]]);
+    assert.deepEqual(h.notices.shown, []);
     assert.equal(h.clock.armed(), 0);
   });
 }
 
 for (const kind of ["save", "force", "auto", "autosave", "saveAs"] as const) {
-  test(kind + ": real replacement by shared answers preserves the captured write and drops landing effects", async t => {
+  test(kind + ": real replacement by shared answers drops landing effects and cancels a pending Save As", async t => {
     const h = harness(t);
     const heldCapability = currentCapabilities();
     const saving = requestSave({ kind });
@@ -208,10 +209,10 @@ for (const kind of ["save", "force", "auto", "autosave", "saveAs"] as const) {
     assert.deepEqual(currentCapabilities().saveDestinations(), { allowed: false, reason: "Save destinations are not available in a shared session." });
     h.registered.write = async () => { h.writes.push(["replacement writer"]); return { kind: "failed" }; };
     h.release();
-    assert.deepEqual(await saving, { kind: "obsolete", here: false });
-    assert.deepEqual(h.writes, [[kind === "saveAs" ? "copy.splitpage" : "old.splitpage", "Captured standalone text."]]);
+    assert.deepEqual(await saving, kind === "saveAs" ? { kind: "cancelled" } : { kind: "obsolete", here: false });
+    assert.deepEqual(h.writes, kind === "saveAs" ? [] : [["old.splitpage", "Captured standalone text."]]);
     assert.deepEqual(h.captured, ["Captured standalone text."]);
-    assert.deepEqual(h.obsolete, [[kind, false]]);
+    assert.deepEqual(h.obsolete, kind === "saveAs" ? [] : [[kind, false]]);
     assert.deepEqual(h.effects, []);
     assert.deepEqual(h.remembered, []);
     assert.deepEqual(h.location.home(), { kind: "none" });
@@ -221,19 +222,19 @@ for (const kind of ["save", "force", "auto", "autosave", "saveAs"] as const) {
       assert.deepEqual(await requestSave({ kind: attempt }), { kind: "refused", reason: "Save destinations are not available in a shared session." });
     }
     assert.deepEqual(h.effects, []);
-    assert.equal(h.writes.length, 1);
+    assert.equal(h.writes.length, kind === "saveAs" ? 0 : 1);
     assert.equal(h.clock.armed(), 0);
   });
 }
 
-test("a picker resolving after real shared replacement writes the captured copy without adopting or remembering its target", async t => {
+test("a picker resolving after real shared replacement cancels the Save As without adopting or remembering its target", async t => {
   const h = harness(t, "picker");
   const saving = requestSave({ kind: "saveAs" });
   await h.entered;
   h.replace();
   h.release();
-  assert.deepEqual(await saving, { kind: "obsolete", here: false });
-  assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
+  assert.deepEqual(await saving, { kind: "cancelled" });
+  assert.deepEqual(h.writes, []);
   assert.deepEqual(h.effects, []);
   assert.deepEqual(h.remembered, []);
   assert.deepEqual(h.location.home(), { kind: "none" });
@@ -247,8 +248,8 @@ test("a shared replacement retaining the same home cannot inherit the old Save A
   const home = h.location.home();
   h.replace(true);
   h.release();
-  assert.deepEqual(await saving, { kind: "obsolete", here: true });
-  assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
+  assert.deepEqual(await saving, { kind: "cancelled" });
+  assert.deepEqual(h.writes, []);
   assert.equal(h.location.home(), home);
   assert.deepEqual(h.remembered, []);
   assert.deepEqual(h.effects, []);
@@ -262,7 +263,7 @@ test("a failed obsolete Save As cannot roll back a shared replacement to the pre
   const home = h.location.home();
   h.replace(true);
   h.release();
-  assert.equal((await saving).kind, "failed");
+  assert.equal((await saving).kind, "cancelled");
   assert.equal(h.location.home(), home);
   assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
   assert.deepEqual(h.effects, []);

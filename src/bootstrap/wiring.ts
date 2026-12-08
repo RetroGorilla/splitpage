@@ -47,7 +47,7 @@ import { startRecovery } from "./wiring/recovery-owners.ts";
 import type { LegacyDraftPorts, LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
 import { saveDestinations, startSaves } from "./wiring/save-owners.ts";
 import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
-import { liveDocumentPort, liveSession, startSessionBridge } from "./wiring/session-owner.ts";
+import { liveDocumentPort, liveSession, saveDocumentLifetime, startSessionBridge } from "./wiring/session-owner.ts";
 import type { SessionBridgePorts, SessionUndoPorts } from "./wiring/session-owner.ts";
 import type { RecordsReconciler } from "../application/production/broll-records.ts";
 import { captureOperation, documentSources, startTransitions, stillOwns } from "./wiring/transition-owners.ts";
@@ -433,7 +433,7 @@ export function wireApp(deps: WiringDeps): Wiring {
       throw error;
     }
   }, (stop) => stop);
-  build("saves", () => startSaves(checkedSaves(deps.saves({ capture: captureOperation, stillOwns: stillOwns })), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
+  build("saves", () => startSaves(checkedSaves(deps.saves({ capture: captureOperation, stillOwns, documentLifetime: saveDocumentLifetime })), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
   build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
   build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, () => {
     if (typeof document !== "undefined") blurFocusedBrollNote(document);

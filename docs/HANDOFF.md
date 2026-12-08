@@ -341,8 +341,9 @@ what it successfully wrote, nothing else. Since #72 the
 merge paths do not write it themselves: `applyMerge()` (`src/bootstrap/wiring/document-merge.ts`) is the
 one orchestration — snapshot, undo point, `baseState`, autosave, chips,
 toast — and the only writer of `baseState` on a merge; since #96 that
-includes the boot stash and the crash-draft file merge, the latter through
-`awaitUndoPoint` (the undo point is on disk before the merge is on screen).
+includes the boot stash and the crash-draft file merge, the latter storing
+its undo point before it opens the file and passing it as `undoPointKept`
+(the undo point is on disk before the merge is on screen).
 Every other write is "adopt what the other side just confirmed" after a
 successful write or open (or `null`: no ancestor), and goes through
 `setBaseState(next, why)` next to it, each call with its reason — so

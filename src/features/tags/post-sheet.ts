@@ -48,6 +48,8 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   };
   const inspector = createTagSheetInspector(ports, nav);
   const isPost = inCategories(POST_CATEGORIES);
+  let inspectedAsset: string | null = null;
+  const stopAssetReplacement = ports.document.onReplaced(() => { inspectedAsset = null; });
 
   function postItems(): PresentedProductionEntry[] {
     return sheetEntries(ports).filter(isPost);
@@ -98,6 +100,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
     let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
     clearDrafts.push(() => { draft = null; });
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
+    const isAssets = spec.id === "assets";
     return {
       id: spec.id,
       label: spec.label,
@@ -107,7 +110,8 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
         lastCtx = ctx;
         const doc = ports.document.current();
         if (draft && draft.docId !== (doc?.docId ?? null)) draft = null;
-        const items = pool().filter(item => mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query));
+        const items = postItems().filter(item => (isAssets && item.key === ctx.inspectedId) ||
+          (spec.keep(item) && mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query)));
         const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : "No matching post items or assets.";
         const root = host.ownerDocument.createElement("div");
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
@@ -147,7 +151,12 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
         });
       },
       hasItem: (key, scope) => pool().some(item => item.key === key && mentionsInScope(scope, item)),
-      inspectItem: (host, key) => { inspector.inspectItem(host, key); },
+      canKeepInspector: (key, scope) => postItems().some(item =>
+        item.key === key && (isAssets ? inspectedAsset === key : spec.keep(item) && mentionsInScope(scope, item))),
+      inspectItem: (host, key) => {
+        if (isAssets) inspectedAsset = key;
+        inspector.inspectItem(host, key);
+      },
       refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },
@@ -166,6 +175,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
     dispose: () => {
       stopReplaced();
       sheet.dispose();
+      stopAssetReplacement();
       life?.dispose();
       life = null;
       inspector.dispose();

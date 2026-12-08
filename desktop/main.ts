@@ -516,22 +516,23 @@ function shellStateAsV2() {
   for (const w of windowsById.values()) {
     if (!w.win || w.win.isDestroyed()) continue;
     const rows = [];
+    const activeTabId = w.activeTabId && draftStore ? draftStore.activeDraftId(w.activeTabId) : w.activeTabId;
     for (const tabId of w.tabIds) {
       const tab = tabs.get(tabId);
       if (!tab) continue;
       const shared = COLLAB_UI ? tab.shared : undefined;
       if (!shared && tab.source.kind === "blank" && !draftsHasDraft(tabId)) continue;
-      rows.push({ tabId, source: normalizeTabSource(tab.source, readSharedScriptIdentity), lastKnownTitle: tab.title || "", ...(shared && { shared }) });
+      rows.push({ tabId: draftStore?.activeDraftId(tabId) ?? tabId, source: normalizeTabSource(tab.source, readSharedScriptIdentity), lastKnownTitle: tab.title || "", ...(shared && { shared }) });
     }
     if (!rows.length) {
       const active = tabs.get(w.activeTabId);
-      rows.push({ tabId: w.activeTabId, source: { kind: "blank" }, lastKnownTitle: (active && active.title) || "" });
+      rows.push({ tabId: activeTabId, source: { kind: "blank" }, lastKnownTitle: (active && active.title) || "" });
     }
     windows.push({
       windowId: w.id,
       bounds: normalizeBounds(w.bounds),
       maximized: !!w.maximized,
-      activeTabId: w.activeTabId,
+      activeTabId,
       tabs: rows
     });
   }

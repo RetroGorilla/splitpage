@@ -135,6 +135,7 @@ const RESOURCE_ROWS = {
     "#btn-broll click/B", "#broll-close click/B", "#broll-add-save click/B",
     "#broll-panel click/B", "#broll-panel change/B", "#broll-panel focusout/B", "#broll-panel keydown/B", "#broll-panel input/B",
     "#broll-page click/B", "#broll-page change/B", "#broll-page change/B", "#broll-page focusout/B", "#broll-page keydown/B", "#broll-page keydown/B", "#broll-page input/B",
+    "#broll-panel pointerdown/C", "window pointerup/C", "window pointercancel/C", "window blur/B",
     "window keydown/B", "window keydown/B", "document focusin/B", "document mousedown/B"
   ],
   S29: ["production", "gear", "broll", "comments", "history", "beat"].flatMap((panel) =>

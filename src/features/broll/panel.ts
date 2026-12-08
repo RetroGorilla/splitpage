@@ -782,6 +782,7 @@ export function renderBroll() {
   (ports as PanelPortUse).records.updateBrollBadge();
   const panel = document.getElementById("broll-panel");
   if (!panel || panel.hidden || !(ports as PanelPortUse).document.current()) return;
+  if (brollMount?.deferPanelRender()) return;
   const summary = document.getElementById("broll-summary");
   const controls = (document.getElementById("broll-controls") as HTMLElement);
   const listEl = (document.getElementById("broll-list") as HTMLElement);

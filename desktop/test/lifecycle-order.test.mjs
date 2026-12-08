@@ -153,6 +153,7 @@ function loadMain(world) {
   const realDrafts = require(path.join(desktop, "drafts.ts"));
   const draftStore = {
     init: () => ({ previousSession: "none", drafts: [] }),
+    activeDraftId: (id) => world.draftIds.get(id) ?? id,
     hasDraft: (id) => world.kept.has(id),
     isHeld: () => false,
     list: () => [],
@@ -206,6 +207,7 @@ function makeWorld(collabUi = false) {
     dialogs: [],
     onAsk: null,
     kept: new Set(),
+    draftIds: new Map(),
     flushes: new Map(),
     tags: new Map(),
     contentsTags: new Map(),
@@ -735,6 +737,20 @@ test("session end while the quit question waits cancels the quit", async (w) => 
     "draft markSessionEnd",
     "flush T1 keep=false"
   ]);
+});
+
+test("session layout identifies the active tab by its new draft slot after keeping the old draft separately", async (w) => {
+  const rec = w.window();
+  const tab = w.tab(rec, "Startup", { dirty: true });
+  const draftId = "b".repeat(32);
+  w.draftIds.set(tab.id, draftId);
+  w.kept.add(tab.id);
+
+  assert.equal(await w.main.persistShellState(), true);
+  const [saved] = w.main.desktopState.read().windows;
+  assert.equal(rec.activeTabId, tab.id);
+  assert.equal(saved.activeTabId, draftId);
+  assert.deepEqual(saved.tabs.map(({ tabId }) => tabId), [draftId]);
 });
 
 test("macOS dock activation after the last window closes resumes persisted layout writes", async (w) => {
