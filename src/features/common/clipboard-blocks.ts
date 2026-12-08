@@ -8,7 +8,10 @@ export function clipboardEndsInBlock(body: Element): boolean {
     body.removeChild(last);
     last = body.lastChild;
   }
-  return !!(last && last.nodeType === 1 && ((last as Element).tagName === "P" || (last as Element).tagName === "DIV"));
+  if (last?.nodeType !== 1) return false;
+  const element = last as Element;
+  return /^(P|DIV|H[1-6]|LI)$/.test(element.tagName) ||
+    ((element.tagName === "UL" || element.tagName === "OL") && element.lastElementChild?.tagName === "LI");
 }
 
 export function clipboardContent(cell: Run[], endsInBlock: boolean, fallback: () => string): { cell: Run[]; text: string | null } {
