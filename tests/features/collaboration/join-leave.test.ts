@@ -166,16 +166,15 @@ for (const [reason, message] of [
   ["expired", "Your request expired. Open the invitation again to make a new request."],
   ["request-limit", "This script has too many approval requests. Try again later."]
 ] as const) {
-  test("Re-enter password waits for the owner's approval and explains " + reason, async t => {
+  test("Re-enter password explains " + reason + " and retries approval without a password", { timeout: 5000 }, async t => {
     let answer!: (reason: string | null) => void;
+    const check = t.mock.fn((_signal: AbortSignal, waiting: () => void) => new Promise<string | null>(resolve => {
+      waiting();
+      answer = resolve;
+    }));
     const recovery = mountPasswordDialog({
       title: "Re-enter password", submit: "Reconnect",
-      recovery: {
-        check: (_signal, waiting) => new Promise(resolve => {
-          waiting();
-          answer = resolve;
-        })
-      },
+      recovery: { check },
       save: async () => null
     });
     t.after(recovery.dispose);
@@ -186,6 +185,12 @@ for (const [reason, message] of [
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(status.textContent, message);
+    const submit = recovery.part("[type=submit]") as HTMLButtonElement;
+    assert.equal(submit.textContent, "Reconnect");
+    assert.equal(document.activeElement, submit);
+    submit.click();
+    assert.equal(check.mock.callCount(), 2);
+    assert.equal(status.textContent, "Waiting for the owner to approve this device.");
   });
 }
 

@@ -64,10 +64,11 @@ export function mountPasswordDialog(options: {
     if (reason === null) { dispose(); return; }
     cancel.disabled = false;
     const unavailable = reason === "access-removed";
-    retryCheck = checkingLink && reason === "relay-unreachable";
+    const relayUnreachable = checkingLink && reason === "relay-unreachable";
+    retryCheck = relayUnreachable || checkingLink && (reason === "declined" || reason === "expired" || reason === "request-limit");
     field.disabled = unavailable || retryCheck;
     submit.disabled = unavailable;
-    submit.textContent = retryCheck ? "Try again" : options.submit;
+    submit.textContent = relayUnreachable ? "Try again" : options.submit;
     remove.disabled = false;
     status.textContent = reason === "password-required" ? "" : recovering ? passwordFailure(reason)
       : "Could not change the link password. Check the relay connection and try again.";
