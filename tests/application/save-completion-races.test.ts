@@ -699,6 +699,43 @@ test("disposal during a write: the stopped coordinator's save settles obsolete a
   assert.deepEqual(w.toasts, ["Saved to a.splitpage"]);
 });
 
+test("a save that lands after a replacement kept its home records only the write's stamp and disk base on that home", async () => {
+  const w = world();
+  const a = disk("a.splitpage");
+  const home = open(w, a, OLD_ID, "One.");
+  edit(w, "Before.");
+  const held = hold(a);
+  const saving = request(w, "save");
+  await held.arrived;
+  w.session.adopt(script(OLD_ID, "Restored."));
+  const before = snapshot(w);
+  held.release();
+  assert.deepEqual(await saving, { kind: "obsolete", here: true });
+  assert.equal(w.location.home(), home);
+  assert.deepEqual(snapshot(w), { ...before, lastModified: 2000, diskBase: "Before." });
+  assert.equal(a.lastModified, 2000);
+  assert.deepEqual(w.confirms, []);
+  assert.deepEqual(await request(w, "save"), { kind: "saved", acknowledged: true });
+  assert.ok(a.text.includes("Restored."));
+});
+
+test("a save that lands after the same file was reopened leaves the reopened home's stamp and disk base alone", async () => {
+  const w = world();
+  const a = disk("a.splitpage");
+  open(w, a, OLD_ID, "One.");
+  edit(w, "Before.");
+  const held = hold(a);
+  const saving = request(w, "save");
+  await held.arrived;
+  const reopened = open(w, a, OLD_ID, "One.");
+  const before = snapshot(w);
+  held.release();
+  assert.deepEqual(await saving, { kind: "obsolete", here: true });
+  assert.equal(w.location.home(), reopened);
+  assert.deepEqual(snapshot(w), before);
+  assert.equal(reopened.lastModified, 1000);
+});
+
 test("history that never resolves: a forked Save As still settles saved, and a forked obsolete one still settles obsolete", async () => {
   const w = world();
   w.historyHangs = true;

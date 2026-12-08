@@ -32,7 +32,9 @@ const homeModule = await import("../bootstrap/wiring/location-owner.ts");
 const { openPrompterInBrowser } = await import("../bootstrap/wiring/desktop-owners.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
 const { loadTestDocument } = await import("./_document.mjs");
-const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { keepSnapshot, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
+const { cloneState } = await import("../core/document/clone.ts");
 
 after(closeApp);
 
@@ -231,6 +233,37 @@ rightToday("F2", "a file save that completes after a same-id reopen leaves the r
   await saving;
   assert.equal(unsavedChanges(), true, "the reopened session is still unsaved");
   assert.equal(JSON.stringify(mergeBase()), baselineBefore, "the reopened session's baseline is the one it opened with");
+}));
+
+rightToday("F2-restore", "a file save that lands after a history restore records its own write, so the next save is not a conflict and the merge base is what it wrote", beat(async () => {
+  const target = heldFile(script("Restored", { docId: ID("3") }));
+  await openFrom(target);
+  const ticket = keepSnapshot("A point to go back to", cloneState(currentDocument()));
+  await ticket.done;
+  edit("A line the restore takes away.");
+  target.holdOp("close");
+  const saving = saveDoc();
+  await target.arrivedAt("close");
+  const card = document.createElement("button");
+  card.setAttribute("data-id", ticket.id);
+  assert.equal(await restoreSnapshotFromCard(card), "restored", "setup: the history version was restored while the save was writing");
+  assert.equal(currentDocument().rows[0].audioText, "One.", "setup: the restore took the line away");
+  const home = homeModule.currentHome();
+  target.releaseOp("close");
+  await saving;
+  assert.ok(target.text().includes("A line the restore takes away."), "setup: the save wrote the version it captured");
+  assert.equal(homeModule.currentHome(), home, "the restore kept the home record");
+  assert.equal(home.lastModified, target.lastModified(), "the home's timestamp is the one the landed write produced");
+  assert.equal(home.diskBase.rows[0].audioText, "A line the restore takes away.", "the home's disk baseline is what the write put on disk");
+  assert.equal(unsavedChanges(), true, "the restored version is still unsaved");
+  currentDocument().rows[1].audioText = "Two, revised after the restore.";
+  noteSessionEdit();
+  await saveDoc();
+  assert.equal(fileConflicts().current(), null, "the next save is not taken for an outside change");
+  assert.equal(target.commits.length, 2, "and it wrote the file");
+  assert.ok(!target.text().includes("A line the restore takes away."), "the file now holds the restored version");
+  assert.ok(target.text().includes("Two, revised after the restore."), "with the edit made after the restore");
+  assert.equal(unsavedChanges(), false, "and the document is saved");
 }));
 
 rightToday("F3", "a Save As that is cancelled or fails leaves Save's target and the document id as they were", beat(async () => {

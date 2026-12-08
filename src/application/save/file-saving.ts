@@ -94,7 +94,12 @@ function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, pub
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
     },
-    obsolete: function () { adoptSavedCopyDocId(forkDocId, docIdAtSave, false); }
+    obsolete: function () {
+      const still = retargeted || !job.alive() || !mountedPorts().capability.saveDestinations().allowed ? null : landed();
+      // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
+      if (still) mountedCompletion().recordLanding(still, published);
+      adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
+    }
   };
 }
 
@@ -222,9 +227,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       }
       const landedOn = await writeToHandle(handle, body);
       wrote = true;
+      const writtenTo: Home | null = retarget || reusing;
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
-        const landedHome = fileHome() && (fileHome() as Home).handle === handle ? currentHome() : null;
-        return landedHome ? { home: landedHome, lastModified: landedOn.lastModified } : null;
+        return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
       }, naming, links.length ? links : null, saveAs && retarget !== null));
       if (pickedFor && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
       if (!auto) showToast((saveAs ? "Saved a new copy: " : "Saved to ") + handle.name, "ok");
