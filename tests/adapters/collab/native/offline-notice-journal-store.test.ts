@@ -103,10 +103,34 @@ test("pending edits journal codec writes versioned bytes and rejects unsupported
     new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: -1, entries: [] } })),
     new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: 0, entries: [{ id: 123, first: 1, last: 1, peer: false }] } })),
     new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: 0, entries: [], orders: "bad" } })),
-    new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: 0, entries: [], checkpoint: { through: -1, beats: [] } } }))
+    new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: 0, entries: [], checkpoint: { through: -1, beats: [] } } })),
+    ...[{ start: 1, settled: {}, peer: true }, { start: null, settled: 1, peer: true }, { start: null, settled: {}, peer: 1 },
+      { start: null, settled: {}, prefix: 1, peer: false }, { start: null, peer: true },
+      { start: null, settled: { fields: 42 }, peer: true },
+      { start: null, settled: {}, prefix: { fields: { status: { after: "shot" } } }, peer: true },
+      { start: { id: "A", row: "A", narration: [null], visual: [], fields: {}, joined: null }, settled: {}, peer: true }].map(periods => new TextEncoder().encode(JSON.stringify({
+      version: 1, data: { through: 1, entries: [{ id: "A", first: 1, last: 1, peer: false, before: null, after: null, landing: null, periods }] }
+    })))
   ]) {
     assert.throws(() => decodeNativePendingEdits(invalid), TypeError);
   }
+});
+
+test("a journal entry edited again after a peer update decodes to what the session wrote", t => {
+  const source = seedSession({ A: "abc", B: "def" });
+  const session = openNativeSession({ kind: "state", state: source.encodeState() }, JOURNAL_OPTIONS);
+  source.close();
+  t.after(() => session.close());
+  typeAt(session, 0, "x");
+  const peer = openNativeSession({ kind: "state", state: session.encodeState() }, STORE_OPTIONS);
+  t.after(() => peer.close());
+  typeAt(peer, 0, "p", "B");
+  assert.equal(applyNativePeerUpdate(session, peer.encodeState()), true);
+  typeAt(session, 1, "y");
+  const data = session.pendingEdits?.data();
+  assert.ok(data);
+  assert.ok(data.entries.some(entry => entry.periods?.peer === true));
+  assert.deepEqual(decodeNativePendingEdits(encodeNativePendingEdits(data)), data);
 });
 
 for (const oldVersion of [1, 2] as const) {
