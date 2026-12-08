@@ -80,6 +80,27 @@ test("a paste is sanitised, keeps formatting and tags, and drops pictures and vi
   assert.equal(projection(onlyPic.cell), "");
 });
 
+const BACKGROUND_CLIPBOARD_HTML = [
+  ["Chrome web page", '<meta charset="utf-8"><span style="color: rgb(32, 33, 36); font-family: arial, sans-serif; ' +
+    'font-size: 14px; font-weight: 400; white-space: normal; background-color: rgb(255, 255, 255); ' +
+    'display: inline !important; float: none;">Plain words from a web page</span>', "Plain words from a web page"],
+  ["dark web page", '<span style="color: rgb(230, 230, 230); background-color: rgb(32, 33, 36); ' +
+    'font-style: italic;">dark page text</span>', "<em>dark page text</em>"],
+  ["Word", '<p class="MsoNormal"><span style="background:white">Word text</span></p>', "Word text"]
+];
+
+for (const [source, html, expected] of BACKGROUND_CLIPBOARD_HTML) {
+  test(`a ${source} background does not highlight pasted script text`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+test("copying and pasting a Splitpage cell keeps its highlight and final line break", { timeout: 5000 }, () => {
+  const html = "one <mark><strong>two</strong></mark><br>";
+  const copied = clipboardOfCell(fromHtml(html));
+  assert.equal(toHtml(cellFromClipboard(copied.html, copied.text).cell), html);
+});
+
 test("a Google Docs fragment's font-weight:normal wrapper cancels its own <b>, not its bold spans (#121)", () => {
   const html = '<b style="font-weight:normal;" id="docs-internal-guid-x">' +
     '<span style="font-weight:700;">GBOLD</span>' +

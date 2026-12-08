@@ -18,6 +18,7 @@ import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createFlowVisualBox } from "./flow-visual-box.ts";
 import { ensureTrailingCaretSpot } from "../common/dom.ts";
 import { clipboardContent, clipboardEndsInBlock } from "../common/clipboard-blocks.ts";
+import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 
 const MARK_OF: Readonly<Record<string, MarkName>> = { bold: "b", italic: "i", underline: "u", strikeThrough: "s", highlight: "hl", direction: "dir" };
@@ -156,6 +157,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const holder = document.createElement("div");
       holder.innerHTML = data.getData("text/html");
       holder.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
+      tidyClipboardHtml(holder);
       const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, () => data.getData("text/plain"));

@@ -211,6 +211,24 @@ function openWithOld(h: ReturnType<typeof harness>): void {
   h.writer.openVisual("a");
 }
 
+test("the Writer Visual box keeps pasted emphasis without a page background", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html"
+        ? '<span style="background-color: rgb(32, 33, 36); font-style: italic;">New</span>'
+        : "New"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "<em>New</em>");
+  } finally { h.writer.dispose(); }
+});
+
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {
   const h = harness();
   try {
