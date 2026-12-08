@@ -95,9 +95,9 @@ function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, pub
       if (forkDocId) job.moved();
     },
     obsolete: function () {
-      const still = retargeted || !job.alive() || !mountedPorts().capability.saveDestinations().allowed ? null : landed();
+      const still = retargeted || !job.alive() ? null : landed();
       // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
-      if (still) mountedCompletion().recordLanding(still, published);
+      if (still && currentSavePermitted()) mountedCompletion().recordLanding(still, published);
       adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
     }
   };
