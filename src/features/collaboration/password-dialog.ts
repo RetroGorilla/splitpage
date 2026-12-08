@@ -65,7 +65,8 @@ export function mountPasswordDialog(options: {
     cancel.disabled = false;
     const unavailable = reason === "access-removed";
     const relayUnreachable = checkingLink && reason === "relay-unreachable";
-    retryCheck = relayUnreachable || checkingLink && (reason === "declined" || reason === "expired" || reason === "request-limit");
+    retryCheck = relayUnreachable || checkingLink && (reason === "declined" || reason === "expired" || reason === "request-limit"
+      || reason === "password-save-failed");
     field.disabled = unavailable || retryCheck;
     submit.disabled = unavailable;
     submit.textContent = relayUnreachable ? "Try again" : options.submit;

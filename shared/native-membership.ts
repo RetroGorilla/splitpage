@@ -10,7 +10,7 @@ export function readNativeMembership(value: unknown): NativeMembershipRecord | n
   if (role === "owner" && editorsCanName !== undefined && typeof editorsCanName !== "boolean") return null;
   return { token, role, ...(guestLinkToken && { guestLinkToken }),
     ...(role === "guest" && accountEditor === true && { accountEditor }),
-    ...(role === "guest" && approvalRecovery && typeof approvalRecovery.token === "string" &&
+    ...(role !== "owner" && approvalRecovery && typeof approvalRecovery.token === "string" &&
       /^[A-Za-z0-9_-]{43}$/.test(approvalRecovery.token) && typeof approvalRecovery.displayName === "string" && {
       approvalRecovery: { token: approvalRecovery.token, displayName: approvalRecovery.displayName }
     }),

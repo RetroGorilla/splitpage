@@ -164,7 +164,8 @@ for (const [reason, message] of [
 for (const [reason, message] of [
   ["declined", "The owner declined your request to join."],
   ["expired", "Your request expired. Open the invitation again to make a new request."],
-  ["request-limit", "This script has too many approval requests. Try again later."]
+  ["request-limit", "This script has too many approval requests. Try again later."],
+  ["password-save-failed", "Could not save the new access on this device. Check your storage and try again."]
 ] as const) {
   test("Re-enter password explains " + reason + " and retries approval without a password", { timeout: 5000 }, async t => {
     let answer!: (reason: string | null) => void;

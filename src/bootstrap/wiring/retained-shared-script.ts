@@ -547,7 +547,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 return;
               }
               if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI
-                && event.kind === "authentication-failed" && origin && previous?.role === "guest"
+                && event.kind === "authentication-failed" && origin && (previous?.role === "guest" || previous?.role === "viewer")
                 && (event.reason === "password-changed" || (event.reason === "permission-denied" && previous.guestLinkToken))) {
                 const linkToken = previous.guestLinkToken ?? previous.token;
                 const check = async () => {
@@ -637,7 +637,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const history = typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && entry.relayUrl && pictureOrigin
         ? createSharedHistory(pictureOrigin, entry.script, recoveryLifetime.signal, () => membership?.token ?? "",
           () => sessionCurrent() && !recoveryLifetime.signal.aborted && collaborationState().snapshot().relay.connected,
-          readOnly() ? undefined : beat => backend.offlineReview?.putBack(beat) ?? false,
+          beat => backend.offlineReview?.putBack(beat) ?? false,
           async signal => {
             if (!liveRelay) throw new Error("Shared version history needs a connection.");
             return liveRelay.readHistoryBase(signal);
@@ -673,8 +673,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             const relay = liveRelay;
             const relayUrl = entry.relayUrl;
             const owner = collaborationState();
-            if (!exchangePassword || !sessionCurrent() || !relay || !relayUrl || !stage || !pictureOrigin || previous?.role !== "guest"
-              || managing || !canReenterLinkPassword(owner.snapshot().refusal)) return "access-removed";
+            if (!exchangePassword || !sessionCurrent() || !relay || !relayUrl || !stage || !pictureOrigin || !previous
+              || previous.role === "owner" || managing || !canReenterLinkPassword(owner.snapshot().refusal)) return "access-removed";
             managing = true;
             const lifetime = AbortSignal.any([signal, recoveryLifetime.signal]);
             const guestLinkToken = previous.guestLinkToken ?? previous.token;
@@ -700,6 +700,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                   finishManagement = () => { managementFinished = undefined; resolve(); };
                 });
                 let applicant = previous.approvalRecovery;
+                const reused = applicant !== undefined;
                 if (!applicant) {
                   const bytes = crypto.getRandomValues(new Uint8Array(32));
                   applicant = { displayName: ports.editor(),
@@ -710,6 +711,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 }
                 result = await requestApproval(pictureOrigin, entry.script, guestLinkToken, { ...applicant, waiting },
                   password, lifetime);
+                let seed: Awaited<ReturnType<typeof readInvitationSeed>> | null = null;
+                if (reused && result.kind === "failed" && result.reason === "access-removed") {
+                  seed = await readInvitationSeed(relayUrl, entry.script, applicant.token, lifetime).catch(() => null);
+                  if (seed) result = { kind: "credential", token: applicant.token };
+                }
                 if (result.kind === "failed" && (result.reason === "declined" || result.reason === "expired")) {
                   const cleared = { ...previous };
                   delete cleared.approvalRecovery;
@@ -717,7 +723,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 }
                 lifetime.throwIfAborted();
                 if (result.kind === "credential") {
-                  viewer = (await readInvitationSeed(relayUrl, entry.script, result.token, lifetime)).readOnly === true;
+                  viewer = (seed ?? await readInvitationSeed(relayUrl, entry.script, result.token, lifetime)).readOnly === true;
                 }
               }
               if (result.kind === "failed") {
@@ -739,8 +745,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               owner.clearRefusal();
               pictureBinding?.replaceToken(relay.session(), next.token);
               relay.reconnectWithToken(next.token, viewer);
-              if (viewer) {
-                owner.dismissOfflineClashes();
+              if (viewer) owner.dismissOfflineClashes();
+              if (viewer || previous.role === "viewer") {
                 currentRowsRender()?.render();
                 repaintWriterAfterPublish();
               }

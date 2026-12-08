@@ -21,6 +21,16 @@ test("a guest record ignores stale owner password settings and retains both cred
   assert.deepEqual(readNativeMembership({ ...record, role: "viewer", accountEditor: true }), { ...record, role: "viewer" });
 });
 
+test("guest and viewer records keep a pending approval request, owner records drop it", () => {
+  const approvalRecovery = { token: randomBytes(32).toString("base64url"), displayName: "Guest" };
+  for (const role of ["guest", "viewer"]) {
+    const record = { token: "device-token", guestLinkToken: "link-token", role, approvalRecovery };
+    assert.deepEqual(readNativeMembership(record), record);
+  }
+  const owner = { token: "owner-token", role: "owner" };
+  assert.deepEqual(readNativeMembership({ ...owner, approvalRecovery }), owner);
+});
+
 test("only an owner record keeps the editors-can-name setting, and only as a boolean", () => {
   const guest = { token: "device-token", role: "guest" };
   const owner = { token: "owner-token", role: "owner", guestLinkToken: "link-token" };
