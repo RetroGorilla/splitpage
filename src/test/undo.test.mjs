@@ -1293,6 +1293,14 @@ test("caretAfterStep: the end of what differs, in the DOM's text", () => {
   assert.equal(caretAfterStep(invertSteps([typed])[0]), "onetwo".length, "undo: where the typing began");
 });
 
+test("caretAfterStep: undo and redo of repeated text at the end keep the caret at the end", { timeout: 1000 }, () => {
+  for (const [before, after] of [["Budget 100", "Budget 1000"], ["Wait..", "Wait..."], ["haha", "hahaha"]]) {
+    const typed = { op: "rowField", rowId: "r1", key: "audioText", before, after };
+    assert.equal(caretAfterStep(invertSteps([typed])[0]), before.length, `undo typing into ${before}`);
+    assert.equal(caretAfterStep(typed), after.length, `redo typing into ${before}`);
+  }
+});
+
 test("caretAfterStep: a common character right at the edit doesn't grow the match past it (#119)", () => {
   const typed = { op: "rowField", rowId: "r1", key: "audioText", before: "Alpha beta", after: "Alpha mid beta" };
   assert.equal(caretAfterStep(invertSteps([typed])[0]), "Alpha".length, "undo: right after \"Alpha\", not after its space too");

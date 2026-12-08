@@ -21,6 +21,10 @@ export function caretAfterStep(decode: HtmlRunDecoder, step: CellStep): number {
   const a = domChars(step.before).keys, bc = domChars(step.after), b = bc.text, bk = bc.keys;
   let s = 0;
   while (s < a.length && s < bk.length && a[a.length - 1 - s] === bk[bk.length - 1 - s]) s++;
+  if (s > 0 && a.length !== bk.length) {
+    const [shorter, longer] = a.length < bk.length ? [a, bk] : [bk, a];
+    if (shorter.every((key, index) => key === longer[index])) return b.length;
+  }
   let offset = b.length - s;
   if (offset > 0 && offset < b.length) {
     const hi = b.charCodeAt(offset - 1), lo = b.charCodeAt(offset);
