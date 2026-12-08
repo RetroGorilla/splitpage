@@ -1852,7 +1852,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
 
   function write(input: InputEvent, cell: Element, remappedTarget?: WriterHeadingTarget | null): void {
     const deletion = /^delete(Content|Word|SoftLine|HardLine)(Backward|Forward)$/.test(input.inputType);
-    let text = input.data ?? "";
+    let text = input.data ?? (input.inputType === "insertReplacementText" ? input.dataTransfer?.getData("text/plain") : "") ?? "";
     const isTitle = cell instanceof HTMLInputElement;
     const insertAllowed = (input.inputType === "insertText" || input.inputType === "insertReplacementText")
       && text && cleanText(text) === text && (!isTitle || !/[\r\n]/.test(text));
