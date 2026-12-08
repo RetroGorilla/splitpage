@@ -101,12 +101,6 @@ test("a merge that waits answers a promise of the same answer", async () => {
   assert.deepEqual(await out, { state: doc("Later"), report: null, snapshot: null, replaced: false });
 });
 
-test("a merge that waits and finds the document edited meanwhile answers edited", async () => {
-  const w = world(null, { merged: () => Promise.resolve({ state: doc("On screen"), result: null, snapshot: "snap", edited: true }) });
-  const out = await w.apply(doc("Loaded"), { mine: doc("Mine", MINE_ID) }, { awaitUndoPoint: true });
-  assert.deepEqual(out, { state: doc("On screen"), report: null, snapshot: "snap", replaced: false, edited: true });
-});
-
 function localStash(mine: Record<string, unknown> | null, base: Record<string, unknown> | null, durable: readonly string[] = []): { readonly saved: StashedWork[]; readonly stashLocal: () => boolean } {
   const saved: StashedWork[] = [];
   const stash: ConflictStash = {

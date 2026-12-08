@@ -20,6 +20,7 @@ export interface ApplyMergeOptions<T = unknown, B = unknown> {
   readonly mergeOnly?: boolean;
   readonly recovery?: boolean;
   readonly undoPoint?: unknown;
+  readonly undoPointKept?: UndoPointTicket | null;
   readonly keepLabel?: string | null;
   readonly historyFrom?: string | null;
   readonly newBase?: B | null | (() => B | null) | undefined;
@@ -47,7 +48,6 @@ export interface MergeOutcome<D = unknown> {
   readonly result: MergedStates | null;
   readonly snapshot: UndoPointTicket | null;
   readonly replaced?: true;
-  readonly edited?: true;
   readonly reason?: string;
 }
 
@@ -70,7 +70,6 @@ export interface ApplyMergePorts<Ctx, D = unknown, B = unknown, T = unknown> {
   readonly setBase: (next: B | null, why: string) => void;
   readonly capture: () => Ctx;
   readonly stillOwns: (ctx: Ctx) => boolean;
-  readonly edits: () => number;
   readonly view: MergeView;
 }
 
@@ -90,7 +89,8 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
   let result: MergedStates | null = null;
   let snap: UndoPointTicket | null = null;
   if (!opts.unchanged) {
-    if (opts.undoPoint) snap = ports.snapshot(UNDO_LABELS[opts.source ?? ""], opts.undoPoint);
+    if (opts.undoPointKept !== undefined) snap = opts.undoPointKept;
+    else if (opts.undoPoint) snap = ports.snapshot(UNDO_LABELS[opts.source ?? ""], opts.undoPoint);
     if (opts.keepLabel) ports.snapshot(opts.keepLabel, opts.mine);
     result = ports.merge({ base: opts.base, mine: opts.mine, theirs: opts.theirs });
   }
@@ -131,10 +131,8 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
   if (!opts.awaitUndoPoint) return adopt();
   const written = snap?.done ?? null;
   const ctx = ports.capture();
-  const editsAtMerge = ports.edits();
   return Promise.resolve(written).then(null, () => undefined).then((): MergeOutcome<D | T | ValidatedDocument> => {
     if (!ports.stillOwns(ctx)) return { state: ports.current(), result: null, snapshot: snap, replaced: true };
-    if (ports.edits() !== editsAtMerge) return { state: ports.current(), result: null, snapshot: snap, edited: true };
     return adopt();
   });
 }

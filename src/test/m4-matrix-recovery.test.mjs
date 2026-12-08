@@ -33,9 +33,10 @@ const { addGalleryPicture } = await import("../core/document/gallery.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
+const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 
 const require = createRequire(import.meta.url);
-const { createDraftStore } = require("../../desktop/drafts.ts");
+const { createDraftStore, restoreDoneAction } = require("../../desktop/drafts.ts");
 
 after(closeApp);
 
@@ -46,14 +47,6 @@ const pause = () => new Promise((resolve) => setImmediate(resolve));
 
 async function settleIo(turns = 80) {
   for (let turn = 0; turn < turns; turn++) await pause();
-}
-
-async function until(check, what) {
-  for (let turn = 0; turn < 600; turn++) {
-    if (await check()) return;
-    await pause();
-  }
-  assert.fail("never happened: " + what);
 }
 
 function script(title, extra) {
@@ -269,7 +262,7 @@ rightToday("K1b", "a desktop file-draft merge whose document is replaced while i
   disk.rows[1].audioText = "Changed on disk.";
   const mine = cloneState(original);
   mine.rows[0].audioText = "Unsaved here.";
-  const { fake, restore } = withHeldDesktop();
+  const { fake, held, restore } = withHeldDesktop();
   try {
     const picked = await fake.saveFileDialog({ suggestedName: "disk.splitpage" });
     await fake.writeFile(picked.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(disk))));
@@ -280,9 +273,10 @@ rightToday("K1b", "a desktop file-draft merge whose document is replaced while i
       stateJson: JSON.stringify(mine),
       baseJson: JSON.stringify(original)
     });
-    await until(() => currentDocument().title === "On disk", "the restore opened the changed file");
+    let finished = false;
+    restoring.then(() => { finished = true; }, () => { finished = true; });
     await settleIo(20);
-    assert.equal(currentDocument().rows[0].audioText, "One.", "setup: the merge is waiting for its backup");
+    assert.ok(held.calls.some((c) => c.op === "readFile") && !finished, "setup: the merge is waiting for its backup");
     startNewScript();
     assert.equal(currentDocument().title, "Untitled Script", "setup: the user replaced the document meanwhile");
     window.__historyTest.releaseDelayedPut();
@@ -299,9 +293,8 @@ rightToday("K1b", "a desktop file-draft merge whose document is replaced while i
   }
 });
 
-rightToday("K1c", "a desktop file-draft merge keeps an edit typed into the opened file while its backup is stored", async () => {
-  useDocument(script("Before the restore"));
-  const original = script("On disk", { docId: idOf("9"), rows: [
+function changedFileDraft(rows) {
+  const original = script("On disk", { docId: idOf("9"), rows: rows || [
     { id: "r1", visualText: "Wide", audioText: "One.", status: "todo" },
     { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" },
     { id: "r3", visualText: "Far", audioText: "Three.", status: "todo" }
@@ -310,28 +303,109 @@ rightToday("K1c", "a desktop file-draft merge keeps an edit typed into the opene
   disk.rows[1].audioText = "Changed on disk.";
   const mine = cloneState(original);
   mine.rows[0].audioText = "Unsaved here.";
-  const { fake, restore } = withHeldDesktop();
+  return { original, disk, mine };
+}
+
+async function takenFileDraft(fake, { original, disk, mine }) {
+  const picked = await fake.saveFileDialog({ suggestedName: "disk.splitpage" });
+  await fake.writeFile(picked.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(disk))));
+  return {
+    header: { origin: { kind: "file", fileName: picked.name }, docIdWrittenOut: true },
+    file: { id: picked.id, name: picked.name },
+    stateJson: JSON.stringify(mine),
+    baseJson: JSON.stringify(original)
+  };
+}
+
+const DRAFT_TAB = "0123456789abcdef0123456789abcdef";
+
+function storeHeader(p) {
+  return {
+    title: p.title, docId: p.docId, docIdWrittenOut: p.docIdWrittenOut, schema: p.schema, editSeq: p.editSeq,
+    origin: { kind: p.originKind, filePath: null, fileName: null, fileKind: null, importName: null, baseLastModified: null, baseSize: null, server: null },
+    placement: null
+  };
+}
+
+function openDraftStore(dir) {
+  return createDraftStore({ dir: dir, fs: require("node:fs"), fsp: require("node:fs/promises"), path: require("node:path"), crypto: require("node:crypto"), appVersion: "test" });
+}
+
+async function withHeldDraftStore({ original, mine }) {
+  const dir = mkdtempSync(join(tmpdir(), "m4-k1-"));
+  const store = openDraftStore(dir);
+  const header = storeHeader({ title: mine.title, docId: mine.docId, docIdWrittenOut: true, schema: mine.schema, editSeq: 1, originKind: "file" });
+  const stored = await store.write(DRAFT_TAB, header, JSON.stringify(mine), JSON.stringify(original), -1);
+  assert.equal(stored.ok, true, "setup: the last session's draft is on disk");
+  store.hold(DRAFT_TAB);
+  const fake = window.__desktopTest.makeFakeBackend();
+  fake.writeDraft = (p) => store.write(DRAFT_TAB, storeHeader(p), p.stateJson, p.baseJson === undefined ? null : p.baseJson, p.seq);
+  fake.discardDraft = (seq) => store.discardClean(DRAFT_TAB, seq);
+  fake.draftRestoreDone = (outcome) => { if (restoreDoneAction(outcome) === "release") store.release(DRAFT_TAB); };
+  window.__desktopTest.setBackend(createHeldDesktop(fake).desktop);
+  return {
+    fake: fake,
+    afterCrash: async () => {
+      const taken = await openDraftStore(dir).take(DRAFT_TAB);
+      return taken && typeof taken.stateJson === "string" ? JSON.parse(taken.stateJson) : null;
+    },
+    restore: async () => {
+      window.__desktopTest.restoreBackend();
+      confirmSavedNow();
+      await flushDraftNow();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+async function restoreWhileTyping(taken, { times, type }) {
+  window.__historyTest.injectFault("delay-put");
+  const restoring = applyTakenDraft(taken);
+  let finished = false;
+  restoring.then(() => { finished = true; }, () => { finished = true; });
+  const fileOnScreen = () => currentDocument().title === "On disk";
+  let typed = 0;
   try {
-    const picked = await fake.saveFileDialog({ suggestedName: "disk.splitpage" });
-    await fake.writeFile(picked.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(disk))));
-    window.__historyTest.injectFault("delay-put");
-    const restoring = applyTakenDraft({
-      header: { origin: { kind: "file", fileName: picked.name }, docIdWrittenOut: true },
-      file: { id: picked.id, name: picked.name },
-      stateJson: JSON.stringify(mine),
-      baseJson: JSON.stringify(original)
-    });
-    await until(() => currentDocument().title === "On disk", "the restore opened the changed file");
-    await settleIo(20);
-    assert.equal(currentDocument().rows[0].audioText, "One.", "setup: the merge is waiting for its backup");
-    currentDocument().rows[2].audioText = "Typed while the backup was stored.";
+    for (let round = 1; round <= 10; round++) {
+      await settleIo(20);
+      if (finished) break;
+      if (fileOnScreen() && typed < times) {
+        type(++typed);
+        noteSessionEdit();
+      }
+      window.__historyTest.releaseDelayedPut();
+      window.__historyTest.injectFault("delay-put");
+    }
+  } finally {
+    window.__historyTest.injectFault(null);
+  }
+  const outcome = await restoring;
+  if (fileOnScreen() && typed === 0) {
+    type(++typed);
     noteSessionEdit();
+  }
+  return { outcome, typed };
+}
+
+rightToday("K1c", "a desktop file-draft merge opens the file only once its backup is stored, and the merge arrives with it", async () => {
+  useDocument(script("Before the restore"));
+  const versions = changedFileDraft();
+  const { fake, held, restore } = withHeldDesktop();
+  try {
+    const taken = await takenFileDraft(fake, versions);
+    window.__historyTest.injectFault("delay-put");
+    const restoring = applyTakenDraft(taken);
+    let finished = false;
+    restoring.then(() => { finished = true; }, () => { finished = true; });
+    await settleIo(20);
+    assert.ok(held.calls.some((c) => c.op === "readFile") && !finished, "setup: the restore read the file and waits for its backup");
+    assert.equal(currentDocument().title, "Before the restore", "the file is not on screen, so nothing can be typed into it, while its backup is stored");
     window.__historyTest.releaseDelayedPut();
     const outcome = await restoring;
     assert.equal(outcome, "merged", "the restore merged the draft");
+    assert.equal(currentDocument().title, "On disk");
     assert.equal(currentDocument().rows[0].audioText, "Unsaved here.", "the draft's work arrived");
     assert.equal(currentDocument().rows[1].audioText, "Changed on disk.", "the file's change is kept");
-    assert.equal(currentDocument().rows[2].audioText, "Typed while the backup was stored.", "the edit typed meanwhile is still there");
     assert.equal(unsavedChanges(), true, "the merged work is unsaved");
   } finally {
     window.__historyTest.injectFault(null);
@@ -340,43 +414,114 @@ rightToday("K1c", "a desktop file-draft merge keeps an edit typed into the opene
   }
 });
 
-rightToday("K1d", "a desktop file-draft merge that is edited during every backup keeps the draft and the edits", async () => {
+rightToday("K1d", "a line typed back to its last saved text in a resumed file is not overwritten by the draft's version of it", async () => {
   useDocument(script("Before the restore"));
-  const original = script("On disk", { docId: idOf("9") });
-  const disk = cloneState(original);
-  disk.rows[1].audioText = "Changed on disk.";
-  const mine = cloneState(original);
-  mine.rows[0].audioText = "Unsaved here.";
+  const versions = changedFileDraft();
+  versions.disk.rows[2].audioText = "Disk edit.";
+  versions.mine.rows[2].audioText = "Draft edit.";
   const { fake, restore } = withHeldDesktop();
   try {
-    const picked = await fake.saveFileDialog({ suggestedName: "disk.splitpage" });
-    await fake.writeFile(picked.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(disk))));
+    const taken = await takenFileDraft(fake, versions);
+    const { outcome, typed } = await restoreWhileTyping(taken, { times: 1, type: () => { currentDocument().rows[2].audioText = "Three."; } });
+    assert.equal(typed, 1, "setup: the user typed into the file once");
+    assert.equal(outcome, "merged", "the restore merged the draft");
+    assert.equal(currentDocument().rows[2].audioText, "Three.", "the line the user typed is still there");
+    assert.equal(currentDocument().rows[0].audioText, "Unsaved here.", "the draft's other work arrived");
+  } finally {
+    restore();
+    homeModule.setHome("none");
+  }
+});
+
+rightToday("K1e", "an edit typed into a resumed file, as often as the restore waits, survives a crash right after together with the draft's work", async () => {
+  useDocument(script("Before the restore"));
+  const versions = changedFileDraft();
+  const desk = await withHeldDraftStore(versions);
+  try {
+    const taken = await takenFileDraft(desk.fake, versions);
+    let last = "";
+    const { typed } = await restoreWhileTyping(taken, { times: Infinity, type: (n) => {
+      last = "Typed " + n + ".";
+      currentDocument().rows[2].audioText = last;
+    } });
+    assert.ok(typed >= 1, "setup: the user typed into the file");
+    const flushed = await flushDraftNow();
+    assert.equal(flushed.ok, true, "the draft write after the restore lands: " + JSON.stringify(flushed));
+    const after = await desk.afterCrash();
+    assert.ok(after, "a draft is there after the crash");
+    assert.equal(after.rows[0].audioText, "Unsaved here.", "the draft's work survives the crash");
+    assert.equal(after.rows[1].audioText, "Changed on disk.", "so does the file's change");
+    assert.equal(after.rows[2].audioText, last, "and so does the last edit typed into the file");
+  } finally {
+    await desk.restore();
+    homeModule.setHome("none");
+  }
+});
+
+rightToday("K1f", "a New Script started as the restore reads the screen after a typed-into backup never receives the draft", async () => {
+  useDocument(script("Before the restore"));
+  const versions = changedFileDraft();
+  const { fake, restore } = withHeldDesktop();
+  let unsubscribe = () => {};
+  try {
+    const taken = await takenFileDraft(fake, versions);
     window.__historyTest.injectFault("delay-put");
-    const restoring = applyTakenDraft({
-      header: { origin: { kind: "file", fileName: picked.name }, docIdWrittenOut: true },
-      file: { id: picked.id, name: picked.name },
-      stateJson: JSON.stringify(mine),
-      baseJson: JSON.stringify(original)
+    const restoring = applyTakenDraft(taken);
+    await settleIo(20);
+    let armed = false;
+    let replacement = null;
+    let typed = "Typed while the backup was stored.";
+    Object.defineProperty(currentDocument().rows[1], "audioText", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (armed) {
+          armed = false;
+          startNewScript();
+          replacement = currentDocument();
+        }
+        return typed;
+      },
+      set(value) { typed = value; }
     });
-    await until(() => currentDocument().title === "On disk", "the restore opened the changed file");
-    let finished = false;
-    restoring.then(() => { finished = true; }, () => { finished = true; });
-    let rounds = 0;
-    while (rounds < 10) {
-      await settleIo(20);
-      if (finished) break;
-      rounds++;
-      currentDocument().rows[1].audioText = "Typed in round " + rounds + ".";
-      noteSessionEdit();
-      window.__historyTest.releaseDelayedPut();
-      window.__historyTest.injectFault("delay-put");
+    noteSessionEdit();
+    unsubscribe = historyOwner().onHistoryChange(() => { unsubscribe(); armed = true; });
+    window.__historyTest.releaseDelayedPut();
+    const outcome = await restoring;
+    armed = false;
+    if (!replacement) {
+      startNewScript();
+      replacement = currentDocument();
     }
+    assert.equal(currentDocument(), replacement, "the new script is still the open document (" + outcome + ")");
+    assert.equal(currentDocument().title, "Untitled Script");
+    assert.equal(currentDocument().rows.some((r) => r.audioText === "Unsaved here." || r.audioText === "Changed on disk."), false,
+      "the new script received nothing from the draft or the file (" + outcome + ")");
+  } finally {
+    unsubscribe();
     window.__historyTest.injectFault(null);
-    assert.ok(rounds >= 3, "setup: the user typed during each wait");
+    restore();
+    homeModule.setHome("none");
+  }
+});
+
+rightToday("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async () => {
+  useDocument(script("Before the restore"));
+  const versions = changedFileDraft();
+  const { fake, restore } = withHeldDesktop();
+  try {
+    const taken = await takenFileDraft(fake, versions);
+    window.__historyTest.injectFault("delay-put");
+    const restoring = applyTakenDraft(taken);
+    await settleIo(20);
+    currentDocument().rows[1].audioText = "Typed while the backup was stored.";
+    noteSessionEdit();
+    window.__historyTest.releaseDelayedPut();
     const outcome = await restoring;
     assert.equal(outcome, "kept", "the draft is kept for the next launch");
-    assert.equal(currentDocument().rows[1].audioText, "Typed in round " + rounds + ".", "the edits typed meanwhile are still there");
-    assert.equal(currentDocument().rows[0].audioText, "One.", "nothing was merged over them");
+    assert.equal(currentDocument().title, "Before the restore", "the file was not opened over the edit");
+    assert.equal(currentDocument().rows[1].audioText, "Typed while the backup was stored.", "the edit is still there");
+    assert.ok(toasts().some((x) => /edited while the changes from the last session were being restored/.test(x)), "the user is told why");
   } finally {
     window.__historyTest.injectFault(null);
     restore();

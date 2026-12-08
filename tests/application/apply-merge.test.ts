@@ -28,7 +28,6 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
   const calls: string[] = [];
   let current: unknown = start;
   let owner = 1;
-  let edits = 0;
   let undo: MergeUndoRecord | null | "untouched" = "untouched";
   let base: unknown = "untouched";
   let pending: ((v?: unknown) => void) | null = null;
@@ -59,7 +58,6 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     setBase: (next, why) => { calls.push("setBase:" + why); base = next; },
     capture: () => owner,
     stillOwns: (ctx) => ctx === owner,
-    edits: () => edits,
     view: {
       chips: () => { calls.push("chips"); },
       report: (_r, opts) => { calls.push("report:" + opts.kind + ":" + opts.noAutoSave); },
@@ -74,8 +72,7 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     get base() { return base; },
     get merges() { return merges; },
     release: () => { pending?.(); },
-    replace: () => { owner++; },
-    edit: () => { edits++; }
+    replace: () => { owner++; }
   };
 }
 
@@ -120,6 +117,19 @@ test("an adopted merge runs in the documented order: adopt, history, undo point,
   ]);
   assert.equal(out.state, h.current);
   assert.equal(h.base, "nb");
+});
+
+test("an undo point the caller already stored is armed as is, takes no new snapshot and adopts at once", () => {
+  const h = harness();
+  const kept: UndoPointTicket = { id: "stored", docId: "d9", done: Promise.resolve({ stored: true }) };
+  const out = sync(applyIncomingMerge({ base: doc("b"), mine: doc("m"), theirs: doc("t"), source: "stash", recovery: true, undoPoint: doc("t"), undoPointKept: kept, report: false }, h.ports));
+  assert.deepEqual(h.calls, ["merge", "adopt:recovery:true", "armUndo"]);
+  assert.equal(out.snapshot, kept);
+  assert.deepEqual(h.undo, { id: "stored", docId: String((h.current as Record<string, unknown>).docId), source: "stash" });
+  const none = harness();
+  sync(applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), source: "stash", undoPoint: doc("t"), undoPointKept: null, report: false }, none.ports));
+  assert.deepEqual(none.calls, ["merge", "adopt:disk:true", "armUndo"]);
+  assert.equal(none.undo, null, "a refused undo point is cleared, as when the merge takes it");
 });
 
 test("unchanged adopts theirs with no merge and no undo point; reporting marks it unsaved", () => {
@@ -197,21 +207,6 @@ test("awaitUndoPoint: a document replaced while the undo point is written is lef
   assert.equal(out.result, null);
   assert.equal(out.state, h.current);
   assert.equal(titleOf(h.current), "start");
-  assert.ok(!h.calls.some((c) => c.startsWith("adopt") || c === "armUndo"));
-});
-
-test("awaitUndoPoint: an edit made while the undo point is written is left on screen and answered as edited", async () => {
-  const h = harness();
-  const p = applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), undoPoint: doc("t"), source: "stash", awaitUndoPoint: true, newBase: "nb", report: false }, h.ports);
-  h.edit();
-  h.release();
-  const out = await p;
-  assert.equal(out.edited, true);
-  assert.equal(out.replaced, undefined);
-  assert.equal(out.result, null);
-  assert.equal(out.state, h.current);
-  assert.equal(titleOf(h.current), "start");
-  assert.equal(h.base, "untouched");
   assert.ok(!h.calls.some((c) => c.startsWith("adopt") || c === "armUndo"));
 });
 

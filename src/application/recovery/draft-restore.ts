@@ -65,6 +65,8 @@ const UNREADABLE_NOTICE = "The changes recovered from the last session couldn't 
 
 export const KEPT_NOTICE = "Another script was opened while the changes from the last session were being restored — they have been kept for the next launch.";
 
+export const EDITED_WHILE_RESTORING_NOTICE = "The script was edited while the changes from the last session were being restored — they have been kept for the next launch.";
+
 export const RESTORE_FAILED_NOTICE = "Could not restore the changes from the last session — they have been kept for the next launch.";
 
 function fieldOf(value: unknown, name: string): unknown {

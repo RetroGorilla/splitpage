@@ -8,7 +8,6 @@ export interface StashMerged<D, R> {
   readonly result?: R | null | undefined;
   readonly snapshot?: unknown;
   readonly replaced?: boolean | undefined;
-  readonly edited?: boolean | undefined;
   readonly reason?: string | undefined;
 }
 
@@ -29,7 +28,6 @@ export interface StashApplied<D, R> {
   readonly report: R | null | undefined;
   readonly snapshot: unknown;
   readonly replaced?: boolean;
-  readonly edited?: true;
   readonly reason?: string;
 }
 
@@ -67,7 +65,7 @@ export function createStashedWork<D extends { docId: string }, R>(ports: Stashed
 
     function answer(out: StashMerged<D, R>): StashApplied<D, R> {
       if (out.reason !== undefined) return { state: loaded, report: null, snapshot: null, reason: out.reason };
-      return { state: out.state, report: out.result, snapshot: out.snapshot, replaced: !!out.replaced, ...(out.edited ? { edited: true } : {}) };
+      return { state: out.state, report: out.result, snapshot: out.snapshot, replaced: !!out.replaced };
     }
 
     function through(extra: Readonly<Record<string, unknown>>): StashApplied<D, R> | Promise<StashApplied<D, R>> {
