@@ -8,7 +8,8 @@ import type { ValidatedDocument } from "../../../src/core/document/validated.ts"
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
 import { jsonCopy, migratedThenSet } from "../../core/migrate-ports.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
-import type { TagSide } from "../../../src/core/merge/text-field.ts";
+import type { MergeDecoder, TagSide } from "../../../src/core/merge/text-field.ts";
+import { fakeDecoder } from "../../core/merge/fakes.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import { mergeStates } from "../../../src/core/merge-states.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -57,6 +58,7 @@ interface Setup {
   parsed: () => ReturnType<MergeReviewPorts["files"]["parse"]>;
   mergeBase?: (Doc & ValidatedDocument) | null;
   fileHome?: Home | null;
+  decode?: MergeDecoder;
 }
 
 function setup(opts: Setup) {
@@ -105,7 +107,7 @@ function setup(opts: Setup) {
     },
     textMergeContext: (base, m, t) => {
       calls.contexts.push({ base, mine: m, theirs: t });
-      return textMergeContext(decode, base as TagSide | null, m as TagSide, t as TagSide);
+      return textMergeContext(opts.decode ?? decode, base as TagSide | null, m as TagSide, t as TagSide);
     }
   };
   return { ports, calls };
@@ -151,6 +153,39 @@ for (const field of ["paragraphStart", "lengthSeconds"] as const) {
     }
   }
 }
+
+test("merge review: a beat deleted on one side while the other only renamed a tag in it is shown going, as the merge does", async () => {
+  const tagged = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>';
+  const said = (name: string, rest = "") => ({ html: "Pour the " + tagged(name) + rest,
+    cell: [{ text: "Pour the ", marks: {} }, { text: "mug", marks: { tag: "t:prop:" + name } }].concat(rest ? [{ text: rest, marks: {} }] : []) });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], said("Mug"), said("Cup"), said("Cup", " slowly")]);
+  const withTag = (audio: string, name: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r0", "Intro"), row("r1", audio)],
+    productionTags: [{ id: "t_m", cat: "prop", name, owner: "", notes: "", status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withTag(said("Mug").html, "Mug");
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  for (const [renamed, goes] of [[withTag(said("Cup").html, "Cup"), true], [withTag(said("Cup", " slowly").html, "Cup"), false]] as const) {
+    for (const deletedSide of ["mine", "theirs"] as const) {
+      const mine = deletedSide === "mine" ? deleted : renamed, theirs = deletedSide === "mine" ? renamed : deleted;
+      const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+      const merge = startLocalMerge(ports);
+      try {
+        await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+        merge.open();
+        const note = win.document.querySelector(".merge-group-note")?.textContent;
+        assert.equal(note, deletedSide === "mine"
+          ? (goes ? "You deleted this beat — it stays deleted." : "You deleted this beat, but it changed on disk — it comes back.")
+          : (goes ? "Deleted in the file on disk — it goes." : "Deleted in the file on disk, but you changed it — your version stays."));
+        const migration = fakeMigration();
+        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        assert.deepEqual(merged.merged.rows.map((r) => r.id), goes ? ["r0"] : ["r0", "r1"]);
+      } finally {
+        merge.dispose();
+      }
+    }
+  }
+});
 
 test("merge review gives every text and media entry the whole beat's retained or deleted fate", async () => {
   const imageRef = { sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" };

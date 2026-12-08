@@ -795,6 +795,47 @@ test("a tag renamed on one side and the cell edited on the other: both, under th
   }
 });
 
+test("a tag renamed on one side reaches a beat only the other side holds", () => {
+  const base = cellDoc("Pour the " + span("prop", "Mug", "mug"),
+    [{ id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "Blue one", status: "have" }]);
+  const renamed = cloneState(base);
+  renamed.productionTags[0].name = "Cup";
+  renamed.rows[0].audioText = "Pour the " + span("prop", "Cup", "mug");
+  const added = cloneState(base);
+  added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") + " again", status: "todo" });
+  for (const [m, t] of [[renamed, added], [added, renamed]]) {
+    const res = mergeStates(base, migrateRows(cloneState(m)), migrateRows(cloneState(t)));
+    assert.deepEqual(res.merged.rows.map((r) => r.audioText), [
+      "Pour the " + span("prop", "Cup", "mug"), "Fill the " + span("prop", "Cup", "mug") + " again"]);
+    assert.deepEqual(res.merged.productionTags.map((x) => [x.id, x.name, x.notes, x.status]), [["t_m", "Cup", "Blue one", "have"]],
+      "one entry, renamed — the old name is not registered again as a new item");
+  }
+});
+
+test("a beat deleted on one side stays deleted when the other side only renamed a tag in it", () => {
+  const base = migrateRows({
+    title: "R", schema: 2,
+    rows: [{ id: "r0", audioText: "Intro" }, { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug") }],
+    productionTags: [{ id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" }]
+  });
+  const deleted = cloneState(base);
+  deleted.rows.splice(1, 1);
+  const renamed = cloneState(base);
+  renamed.productionTags[0].name = "Cup";
+  renamed.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug");
+  for (const [m, t] of [[deleted, renamed], [renamed, deleted]]) {
+    const res = mergeStates(base, migrateRows(cloneState(m)), migrateRows(cloneState(t)));
+    assert.deepEqual(res.merged.rows.map((r) => r.id), ["r0"]);
+    assert.deepEqual(res.merged.productionTags.map((x) => [x.id, x.name]), [["t_m", "Cup"]]);
+  }
+  const edited = cloneState(renamed);
+  edited.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug") + " slowly";
+  for (const [m, t] of [[deleted, edited], [edited, deleted]]) {
+    const res = mergeStates(base, migrateRows(cloneState(m)), migrateRows(cloneState(t)));
+    assert.deepEqual(res.merged.rows.map((r) => r.id), ["r0", "r1"], "a real edit beside the rename still keeps the beat");
+  }
+});
+
 test("a formatting change on one side and a text change on the other: both", () => {
   const base = cellDoc("a quick brown fox");
   const mine = cellDoc("a <strong>quick</strong> brown fox");

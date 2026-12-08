@@ -90,11 +90,18 @@ function readCell(html: string, hooks: TagHooks, decode: MergeDecoder): CellRead
   return { cell: cell, media: media };
 }
 
-function refitCell(html: string, side: "mine" | "theirs", ctx: TextMergeContext): string {
+export function refitCell(html: string, side: "mine" | "theirs", ctx: TextMergeContext): string {
   if (!ctx.refit[side] || html.indexOf("tag-anchor") === -1) return html;
   const cell = ctx.decode(html, { tagId: ctx[side].tagId });
   if (sameCell(ctx.decode(html, { tagId: ctx.out.tagId }), cell)) return html;
   return toHtml(cell, { tagOf: ctx.out.tagOf });
+}
+
+export function textFieldUnchanged(base: unknown, value: unknown, side: "mine" | "theirs", ctx: TextMergeContext): boolean {
+  const bv = base == null ? "" : String(base), v = value == null ? "" : String(value);
+  if (bv === v) return true;
+  const B = readCell(bv, ctx.base, ctx.decode), S = readCell(v, ctx[side], ctx.decode);
+  return !B.media && !S.media && sameCell(B.cell, S.cell);
 }
 
 export function mergeTextField(base: unknown, mine: unknown, theirs: unknown, ctx: TextMergeContext): TextMerge {
