@@ -102,7 +102,7 @@ export const MAX_LINKS = 20;
 export const MAX_MORE = 60;
 const GALLERY_ITEM_CEILING = (MAX_MORE + 1) * 10;
 const GALLERY_LINK_CEILING = MAX_LINKS * 10;
-const MAX_MARKS = 500;
+export const MAX_MARKS = 500;
 const MAX_POINTS = 2000;
 const MAX_TEXT = 500;
 
