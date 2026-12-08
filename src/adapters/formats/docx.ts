@@ -222,7 +222,7 @@ function docxRunsXml(html: unknown, rels: Relationships, opts?: RunOptions): str
   if (opts.directions === "omit") runs = omitDirectionRuns(runs);
   let out = "<w:p>" + (opts.pPr ? "<w:pPr>" + opts.pPr + "</w:pPr>" : "") + (opts.lead || "");
   runs.forEach(function (r) {
-    if (r.text === "\n") { out += "<w:r><w:br/></w:r>"; return; }
+    if (r.text === "\n") { out += "<w:r>" + (r.dir ? rPrXml({ style: DIRECTION_STYLE }) : "") + "<w:br/></w:r>"; return; }
     const tag = ann && r.tag;
     const p: RunProperties = { b: r.b, i: r.i || r.dir, s: r.s, mark: r.mark };
     let text = r.text;
