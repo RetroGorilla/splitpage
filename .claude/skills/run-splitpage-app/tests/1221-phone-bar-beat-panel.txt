@@ -1,0 +1,15 @@
+open
+viewport 390 720 mobile
+goto /index.html
+wait document.querySelector('#rows .row')
+eval window.scriptTab=()=>document.querySelector('#phone-bar [data-for="script"]');true
+expect scriptTab().getAttribute('aria-current') === 'page'
+click #phone-bar [data-panel="comments-panel"]
+wait !document.getElementById('comments-panel').hidden
+click #comments-panel [data-sidekick-tab="beat"]
+wait !document.getElementById('beat-panel').hidden
+expect !scriptTab().hasAttribute('aria-current')
+click #phone-bar [data-for="script"]
+wait document.getElementById('beat-panel').hidden
+expect scriptTab().getAttribute('aria-current') === 'page'
+quit
