@@ -72,21 +72,56 @@ function isReadJoin(value: unknown): boolean {
     && (value.visualGlue === undefined || typeof value.visualGlue === "string");
 }
 
+function isStrings(value: unknown): boolean {
+  return Array.isArray(value) && value.every(item => typeof item === "string");
+}
+
+function isRuns(value: unknown): boolean {
+  return Array.isArray(value) && value.every(run => isRecord(run) && typeof run.text === "string"
+    && isRecord(run.marks) && (run.marks.innerTags === undefined || isStrings(run.marks.innerTags)));
+}
+
 function isReadBeat(value: unknown): value is NativeReadBeat {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.row === "string"
-    && Array.isArray(value.narration)
-    && Array.isArray(value.visual)
+    && isRuns(value.narration)
+    && isRuns(value.visual)
     && isRecord(value.fields)
     && isReadJoin(value.joined);
+}
+
+function isCounts(value: unknown): boolean {
+  return Array.isArray(value) && value.every(pair => Array.isArray(pair) && pair.length === 2
+    && typeof pair[0] === "string" && isRecord(pair[1])
+    && Number.isSafeInteger(pair[1].delta) && isNonNegativeInt(pair[1].wanted));
+}
+
+function isOrderChange(value: unknown): boolean {
+  return value === undefined || isRecord(value) && isStrings(value.before) && isStrings(value.after);
+}
+
+function isCellEffect(value: unknown): boolean {
+  return value === undefined || isRecord(value)
+    && isCounts(value.text) && isCounts(value.marks)
+    && isOrderChange(value.order) && isOrderChange(value.markOrder)
+    && isRuns(value.reading);
+}
+
+function isNoticeEffects(value: unknown): boolean {
+  return isRecord(value)
+    && isCellEffect(value.narration)
+    && isCellEffect(value.visual)
+    && (value.fields === undefined || Array.isArray(value.fields) && value.fields.every(pair =>
+      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && isRecord(pair[1])))
+    && (value.join === undefined || isRecord(value.join) && isReadJoin(value.join.before) && isReadJoin(value.join.after));
 }
 
 function isPeriods(value: unknown): value is NativeNoticePeriods {
   return isRecord(value)
     && (value.start === null || isReadBeat(value.start))
-    && isRecord(value.settled)
-    && (value.prefix === undefined || isRecord(value.prefix))
+    && isNoticeEffects(value.settled)
+    && (value.prefix === undefined || isNoticeEffects(value.prefix))
     && typeof value.peer === "boolean";
 }
 

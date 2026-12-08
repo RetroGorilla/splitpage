@@ -105,7 +105,10 @@ test("pending edits journal codec writes versioned bytes and rejects unsupported
     new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: 0, entries: [], orders: "bad" } })),
     new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: 0, entries: [], checkpoint: { through: -1, beats: [] } } })),
     ...[{ start: 1, settled: {}, peer: true }, { start: null, settled: 1, peer: true }, { start: null, settled: {}, peer: 1 },
-      { start: null, settled: {}, prefix: 1, peer: false }, { start: null, peer: true }].map(periods => new TextEncoder().encode(JSON.stringify({
+      { start: null, settled: {}, prefix: 1, peer: false }, { start: null, peer: true },
+      { start: null, settled: { fields: 42 }, peer: true },
+      { start: null, settled: {}, prefix: { fields: { status: { after: "shot" } } }, peer: true },
+      { start: { id: "A", row: "A", narration: [null], visual: [], fields: {}, joined: null }, settled: {}, peer: true }].map(periods => new TextEncoder().encode(JSON.stringify({
       version: 1, data: { through: 1, entries: [{ id: "A", first: 1, last: 1, peer: false, before: null, after: null, landing: null, periods }] }
     })))
   ]) {
