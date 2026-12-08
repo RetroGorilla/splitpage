@@ -288,6 +288,14 @@
       "kind": "bookkeeping",
       "count": 1
     },
+    "bootstrap/wiring/shared-session.ts#comment:ports.common.comment": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "bootstrap/wiring/shared-session.ts#edit:ports.common.edit": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
     "bootstrap/wiring/transition-owners.ts#entered:entryCapabilities.documentEntry": {
       "kind": "entry",
       "count": 1
