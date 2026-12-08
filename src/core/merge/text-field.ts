@@ -2,7 +2,7 @@ import { idMap } from "../document/id-map.ts";
 import { ensureTagIds, registryTagHooks } from "../document/tags.ts";
 import type { TagHooks, TagName, TagRecord } from "../document/tags.ts";
 import { explode } from "../text/edits.ts";
-import { toHtml } from "../text/html.ts";
+import { replaceTagAnchorLabels, toHtml } from "../text/html.ts";
 import type { DecodeOptions } from "../text/ports.ts";
 import { sameCell, tagStack, withTagStack } from "../text/runs.ts";
 import type { Run } from "../text/runs.ts";
@@ -35,7 +35,7 @@ export interface TextMergeContext {
     tagOf: (id: unknown) => TagName | null;
   };
   refit: { mine: boolean; theirs: boolean };
-  foldedId: (id: string) => string;
+  refitTag: (id: string, includeFolds: boolean) => TagName | null;
   decode: MergeDecoder;
 }
 
@@ -138,7 +138,6 @@ export function textMergeContext(decode: MergeDecoder, base: TagSide | null | un
     }
     for (const [from, to] of evidence) if (to) folded.set(from, to);
   }
-  const foldedId = (id: string) => folded.get(id) ?? id;
   return {
     hasBase: !!base,
     base: hb,
@@ -146,13 +145,13 @@ export function textMergeContext(decode: MergeDecoder, base: TagSide | null | un
     theirs: ht,
     out: {
       tagId: hout.tagId,
-      tagOf: function (id) { return hout.tagOf(foldedId(String(id))) || ht.tagOf(id) || hm.tagOf(id) || hb.tagOf(id); }
+      tagOf: function (id) { return hout.tagOf(id) || ht.tagOf(id) || hm.tagOf(id) || hb.tagOf(id); }
     },
     refit: {
       mine: registryRenamed(mineById, mergedById, folded),
       theirs: registryRenamed(theirById, mergedById, folded)
     },
-    foldedId,
+    refitTag: (id, includeFolds) => hout.tagOf(includeFolds ? folded.get(id) ?? id : id),
     decode: decode
   };
 }
@@ -165,22 +164,33 @@ function readCell(html: string, hooks: TagHooks, decode: MergeDecoder): CellRead
 
 export function refitCell(html: string, side: "mine" | "theirs", ctx: TextMergeContext): string {
   if (!ctx.refit[side] || html.indexOf("tag-anchor") === -1) return html;
-  let renamed = false;
-  const cell = ctx.decode(html, { media: true, tagId: (cat, name) => {
+  const relabel = (includeFolds: boolean) => replaceTagAnchorLabels(html, (cat, name) => {
     const id = ctx[side].tagId(cat, name);
-    const previous = ctx[side].tagOf(id), next = ctx.out.tagOf(id);
-    if (previous && next && (previous.cat !== next.cat || previous.name !== next.name) &&
-        (cat !== next.cat || name !== next.name)) renamed = true;
-    return ctx.foldedId(id);
-  } });
-  return renamed ? toHtml(cell, { tagOf: ctx.out.tagOf }) : html;
+    const previous = ctx[side].tagOf(id), next = ctx.refitTag(id, includeFolds);
+    return previous && next && (previous.cat !== next.cat || previous.name !== next.name) ? next : null;
+  });
+  const refitted = relabel(true);
+  if (refitted === html) return html;
+  // why: Reading adjacent occurrences of the same tag can spread a link, comment anchor or direction across them.
+  const marks = (value: string) => ctx.decode(value, { media: true }).map(withoutTags);
+  const original = marks(html);
+  if (sameCell(original, marks(refitted))) return refitted;
+  const renamed = relabel(false);
+  return renamed !== refitted && sameCell(original, marks(renamed)) ? renamed : html;
 }
 
 export function textFieldUnchanged(base: unknown, value: unknown, side: "mine" | "theirs", ctx: TextMergeContext): boolean {
-  const bv = base == null ? "" : String(base), v = value == null ? "" : String(value);
-  if (bv === v) return true;
-  const decode = (html: string, hooks: TagHooks) => ctx.decode(html, { media: true, tagId: (cat, name) => ctx.foldedId(hooks.tagId(cat, name)) });
-  return sameCell(decode(bv, ctx.base), decode(v, ctx[side]));
+  if (typeof base !== "string" || typeof value !== "string") return base === value;
+  let sameIds = true;
+  const renamed = replaceTagAnchorLabels(base, (cat, name) => {
+    const id = ctx.base.tagId(cat, name);
+    const previous = ctx.base.tagOf(id), next = ctx[side].tagOf(id);
+    if (previous && next && previous.cat === next.cat && previous.name !== next.name &&
+        ctx[side].tagId(next.cat, next.name) === id) return next;
+    if (ctx[side].tagId(cat, name) !== id) sameIds = false;
+    return null;
+  });
+  return sameIds && renamed === value;
 }
 
 export function mergeTextField(base: unknown, mine: unknown, theirs: unknown, ctx: TextMergeContext): TextMerge {

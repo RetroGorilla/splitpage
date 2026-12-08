@@ -226,7 +226,7 @@ test("merge review lists a beat length, a comment and a target length the merge 
   }
 });
 
-test("merge review gives a fold-only beat the same deleted fate as the merge", { timeout: 10000 }, async () => {
+test("merge review shows a folded beat coming back, as the merge does", { timeout: 10000 }, async () => {
   const tagged = (name: string) => ({
     html: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
     cell: [{ text: "mug", marks: { tag: "t:prop:" + name } }]
@@ -243,8 +243,8 @@ test("merge review gives a fold-only beat the same deleted fate as the merge", {
   assert.ok(foldedBeat);
   foldedBeat.audioText = tagged("Cup").html;
   folded.productionTags.splice(0, 1);
-  for (const [mine, theirs, expected] of [[deleted, folded, "You deleted this beat — it stays deleted."],
-    [folded, deleted, "Deleted in the file on disk — it goes."]] as const) {
+  for (const [mine, theirs, expected] of [[deleted, folded, "You deleted this beat, but it changed on disk — it comes back."],
+    [folded, deleted, "Deleted in the file on disk, but you changed it — your version stays."]] as const) {
     const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
     const merge = startLocalMerge(ports);
     try {
@@ -254,7 +254,7 @@ test("merge review gives a fold-only beat the same deleted fate as the merge", {
       const migration = fakeMigration();
       const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
         clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
-      assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0"]);
+      assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"]);
     } finally {
       merge.dispose();
     }

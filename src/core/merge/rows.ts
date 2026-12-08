@@ -111,9 +111,16 @@ function isTextField(f: string): boolean {
 }
 
 export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext): boolean {
-  return ROW_FIELDS.every(function (f) {
-    return rowFieldKey(b, f) === rowFieldKey(row, f) || (isTextField(f) && textFieldUnchanged(b[f], row[f], side, text));
-  }) && setLengthOf(b) === setLengthOf(row) && (b.paragraphStart === true) === (row.paragraphStart === true);
+  if (b.imageName !== row.imageName) return false;
+  if (rowContentEqual(b, row)) return true;
+  if (b.status !== row.status || JSON.stringify(b.imageAnnotation) !== JSON.stringify(row.imageAnnotation)) return false;
+  const compared = { ...row };
+  for (const field of ROW_FIELDS) {
+    if (!isTextField(field)) continue;
+    if (!textFieldUnchanged(b[field], row[field], side, text)) return false;
+    compared[field] = b[field];
+  }
+  return rowContentEqual(b, compared);
 }
 
 function oneSideCopy(row: MergeRow, side: "mine" | "theirs", text: TextMergeContext): MergeRow {

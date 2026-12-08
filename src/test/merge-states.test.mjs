@@ -19,6 +19,7 @@ import { loadTestDocument } from "./_document.mjs";
 import { holdMergeBase, mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { toHtml } from "../core/text/html.ts";
+import { fromHtml } from "../bootstrap/richtext.ts";
 import { renameRegistryTag } from "../core/production/records.ts";
 
 startRecovery({
@@ -885,7 +886,50 @@ for (const side of ["mine", "theirs"]) {
       [["t_c", "Cup", "On the shelf\nBlue one", "have"]]);
   });
 
-  test(`a fold on ${side} alone does not recover a deleted beat`, { timeout: 10000 }, () => {
+  test(`a fold on ${side} preserves the two different links in an added beat`, { timeout: 10000 }, () => {
+    const base = cellDoc(span("prop", "Mug", "mug"), [mugRecord, cupRecord]);
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[0].audioText = span("prop", "Cup", "mug");
+    const added = cloneState(base);
+    const first = "https://first.example/", second = "https://second.example/";
+    added.rows.push({ id: "r2", audioText: span("prop", "Mug", link(first, "blue")) + span("prop", "Cup", link(second, "red")) });
+    const [mine, theirs] = side === "mine" ? [folded, added] : [added, folded];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.deepEqual(fromHtml(result.rows.find((row) => row.id === "r2").audioText).map((run) => [run.text, run.marks.href]),
+      [["blue", first], ["red", second]]);
+  });
+
+  test(`a fold on ${side} does not hide a manual retag in a deleted beat`, { timeout: 10000 }, () => {
+    const base = migrateRows({ schema: 2, rows: [{ id: "r0", audioText: span("prop", "Mug", "mug") },
+      { id: "r1", audioText: span("prop", "Mug", "handle with care") }], productionTags: [mugRecord, cupRecord] });
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[0].audioText = span("prop", "Cup", "mug");
+    folded.rows.splice(1, 1);
+    const retagged = cloneState(base);
+    retagged.rows[1].audioText = span("prop", "Cup", "handle with care");
+    const [mine, theirs] = side === "mine" ? [folded, retagged] : [retagged, folded];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r1")?.audioText, retagged.rows[1].audioText);
+  });
+
+  test(`a rename on ${side} does not hide a cover picture filename change in a deleted beat`, { timeout: 10000 }, () => {
+    const imageRef = { sha256: "a".repeat(64), width: 160, height: 90, mime: "image/png" };
+    const base = migrateRows({ schema: 2, rows: [{ id: "r0", audioText: "Intro" },
+      { id: "r1", audioText: span("prop", "Mug", "mug"), imageRef, imageName: "before.png" }], productionTags: [mugRecord] });
+    const renamed = cloneState(base);
+    renamed.productionTags[0].name = "Cup";
+    renamed.rows[1].audioText = span("prop", "Cup", "mug");
+    renamed.rows[1].imageName = "after.png";
+    const deleted = cloneState(base);
+    deleted.rows.splice(1, 1);
+    const [mine, theirs] = side === "mine" ? [renamed, deleted] : [deleted, renamed];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r1")?.imageName, "after.png");
+  });
+
+  test(`a fold on ${side} recovers a deleted beat with or without another edit`, { timeout: 10000 }, () => {
     const base = migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" },
       { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug") }], productionTags: [mugRecord, cupRecord] });
     const folded = cloneState(base);
@@ -894,7 +938,7 @@ for (const side of ["mine", "theirs"]) {
     const deleted = cloneState(base);
     deleted.rows.splice(1, 1);
     const merge = (retained) => side === "mine" ? mergeStates(base, retained, deleted).merged : mergeStates(base, deleted, retained).merged;
-    assert.deepEqual(merge(folded).rows.map((row) => row.id), ["r0"]);
+    assert.deepEqual(merge(folded).rows.map((row) => row.id), ["r0", "r1"]);
     base.rows[0].visualText = deleted.rows[0].visualText = span("prop", "Mug", "mug");
     folded.rows[0].visualText = span("prop", "Cup", "mug");
     folded.rows[1].audioText += " slowly";
