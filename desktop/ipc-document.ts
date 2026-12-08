@@ -34,7 +34,7 @@ function createDocumentIpc({
       if ("pristine" in s) tab.pristine = !!s.pristine;
       if ("docId" in s) tab.docId = typeof s.docId === "string" ? s.docId : null;
 
-      const hasFileId = "fileId" in s;
+      const hasFileId = "fileId" in s && s.openRequestId === tab.openRequestId;
       const candidate = hasFileId && typeof s.fileId === "string" ? fileIds.pathOf(s.fileId) : null;
       const absPath = typeof candidate === "string" && (!canAttachFile || canAttachFile(tab, candidate)) ? candidate : null;
       if (hasFileId) {
@@ -46,7 +46,7 @@ function createDocumentIpc({
         }
       }
 
-      if (tab.source.kind === "file") recents.note(tab.source.absPath, tab.title);
+      if (hasFileId && tab.source.kind === "file") recents.note(tab.source.absPath, tab.title);
 
       const w = windowsById.get(tab.windowId);
       if (w) {

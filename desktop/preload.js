@@ -13,9 +13,13 @@ if (location.origin === "splitpage://app") {
       throw new Error("splitpage: " + name + " (" + direction + ") is not a channel this origin may use");
     return name;
   }, invoke = (name, ...args) => ipcRenderer.invoke(channel(name, "invoke"), ...args), send = (name, ...args) => ipcRenderer.send(channel(name, "send"), ...args), sendSync = (name, ...args) => ipcRenderer.sendSync(channel(name, "sendSync"), ...args), receive = (name, handler) => ipcRenderer.on(channel(name, "receive"), handler);
-  let openFileCallback = null, menuCommandCallback = null, restoreNoticeCallback = null, reassignDocIdCallback = null, draftFlushCallback = null, updateStatusCallback = null, voiceEventCallback = null;
-  receive("splitpage:open-file", (_event, entry) => {
-    openFileCallback && openFileCallback(reviveFileEntry(entry));
+  let openFileStartedCallback = null, openFileCallback = null, openFileFailedCallback = null, menuCommandCallback = null, restoreNoticeCallback = null, reassignDocIdCallback = null, draftFlushCallback = null, updateStatusCallback = null, voiceEventCallback = null;
+  receive("splitpage:open-file-started", (_event, requestId) => {
+    openFileStartedCallback && openFileStartedCallback(requestId);
+  }), receive("splitpage:open-file", (_event, entry, requestId) => {
+    openFileCallback && openFileCallback(reviveFileEntry(entry), requestId);
+  }), receive("splitpage:open-file-failed", (_event, failure) => {
+    openFileFailedCallback && openFileFailedCallback(failure);
   }), receive("splitpage:menu-command", (_event, command) => {
     menuCommandCallback && menuCommandCallback(command);
   }), receive("splitpage:restore-notice", (_event, payload) => {
@@ -99,8 +103,14 @@ if (location.origin === "splitpage://app") {
     onReassignDocId(cb) {
       reassignDocIdCallback = cb;
     },
+    onOpenFileStarted(cb) {
+      openFileStartedCallback = cb;
+    },
     onOpenFile(cb) {
       openFileCallback = cb, send("splitpage:renderer-ready");
+    },
+    onOpenFileFailed(cb) {
+      openFileFailedCallback = cb;
     },
     onMenuCommand(cb) {
       menuCommandCallback = cb;

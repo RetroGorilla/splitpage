@@ -27,6 +27,7 @@ export interface DesktopMainTab {
   crashedNotReloaded?: boolean;
   closeKeepingDraft?: boolean;
   pendingPayload: { kind: "open-file"; absPath: unknown } | null;
+  openRequestId?: number;
   launchIntent: DesktopWireLaunch;
   firstTabOfLaunch?: boolean;
   view: Electron.WebContentsView;

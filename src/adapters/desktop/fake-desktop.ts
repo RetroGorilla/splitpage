@@ -171,7 +171,9 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       recents.unshift({ fileId: fileId, name: name, title: title || "", at: at || Date.now() });
       return fileId;
     },
+    onOpenFileStarted: function () { },
     onOpenFile: function (cb: Parameters<DesktopPort["onOpenFile"]>[0]) { openHandler = cb; },
+    onOpenFileFailed: function () { },
     onRestoreNotice: function (cb: Parameters<DesktopPort["onRestoreNotice"]>[0]) { restoreNoticeHandler = cb; },
     onReassignDocId: function (cb: Parameters<DesktopPort["onReassignDocId"]>[0]) { reassignDocIdHandler = cb; },
     onMenuCommand: function (cb: Parameters<DesktopPort["onMenuCommand"]>[0]) { menuHandler = cb; },
