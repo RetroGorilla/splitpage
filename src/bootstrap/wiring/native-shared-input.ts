@@ -143,6 +143,9 @@ function readCellSelection(cell: Element): CellRange | null {
   return cell instanceof HTMLInputElement ? titleSelection(cell) : cellSelection(cell);
 }
 
+const titleGraphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
+const titleWords = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+
 function stepCodePoint(value: string, at: number, dir: -1 | 1): number {
   if (dir === -1) {
     if (at <= 0) return 0;
@@ -152,7 +155,14 @@ function stepCodePoint(value: string, at: number, dir: -1 | 1): number {
   return at + 1 < value.length && /[\ud800-\udbff]/.test(value.charAt(at)) && /[\udc00-\udfff]/.test(value.charAt(at + 1)) ? at + 2 : at + 1;
 }
 
-function stepWord(value: string, at: number, dir: -1 | 1): number {
+function titleGraphemeRange(value: string, at: number, dir: -1 | 1): CellRange {
+  const part = titleGraphemes?.segment(value).containing(dir === -1 ? at - 1 : at);
+  if (part) return { from: part.index, to: part.index + part.segment.length };
+  const boundary = stepCodePoint(value, at, dir);
+  return { from: Math.min(at, boundary), to: Math.max(at, boundary) };
+}
+
+function stepAsciiWord(value: string, at: number, dir: -1 | 1): number {
   let index = at;
   if (dir === -1) {
     while (index > 0 && /\s/.test(value.charAt(index - 1))) index--;
@@ -166,13 +176,30 @@ function stepWord(value: string, at: number, dir: -1 | 1): number {
   return index;
 }
 
+function stepWord(value: string, at: number, dir: -1 | 1): number {
+  if (!titleWords) return stepAsciiWord(value, at, dir);
+  const parts = titleWords.segment(value);
+  const adjacent = (index: number) => parts.containing(dir === -1 ? index - 1 : index);
+  const edge = (part: Intl.SegmentData) => dir === -1 ? part.index : part.index + part.segment.length;
+  let part = adjacent(at);
+  while (part && /^\s+$/.test(part.segment)) {
+    at = edge(part);
+    part = adjacent(at);
+  }
+  if (!part) return at;
+  at = edge(part);
+  if (part.isWordLike) return at;
+  for (part = adjacent(at); part && !part.isWordLike && !/^\s+$/.test(part.segment); part = adjacent(at)) at = edge(part);
+  return at;
+}
+
 function titleInputRange(input: InputEvent, el: HTMLInputElement): CellRange | "boundary" | null {
   const selection = titleSelection(el);
   if (!selection) return null;
   if (selection.from !== selection.to || !input.inputType.startsWith("delete")) return selection;
   const { from } = selection, value = el.value;
-  if (input.inputType === "deleteContentBackward") return from > 0 ? { from: stepCodePoint(value, from, -1), to: from } : "boundary";
-  if (input.inputType === "deleteContentForward") return from < value.length ? { from, to: stepCodePoint(value, from, 1) } : "boundary";
+  if (input.inputType === "deleteContentBackward") return from > 0 ? titleGraphemeRange(value, from, -1) : "boundary";
+  if (input.inputType === "deleteContentForward") return from < value.length ? titleGraphemeRange(value, from, 1) : "boundary";
   if (input.inputType === "deleteWordBackward") return from > 0 ? { from: stepWord(value, from, -1), to: from } : "boundary";
   if (input.inputType === "deleteWordForward") return from < value.length ? { from, to: stepWord(value, from, 1) } : "boundary";
   if (input.inputType === "deleteSoftLineBackward" || input.inputType === "deleteHardLineBackward") return from > 0 ? { from: 0, to: from } : "boundary";

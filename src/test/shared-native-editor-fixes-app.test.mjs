@@ -238,6 +238,25 @@ test("a shared composition that does not fit leaves the selected title text inta
   assert.deepEqual(f.notices(), []);
 });
 
+for (const writer of [false, true]) for (const [description, inputType, title, offset, expected, caret] of [
+  ["an accented word", "deleteWordBackward", "My Café", 7, "My ", 3],
+  ["a contraction", "deleteWordBackward", "My don't", 8, "My ", 3],
+  ["a contraction ahead of the caret", "deleteWordForward", "My don’t go", 3, "My  go", 3],
+  ["a flag", "deleteContentBackward", "Trip 🇺🇸", 9, "Trip ", 5],
+  ["an emoji with a skin tone ahead of the caret", "deleteContentForward", "Trip 👍🏽 soon", 5, "Trip  soon", 5],
+  ["a letter with a combining accent", "deleteContentBackward", "Cafe\u0301", 5, "Caf", 3]
+]) test(`${writer ? "Writer" : "Split"} title deletion removes ${description} as a whole`, { timeout: 10000 }, async t => {
+  const f = await enter(t, { title, writer });
+  const input = writer ? writerTitle() : docTitle();
+  input.focus();
+  input.setSelectionRange(offset, offset);
+  assert.equal(beforeInput(input, inputType), true);
+  await wait();
+  assert.deepEqual([input.value, hook.read().app.title, hook.read().peer.title], [expected, expected, expected]);
+  assert.equal(input.selectionStart, caret);
+  assert.deepEqual(f.notices(), []);
+});
+
 test("two copies editing the title at once converge and undo/redo independently", async t => {
   const f = await enter(t, { title: "Pilot" });
   const input = docTitle();
