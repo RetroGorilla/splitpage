@@ -406,7 +406,7 @@ export async function attachNativeLocalStore(
       }
       void finish(state, savedJournal);
     });
-    disconnect = () => { cancelTimer(); doc.off("update", updated); stopJournal?.(); session.close(); };
+    disconnect = () => { cancelTimer(); doc.off("update", updated); stopJournal?.(); session.closeStopped(); };
   }
 
   function reopen(failed: Session): Promise<Session> {

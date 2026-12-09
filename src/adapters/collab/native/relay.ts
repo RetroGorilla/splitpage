@@ -434,7 +434,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     stopSettled?.();
     stopSettled = undefined;
     if (!publicationStopped) provider.destroy();
-    if (closing || change.reason === "requested") {
+    if (closing || change.reason !== "failed") {
       if (publicationStopped) status = Object.freeze({ ...status, connected: false, serverSaved: false });
       else updateStatus({ connected: false, serverSaved: false });
       return;
