@@ -336,6 +336,23 @@ function parentsOf(cells: readonly (readonly Char[])[], step: TagRenameStep): Ta
   return Array.from(out.values());
 }
 
+function sharedEnd(registry: RegistryList, steps: readonly TagRenameStep[], byOld: ReadonlyMap<string, TagRenameStep>): TagRenameStep | null {
+  const root = steps[0] as TagRenameStep;
+  const own = registryEntry(registry, root.cat, root.from), into = registryEntry(registry, root.cat, root.to);
+  const keys = new Set<string>();
+  for (const entry of registry) if (entry && !(entry === own && into && into !== own)) keys.add(registryKey(entry.cat, entry.name));
+  for (const step of steps.slice(1)) keys.add(registryKey(step.cat, step.from));
+  const ends = new Map<string, TagRenameStep | null>();
+  for (const key of keys) {
+    const step = byOld.get(key) ?? null;
+    const end = step ? registryKey(step.cat, step.to) : key;
+    const was = ends.get(end);
+    if (was !== undefined && (step || was)) return [step, was].find(function (s) { return s && s !== root; }) ?? root;
+    ends.set(end, step);
+  }
+  return null;
+}
+
 export function renameTagCascade(cells: readonly (readonly Run[])[], registry: RegistryList, cat: string, oldName: string, name: string):
   TagRenameCascade | { readonly blocked: TagRenameBlock } {
   const chars = cells.map(function (cell) { return explode(cell); });
@@ -375,6 +392,8 @@ export function renameTagCascade(cells: readonly (readonly Run[])[], registry: R
     }
   }
   for (const wait of held) if (!byOld.has(wait.other)) return blockOf("taken", wait.label, wait.by, wait.to);
+  const clash = sharedEnd(registry, steps, byOld);
+  if (clash) return blockOf("taken", nameOf(clash), via.get(clash) ?? nameOf(steps[0] as TagRenameStep), clash.to);
   const rest = steps.slice(1), ordered: TagRenameStep[] = [];
   while (rest.length) {
     const at = rest.findIndex(function (s) {

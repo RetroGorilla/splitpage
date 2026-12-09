@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RULED_TAG_CATEGORY_IDS, TAG_CATEGORY_IDS, isRuledTagCategory } from "../../../src/core/document/tags.ts";
+import { RULED_TAG_CATEGORY_IDS, TAG_CATEGORY_IDS, isRuledTagCategory, normalizeTagName } from "../../../src/core/document/tags.ts";
+import { renameRegistryTag } from "../../../src/core/production/records.ts";
 import { occurrenceNameEdit, renameTagCascade, renameTagWords } from "../../../src/core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameCascade, TagRenameCell } from "../../../src/core/production/tag-rename.ts";
-import { retagCell } from "../../../src/core/production/tags.ts";
+import { registryEntry, retagCell } from "../../../src/core/production/tags.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../src/core/text/runs.ts";
@@ -409,6 +410,68 @@ test("when every mention puts the inner label on the same later or partial word,
   const first = [nested(van, "t:cast:Tom", "Tom"), T(" and Tom's van", { tag: van })];
   assert.equal(refused([first, second], [{ cat: "prop", name: "Tom and Tom's van" }, { cat: "cast", name: "Tom" }], "cast", "Tom", "Ray").why, "unclear",
     "mentions that disagree on the place still refuse");
+});
+
+test("a cascade whose case-only step lands on the name another step takes is refused as taken, in either cell order", { timeout: 1000 }, () => {
+  const cast = "ΝΙΚΟΣ", shouted = "ΝΙΚΟΣ'S BAR", quiet = "νικος's bar";
+  const loud = [nested("t:location:" + shouted, "t:cast:" + cast, cast), T("'S BAR", { tag: "t:location:" + shouted })];
+  const soft = [nested("t:location:" + quiet, "t:cast:" + cast, "νικος"), T("'s bar", { tag: "t:location:" + quiet })];
+  const items = [{ cat: "cast", name: cast }, { cat: "location", name: shouted }, { cat: "location", name: quiet }];
+  assert.equal(normalizeTagName("νικοσ'S BAR"), normalizeTagName("νικοσ's bar"), "both outers would end on one name");
+  for (const order of [[soft, loud], [loud, soft]]) {
+    assert.equal(refused(order, items, "cast", cast, "νικοσ").why, "taken");
+  }
+});
+
+test("an accepted cascade keeps every item and leaves no two items of one category with one name, over generated registries", { timeout: 10000 }, () => {
+  let seed = 2068;
+  const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = <V>(list: readonly V[]): V => list[Math.floor(next() * list.length)] as V;
+  const dotted = "i" + String.fromCharCode(0x307) + "stanbul";
+  const leaves = ["ΝΙΚΟΣ", "Νικος", "Tom", "TOM", dotted, String.fromCharCode(0x130) + "STANBUL", "Straße"];
+  const suffixes = ["'S BAR", "'s bar", "'s van", " VAN"];
+  const targets = ["νικοσ", "Νικοσ", "Tom Ray", "tom", "Ray", "istanbul", "STRASSE"];
+  const keyOf = (cat: string, name: string) => cat + " " + normalizeTagName(name);
+  let accepted = 0, refusedCount = 0;
+  for (let n = 0; n < 600; n++) {
+    const leaf = pick(leaves);
+    const spellings = [leaf, leaf.toUpperCase(), leaf.toLowerCase()].filter(s => normalizeTagName(s) === normalizeTagName(leaf));
+    const registry: { id: string; cat: string; name: string }[] = [{ id: "i0", cat: "cast", name: leaf }];
+    const has = (cat: string, name: string) => registry.some(r => keyOf(r.cat, r.name) === keyOf(cat, name));
+    const cellsOut: Run[][] = [];
+    for (let k = 0, count = 1 + Math.floor(next() * 3); k < count; k++) {
+      const cat = pick(["location", "prop"]), spelling = pick(spellings), suffix = pick(suffixes), name = spelling + suffix;
+      if (has(cat, name)) continue;
+      registry.push({ id: "i" + registry.length, cat: cat, name: name });
+      cellsOut.push(normalizeCell([nested("t:" + cat + ":" + name, "t:cast:" + leaf, spelling), T(suffix, { tag: "t:" + cat + ":" + name })]));
+    }
+    if (next() < 0.5) {
+      const cat = pick(["location", "prop"]), name = pick(targets) + pick(suffixes);
+      if (!has(cat, name)) registry.push({ id: "i" + registry.length, cat: cat, name: name });
+    }
+    if (next() < 0.3) {
+      const name = pick(targets);
+      if (!has("cast", name)) registry.push({ id: "i" + registry.length, cat: "cast", name: name });
+    }
+    const cellsIn: Run[][] = [];
+    while (cellsOut.length) cellsIn.push(...cellsOut.splice(Math.floor(next() * cellsOut.length), 1));
+    const target = pick([...targets, leaf.toUpperCase(), leaf.toLowerCase()]);
+    const into = registry.find(r => r.id !== "i0" && keyOf(r.cat, r.name) === keyOf("cast", target));
+    const out = renameTagCascade(cellsIn, registry, "cast", leaf, into ? into.name : target);
+    if ("blocked" in out) { refusedCount++; continue; }
+    accepted++;
+    const live = { productionTags: registry.map(r => ({ ...r, owner: "", notes: "", status: "needed" as const })), brollShots: [] };
+    renameRegistryTag(live, "cast", leaf, into ? into.name : target);
+    for (const step of out.steps) {
+      assert.ok(registryEntry(live.productionTags, step.cat, step.from), JSON.stringify({ registry, step }));
+      renameRegistryTag(live, step.cat, step.from, step.to);
+    }
+    const about = JSON.stringify({ registry, target, steps: out.steps });
+    assert.equal(live.productionTags.length, registry.length - (into ? 1 : 0), about);
+    const keys = live.productionTags.map(r => keyOf(r.cat, r.name));
+    assert.equal(new Set(keys).size, keys.length, about);
+  }
+  assert.ok(accepted > 100 && refusedCount > 10, accepted + " accepted, " + refusedCount + " refused");
 });
 
 test("a cycle of two items each inside the other is refused, not followed forever", () => {
