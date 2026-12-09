@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import {
+  createGates,
   createHeldDesktop,
   createHeldFetch,
   mockClock,
@@ -27,6 +28,8 @@ const flushEdits = () => undoOwner().flush();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { startNewScript } = await import("../bootstrap/wiring/file-menu-controls.ts");
 const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
+const { takeDesktopDraft } = await import("../bootstrap/startup/desktop-draft.ts");
+const { requestSave } = await import("../bootstrap/wiring/save-owners.ts");
 const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
 const { bytesForSync, createMemoryBackend, ensureBytes, has, internDataUrl, isDurableSync, persist, setBackend: setBlobBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { addGalleryPicture } = await import("../core/document/gallery.ts");
@@ -332,12 +335,12 @@ function openDraftStore(dir) {
   return createDraftStore({ dir: dir, fs: require("node:fs"), fsp: require("node:fs/promises"), path: require("node:path"), crypto: require("node:crypto"), appVersion: "test" });
 }
 
-async function withHeldDraftStore({ original, mine }) {
+async function withHeldDraftStore({ original, mine, originKind = "file" }) {
   const dir = mkdtempSync(join(tmpdir(), "m4-k1-"));
   const store = openDraftStore(dir);
-  const header = storeHeader({ title: mine.title, docId: mine.docId, docIdWrittenOut: true, schema: mine.schema, editSeq: 1, originKind: "file" });
-  const stored = await store.write(DRAFT_TAB, header, JSON.stringify(mine), JSON.stringify(original), -1);
-  assert.equal(stored.ok, true, "setup: the last session's draft is on disk");
+  const header = storeHeader({ title: mine.title, docId: mine.docId, docIdWrittenOut: originKind === "file", schema: mine.schema, editSeq: 1, originKind });
+  const stored = await store.write(DRAFT_TAB, header, JSON.stringify(mine), JSON.stringify(original ?? null), -1);
+  assert.equal(stored.ok, true, "setup: the last session's draft is on disk: " + JSON.stringify(stored));
   store.hold(DRAFT_TAB);
   const fake = window.__desktopTest.makeFakeBackend();
   fake.writeDraft = (p) => store.write(DRAFT_TAB, storeHeader(p), p.stateJson, p.baseJson === undefined ? null : p.baseJson, p.seq);
@@ -368,6 +371,54 @@ async function withHeldDraftStore({ original, mine }) {
     }
   };
 }
+
+rightToday("K1-first-save", "a Save picker answered after the desktop startup draft restores still saves the fresh script", (t) => cleanly(async () => {
+    mockClock(t);
+    useDocument(script("Untitled", { docId: idOf("2") }));
+    homeModule.setHome("none");
+    const fresh = currentDocument().docId;
+    const mine = script("From the previous session", { docId: idOf("8") });
+    const desk = await withHeldDraftStore({ mine, originKind: "untitled" });
+    const gates = createGates();
+    gates.hold("take");
+    gates.hold("picker");
+    const picked = await desk.fake.saveFileDialog({ suggestedName: "fresh.splitpage" });
+    desk.fake.saveFileDialog = async () => { await gates.pass("picker"); return picked; };
+    window.__desktopTest.setBackend(desk.fake);
+    const restoring = takeDesktopDraft({
+      taker: async () => { await gates.pass("take"); return desk.take(); },
+      applyDraft: applyTakenDraft
+    }).resume(() => true);
+    let saving;
+    try {
+      await gates.arrived("take");
+      typeInto("Fresh text typed during startup.");
+      saving = requestSave({ kind: "save" });
+      await gates.arrived("picker");
+      typeInto("Typed after Save was pressed.");
+      gates.release("take");
+      assert.equal(await restoring, "applied");
+      assert.equal(currentDocument().title, mine.title);
+      const home = homeModule.currentHome();
+      gates.release("picker");
+      assert.deepEqual(await saving, { kind: "obsolete", here: false });
+      const stored = JSON.parse(new TextDecoder().decode((await desk.fake.readFile(picked.id)).bytes));
+      assert.equal(stored.docId, fresh);
+      assert.equal(stored.rows[0].audioText, "Fresh text typed during startup.");
+      assert.equal(currentDocument().docId, mine.docId);
+      assert.equal(homeModule.currentHome(), home);
+      assert.equal(home.kind, "none");
+      assert.equal(unsavedChanges(), true);
+      assert.ok(toasts().includes("Saved the previous script to fresh.splitpage"));
+    } finally {
+      gates.releaseAll("take");
+      gates.releaseAll("picker");
+      await restoring;
+      await saving;
+      homeModule.setHome("none");
+      await desk.restore();
+    }
+}));
 
 async function restoreWhileTyping(taken, { times, type }) {
   window.__historyTest.injectFault("delay-put");

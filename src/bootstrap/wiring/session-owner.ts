@@ -347,12 +347,12 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
   announceReplaced("document");
 }
 
-function swapBack(now: Started, previous: Owner, previousCapability: CapabilityPort, replaced: CommonDocumentSession): () => void {
+function swapBack(now: Started, previous: Owner, previousCapability: CapabilityPort, previousLifetime: object, replaced: CommonDocumentSession): () => void {
   return function () {
     if (now.current.session !== replaced) return;
     now.current = previous;
     now.capability = previousCapability;
-    now.documentLifetime = {};
+    now.documentLifetime = previousLifetime;
     try { replaced.dispose(); } finally { announceReplaced("session"); }
   };
 }
@@ -361,7 +361,7 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
   const now = running();
   if (now.ended) throw new Error("The document session has ended");
   if (now.current.kind === "shared") throw new Error("The document session is shared already");
-  const previous = now.current, previousCapability = now.capability, old = previous.session;
+  const previous = now.current, previousCapability = now.capability, previousLifetime = now.documentLifetime, old = previous.session;
   const nextCapability = captureSessionCapabilities(capability);
   const entered = new WeakMap<object, ValidatedDocument>();
   const made = build({
@@ -393,7 +393,7 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
   now.capability = nextCapability;
   now.documentLifetime = {};
   announceReplaced("session");
-  return { commit: () => { if (now.current.session === made) old.dispose(); }, restore: swapBack(now, previous, previousCapability, made) };
+  return { commit: () => { if (now.current.session === made) old.dispose(); }, restore: swapBack(now, previous, previousCapability, previousLifetime, made) };
 }
 
 export function landStandalone(doc: ValidatedDocument, capability: CapabilityPort): OwnerSwap {
@@ -416,7 +416,7 @@ export function landStandalone(doc: ValidatedDocument, capability: CapabilityPor
     throw error;
   }
   announceReplaced("session");
-  return { commit: () => { if (now.current.session === next) old.dispose(); }, restore: swapBack(now, previous, previousCapability, next) };
+  return { commit: () => { if (now.current.session === next) old.dispose(); }, restore: swapBack(now, previous, previousCapability, previousLifetime, next) };
 }
 
 export function sharedSession(): boolean {

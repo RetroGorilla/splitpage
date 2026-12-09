@@ -40,7 +40,7 @@ export interface FileSaveTargets {
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean) => Promise<{ readonly lastModified: number | null } | null>;
+  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, closing?: () => void) => Promise<{ readonly lastModified: number | null } | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly isAbort: (error: unknown) => boolean;
 }
@@ -81,6 +81,7 @@ export interface FileSavingPorts {
     readonly halt: (reason: string) => void;
     readonly resume: () => void;
     readonly changes: () => number;
+    readonly unsaved: () => boolean;
   };
   readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void };
   readonly preferences: { readonly editorName: () => string; readonly autosave: () => boolean };
@@ -110,5 +111,6 @@ export interface FileSavingMount {
   readonly destination: () => SaveDestination<FileSaveRequest, unknown>;
   readonly savePorts: (ownership: Operations) => FileSavePorts;
   readonly updateAutoSaveMenu: () => void;
+  readonly restorePreviousHome: () => void;
   readonly dispose: () => void;
 }
