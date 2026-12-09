@@ -300,7 +300,7 @@ test("attached pictures and videos are the command's gallery effect: every galle
   assert.deepEqual(Object.keys(row || {}), ["id", "visualText", "audioText", "status", "updatedAt", "updatedBy", "imageRef", "imageName", "moreImages"]);
 });
 
-test("an attach with no words leaves the cell alone and still stamps; a picture already there changes only the stamp", () => {
+test("an attach with no words leaves the cell alone and still stamps; a picture already there changes nothing (#1894)", () => {
   const h = opened();
   const first = pasteCommand(request("r3", "audioText", null, null, { attach: [{ kind: "image", ref: PIC }] }), ports());
   assert.deepEqual(runConfined(h.session, first.command), { kind: "applied", generation: 1, changes: pasteChanges("r3", "audioText", { gallery: true, text: false }) });
@@ -313,11 +313,14 @@ test("an attach with no words leaves the cell alone and still stamps; a picture 
   assert.deepEqual(Object.keys(rowOf(h, "r5") || {}), ["id", "visualText", "audioText", "status", "imageRef", "updatedAt", "updatedBy", "moreImages"]);
   const again = pasteCommand(request("r3", "audioText", null, null, { attach: [{ kind: "image", ref: PIC }, { kind: "image", ref: PIC2 }] }), ports());
   assert.equal(runConfined(h.session, again.command).kind, "applied");
-  assert.deepEqual(again.report().attached, { pictures: 2, videos: 0, links: [] });
+  assert.deepEqual(again.report().attached, { pictures: 1, videos: 0, links: [], had: { pictures: 1, videos: 0, files: 0 } });
   assert.deepEqual(rowOf(h, "r3")?.moreImages, [{ imageRef: PIC2 }]);
+  const stamped = rowOf(h, "r3")?.updatedAt;
   const dup = pasteCommand(request("r3", "audioText", null, null, { attach: [{ kind: "image", ref: PIC }] }), ports());
-  assert.equal(runConfined(h.session, dup.command).kind, "applied");
+  assert.equal(runConfined(h.session, dup.command).kind, "noop");
+  assert.deepEqual(dup.report().attached, { pictures: 0, videos: 0, links: [], had: { pictures: 1, videos: 0, files: 0 } });
   assert.deepEqual(rowOf(h, "r3")?.moreImages, [{ imageRef: PIC2 }]);
+  assert.equal(rowOf(h, "r3")?.updatedAt, stamped);
 });
 
 test("attachToGallery adds each item once, counts what it was given and reports the video links", () => {

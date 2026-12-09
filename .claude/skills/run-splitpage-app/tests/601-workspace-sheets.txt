@@ -61,6 +61,25 @@ click #workspace .sheet-clear-search
 wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 4 && document.querySelector('#workspace .sheet-bulk strong').textContent === '2 selected'
 click #workspace .sheet-bulk [data-bulk="done"]
 wait !document.querySelector('#workspace .sheet-bulk') && !document.querySelector('#workspace [data-select-key]')
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1') && !!brow('bs3')
+mouse click __mid(Array.from(document.querySelectorAll('.sheet-bar button')).find(b => b.textContent === 'Select'))
+click #workspace .broll-sheet-select[data-id="bs1"]
+click #workspace .broll-sheet-select[data-id="bs3"]
+wait /^2 selected(?!,)/.test(document.querySelector('#workspace .broll-sheet-bulk').textContent)
+eval (function(){ var s = document.querySelector('#workspace .sheet-search input'); s.value = 'kettle'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
+wait !brow('bs1') && !!brow('bs3') && document.querySelector('#workspace .broll-sheet-bulk').textContent.indexOf('2 selected, 1 not shown') === 0
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs1').status === 'shot' && shot('bs3').status === 'shot'
+wait Array.prototype.some.call(document.querySelectorAll('#toast-host .toast'), function (t) { return t.textContent.indexOf('Marked 2 shots filmed, 1 not shown.') === 0; })
+wait document.querySelector('.broll-sheet-bulk-filmed').textContent === 'Mark To film'
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs1').status === 'unshot' && shot('bs3').status === 'unshot'
+wait Array.prototype.some.call(document.querySelectorAll('#toast-host .toast'), function (t) { return t.textContent.indexOf('Marked 2 shots to film, 1 not shown.') === 0; })
+click #workspace .sheet-clear-search
+wait !!brow('bs1') && /^2 selected(?!,)/.test(document.querySelector('#workspace .broll-sheet-bulk').textContent)
+click #workspace .broll-sheet-bulk-done
+wait !document.querySelector('#workspace .broll-sheet-bulk') && !document.querySelector('#workspace .broll-sheet-select')
 
 # ---- 2. B-roll Notes: the edit saves and the next click still lands -------
 click #workspace .sheet-tab[data-view-id="broll"]

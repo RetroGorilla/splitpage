@@ -5,7 +5,7 @@ import type { ImportDialogControls, ImportDialogPorts } from "../../features/imp
 import { owned } from "../../features/routing/owned.ts";
 import { importDesktop } from "./ports/desktop.ts";
 import { documentReader, legacyEdit } from "./ports/document.ts";
-import { edits } from "./ports/editing.ts";
+import { edits, selection } from "./ports/editing.ts";
 import { notices } from "./ports/effects.ts";
 import { importFormats } from "./ports/imports.ts";
 import { importMode } from "./ports/preferences.ts";
@@ -29,7 +29,8 @@ export function mountImportDialogFeature(deferred: Pick<ImportDialogPorts, "stam
       desktop: importDesktop,
       noteEdit: legacyEdit.noteEdit,
       stampRow: deferred.stampRow,
-      mode: importMode
+      mode: importMode,
+      selection
     };
     return mountImportDialog(ports);
   });

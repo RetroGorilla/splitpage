@@ -1,6 +1,6 @@
 import type { ActionRegistry } from "../../application/actions.ts";
 import type { ExportRegistry } from "../../application/export/registry.ts";
-import type { CellSelectionOwner } from "../common/cell-selection.ts";
+import type { HeldFocusSelection } from "../common/held-focus.ts";
 
 export interface CommandMenuControls {
   readonly commandMenuOpen: () => boolean;
@@ -15,7 +15,7 @@ export interface CommandMenuMount extends CommandMenuControls {
 export interface CommandMenuPorts {
   readonly actions: Pick<ActionRegistry, "invoke" | "list">;
   readonly exports: Pick<ExportRegistry, "exporters">;
-  readonly selection: Pick<CellSelectionOwner, "remember" | "forget" | "paintedEpoch" | "resolve">;
+  readonly selection: HeldFocusSelection;
   readonly screen: {
     readonly askingFromLauncher: <T>(read: () => T) => T;
     readonly launcherShown: () => boolean;

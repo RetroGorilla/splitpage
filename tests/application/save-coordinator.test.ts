@@ -307,6 +307,45 @@ test("a save job can distinguish a new destination from a new document", async (
   assert.deepEqual(await saving, { kind: "cancelled" });
 });
 
+test("writesTo: a save of the file a running save picked waits behind it, and the file is that save's only for its run", async () => {
+  const w = world();
+  w.coordinator.noteChange();
+  const picked = place("picked");
+  const first = w.coordinator.request({ kind: "saveAs" });
+  nth(w, 0).job.writesTo(picked);
+  w.destination = picked;
+  const second = w.coordinator.request({ kind: "save" });
+  await turns();
+  assert.equal(w.pending.length, 1, "no second writer opens on the picked file while the first may still write it");
+  nth(w, 0).answer({ kind: "cancelled" });
+  assert.deepEqual(await first, { kind: "cancelled" });
+  await turns();
+  assert.equal(w.pending.length, 2, "the waiting save runs once the first is done");
+  w.destination = place("file-a");
+  void w.coordinator.request({ kind: "save" });
+  assert.equal(w.pending.length, 3, "the place the cancelled save left is not held by the picked file's queue");
+  w.destination = picked;
+  nth(w, 1).answer(SAVED);
+  assert.equal((await second).kind, "saved");
+  nth(w, 2).answer(SAVED);
+  await turns();
+});
+
+test("writesTo: a landing decided current acknowledges the file the save wrote, not the place it started from", async () => {
+  const w = world();
+  w.coordinator.noteChange();
+  const done = w.coordinator.request({ kind: "saveAs" });
+  const { job, answer } = nth(w, 0);
+  job.writesTo(place("picked"));
+  const log: string[] = [];
+  job.landed({ current: function () { log.push("current"); }, obsolete: function () { log.push("obsolete"); } });
+  assert.deepEqual(log, ["current"]);
+  answer(SAVED);
+  assert.deepEqual(await done, { kind: "saved", acknowledged: true });
+  assert.equal(w.coordinator.confirmed(place("picked")).generation, 1);
+  assert.equal(w.coordinator.confirmed(place("file-a")).generation, NEVER_CONFIRMED, "the place it started from is not acknowledged");
+});
+
 test("one queue per destination: saves for different places do not wait on each other", async () => {
   const w = world();
   void w.coordinator.request({ kind: "save" });

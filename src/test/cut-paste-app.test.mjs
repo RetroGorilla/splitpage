@@ -299,7 +299,7 @@ test("a video link pasted on its own attaches to the scene's gallery, leaves the
   assert.ok(toasts().some((t) => t.indexOf("Video added to beat A.1") === 0));
 });
 
-test("the same video link pasted again is dirtied and stamped but makes no second tile and no undo entry", async () => {
+test("the same video link pasted again changes nothing and the notice says the beat already has it (#1894)", async () => {
   await open();
   const to = cellOf("r1", "audioText");
   to.focus();
@@ -310,10 +310,56 @@ test("the same video link pasted again is dirtied and stamped but makes no secon
   to.focus();
   selectText(to, 11, 11);
   const stamp = row("r1").updatedAt;
+  const added = () => toasts().filter((t) => t.indexOf("Video added to beat A.1") === 0).length;
+  const addedBefore = added();
   const got = record(() => clip("paste", to, { "text/plain": "https://vimeo.com/76979871" }));
   assert.equal(row("r1").imageLinks.length, 1);
-  assert.deepEqual({ seq: got.seq, generation: got.generation, undo: got.undo, steps: got.steps }, { seq: 1, generation: 1, undo: 0, steps: [] });
-  assert.notEqual(row("r1").updatedAt, stamp, "the stamp still moves");
+  assert.deepEqual({ seq: got.seq, generation: got.generation, undo: got.undo, steps: got.steps }, { seq: 0, generation: 0, undo: 0, steps: [] });
+  assert.equal(row("r1").updatedAt, stamp, "the stamp stays");
+  assert.equal(added(), addedBefore, "no notice says a video was added");
+  assert.ok(toasts().includes("Beat A.1 already has this video"));
+});
+
+test("a picture the beat already has, pasted again, changes nothing and is reported as already there (#1894)", async () => {
+  await open();
+  const to = cellOf("r3", "audioText");
+  pasteIntoCell(to, "", "", { attach: [{ kind: "image", ref: PIC, name: "p.png" }], skipImages: true });
+  flushEdits();
+  clock += 5000;
+  const stamp = row("r3").updatedAt;
+  const got = record(() => pasteIntoCell(to, "", "", { attach: [{ kind: "image", ref: PIC, name: "p.png" }], skipImages: true }));
+  assert.deepEqual(got.out.attached, { pictures: 0, videos: 0, links: [], had: { pictures: 1, videos: 0, files: 0 } });
+  assert.deepEqual({ seq: got.seq, generation: got.generation, undo: got.undo }, { seq: 0, generation: 0, undo: 0 });
+  assert.equal(row("r3").updatedAt, stamp);
+});
+
+test("a paste of new and existing gallery items counts only the new ones, and one undo removes only them (#1894)", async () => {
+  await open();
+  const to = cellOf("r1", "audioText");
+  pasteIntoCell(to, "", "", { attach: [{ kind: "image", ref: PIC, name: "p.png" }, { kind: "video", href: "https://vimeo.com/1" }] });
+  flushEdits();
+  const before = JSON.stringify(row("r1").moreImages);
+  const got = record(() => pasteIntoCell(to, "", "", { attach: [
+    { kind: "image", ref: PIC, name: "p.png" }, { kind: "video", href: "https://vimeo.com/1" }, { kind: "video", href: "https://vimeo.com/2" }
+  ] }));
+  assert.deepEqual(got.out.attached, { pictures: 0, videos: 1, links: ["https://vimeo.com/1", "https://vimeo.com/2"], had: { pictures: 1, videos: 1, files: 0 } });
+  assert.equal(got.undo, 1);
+  assert.equal(undo().ok, true);
+  assert.equal(JSON.stringify(row("r1").moreImages), before);
+});
+
+test("a pasted pair of links where the beat has one says one was added and one was already there (#1894)", async () => {
+  await open();
+  const to = cellOf("r1", "audioText");
+  to.focus();
+  selectText(to, 11, 11);
+  clip("paste", to, { "text/plain": "https://vimeo.com/76979871" });
+  flushEdits();
+  to.focus();
+  selectText(to, 11, 11);
+  clip("paste", to, { "text/plain": "", "text/html": '<a href="https://vimeo.com/76979871">https://vimeo.com/76979871</a> <a href="https://youtu.be/abc123">https://youtu.be/abc123</a>' });
+  assert.equal(row("r1").imageLinks.length + (row("r1").moreImages || []).length, 2);
+  assert.ok(toasts().some((t) => t.indexOf("Video added to beat A.1 · 1 already there") === 0), toasts().join(" | "));
 });
 
 test("words with a video link inside are typed in and the link is attached too: one dirty, one entry", async () => {

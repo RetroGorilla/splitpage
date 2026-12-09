@@ -210,3 +210,27 @@ test("autosaving an earlier Save dialog's file does not replace a later Save As 
   await h.invoke("open-file-dialog");
   assert.equal(h.opened[0].defaultPath, laterFolder);
 });
+
+test("stat answers a file's time and size, nothing only for a file that does not exist, and rejects any other failure", async (t) => {
+  const h = harness(t);
+  const file = path.join(h.root, "Script.splitpage");
+  fs.writeFileSync(file, "abc");
+  const id = h.fileIds.register(file);
+  assert.equal((await h.invoke("stat-file", id)).size, 3);
+  assert.equal(await h.invoke("stat-file", h.fileIds.register(path.join(h.root, "Missing.splitpage"))), null);
+  t.mock.method(fs.promises, "stat", async () => { throw Object.assign(new Error("EIO: i/o error, stat"), { code: "EIO" }); });
+  await assert.rejects(h.invoke("stat-file", id), /EIO/);
+});
+
+test("two file ids name the same file when main registered the same path for both, and an unknown id names none", async (t) => {
+  const h = harness(t);
+  const file = path.join(h.root, "Script.splitpage");
+  const first = h.fileIds.register(file);
+  const again = h.fileIds.register(path.join(h.root, ".", "Script.splitpage"));
+  const other = h.fileIds.register(path.join(h.root, "Other.splitpage"));
+  assert.notEqual(first, again, "each registration mints its own id");
+  assert.equal(await h.invoke("same-file", first, again), true);
+  assert.equal(await h.invoke("same-file", first, other), false);
+  assert.equal(await h.invoke("same-file", first, "unknown"), false);
+  assert.equal(await h.invoke("same-file", "unknown", "unknown"), false);
+});
