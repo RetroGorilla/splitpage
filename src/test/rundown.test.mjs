@@ -22,6 +22,7 @@ import {
   rundownTicks
 } from "../features/rundown/rundown.ts";
 import { targetOverlayParts } from "../features/rundown/target.ts";
+import { formatDuration } from "../core/production/timing.ts";
 
 const BOARD = [
   { seconds: 15, status: "shot" },
@@ -129,6 +130,66 @@ test("a long script spaces the ruler out so labels never crowd", () => {
 
 test("no scale, no ruler", () => {
   assert.deepEqual(rundownTicks(105, 0, 0), []);
+});
+
+const TICK_STEPS_BEFORE_1894 = [[5, 15], [10, 30], [15, 60], [30, 120], [60, 300], [120, 600], [300, 1800], [600, 3600]];
+
+function ticksBefore1894(spanSeconds, pxPerSecond, widthPx, timeX) {
+  if (!(pxPerSecond > 0)) return [];
+  let step = TICK_STEPS_BEFORE_1894[TICK_STEPS_BEFORE_1894.length - 1];
+  for (let i = 0; i < TICK_STEPS_BEFORE_1894.length; i++) {
+    if (TICK_STEPS_BEFORE_1894[i][1] * pxPerSecond >= 56 && TICK_STEPS_BEFORE_1894[i][0] * pxPerSecond >= 6) {
+      step = TICK_STEPS_BEFORE_1894[i];
+      break;
+    }
+  }
+  const out = [];
+  let lastLabel = -Infinity;
+  for (let s = 0; s <= spanSeconds; s += step[0]) {
+    const x = typeof timeX === "function" ? Math.round(timeX(s) * 10) / 10 : Math.round(s * pxPerSecond);
+    const major = s % step[1] === 0;
+    const label = major && x + 34 <= widthPx && x - lastLabel >= 56 ? formatDuration(s) : "";
+    if (label) lastLabel = x;
+    out.push({ seconds: s, x: x, major: major, label: label });
+  }
+  return out;
+}
+
+test("the ruler of a script up to five hours is tick for tick what it was before larger steps were added (#1894 item 15)", () => {
+  const widths = [320, 375, 400, 640, 800, 1058, 1300, 1440, 1920, 2560];
+  for (const width of widths) {
+    const most = width >= 800 ? 14 * 3600 : 5 * 3600;
+    for (let total = 0; total <= most; total += total < 600 ? 7 : total < 7200 ? 61 : 293) {
+      const span = rundownSpan(total, 0);
+      const s = rundownScale(total, 0, width);
+      assert.deepEqual(rundownTicks(span, s, width), ticksBefore1894(span, s, width), width + "px, " + total + "s");
+    }
+    for (const total of [95, 1200, 3 * 3600, 5 * 3600]) {
+      const beats = Array.from({ length: 12 }, (_, i) => ({ seconds: (i % 3 === 0 ? 1 : 5) * total / 44, status: "todo" }));
+      const lay = rundownRestLayout(beats, total, 0, width);
+      assert.deepEqual(rundownTicks(lay.spanSeconds, lay.pxPerSecond, width, lay.x),
+        ticksBefore1894(lay.spanSeconds, lay.pxPerSecond, width, lay.x), width + "px, " + total + "s at rest");
+    }
+  }
+});
+
+test("the ruler draws a bounded number of ticks however long the script is (#1894 item 15)", () => {
+  for (const width of [200, 320, 1000, 1058, 2560]) {
+    for (const total of [5 * 3600, 30 * 3600, 200 * 86400, 1e7, 1e9, 1e12]) {
+      const span = rundownSpan(total, 0);
+      const s = rundownScale(total, 0, width);
+      const ticks = rundownTicks(span, s, width);
+      assert.ok(ticks.length <= width / 6 + 2, width + "px, " + total + "s: " + ticks.length + " ticks");
+      assert.ok(ticks.length >= 2, width + "px, " + total + "s: a ruler at all");
+      for (let i = 1; i < ticks.length; i++) assert.ok(ticks[i].x - ticks[i - 1].x >= 6, width + "px, " + total + "s: ticks 6px apart");
+      const labelled = ticks.filter((t) => t.label);
+      assert.ok(labelled.length >= 1, width + "px, " + total + "s: labelled");
+      for (let i = 1; i < labelled.length; i++) assert.ok(labelled[i].x - labelled[i - 1].x >= 56);
+    }
+  }
+  const lay = rundownRestLayout(Array.from({ length: 200 }, () => ({ seconds: 86400, status: "todo" })), 200 * 86400, 0, 1000);
+  const ticks = rundownTicks(lay.spanSeconds, lay.pxPerSecond, 1000, lay.x);
+  assert.ok(ticks.length <= 1000 / 6 + 2, "200 beats of 24 hours: " + ticks.length + " ticks");
 });
 
 test("the length sits just after the last block, in the tail, when it fits there", () => {
