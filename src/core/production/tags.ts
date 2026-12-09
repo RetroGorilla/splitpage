@@ -444,7 +444,11 @@ const TAG_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
 const FINAL_SIGMA = String.fromCharCode(0x3c2);
 const SIGMA = String.fromCharCode(0x3c3);
 
-function foldCaseKeepLength(s: string): string {
+export function isTagWordChar(ch: string): boolean {
+  return TAG_WORD_CHAR_RE.test(ch);
+}
+
+export function foldCaseKeepLength(s: string): string {
   const lower = s.toLowerCase();
   if (lower.length === s.length) return oneSigma(lower);
   let out = "";

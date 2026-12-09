@@ -126,10 +126,12 @@ function renameFixture(rows: readonly (readonly Run[])[], tags: readonly { cat: 
   const notices = fakeNotices();
   const ran: { name: string; plan: unknown }[] = [];
   const readers = migration.ports.readers;
+  const cellOf = (html: unknown) => deepFreeze([...readers.cellOf(String(html ?? ""))]);
+  const capabilities = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
   const ports: TagPanelPorts = { ...h.ports, notices: notices.notices,
-    text: { ...h.ports.text, productionReaders: readers, cellOf: readers.cellOf, scriptCellOf: readers.cellOf },
+    text: { ...h.ports.text, productionReaders: readers, cellOf: cellOf, scriptCellOf: cellOf },
     edits: { ...h.ports.edits, edit: command => {
-      const plan = command.plan(doc, undefined as never);
+      const plan = command.plan(doc, capabilities);
       ran.push({ name: command.name, plan });
       return !!plan && !("refused" in plan);
     } },
