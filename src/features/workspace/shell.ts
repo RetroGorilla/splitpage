@@ -280,6 +280,15 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     if (restoreFocus) list.focus({ preventScroll: true });
   }
 
+  function resetDocumentState(): void {
+    leaveSelection();
+    inspection = null;
+    pressing = false;
+    if (heldTimer) timers.clearTimeout(heldTimer);
+    heldTimer = 0;
+    render();
+  }
+
   function activateTab(tab: HTMLButtonElement): void {
     const id = tab.dataset.viewId;
     if (!kind || id === undefined || id === view?.id) return;
@@ -346,5 +355,5 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     leaveSelection();
   }
 
-  return { render, openInspector, closeInspector, inspectedId: () => inspection, dispose };
+  return { render, resetDocumentState, openInspector, closeInspector, inspectedId: () => inspection, dispose };
 }

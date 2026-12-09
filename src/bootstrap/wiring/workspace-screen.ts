@@ -132,7 +132,10 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     if (dropScope() || view === "people" || view === "packing" || view === "assets") render();
   }
 
-  const stopReplaced = ports.document.onReplaced(() => { clearScope(); });
+  const stopReplaced = ports.document.onReplaced(() => {
+    dropScope();
+    if (shown) shell.resetDocumentState();
+  });
 
   function hide(): void {
     if (!shown) return;

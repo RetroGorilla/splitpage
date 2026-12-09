@@ -10,7 +10,7 @@ import { currentBrollRecords } from "./broll.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { actions } from "./ports/actions.ts";
 import { assetFilesPort } from "./ports/asset-files.ts";
-import { documentReader } from "./ports/document.ts";
+import { fileDocumentReader } from "./ports/document.ts";
 import { edits, undoControl } from "./ports/editing.ts";
 import { notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
@@ -60,7 +60,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
     const files = assetFilesPort();
     const columns = tableColumnLayouts();
     const tagPorts: TagSheetPorts = {
-      document: documentReader,
+      document: fileDocumentReader,
       production,
       text,
       columns,
@@ -77,7 +77,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       personColors
     };
     const brollPorts: BrollSheetPorts = {
-      document: documentReader,
+      document: fileDocumentReader,
       edits,
       shared: sharedRecordCommands,
       ids,
@@ -102,7 +102,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
     const made = createWorkspaceScreen({
       host,
       workspace: workspacePort,
-      document: documentReader,
+      document: fileDocumentReader,
       scopeChanged: workspaceScopeChanged,
       views: (kind) => kind === "production" ? productionViews : postViews,
       closeFind: () => { if (viewFlags().findOpen()) actions.invoke("find", "button", "close"); },

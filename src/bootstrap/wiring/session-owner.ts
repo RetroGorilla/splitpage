@@ -134,18 +134,20 @@ function createSession(ports: SessionBridgePorts, after: SessionCounters, number
   return made;
 }
 
-const replacedListeners: Array<() => void> = [];
+type ReplacementKind = "document" | "session";
+
+const replacedListeners: Array<(kind: ReplacementKind) => void> = [];
 
 let replacementErrors: unknown[] | null = null;
 
-function announceReplaced(): void {
+function announceReplaced(kind: ReplacementKind): void {
   const sink = replacementErrors;
   if (!sink) {
-    for (const listener of replacedListeners.slice()) listener();
+    for (const listener of replacedListeners.slice()) listener(kind);
     return;
   }
   for (const listener of replacedListeners.slice()) {
-    try { listener(); } catch (error) { sink.push(error); }
+    try { listener(kind); } catch (error) { sink.push(error); }
   }
 }
 
@@ -194,10 +196,11 @@ export function holdSessionCommands(reason: string, scope: "all" | "entries" = "
   };
 }
 
-export function onDocumentReplaced(listener: () => void): () => void {
-  replacedListeners.push(listener);
+export function onDocumentReplaced(listener: () => void, only?: ReplacementKind): () => void {
+  const notify = (kind: ReplacementKind): void => { if (only === undefined || only === kind) listener(); };
+  replacedListeners.push(notify);
   return function () {
-    const at = replacedListeners.indexOf(listener);
+    const at = replacedListeners.indexOf(notify);
     if (at !== -1) replacedListeners.splice(at, 1);
   };
 }
@@ -341,7 +344,7 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
   if (!reload) now.documentLifetime = {};
   old.dispose();
   next.adopt(unwrapped(doc));
-  announceReplaced();
+  announceReplaced("document");
 }
 
 function swapBack(now: Started, previous: Owner, previousCapability: CapabilityPort, replaced: CommonDocumentSession): () => void {
@@ -350,7 +353,7 @@ function swapBack(now: Started, previous: Owner, previousCapability: CapabilityP
     now.current = previous;
     now.capability = previousCapability;
     now.documentLifetime = {};
-    try { replaced.dispose(); } finally { announceReplaced(); }
+    try { replaced.dispose(); } finally { announceReplaced("session"); }
   };
 }
 
@@ -389,7 +392,7 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
   now.current = { kind: "shared", session: made, entered: entered };
   now.capability = nextCapability;
   now.documentLifetime = {};
-  announceReplaced();
+  announceReplaced("session");
   return { commit: () => { if (now.current.session === made) old.dispose(); }, restore: swapBack(now, previous, previousCapability, made) };
 }
 
@@ -412,7 +415,7 @@ export function landStandalone(doc: ValidatedDocument, capability: CapabilityPor
     next.dispose();
     throw error;
   }
-  announceReplaced();
+  announceReplaced("session");
   return { commit: () => { if (now.current.session === next) old.dispose(); }, restore: swapBack(now, previous, previousCapability, next) };
 }
 

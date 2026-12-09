@@ -70,7 +70,7 @@ const READ_ONLY_CALLERS = {
   "application/transitions/local-files-ports.ts:LocalFilesOwnerPorts.document": caller<LocalFilesOwnerPorts["document"]>()("current"),
   "application/save/project-files.ts:ProjectFilesPorts.document": caller<ProjectFilesPorts["document"]>()("current"),
   "features/broll/ports.ts:BrollRecordsPorts.document": caller<BrollRecordsPorts["document"]>()("current", "read", "numbering"),
-  "features/broll/ports.ts:BrollPanelPorts.document": caller<BrollPanelPorts["document"]>()("current", "read", "numbering"),
+  "features/broll/ports.ts:BrollPanelPorts.document": caller<BrollPanelPorts["document"]>()("current", "read", "numbering", "onReplaced"),
   "features/broll/ports.ts:BrollPanelPorts.lifetime": caller<BrollPanelPorts["lifetime"]>()("epoch"),
   "features/clipboard/ports.ts:CellClipboardPorts.document": caller<CellClipboardPorts["document"]>()("read"),
   "features/clipboard/ports.ts:BeatSelectPorts.document": caller<BeatSelectPorts["document"]>()("current", "onChange"),

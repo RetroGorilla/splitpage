@@ -1,0 +1,71 @@
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F = window.__splitpageFormats; window.openScript = (title, notes) => F.openFile(new File([JSON.stringify({schema: 2, docId: 'd0123456789abcdef0123456789abcdef', title, rows: [{id: 'r1', visualText: '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span> The pier', audioText: ''}], brollShots: [{id: 'shot1', name: 'The pier', notes}]})], title + '.splitpage')); openScript('Outgoing', 'Outgoing original')
+wait F.state().title === 'Outgoing'
+click #btn-production
+click #workspace .sheet-tab[data-view-id="broll"]
+wait !!document.querySelector('#workspace .broll-sheet-notes-input')
+eval window.outgoing = F.state(); true
+click #workspace .broll-sheet-notes-input
+key ctrl KeyA
+type Outgoing edited
+expect outgoing.brollShots[0].notes === 'Outgoing original'
+expect document.activeElement.matches('#workspace .broll-sheet-notes-input')
+eval openScript('Incoming', 'Incoming original')
+wait F.state().title === 'Incoming'
+expect F.state().brollShots[0].notes === 'Incoming original'
+expect outgoing.brollShots[0].notes === 'Outgoing edited'
+
+click #workspace .broll-sheet-add
+wait !!document.querySelector('#workspace .broll-sheet-add-input')
+type Outgoing shot name
+expect document.activeElement.value === 'Outgoing shot name'
+eval openScript('Next', 'Next original')
+wait F.state().title === 'Next'
+expect !document.querySelector('#workspace .broll-sheet-add-form')
+eval document.querySelector('#workspace .broll-sheet-add')?.click(); true
+expect document.querySelector('#workspace .broll-sheet-add-input')?.value === ''
+
+click #workspace .broll-sheet-c-desc
+wait !!document.querySelector('#workspace .broll-insp-notes')
+eval window.outgoing = F.state(); true
+click #workspace .broll-insp-notes
+key ctrl KeyA
+type Inspector edit
+expect outgoing.brollShots[0].notes === 'Next original'
+eval openScript('After inspector', 'Inspector original')
+wait F.state().title === 'After inspector'
+expect F.state().brollShots[0].notes === 'Inspector original'
+expect outgoing.brollShots[0].notes === 'Inspector edit'
+
+click #btn-post
+wait !!document.querySelector('#workspace .tag-sheet-post-all')
+click #workspace [data-add="start"]
+type Previous asset
+expect document.activeElement.value === 'Previous asset'
+eval openScript('After post form', 'Post original')
+wait F.state().title === 'After post form'
+expect !document.querySelector('#workspace [data-add-form]')
+
+click #btn-split
+jsclick #btn-broll
+wait !document.getElementById('broll-panel').hidden
+click #broll-list .broll-row-main[data-id="shot1"]
+wait !!document.querySelector('#broll-list .broll-notes-input')
+eval window.outgoing = F.state(); true
+click #broll-list .broll-notes-input
+key ctrl KeyA
+type Previous panel note
+eval openScript('After panel', 'Panel original')
+wait F.state().title === 'After panel'
+expect F.state().brollShots[0].notes === 'Panel original'
+expect outgoing.brollShots[0].notes === 'Previous panel note'
+expect !document.querySelector('#broll-list .broll-notes-input')
+click #broll-add-input
+type Previous panel shot
+expect document.activeElement.value === 'Previous panel shot'
+eval openScript('After panel form', 'Panel form original')
+wait F.state().title === 'After panel form'
+expect document.getElementById('broll-add-input').value === ''
+quit
