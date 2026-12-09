@@ -65,7 +65,7 @@ function mentionsOf(chars: readonly Char[], isOld: (id: string) => boolean): Men
   return out;
 }
 
-function caseless(text: string, fold: (ch: string) => string = foldCaseKeepLength): Folded {
+function caseless(text: string, caseOf: (ch: string) => string = foldCaseKeepLength): Folded {
   let out = "";
   const starts: number[] = [], ends: number[] = [];
   let at = 0, space = false;
@@ -75,7 +75,7 @@ function caseless(text: string, fold: (ch: string) => string = foldCaseKeepLengt
       if (out) space = true;
     } else {
       if (space) { out += " "; starts.push(at); ends.push(at); space = false; }
-      for (const unit of fold(ch).split("")) { out += unit; starts.push(at); ends.push(next); }
+      for (const unit of caseOf(ch).split("")) { out += unit; starts.push(at); ends.push(next); }
     }
     at = next;
   }
