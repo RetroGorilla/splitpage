@@ -56,6 +56,8 @@ function fromOfficeEditor(body: Element): boolean {
 
 export function tidyClipboardHtml(body: Element): void {
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
+  body.querySelectorAll('.MsoCommentReference, a.msocomanchor, .msocomtxt, hr.msocomoff, [style*="mso-element:comment"], ' +
+    '[style*="mso-comment-reference"], [style*="mso-special-character:comment"]').forEach(el => el.remove());
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
   if (!spans.length) return;
   const namedColors = new Map<string, string>();
