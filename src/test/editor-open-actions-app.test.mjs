@@ -73,7 +73,7 @@ test("running comment-on-selection opens the comment composer on that quote", ()
 test("running tag-selection opens the tag composer on that quote", () => {
   open();
   try {
-    assert.equal(appActions.invoke("tag-selection", "button", { rowId: "r1", field: "audioText", quotedText: "Three", occurrenceIndex: 0 }).kind, "ran");
+    assert.equal(appActions.invoke("tag-selection", "button", { rowId: "r1", field: "audioText", quotedText: "Three", cellText: "Three", from: 0, to: 5 }).kind, "ran");
     assert.equal(el("tag-modal").hidden, false);
     assert.equal(el("tag-quote").textContent, "Three");
   } finally {

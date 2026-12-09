@@ -101,7 +101,7 @@ for (const selection of ["partial-end", "partial-start", "enclosing", "inside", 
     const quote = selected.toString();
     const mounted = startProductionTags(h.ports);
     try {
-      openTagComposer({ rowId: "r1", field: "visualText", quotedText: quote, occurrenceIndex: 0 });
+      openTagComposer({ rowId: "r1", field: "visualText", quotedText: quote, from: 0, to: quote.length });
       const refused = selection !== "before" && selection !== "after";
       assert.equal(document.getElementById("tag-modal")?.hidden, refused);
       assert.equal(cell.innerHTML, before);
