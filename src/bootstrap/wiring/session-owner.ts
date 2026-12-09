@@ -277,8 +277,8 @@ const session: DocumentSession = {
   run: function (command: Command) {
     if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
     try {
-      const held = heldOutcome();
-      if (held) return held;
+      const refused = heldOutcome();
+      if (refused) return refused;
       const now = running();
       if (now.current.kind === "standalone") now.ports.prepareCommand?.();
       return swept(owner().run(command));
