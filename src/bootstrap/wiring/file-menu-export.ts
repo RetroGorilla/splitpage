@@ -8,6 +8,8 @@ import { brollSummaryText, exportBrollBeats, exportComments, exportFacts, export
 import { breakdownRows, beatFacts } from "../../adapters/formats/export-projections.ts";
 import { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } from "../../adapters/formats/export-text.ts";
 import { narrationRows } from "../../adapters/formats/docx.ts";
+import { assetPorts, exportAssetsRequest } from "../../adapters/formats/export-assets.ts";
+import { has } from "../../adapters/storage/02c-blobs.ts";
 import { tagPrintColor } from "../../adapters/formats/print-colors.ts";
 import { fileMenuExportActions as definitions } from "../../features/file-menu/actions.ts";
 import { startExportDialog as mountExportDialog } from "../../features/file-menu/export-dialog.ts";
@@ -26,6 +28,7 @@ export function mountFileMenuExportFeature(capture: FileMenuExportPorts["capture
       menuItems: portMenuItems,
       exports: portExports,
       capture,
+      pictures: { readable: has, load: (doc) => assetPorts.load(exportAssetsRequest(doc).shas) },
       preview: {
         facts: exportFacts,
         beats: beatFacts,

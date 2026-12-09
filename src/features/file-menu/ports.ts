@@ -56,6 +56,10 @@ export interface FileMenuExportPorts {
   readonly menuItems: MenuItemPort<Element>;
   readonly exports: Pick<ExportRegistry, "cards" | "card" | "byAction" | "isAction" | "exporters" | "onChange">;
   readonly capture: (options?: ExportCaptureOptions) => ExportDocument;
+  readonly pictures: {
+    readonly readable: (sha: string) => boolean;
+    readonly load: (doc: ExportDocument) => Promise<unknown>;
+  };
   readonly preview: ExportPreviewPort;
   readonly fileName: (format: string, options: FileNameOptions) => string;
   readonly printWorkflow: (action: string) => boolean;
