@@ -347,6 +347,39 @@ test("a blocked nested rename gives the single-user reason when narration and vi
   } finally { script.doc.destroy(); }
 });
 
+test("a cascade where one outer takes the name another outer gives up follows the single-user planner, and a name that stays taken is refused alike", TIMEOUT, () => {
+  const van = span("prop", "Tom's van", span("cast", "Tom", "Tom") + "'s van"), rays = span("prop", "Tom Ray's van", span("cast", "Tom", "Tom") + " Ray's van");
+  const items = [{ id: "t_tom", cat: "cast", name: "Tom" }, { id: "t_van", cat: "prop", name: "Tom's van" }, { id: "t_rays", cat: "prop", name: "Tom Ray's van" }];
+  const base = registrySource();
+  const visuals = (document: DocumentShape) => document.rows.map(row => toHtml(cells(String(row.visualText))));
+  const accepted = registrySource({ rows: [{ id: "V1", audioText: "One", visualText: van }, { id: "V2", audioText: "Two", visualText: rays }],
+    productionTags: [...base.productionTags, ...items] });
+  registryCopies((left, right, settle) => {
+    const before = registryReload(left.reader.document());
+    const plan = renameRewrites(text, { cat: "cast", name: "Tom" }, "Tom Ray")(before);
+    assert.equal(plan.blocked, null);
+    const expected = before.rows.map(row => toHtml(cells(plan.rewrites.find(rewrite => rewrite.rowId === row.id && rewrite.field === "visualText")?.html ?? String(row.visualText))));
+    const result = rename(left, "t_tom", "Tom Ray");
+    written(result);
+    assert.deepEqual("renamed" in result && result.renamed.steps, plan.cascade);
+    settle();
+    for (const copy of [left, right]) {
+      assert.deepEqual(visuals(copy.reader.document()), expected);
+      assert.deepEqual([stored(copy, "t_van")?.name, stored(copy, "t_rays")?.name], ["Tom Ray's van", "Tom Ray Ray's van"]);
+    }
+  }, undefined, accepted);
+  const plain = span("prop", "Tom Ray's van", "Tom Ray's van");
+  const script = convertedScript(registrySource({ rows: [{ id: "V1", audioText: "One", visualText: van }, { id: "V2", audioText: "Two", visualText: plain }],
+    productionTags: [...base.productionTags, ...items] }));
+  try {
+    const single = renameRewrites(text, { cat: "cast", name: "Tom" }, "Tom Ray")(registryReload(script.reader.document())).blocked;
+    assert.equal(single?.why, "taken");
+    const before = Y.encodeStateAsUpdate(script.doc), refused = rename(script, "t_tom", "Tom Ray");
+    assert.deepEqual("blocked" in refused && refused.blocked, single);
+    assert.deepEqual(Y.encodeStateAsUpdate(script.doc), before);
+  } finally { script.doc.destroy(); }
+});
+
 test("Music/SFX and VFX keep today's refusals for a rename in use and for a merge", TIMEOUT, () => {
   const rows = [{ id: "S1", audioText: "Hear " + span("sound", "Rain", "rain"), visualText: "See " + span("vfx", "Flare", "flare") }];
   const extra = [{ id: "t_storm", name: "Storm", cat: "sound" }, { id: "t_glow", name: "Glow", cat: "vfx" }];
