@@ -232,7 +232,7 @@ function retype(words) {
   const opened = document.querySelector("#rows [data-tag-editing]");
   assert.ok(opened, "the emptied mention is still open");
   assert.equal(opened.getAttribute("contenteditable"), "true");
-  assert.equal(opened.textContent.replace(/​/g, ""), "");
+  assert.equal(opened.textContent.split(String.fromCharCode(0x200b)).join(""), "");
   opened.textContent = words;
   opened.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words }));
 }

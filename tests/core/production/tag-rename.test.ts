@@ -47,8 +47,8 @@ test("an edited mention proposes a name only when its words change beyond the ma
 });
 
 test("an edited mention's no-break spaces name the item with the plain spaces the rename box holds", { timeout: 1000 }, () => {
-  assert.deepEqual(occurrenceNameEdit("Hat", "Blue  mug", "Hat"), { name: "Blue  mug" });
-  assert.deepEqual(occurrenceNameEdit("Hat", " Cap ", "Hat"), { name: "Cap" });
+  assert.deepEqual(occurrenceNameEdit("Hat", "Blue\xa0 mug", "Hat"), { name: "Blue  mug" });
+  assert.deepEqual(occurrenceNameEdit("Hat", "\xa0Cap\xa0", "Hat"), { name: "Cap" });
 });
 
 test("a rename rewrites every mention's words to the new name and counts them", () => {
@@ -382,17 +382,19 @@ test("review 4: a case-only rename refuses while an outer mention reads differen
 });
 
 test("an outer mention equal to its name only under a length-changing case fold still lets the outer follow", { timeout: 1000 }, () => {
-  const name = "Tom's i̇stanbul flat", outer = "t:location:" + name;
-  const first = [nested(outer, "t:cast:Tom", "Tom"), T("'s İSTANBUL flat", { tag: outer })];
+  const dotted = "i" + String.fromCharCode(0x307) + "stanbul", capital = String.fromCharCode(0x130) + "STANBUL";
+  assert.equal(capital.toLowerCase(), dotted, "the fold changes length");
+  const name = "Tom's " + dotted + " flat", outer = "t:location:" + name;
+  const first = [nested(outer, "t:cast:Tom", "Tom"), T("'s " + capital + " flat", { tag: outer })];
   const items = [{ cat: "location", name: name }, { cat: "cast", name: "Tom" }];
   const out = cascaded([first].map(c => normalizeCell(c)), items, "cast", "Tom", "Ray");
-  assert.deepEqual(out.steps, [{ cat: "location", from: name, to: "Ray's i̇stanbul flat" }]);
-  const to = "t:location:Ray's i̇stanbul flat";
-  assert.deepEqual(out.cells[0], normalizeCell([nested(to, "t:cast:Ray", "Ray"), T("'s İSTANBUL flat", { tag: to })]));
-  const later = "i̇stanbul Tom's flat", laterId = "t:location:" + later;
-  const after = [T("İSTANBUL ", { tag: laterId }), nested(laterId, "t:cast:Tom", "Tom"), T("'s flat", { tag: laterId })];
+  assert.deepEqual(out.steps, [{ cat: "location", from: name, to: "Ray's " + dotted + " flat" }]);
+  const to = "t:location:Ray's " + dotted + " flat";
+  assert.deepEqual(out.cells[0], normalizeCell([nested(to, "t:cast:Ray", "Ray"), T("'s " + capital + " flat", { tag: to })]));
+  const later = dotted + " Tom's flat", laterId = "t:location:" + later;
+  const after = [T(capital + " ", { tag: laterId }), nested(laterId, "t:cast:Tom", "Tom"), T("'s flat", { tag: laterId })];
   const moved = cascaded([after].map(c => normalizeCell(c)), [{ cat: "location", name: later }, { cat: "cast", name: "Tom" }], "cast", "Tom", "Ray");
-  assert.deepEqual(moved.steps, [{ cat: "location", from: later, to: "i̇stanbul Ray's flat" }]);
+  assert.deepEqual(moved.steps, [{ cat: "location", from: later, to: dotted + " Ray's flat" }]);
 });
 
 test("when every mention puts the inner label on the same later or partial word, the outer name changes there", () => {

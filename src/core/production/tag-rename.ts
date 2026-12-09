@@ -24,7 +24,7 @@ export function occurrenceNameEdit(before: string, words: string, name: string):
 
 // why: an editable cell shows a typed run of spaces with no-break spaces; the rename box would hold plain ones
 function typedSpaces(words: string): string {
-  return words.replace(/ /g, " ");
+  return words.replace(/\xa0/g, " ");
 }
 
 type Mention = { readonly from: number; readonly to: number; readonly depth: number };
