@@ -15,7 +15,7 @@ import { undoControl as portUndo } from "./ports/editing.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { createRecordsReconciler } from "../../application/production/broll-records.ts";
 import { text as portText } from "./ports/text.ts";
-import { documentLifetime as portLifetime, documentReader as portDocument } from "./ports/document.ts";
+import { documentLifetime as portLifetime, documentReader as portDocument, fileDocumentReader } from "./ports/document.ts";
 import { edits as portEdits } from "./ports/editing.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { production as portProduction } from "./ports/production.ts";
@@ -29,7 +29,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
 import { cellEditing, paintGuard } from "./editor-owners.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { currentDocument, heldDocument, onDocumentReplaced, requestRefresh } from "./session-owner.ts";
+import { currentDocument, heldDocument, requestRefresh } from "./session-owner.ts";
 
 const broll = owned<BrollRecordsMount>();
 
@@ -100,7 +100,7 @@ export function mountBrollPanelStateFeature(): BrollPanelState {
       view: portBrollView,
       preferences: portPreferences,
       changes,
-      document: { ...portDocument, onReplaced: listener => onDocumentReplaced(listener, "document") },
+      document: fileDocumentReader,
       lifetime: portLifetime,
       edits: portEdits,
       shared: sharedRecordCommands,

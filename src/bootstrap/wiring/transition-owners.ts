@@ -43,6 +43,7 @@ interface Started {
   readonly history: HistoryPort;
   readonly openings: Set<PendingOpening>;
   readonly openingLifetime: { controller: AbortController | null };
+  readonly beforeFileReplacement: () => void;
 }
 
 let started: Started | null = null;
@@ -87,10 +88,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     try { return run(); } finally { release(); }
   }
   const transitions: Transitions<DocumentDestination> = {
-    open: arrival => entered(() => {
+    open: arrival => {
       beforeFileReplacement?.();
-      return original.open(arrival);
-    }, true),
+      return entered(() => original.open(arrival), true);
+    },
     startNew: arrival => entered(() => original.startNew(arrival), true),
     recover: recovery => entered(() => original.recover(recovery), false),
     restore: restoration => entered(() => original.restore(restoration), false),
@@ -102,7 +103,8 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     sources: createDocumentSources<LegacyOpening>(),
     history: ports.history,
     openings: new Set<PendingOpening>(),
-    openingLifetime: { controller: null }
+    openingLifetime: { controller: null },
+    beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });
   started = mine;
   const releaseEpoch = onDocumentReplaced(() => {
@@ -137,6 +139,7 @@ export function documentSources(): LegacyDocumentSources {
 export function openDocument(opening: LegacyOpening): Promise<unknown> {
   const source = running().sources.taking(opening);
   if (!source) return Promise.resolve(false);
+  if (sharedSession()) running().beforeFileReplacement();
   if (documentEntry.before()) return Promise.resolve(false);
   return documentOpenings.track(() => Promise.resolve(source.open(opening)));
 }
