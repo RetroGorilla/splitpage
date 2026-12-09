@@ -429,6 +429,11 @@ shows it too, on a fresh copy nothing has been opened in.
   (<kbd>Ctrl</kbd>+<kbd>K</kbd>) opens it too, keeping the script you had in
   Version history.
 
+While the start screen is open, commands that act on the script behind it,
+such as Save, Export, Find and **Hide filmed**, say "Close the New Tab page
+first" and do nothing. Search commands shows them greyed out. Opening a file,
+a new script, the tour, Help and Settings still work.
+
 ## Running it
 
 **Desktop app**: install it from the
@@ -471,6 +476,13 @@ Each beat is a row: **Visual** on the left, **Audio** on the right.
   (<kbd>Ctrl</kbd>+<kbd>B</kbd>), italic (<kbd>Ctrl</kbd>+<kbd>I</kbd>),
   underline (<kbd>Ctrl</kbd>+<kbd>U</kbd>), strikethrough, highlight, link,
   comment and tag.
+- **Paste from Google Docs, Word, a spreadsheet or a web page**: headings,
+  list items and table rows each go on their own line, even in the middle of
+  a line, and table cells are separated by tabs. Lists keep their markers as
+  text: numbers, letters, Roman numerals, and a `•` for bullets. Formatting
+  and highlights come across; page backgrounds and Word's review comments
+  don't. Whole beats copied in Split paste into a comment or the writer's
+  Visual box as one line per beat, with Visual and Audio separated by a tab.
 - **New beat**: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> starts the next beat and
   moves into it.
 - **Split a beat**: <kbd>Alt</kbd>+<kbd>Enter</kbd> moves everything after
@@ -576,8 +588,9 @@ press <kbd>Esc</kbd> to return to the two columns.
   A beat with a visual and no narration shows as a chip in the text, and typing
   on it adds narration.
 - Type `# ` at the start of a paragraph for a scene header, which takes effect
-  when the caret leaves the line. `**bold**`, `*italic*` and `~~strike~~`
-  convert as you type, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> straight after gives you
+  when the caret leaves the line. A line that holds a tag, a comment, an
+  @mention, a link or a B-roll key stays narration, and a notice says why.
+  `**bold**`, `*italic*` and `~~strike~~` convert as you type, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> straight after gives you
   the characters back.
 - Bold, italic, underline, strikethrough and highlight work across beats. Tags,
   links and comments stay within one beat.
@@ -691,7 +704,8 @@ a picture. Open the beat's gallery, pick the picture and press
   type changes the text you're typing.
 - **Undo** and **Redo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>,
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) step through your marks,
-  and **Clear all** takes them all away.
+  and **Clear all** takes them all away. A picture holds up to 500 marks;
+  erase one to add another.
 - **Done** saves. **Cancel** or <kbd>Esc</kbd> leaves without saving; if
   you've drawn something it asks first, so press it again to throw the
   marks away.
@@ -781,7 +795,10 @@ more than letter case, the words are replaced with it. Select "mugs", choose
 Prop and **blue mug**, and the script reads `blue mug`. **Label every matching
 mention** does the same for each mention. One <kbd>Ctrl</kbd>+<kbd>Z</kbd>
 brings your words back and removes the label. Music/SFX and VFX labels keep
-your words.
+your words. A pasted Prop, Location, Cast or Gear tag follows the same rule:
+`cup` copied with the tag **blue mug** pastes as `blue mug`, and one
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the whole paste. Renaming an item
+rewrites its mentions too; see [Production and Post](#production-and-post).
 
 - <kbd>Tab</kbd> (on a phone, tap the note under the box) makes them one
   tag.
@@ -814,10 +831,20 @@ and the note for the open tag instead.
 To label words inside a finished tag, click or tap it and choose **Edit tag**.
 Only that occurrence opens for editing. Select its inner words and use **Tag**
 and a category, or place the caret inside and type a bracket or keyword tag.
-**Done** protects the occurrence again. <kbd>Esc</kbd> first dismisses any
-suggestion, then cancels an unfinished tag, then acts like Done. Clicking
-outside the cell also finishes editing. Edits are undoable; opening an occurrence
-does not rename its production item or open its other occurrences.
+**Done** protects the occurrence again. Clicking outside the cell also
+finishes editing. For Cast, Prop, Gear and Location, <kbd>Enter</kbd> finishes
+the edit too. Changing the words renames the production item and updates its
+other occurrences, and one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the edit and
+the rename together. If another item in that category already has the new
+name, the edit is refused; to merge the two, rename the item in Production.
+Changing only the letter case keeps the item's name. If you delete all the
+words, the occurrence stays open for a new name; finishing it empty removes
+just that occurrence. For Music/SFX and VFX, an edit changes only that
+occurrence's words, and the item keeps its name.
+
+<kbd>Esc</kbd> first dismisses any suggestion, then cancels an unfinished tag.
+It then cancels a Cast, Prop, Gear or Location occurrence edit, or closes a
+Music/SFX or VFX occurrence editor and keeps the edit.
 
 Each label keeps its own category colour; an enclosing tag has an outline
 around its children. Each also has its own status, owner and notes in the
@@ -839,7 +866,19 @@ Choose **Post** for **All post**, **VFX & graphics** or **Music & SFX**.
 - **Open an item**: click its row to open the inspector beside the sheet.
   Set its **Status** or **Owner**, edit its notes, or click a beat under
   **Mentions in script** to jump there. To change several items' status at once,
-  choose **Select** and pick their rows.
+  choose **Select** and pick their rows. The change also applies to picked
+  rows that the search or a filter hides, and the bar says how many are not
+  shown.
+- **Rename an item**: open it and choose **Rename**. For Prop, Location, Cast
+  and Gear, every mention in the script is rewritten to the new name, in both
+  columns and in the writer. A mention that differs from the name only in
+  letter case keeps its spelling. Renaming an item to the name of another item
+  in the same category merges the two. If the item sits inside another Prop,
+  Location, Cast or Gear tag, that item is renamed too: renaming the Cast
+  **Maya** to **Maya Lopez** makes the Location **Maya's kitchen** into
+  **Maya Lopez's kitchen**. When the outer item can't follow, nothing changes
+  and the notice says why. One <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the whole
+  rename. Music/SFX and VFX mentions keep their words.
 - **File path / link**: type a path or paste a web link in a post item's
   inspector. An on-set item with a saved path also shows this field.
   In the desktop app, **Browse…** picks a file and **Open** shows
@@ -1188,7 +1227,8 @@ Double-clicking a `.splitpage` file opens it here.
   selector lists the desktop app's Windows inputs, not the browser's
   microphones.
 - **Crash recovery**: unsaved changes are kept as you type and offered back,
-  tab by tab, at the next launch.
+  tab by tab, at the next launch. When several tabs held changes to one file,
+  one tab reopens on the file and the others open as unsaved copies.
 - **Closing with unsaved work** asks first. With several unsaved tabs, one
   dialog lists them all, with **Review** to go through them.
 - **Attaching a file** to a saved script (dropping, pasting or picking a video
@@ -1279,6 +1319,13 @@ scripts have no end-to-end encryption.
   **Writer** narration. **Undo** removes a tag and keeps its **Production**
   entry. If nothing uses the entry, it shows **Not in script** and offers
   **Delete from list**.
+- In a shared script, renaming a Cast, Prop, Gear or Location item updates
+  every place it is tagged so the words match the new name, as in your own
+  scripts. Renaming it to the name of another item merges the two. One
+  **Undo** brings back the old name and words. Music/SFX and VFX items can't
+  be renamed while the script uses them yet. **Edit tag** can't change a
+  Cast, Prop, Gear or Location mention's words in a shared script yet, and
+  pasted tags keep the words they came with.
 
 ### Share from a browser
 
