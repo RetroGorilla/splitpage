@@ -334,6 +334,7 @@ export interface DesktopIpcContract {
   "splitpage:bundle-export-plan": DesktopChannelCall<[string, string, string | ArrayBuffer | Uint8Array, string], DesktopWireBundleExportPlanAnswer>;
   "splitpage:bundle-export": DesktopChannelCall<[string, string], DesktopWireBundleExport>;
   "splitpage:stat-file": DesktopChannelCall<[string], { lastModified: number; size: number } | null>;
+  "splitpage:same-file": DesktopChannelCall<[string, string], boolean>;
   "splitpage:recents-list": DesktopChannelCall<[], DesktopWireRecent[]>;
   "splitpage:recents-remove": DesktopChannelCall<[string], DesktopWireRecent[]>;
   "splitpage:recents-clear": DesktopChannelCall<[], DesktopWireRecent[]>;

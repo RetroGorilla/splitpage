@@ -279,11 +279,17 @@ export function createHeldFileHandle(ports) {
       calls.push("requestPermission");
       return permission;
     },
-    isSameEntry: async function (other) { return other === handle; }
+    isSameEntry: async function (other) { return other === handle || twins.has(other); }
   };
+  const twins = new Set();
 
   return {
     handle: handle,
+    twin: function () {
+      const other = Object.assign({}, handle);
+      twins.add(other);
+      return other;
+    },
     gates: gates,
     calls: calls,
     commits: commits,

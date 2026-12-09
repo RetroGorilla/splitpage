@@ -61,18 +61,53 @@ async function abandonWrite(writable: FileWritable): Promise<null> {
   return null;
 }
 
-export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, closing?: () => void): Promise<Written | null> {
+async function settled(writable: FileWritable, settle: (() => Promise<void>) | undefined): Promise<void> {
+  try {
+    await settle?.();
+  } catch (error) {
+    await abandonWrite(writable);
+    throw error;
+  }
+}
+
+export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>): Promise<Written | null> {
   const writable = await handle.createWritable();
+  await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
+  await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
-  closing?.();
   const stamped = stampOf(await writable.close());
   if (stamped !== null) return Object.freeze({ lastModified: stamped });
   try {
     return Object.freeze({ lastModified: (await handle.getFile()).lastModified });
   } catch {
     return Object.freeze({ lastModified: null });
+  }
+}
+
+export async function sameFile(a: object, b: object): Promise<boolean> {
+  if (a === b) return true;
+  const check = (a as { readonly isSameEntry?: unknown }).isSameEntry;
+  if (typeof check !== "function") return false;
+  try {
+    return (await check.call(a, b)) === true;
+  } catch {
+    return true;
+  }
+}
+
+export async function fileVersion(handle: object): Promise<string> {
+  const stat = (handle as { readonly stat?: unknown }).stat;
+  try {
+    if (typeof stat === "function") {
+      const found = await stat.call(handle) as { readonly lastModified: number; readonly size: number } | null;
+      return found ? found.lastModified + ":" + found.size : "none";
+    }
+    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as { readonly lastModified: number; readonly size?: number };
+    return file.lastModified + ":" + (file.size ?? 0);
+  } catch (error) {
+    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
   }
 }
 

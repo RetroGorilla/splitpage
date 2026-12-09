@@ -262,6 +262,10 @@ export function fakeFindPresent() {
   return { present, state, jumps, changed: () => { for (const listener of listeners) listener(); } };
 }
 
+export function fakeFindSelection(): FindPorts["selection"] {
+  return createEditorSelection<Element, Range, Element>({ epoch: () => 0, order: () => [], keys: () => [] });
+}
+
 export function fakeFindWriter(initial: WriterFindAccess | null = null) {
   let current = initial;
   const writer: NonNullable<FindPorts["writer"]> = () => current;

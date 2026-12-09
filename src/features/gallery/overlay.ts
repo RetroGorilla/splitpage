@@ -109,6 +109,12 @@ export function refreshGalleryOverlay() {
   }
 }
 
+function shownAtOrBefore(shown: readonly number[], sel: number): number {
+  let at = shown[0] ?? 0;
+  for (const i of shown) if (i <= sel) at = i;
+  return at;
+}
+
 function plural(n: number, one: string) { return n + " " + one + (n === 1 ? "" : "s"); }
 
 function paint() {
@@ -116,7 +122,7 @@ function paint() {
   const slots = rowSlots((got as { row: unknown; index: number; }).row);
   let shown = shownSlots(slots);
   if (!shown.length) { (view as GalleryView).videos = false; shown = shownSlots(slots); }
-  if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown[Math.min(shown.length - 1, Math.max(0, (view as GalleryView).sel))] || 0;
+  if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shownAtOrBefore(shown, (view as GalleryView).sel);
   if ((view as GalleryView).sel >= slots.length) (view as GalleryView).sel = slots.length - 1;
   const n = slots.length;
   const pictures = slots.filter(function (s) { return (s.ref || s.dataUrl) && !slotPoster(s); }).length;
@@ -544,11 +550,12 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     const by = e.key === "ArrowRight" ? 1 : -1;
-    if (e.shiftKey && !(view as GalleryView).videos) {
-      const n = rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row).length;
-      const to = (view as GalleryView).sel + by;
-      if (to >= 0 && to < n) moveTo((view as GalleryView).sel, to);
-    } else if (!e.shiftKey) {
+    if (e.shiftKey) {
+      const shown = shownSlots(rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row));
+      const k = shown.indexOf((view as GalleryView).sel);
+      const to = k === -1 ? undefined : shown[k + by];
+      if (to !== undefined) moveTo((view as GalleryView).sel, to);
+    } else {
       step(by);
     }
     return;

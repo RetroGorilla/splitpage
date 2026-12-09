@@ -38,6 +38,8 @@ import { presentFindRanges } from "./present-ranges.ts";
 import { captureFindEscape } from "./keyboard-lock.ts";
 import type { WriterSearchMatch } from "../common/writer-find.ts";
 import type { WriterFindAccess } from "../common/writer-find.ts";
+import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
+import type { HeldFocus } from "../common/held-focus.ts";
 
 let ports: FindRuntimePorts | null = null;
 
@@ -58,6 +60,7 @@ let stopWriterFindEvents: (() => void) | null = null;
 let flushWriterFind: (() => void) | null = null;
 let writerFindUpdating = false;
 let writerRevealOwed = false;
+let heldFocus: HeldFocus | null = null;
 
 function findingInPresent() {
   return !!document.getElementById("findbar")?.classList.contains("is-present");
@@ -661,6 +664,9 @@ export function runBulkTag() {
 }
 
 export function openFindBar() {
+  if ((document.getElementById("findbar") as HTMLElement).hidden) {
+    heldFocus = (ports as FindRuntimePorts).present.isOpen() ? null : holdFocus(document, (ports as FindRuntimePorts).selection);
+  }
   if (!stopViewChange) stopViewChange = (ports as FindRuntimePorts).present.onViewChange(function () {
     if ((ports as FindRuntimePorts).present.isOpen()) {
       if (!findingInPresent()) openFindBar();
@@ -770,6 +776,13 @@ function splitIndexInRows(rows: readonly DocumentRow[], rowIdx: number, field: s
 }
 
 export function closeFindBar() {
+  returnHeldFocus(document, (ports as FindRuntimePorts).selection, shutFindBar());
+}
+
+function shutFindBar(): HeldFocus | null {
+  const active = document.activeElement;
+  const back = active === null || active === document.body || document.getElementById("findbar")?.contains(active) ? heldFocus : null;
+  heldFocus = null;
   stopSplitFindChanges?.();
   stopSplitFindChanges = null;
   nativeReplace = null;
@@ -802,6 +815,7 @@ export function closeFindBar() {
   if (highlightsSupported()) CSS.highlights.delete(FIND_HL);
   if (highlightsSupported()) CSS.highlights.delete(PRESENT_HL);
   if (present && (ports as FindRuntimePorts).present.isOpen()) document.getElementById("pp-play")?.focus({ preventScroll: true });
+  return present ? null : back;
 }
 
 function leaveFindAtMatch() {
@@ -809,14 +823,14 @@ function leaveFindAtMatch() {
   if (writerFind) {
     const writer = writerFind;
     const match = writerMatches[findIndex];
-    closeFindBar();
+    shutFindBar();
     writer.leave(match);
     return;
   }
   flushSplitFind();
   const hit = currentMatchRange();
-  closeFindBar();
-  if (!hit) return;
+  if (!hit) { closeFindBar(); return; }
+  shutFindBar();
   hit.cell.focus();
   const sel = window.getSelection();
   (sel as Selection).removeAllRanges();
@@ -832,7 +846,7 @@ export function startFind(given: FindPorts): FindControls {
     dispose: function () {
       if (disposed) return;
       disposed = true;
-      if ((document.getElementById("findbar") as HTMLElement)) closeFindBar();
+      if ((document.getElementById("findbar") as HTMLElement)) shutFindBar();
       else {
         stopSplitFindChanges?.();
         stopSplitFindChanges = null;
@@ -842,6 +856,7 @@ export function startFind(given: FindPorts): FindControls {
         writerFind = null;
         writerMatches = [];
         restoreFindBar = null;
+        heldFocus = null;
         releaseEscapeLock?.();
         releaseEscapeLock = null;
         stopViewChange?.();
