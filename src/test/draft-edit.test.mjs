@@ -147,6 +147,17 @@ test("copied scenes pasted into a comment box keep their rows and columns apart"
   assert.equal(pastedDraftHtml(html, ""), "Visual\tAudio<br>Wide<br>shot\tHello <strong>there</strong><br>\tLine<br>two");
 });
 
+test("a table pasted into a comment box keeps no tab after a row's last filled cell or markup indentation in a cell", { timeout: 5000 }, () => {
+  const html = "<table><tr><td>A</td><td></td></tr><tr><td></td><td></td></tr><tr><td>Line one<br>\r\n    indented</td><td>B</td></tr></table>";
+  assert.equal(pastedDraftHtml(html, ""), "A<br><br>Line one<br>indented\tB");
+});
+
+test("copied scenes keep spaces typed after a line break in a comment box", { timeout: 5000 }, () => {
+  const html = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +
+    "<tr><td>Wide<br>  shot</td><td>Hello</td></tr></table>";
+  assert.equal(pastedDraftHtml(html, ""), "Visual\tAudio<br>Wide<br>  shot\tHello");
+});
+
 test("formatting over a picture leaves the picture out of it", () => {
   const html = "one " + img(SHA) + " two";
   const bold = roundTrip(html, (cell) => setMark(cell, 0, cellLength(cell), "b", true));

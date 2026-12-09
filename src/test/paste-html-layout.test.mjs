@@ -130,3 +130,40 @@ for (const [source, html, expected] of PARAGRAPH_CELL_TABLES) {
     assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
   });
 }
+
+const EMPTY_CELL_TABLES = [
+  ["rows ending in empty cells and an empty row",
+    "<table><tr><td>A</td><td></td></tr><tr><td></td><td></td></tr><tr><td>C</td><td>D</td></tr></table>", "A<br><br>C\tD"],
+  ["a Google Docs row ending in an empty paragraph cell", docsTable([[["A"], [""]], [["C"], ["D"]]]), "A<br>C\tD"],
+  ["a row with an empty cell in the middle", "<table><tr><td>A</td><td></td><td>C</td><td></td></tr></table>", "A\t\tC"],
+  ["a row starting with an empty cell", "<table><tr><td>A</td><td>B</td></tr><tr><td></td><td>D</td></tr></table>", "A\tB<br>\tD"]
+];
+
+for (const [source, html, expected] of EMPTY_CELL_TABLES) {
+  test(`a pasted table keeps no tab after its last filled cell (${source})`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const excelTable = (cell) => '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+  'xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head>' +
+  "<meta name=ProgId content=Excel.Sheet><style><!--.xl65 {white-space:normal;}--></style></head><body link=\"#0563C1\">\r\n" +
+  "<table border=0 cellpadding=0 cellspacing=0 width=128 style='border-collapse:collapse;width:96pt'>\r\n" +
+  "<!--StartFragment-->\r\n <col width=64 span=2 style='width:48pt'>\r\n <tr height=40 style='height:30.0pt'>\r\n" +
+  "  <td height=40 class=xl65 width=64 style='height:30.0pt;width:48pt'>" + cell + "</td>\r\n" +
+  "  <td width=64 style='width:48pt'>B</td>\r\n </tr>\r\n<!--EndFragment-->\r\n</table>\r\n</body>\r\n</html>";
+
+const CELL_LINE_BREAKS = [
+  ["an Excel cell with a line break", excelTable("Line one<br>\r\n    indented"), "Line one<br>indented\tB"],
+  ["an Excel cell with a same-cell break", excelTable("Line one<br style='mso-data-placement:same-cell' />\r\n    indented"),
+    "Line one<br>indented\tB"],
+  ["a cell indented with nonbreaking spaces", excelTable("Line one<br>&nbsp;&nbsp;indented"), "Line one<br>&nbsp;&nbsp;indented\tB"],
+  ["a cell that preserves white space", '<table><tr><td style="white-space:pre-wrap">Line one<br>    indented</td><td>B</td></tr></table>',
+    "Line one<br>    indented\tB"]
+];
+
+for (const [source, html, expected] of CELL_LINE_BREAKS) {
+  test(`a pasted table cell keeps its lines without markup indentation (${source})`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}

@@ -266,6 +266,23 @@ test("the Writer Visual box keeps a whole-selection dark Google Docs highlight",
   } finally { h.writer.dispose(); }
 });
 
+test("the Writer Visual box keeps no tab after a pasted row's last filled cell or markup indentation in a cell", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = "<table><tr><td>A</td><td></td></tr><tr><td>Line one<br>\r\n    indented</td><td>B</td></tr></table>";
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "A\t\nLine one\nindented\tB"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "A<br>Line one<br>indented\tB");
+  } finally { h.writer.dispose(); }
+});
+
 test("the Writer Visual box puts pasted headings, list items and table rows on their own lines", { timeout: 5000 }, () => {
   const h = harness();
   try {
