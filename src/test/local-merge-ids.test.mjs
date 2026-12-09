@@ -1,5 +1,6 @@
 import "./_dom.mjs";
 import "./_project-file-services-started.mjs";
+import "./_merge-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
