@@ -37,7 +37,7 @@ function writers(): TagSheetWriters | null {
 
 const sheetWriters: TagSheetWriters = {
   setStatus: (key, statusId) => { writers()?.setStatus(key, statusId); },
-  setStatusOf: (keys, statusId) => { writers()?.setStatusOf(keys, statusId); },
+  setStatusOf: (keys, statusId, notShown) => { writers()?.setStatusOf(keys, statusId, notShown); },
   setOwner: (key, personId) => { writers()?.setOwner(key, personId); },
   setNotes: (key, value, resubmit) => { writers()?.setNotes(key, value, resubmit); },
   setPath: (key, value, resubmit) => { writers()?.setPath(key, value, resubmit); },

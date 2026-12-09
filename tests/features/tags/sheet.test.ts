@@ -121,6 +121,93 @@ test("select mode toggles rows, the bulk bar marks them, and leaving select clea
   set.dispose();
 });
 
+function bulkCount(h: ReturnType<typeof sheetFixture>, view: ReturnType<ReturnType<typeof views>["byId"]>): string {
+  view.render(h.list, h.ctx);
+  h.bulkHost.replaceChildren();
+  view.renderBulkBar?.(h.bulkHost, { exitSelect: () => {} });
+  return h.bulkHost.querySelector(".sheet-bulk strong")?.textContent ?? "";
+}
+
+test("a pick the search hides is counted as not shown in the bar, and the bulk action still marks it", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const items = byId("items");
+  h.shell.selectMode = true;
+  items.render(h.list, h.ctx);
+  click(h.list.querySelector('[data-select-key="prop hat"]'));
+  click(h.list.querySelector('[data-select-key="gear drone"]'));
+  h.shell.query = "drone";
+  assert.equal(bulkCount(h, items), "2 selected, 1 not shown");
+  assert.deepEqual(rowKeys(h.list), [tagKey("gear", "Drone")]);
+  click(h.bulkHost.querySelector('[data-bulk="have"]'));
+  assert.deepEqual(h.calls.at(-1), ["status-of", ["prop hat", "gear drone"], "have"]);
+  assert.deepEqual(h.notShown, [1]);
+  h.shell.query = "";
+  assert.equal(bulkCount(h, items), "2 selected");
+  click(h.bulkHost.querySelector('[data-bulk="needed"]'));
+  assert.deepEqual(h.calls.at(-1), ["status-of", ["prop hat", "gear drone"], "needed"]);
+  assert.deepEqual(h.notShown, [1, 0]);
+  set.dispose();
+});
+
+test("picks that are all on screen give the bar exactly as before", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const items = byId("items");
+  h.shell.selectMode = true;
+  h.shell.query = "a";
+  items.render(h.list, h.ctx);
+  click(h.list.querySelector('[data-select-key="prop hat"]'));
+  click(h.list.querySelector('[data-select-key="cast ada"]'));
+  bulkCount(h, items);
+  assert.equal(h.bulkHost.querySelector(".sheet-bulk")?.innerHTML,
+    '<strong>2 selected</strong><span class="sheet-spacer"></span>' +
+    '<button type="button" class="sheet-button" data-bulk="have">Mark Have it</button>' +
+    '<button type="button" class="sheet-button" data-bulk="needed">Needed</button>' +
+    '<button type="button" class="sheet-button" data-bulk="done">Done</button>');
+  set.dispose();
+});
+
+test("the not-shown count follows the picks, and a beat filter hiding a pick counts it too", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const items = byId("items");
+  h.shell.selectMode = true;
+  items.render(h.list, h.ctx);
+  click(h.list.querySelector('[data-select-key="prop hat"]'));
+  click(h.list.querySelector('[data-select-key="cast ada"]'));
+  click(h.list.querySelector('[data-select-key="gear drone"]'));
+  h.shell.scope = beatScope("Beat A.2", "r2");
+  assert.equal(bulkCount(h, items), "3 selected, 2 not shown");
+  click(h.list.querySelector('[data-select-key="cast ada"]'));
+  assert.equal(bulkCount(h, items), "2 selected, 2 not shown");
+  h.shell.scope = null;
+  assert.equal(bulkCount(h, items), "2 selected");
+  set.dispose();
+});
+
+for (const [id, picks, query] of [
+  ["people", ["prop hat", "cast ada"], "hat"],
+  ["packing", ["gear drone", "gear tripod"], "tripod"]
+] as const) {
+  test(`${id} counts a pick the search hides as not shown`, () => {
+    const h = sheetFixture();
+    const { set, byId } = views(h);
+    const view = byId(id);
+    h.shell.selectMode = true;
+    view.render(h.list, h.ctx);
+    for (const key of picks) click(h.list.querySelector('[data-select-key="' + key + '"]'));
+    h.shell.query = query;
+    assert.equal(bulkCount(h, view), "2 selected, 1 not shown");
+    click(h.bulkHost.querySelector('[data-bulk="have"]'));
+    assert.deepEqual(h.calls.at(-1), ["status-of", [...picks], "have"]);
+    assert.deepEqual(h.notShown, [1]);
+    h.shell.query = "";
+    assert.equal(bulkCount(h, view), "2 selected");
+    set.dispose();
+  });
+}
+
 for (const [id, name, write] of [
   ["people", "New crew member", ["person", "New crew member"]],
   ["packing", "Spare battery", ["add", "gear", "Spare battery", ""]]
@@ -437,6 +524,18 @@ test("adding a name that is already listed warns and leaves the existing item al
     assert.deepEqual(run, { changed: false, held: false });
     assert.equal(h.edits.ran.length, 0);
     assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["glow is already in the list", "warn"]]);
+  } finally { mounted.dispose(); }
+});
+
+test("the bulk status notice counts the marked items the sheet does not show, and is unchanged when it shows them all", () => {
+  const h = panelFixture();
+  const notices = fakeNotices();
+  const mounted = startTagPanels({ ...h.ports, notices: notices.notices });
+  try {
+    mounted.sheet.setStatusOf([tagKey("vfx", "Glow")], "have", 1);
+    mounted.sheet.setStatusOf([tagKey("vfx", "Glow")], "needed", 0);
+    assert.deepEqual(notices.shown.map(item => [item.message, item.kind]),
+      [["Marked 1 item Have it, 1 not shown", "ok"], ["Marked 1 item Needed", "ok"]]);
   } finally { mounted.dispose(); }
 });
 

@@ -1436,13 +1436,14 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   return run;
 }
 
-export function setTagsStatus(keys: readonly string[], statusId: string): void {
+export function setTagsStatus(keys: readonly string[], statusId: string, notShown = 0): void {
   const items = keys.flatMap(key => findTagByKey(key) ?? []);
   if (!items.length) return;
   const want = tagStatus(statusId) || (TAG_STATUSES[0] as PanelTagStatus);
   if (updateTags(items, { status: want.id }).held) return;
   renderProduction();
-  (ports as TagPanelPorts).notices.show("Marked " + items.length + " item" + (items.length === 1 ? "" : "s") + " " + want.label, "ok");
+  (ports as TagPanelPorts).notices.show("Marked " + items.length + " item" + (items.length === 1 ? "" : "s") + " " + want.label +
+    (notShown ? ", " + notShown + " not shown" : ""), "ok");
 }
 
 export function untaggedMentions(key: string | null): number {
