@@ -113,12 +113,21 @@ reports on both, separately.
 Then, for the desktop shell:
 
 ```
-cd desktop
+cd collab-server
+npm ci                                 # the test relay the sharing groups start
+cd ../desktop
 npm ci
 npm run fetch-electron
 node test/smoke.mjs                    # dev + every packaged exe in dist/ and dist-test/
 node test/smoke.mjs --only-target dev   # dev only, fastest loop
 ```
+
+On Windows the relay account and sharing groups start a test relay from
+`collab-server/`. When it does not start, those groups fail with
+`The test relay did not start` and the reason, such as a missing
+`collab-server/node_modules`. The last lines give the group count
+(`GROUPS - n of m ran`) and list any group that recorded no check, and a run
+that stops before its summary prints `INCOMPLETE RUN` and exits 1.
 
 **Packaged targets come in two variants** (Adam, on #974). The real release
 package in `dist/` (`npm run dist:win`) is a release build: it has none of the
@@ -220,6 +229,9 @@ CI (`.github/workflows/ci.yml`) runs the full dev target as its own
 than using `xvfb-run`: `xvfb-run` substitutes its own exit status when its
 temp-directory cleanup fails, which happened once in two full runs here and
 would turn a green suite red for a reason unrelated to the app.
+`.github/workflows/nightly-windows.yml` runs the same dev target on
+`windows-latest` every night, where the Windows-only groups (the OS key store,
+relay and sharing groups) run as well.
 
 ---
 
