@@ -23,6 +23,7 @@ import { exposeTestHook } from "../../features/common/test-hooks.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
 import { gallerySize } from "../../core/document/gallery.ts";
 import type { FlowDoc, FlowPorts, FlowRow } from "../../core/flow/flow.ts";
+import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
@@ -130,6 +131,7 @@ export function mountWriterRuntimeFeature() {
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,
             visualBeforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null,
+            visualPasteTags: runs => sharedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
             visualInput: (event, cell) => {
               maybeAutoTagShortcut(event, cell);
               maybeCaptureBroll(event, cell);
@@ -170,7 +172,7 @@ export function mountWriterRuntimeFeature() {
               },
               paste: (range, data) => {
                 const doc = documentReader.current();
-                return doc ? pasteFlowClipboard(doc, range, data, writerFlowPorts, text.inertBody, migrateRows) : null;
+                return doc ? pasteFlowClipboard(doc, range, data, writerFlowPorts, text.inertBody, migrateRows, undefined, true) : null;
               }
             },
             lifetime: documentLifetime,

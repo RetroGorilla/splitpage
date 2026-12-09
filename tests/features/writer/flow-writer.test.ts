@@ -20,8 +20,11 @@ import { acceptTagGhost, maybeAutoTagShortcut, startProductionTags, tagGhost, up
 import { fakeDocument, fakeEdits, fakeNotices } from "../fakes.ts";
 import { cellSelection, setCellSelection } from "../../../src/features/common/cell-selection.ts";
 import { clipboardOfCell } from "../../../src/features/clipboard/cell-clipboard.ts";
+import { pastedTagWords } from "../../../src/core/production/tag-rename.ts";
+import type { Run } from "../../../src/core/text/runs.ts";
 
-function harness(changeBeforePlan = false, refusePaste = false, tagged = false, refusal?: Extract<CommandOutcome, { kind: "rejected" }>) {
+function harness(changeBeforePlan = false, refusePaste = false, tagged = false, refusal?: Extract<CommandOutcome, { kind: "rejected" }>,
+  visualPasteTags?: (runs: readonly Run[]) => readonly Run[]) {
   Object.assign(globalThis, { MutationObserver: window.MutationObserver, CSS: { escape: (s: string) => s } });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   document.body.innerHTML = '<div id="writer-doc" contenteditable="true"></div>' + (tagged ? '<div id="tag-ghost"></div>' : "");
@@ -77,6 +80,7 @@ function harness(changeBeforePlan = false, refusePaste = false, tagged = false, 
   const writer = createFlowWriter({
     root, doc: () => doc,
     ...(refusePaste ? { clipboard: { mount: () => () => {}, copy: () => {}, paste: () => ({ refused: "Paste refused" }) } } : {}),
+    ...(visualPasteTags ? { visualPasteTags } : {}),
     lifetime: { epoch: () => epoch },
     heldSelection: createEditorSelection({ epoch: () => epoch, order: () => [], keys: () => null }),
     flow: { cells: html => fromHtml(html ?? ""), newId: () => "new", hasVisual: () => false },
@@ -424,6 +428,18 @@ test("a copied or cut Splitpage cell pastes into the middle of the Writer Visual
     { stored: "Hello " + VISUAL_OWN_CELL.replace('<span class="cmt-anchor" data-cmt="c1">here</span>', "here") + "there", caret },
     { stored: "Hello " + VISUAL_OWN_CELL + "there", caret }
   ]);
+});
+
+const PASTED_PROP = (name: string, words: string) =>
+  '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">' + words + "</span>";
+
+test("a mention pasted into the Writer Visual box is written as its item's name, and the caret lands after it", { timeout: 5000 }, () => {
+  const registry = [{ id: "t_mug", cat: "prop", name: "blue mug" }];
+  const h = harness(false, false, false, undefined, runs => pastedTagWords(runs, registry));
+  try {
+    assert.deepEqual(pasteVisualAt(h, "Hello there", 6, PASTED_PROP("blue mug", "cup"), "cup"),
+      { stored: "Hello " + PASTED_PROP("blue mug", "blue mug") + "there", caret: { from: 14, to: 14 } });
+  } finally { h.writer.dispose(); }
 });
 
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {

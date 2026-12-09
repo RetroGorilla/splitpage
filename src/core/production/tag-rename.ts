@@ -108,6 +108,33 @@ function refusalOf(id: string): TagRenameRefusal {
   return { blocked: { cat: t.cat, name: t.name.trim() } };
 }
 
+function nameOver(chars: readonly Char[], m: Mention, label: readonly string[], suffixes: readonly (readonly string[])[], name: string,
+  folded: Folded): Char[] | TagRenameRefusal {
+  const first = chars[m.from] as TextChar;
+  const placed: (readonly string[])[] = Array.from({ length: name.length }, function () { return []; });
+  const taken: Span[] = [];
+  for (const inner of innerLabelsOf(suffixes, m.from)) {
+    const own = suffixes.slice(inner.from - m.from, inner.to - m.from);
+    const words = wordsOf(chars, inner.from, inner.to);
+    const spot = placeIn(name, folded, words, taken);
+    if (!spot) return refusalOf(inner.id);
+    if (spot.to - spot.from === own.length) own.forEach(function (s, i) { placed[spot.from + i] = s; });
+    else if (sameSuffixes(own)) for (let i = spot.from; i < spot.to; i++) placed[i] = own[0] as string[];
+    else return refusalOf(inner.id);
+    taken.push(spot);
+  }
+  const out: Char[] = [];
+  const cache = new Map<string, Marks>();
+  for (let i = 0; i < name.length; i++) {
+    const suffix = placed[i] as string[];
+    const key = suffix.join("\u0000");
+    let marks = cache.get(key);
+    if (!marks) { marks = withTagStack(first.marks, [...label, ...suffix]); cache.set(key, marks); }
+    out.push({ ch: name[i] as string, marks: marks });
+  }
+  return out;
+}
+
 export function renameTagWords(cell: readonly Run[], cat: string, oldName: string, name: string): TagRenameCell | TagRenameRefusal {
   const target = normalizeTagName(oldName), item = normalizeTagName(name);
   const toId = namedTagId(cat, name);
@@ -139,26 +166,9 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
       });
       continue;
     }
-    const placed: (readonly string[])[] = Array.from({ length: name.length }, function () { return []; });
-    const taken: Span[] = [];
-    for (const inner of innerLabelsOf(suffixes, m.from)) {
-      const own = suffixes.slice(inner.from - m.from, inner.to - m.from);
-      const words = wordsOf(chars, inner.from, inner.to);
-      const spot = placeIn(name, folded, words, taken);
-      if (!spot) return refusalOf(inner.id);
-      if (spot.to - spot.from === own.length) own.forEach(function (s, i) { placed[spot.from + i] = s; });
-      else if (sameSuffixes(own)) for (let i = spot.from; i < spot.to; i++) placed[i] = own[0] as string[];
-      else return refusalOf(inner.id);
-      taken.push(spot);
-    }
-    const cache = new Map<string, Marks>();
-    for (let i = 0; i < name.length; i++) {
-      const suffix = placed[i] as string[];
-      const key = suffix.join("\u0000");
-      let marks = cache.get(key);
-      if (!marks) { marks = withTagStack(first.marks, [...label, ...suffix]); cache.set(key, marks); }
-      out.push({ ch: name[i] as string, marks: marks });
-    }
+    const written = nameOver(chars, m, label, suffixes, name, folded);
+    if (!Array.isArray(written)) return written;
+    out.push(...written);
     updated++;
   }
   out.push(...chars.slice(done));
@@ -326,4 +336,54 @@ export function renameTagCascade(cells: readonly (readonly Run[])[], registry: R
     out = next;
   }
   return { cells: out, updated: updated, steps: steps.slice(1) };
+}
+
+function isRuledLabel(id: string): boolean {
+  const t = tagNameOf(id);
+  return !!t && isRuledTagCategory(t.cat);
+}
+
+function splitByCard(chars: readonly Char[], m: Mention, stack: readonly string[]): boolean {
+  let after = m.to, before = m.from - 1;
+  while (chars[after]?.atom) after++;
+  while (before >= 0 && chars[before]?.atom) before--;
+  return after > m.to && after < chars.length && samePrefix(stackOf(chars[after]), stack, m.depth + 1) ||
+    before < m.from - 1 && before >= 0 && samePrefix(stackOf(chars[before]), stack, m.depth + 1);
+}
+
+function unlabelled(chars: readonly Char[], depth: number): Char[] {
+  return chars.map(function (c) {
+    const t = c as TextChar;
+    return { ch: t.ch, marks: withTagStack(t.marks, tagStack(t.marks).filter(function (_id, i) { return i !== depth; })) };
+  });
+}
+
+export function pastedTagWords(cell: readonly Run[], registry: RegistryList): readonly Run[] {
+  const chars = explode(cell);
+  const out: Char[] = [];
+  let done = 0, changed = false;
+  for (const m of mentionsOf(chars, isRuledLabel)) {
+    const stack = stackOf(chars[m.from]);
+    const own = chars.slice(m.from, m.to);
+    const suffixes = own.map(function (c) { return stackOf(c).slice(m.depth + 1); });
+    out.push(...chars.slice(done, m.from));
+    done = m.to;
+    if (suffixes.some(function (s) { return s.some(isRuledLabel); })) { out.push(...own); continue; }
+    const words = wordsOf(chars, m.from, m.to);
+    if (Array.from(words.trim()).length > NAME_MAX || splitByCard(chars, m, stack)) {
+      out.push(...unlabelled(own, m.depth));
+      changed = true;
+      continue;
+    }
+    const t = tagNameOf(stack[m.depth]) as TagName;
+    const name = (registryEntry(registry, t.cat, t.name)?.name ?? t.name).trim();
+    const written = !name || normalizeTagName(words) === normalizeTagName(name) ? null
+      : nameOver(chars, m, [...stack.slice(0, m.depth), namedTagId(t.cat, name)], suffixes, name, caseless(name));
+    if (!Array.isArray(written)) { out.push(...own); continue; }
+    out.push(...written);
+    changed = true;
+  }
+  if (!changed) return cell;
+  out.push(...chars.slice(done));
+  return implode(out);
 }

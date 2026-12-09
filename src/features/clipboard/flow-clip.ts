@@ -48,7 +48,7 @@ export function copyFlowClipboard(doc: DocumentView, range: FlowRange, data: Pic
 
 export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pick<DataTransfer, "getData">, ports: FlowPorts,
   inertBody: (html: string) => ParentNode, migrate: (input: unknown) => ValidatedDocument,
-  stagePictures?: (save: () => void) => void): FlowOutcome | undefined {
+  stagePictures?: (save: () => void) => void, nameMentions = false): FlowOutcome | undefined {
   let wire: unknown;
   const json = data.getData(MIME) || inertBody(data.getData("text/html")).querySelector("[" + ATTR + "]")?.getAttribute(ATTR);
   try { wire = json ? JSON.parse(json) as unknown : null; } catch { return undefined; }
@@ -75,7 +75,7 @@ export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pi
   if (!input.text && !wholeIds.length && !headers.length) return undefined;
   const state = migrate(JSON.parse(JSON.stringify(doc)) as unknown);
   const count = state.rows.length;
-  const result = clip ? insertBeats(clip, { state, move: isMove(clip, doc), preserveBrollDetails: true }) : null;
+  const result = clip ? insertBeats(clip, { state, move: isMove(clip, doc), preserveBrollDetails: true, nameMentions }) : null;
   const rows = state.rows.slice(count);
   const slice: FlowClipboardSlice = { text: input.text, rows, headers, wholeIds: Array.isArray(input.wholeIds) && input.wholeIds.length ? result?.rowIds ?? [] : [] };
   const pasted = pasteFlowRange(doc as FlowDoc, range, slice, ports);

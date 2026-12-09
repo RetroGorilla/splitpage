@@ -508,11 +508,11 @@ function offerUndo(msg: string, entry: ReturnType<BeatSelectPorts["undo"]["last"
   });
 }
 
-function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, afterRowId: string | null | undefined, opts?: Pick<NonNullable<Parameters<typeof beatPaste>[1]>, "title"> & { message?: string }) {
+function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, afterRowId: string | null | undefined, opts?: Pick<NonNullable<Parameters<typeof beatPaste>[1]>, "title" | "nameMentions"> & { message?: string }) {
   opts = opts || {};
   (ports as BeatSelectPorts).undo.breakCoalescing();
   const before = (ports as BeatSelectPorts).undo.last();
-  const paste = beatPaste(clip, { afterRowId: afterRowId, title: opts.title, stamp: (ports as BeatSelectPorts).stampRow });
+  const paste = beatPaste(clip, { afterRowId: afterRowId, title: opts.title, stamp: (ports as BeatSelectPorts).stampRow, nameMentions: opts.nameMentions });
   if (!runBeatCommand(pasteBeatsCommand(paste))) return null;
   const res = paste.result();
   (ports as BeatSelectPorts).undo.flush();
@@ -543,7 +543,7 @@ export function pasteBeatsAt(cd: DataTransfer | null, cellEl: Element) {
   const clip = beatsOnClipboard(function (t: string) { return cd.getData(t); });
   if (!clip) return false;
   (ports as BeatSelectPorts).cells.sync(cellEl);
-  pasteClip(clip, cellEl.getAttribute("data-id"));
+  pasteClip(clip, cellEl.getAttribute("data-id"), { nameMentions: true });
   return true;
 }
 
@@ -554,7 +554,7 @@ function onPasteEvent(e: ClipboardEvent) {
   e.preventDefault();
   e.stopImmediatePropagation();
   const ids = selectedBeatIds();
-  pasteClip(clip, ids[ids.length - 1]);
+  pasteClip(clip, ids[ids.length - 1], { nameMentions: true });
 }
 
 export function newScriptFromSelection() {
