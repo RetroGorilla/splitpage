@@ -72,6 +72,7 @@ function harness(setup: Setup = {}) {
       hold: () => { state.holding++; return () => { state.holding--; }; },
       reset: () => { resets.push(state.holding ? "held" : "free"); }
     },
+    snapshots: { keep: (label) => { log.push("keep:" + label); return null; } },
     deferred: {
       copyHistory: (fromId, toId) => { log.push("copyHistory:" + fromId + ">" + toId); },
       syncIdentity: () => { log.push("syncIdentity"); },
@@ -88,7 +89,6 @@ function harness(setup: Setup = {}) {
       fileHome: () => (state.home.kind === "file" ? state.home : null),
       setHome: (kind, fields) => { state.home = { kind, ...fields } as Home; log.push("setHome:" + kind); return state.home; },
       amendHome: (record, fields) => { log.push("amendHome:" + Object.keys(fields).join(",")); Object.assign(record, fields); return record; },
-      restoreHome: (record) => { log.push("restoreHome:" + record.kind); state.home = record; return record; },
       writtenOut: () => state.writtenOut,
       markWrittenOut: (on) => { state.writtenOut = on; log.push("markWrittenOut:" + on); }
     },
@@ -116,6 +116,8 @@ function harness(setup: Setup = {}) {
         return setup.writeFails ? Promise.reject(setup.writeFails) : Promise.resolve({ lastModified: 77 });
       },
       holds: () => Promise.resolve(true),
+      same: (a, b) => Promise.resolve(a === b),
+      version: () => Promise.resolve("1:0"),
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename, _data, options) => { log.push("deliver:" + filename + ":" + String(options && options.savedMsg)); return Promise.resolve(setup.delivered ?? true); } },
@@ -161,6 +163,7 @@ function job(kind: string, owns = true) {
     sameDocument: () => true,
     alive: () => true,
     moved: () => { moves.push("moved"); },
+    writesTo: () => { moves.push("writesTo"); },
     landed: (steps) => { if (owns) steps.current(); else steps.obsolete(); }
   };
   return { value, moves };
@@ -324,10 +327,10 @@ test("Save As of a written-out script forks its id, retargets to the picked file
     "capture:" + NEW_ID + ":3:Adam",
     "dialogs:pilot-script",
     "pick",
-    "setHome:file",
     "ensureBytes:0",
     "build:splitpage",
     "write:copy.splitpage:{}",
+    "setHome:file",
     "stamp:stamp-edit",
     "setBaseline:3:saveDoc: the bytes just written",
     "amendHome:diskBase,lastModified",
@@ -339,7 +342,7 @@ test("Save As of a written-out script forks its id, retargets to the picked file
     "remember:copy.splitpage",
     "imagesLeftOut:0:copy.splitpage"
   ]);
-  assert.deepEqual(saveAs.moves, ["moved", "moved"]);
+  assert.deepEqual(saveAs.moves, ["writesTo", "moved", "moved"]);
   assert.deepEqual(h.toasts, ["Saved a new copy: copy.splitpage"]);
 });
 
@@ -367,13 +370,14 @@ test("a cancelled dialog changes nothing", async () => {
   assert.ok(!h.log.some((line) => line.startsWith("write:") || line.startsWith("stamp:") || line.startsWith("setHome:")));
 });
 
-test("a failed write reports it, halts autosave on an automatic save and undoes the retarget", async () => {
+test("a failed write reports it, halts autosave on an automatic save and never moves the home to the picked file", async () => {
   const picked = fileHandle("new.md");
   const h = harness({ pick: { kind: "handle", handle: picked, picked: true }, writeFails: new Error("disk full") });
   const result = await write(h, "saveAs");
   assert.equal(result.kind, "failed");
   assert.deepEqual(h.toasts, ["Could not save — disk full."]);
-  assert.ok(h.log.includes("restoreHome:none"));
+  assert.ok(!h.log.some((line) => line.startsWith("setHome:")), "the picked file never became the home");
+  assert.equal(h.state.home.kind, "none");
   const auto = harness({ home: FILE_HOME, writeFails: new Error("disk full") });
   await write(auto, "auto");
   assert.ok(auto.log.includes("halt:Autosave is paused — the last save failed (disk full). Press Save to try again."));
@@ -457,7 +461,7 @@ test("Save As waits for the running bundle copies to finish before it captures t
   assert.equal(saveAs.drains.length, 1);
   saveAs.drains[0]?.(true);
   assert.deepEqual(await saving, { kind: "saved" });
-  assert.deepEqual(drainLines(saveAs), ["drain:file", "drained", "capture", "pick", "setHome:file", "write", "end"], "the save window closes once the save is decided");
+  assert.deepEqual(drainLines(saveAs), ["drain:file", "drained", "capture", "pick", "write", "setHome:file", "end"], "the save window closes once the save is decided");
   const plain = harness({ home: { ...FILE_HOME }, writtenOut: true, handover: true });
   assert.deepEqual(await write(plain, "save"), { kind: "saved" });
   assert.equal(plain.drains.length, 0, "saving in place does not wait");
@@ -482,8 +486,8 @@ test("Cancel on the wait abandons the Save As before capture, the dialog or the 
   await new Promise((resolve) => setImmediate(resolve));
   failing.drains[0]?.(true);
   assert.equal((await failed).kind, "failed");
-  assert.deepEqual(drainLines(failing), ["drain:file", "drained", "capture", "pick", "setHome:file", "write", "restoreHome:file", "end"],
-    "the window stays open through the rollback");
+  assert.deepEqual(drainLines(failing), ["drain:file", "drained", "capture", "pick", "write", "end"],
+    "the window stays open until the failed write is decided, and the home never moved");
 });
 const askLines = (h: ReturnType<typeof harness>) => h.log.filter((line) => /^(ask|capture|pick|setHome|restoreHome|write)\b/.test(line))
   .map((line) => line.replace(/^(capture|write):.*/, "$1"));
@@ -491,10 +495,10 @@ const askLines = (h: ReturnType<typeof harness>) => h.log.filter((line) => /^(as
 test("Save As asks about the script's files after the pick and before the write; Cancel there writes nothing and keeps the old file", async () => {
   const copying = harness({ home: FILE_HOME, writtenOut: true, ask: [], pick: { kind: "handle", handle: fileHandle("copy.splitpage"), picked: true } });
   assert.deepEqual(await write(copying, "saveAs"), { kind: "saved" });
-  assert.deepEqual(askLines(copying), ["capture", "pick", "setHome:file", "ask:copy.splitpage:true", "write"], "the prompt sees the bytes about to be written");
+  assert.deepEqual(askLines(copying), ["capture", "pick", "ask:copy.splitpage:true", "write", "setHome:file"], "the prompt sees the bytes about to be written");
   const cancelled = harness({ home: FILE_HOME, writtenOut: true, ask: null, pick: { kind: "handle", handle: fileHandle("copy.splitpage"), picked: true } });
   assert.deepEqual(await write(cancelled, "saveAs"), { kind: "cancelled" });
-  assert.deepEqual(askLines(cancelled), ["capture", "pick", "setHome:file", "ask:copy.splitpage:true", "restoreHome:file"], "nothing is written");
+  assert.deepEqual(askLines(cancelled), ["capture", "pick", "ask:copy.splitpage:true"], "nothing is written and the home never moved");
   assert.equal(cancelled.state.home, FILE_HOME, "the document stays with its old file");
   assert.deepEqual(cancelled.toasts, []);
   const plain = harness({ home: { ...FILE_HOME }, writtenOut: true, ask: null });

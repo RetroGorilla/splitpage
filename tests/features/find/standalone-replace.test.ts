@@ -7,7 +7,7 @@ import { findQueryChanged, mountFindEvents, startFind } from "../../../src/featu
 import type { CommonDocumentSession } from "../../../src/application/session/document-session.ts";
 import { harness } from "../../application/session-fakes.ts";
 import { bufferStamps } from "../../collab/buffer-readers.ts";
-import { fakeNotices } from "../fakes.ts";
+import { fakeFindSelection, fakeNotices } from "../fakes.ts";
 
 const FIND_AT = "2026-11-14T10:00:00.000Z";
 const BAR = '<div id="findbar"><input id="find-input"><input id="replace-input"><span id="find-count"></span><button id="find-next"></button>' +
@@ -35,7 +35,8 @@ function finder(session: Reading, notices: Notices, matchCase = false, read: typ
     text: { cellOf, scriptCellOf: read, inertBody, sanitizeHtml },
     shotHiding: () => ({ reveal: () => {} }), undo: { breakCoalescing: () => {} }, notices: notices.notices,
     flags: { setFindOpen: () => {} }, options: { matchesCase: () => matchCase }, bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 }),
-    present: { isOpen: () => false, setSearching: () => {}, jump: () => {}, onViewChange: () => () => {} }
+    present: { isOpen: () => false, setSearching: () => {}, jump: () => {}, onViewChange: () => () => {} },
+    selection: fakeFindSelection()
   });
   const events = mountFindEvents({ matchesCase: () => matchCase, setMatchCase: () => {} });
   const input = (id: string, value: string) => { (document.getElementById(id) as HTMLInputElement).value = value; };

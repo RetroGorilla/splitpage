@@ -28,7 +28,7 @@ function harness() {
   };
   const job: SaveJob<ImportSaveRequest> = {
     request: { kind: "writeback", target: imported }, generation: 1,
-    owns: () => state.owns, sameDocument: () => true, alive: () => true, moved: () => {}, landed: () => {},
+    owns: () => state.owns, sameDocument: () => true, alive: () => true, moved: () => {}, writesTo: () => {}, landed: () => {},
     operation: () => ({ epoch: 1, docId: "d1", destination: imported, destinationGeneration: 0, generation: 1 })
   };
   return { owner, ports, log, imported, state, job };

@@ -420,6 +420,46 @@ rightToday("K1-first-save", "a Save picker answered after the desktop startup dr
     }
 }));
 
+rightToday("K1-first-save-draft", "a draft flushed while a first Save is held at its desktop write records no file, and restores untitled", (t) => cleanly(async () => {
+    mockClock(t);
+    const fake = window.__desktopTest.makeFakeBackend();
+    const held = createHeldDesktop(fake);
+    window.__desktopTest.setBackend(held.desktop);
+    let saving;
+    try {
+      useDocument(script("Untitled", { docId: idOf("6") }));
+      homeModule.setHome("none");
+      typeInto("Text the first Save captured.");
+      held.holdOp("writeFile");
+      saving = requestSave({ kind: "save" });
+      await held.arrivedAt("writeFile");
+      typeInto("Typed while the Save was writing.");
+      await flushDraftNow();
+      const draft = fake._drafts.current && fake._drafts.current.header;
+      assert.ok(draft, "setup: a draft was written while the Save was writing");
+      assert.equal(draft.originKind, "untitled", "the draft records no file while the save is writing");
+      assert.equal(draft.fileId, null, "and no file id");
+      assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+      held.releaseOp("writeFile");
+      assert.deepEqual(await saving, { kind: "obsolete", here: false });
+      const taken = {
+        header: { origin: { kind: draft.originKind, fileKind: draft.fileKind, baseLastModified: draft.baseLastModified }, title: draft.title, docId: draft.docId,
+          docIdWrittenOut: draft.docIdWrittenOut, writtenAt: Date.now() - 60000 },
+        stateJson: draft.stateJson, baseJson: draft.baseJson ?? null, ageMs: 60000
+      };
+      if (draft.originKind === "file") taken.file = await fake.readFile(draft.fileId);
+      assert.equal(await applyTakenDraft(taken), "applied", "the draft restores as unsaved work");
+      assert.equal(homeModule.currentHome().kind, "none", "the restored draft has no file home");
+      assert.equal(currentDocument().rows[0].audioText, "Typed while the Save was writing.");
+      assert.equal(unsavedChanges(), true);
+    } finally {
+      held.gates.releaseAll("desktop.writeFile");
+      await saving;
+      homeModule.setHome("none");
+      window.__desktopTest.restoreBackend();
+    }
+}));
+
 async function restoreWhileTyping(taken, { times, type }) {
   window.__historyTest.injectFault("delay-put");
   const restoring = applyTakenDraft(taken);

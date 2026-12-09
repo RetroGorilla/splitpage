@@ -2,7 +2,8 @@ import type { CommandMenuPorts } from "./ports.ts";
 import type { ActionView } from "../../application/actions.ts";
 import type { Exporter } from "../../application/export/registry.ts";
 import { IS_MAC, keyChipWords, keyChipsHtml } from "../common/key-chips.ts";
-import { placeEditorSelection, rememberCellSelection } from "../common/cell-selection.ts";
+import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
+import type { HeldFocus } from "../common/held-focus.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
@@ -140,7 +141,7 @@ export function commandResults(query: unknown) {
 
 let shown: Result[] = [];
 let active = -1;
-let returnFocus: { el: HTMLElement; range: Range | null; editor: string | null } | null = null;
+let returnFocus: HeldFocus | null = null;
 
 function labelHtml(label: string, terms: string[]) {
   const lower = label.toLowerCase();
@@ -233,13 +234,7 @@ export function commandMenuOpen() {
 export function openCommandMenu() {
   if (commandMenuOpen()) return false;
   if (ports.fileMenuOpen()) ports.actions.invoke("close-file-menu", "button");
-  const ae = document.activeElement as HTMLElement | null;
-  let range = null;
-  const sel = window.getSelection && window.getSelection();
-  if (ae && ae.isContentEditable && sel && sel.rangeCount && ae.contains(sel.anchorNode)) range = sel.getRangeAt(0).cloneRange();
-  const surface = ae && ae.closest ? ae.closest("#rows, #writer-doc") : null;
-  const editor = surface && rememberCellSelection(ports.selection, ae) ? surface.id : null;
-  returnFocus = ae && ae !== document.body ? { el: ae, range: range, editor: editor } : null;
+  returnFocus = holdFocus(document, ports.selection);
   ports.refreshFileMenu();
   const modal = el("cmdk");
   const input = el("cmdk-input");
@@ -259,19 +254,8 @@ export function closeCommandMenu(restore?: boolean) {
   active = -1;
   const back = returnFocus;
   returnFocus = null;
-  if (restore === false || !back) return;
-  if (!document.contains(back.el)) {
-    if (back.editor) placeEditorSelection(ports.selection, document.getElementById(back.editor));
-    return;
-  }
-  back.el.focus({ preventScroll: true });
-  if (back.range) {
-    try {
-      const sel = window.getSelection();
-      (sel as Selection).removeAllRanges();
-      (sel as Selection).addRange(back.range);
-    } catch (e) { }
-  }
+  if (restore === false) return;
+  returnHeldFocus(document, ports.selection, back);
 }
 
 function runAt(i: number) {

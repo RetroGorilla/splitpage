@@ -49,6 +49,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly readFile: (id: string) => Promise<DesktopFileEntry>;
   readonly writeFile: (id: DesktopIpcArgs<"splitpage:write-file">[0], bytes: Uint8Array) => Promise<DesktopIpcResult<"splitpage:write-file">>;
   readonly statFile: DesktopCall<"splitpage:stat-file">;
+  readonly sameFile: DesktopCall<"splitpage:same-file">;
   readonly routeOpen: DesktopCall<"splitpage:route-open">;
   readonly listRecents: DesktopCall<"splitpage:recents-list">;
   readonly removeRecent: DesktopCall<"splitpage:recents-remove">;
@@ -124,7 +125,7 @@ export type DesktopMember = keyof DesktopPort;
 export const DESKTOP_PORT_MEMBERS = [
   "isDesktop", "platform", "appVersion", "tabId", "windowId", "launchIntent",
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore",
-  "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "routeOpen",
+  "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "sameFile", "routeOpen",
   "listRecents", "removeRecent", "clearRecents",
   "onRestoreNotice", "onReassignDocId", "onOpenFileStarted", "onOpenFile", "onOpenFileFailed", "onMenuCommand", "setDocumentState",
   "writeDraft", "discardDraft", "takeDraft", "draftRestoreDone", "onDraftFlush",
