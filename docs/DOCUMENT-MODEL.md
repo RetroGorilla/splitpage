@@ -859,7 +859,11 @@ until step 4.
    The edits made away from the selection are model edits too: applying
    a tag from the composer to one or all occurrences (found in the cell's
    projection, never inside a tag or a link, across a b-roll key or a
-   comment's edge; whole words), rename and remove through the panel
+   comment's edge; whole words; for Prop, Location, Cast and Gear an
+   occurrence whose words differ from the item's name beyond letter case is
+   replaced with the name by `replaceWithTag` in the same edit, and in a cell
+   holding a picture words that run across it are left untagged), rename
+   and remove through the panel
    (`retag`, the spans still renamed — D2), and the b-roll list's rename
    and anchoring pass. Tests: `tag-panel-model.test.mjs`,
    `broll-model.test.mjs`, browser suite 79. Still on the old paths only
