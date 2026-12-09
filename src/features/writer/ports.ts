@@ -69,6 +69,7 @@ export interface FlowWriterPorts {
   readonly visualDrafting?: (cell: Element) => boolean;
   readonly visualLeave?: (cell: HTMLElement) => void;
   readonly visualKeydown?: (event: KeyboardEvent, cell: HTMLElement) => boolean;
+  readonly visualPasteTags?: (runs: readonly Run[]) => readonly Run[];
   readonly clipboard?: SurfacePorts["clipboard"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
   readonly captureVisualSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;

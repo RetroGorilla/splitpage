@@ -30,14 +30,17 @@ interface BeatInsertOptions {
   move?: boolean | undefined;
   mint?: BeatClipPorts["ids"]["id"] | undefined;
   stamp?: ((row: DocumentRow) => void) | undefined;
+  nameMentions?: boolean | undefined;
 }
-type BeatPasteOptions = Pick<BeatInsertOptions, "afterRowId" | "mint" | "stamp"> & { title?: string | undefined };
+type BeatPasteOptions = Pick<BeatInsertOptions, "afterRowId" | "mint" | "stamp" | "nameMentions"> & { title?: string | undefined };
 import type { BeatClipPorts } from "./ports.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { DocumentShape, DocumentComment, DocumentTag, DocumentShot, ValidatedDocument, DocumentRow } from "../../core/document/validated.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { normalizeBrollProps } from "../../core/document/broll.ts";
 import { mintTagId, normalizeTagName, registryKey } from "../../core/document/tags.ts";
+import { pastedTagWords } from "../../core/production/tag-rename.ts";
+import type { RegistryList } from "../../core/production/tags.ts";
 import { isSha256Hex, refsIn } from "../../../shared/blob-policy.ts";
 import { commentIds, normalizeCell, tagIds, tagNameOf } from "../../core/text/runs.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -350,7 +353,8 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
         move: (planned as NonNullable<typeof planned>).move,
         preserveBrollDetails: clip.preserveBrollDetails,
         mint: mint,
-        stamp: opts.stamp
+        stamp: opts.stamp,
+        nameMentions: opts.nameMentions
       });
       if (opts.title) live.title = opts.title;
     },
@@ -407,16 +411,29 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const kept: string[] = []; let minted: string[] = [];
   const mintedByRow = Object.create(null) as Record<string, { cell: Run[]; ids: string[] }>;
   const copiedBroll = new Map<string, string>();
+  const itemNames: RegistryList | null = opts.nameMentions ? [...list("productionTags"), ...clip.productionTags] : null;
+  const mentioned = { before: new Set<string>(), after: new Set<string>() };
+  function noteMentions(cell: readonly Run[], into: Set<string>): void {
+    tagIds(cell).forEach(function (id) {
+      const tag = tagNameOf(id);
+      if (tag) into.add(registryKey(tag.cat, tag.name));
+    });
+  }
   const rows = clip.rows.map(function (r) {
     const row = clone(r);
     row.id = rowMap[r.id] as string;
     ["visualText", "audioText"].forEach(function (f) {
-      const cell = (ports as BeatClipPorts).text.fromHtml(row[f] || "").map(function (run) {
+      const read = (ports as BeatClipPorts).text.fromHtml(row[f] || "").map(function (run) {
         if (!run.marks || !run.marks.cmt) return run;
         const marks = Object.assign({}, run.marks);
         marks.cmt = (marks.cmt as NonNullable<typeof marks.cmt>).map(function (id) { return anchorMap[id]; }).filter(Boolean) as string[];
         return Object.assign({}, run, { marks: marks });
       });
+      const cell = itemNames ? pastedTagWords(read, itemNames) : read;
+      if (cell !== read) {
+        noteMentions(read, mentioned.before);
+        noteMentions(cell, mentioned.after);
+      } else noteMentions(read, mentioned.after);
       const fresh = freshBrollIds(normalizeCell(cell), takenKeys, function () { return mint("bs"); });
       if (opts.preserveBrollDetails) {
         const before = normalizeCell(cell);
@@ -471,10 +488,18 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const registry = list("productionTags");
   const haveTag = Object.create(null) as Record<string, boolean>;
   registry.forEach(function (t) { haveTag[registryKey((t as NonNullable<typeof t>).cat, (t as NonNullable<typeof t>).name)] = true; });
+  const shotProps = new Set<string>();
+  clip.brollShots.forEach(function (b) {
+    (b.props || []).forEach(function (p) {
+      if (p?.id) shotProps.add(p.id);
+      if (p?.name) shotProps.add(normalizeTagName(p.name));
+    });
+  });
   clip.productionTags.forEach(function (t) {
     if (!t) return;
     const key = registryKey(t.cat, t.name);
     if (haveTag[key]) return;
+    if (mentioned.before.has(key) && !mentioned.after.has(key) && !shotProps.has(String(t.id)) &&!shotProps.has(normalizeTagName(t.name))) return;
     haveTag[key] = true;
     registry.push({ id: mintTagId(t.cat, t.name, registry), cat: t.cat, name: t.name,
                     owner: ownerFor(t.owner), notes: t.notes || "", status: t.status, ...(t.path ? { path: t.path } : {}) });
