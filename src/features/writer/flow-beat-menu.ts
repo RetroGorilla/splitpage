@@ -35,7 +35,8 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   const back = item("back", "Join Back", "Join with the previous beat (Alt+Backspace)", actions.joinBack);
   const next = item("next", "Join Next", "Join with the next beat", actions.joinNext);
   item("visual", "Add Visual", "Edit this beat's visual", actions.addVisual);
-  root.parentElement?.appendChild(menu);
+  // why: The Writer scroll area's entry glide changes the containing block of fixed descendants.
+  (root.closest("#writer") ?? root.parentElement)?.appendChild(menu);
 
   function hide(): void {
     menu.hidden = true;
