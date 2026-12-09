@@ -248,6 +248,14 @@ test("a numbered list pasted into the Writer Visual box keeps its item numbers",
   } finally { h.writer.dispose(); }
 });
 
+test("bulleted and lettered lists pasted into the Writer Visual box keep their markers", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    assert.equal(pasteVisualAt(h, "", 0, "<ul><li>Open</li><li>Close</li></ul>", "Open\nClose").stored, "• Open<br>• Close");
+    assert.equal(pasteVisualAt(h, "", 0, '<ol type="i"><li>Open</li><li>Close</li></ol>', "Open\nClose").stored, "i. Open<br>ii. Close");
+  } finally { h.writer.dispose(); }
+});
+
 test("pasting into the Writer Visual box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
   const h = harness();
   try {

@@ -138,6 +138,11 @@ test("a numbered list pasted into a comment box keeps its item numbers", { timeo
   assert.equal(pastedDraftHtml("<ol><li>Open</li><li>Close</li></ol>", "Open\nClose"), "1. Open<br>2. Close");
 });
 
+test("bulleted and lettered lists pasted into a comment box keep their markers", { timeout: 5000 }, () => {
+  assert.equal(pastedDraftHtml("<ul><li>Open</li><li>Close</li></ul>", "Open\nClose"), "• Open<br>• Close");
+  assert.equal(pastedDraftHtml('<ol type="a"><li>Open</li><li>Close</li></ol>', "Open\nClose"), "a. Open<br>b. Close");
+});
+
 const DRAFT_ENDING_IN_A_LINE = [
   ["a list", "<ul><li>a</li><li>b</li></ul>", "a<br>b"],
   ["a list item that ends in its own break", "<ul><li>First<br></li><li>Second</li></ul>", "First<br>Second"],
