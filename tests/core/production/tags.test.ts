@@ -149,6 +149,27 @@ test("tagOccurrences skips a match whose characters carry different comments", (
   assert.deepEqual(occ([T("ket"), T("tle", { cmt: ["c1"] }), T(" "), T("kettle", { cmt: ["c1"] })], "kettle"), [[7, 13]]);
 });
 
+test("tagOccurrences finds a whole-word name that overlaps an earlier candidate failing the whole-word check", () => {
+  assert.deepEqual(occ([T("amug mug mug")], "mug mug"), [[5, 12]]);
+  assert.deepEqual(occ([T("xκωστασ κωστας κωστας")], "κωστας κωστας"), [[8, 21]]);
+  assert.deepEqual(occ([T("XΚΩΣΤΑΣ ΚΩΣΤΑΣ ΚΩΣΤΑΣ")], "κωστας κωστας"), [[8, 21]]);
+  assert.deepEqual(occ([T("aMUG Mug MUG")], "mug mug"), [[5, 12]]);
+  assert.deepEqual(occ([T("xab ab ab")], "ab ab"), [[4, 9]]);
+  assert.deepEqual(occ([T("amug mug mug\nmug mug")], "mug mug"), [[5, 12], [13, 20]]);
+  assert.deepEqual(occ([T("x mug mug mug")], "mug mug"), [[2, 9]], "control: matches never overlap");
+  assert.deepEqual(occ([T("mug mug mug mug")], "mug mug"), [[0, 7], [8, 15]], "control: a name at the start and end of the line");
+  assert.deepEqual(occ([T("amug mug mugs")], "mug mug"), [], "control: no whole-word occurrence");
+  assert.deepEqual(occ([T("ab abab ab")], "ab ab"), [], "control: every candidate touches a letter");
+});
+
+test("tagOccurrences stays fast over a long run of candidates that all fail the whole-word check", { timeout: 10000 }, () => {
+  const started = performance.now();
+  assert.deepEqual(occ([T("aa ".repeat(3334))], "aa a"), []);
+  assert.deepEqual(occ([T("a".repeat(10000))], "a".repeat(80)), []);
+  assert.deepEqual(occ([T("a".repeat(10000) + " aa")], "aa"), [[10001, 10003]]);
+  assert.ok(performance.now() - started < 2000, "took " + Math.round(performance.now() - started) + " ms");
+});
+
 const BULK = cells.html([T("A kettle, a Kettle, and "), tag("prop", "Kettle", "kettle"), T(" again; kettles")]);
 
 test("bulkTagCell tags every free occurrence and counts those already tagged", () => {
