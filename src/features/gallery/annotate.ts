@@ -372,6 +372,7 @@ function remember() {
 }
 
 function undoMark() {
+  if ((ed as AnnotatorState).saving) return;
   commitText();
   if (!(ed as AnnotatorState).undo.length) return;
   (ed as AnnotatorState).redo.push(JSON.stringify((ed as AnnotatorState).marks));
@@ -381,6 +382,7 @@ function undoMark() {
 }
 
 function redoMark() {
+  if ((ed as AnnotatorState).saving) return;
   commitText();
   if (!(ed as AnnotatorState).redo.length) return;
   (ed as AnnotatorState).undo.push(JSON.stringify((ed as AnnotatorState).marks));
@@ -390,6 +392,7 @@ function redoMark() {
 }
 
 function clearAll() {
+  if ((ed as AnnotatorState).saving) return;
   commitText();
   if (!(ed as AnnotatorState).marks.length) return;
   remember();
@@ -507,6 +510,18 @@ function onPointerUp(e: PointerEvent) {
   paintTools();
 }
 
+function finishGesture() {
+  const g = (ed as AnnotatorState).gesture;
+  if (!g) return;
+  (ed as AnnotatorState).gesture = null;
+  frameEl().classList.remove("is-moving");
+  if (g.kind === "draw" && (ed as AnnotatorState).marks.length < MAX_MARKS) {
+    remember();
+    (ed as AnnotatorState).marks.push(g.mark);
+  }
+  redraw();
+}
+
 function onPointerCancel(e: PointerEvent) {
   if (!ed) return;
   const g = ed.gesture;
@@ -533,6 +548,7 @@ function eraseAt(x: number, y: number) {
 }
 
 function startText(index: number, at?: Point) {
+  if ((ed as AnnotatorState).saving) return;
   let m: LabelMark;
   if (index >= 0) {
     m = copy((ed as AnnotatorState).marks[index] as LabelMark);
@@ -602,6 +618,7 @@ function commitText() {
 }
 
 function setTool(tool: Tool) {
+  if ((ed as AnnotatorState).saving) return;
   commitText();
   memory.tool = tool;
   frameEl().classList.remove("is-over-text");
@@ -666,9 +683,9 @@ function paintTools() {
     b.disabled = eraser;
     b.setAttribute("aria-pressed", Number(b.getAttribute("data-size")) === size ? "true" : "false");
   });
-  (document.getElementById("annotate-undo") as HTMLButtonElement).disabled = !ed.undo.length && !ed.text;
-  (document.getElementById("annotate-redo") as HTMLButtonElement).disabled = !ed.redo.length;
-  (document.getElementById("annotate-clear") as HTMLButtonElement).disabled = !ed.marks.length && !ed.text;
+  (document.getElementById("annotate-undo") as HTMLButtonElement).disabled = ed.saving || (!ed.undo.length && !ed.text);
+  (document.getElementById("annotate-redo") as HTMLButtonElement).disabled = ed.saving || !ed.redo.length;
+  (document.getElementById("annotate-clear") as HTMLButtonElement).disabled = ed.saving || (!ed.marks.length && !ed.text);
   (document.getElementById("annotate-done") as HTMLButtonElement).disabled = !ed.ready || ed.saving;
   if (ed.ready && !ed.saving) {
     setStatus(ed.marks.length >= MAX_MARKS ? `This picture has ${MAX_MARKS} marks. Erase a mark to add another.` : HINTS[tool]);
@@ -705,6 +722,7 @@ function disarmCancel() {
 function done() {
   commitText();
   if (!(ed as AnnotatorState).ready || (ed as AnnotatorState).saving) return;
+  finishGesture();
   const marks = normalizeMarks((ed as AnnotatorState).marks);
   if (JSON.stringify(marks) === (ed as AnnotatorState).start) { closeAnnotator(); return; }
   if (locate() === -1) { lost(); return; }
