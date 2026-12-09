@@ -1,8 +1,22 @@
 import { domToPos } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { isRuledTagCategory } from "../../core/document/tags.ts";
+import type { openOccurrenceDraft } from "./occurrence-draft.ts";
 
-export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, settle: () => void, prepare: () => void = () => {}) {
+type OccurrenceDraft = NonNullable<ReturnType<typeof openOccurrenceDraft>>;
+type DraftClipboard = (cell: HTMLElement, data: DataTransfer, cut: boolean) => void;
+
+const OCCURRENCE_CELLS = "#rows .cell-editable, .wr-flow-visual-text";
+
+export function createTagOccurrenceEditor(ports: {
+  readonly choose: (cell: HTMLElement) => void;
+  readonly settle: (cell?: Element) => void;
+  readonly prepare?: () => void;
+  readonly draft?: (cell: HTMLElement, tag: HTMLElement) => OccurrenceDraft | null;
+  readonly clipboard?: DraftClipboard;
+}) {
   const life = createViewLifetime(window);
   const button = document.createElement("button");
   button.type = "button";
@@ -12,11 +26,19 @@ export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, s
   button.hidden = true;
   document.body.append(button);
   let selected: HTMLElement | null = null;
-  let editing: { cell: HTMLElement; tag: HTMLElement } | null = null;
+  let editing: { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean } | null = null;
+  let draftLife: ReturnType<typeof createViewLifetime> | null = null;
 
   function cellOf(tag: Element): HTMLElement | null {
-    const cell = tag.closest<HTMLElement>("#rows .cell-editable, .wr-flow-visual-text");
+    const cell = tag.closest<HTMLElement>(OCCURRENCE_CELLS);
     return cell?.getAttribute("contenteditable") === "true" ? cell : null;
+  }
+
+  function freshCell(previous: HTMLElement): HTMLElement | null {
+    if (previous.isConnected) return previous;
+    return [...document.querySelectorAll<HTMLElement>(OCCURRENCE_CELLS)]
+      .find(cell => cell.dataset.id === previous.dataset.id && cell.dataset.field === previous.dataset.field &&
+        cell.classList.contains("wr-flow-visual-text") === previous.classList.contains("wr-flow-visual-text")) ?? null;
   }
 
   function refresh(): void {
@@ -38,20 +60,58 @@ export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, s
     if (button.style.top !== top) button.style.top = top;
   }
 
-  function finish(): boolean {
-    if (!editing) return false;
-    const current = editing;
-    const returnFocus = document.activeElement === button;
-    settle();
+  function close(current: NonNullable<typeof editing>): void {
     editing = null;
+    draftLife?.dispose();
+    draftLife = null;
     current.tag.removeAttribute("data-tag-editing");
     current.tag.setAttribute("contenteditable", "false");
     selected = null;
     button.hidden = true;
-    if (returnFocus && current.cell.isConnected && current.tag.isConnected) {
-      const after = domToPos(current.cell, current.tag, current.tag.childNodes.length);
-      current.cell.focus({ preventScroll: true });
-      if (after !== null) setCellSelection(current.cell, after);
+  }
+
+  function discardChanged(): boolean {
+    const current = editing;
+    if (!current?.draft) return false;
+    const latest = current.draft.changedHtml();
+    if (latest === undefined) return false;
+    close(current);
+    if (current.cell.isConnected && current.cell.contains(current.tag)) {
+      current.cell.innerHTML = latest ?? "";
+      ensureTrailingCaretSpot(current.cell);
+    }
+    current.draft.noticeChanged();
+    return true;
+  }
+
+  function finish(cancel = false): boolean {
+    if (!editing) return false;
+    if (discardChanged()) return true;
+    const current = editing;
+    const returnFocus = document.activeElement === button || (!!current.draft && document.activeElement === current.cell);
+    if (!cancel && (current.cell.isConnected || !current.draft)) ports.settle(current.draft ? current.cell : undefined);
+    if (editing !== current || discardChanged()) return true;
+    close(current);
+    const after = current.tag.isConnected && !cancel
+      ? domToPos(current.cell, current.tag, current.tag.childNodes.length)
+      : cellSelection(current.cell)?.from;
+    if (current.draft) {
+      const html = current.cell.innerHTML;
+      if (html !== current.initial) {
+        const tag = !current.removed && current.cell.contains(current.tag) ? current.tag : null;
+        const commit = cancel ? null : current.draft.prepare(tag, html);
+        if (current.cell.isConnected) current.cell.innerHTML = current.initial;
+        commit?.();
+      }
+    }
+    const active = document.activeElement;
+    const mayFocus = current.draft ? active === document.body || active === button || active === current.cell : current.tag.isConnected;
+    if (returnFocus && mayFocus) {
+      const cell = freshCell(current.cell);
+      if (cell) {
+        cell.focus({ preventScroll: true });
+        if (after != null) setCellSelection(cell, after);
+      }
     }
     return true;
   }
@@ -61,8 +121,15 @@ export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, s
     const tag = selected;
     const cell = tag && cellOf(tag);
     if (!tag?.isConnected || !cell) return;
-    prepare();
-    editing = { cell, tag };
+    const ruled = isRuledTagCategory(tag.dataset.tagCat);
+    const draft = ruled ? ports.draft?.(cell, tag) ?? null : null;
+    if (ruled && ports.draft && !draft) return;
+    ports.prepare?.();
+    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false };
+    if (draft) {
+      listenWhileDrafting();
+      draftLife?.release(draft.onChange(discardChanged));
+    }
     tag.setAttribute("data-tag-editing", "");
     tag.setAttribute("contenteditable", "true");
     cell.focus({ preventScroll: true });
@@ -76,32 +143,43 @@ export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, s
   life.listen(document, "mousedown", event => {
     if (event.target.closest("#tag-edit-action, .wr-flow-visual-tag")) { event.preventDefault(); return; }
     const tag = event.target.closest<HTMLElement>(".tag-anchor");
-    if (tag && cellOf(tag)) {
+    const targetCell = tag && cellOf(tag);
+    if (tag && targetCell) {
       if (editing?.tag.contains(tag)) { event.stopPropagation(); return; }
+      const index = editing?.draft ? [...targetCell.querySelectorAll(".tag-anchor")].indexOf(tag) : -1;
       finish();
-      selected = tag;
+      const picked = tag.isConnected ? tag : freshCell(targetCell)?.querySelectorAll<HTMLElement>(".tag-anchor")[index];
+      if (!picked) return;
+      selected = picked;
       event.preventDefault();
-      const cell = cellOf(tag);
-      cell?.focus({ preventScroll: true });
+      cellOf(picked)?.focus({ preventScroll: true });
       const range = document.createRange();
-      range.selectNode(tag);
+      range.selectNode(picked);
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
       refresh();
       return;
     }
     if (!event.target.closest(".mini-toolbar, #tag-open-hint, #tag-ghost") &&
-      !editing?.cell.contains(event.target)) { finish(); selected = null; refresh(); }
+      (!editing?.cell.contains(event.target) || (editing.draft && !editing.tag.contains(event.target)))) {
+      finish(); selected = null; refresh();
+    }
   }, true);
   life.listen(document, "click", event => {
     if (event.target.closest("#tag-edit-action")) { event.preventDefault(); activate(); }
     if (event.target.closest(".wr-flow-visual-tag")) {
       const cell = event.target.closest(".wr-flow-visual-box")?.querySelector<HTMLElement>(".wr-flow-visual-text");
-      if (cell) choose(cell);
+      if (cell) ports.choose(cell);
     }
   });
   life.listen(document, "selectionchange", () => {
-    if (editing) { refresh(); return; }
+    if (editing) {
+      const selection = window.getSelection();
+      if (editing.draft && editing.cell.contains(selection?.anchorNode ?? null) &&
+        (!editing.tag.contains(selection?.anchorNode ?? null) || !editing.tag.contains(selection?.focusNode ?? null))) finish();
+      refresh();
+      return;
+    }
     const selection = window.getSelection();
     if (selection?.rangeCount) {
       const range = selection.getRangeAt(0);
@@ -114,12 +192,56 @@ export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, s
     refresh();
   });
 
+  function listenWhileDrafting(): void {
+    const active = createViewLifetime(window);
+    draftLife = active;
+    active.listen(document, "focusout", event => {
+      if (!editing?.draft || !editing.cell.contains(event.target)) return;
+      const next = (event as FocusEvent).relatedTarget;
+      if (next instanceof Element && !editing.cell.contains(next) &&
+        !next.closest("#tag-edit-action, .mini-toolbar, #tag-open-hint, #tag-ghost")) finish();
+    }, true);
+    active.listen(window, "beforeinput", event => {
+      if (!editing?.draft || !editing.cell.contains(event.target) || event.isComposing) return;
+      if (event.inputType === "historyUndo" || event.inputType === "historyRedo") { finish(); return; }
+      if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        finish();
+        return;
+      }
+      const range = event.getTargetRanges?.()[0];
+      if (range && (!editing.tag.contains(range.startContainer) || !editing.tag.contains(range.endContainer))) event.preventDefault();
+    }, true);
+
+    for (const type of ["cut", "paste"] as const) {
+      active.listen(window, type, event => {
+        if (!editing?.draft || !editing.cell.contains(event.target)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const selection = window.getSelection();
+        if (!event.clipboardData || !editing.tag.contains(selection?.anchorNode ?? null) ||
+          !editing.tag.contains(selection?.focusNode ?? null)) return;
+        ports.clipboard?.(editing.cell, event.clipboardData, type === "cut");
+      }, true);
+    }
+    active.listen(window, "drop", event => {
+      if (editing?.draft && editing.cell.contains(event.target)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
   return {
     finish,
+    finishDraft: () => { if (editing?.draft) finish(); },
     refresh,
+    drafting: (cell: Element) => editing?.cell === cell && !!editing.draft,
     beforeWrite(cell: Element): (() => void) | null {
       const saved = editing;
       if (!saved || saved.cell !== cell || !saved.tag.isConnected) return null;
+      if (discardChanged()) return null;
       const from = domToPos(cell, saved.tag, 0);
       const cat = saved.tag.getAttribute("data-tag-cat"), name = saved.tag.getAttribute("data-tag-name");
       return () => {
@@ -128,20 +250,28 @@ export function createTagOccurrenceEditor(choose: (cell: HTMLElement) => void, s
         const tag = Array.from(cell.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
           candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
           domToPos(cell, candidate, 0) === from);
-        if (!tag) { editing = null; selected = null; refresh(); return; }
+        if (!tag) {
+          if (saved.draft) { saved.removed = true; finish(); }
+          else { editing = null; selected = null; refresh(); }
+          return;
+        }
         saved.tag = tag;
         tag.setAttribute("data-tag-editing", "");
         tag.setAttribute("contenteditable", "true");
-        if (selection) setCellSelection(cell, selection.from, selection.to);
+        if (selection) {
+          if (saved.draft && from !== null) setCellSelection(tag, Math.max(0, selection.from - from), Math.max(0, selection.to - from));
+          else setCellSelection(cell, selection.from, selection.to);
+        }
         refresh();
       };
     },
     dispose(): void {
+      discardChanged();
       if (editing) {
-        editing.tag.removeAttribute("data-tag-editing");
-        editing.tag.setAttribute("contenteditable", "false");
+        const current = editing;
+        close(current);
+        if (current.draft && current.cell.isConnected) current.cell.innerHTML = current.initial;
       }
-      editing = null;
       selected = null;
       life.dispose();
       button.remove();

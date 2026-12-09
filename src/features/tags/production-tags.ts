@@ -305,7 +305,8 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
 
   tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
-  announceTagged();
+  const opened = cellEl.querySelector<HTMLElement>("[data-tag-editing]");
+  if (!isRuledTagCategory(opened?.dataset.tagCat)) announceTagged();
 }
 
 function tagTextRange(cellEl: Element, node: Text, a: number, b: number, text: string, cat: string, name: string) {

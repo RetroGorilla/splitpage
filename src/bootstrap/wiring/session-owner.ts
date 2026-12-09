@@ -36,6 +36,7 @@ export interface SessionBridgePorts {
   readonly attribution: { readonly attribute: (doc: DocumentView) => Plan | null };
   readonly report: ReportPort;
   readonly timers: TimerPort;
+  readonly prepareCommand?: (() => void) | undefined;
 }
 
 export interface SharedOwnerPorts {
@@ -43,6 +44,7 @@ export interface SharedOwnerPorts {
   readonly capability: CapabilityPort;
   readonly after: SessionCounters;
   readonly refresh: (jobs: ReadonlySet<string>) => void;
+  readonly prepareCommand: (() => void) | undefined;
 }
 
 type Owner =
@@ -274,7 +276,13 @@ const session: DocumentSession = {
   settle: function (kind: AbsorbedKind) { standalone("settle").settle(kind); },
   run: function (command: Command) {
     if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
-    try { return heldOutcome() ?? swept(owner().run(command)); }
+    try {
+      const refused = heldOutcome();
+      if (refused) return refused;
+      const now = running();
+      if (now.current.kind === "standalone") now.ports.prepareCommand?.();
+      return swept(owner().run(command));
+    }
     finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
   },
   replay: function (task: Replay) { return refusedWhileShared("replay") ?? swept(standalone("replay").replay(task)); },
@@ -375,7 +383,8 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
     },
     capability: nextCapability,
     after: { epoch: old.epoch(), generation: old.generation() },
-    refresh: refreshed(now.ports)
+    refresh: refreshed(now.ports),
+    prepareCommand: now.ports.prepareCommand
   });
   if (made.read(doc => doc !== null)) {
     made.dispose();

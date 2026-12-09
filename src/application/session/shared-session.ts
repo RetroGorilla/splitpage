@@ -39,6 +39,7 @@ export interface SharedSessionPorts {
   readonly timing?: RefreshTiming | undefined;
   readonly after?: SessionCounters | undefined;
   readonly refused?: ((reason: string) => void) | undefined;
+  readonly prepareCommand?: (() => void) | undefined;
   readonly unsupportedCommands?: string;
   readonly readOnlyReason?: string | undefined;
 }
@@ -235,6 +236,7 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
     if (admitting) return null;
     admitting = true;
     try {
+      ports.prepareCommand?.();
       for (const listener of admissions.slice()) {
         const answer = listener();
         if (answer === true) continue;

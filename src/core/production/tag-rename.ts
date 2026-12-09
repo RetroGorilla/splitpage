@@ -1,16 +1,25 @@
 import { isRuledTagCategory, normalizeTagName, registryKey } from "../document/tags.ts";
 import type { TagName } from "../document/tags.ts";
-import { cappedName } from "../document/text-policy.ts";
-import { foldCaseKeepLength, isTagWordChar, registryEntry } from "./tags.ts";
+import { cappedName, cappedText } from "../document/text-policy.ts";
+import { foldCaseKeepLength, foldedName, isBlankTagName, isTagWordChar, registryEntry } from "./tags.ts";
 import type { RegistryList } from "./tags.ts";
-import { explode, implode } from "../text/edits.ts";
+import { explode, implode, setMark } from "../text/edits.ts";
 import type { Char, TextChar } from "../text/edits.ts";
-import { namedTagId, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
+import { namedTagId, projection, tagIds, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 
 export type TagRenameCell = { readonly cell: Run[]; readonly updated: number };
 
 export type TagRenameRefusal = { readonly blocked: TagName } | { readonly touching: TagName };
+
+export function occurrenceNameEdit(before: string, words: string, name: string): { name: string | null } | { refused: "blank" | "long" } {
+  if (!words || words === before) return { name: null };
+  if (isBlankTagName(words)) return { refused: "blank" };
+  if (Array.from(words).length > 80) return { refused: "long" };
+  if (foldedName(words) === foldedName(name)) return { name: null };
+  const next = cappedText(words, 80);
+  return next === words.trim() ? { name: next } : { refused: "blank" };
+}
 
 type Mention = { readonly from: number; readonly to: number; readonly depth: number };
 
@@ -106,6 +115,45 @@ function sameSuffixes(list: readonly (readonly string[])[]): boolean {
 function refusalOf(id: string): TagRenameRefusal {
   const t = tagNameOf(id) as TagName;
   return { blocked: { cat: t.cat, name: t.name.trim() } };
+}
+
+export function keepEditedOccurrence(
+  cell: readonly Run[], cat: string, name: string, ordinal: number, before: readonly Run[], edited: readonly Run[]
+): { cell: readonly Run[] } | { blocked: TagName } {
+  const target = normalizeTagName(name);
+  const draft = explode(edited), original = explode(before);
+  const added = tagIds(edited).flatMap(id => {
+    if (sameItem(id, cat, target)) return [];
+    const same = (other: string) => id === other;
+    const labels = mentionsOf(draft, same), count = labels.length - mentionsOf(original, same).length;
+    return count > 0 ? [{ id, labels, count }] : [];
+  });
+  const chars = explode(cell);
+  const mention = mentionsOf(chars, id => sameItem(id, cat, target))[ordinal];
+  if (!mention) return added.length ? { blocked: tagNameOf(added[0]?.id) as TagName } : { cell };
+  const held = chars.slice(mention.from, mention.to) as TextChar[];
+  const depth = mention.depth + 1;
+  const words = projection(edited);
+  const leading = words.length - words.trimStart().length;
+  const aligned = words.trim() === wordsOf(held, 0, held.length);
+  let inner = implode(held.map(c => ({ ch: c.ch, marks: withTagStack(c.marks, tagStack(c.marks).slice(depth)) })));
+  for (const { id, labels, count } of added) {
+    const isLabel = (current: string) => current === id;
+    const placed = mentionsOf(explode(inner), isLabel);
+    const ranges = labels.map(label => ({ from: Math.max(0, label.from - leading), to: Math.min(held.length, label.to - leading) }))
+      .filter(range => !placed.some(place => place.from === range.from && place.to === range.to)).slice(0, count);
+    for (const { from, to } of ranges) {
+      inner = setMark(inner, from, to, "tag", id);
+      if (to <= from || !explode(inner).slice(from, to).every(c => stackOf(c).includes(id))) return { blocked: tagNameOf(id) as TagName };
+    }
+  }
+  const next = explode(inner).map((c, i) => {
+    const old = held[i] as TextChar;
+    const own = aligned ? draft[leading + i] : undefined;
+    return { ch: old.ch, marks: withTagStack(!own || own.atom ? old.marks : own.marks,
+      [...tagStack(old.marks).slice(0, depth), ...stackOf(c)]) };
+  });
+  return { cell: implode([...chars.slice(0, mention.from), ...next, ...chars.slice(mention.to)]) };
 }
 
 export function renameTagWords(cell: readonly Run[], cat: string, oldName: string, name: string): TagRenameCell | TagRenameRefusal {

@@ -319,7 +319,8 @@ export function mountCellEditingFeature(): { readonly dispose: () => void } {
       painted: noteFieldPainted,
       shown: function <T>(edit: () => T): T { return paintGuard().whileShown(edit); },
       announce: announceGalleryEdit,
-      gallery: sharedGalleryCommands
+      gallery: sharedGalleryCommands,
+      drafting: cell => currentPlainTags()?.draftingOccurrence(cell) ?? false
     });
     return { dispose: installCellEditing(editing) };
   }, () => [() => connectWriter((control) => {
@@ -561,12 +562,18 @@ export function onRootInput(e: RootInput): void {
   const cellEl = target?.closest(".cell-editable");
   if (!cellEl) return;
   if (!isScriptCell(cellEl)) { noteDraftInput(cellEl); return; }
-  currentPlainTags()?.noteInput(cellEl);
+  const plain = currentPlainTags();
+  plain?.noteInput(cellEl);
   maybeAutoTagShortcut(e as InputEvent, cellEl);
+  if (plain?.draftingOccurrence(cellEl)) {
+    plain.maybeOpen(e as InputEvent, cellEl);
+    plain.refresh();
+    return;
+  }
   maybeDirectionShortcut(e as InputEvent, cellEl);
   maybeCueShortcut(e as InputEvent, cellEl);
   maybeCaptureBroll(e, cellEl);
-  currentPlainTags()?.maybeOpen(e as InputEvent, cellEl);
+  plain?.maybeOpen(e as InputEvent, cellEl);
   cellEditing().sync(cellEl);
   currentWhoList()?.maybeOpen(e as InputEvent, cellEl);
   settleEndedComposition(e);
@@ -595,7 +602,9 @@ const composition = owned<ReturnType<typeof mountComposition>>();
 
 function scriptCellOf(target: EventTarget | null): CompositionCell | null {
   const cellEl = target && (target as Element).closest && (target as Element).closest(".cell-editable");
-  return cellEl && isScriptCell(cellEl) ? { rowId: cellEl.getAttribute("data-id") as string, field: cellEl.getAttribute("data-field") as string } : null;
+  return cellEl && isScriptCell(cellEl) && !currentPlainTags()?.draftingOccurrence(cellEl)
+    ? { rowId: cellEl.getAttribute("data-id") as string, field: cellEl.getAttribute("data-field") as string }
+    : null;
 }
 
 export function mountCompositionFeature(): ReturnType<typeof mountComposition> {
@@ -665,6 +674,7 @@ const editorFocusPorts: EditorFocusPorts = {
     focusMemory().unmutePrompt();
   },
   blurredCell: function (cellEl) {
+    if (currentPlainTags()?.finishEditing(cellEl)) return;
     if (nativeEditorActive()) return;
     const clean = sanitizeHtml(cellEl.innerHTML);
     if (clean !== storedHtmlFromDom(cellEl.innerHTML)) cellEl.innerHTML = clean;
@@ -843,6 +853,7 @@ export function onRootKeydown(e: KeyboardEvent): void {
   if (!cellEl) return;
   if (!isScriptCell(cellEl) && onDraftUndoKey(e, cellEl)) return;
   const undoOwner = undoRoutes.owner();
+  if (!e.isComposing && undoGesture(e)) currentPlainTags()?.finishEditing(cellEl);
   if (undoOwner && undoOwner.key(e)) return;
   if (currentWhoList()?.keydown(e, cellEl)) { hideTagGhost(); return; }
   if (!e.isComposing && e.keyCode !== 229) {
@@ -853,7 +864,8 @@ export function onRootKeydown(e: KeyboardEvent): void {
     }
     if (acceptGhostOnTab(e, ghost?.cellEl === cellEl, acceptTagGhost)) return;
     if (plainTag && plainTag.isOpen(cellEl) && plainTagKeydown(e, plainTag, hideTagGhost)) return;
-    if (e.key === "Escape" && plainTag?.finishEditing()) { e.preventDefault(); e.stopPropagation(); return; }
+    if (((e.key === "Escape" && (plainTag?.finishEditing(cellEl, true) || plainTag?.finishEditing())) ||
+      (e.key === "Enter" && plainTag?.finishEditing(cellEl)))) { e.preventDefault(); e.stopPropagation(); return; }
     const suggestion = shownUntaggedSuggestion();
     if (e.key === "Tab" && !shownTagGhost() && suggestion && suggestion.cellEl === cellEl) {
       if (acceptUntaggedMention()) { e.preventDefault(); return; }
