@@ -163,7 +163,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, () => data.getData("text/plain"));
-      const piece = inheritOpenedTags(cell, selection, pasted.cell);
+      const named = ports.visualPasteTags?.(pasted.cell) ?? pasted.cell;
+      const piece = inheritOpenedTags(cell, selection, named);
       const old = ports.decode(ports.storedHtml(cell.innerHTML));
       const line = piece === pasted.cell && !html && data.getData("text/plain") === "\n" ? breakLine(old, selection.from, selection.to) : null;
       const placed = !line && lines && pasted.text === null ? insertOnOwnLines(deleteRange(old, selection.from, selection.to), selection.from, piece, lines) : null;
@@ -171,7 +172,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const restore = ports.visualBeforeWrite?.(cell);
       cell.innerHTML = toHtml(next.cell);
       ensureTrailingCaretSpot(cell);
-      const at = line?.pos ?? placed?.end ?? selection.from + cellLength(pasted.cell);
+      const at = line?.pos ?? placed?.end ?? selection.from + cellLength(named);
       setCellSelection(cell, at, at);
       restore?.({ from: at, to: at });
     }

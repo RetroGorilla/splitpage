@@ -20,8 +20,11 @@ import { acceptTagGhost, maybeAutoTagShortcut, startProductionTags, tagGhost, up
 import { fakeDocument, fakeEdits, fakeNotices } from "../fakes.ts";
 import { cellSelection, setCellSelection } from "../../../src/features/common/cell-selection.ts";
 import { clipboardOfCell } from "../../../src/features/clipboard/cell-clipboard.ts";
+import { pastedTagWords } from "../../../src/core/production/tag-rename.ts";
+import type { Run } from "../../../src/core/text/runs.ts";
 
-function harness(changeBeforePlan = false, refusePaste = false, tagged = false, refusal?: Extract<CommandOutcome, { kind: "rejected" }>) {
+function harness(changeBeforePlan = false, refusePaste = false, tagged = false, refusal?: Extract<CommandOutcome, { kind: "rejected" }>,
+  visualPasteTags?: (runs: readonly Run[]) => readonly Run[]) {
   Object.assign(globalThis, { MutationObserver: window.MutationObserver, CSS: { escape: (s: string) => s } });
   window.HTMLElement.prototype.scrollIntoView = () => {};
   document.body.innerHTML = '<div id="writer-doc" contenteditable="true"></div>' + (tagged ? '<div id="tag-ghost"></div>' : "");
@@ -77,6 +80,7 @@ function harness(changeBeforePlan = false, refusePaste = false, tagged = false, 
   const writer = createFlowWriter({
     root, doc: () => doc,
     ...(refusePaste ? { clipboard: { mount: () => () => {}, copy: () => {}, paste: () => ({ refused: "Paste refused" }) } } : {}),
+    ...(visualPasteTags ? { visualPasteTags } : {}),
     lifetime: { epoch: () => epoch },
     heldSelection: createEditorSelection({ epoch: () => epoch, order: () => [], keys: () => null }),
     flow: { cells: html => fromHtml(html ?? ""), newId: () => "new", hasVisual: () => false },
@@ -248,6 +252,14 @@ test("a numbered list pasted into the Writer Visual box keeps its item numbers",
   } finally { h.writer.dispose(); }
 });
 
+test("bulleted and lettered lists pasted into the Writer Visual box keep their markers", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    assert.equal(pasteVisualAt(h, "", 0, "<ul><li>Open</li><li>Close</li></ul>", "Open\nClose").stored, "• Open<br>• Close");
+    assert.equal(pasteVisualAt(h, "", 0, '<ol type="i"><li>Open</li><li>Close</li></ol>', "Open\nClose").stored, "i. Open<br>ii. Close");
+  } finally { h.writer.dispose(); }
+});
+
 test("pasting into the Writer Visual box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
   const h = harness();
   try {
@@ -335,7 +347,7 @@ test("the Writer Visual box puts pasted headings, list items and table rows on t
       getData: (type: string) => type === "text/html" ? html : "One\nTwo\nA\tB"
     } });
     cell.dispatchEvent(event);
-    assert.equal(h.doc().rows[0]?.visualText, "One<br>Two<br>A\tB");
+    assert.equal(h.doc().rows[0]?.visualText, "One<br>• Two<br>A\tB");
   } finally { h.writer.dispose(); }
 });
 
@@ -356,7 +368,7 @@ function pasteVisualAt(h: ReturnType<typeof harness>, existing: string, at: numb
 }
 
 const VISUAL_BLOCKS_IN_A_LINE: readonly (readonly [string, string, number, string, number])[] = [
-  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "• a<br>• b<br>Hello there", 7],
   ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
   ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11]
 ];
@@ -375,7 +387,7 @@ test("a Google Docs selection ending in a list pastes into the Writer Visual box
   try {
     const html = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span>Intro</span></p>' +
       '<ul><li dir="ltr"><p dir="ltr"><span>One</span></p></li><li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>';
-    assert.equal(pasteVisualAt(h, "", 0, html, "").stored, "Intro<br>One<br>Two");
+    assert.equal(pasteVisualAt(h, "", 0, html, "").stored, "Intro<br>• One<br>• Two");
   } finally { h.writer.dispose(); }
 });
 
@@ -385,7 +397,7 @@ const VISUAL_KEPT_AS_ON_MAIN: readonly (readonly [string, string, string])[] = [
   ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
     "One<br>  Two<br>    "],
   ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
-    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "• One<br>• Two<br>"],
   ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
 ];
 
@@ -424,6 +436,18 @@ test("a copied or cut Splitpage cell pastes into the middle of the Writer Visual
     { stored: "Hello " + VISUAL_OWN_CELL.replace('<span class="cmt-anchor" data-cmt="c1">here</span>', "here") + "there", caret },
     { stored: "Hello " + VISUAL_OWN_CELL + "there", caret }
   ]);
+});
+
+const PASTED_PROP = (name: string, words: string) =>
+  '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">' + words + "</span>";
+
+test("a mention pasted into the Writer Visual box is written as its item's name, and the caret lands after it", { timeout: 5000 }, () => {
+  const registry = [{ id: "t_mug", cat: "prop", name: "blue mug" }];
+  const h = harness(false, false, false, undefined, runs => pastedTagWords(runs, registry));
+  try {
+    assert.deepEqual(pasteVisualAt(h, "Hello there", 6, PASTED_PROP("blue mug", "cup"), "cup"),
+      { stored: "Hello " + PASTED_PROP("blue mug", "blue mug") + "there", caret: { from: 14, to: 14 } });
+  } finally { h.writer.dispose(); }
 });
 
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {
