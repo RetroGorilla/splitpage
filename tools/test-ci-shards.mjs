@@ -19,7 +19,7 @@ for (const count of [3, 4, shardCount]) assert.deepEqual(assignShards(found, cou
 assert.ok(assignShards(found, shardCount).every((files) => files.length > 0));
 const smoke = workflow.jobs["desktop-smoke"];
 assert.equal(smoke.needs, "changes");
-assert.equal(smoke["runs-on"], "ubuntu-latest");
+assert.equal(smoke["runs-on"], "ubuntu-24.04");
 assert.equal(smoke["timeout-minutes"], 90);
 assert.equal(smoke.if, "needs.changes.outputs.desktop == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.desktop, "${{ steps.classify.outputs.desktop }}");
