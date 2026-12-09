@@ -484,10 +484,9 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
       ok = !!m && !m.tag && !m.href && text.charAt(i) !== "\n" && sameCmt(m.cmt, (marks[at] as Marks).cmt);
     }
     if (!ok || (exact !== undefined && text.slice(at, end) !== exact)) { at = hay.indexOf(needle, at + 1); continue; }
-    if (!TAG_WORD_CHAR_RE.test(text.charAt(at - 1)) && !TAG_WORD_CHAR_RE.test(text.charAt(end))) {
-      out.push({ from: at, to: end });
-    }
-    at = hay.indexOf(needle, end);
+    const whole = !TAG_WORD_CHAR_RE.test(text.charAt(at - 1)) && !TAG_WORD_CHAR_RE.test(text.charAt(end));
+    if (whole) out.push({ from: at, to: end });
+    at = hay.indexOf(needle, whole ? end : at + 1);
   }
   return out;
 }
