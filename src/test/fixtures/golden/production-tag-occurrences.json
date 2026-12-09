@@ -216,7 +216,7 @@
       "hits": 2,
       "inTags": 0,
       "skipped": 0,
-      "html": "İstanbul <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">istanbul</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">ISTANBUL</span>"
+      "html": "İstanbul <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Kettle</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Kettle</span>"
     }
   },
   {
@@ -276,7 +276,7 @@
       "hits": 1,
       "inTags": 0,
       "skipped": 0,
-      "html": "red<br>mug <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">red mug</span> red  mug"
+      "html": "red<br>mug <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Kettle</span> red  mug"
     }
   },
   {
@@ -304,7 +304,7 @@
       "hits": 1,
       "inTags": 0,
       "skipped": 0,
-      "html": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Straße</span> STRASSE strasse"
+      "html": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Kettle</span> STRASSE strasse"
     }
   },
   {
@@ -332,7 +332,7 @@
       "hits": 1,
       "inTags": 0,
       "skipped": 0,
-      "html": "éclair <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">éclair</span>"
+      "html": "éclair <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Kettle</span>"
     }
   },
   {
@@ -438,7 +438,7 @@
       "hits": 1,
       "inTags": 0,
       "skipped": 0,
-      "html": "  <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">padded</span>  "
+      "html": "  <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Kettle\" contenteditable=\"false\">Kettle</span>  "
     }
   }
 ]

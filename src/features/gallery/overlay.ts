@@ -434,10 +434,23 @@ export function announceGalleryEdit(msg: string, before: unknown) {
   const entry = (ports as OverlayPortUse).undo.last();
   (ports as OverlayPortUse).undo.breakCoalescing();
   if (!entry || entry === before) { (ports as OverlayPortUse).notices.show(msg, "ok"); return; }
+  const edited = view ? { rowId: view.rowId, sel: view.sel } : null;
   (ports as OverlayPortUse).notices.showAction(msg, "ok", "Undo", function () {
-    if ((ports as OverlayPortUse).undo.last() === entry) (ports as OverlayPortUse).undo.undo();
+    const undone = (ports as OverlayPortUse).undo.last() === entry;
+    if (undone) (ports as OverlayPortUse).undo.undo();
     else (ports as OverlayPortUse).notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
+    focusAfterToast(undone ? edited : null);
   });
+}
+
+function focusAfterToast(edited: { rowId: string; sel: number } | null) {
+  if (!view) return;
+  const got = rowOf(view.rowId);
+  if (!zoom && got && edited && edited.rowId === view.rowId && shownSlots(rowSlots(got.row)).indexOf(edited.sel) !== -1) view.sel = edited.sel;
+  refreshGalleryOverlay();
+  if (!view) return;
+  const target = zoom ? zoomEl() : modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
+  if (target) target.focus({ preventScroll: true });
 }
 
 function pick(i: number) {
