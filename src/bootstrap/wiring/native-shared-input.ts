@@ -156,6 +156,9 @@ function stepCodePoint(value: string, at: number, dir: -1 | 1): number {
 }
 
 function titleGraphemeRange(value: string, at: number, dir: -1 | 1): CellRange {
+  const previous = dir === -1 ? stepCodePoint(value, at, -1) : at;
+  // why: the browser's Backspace removes a combining mark alone, but variation selectors and keycaps with their emoji
+  if (dir === -1 && /^\p{M}$/u.test(value.slice(previous, at)) && !/[\u{FE00}-\u{FE0F}\u{20E3}\u{E0100}-\u{E01EF}]/u.test(value.slice(previous, at))) return { from: previous, to: at };
   const part = titleGraphemes?.segment(value).containing(dir === -1 ? at - 1 : at);
   if (part) return { from: part.index, to: part.index + part.segment.length };
   const boundary = stepCodePoint(value, at, dir);
