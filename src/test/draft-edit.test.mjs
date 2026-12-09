@@ -148,15 +148,35 @@ for (const [ending, html, expected] of DRAFT_ENDING_IN_A_LINE) {
 
 const SAME_AS_SCRIPT_CELL = [
   ["two Google Docs paragraphs", '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
-    '<p dir="ltr"><span>One</span></p><p dir="ltr"><span>Two</span></p></b><br class="Apple-interchange-newline">'],
-  ["a Word paragraph", '<p class="MsoNormal">One<o:p></o:p></p>'],
-  ["nested divs", "<div><div>One</div><div>Two</div></div>"],
-  ["a quote and code", "<blockquote><p>Quoted line</p></blockquote>\n   <pre>function x() {\n  return 1;\n}</pre>"]
+    '<p dir="ltr"><span>One</span></p><p dir="ltr"><span>Two</span></p></b><br class="Apple-interchange-newline">', "One<br>Two<br>"],
+  ["a Word paragraph", '<p class="MsoNormal">One<o:p></o:p></p>', "One"],
+  ["nested divs", "<div><div>One</div><div>Two</div></div>", "One<br>Two"],
+  ["a quote and code", "<blockquote><p>Quoted line</p></blockquote>\n   <pre>function x() {\n  return 1;\n}</pre>",
+    "Quoted line<br>function x() {   return 1; }"]
 ];
 
-for (const [source, html] of SAME_AS_SCRIPT_CELL) {
+for (const [source, html, expected] of SAME_AS_SCRIPT_CELL) {
   test(`${source} paste into a comment box as into a script cell`, { timeout: 5000 }, () => {
-    assert.equal(pastedDraftHtml(html, ""), toHtml(cellFromClipboard(html, "").cell));
+    assert.deepEqual([pastedDraftHtml(html, ""), toHtml(cellFromClipboard(html, "").cell)], [expected, expected]);
+  });
+}
+
+const DOCS_LIST_ITEM_BREAK = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
+  '<ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>';
+
+const KEPT_AS_ON_MAIN = [
+  ["text before a paragraph keeps its space", "First <div>Second</div>", "First Second"],
+  ["a word before a paragraph keeps the space after it", "<span>First</span> <div>Second</div>", "First Second"],
+  ["text before a quote ends its line", "First <blockquote>Second</blockquote>", "First<br>Second"],
+  ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
+    "One<br>  Two<br>    "],
+  ["a Google Docs list item keeps its own last break", DOCS_LIST_ITEM_BREAK, "One<br>Two<br>"],
+  ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
+];
+
+for (const [source, html, expected] of KEPT_AS_ON_MAIN) {
+  test(`pasting into a comment box: ${source}`, { timeout: 5000 }, () => {
+    assert.equal(pastedDraftHtml(html, ""), expected);
   });
 }
 
@@ -213,6 +233,15 @@ test("copied scenes pasted into a comment box keep their rows and columns apart"
   const html = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +
     "<tr><td>Wide<br>shot<br></td><td>Hello <strong>there</strong></td></tr><tr><td></td><td>Line<br>two</td></tr></table>";
   assert.equal(pastedDraftHtml(html, ""), "Visual\tAudio<br>Wide<br>shot\tHello <strong>there</strong><br>\tLine<br>two");
+});
+
+const SCENE_WITH_EMPTY_AUDIO = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +
+  "<tr><td>Wide<br>  shot</td><td></td></tr></table>";
+
+test("copied scenes pasted into the middle of a comment box go in at the caret as before", { timeout: 5000 }, () => {
+  assert.deepEqual(pastedIntoText(SCENE_WITH_EMPTY_AUDIO, "Hello there", 6), {
+    html: "Hello Visual\tAudio<br>Wide<br>  shot\tthere", caret: { from: 31, to: 31 }, undone: "Hello there"
+  });
 });
 
 test("formatting over a picture leaves the picture out of it", () => {

@@ -102,6 +102,23 @@ for (const [source, html, expected] of WEB_BLOCKS) {
   });
 }
 
+const KEPT_AS_ON_MAIN = [
+  ["text before a paragraph keeps its space", "First <div>Second</div>", "First Second"],
+  ["a word before a paragraph keeps the space after it", "<span>First</span> <div>Second</div>", "First Second"],
+  ["text before a quote ends its line", "First <blockquote>Second</blockquote>", "First<br>Second"],
+  ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
+    "One<br>  Two<br>    "],
+  ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+  ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
+];
+
+for (const [source, html, expected] of KEPT_AS_ON_MAIN) {
+  test(`pasting into a script cell: ${source}`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
 const NESTED_BLOCKS = [
   ["nested divs", "<div><div>One</div><div>Two</div></div>", "One<br>Two"],
   ["a nested div before a div", "<div><div>A</div></div><div>B</div>", "A<br>B"],

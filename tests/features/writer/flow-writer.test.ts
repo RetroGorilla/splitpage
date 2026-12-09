@@ -325,7 +325,36 @@ test("a Google Docs selection ending in a list pastes into the Writer Visual box
   } finally { h.writer.dispose(); }
 });
 
-const VISUAL_OWN_CELL = 'Say <strong>hi</strong> to <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" ' +
+const VISUAL_KEPT_AS_ON_MAIN: readonly (readonly [string, string, string])[] = [
+  ["text before a paragraph keeps its space", "First <div>Second</div>", "First Second"],
+  ["text before a quote ends its line", "First <blockquote>Second</blockquote>", "First<br>Second"],
+  ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
+    "One<br>  Two<br>    "],
+  ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+  ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
+];
+
+for (const [source, html, expected] of VISUAL_KEPT_AS_ON_MAIN) {
+  test(`pasting into the Writer Visual box: ${source}`, { timeout: 5000 }, () => {
+    const h = harness();
+    try {
+      assert.equal(pasteVisualAt(h, "", 0, html, "").stored, expected);
+    } finally { h.writer.dispose(); }
+  });
+}
+
+test("copied scenes pasted into the middle of the Writer Visual box go in at the caret as before", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    const html = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +
+      "<tr><td>Wide<br>  shot</td><td></td></tr></table>";
+    assert.deepEqual(pasteVisualAt(h, "Hello there", 6, html, ""),
+      { stored: "Hello Visual\tAudio<br>Wide<br>  shot\tthere", caret: { from: 31, to: 31 } });
+  } finally { h.writer.dispose(); }
+});
+
+const VISUAL_OWN_CELL ='Say <strong>hi</strong> to <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" ' +
   'contenteditable="false">mug</span> <span class="cmt-anchor" data-cmt="c1">here</span><br>' +
   'see <a href="https://example.com/" target="_blank" rel="noopener">site</a> <mark>now</mark>';
 
