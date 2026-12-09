@@ -533,6 +533,21 @@ test("a user discard of the active tab removes only its new draft after the prev
   assert.equal((await reopened.take(TAB)).stateJson, stateJ("old"));
 });
 
+test("the draft status reports a tab discarded after its previous draft was kept separately as tombstoned", async () => {
+  const dir = freshDir();
+  const store = makeStore(dir);
+  store.init();
+  assert.equal((await store.write(TAB, header("previous session"), stateJ("old"), baseJ("old"), 1)).ok, true);
+  store.hold(TAB);
+  store.keepDraftSeparately(TAB);
+  assert.notEqual(store.activeDraftId(TAB), TAB);
+  assert.equal((await store.write(TAB, header("startup"), stateJ("new"), baseJ("startup"), 2)).ok, true);
+  assert.equal(store.status(TAB).tombstoned, false);
+  assert.equal(store.discardForUserDecision(TAB, "close").ok, true);
+  assert.equal(store.status(TAB).tombstoned, true);
+  assert.equal(store.status(TAB2).tombstoned, false);
+});
+
 const failures = [];
 for (const c of cases) {
   try {
