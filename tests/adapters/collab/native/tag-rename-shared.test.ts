@@ -10,7 +10,7 @@ import { anchorNativeText } from "../../../../src/adapters/collab/native/text-co
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import { text } from "../../../../src/bootstrap/wiring/ports/text.ts";
-import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import type { DocumentShape, DocumentShot, DocumentTag, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { renameRegistryTag } from "../../../../src/core/production/records.ts";
 import type { LiveRecords } from "../../../../src/core/production/records.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
@@ -292,8 +292,8 @@ test("a ruled tag inside another ruled tag: the outer follows the inner's rename
   }, undefined, scriptSource(rows));
 });
 
-function singleUserVisual(document: ValidatedDocument, cat: string, name: string, to: string): string {
-  const plan = renameRewrites(text, { cat, name }, to)(document);
+function singleUserVisual(document: DocumentShape, cat: string, name: string, to: string): string {
+  const plan = renameRewrites(text, { cat, name }, to)(registryReload(document));
   return toHtml(cells(plan.rewrites.find(rewrite => rewrite.field === "visualText")?.html ?? String(document.rows[0]?.visualText)));
 }
 
@@ -340,7 +340,7 @@ test("a blocked nested rename gives the single-user reason when narration and vi
     visualText: "In " + span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s place") }];
   const script = convertedScript(scriptSource(rows));
   try {
-    const single = renameRewrites(text, { cat: "cast", name: "Maya" }, "Maya Lopez")(script.reader.document()).blocked;
+    const single = renameRewrites(text, { cat: "cast", name: "Maya" }, "Maya Lopez")(registryReload(script.reader.document())).blocked;
     assert.equal(single?.why, "differs");
     const refused = rename(script, "t_maya", "Maya Lopez");
     assert.deepEqual("blocked" in refused && refused.blocked, single);
@@ -395,7 +395,9 @@ function mergeSource(): ValidatedDocument {
     ] });
 }
 
-function merged(document: ValidatedDocument | ReturnType<NativeScript["reader"]["document"]>) {
+type Records = { readonly productionTags: readonly (DocumentTag | null | undefined)[]; readonly brollShots: readonly DocumentShot[] };
+
+function merged(document: Records) {
   const kept = document.productionTags.find(tag => tag?.id === "t_case");
   return { owner: kept?.owner, notes: kept?.notes, status: kept?.status, shots: document.brollShots.map(shot => [shot.id, shot.props ?? []]) };
 }
@@ -404,7 +406,7 @@ test("a merge gives the kept item the other's owner, notes and higher status and
   const source = mergeSource();
   const single = structuredClone(source) as unknown as LiveRecords;
   assert.equal(renameRegistryTag(single, "prop", "Rope", "Case"), true);
-  const expected = merged(single as unknown as ValidatedDocument);
+  const expected = merged(single);
   assert.deepEqual([expected.owner, expected.notes, expected.status], ["p2", "Spare\nRed one", "have"]);
   registryCopies((left, right, settle) => {
     const undo = openNativeUndo(left);
@@ -437,13 +439,12 @@ test("a merge into an item Production shows only from a label gives it a record 
     assert.ok(derived?.id && !(left.roots.tags.get(derived.id) instanceof Y.Map), JSON.stringify(derived));
     const single = structuredClone(left.reader.document()) as unknown as LiveRecords;
     assert.equal(renameRegistryTag(single, "prop", "Rope", "Case"), true);
-    const named = (document: { productionTags: readonly unknown[]; brollShots: readonly { id: string; props?: readonly { id: string; name: string }[] }[] }) => {
-      const kept = (document.productionTags as ({ cat?: string; name?: string; id?: string; owner?: string; notes?: string; status?: string } | null)[])
-        .find(tag => tag?.cat === "prop" && tag.name === "Case");
+    const named = (document: Records) => {
+      const kept = document.productionTags.find(tag => tag?.cat === "prop" && tag.name === "Case");
       return { owner: kept?.owner, notes: kept?.notes, status: kept?.status,
-        shots: document.brollShots.map(shot => [shot.id, (shot.props ?? []).map(prop => [prop.name, prop.id === kept?.id])]) };
+        shots: document.brollShots.map(shot => [shot.id, (shot.props ?? []).map(prop => [prop?.name, prop?.id === kept?.id])]) };
     };
-    const expected = named(single as unknown as ValidatedDocument);
+    const expected = named(single);
     const undo = openNativeUndo(left);
     try {
       const before = named(left.reader.document());
