@@ -58,6 +58,15 @@ test("words that differ only in letter case or spacing are left as typed", () =>
     { hits: 1, html: toHtml([T("a BLUE MUG and a "), tag("prop", "blue mug", "Blue  mug")]) });
 });
 
+test("words the matcher folds to the name, final sigma included, are left as typed on apply, Tag all and reopen", () => {
+  const cell = [T("on the ΟΔΟΣ and the οδος")];
+  assert.deepEqual(applied(cell, spanOf(cell, "ΟΔΟΣ"), "location", "οδοσ"),
+    { hits: 1, html: toHtml([T("on the "), tag("location", "οδοσ", "ΟΔΟΣ"), T(" and the οδος")]) });
+  const both = toHtml([T("on the "), tag("location", "οδοσ", "ΟΔΟΣ"), T(" and the "), tag("location", "οδοσ", "οδος")]);
+  assert.equal(bulkTagCell(cells.html(cell), "οδοσ", "location", "οδοσ", false, false, tagReaders, NO_MEDIA).html, both);
+  assert.deepEqual(tagFieldOccurrences(cells.html(cell), "οδοσ", "location", "οδοσ", false, undefined, tagReaders, NO_MEDIA), { hits: 2, html: both });
+});
+
 test("a plural is different text and is rewritten whole", () => {
   const cell = [T("two mugs here")];
   assert.deepEqual(applied(cell, spanOf(cell, "mugs"), "prop", "blue mug"),

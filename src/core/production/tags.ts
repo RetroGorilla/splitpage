@@ -497,6 +497,10 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
   return out;
 }
 
+function foldedName(s: string): string {
+  return foldCaseKeepLength(s.trim().replace(/\s+/g, " "));
+}
+
 function scriptPositions(script: readonly Run[]): number[] {
   const out: number[] = [];
   let at = 0;
@@ -540,8 +544,8 @@ function writeTags(
 ): TagWrite {
   if (!found.length) return { hits: 0, html: html };
   const clean = cappedText(name, 80);
-  const text = projection(cell), key = normalizeTagName(clean);
-  const differs = function (m: TextSpan) { return normalizeTagName(text.slice(m.from, m.to)) !== key; };
+  const text = projection(cell), key = foldedName(clean);
+  const differs = function (m: TextSpan) { return foldedName(text.slice(m.from, m.to)) !== key; };
   if (isRuledTagCategory(cat) && found.some(differs)) return rewriteTags(html, found, differs, namedTagId(cat, clean), clean, readers);
   if (holdsMedia(readers.scriptCellOf(html == null ? "" : html))) {
     const wrapped = writeMedia(html as string, cell, found, cat, clean);

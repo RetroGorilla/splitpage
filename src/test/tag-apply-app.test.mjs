@@ -14,6 +14,8 @@ const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
 const { openWriter, closeWriter } = await import("../features/writer/writer.ts");
 const { openBulkTag, closeBulkTag, runBulkTag } = await import("../features/find/find.ts");
 const { isRuledTagCategory, normalizeTagName } = await import("../core/document/tags.ts");
+const { applyMarkdownProject, buildMarkdownProject, parseMarkdownProject } = await import("../adapters/formats/project-file.ts");
+const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 
 after(closeApp);
 
@@ -271,6 +273,82 @@ test("Writer narration: tagging words as a differently named Prop writes the ite
     });
     assert.deepEqual(labels(currentDocument().rows[0].audioText), [["prop", "blue mug", "blue mug"]]);
   } finally { closeWriter(); }
+});
+
+const LONG = Array(7).fill("brass kettle").join(" ");
+
+function refusedLong(act) {
+  nothingWritten(act);
+  assert.match(notice(), /That is too long to be a tag's name\./);
+  assert.equal(document.getElementById("tag-modal").hidden, false, "the box stays open");
+  document.getElementById("tag-cancel").click();
+}
+
+test("tagging Audio words longer than a name as a Prop is refused, writes nothing and adds no undo entry", () => {
+  assert.equal(LONG.length, 90);
+  for (const all of [false, true]) {
+    load([["r1", "the " + LONG + " sings", LONG]]);
+    refusedLong(() => applyIn(audioCell(), textAt(audioCell(), LONG), "prop", LONG, all));
+  }
+});
+
+test("Writer narration: words longer than a name are refused as a Cast label and nothing is written", () => {
+  load([["r1", "the " + LONG + " sings"]]);
+  openWriter();
+  try {
+    const beat = document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
+    const [node, from, to] = textAt(beat, LONG);
+    refusedLong(() => {
+      select(beat, node, from, to);
+      document.dispatchEvent(new window.Event("selectionchange"));
+      document.querySelector('.writer-bar .wr-fmt[data-cmd="tag"]').click();
+      fillComposer("cast", LONG);
+    });
+  } finally { closeWriter(); }
+});
+
+test("words of exactly a name's length are still labelled as a Prop, and long Music/SFX words keep their words as before", () => {
+  const eighty = LONG.slice(0, 80);
+  load([["r1", "the " + eighty + " sings"]]);
+  oneStep(() => applyIn(audioCell(), textAt(audioCell(), eighty), "prop", eighty));
+  assert.deepEqual(labels(currentDocument().rows[0].audioText), [["prop", eighty, eighty]]);
+  load([["r1", "the " + LONG + " sings"]]);
+  oneStep(() => applyIn(audioCell(), textAt(audioCell(), LONG), "sound", LONG));
+  assert.deepEqual(labels(currentDocument().rows[0].audioText), [["sound", LONG.slice(0, 80), LONG]]);
+});
+
+test("words the matcher folds to the item's name, final sigma included, keep their letters on apply", () => {
+  load([["r1", "on the ΟΔΟΣ now"]], [{ cat: "location", name: "οδοσ" }]);
+  oneStep(() => applyIn(audioCell(), textAt(audioCell(), "ΟΔΟΣ"), "location", "οδοσ"));
+  assert.deepEqual(labels(currentDocument().rows[0].audioText), [["location", "οδοσ", "ΟΔΟΣ"]]);
+});
+
+test("Find's Tag all as Location keeps words that differ from the search only by a final sigma", () => {
+  load([["r1", "", "Wide on the ΟΔΟΣ"]]);
+  document.getElementById("find-input").value = "οδοσ";
+  try {
+    oneStep(() => {
+      openBulkTag();
+      document.querySelector('#find-tag-cats .tag-cat-btn[data-tag-cat="location"]').click();
+      closeBulkTag();
+      runBulkTag();
+    });
+    assert.deepEqual(labels(currentDocument().rows[0].visualText), [["location", "οδοσ", "ΟΔΟΣ"]]);
+  } finally { document.getElementById("find-input").value = ""; }
+});
+
+test("reopening a Markdown project whose edited cell mentions an item with a final sigma rewrites none of its words", async () => {
+  const reopened = async (said) => {
+    const source = migrateRows({ schema: 2, title: "Sigma", productionTags: [{ cat: "location", name: "οδοσ" }],
+      rows: [{ id: "r1", visualText: "", audioText: "on the " + said + " now", status: "todo" }] });
+    const md = buildMarkdownProject(exportDocumentOf(source));
+    const edited = md.replace(/^(\| 01 \|.*) now /m, "$1 right now ");
+    assert.notEqual(edited, md);
+    return (await applyMarkdownProject(parseMarkdownProject(edited), { noAsk: true })).rows[0].audioText;
+  };
+  const kept = await reopened("ΟΔΟΣ");
+  assert.deepEqual(labels(kept), [["location", "οδοσ", "ΟΔΟΣ"]]);
+  assert.equal(kept, (await reopened("οδοσ")).replace(">οδοσ<", ">ΟΔΟΣ<"));
 });
 
 function visualCell(id = "r1") { return document.querySelector(`#rows .row[data-id="${id}"] .visual-cell .cell-editable`); }

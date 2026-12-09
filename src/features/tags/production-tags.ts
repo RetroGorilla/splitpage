@@ -728,6 +728,11 @@ export function applyTag() {
 
   const all = (document.getElementById("tag-all") as HTMLInputElement).checked;
   const phrase = pendingTag.quotedText;
+  // why: a ruled label writes its name over the words, and a name stops at 80 characters
+  if (isRuledTagCategory(cat) && Array.from(phrase.trim()).length > 80) {
+    (showToast as NonNullable<typeof showToast>)("That is too long to be a tag's name.", "warn");
+    return;
+  }
   const ctx = pendingTag;
   closeTagComposer();
 
