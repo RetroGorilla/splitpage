@@ -120,7 +120,8 @@ export function renameTagCommand(tag: TagRef, newName: string, planner: TagRenam
       const changes = withFields(rewriteChanges(rewrites, true), ["productionTags", "brollShots"], true);
       return planByTrial("retag", doc, changes, function (live) {
         const relabelled = applyRewrites(live, rewrites, stamps);
-        const renamed = renameRegistryTag(live, tag.cat, tag.name, newName);
+        let renamed = renameRegistryTag(live, tag.cat, tag.name, newName);
+        planned.cascade.forEach(function (step) { if (renameRegistryTag(live, step.cat, step.from, step.to)) renamed = true; });
         return relabelled || renamed;
       });
     }

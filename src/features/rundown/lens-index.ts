@@ -36,6 +36,13 @@ export function lensIndexMap(ref: IndexRef, x: number, trackWidth: number, beats
 
 type LayoutAt = (index: number, anchor: number) => readonly number[];
 
+export function lensFocusFit(index: number, x: number, layout: LayoutAt, beats: number, width: number): readonly number[] {
+  const knots = layout(index, x);
+  const i = clamp(Math.floor(index), 0, beats - 1);
+  const shift = Math.max(0, -(knots[i] as number)) - Math.max(0, (knots[i + 1] as number) - width);
+  return shift ? layout(index, lensPointAt(knots, index) + shift) : knots;
+}
+
 export function lensIndexFit(index: number, x: number, layout: LayoutAt, beats: number, width: number): number[] {
   const q = clamp(index, 0, beats);
   const knots = layout(q, x);

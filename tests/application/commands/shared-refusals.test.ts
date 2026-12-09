@@ -46,7 +46,7 @@ const factories: Record<string, (doc: DocumentView) => Command> = {
   fileTitleCommand: doc => fileTitleCommand({ before: { title: doc.title, titleOrigin: doc.titleOrigin, titleVersion: doc.titleVersion }, title: "Changed", titleOrigin: "file", titleVersion: undefined }),
   tagCellsCommand: () => tagCellsCommand("tag", rewrites, { cat: "prop", name: "Cup" }, stamps),
   retagCommand: () => retagCommand(rewrites, stamps),
-  renameTagCommand: () => renameTagCommand({ cat: "prop", name: "Cup" }, "Mug", () => ({ rewrites: rewrites(), updated: 1, blocked: null }), stamps),
+  renameTagCommand: () => renameTagCommand({ cat: "prop", name: "Cup" }, "Mug", () => ({ rewrites: rewrites(), updated: 1, blocked: null, cascade: [] }), stamps),
   rewriteCellsCommand: () => rewriteCellsCommand("rewrite", rewrites, stamps, { needs: "edit", stamped: true }),
   importRowsCommand: () => importRowsCommand({ rows: [{ id: "R3", audioText: "Imported" }], replace: false, scan: () => { assert.fail("import scanned"); } }, stamps).command,
   restoreConflictCommand: () => restoreConflictCommand("C1", { kind: "title", title: "Changed" }, stamps),

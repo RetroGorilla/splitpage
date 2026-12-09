@@ -23,6 +23,7 @@ function createDocumentIpc({
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile
 }: DesktopDocumentIpcDependencies) {
   const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
+  const draftFileReads = new Map<string, { tabId: string; settled: Promise<void> }>();
 
   function releaseDraftPath(tab: DesktopMainTab, key: string) {
     if (pathToTabId.get(key) !== tab.id) return;
@@ -149,7 +150,14 @@ function createDocumentIpc({
         if (filePath) {
           const key = pathKey(filePath);
           take.key = key;
+          let settle = () => {};
+          const settled = new Promise<void>(resolve => { settle = resolve; });
           try {
+            // why: another tab's read of this file may still fail and free it; until it ends, "open elsewhere" is not known
+            for (let read = draftFileReads.get(key); read && read.tabId !== tab.id && pathToTabId.get(key) === read.tabId; read = draftFileReads.get(key)) {
+              await read.settled;
+              if (!current()) return null;
+            }
             const owner = pathToTabId.get(key);
             if (!fs.statSync(filePath).isFile()) {
               taken.fileProblem = "unreadable";
@@ -157,6 +165,7 @@ function createDocumentIpc({
               taken.fileProblem = "open-elsewhere";
             } else {
               pathToTabId.set(key, tab.id);
+              draftFileReads.set(key, { tabId: tab.id, settled });
               const id = fileIds.register(filePath);
               const file = await readFileEntry(id, filePath);
               if (!current() || pathToTabId.get(key) !== tab.id) return null;
@@ -173,6 +182,8 @@ function createDocumentIpc({
             taken.fileProblem = err && (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable";
           } finally {
             if (current() && !taken.file) releaseDraftPath(tab, key);
+            if (draftFileReads.get(key)?.settled === settled) draftFileReads.delete(key);
+            settle();
           }
         }
         if (typeof taken.previousSession !== "string") taken.previousSession = draftsPreviousSession();

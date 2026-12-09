@@ -1,7 +1,7 @@
 import { ROW_STATUSES, rowStatus } from "../../core/production/looks.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { contentMemo } from "../../core/document/memo.ts";
-import { escapeHtml, unitSafePrefix } from "../../core/document/text-policy.ts";
+import { escapeHtml, graphemeSafePrefix } from "../../core/document/text-policy.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { toPlainText } from "../../core/text/projections.ts";
 import { brollCountIn } from "../../core/production/broll.ts";
@@ -9,7 +9,7 @@ import { cssAttr } from "../common/dom.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { RundownControls } from "./actions.ts";
-import { lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
+import { lensFocusFit, lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
 import type { IndexRef } from "./lens-index.ts";
 import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
@@ -224,20 +224,28 @@ export function rundownRestLayout(
   };
 }
 
-const TICK_STEPS: readonly TickStep[] = [[5, 15], [10, 30], [15, 60], [30, 120], [60, 300], [120, 600], [300, 1800], [600, 3600]];
+const TICK_STEPS: readonly TickStep[] = [
+  [5, 15], [10, 30], [15, 60], [30, 120], [60, 300], [120, 600], [300, 1800], [600, 3600],
+  [1800, 7200], [3600, 21600], [10800, 43200], [21600, 86400]
+];
 const LABEL_MIN_GAP_PX = 56;
 const TICK_MIN_GAP_PX = 6;
 const LABEL_ROOM_PX = 34;
 
+function tickStepFits(step: TickStep, pxPerSecond: number): boolean {
+  return step[1] * pxPerSecond >= LABEL_MIN_GAP_PX && step[0] * pxPerSecond >= TICK_MIN_GAP_PX;
+}
+
+function tickStep(pxPerSecond: number): TickStep {
+  for (const step of TICK_STEPS) if (tickStepFits(step, pxPerSecond)) return step;
+  let step = TICK_STEPS[TICK_STEPS.length - 1] as TickStep;
+  while (!tickStepFits(step, pxPerSecond)) step = [step[0] * 2, step[1] * 2];
+  return step;
+}
+
 export function rundownTicks(spanSeconds: number, pxPerSecond: number, widthPx: number, timeX?: TimeMap | null): Tick[] {
   if (!(pxPerSecond > 0)) return [];
-  let step = TICK_STEPS[TICK_STEPS.length - 1] as TickStep;
-  for (let i = 0; i < TICK_STEPS.length; i++) {
-    if ((TICK_STEPS[i] as TickStep)[1] * pxPerSecond >= LABEL_MIN_GAP_PX && (TICK_STEPS[i] as TickStep)[0] * pxPerSecond >= TICK_MIN_GAP_PX) {
-      step = TICK_STEPS[i] as TickStep;
-      break;
-    }
-  }
+  const step = tickStep(pxPerSecond);
   const out: Tick[] = [];
   let lastLabel = -Infinity;
   for (let s = 0; s <= spanSeconds; s += step[0]) {
@@ -468,7 +476,7 @@ function beatSnippet(row: BeatRow): string {
   if (!state.snippetOf) {
     state.snippetOf = contentMemo(function (html) {
       const text = toPlainText(ports.text.cellOf(html)).replace(/\s+/g, " ").trim();
-      return unitSafePrefix(text, 90);
+      return graphemeSafePrefix(text, 90);
     }, ports.text.cacheSeal);
   }
   return state.snippetOf(row.audioText || "") || state.snippetOf(row.visualText || "");
@@ -603,7 +611,8 @@ export function renderRundown(): void {
   }
 
   const current = state.currentRowId && rows.some(function (r) { return r.id === state.currentRowId; }) ? state.currentRowId : null;
-  const tabRow = current || (rows[0] as BeatRow).id;
+  const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
+  const tabRow = (keyed && rows.some(function (r) { return r.id === keyed; }) ? keyed : null) || current || (rows[0] as BeatRow).id;
   let html = "";
   blocks.forEach(function (b, i) {
     html += state.minimized
@@ -781,10 +790,10 @@ function slots(): number[] {
   return state.base.X as number[];
 }
 
-function lensTarget(): number[] {
+function lensTarget(): readonly number[] {
   if (!state.lens.on) return slots();
   const layout = (index: number, anchor: number): number[] => rundownLensIndex(slots(), index, anchor, lensOpts());
-  return state.lens.src === "focus" ? layout(state.lens.p, state.lens.a) :
+  return state.lens.src === "focus" ? lensFocusFit(state.lens.p, state.lens.a, layout, state.base.n, state.base.W) :
     lensIndexFit(state.lens.p, state.lens.a, layout, state.base.n, state.base.W);
 }
 

@@ -426,6 +426,31 @@ test("b-roll sheet: select mode, bulk Mark Filmed, Done and onExitSelect", () =>
   assert.equal(f.list.querySelectorAll(".broll-sheet-select:checked").length, 0, "leaving select mode clears the selection");
 });
 
+test("b-roll sheet: the bulk bar and its notices count picks the search hides", () => {
+  const f = fixture();
+  f.startSelect();
+  f.row("gulls").click();
+  f.row("kite").click();
+  f.state.query = "close-up";
+  f.render();
+  assert.deepEqual(f.rows().map(r => r.dataset["id"]), ["kite"]);
+  const bar = f.bulk();
+  assert.ok((bar.textContent ?? "").startsWith("2 selected, 1 not shown"), bar.textContent ?? "");
+  (f.q(bar, ".broll-sheet-bulk-filmed") as HTMLButtonElement).click();
+  assert.equal(f.stored("gulls").status, "shot", "the hidden pick is still marked");
+  assert.equal(f.stored("kite").status, "shot");
+  assert.equal(f.notices.shown.at(-1)?.message, "Marked 2 shots filmed, 1 not shown.");
+  const again = f.bulk();
+  assert.equal(f.q(again, ".broll-sheet-bulk-filmed").textContent, "Mark To film");
+  (f.q(again, ".broll-sheet-bulk-filmed") as HTMLButtonElement).click();
+  assert.equal(f.stored("gulls").status, "unshot");
+  assert.equal(f.stored("kite").status, "unshot");
+  assert.equal(f.notices.shown.at(-1)?.message, "Marked 2 shots to film, 1 not shown.");
+  f.state.query = "";
+  f.render();
+  assert.ok(/^2 selected(?!,)/.test(f.bulk().textContent ?? ""), "nothing hidden, nothing to say");
+});
+
 test("b-roll sheet: the inline form adds a shot and opens it", () => {
   const f = fixture();
   (f.q(f.list, ".broll-sheet-add") as HTMLButtonElement).click();

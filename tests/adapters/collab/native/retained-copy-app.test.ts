@@ -17,7 +17,7 @@ import { createMemoryBackend, intern, persist, setBackend } from "../../../../sr
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
 import { currentDocument } from "../../../../src/bootstrap/wiring/session-owner.ts";
-import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
+import { collaborationSnapshot, retrySharedLocalWrite } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { actions } from "../../../../src/bootstrap/wiring/ports/actions.ts";
 import { sharedUndoRoute } from "../../../../src/bootstrap/wiring/undo.ts";
 import { openDocument } from "../../../../src/bootstrap/wiring/transition-owners.ts";
@@ -1065,12 +1065,14 @@ for (const peerAction of ["edit", "remove"] as const) {
       assert.deepEqual(collaborationSnapshot().offlineClashes, []);
     } else {
       await kit.until(() => {
-        const { localPending, relay } = collaborationSnapshot();
-        return relay.firstSyncDone && relay.pendingChangeCount === 0 && !localPending || undefined;
+        const { firstSyncDone, pendingChangeCount } = collaborationSnapshot().relay;
+        return firstSyncDone && pendingChangeCount === 0 || undefined;
       });
+      // why: relay acknowledgement can enqueue a journal-only write after the local-save flag clears.
+      await retrySharedLocalWrite();
       const rows = [{ id: "r1", audioText: "A new document" }];
       const file = new File([JSON.stringify({ schema: 2, title: "Replacement", rows })], "replacement.splitpage");
-      await openDocument({ kind: "file", file, handle: null });
+      assert.equal(await openDocument({ kind: "file", file, handle: null }), true);
       assert.equal(currentDocument()?.title, "Replacement");
       assert.equal(dialog.hidden, true);
       assert.equal(screen().dialog, false);

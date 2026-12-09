@@ -1,4 +1,6 @@
-import { addNoticeEffects, currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
+import { cleanMarks, orderedMarks, sameMarks } from "../../../core/text/runs.ts";
+import type { Marks } from "../../../core/text/runs.ts";
+import { addNoticeEffects,currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
 import type { NativeNoticePeriods } from "./notice-effects.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
 import { deepFrozen, sameNativeValue } from "./values.ts";
@@ -76,9 +78,16 @@ function isStrings(value: unknown): boolean {
   return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
+// why: a saved run with a malformed mark keeps its text and the marks Put it back accepts,
+// so it stays readable and restorable and the other saved edits still load
+function keepCleanMarks(run: Record<string, unknown>): true {
+  const clean = orderedMarks(cleanMarks(run.marks, false));
+  if (!isRecord(run.marks) || !sameMarks(clean, orderedMarks(run.marks as Marks))) run.marks = clean;
+  return true;
+}
+
 function isRuns(value: unknown): boolean {
-  return Array.isArray(value) && value.every(run => isRecord(run) && typeof run.text === "string"
-    && isRecord(run.marks) && (run.marks.innerTags === undefined || isStrings(run.marks.innerTags)));
+  return Array.isArray(value) && value.every(run => isRecord(run) && typeof run.text === "string" && keepCleanMarks(run));
 }
 
 function isReadBeat(value: unknown): value is NativeReadBeat {

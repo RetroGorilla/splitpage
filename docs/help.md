@@ -774,6 +774,15 @@ your saved caret. <kbd>Esc</kbd> or a click outside closes the menu without
 changing the script. With selected words, choosing a category labels those words.
 To type inside a finished tag, open it with **Edit tag** first.
 
+In the Audio column or Writer narration, select words and press **Tag** to
+choose a category and a name. For Prop, Location, Cast and Gear, the tagged
+words are the item's name: when the name differs from the selected words by
+more than letter case, the words are replaced with it. Select "mugs", choose
+Prop and **blue mug**, and the script reads `blue mug`. **Label every matching
+mention** does the same for each mention. One <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+brings your words back and removes the label. Music/SFX and VFX labels keep
+your words.
+
 - <kbd>Tab</kbd> (on a phone, tap the note under the box) makes them one
   tag.
 - When a matching name already exists in that category, a completion appears

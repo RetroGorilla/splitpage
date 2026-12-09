@@ -9,6 +9,7 @@ import type { MergeReport } from "../../../src/features/merge/banner.ts";
 import { fakeNotices } from "../fakes.ts";
 import { heldTimers, viewHarness } from "../view-harness.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
+import { mergeStates } from "../../../src/core/merge-states.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
 import type { TagSide } from "../../../src/core/merge/text-field.ts";
@@ -51,7 +52,7 @@ test("a merge offer whose session becomes shared while the file is parsed reads 
     place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
     pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
     files: { parse: (file, options) => { calls.push(["parse", file, options]); return parsed; } },
-    recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context")
+    recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"), merge: { preview: unused("merge") }
   };
   const owner = startLocalMerge(ports);
   disposers.push(owner.dispose);
@@ -78,7 +79,8 @@ for (const action of ["offer", "open", "confirm", "cancel"] as const) {
       capability: SHARED, entryCapability: SHARED, notices: notices.notices, document: { current: unused("current") }, session: { mergeBase: unused("base") },
       place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
       pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
-      files: { parse: unused("parse") }, recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context")
+      files: { parse: unused("parse") }, recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"),
+      merge: { preview: unused("merge") }
     };
     const owner = startLocalMerge(ports);
     disposers.push(owner.dispose);
@@ -111,7 +113,13 @@ for (const [mode, action] of [["shared", "confirm"], ["shared", "cancel"], ["sta
       entry: { migrate: raw => { calls.push(["migrate"]); return migrateRows(raw, fakeMigration().ports); } },
       files: { parse: async () => ({ state: migrateRows({ docId: "d11111111111111111111111111111111", title: "Mine", rows: [] }, fakeMigration().ports) }) },
       recovery: { applyStashedWork: (disk) => { calls.push(["apply"]); return { state: disk, report: null, snapshot: null }; } },
-      textMergeContext: (base, mine, theirs) => textMergeContext(html => (html ? [{ text: html, marks: {} }] : []), base as TagSide | null, mine as TagSide, theirs as TagSide)
+      textMergeContext: (base, mine, theirs) => textMergeContext(html => (html ? [{ text: html, marks: {} }] : []), base as TagSide | null, mine as TagSide, theirs as TagSide),
+      merge: { preview: ({ base, mine, theirs }) => {
+        const migration = fakeMigration();
+        const entry = (raw: unknown) => migrateRows(raw, migration.ports);
+        return mergeStates(base ? entry(base) : null, entry(mine), entry(theirs), { migrate: migration.ports, ids: migration.ids,
+          decode: html => (html ? [{ text: html, marks: {} }] : []), clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+      } }
     };
     const owner = startLocalMerge(ports);
     disposers.push(owner.dispose);

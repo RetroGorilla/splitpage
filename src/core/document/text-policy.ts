@@ -56,6 +56,17 @@ export function unitSafePrefix(s: string, max: number): string {
   return s.slice(0, end);
 }
 
+export function graphemeSafePrefix(s: string, max: number): string {
+  if (s.length <= max) return s;
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return unitSafePrefix(s, max);
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) {
+    if (index + segment.length > max) break;
+    end = index + segment.length;
+  }
+  return s.slice(0, end);
+}
+
 export function cappedLongText(s: string, max: number): string {
   return codePointPrefix(withoutLoneSurrogates(s), max);
 }

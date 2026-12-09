@@ -90,6 +90,7 @@ function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el i
 export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   const writers = createBrollShotWriters(ports);
   let ctx: BrollSheetRenderContext | null = null;
+  let shownIds: ReadonlySet<string> | null = null;
   let group: SheetGroup = "scene";
   let columns: TableColumnController | null = null;
   let listeners: (() => void)[] = [];
@@ -443,6 +444,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const live = new Set(all.map(e => e.id));
     for (const id of [...selection]) if (!live.has(id)) selection.delete(id);
     const shown = all.filter(e => inScope(e, c.scope) && matches(e, c.query));
+    shownIds = new Set(shown.map(e => e.id));
     const order = layout().order;
 
     const root = document.createElement("div");
@@ -490,9 +492,12 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       const all = writers.entries();
       const chosen = all.filter(e => selection.has(e.id));
       const allFilmed = chosen.length > 0 && chosen.every(e => e.status === "shot");
+      const visible = shownIds;
+      const notShown = visible ? chosen.filter(e => !visible.has(e.id)).length : 0;
+      const hiddenNote = notShown ? ", " + notShown + " not shown" : "";
       const bar = document.createElement("div");
       bar.className = "bulk-bar broll-sheet-bulk";
-      bar.innerHTML = '<strong>' + chosen.length + '</strong> selected' +
+      bar.innerHTML = '<strong>' + chosen.length + '</strong> selected' + hiddenNote +
         '<button type="button" class="sheet-button broll-sheet-bulk-filmed"' + (chosen.length ? '' : ' disabled') + '>' +
           (allFilmed ? 'Mark To film' : 'Mark Filmed') + '</button>' +
         '<button type="button" class="sheet-button broll-sheet-bulk-done">Done</button>';
@@ -500,7 +505,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
         const ids = chosen.map(e => e.id);
         const run = writers.setShots(ids, { status: allFilmed ? "unshot" : "shot" });
         if (run.held) return;
-        if (run.changed) ports.notices.show("Marked " + plural(ids.length, "shot", "shots") + (allFilmed ? " to film." : " filmed."), "ok");
+        if (run.changed) ports.notices.show("Marked " + plural(ids.length, "shot", "shots") + (allFilmed ? " to film" : " filmed") + hiddenNote + ".", "ok");
         ctx?.render();
       });
       bar.querySelector(".broll-sheet-bulk-done")?.addEventListener("click", () => bulk.exitSelect());
@@ -512,6 +517,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       inspector.reset();
       noteFocus = null;
       ctx = null;
+      shownIds = null;
     }
   };
 }

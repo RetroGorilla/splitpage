@@ -100,10 +100,11 @@ function createSessionRestore({
           }
 
           if (pt.source.kind === "file") {
-            let exists = false;
-            try { exists = fs.statSync(pt.source.absPath).isFile(); } catch { exists = false; }
-            if (!exists) {
-              skipped.push({ name: path.basename(pt.source.absPath), reason: "missing" });
+            let problem: "missing" | "unreadable" | null = null;
+            try { if (!fs.statSync(pt.source.absPath).isFile()) problem = "unreadable"; }
+            catch (err) { problem = (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "missing" : "unreadable"; }
+            if (problem) {
+              skipped.push({ name: path.basename(pt.source.absPath), reason: problem });
               continue;
             }
             const tab = createTab(rec.id, {

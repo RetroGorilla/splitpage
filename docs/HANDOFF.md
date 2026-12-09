@@ -609,7 +609,9 @@ tabs**.
   page's copies, and a running Save As copy, to finish (`beginSave`); then
   it asks "Save the files with this script?" (`splitpage:bundle-save-plan(fileId, names)`
   for the counts, `splitpage:bundle-save-choice(fileId, "copy" | "link")` for
-  the answer). A linked file missing from the old folder stops the save
+  the answer). The old folder is the one of the script the tab held when the
+  save dialog opened (`noteSaveTarget`), not of a script opened while it was
+  up. A linked file missing from the old folder stops the save
   before anything is written, for either answer. For Copy files, main checks
   the names the written bytes link against the new folder as one job in the
   same queue, failing the save on a clash, then writes the script and copies

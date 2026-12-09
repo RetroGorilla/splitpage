@@ -2,6 +2,7 @@ import type { DocumentLocation } from "../../application/location/document-locat
 import type { DocumentPlace } from "../../application/location/document-place.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { ApplyStashedWork } from "../../application/recovery/stashed-work.ts";
+import type { MergeInput } from "../../application/session/merge-incoming.ts";
 import type { FileConflict, FileConflicts } from "../../application/save/file-conflict.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { TextServices } from "../../application/text/services.ts";
@@ -32,6 +33,7 @@ export interface MergeReviewPorts {
   readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument };
   readonly files: { readonly parse: (file: unknown, opts: MergeFileOptions) => Promise<MergeParsedFile | null> };
   readonly recovery: { readonly applyStashedWork: ApplyStashedWork<ValidatedDocument, MergedStates> };
+  readonly merge: { readonly preview: (input: MergeInput) => MergedStates };
   readonly textMergeContext: (base: Parameters<typeof textMergeContext>[1], mine: Parameters<typeof textMergeContext>[2], theirs: Parameters<typeof textMergeContext>[3]) => TextMergeContext;
 }
 

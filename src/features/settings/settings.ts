@@ -143,7 +143,7 @@ function bodyHtml() {
       '<div class="settings-field settings-inline">' +
         '<label class="settings-label" for="settings-script-scale">Script zoom</label>' +
         '<span class="settings-inline-control"><input type="range" id="settings-script-scale" min="' + Math.round(SCRIPT_SCALE_MIN * 100) +
-          '" max="' + Math.round(SCRIPT_SCALE_MAX * 100) + '" step="10" value="' + Math.round(scale * 100) + '">' +
+          '" max="' + Math.round(SCRIPT_SCALE_MAX * 100) + '" step="1" value="' + Math.round(scale * 100) + '">' +
           '<output class="settings-value" id="settings-script-scale-out" for="settings-script-scale">' + Math.round(scale * 100) + ' %</output>' +
           '<button type="button" class="btn-outline is-small" data-settings-action="scale-reset"' + (scale === 1 ? " disabled" : "") + '>Reset to 100 %</button></span>' +
       '</div>') +
