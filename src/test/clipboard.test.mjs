@@ -220,6 +220,24 @@ test("what a paste attaches goes into the scene's gallery, each its own item (#1
   assert.deepEqual(row2.moreImages, [{ imageRef: P2, links: [{ name: "b.mov", size: 9, poster: true }] }]);
 });
 
+test("an attachment the gallery already holds is counted as had, not added, and leaves the row as it was (#1894)", () => {
+  const P1 = { sha256: "a".repeat(64), width: 4, height: 3, mime: "image/png" };
+  const P2 = { sha256: "b".repeat(64), width: 4, height: 3, mime: "image/png" };
+  const row = { id: "r1", imageRef: null };
+  attachToGallery(row, [{ kind: "video", href: "https://youtu.be/abc" }, { kind: "image", ref: P1 }, { kind: "file", name: "notes.pdf", size: 4 }]);
+  const before = JSON.stringify(row);
+  assert.deepEqual(attachToGallery(row, [{ kind: "video", href: "https://youtu.be/abc" }]),
+    { pictures: 0, videos: 0, links: ["https://youtu.be/abc"], had: { pictures: 0, videos: 1, files: 0 } });
+  assert.deepEqual(attachToGallery(row, [{ kind: "image", ref: P1 }]),
+    { pictures: 0, videos: 0, links: [], had: { pictures: 1, videos: 0, files: 0 } });
+  assert.deepEqual(attachToGallery(row, [{ kind: "file", name: "notes.pdf", size: 4 }]),
+    { pictures: 0, videos: 0, links: [], had: { pictures: 0, videos: 0, files: 1 } });
+  assert.equal(JSON.stringify(row), before);
+  assert.deepEqual(attachToGallery(row, [
+    { kind: "image", ref: P1 }, { kind: "image", ref: P2 }, { kind: "video", href: "https://youtu.be/abc" }, { kind: "video", href: "https://youtu.be/new" }
+  ]), { pictures: 1, videos: 1, links: ["https://youtu.be/abc", "https://youtu.be/new"], had: { pictures: 1, videos: 1, files: 0 } });
+});
+
 test("plain text goes in as typing, a line break as a line break", () => {
   const got = cellFromClipboard("", "one\r\ntwo", {});
   assert.equal(got.text, "one\r\ntwo");
