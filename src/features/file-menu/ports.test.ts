@@ -2,6 +2,7 @@ import "../../test/_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createExportRegistry } from "../../application/export/registry.ts";
+import type { ExportAssets } from "../../application/export/assets.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import { buildExportDocument } from "../../core/document/export-document.ts";
 import { migrateRows } from "../../core/migrate.ts";
@@ -30,6 +31,12 @@ function harness() {
   const formatListeners = new Set<() => void>();
   const exported: string[] = [];
   const effects: string[][] = [];
+  const pictures = {
+    held: [] as string[],
+    loaded: Promise.resolve([] as string[]),
+    loads: 0,
+    assets: (shas: readonly string[]): ExportAssets => ({ shas, missing: [], picture: (sha) => shas.includes(sha) ? { bytes: new Uint8Array(1), mime: "image/png" } : null })
+  };
   const ports: FileMenuExportPorts = {
     document: { current: () => current },
     text: { cellOf: () => [] },
@@ -47,6 +54,10 @@ function harness() {
       }
     },
     capture: () => captured,
+    pictures: {
+      held: () => pictures.assets(pictures.held),
+      load: () => { pictures.loads++; return pictures.loaded.then(pictures.assets); }
+    },
     preview: {
       facts: () => ({ seconds: 0, runtime: "0:00", words: 0, date: "23 October", target: null, status: { todo: 0, ready: 0, shot: 0 } }),
       beats: () => [], breakdown: () => [], shots: () => [], runs: () => [], narration: () => [],
@@ -58,9 +69,47 @@ function harness() {
     printWorkflow: () => false,
     onMenuRefresh: (listener) => { menuListeners.add(listener); return () => { menuListeners.delete(listener); }; }
   };
-  return { ports, registry, menuListeners, formatListeners, exported, effects, notices,
+  return { ports, registry, menuListeners, formatListeners, exported, effects, notices, pictures,
     loading: () => { current = null; } };
 }
+
+test("the dialog promises pictures only once their bytes load, and loads them once per opening", async () => {
+  const h = harness();
+  const sha = "a".repeat(64);
+  h.registry.defineCard({ id: "md", group: "whole", name: "Markdown", ext: ".md", icon: "i-file", purpose: "Text", pictures: true });
+  h.registry.register({ id: "md", action: "export-md", card: "md", name: "Markdown", menuLabel: "Markdown",
+    bundlesPictures: true, pictureRefs: () => [sha, sha],
+    fileName: (base, opts) => opts.imageBundle ? base + " (with images).zip" : base + ".md", build: () => ({ data: "" }) });
+  const ports: FileMenuExportPorts = { ...h.ports, fileName: (format, opts) => h.registry.byId(format)?.fileName("Trip", opts) ?? "" };
+  let arrive: (shas: string[]) => void = () => undefined;
+  h.pictures.loaded = new Promise((resolve) => { arrive = resolve; });
+  const dialog = mountExportDialog(ports);
+  const text = (id: string) => document.getElementById(id)?.textContent ?? "";
+  try {
+    assert.equal(dialog.exportFileNameFor("export-md"), "Trip.md");
+    assert.equal(h.pictures.loads, 0, "nothing loads until the dialog opens");
+    dialog.openExportDialog({ action: "export-md" });
+    assert.equal(text("export-filename"), "Trip.md");
+    assert.match(text("export-summary"), /\b2 pictures left out — not available on this computer$/);
+    document.querySelector<HTMLInputElement>('#export-formats input[value="pdf"]')?.dispatchEvent(new window.Event("change", { bubbles: true }));
+    document.querySelector<HTMLInputElement>('#export-formats input[value="md"]')?.dispatchEvent(new window.Event("change", { bubbles: true }));
+    arrive([sha]);
+    await h.pictures.loaded;
+    await Promise.resolve();
+    assert.equal(text("export-filename"), "Trip (with images).zip");
+    assert.match(text("export-summary"), /\b2 pictures in a zip beside it$/);
+    assert.equal(h.pictures.loads, 1, "one load per opening, however often the dialog repaints");
+    dialog.closeExportDialog();
+    assert.equal(dialog.exportFileNameFor("export-md"), "Trip.md", "a closed dialog keeps nothing it loaded");
+    h.pictures.held = [sha];
+    dialog.openExportDialog({ action: "export-md" });
+    assert.equal(text("export-filename"), "Trip (with images).zip", "pictures already in memory count at once");
+    assert.equal(h.pictures.loads, 2);
+  } finally {
+    dialog.dispose();
+    localStorage.clear();
+  }
+});
 
 test("the dialog runs with shared port fakes and releases its listeners and subscriptions on remount", () => {
   const h = harness();
