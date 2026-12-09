@@ -193,7 +193,13 @@ test("an inner rename the item around it cannot follow is refused with a notice 
     [[kitchen, [tagged("location", "Maya's kitchen", "Maya's kitchen")]], [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }], "Mia",
       "Not renamed: Maya's kitchen, the Location tag around Maya, does not hold Maya in the same place in every mention, so its new name is unclear."],
     [[kitchen], [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }], "Maya " + "Lopez ".repeat(12).trim(),
-      "Not renamed: Maya's kitchen, the Location tag around Maya, would get a name longer than 80 characters."]
+      "Not renamed: Maya's kitchen, the Location tag around Maya, would get a name longer than 80 characters."],
+    [[kitchen, [tagged("location", "Maya's kitchen", "Maya", "t:cast:Maya"), tagged("location", "Maya's kitchen", "'s old kitchen")]],
+      [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }], "MAYA",
+      "Not renamed: Maya's kitchen, the Location tag around Maya, has a mention that reads differently from its name."],
+    [[[...kitchen, tagged("location", "maya's Kitchen", "Maya", "t:cast:Maya"), tagged("location", "maya's Kitchen", "'s Kitchen")]],
+      [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }], "Mia",
+      "Not renamed: two mentions of Maya's kitchen, the Location tag, sit side by side and would join into one."]
   ];
   for (const [rows, tags, to, notice] of cases) {
     const h = renameFixture(rows, tags);
@@ -205,6 +211,19 @@ test("an inner rename the item around it cannot follow is refused with a notice 
       assert.deepEqual(h.doc.productionTags.map(t => t?.name), tags.map(t => t.name));
     } finally { h.mounted.dispose(); }
   }
+});
+
+test("a merge whose cascade would rename the item it keeps is refused with a notice naming the kept item", () => {
+  const run = (text: string, ...stack: string[]): Run => ({ text, marks: { tag: stack[0] as string, innerTags: stack.slice(1) } });
+  const tags = [{ cat: "prop", name: "A" }, { cat: "cast", name: "A box" }, { cat: "prop", name: "A box set" }];
+  const h = renameFixture([[run("A", "t:prop:A box set", "t:cast:A box", "t:prop:A"), run(" box", "t:prop:A box set", "t:cast:A box"), tagged("prop", "A box set", " set")],
+    [tagged("cast", "A box", "A", "t:prop:A"), tagged("cast", "A box", " box")]], tags);
+  try {
+    const key = h.keyOf("prop", "A");
+    assert.equal(saveTagRename(key, "A box set"), key);
+    assert.deepEqual(h.shown(), [["Not renamed: A box set, the Prop tag this merge keeps, holds A box and would have to be renamed too.", "warn"]]);
+    assert.deepEqual(h.doc.productionTags.map(t => t?.name), tags.map(t => t.name));
+  } finally { h.mounted.dispose(); }
 });
 
 test("in a shared script a rename still goes to the shared registry only, which refuses a tag in use as before", () => {

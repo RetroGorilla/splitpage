@@ -206,6 +206,43 @@ test("an inner rename the outer cannot follow is refused and leaves the script, 
   assert.equal((await renamedOnce("cast", "Maya", "Mia")).changed, false, "one location mention has no cast label in it");
 });
 
+test("review 1: merging Prop A into Prop A box set that encloses it keeps the kept item's name and text, and the location follows, in one step", async () => {
+  const setHtml = span("prop", "A box set", span("cast", "A box", span("prop", "A", "A") + " box") + " set");
+  await open([[setHtml, span("location", "A room", span("prop", "A", "A") + " room")]],
+    [{ cat: "prop", name: "A" }, { cat: "cast", name: "A box" }, { cat: "prop", name: "A box set" }, { cat: "location", name: "A room" }]);
+  await renamedOnce("prop", "A", "A box set");
+  assert.deepEqual(held().productionTags.map((t) => [t.cat, t.name]), [["cast", "A box"], ["prop", "A box set"], ["location", "A box set room"]]);
+  assert.equal(held().rows[0].visualText, span("prop", "A box set", span("cast", "A box", "A box") + " set"));
+  assert.equal(held().rows[0].audioText, span("location", "A box set room", span("prop", "A box set", "A box set") + " room"));
+});
+
+const kitchenSpan = (label, words, rest = "'s kitchen") => span("location", label, span("cast", "Maya", words) + rest);
+
+test("review 2: two location mentions side by side would join into one, so renaming Maya is refused untouched", async () => {
+  await open([[kitchenSpan("Maya's kitchen", "Maya") + kitchenSpan("maya's Kitchen", "maya", "'s Kitchen"), ""]],
+    [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);
+  assert.equal((await renamedOnce("cast", "Maya", "Mia")).changed, false);
+  assert.equal(productionReaders.tagsInField(held().rows[0].visualText).filter((t) => t.catId === "location").length, 2, "two boundaries stay");
+});
+
+test("reviews 3 and 4: a location mention that reads differently from its name refuses a rename or a case-only rename of Maya, keeping the bold where it was", async () => {
+  const old = span("location", "Maya's kitchen", "<strong>" + span("cast", "Maya", "Maya") + "</strong>'s old kitchen");
+  for (const to of ["Mia", "MAYA"]) {
+    await open([[old, kitchenSpan("Maya's kitchen", "Maya")]], [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);
+    const before = held().rows[0].visualText;
+    assert.equal((await renamedOnce("cast", "Maya", to)).changed, false, to);
+    assert.equal(held().rows[0].visualText, before, to);
+    assert.match(before, /<strong>[^]*Maya[^]*<\/strong>'s old kitchen/);
+  }
+});
+
+test("review 4: a case-only rename where every location mention matches changes the names' case and no words, in one step", async () => {
+  await open([[kitchenSpan("Maya's kitchen", "maya"), kitchenSpan("Maya's kitchen", "Maya", "'s  kitchen")]], [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);
+  await renamedOnce("cast", "Maya", "MAYA");
+  assert.deepEqual(held().productionTags.map((t) => t.name), ["MAYA's kitchen", "MAYA"]);
+  assert.equal(held().rows[0].visualText, span("location", "MAYA's kitchen", span("cast", "MAYA", "maya") + "'s kitchen"));
+});
+
 const CASTS = ["Tom", "Maya", "Al"];
 const NOUNS = ["van", "desk", "bike"];
 const PLACES = ["garage", "office", "yard"];
@@ -395,7 +432,7 @@ function freeMentions() {
 }
 
 test("generated: after a random rename or merge every mention of the renamed ruled item reads its name, free mentions keep their words, undo restores all", async () => {
-  const seen = { refused: 0, merged: 0, rewritten: 0, caseOnly: 0, free: 0, media: 0 };
+  const seen = { refused: 0, merged: 0, rewritten: 0, caseOnly: 0, free: 0, media: 0, castFollowed: 0, castRefused: 0 };
   for (let seed = 1; seed <= 24; seed++) {
     const r = rng(seed * 7919);
     const script = scriptOf(r);
@@ -403,7 +440,7 @@ test("generated: after a random rename or merge every mention of the renamed rul
     if (outer) script.push([span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s kitchen"), ""]);
     if (script.some((row) => row.some((html) => html.includes(VIDEO)))) seen.media++;
     await open(script, ITEMS.map(([cat, name]) => ({ cat, name })));
-    const [cat, from] = outer ? ["location", "Maya's kitchen"] : ITEMS[Math.floor(r() * ITEMS.length)];
+    const [cat, from] = outer ? ["location", "Maya's kitchen"] : seed % 8 === 4 ? ["cast", "Maya"] : ITEMS[Math.floor(r() * ITEMS.length)];
     const others = ITEMS.filter(([c, n]) => c === cat && n !== from);
     const pick = r();
     const to = pick < 0.35 && others.length ? caseOf(r, others[Math.floor(r() * others.length)][1])
@@ -411,8 +448,14 @@ test("generated: after a random rename or merge every mention of the renamed rul
     const freeBefore = freeMentions();
     const result = await renamedOnce(cat, from, to);
     const where = JSON.stringify({ seed, cat, from, to });
+    const kitchens = script.flat().join(" ");
+    const nestedMaya = /data-tag-name="Maya's kitchen"[^>]*><span[^>]*data-tag-cat="cast"/.test(kitchens);
+    const plainKitchen = /data-tag-name="Maya's kitchen"[^>]*>[^<]/.test(kitchens);
+    const castCascade = cat === "cast" && from === "Maya" && nestedMaya;
+    if (castCascade && plainKitchen) assert.equal(result.changed, false, "a kitchen mention without Maya refuses the cascade " + where);
+    if (castCascade) seen[plainKitchen ? "castRefused" : "castFollowed"]++;
     if (!result.changed) {
-      assert.equal(cat, "location", where);
+      assert.ok(cat === "location" || castCascade && plainKitchen, where);
       seen.refused++;
       continue;
     }
@@ -421,7 +464,9 @@ test("generated: after a random rename or merge every mention of the renamed rul
     if (result.before.tags.length > held().productionTags.length) seen.merged++;
     const caseOnly = normalizeTagName(from) === normalizeTagName(to);
     const around = cellsAround(result.before.rows, cat, [from, to]), after = cellsAround(result.done.rows, cat, [from, to]);
-    assert.deepEqual(after.map((c) => c.outside), around.map((c) => c.outside), "the text and other labels outside the mentions stay " + where);
+    const followed = (id) => castCascade && id === "t:location:Maya's kitchen" ? "t:location:" + kept.name + "'s kitchen" : id;
+    const expectedOutside = around.map((c) => c.outside.map((x) => x && [x[0], x[1].map(followed)]));
+    assert.deepEqual(after.map((c) => c.outside), expectedOutside, "the text and other labels outside the mentions stay, a followed outer relabelled " + where);
     if (isRuledTagCategory(cat) && !caseOnly) {
       seen.rewritten++;
       for (const words of mentions(cat, kept.name)) assert.equal(normalizeTagName(words), normalizeTagName(kept.name), where);
