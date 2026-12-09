@@ -1,7 +1,7 @@
 import { owned } from "../../features/routing/owned.ts";
 import { startRowsRender } from "../../features/rows/render.ts";
 import type { RowsRenderPorts } from "../../features/rows/render-ports.ts";
-import { documentReader } from "./ports/document.ts";
+import { documentReader, peerProjection } from "./ports/document.ts";
 import { edits, renderEditing, renderDraft, renderUndo } from "./ports/editing.ts";
 import { text, video } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
@@ -23,7 +23,7 @@ export function mountRowsRenderFeature() {
       document: documentReader, edits, text, video, sharedMedia: sharedMediaCaption, editing: renderEditing, draft: renderDraft,
       undo: renderUndo, hiding: shotHiding, scenes: sceneView, pictures, personColors,
       preferences: renderPreferences, view: tagView, notices, actions,
-      deletes: renderDeletes, tagPanel: tagPanelState, ids, production: renderProduction
+      deletes: renderDeletes, peer: peerProjection, tagPanel: tagPanelState, ids, production: renderProduction
     };
     return startRowsRender(ports);
   }, control => [

@@ -1147,11 +1147,21 @@ export function armRemoveTag(btn: Element, key: string | null) {
   ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
 }
 
-let armedTagLook: { readonly btn: Element; readonly undo: () => void } | null = null;
+interface ArmedTagLook {
+  readonly btn: Element;
+  readonly undo: () => void;
+  readonly list: string | null;
+  readonly scene: string | null;
+}
+
+let armedTagLook: ArmedTagLook | null = null;
 
 function showArmedTag(btn: Element): void {
   unarmTagLook();
-  armedTagLook = { btn, undo: armButton(btn) };
+  armedTagLook = {
+    btn, undo: armButton(btn), list: btn.closest("#production-list, #gear-list")?.id ?? null,
+    scene: btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null
+  };
 }
 
 function unarmTagLook(): void {
@@ -1160,22 +1170,26 @@ function unarmTagLook(): void {
   look?.undo();
 }
 
-function drawnTagButton(key: string): Element | null {
+function drawnTagButton(key: string, look: ArmedTagLook): Element | null {
   const person = key.indexOf("person:") === 0;
   const targets = person ? ['[data-action="person-delete"][data-person="' + cssAttr(key.slice(7)) + '"]']
     : ['[data-action="tag-remove"][data-key="' + cssAttr(key) + '"]', '[data-action="tag-delete"][data-key="' + cssAttr(key) + '"]'];
-  const selector = ["#production-panel:not([hidden]) #production-list", "#gear-panel:not([hidden]) #gear-list"]
-    .map(list => targets.map(target => list + " " + target).join(", ")).join(", ");
-  return document.querySelector(selector);
+  const lists = look.list === "gear-list" ? ["#gear-panel:not([hidden]) #gear-list"]
+    : look.list === "production-list" ? ["#production-panel:not([hidden]) #production-list"]
+    : ["#production-panel:not([hidden]) #production-list", "#gear-panel:not([hidden]) #gear-list"];
+  const copies = Array.from(document.querySelectorAll(lists.map(list => targets.map(target => list + " " + target).join(", ")).join(", ")))
+    .filter(btn => (btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null) === look.scene);
+  return copies.length === 1 ? copies[0] as Element : null;
 }
 
 function followArmedTag(): void {
-  if (!armedTagLook) return;
+  const look = armedTagLook;
+  if (!look) return;
   const key = (ports as TagPanelPorts).deletion.armedId("tag");
   if (key === null) { unarmTagLook(); return; }
-  if (armedTagLook?.btn.isConnected) return;
-  const btn = drawnTagButton(key);
-  if (btn) { armedTagLook = { btn, undo: armButton(btn) }; return; }
+  if (look.btn.isConnected) return;
+  const btn = drawnTagButton(key, look);
+  if (btn) { armedTagLook = { ...look, btn, undo: armButton(btn) }; return; }
   armedTagLook = null;
   (ports as TagPanelPorts).deletion.disarm("tag");
 }

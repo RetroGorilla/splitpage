@@ -41,6 +41,7 @@ function fixture(withBeat = false) {
     notices: notices.notices,
     actions: { invoke: (id) => ({ kind: "unknown", id }) },
     deletes: () => ({ armedId: () => null, disarm: () => {} }),
+    peer: { isPeerProjection: () => false },
     tagPanel: { setTagAddingPerson: () => {} },
     ids: { id: () => "id" },
     production: { stats: () => ({ derived: 0, flushes: 0 }), resetStats: () => {}, scan: () => {} }
@@ -228,31 +229,78 @@ test("a full repaint keeps the new scene-name box above its beat with its text a
   } finally { mounted.dispose(); }
 });
 
-test("a co-writer's full repaint keeps a beat's Delete confirmation while its armed button is drawn; other full repaints disarm it", () => {
+function armedRows() {
   document.body.innerHTML = '<div id="rows"></div><input id="doc-title">';
   const doc = fakeDocument(twoBeats());
-  let armed: string | null = null;
+  const held = { armed: null as string | null, peer: false };
   const mounted = startRowsRender({ ...fixture().ports, document: doc.document,
-    deletes: () => ({ armedId: (area) => area === "row" ? armed : null, disarm: (area) => { if (area === "row") armed = null; } }) });
+    peer: { isPeerProjection: () => held.peer },
+    deletes: () => ({ armedId: (area) => area === "row" ? held.armed : null, disarm: (area) => { if (area === "row") held.armed = null; } }) });
   const button = () => document.querySelector('#rows .row[data-id="r2"] [data-action="delete-row"]');
-  const arm = () => { armed = "r2"; button()?.classList.add("armed"); };
+  const listeners = mounted.screenListeners();
+  mounted.renderFirstDraw();
+  const arm = () => { held.armed = "r2"; button()?.classList.add("armed"); };
+  return { doc, held, mounted, button, listeners, arm, looks: () => document.querySelectorAll("#rows .armed").length };
+}
+
+test("a co-writer's full repaint keeps a beat's Delete confirmation while its armed button is drawn; other full repaints disarm it", () => {
+  const h = armedRows();
   const typed = changeSet({ cells: [{ rowId: "r1", field: "audioText" }] });
   try {
-    const listeners = mounted.screenListeners();
-    mounted.renderFirstDraw();
-    arm();
-    doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r2", audioText: "Two" }]));
-    listeners.session({ kind: "remote", changes: typed });
-    assert.equal(armed, "r2");
-    assert.equal(button()?.classList.contains("armed"), true);
-    listeners.session({ kind: "edit", changes: typed });
-    assert.equal(armed, null, "a local edit's full repaint still disarms");
-    assert.equal(document.querySelectorAll("#rows .armed").length, 0);
-    arm();
-    doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r3", audioText: "Two" }]));
-    listeners.session({ kind: "remote", changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
-    assert.equal(armed, null, "the armed beat is gone");
-  } finally { mounted.dispose(); }
+    h.arm();
+    h.doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r2", audioText: "Two" }]));
+    h.held.peer = true;
+    h.listeners.session({ kind: "remote", changes: typed });
+    assert.equal(h.held.armed, "r2");
+    assert.equal(h.button()?.classList.contains("armed"), true);
+    h.held.peer = false;
+    h.listeners.session({ kind: "remote", changes: typed });
+    assert.equal(h.held.armed, null, "the user's own change, published as remote in a shared script, disarms");
+    assert.equal(h.looks(), 0);
+    h.arm();
+    h.listeners.session({ kind: "edit", changes: typed });
+    assert.equal(h.held.armed, null, "a local edit's full repaint still disarms");
+    assert.equal(h.looks(), 0);
+    h.arm();
+    h.held.peer = true;
+    h.doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r3", audioText: "Two" }]));
+    h.listeners.session({ kind: "remote", changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
+    assert.equal(h.held.armed, null, "the armed beat is gone");
+  } finally { h.mounted.dispose(); }
+});
+
+test("a co-writer's change to the armed beat's text disarms it, with no look left behind", () => {
+  const h = armedRows();
+  try {
+    h.arm();
+    h.held.peer = true;
+    h.doc.replace(twoBeats([{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two!" }]));
+    h.listeners.session({ kind: "remote", changes: changeSet({ cells: [{ rowId: "r2", field: "audioText" }] }) });
+    assert.equal(h.held.armed, null);
+    assert.equal(h.looks(), 0);
+  } finally { h.mounted.dispose(); }
+});
+
+test("a status repaint of the armed beat puts the look back for a co-writer's change and disarms for the user's own", () => {
+  const h = armedRows();
+  const status = changeSet({ cells: [{ rowId: "r2", field: "status" }] });
+  const withStatus = (value: string) => twoBeats([{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two", status: value } as { id: string; audioText: string }]);
+  try {
+    h.arm();
+    const before = h.button();
+    h.held.peer = true;
+    h.doc.replace(withStatus("shot"));
+    h.listeners.session({ kind: "remote", changes: status });
+    assert.notEqual(h.button(), before, "the gutter was replaced");
+    assert.equal(h.held.armed, "r2");
+    assert.equal(h.button()?.classList.contains("armed"), true);
+    assert.equal(h.button()?.textContent, "Click again to delete");
+    h.held.peer = false;
+    h.doc.replace(withStatus("ready"));
+    h.listeners.session({ kind: "remote", changes: status });
+    assert.equal(h.held.armed, null);
+    assert.equal(h.looks(), 0);
+  } finally { h.mounted.dispose(); }
 });
 
 test("a legacy embedded picture draws in the gallery tile, not the empty Attach button (#1307)", () => {

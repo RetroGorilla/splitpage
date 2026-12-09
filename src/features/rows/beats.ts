@@ -198,6 +198,7 @@ function armDelete(btn: Element, id: string) {
   document.querySelectorAll(".gutter-btn.danger.armed").forEach(disarmDeleteButton);
   (ports as BeatPortUse).deletes.arm("row", id, function () {
     disarmDeleteButton(btn);
+    document.querySelectorAll(".gutter-btn.danger.armed").forEach(disarmDeleteButton);
   }, function () { armDeleteButton(btn); });
 }
 

@@ -7,6 +7,7 @@ import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { deleteConfirmation } from "../bootstrap/wiring/production-editing-owners.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { openProductionPanel } from "../features/tags/panels.ts";
+import { findOrAddPerson } from "../features/tags/production-tags.ts";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -114,6 +115,89 @@ test("a beat that replaces the armed one at the same position is not deleted by 
   assert.equal(armed("row"), replacement);
 });
 
+const armedLook = () => document.querySelectorAll("#rows .gutter-btn.danger.armed").length;
+const undoKey = () => $('#rows .cell-editable[data-field="audioText"][data-id="r1"]')
+  .dispatchEvent(new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+test("the user's own Add beat in a shared script disarms a beat's Delete confirmation", async t => {
+  await enter(t);
+  deleteButton("r2").click();
+  $('[data-action="add-row"]').click();
+  await settle();
+  assert.equal(ids().length, 3, "the beat was added");
+  assert.equal(armed("row"), null);
+  assert.equal(armedLook(), 0);
+});
+
+test("the user's own Undo in a shared script disarms a beat's Delete confirmation", async t => {
+  await enter(t);
+  $('[data-action="add-row"]').click();
+  await settle();
+  assert.equal(ids().length, 3);
+  deleteButton("r2").click();
+  assert.equal(armed("row"), "r2");
+  undoKey();
+  await settle();
+  assert.deepEqual(ids(), ["r1", "r2"], "the undo took the added beat away");
+  assert.equal(armed("row"), null);
+  assert.equal(armedLook(), 0);
+});
+
+const STATUS = { kind: "beat", id: "r2", field: "status" };
+
+test("a co-writer's status change on the armed beat keeps the confirmation and its look, and the second press deletes", async t => {
+  await enter(t);
+  deleteButton("r2").click();
+  const before = deleteButton("r2");
+  assert.equal(hook.nativePeer.field(STATUS, "shot").kind, "written");
+  await settle();
+  assert.equal(currentDocument().rows[1].status, "shot");
+  assert.notEqual(deleteButton("r2"), before, "the gutter was redrawn");
+  assert.equal(armed("row"), "r2");
+  assert.equal(deleteButton("r2").classList.contains("armed"), true);
+  deleteButton("r2").click();
+  await settle();
+  assert.deepEqual(ids(), ["r1"]);
+});
+
+test("the user's own status change on the armed beat disarms it, and the next press only asks again", async t => {
+  await enter(t);
+  deleteButton("r2").click();
+  $('#rows [data-action="cycle-status"][data-id="r2"]').click();
+  await settle();
+  assert.notEqual(currentDocument().rows[1].status ?? "todo", "todo", "the status changed");
+  assert.equal(armed("row"), null);
+  assert.equal(armedLook(), 0);
+  deleteButton("r2").click();
+  await settle();
+  assert.deepEqual(ids(), ["r1", "r2"]);
+  assert.equal(armed("row"), "r2");
+});
+
+test("a co-writer typing in the armed beat disarms it, and the next press only asks again", async t => {
+  await enter(t);
+  deleteButton("r2").click();
+  assert.equal(hook.nativePeer.type("r2", 0, "Y").kind, "written");
+  await settle();
+  assert.match(currentDocument().rows[1].audioText, /^Y/);
+  assert.equal(armed("row"), null);
+  assert.equal(armedLook(), 0);
+  deleteButton("r2").click();
+  await settle();
+  assert.deepEqual(ids(), ["r1", "r2"]);
+  assert.equal(armed("row"), "r2");
+});
+
+test("a co-writer splitting the armed beat disarms it", async t => {
+  await enter(t);
+  deleteButton("r2").click();
+  assert.equal(hook.nativePeer.split("r2", 3).kind, "written");
+  await settle();
+  assert.equal(ids().length, 3, "the beat was split");
+  assert.equal(armed("row"), null);
+  assert.equal(armedLook(), 0);
+});
+
 const COMMENTS = () => [{ id: "c1", rowId: "r2", field: "audioText", author: getEditorName(), body: "Cut this?" }];
 const commentDelete = () => $('#comments-list [data-action="delete-comment"][data-id="c1"]');
 
@@ -195,6 +279,21 @@ test("a crew member's Remove confirmation survives a co-writer's keystroke and t
   personDelete().click();
   await settle();
   assert.deepEqual(currentDocument().people, []);
+});
+
+test("the user's own Undo in a shared script disarms a crew member's Remove confirmation", async t => {
+  await enter(t, TAGS);
+  assert.ok(findOrAddPerson("Sam"));
+  await settle();
+  assert.equal(currentDocument().people.length, 2);
+  production("person");
+  personDelete().click();
+  assert.equal(armed("tag"), "person:p1");
+  undoKey();
+  await settle();
+  assert.deepEqual(currentDocument().people.map(person => person.id), ["p1"], "the undo took Sam away");
+  assert.equal(armed("tag"), null);
+  assert.equal(document.querySelectorAll("#production-list .armed").length, 0);
 });
 
 test("a crew member's Remove confirmation is disarmed when the co-writer removes that person", async t => {
