@@ -3,7 +3,7 @@ import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { prepContext, prepSceneKey, renderProductionOutline } from "./outline.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
-import type { RemoveTagPorts } from "../../application/commands/production-actions.ts";
+import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
@@ -41,7 +41,8 @@ import type { RecordCommandRun, SharedRecordBuild } from "../../application/comm
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
-import { retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
+import { renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
+import type { TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
 
 import { removeTag, renameTag } from "../../application/commands/production-actions.ts";
 import { rewrittenCopies } from "../../application/commands/document-edit.ts";
@@ -50,7 +51,7 @@ import { rewrittenCopies } from "../../application/commands/document-edit.ts";
 export let IS_TOUCH: boolean | undefined;
 
 let ports: TagPanelPorts | null = null;
-let tagEditPorts: RemoveTagPorts | null = null;
+let tagEditPorts: (RemoveTagPorts & RenameTagPorts) | null = null;
 
 function safeId(id: unknown, prefix: string) {
   return safeIdFrom(id, prefix, (ports as TagPanelPorts).ids);
@@ -1505,6 +1506,11 @@ export function saveTagRename(key: string | null, renamed: string): string | nul
   return result;
 }
 
+function renameBlockedNotice(name: string, inner: { readonly cat: string; readonly name: string }): string {
+  const cat = TAG_CATEGORIES.find(c => c.id === inner.cat);
+  return "Not renamed: the new name must include " + inner.name + ", the " + (cat ? cat.label + " " : "") + "tag inside " + name + ".";
+}
+
 function renameOnce(key: string | null, renamed: string, quiet: boolean): { readonly key: string | null; readonly wrote: TypedWrite } {
   const item = findTagByKey(key);
   if (!item) {
@@ -1533,14 +1539,26 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
     wrote = heldWrite(run);
     return run.changed;
   };
+  let planned: TagRenamePlan | null = null;
+  const edit = tagEditPorts as RemoveTagPorts & RenameTagPorts;
   const changed = native ? recordRename(native.renameTag(item.id, clean))
-    : renameTag(item.cat.id, item.name, renamed, { ...(tagEditPorts as RemoveTagPorts), run: command => recordRename(editRecords(() => command, quiet)) });
+    : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
+      const plan = edit.renames(tag, toName);
+      return doc => (planned = plan(doc));
+    } });
+  const blocked = changed ? null : (planned as TagRenamePlan | null)?.blocked ?? null;
+  if (blocked) {
+    wrote = "kept";
+    if (!quiet) p.notices.show(renameBlockedNotice(item.name, blocked), "warn");
+  }
+  const updated = changed ? (planned as TagRenamePlan | null)?.updated ?? 0 : 0;
   const held = isHeld(wrote);
   if (held) (ports as TagPanelPorts).view.setTagRenaming(quiet ? renaming : key);
   else if (shared) (ports as TagPanelPorts).view.setTagRenaming(null);
   if (changed) {
     (ports as TagPanelPorts).undo.breakCoalescing();
     (ports as TagPanelPorts).notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
+      (updated ? " and updated " + updated + " mention" + (updated === 1 ? "" : "s") : "") +
       (shortened ? " — the merged notes were shortened." : ""), shortened ? "warn" : "ok");
   } else {
     p.view.setTagExpanded(previousExpanded);
@@ -1712,6 +1730,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
   tagEditPorts = {
     run: command => editRecords(() => command).changed, read: (ports as TagPanelPorts).document.read, stamps: (ports as TagPanelPorts).edits.stamps,
     rewrites: (tags, toName) => retagRewrites((ports as TagPanelPorts).text, tags, toName),
+    renames: (tag, toName) => renameRewrites((ports as TagPanelPorts).text, tag, toName),
     mentions: (doc, tags) => retagMentions((ports as TagPanelPorts).text, doc, tags)
   };
   document.addEventListener("click", onTagMenuClick);

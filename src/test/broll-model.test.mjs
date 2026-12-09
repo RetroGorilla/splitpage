@@ -20,10 +20,10 @@ import { productionReaders } from "../bootstrap/document-ports.ts";
 import { randomIds } from "../adapters/identity/ids.ts";
 import { removeBrollProp, renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { retagRewrites as planRetagRewrites } from "../application/commands/tag-rewrites.ts";
+import { renameRewrites } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
-const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 
 import { buildBreakdownCsv, buildBrollCsv } from "../adapters/formats/csv.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
@@ -563,7 +563,7 @@ test("renaming a prop in the breakdown carries through to the shots that need it
   const s = propsDoc();
   addBrollProp("b2", "Kettle");
   const id = s.brollShots[1].props[0].id;
-  assert.ok(renameTag("prop", "Kettle", "Whistling kettle", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+  assert.ok(renameTag("prop", "Kettle", "Whistling kettle", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
   assert.deepEqual(s.brollShots[1].props, [{ id: id, name: "Whistling kettle" }]);
   assert.deepEqual(shotsBy()["prop whistling kettle"], ["A.2.1 drone over the pier"]);
 });
@@ -572,7 +572,7 @@ test("renaming a prop onto another's name re-points the shots at the one it fold
   const s = propsDoc();
   addBrollProp("b2", "Kettle");
   const mug = s.productionTags.find((t) => t.name === "Red mug");
-  renameTag("prop", "Kettle", "red mug", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps });
+  renameTag("prop", "Kettle", "red mug", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps });
   assert.equal(s.productionTags.filter((t) => t.cat === "prop").length, 1);
   assert.deepEqual(s.brollShots[1].props, [{ id: mug.id, name: "Red mug" }]);
 });

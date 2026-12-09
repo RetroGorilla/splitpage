@@ -1,9 +1,11 @@
 import type { CellRewrite, RewritePlanner } from "./document-edit.ts";
 import type { DocumentView } from "../session/document-session.ts";
 import type { TextServices } from "../text/services.ts";
-import { normalizeTagName } from "../../core/document/tags.ts";
+import { isRuledTagCategory, normalizeTagName } from "../../core/document/tags.ts";
 import type { TagName } from "../../core/document/tags.ts";
-import { retagCell } from "../../core/production/tags.ts";
+import { renameTagWords } from "../../core/production/tag-rename.ts";
+import { registryEntry, retagCell } from "../../core/production/tags.ts";
+import { toHtml } from "../../core/text/html.ts";
 import { holdsMedia, namedTagId } from "../../core/text/runs.ts";
 
 type RetagText<Body> = Pick<TextServices<Body>, "cellOf" | "scriptCellOf" | "productionReaders" | "inertBody" | "retagBody" | "sanitizeHtml">;
@@ -60,6 +62,46 @@ function retagAll<Body>(text: RetagText<Body>, doc: DocumentView, tags: readonly
     found.rewrites.forEach(function (r) { latest.set(r.rowId + "\u0000" + r.field, r); });
   });
   return { mentions: mentions, rewrites: Array.from(latest.values()) };
+}
+
+export interface TagRenamePlan {
+  readonly rewrites: readonly CellRewrite[];
+  readonly updated: number;
+  readonly blocked: TagName | null;
+}
+
+export type TagRenamePlanner = (doc: DocumentView) => TagRenamePlan;
+
+function renamedName(doc: DocumentView, tag: TagName, toName: string): string {
+  const from = registryEntry(doc.productionTags, tag.cat, tag.name), into = registryEntry(doc.productionTags, tag.cat, toName);
+  return into && into !== from ? into.name : toName;
+}
+
+function renameRuled<Body>(text: RetagText<Body>, doc: DocumentView, tag: TagName, toName: string): TagRenamePlan {
+  const target = normalizeTagName(tag.name), name = renamedName(doc, tag, toName);
+  const rewrites: CellRewrite[] = [];
+  let updated = 0;
+  for (const row of doc.rows) {
+    for (const field of TAGGED_FIELDS) {
+      const html = htmlOf(row[field]);
+      const found = text.productionReaders.tagsInField(html).some(function (t) {
+        return t.catId === tag.cat && normalizeTagName(t.name) === target;
+      });
+      if (!found) continue;
+      const done = renameTagWords(text.scriptCellOf(html), tag.cat, target, name);
+      if ("blocked" in done) return { rewrites: [], updated: 0, blocked: done.blocked };
+      updated += done.updated;
+      rewrites.push({ rowId: row.id, field: field, html: toHtml(done.cell) });
+    }
+  }
+  return { rewrites: rewrites, updated: updated, blocked: null };
+}
+
+export function renameRewrites<Body>(text: RetagText<Body>, tag: TagName, toName: string): TagRenamePlanner {
+  return function (doc) {
+    if (isRuledTagCategory(tag.cat)) return renameRuled(text, doc, tag, toName);
+    return { rewrites: retagAll(text, doc, [tag], toName).rewrites, updated: 0, blocked: null };
+  };
 }
 
 export function retagRewrites<Body>(text: RetagText<Body>, tags: readonly TagName[], toName: string | null): RewritePlanner {

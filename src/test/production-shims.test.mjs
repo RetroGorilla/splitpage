@@ -9,10 +9,10 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { healTagRegistry, productionIndexStats, registerProductionTag } from "../features/tags/production-tags.ts";
 
 import { renameTag, newBrollRecord } from "../application/commands/production-actions.ts";
-import { retagRewrites as planRetagRewrites } from "../application/commands/tag-rewrites.ts";
+import { renameRewrites } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
-const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 import { sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { randomIds } from "../adapters/identity/ids.ts";
 import { productionIndex } from "../application/production/index-owner.ts";
@@ -97,7 +97,7 @@ test("renaming a prop renames it on every shot that needs it, not only the first
       shot("b4", "cup", { props: [{ id: "t_kettle", name: "Kettle" }] })
     ]
   });
-  assert.ok(renameTag("prop", "Kettle", "Copper kettle", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+  assert.ok(renameTag("prop", "Kettle", "Copper kettle", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
   assert.deepEqual(s.brollShots.map((r) => r.props), [
     [{ id: "t_kettle", name: "Copper kettle" }],
     [],

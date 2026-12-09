@@ -16,10 +16,10 @@ import { ensureTagIds } from "../core/document/tags.ts";
 import { isTagId } from "../core/document/tags.ts";
 import { renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { retagRewrites as planRetagRewrites } from "../application/commands/tag-rewrites.ts";
+import { renameRewrites } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
-const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 import { loadTestDocument } from "./_document.mjs";
 
 const span = (cat, name, text) =>
@@ -64,9 +64,9 @@ test("a rename keeps the id, and a rename onto an existing name folds into that 
   }));
   const mugId = currentDocument().productionTags.find((t) => t.name === "Mug").id;
   const cupId = currentDocument().productionTags.find((t) => t.name === "Cup").id;
-  assert.ok(renameTag("prop", "Mug", "Big mug", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+  assert.ok(renameTag("prop", "Mug", "Big mug", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
   assert.equal(registryEntryById(mugId).name, "Big mug");
-  assert.ok(renameTag("prop", "Big mug", "cup", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+  assert.ok(renameTag("prop", "Big mug", "cup", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
   assert.equal(registryEntryById(mugId), null);
   assert.equal(registryEntryById(cupId).name, "Cup");
   assert.equal(currentDocument().productionTags.length, 1);

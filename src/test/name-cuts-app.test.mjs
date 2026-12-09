@@ -11,10 +11,10 @@ const { render } = await import("../features/rows/render.ts");
 const { applyTag, findOrAddPerson, openTagComposer, registerProductionTag } = await import("../features/tags/production-tags.ts");
 const { renameTag } = await import("../application/commands/production-actions.ts");
 const { runDocumentEdit, sessionStamps } = await import("../bootstrap/wiring/session-owner.ts");
-const { retagRewrites: planRetagRewrites } = await import("../application/commands/tag-rewrites.ts");
+const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
 
 const retagText = portText;
-const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const { plainTagPhrase } = await import("../features/tags/plain-tag-text.ts");
 const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
 const addBrollProp = (...args) => currentBrollRecords().addBrollProp(...args);
@@ -76,7 +76,7 @@ for (const [what, c] of CASES) {
 
   test("07 renameTag: " + what + " (#344, #419)", () => {
     load();
-    assert.ok(renameTag("prop", "Kettle", c.typed(80), { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+    assert.ok(renameTag("prop", "Kettle", c.typed(80), { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
     assert.deepEqual(currentDocument().productionTags.map((t) => t.name), [c.kept(80)]);
   });
 

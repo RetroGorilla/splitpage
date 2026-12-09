@@ -24,10 +24,11 @@ import { healTagRegistry, tagsInField } from "../features/tags/production-tags.t
 
 import { removeTag, renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, readSession, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
+import { renameRewrites, retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
 const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);
 import { productionIndex } from "../application/production/index-owner.ts";
 import { zipRead } from "../adapters/formats/zip.ts";
@@ -288,7 +289,7 @@ test("renaming the item rewrites the cue's words; removing it makes the line pla
   const s = cueDoc();
   withState(s, () => {
     healTagRegistry();
-    renameTag("sound", "upbeat intro", "Main theme", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps });
+    renameTag("sound", "upbeat intro", "Main theme", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps });
     assert.equal(s.rows[1].audioText, CUE("Music: Main theme"));
     assert.equal(removeTag("sound", "door slam", { run: runDocumentEdit, read: readSession, mentions: retagMentions, rewrites: retagRewrites, stamps: sessionStamps }), 1);
     assert.equal(s.rows[0].audioText, "Welcome back.<br>SFX: door slam<br>Today, the kettle.");

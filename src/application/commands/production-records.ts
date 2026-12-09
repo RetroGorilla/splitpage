@@ -19,6 +19,7 @@ import type { Command, CommandRefusal, DocumentView, Plan } from "../session/doc
 import type { StampPorts } from "../session/ports.ts";
 import { applyRewrites, planByTrial, realRewrites, rewriteChanges, withFields } from "./document-edit.ts";
 import type { RewritePlanner } from "./document-edit.ts";
+import type { TagRenamePlanner } from "./tag-rewrites.ts";
 import { sharedRecordEdit, sharedRecordTrial, withSharedRecords } from "./shared-records.ts";
 import type { SharedRecordPorts } from "./shared-records.ts";
 
@@ -103,6 +104,26 @@ export function retagCommand(tag: TagRef, newName: string | null, planner: Rewri
       return planByTrial("retag", doc, changes, function (live) {
         const relabelled = applyRewrites(live, rewrites, stamps);
         const renamed = newName !== null && renameRegistryTag(live, tag.cat, tag.name, newName);
+        return relabelled || renamed;
+      });
+    }
+  };
+}
+
+export const TAG_RENAME_BLOCKED = "tag-rename-blocked";
+
+export function renameTagCommand(tag: TagRef, newName: string, planner: TagRenamePlanner, stamps: StampPorts): Command {
+  return {
+    name: "rename-tag",
+    needs: "edit",
+    plan: function (doc): Plan | CommandRefusal | null {
+      const planned = planner(doc);
+      if (planned.blocked) return { refused: TAG_RENAME_BLOCKED };
+      const rewrites = realRewrites(doc, planned.rewrites);
+      const changes = withFields(rewriteChanges(rewrites, true), ["productionTags", "brollShots"], true);
+      return planByTrial("retag", doc, changes, function (live) {
+        const relabelled = applyRewrites(live, rewrites, stamps);
+        const renamed = renameRegistryTag(live, tag.cat, tag.name, newName);
         return relabelled || renamed;
       });
     }
