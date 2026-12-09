@@ -141,6 +141,11 @@ export function collectTagsFromRows(rows: readonly ProductionRow[] | null | unde
   return order.map(function (k) { return groups[k] as TagGroup; });
 }
 
+export function missingRegistryTag(cat: TagCategoryId, label: string): MissingRegistryTag | null {
+  const name = cappedText(label, 80);
+  return name ? { cat, name, owner: "", notes: "", status: TAG_STATUS_IDS[0] } : null;
+}
+
 export function missingRegistryTags(
   rows: readonly ProductionRow[] | null | undefined,
   registry: RegistryList | null | undefined,
@@ -150,12 +155,12 @@ export function missingRegistryTags(
   (registry || []).forEach(function (t) { if (t && t.name) have[registryKey(t.cat, t.name)] = true; });
   const out: MissingRegistryTag[] = [];
   collectTagsFromRows(rows, readers).forEach(function (t) {
-    const name = cappedText(t.name, 80);
-    if (!name) return;
-    const key = registryKey(t.catId, name);
+    const tag = missingRegistryTag(t.catId, t.name);
+    if (!tag) return;
+    const key = registryKey(tag.cat, tag.name);
     if (have[key]) return;
     have[key] = true;
-    out.push({ cat: t.catId, name: name, owner: "", notes: "", status: TAG_STATUS_IDS[0] });
+    out.push(tag);
   });
   (rows || []).forEach(function (row) {
     TAG_FIELDS.forEach(function (field) {
@@ -163,10 +168,12 @@ export function missingRegistryTags(
         const tag = tagNameOf(id);
         const cat = tag && tagCategoryId(tag.cat);
         if (!tag || !cat) return;
-        const name = cappedText(tag.name, 80), key = registryKey(tag.cat, name);
-        if (!name || have[key]) return;
+        const record = missingRegistryTag(cat, tag.name);
+        if (!record) return;
+        const key = registryKey(record.cat, record.name);
+        if (have[key]) return;
         have[key] = true;
-        out.push({ cat: cat, name: name, owner: "", notes: "", status: TAG_STATUS_IDS[0] });
+        out.push(record);
       });
     });
   });
