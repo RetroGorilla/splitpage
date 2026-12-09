@@ -50,12 +50,18 @@ function uniformDarkBackground(body: Element, namedColors: Map<string, string>):
   return common;
 }
 
+function fromOfficeEditor(body: Element): boolean {
+  return body.querySelector('[id^="docs-internal-guid"], [class^="Mso"], [class*=" Mso"], [style*="mso-"], o\\:p') !== null;
+}
+
 export function tidyClipboardHtml(body: Element): void {
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
   if (!spans.length) return;
   const namedColors = new Map<string, string>();
-  const fragmentBackground = uniformDarkBackground(body, namedColors);
+  // why: Docs and Word only put a background on a run when the author highlighted it, so one dark colour on every
+  // run from them is a highlight, not the page colour.
+  const fragmentBackground = fromOfficeEditor(body) ? "" : uniformDarkBackground(body, namedColors);
   spans.forEach(span => {
     const wordHighlight = /(?:^|;)\s*mso-highlight\s*:\s*([\w-]+)/i.exec(span.getAttribute("style") ?? "")?.[1];
     if (wordHighlight && !/^(none|auto|transparent)$/i.test(wordHighlight)) {
