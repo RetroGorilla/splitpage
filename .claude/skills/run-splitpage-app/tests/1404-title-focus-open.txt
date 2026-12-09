@@ -7,7 +7,7 @@
 
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.H = window.__historyTest; if (F.autosave.enabled()) F.autosave.toggle(); window.__script = function (title, docId) { var doc = { schema: 2, title: title, rows: [{ id: 'r1', status: 'todo', visualText: 'Wide', audioText: 'Hello ' + title + '.' }], comments: [] }; if (docId) doc.docId = docId; return new File([JSON.stringify(doc)], title.replace(/ /g, '-') + '.splitpage'); }; return F.openFile(__script('Script A')); })()
+eval (function(){ window.F = window.__splitpageFormats; window.H = window.__historyTest; if (F.autosave.enabled()) F.autosave.toggle(); window.__script = function (title, docId, line) { var doc = { schema: 2, title: title, rows: [{ id: 'r1', status: 'todo', visualText: 'Wide', audioText: line || 'Hello ' + title + '.' }], comments: [] }; if (docId) doc.docId = docId; return new File([JSON.stringify(doc)], title.replace(/ /g, '-') + '.splitpage'); }; return F.openFile(__script('Script A')); })()
 wait F.state().title === 'Script A' && document.getElementById('doc-title').value === 'Script A'
 
 click #doc-title
@@ -36,8 +36,8 @@ click #doc-title
 key End
 type -draft
 wait F.state().title === 'Script A-draft'
-eval window.__id = F.docId(); F.openFile(__script('Script A'))
-wait F.docId() !== window.__id
+eval F.openFile(__script('Script A', null, 'Another copy.'))
+wait F.state().rows[0].audioText === 'Another copy.'
 expect F.state().title === 'Script A'
 expect document.activeElement.id == doc-title
 expect document.getElementById('doc-title').value === 'Script A'
@@ -54,8 +54,8 @@ click #writer-title
 key End
 type -draft
 wait F.state().title === 'Script A-draft'
-eval window.__id = F.docId(); F.openFile(__script('Script A'))
-wait F.docId() !== window.__id
+eval F.openFile(__script('Script A', null, 'A third copy.'))
+wait F.state().rows[0].audioText === 'A third copy.'
 expect F.state().title === 'Script A'
 expect document.activeElement.id == writer-title
 expect document.getElementById('writer-title').value === 'Script A'
@@ -63,7 +63,7 @@ key End
 press !
 wait F.state().title === 'Script A!'
 expect document.getElementById('writer-title').value === 'Script A!'
-click #btn-write
+jsclick #wr-close
 wait document.getElementById('writer').hidden
 
 eval (async function(){ var id = 'd' + 'a1'.repeat(16); await F.openFile(__script('Script A', id)); await F.openFile(new File(['Just some plain text.'], 'note.txt')); await F.openFile(__script('Script A', id)); await H.idle(); return F.docId(); })()
