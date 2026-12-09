@@ -11,8 +11,8 @@ import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeSt
 import type { NativeDeltaItem } from "./inline.ts";
 import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import { compareNativeRankedIds } from "./rank.ts";
-import { foldNativeBrollRecords, nativeRegistryRowChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
-import type { NativeRegistryRowInputs } from "./registry-projection.ts";
+import { NativeRegistryLabels } from "./registry-labels.ts";
+import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
 import { nativeBrollClaims, nativeBrollClaimField, projectNativeBrollCell, readNativeBrollLayout } from "./broll-claims.ts";
 import type { NativeBrollCellLayout } from "./broll-claims.ts";
 import type { NativeRoots } from "./roots.ts";
@@ -329,10 +329,12 @@ export class NativeScriptReader {
   private readonly seamsByRow = new Map<string, NativeNarrationSeams>();
   private readonly narrationSeamsByRow = new Map<string, readonly NativeProjectedSeam[]>();
   private readonly visualSeamsByRow = new Map<string, readonly NativeProjectedSeam[]>();
-  private registryCache: { readonly records: Registries; readonly inputs: NativeRegistryRowInputs;
+  private registryCache: { readonly records: Registries;
     readonly groups: ReadonlyMap<string, readonly string[]>;
     readonly shotAlternatives: ReturnType<typeof projectNativeRegistries>["shotAlternatives"] } | null = null;
   private tagProjection: ReturnType<typeof projectNativeTags> | null = null;
+  private registryLabels: NativeRegistryLabels | undefined;
+  private shotLines: { readonly plan: ReturnType<typeof nativeShotLinePlan>; readonly seeded: ReadonlySet<string> } | undefined;
   private closeClaims: ReturnType<typeof nativeBrollClaims> | undefined;
   private shotFold?: ReturnType<typeof foldNativeBrollRecords> | undefined;
   private visualDeltas = new WeakMap<Y.Text, readonly NativeDeltaItem[]>();
@@ -414,6 +416,7 @@ export class NativeScriptReader {
     observe(roots.shots, events => {
       this.registryCache = null;
       this.shotFold = undefined;
+      this.shotLines = undefined;
       if (!events.some(event => event.path.length === 0 || event.path.length === 1 && [...event.keys.keys()].some(nativeBrollClaimField))) return;
       this.closeClaims = undefined;
       this.visualDeltas = new WeakMap();
@@ -459,6 +462,8 @@ export class NativeScriptReader {
     this.reparse();
     if (this.structural) {
       this.registryCache = null;
+      this.registryLabels = undefined;
+      this.shotLines = undefined;
       this.restructure();
     }
     const dirtyRows = new Set<string>();
@@ -469,7 +474,11 @@ export class NativeScriptReader {
     }
     for (const id of dirtyRows) {
       const previous = this.rowCache.get(id), row = this.buildRow(id);
-      if (this.registryCache && previous && nativeRegistryRowChanged(this.registryCache.inputs, previous, row, this.brollClaims())) this.registryCache = null;
+      if (this.registryLabels?.update(row, previous)) this.registryCache = null;
+      if (this.shotLines && previous && nativeShotLinesChanged(this.shotLines.seeded, previous, row, this.brollClaims())) {
+        this.registryCache = null;
+        this.shotLines = undefined;
+      }
       this.rowCache.set(id, row);
       if (!previous || row.audioText !== previous.audioText || row.visualText !== previous.visualText) this.indexCommentAnchors(row);
       if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) {
@@ -1351,11 +1360,24 @@ export class NativeScriptReader {
     const document = { ...this.collect(null), rows, ...sections.length ? { sections } : {} };
     if (this.registryCache) return deepFrozen({ ...document, ...this.registryCache.records });
     const snapshot = { ...document, ...this.storedRegistries(null, this.tagProjection?.stored) };
-    const { inputs, groups, shotAlternatives } = projectNativeRegistries(snapshot, this.roots, () => this.rows(),
-      (tags, people) => this.tagProjection ??= projectNativeTags(tags, this.roots, people), this.brollClaims(),
-      (records, people, claims) => this.shotFold ??= foldNativeBrollRecords(records, people, claims));
+    let visible: readonly NativeReadRow[] | undefined;
+    const rowsForRegistry = () => visible ??= this.rows();
+    const claims = this.brollClaims();
+    const { groups, shotAlternatives } = projectNativeRegistries(snapshot, this.roots, rowsForRegistry, {
+      claims,
+      tags: (tags, people) => this.tagProjection ??= projectNativeTags(tags, this.roots, people),
+      shots: (records, people, claims) => this.shotFold ??= foldNativeBrollRecords(records, people, claims),
+      derivedTags: published => (this.registryLabels ??= new NativeRegistryLabels(rowsForRegistry())).derive(published),
+      shotLines: document => {
+        if (!this.shotLines) {
+          const plan = nativeShotLinePlan(document, rowsForRegistry(), claims);
+          this.shotLines = { plan, seeded: new Set(plan.create.map(shot => shot.id)) };
+        }
+        return this.shotLines.plan;
+      }
+    });
     const { people, productionTags, brollShots } = snapshot;
-    this.registryCache = { inputs, groups, shotAlternatives, records: deepFrozen({ people, productionTags, brollShots }) };
+    this.registryCache = { groups, shotAlternatives, records: deepFrozen({ people, productionTags, brollShots }) };
     return deepFrozen(snapshot);
   }
 
