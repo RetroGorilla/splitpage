@@ -22,7 +22,11 @@ export function treeOf(ref = "HEAD", repo = REPO) {
   }
 }
 
-export async function passedRun({ tree, repository, runId, get }) {
+function matchesPullRun(run, pullHead) {
+  return run.event === "pull_request" && run.status === "completed" && run.head_sha === pullHead;
+}
+
+export async function passedRun({ tree, repository, runId, get, pullHead }) {
   const name = markerName(tree);
   const { artifacts = [] } = await get(`/repos/${repository}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`);
   for (const artifact of artifacts) {
@@ -32,9 +36,20 @@ export async function passedRun({ tree, repository, runId, get }) {
     if (run.conclusion !== "success") continue;
     if (String(run.path ?? "").split("@")[0] !== WORKFLOW) continue;
     if (run.head_repository?.full_name !== repository) continue;
+    if (pullHead && !matchesPullRun(run, pullHead)) continue;
     return run;
   }
   return null;
+}
+
+export async function passedPullRun({ commit, previousRun, ...lookup }) {
+  const { repository, get } = lookup;
+  const pulls = await get(`/repos/${repository}/commits/${commit}/pulls`);
+  const pull = pulls.find((candidate) => candidate.merged_at && candidate.merge_commit_sha === commit && candidate.base?.ref === "main");
+  const pullHead = pull?.head?.sha;
+  if (!pullHead) return null;
+  if (matchesPullRun(previousRun, pullHead)) return previousRun;
+  return passedRun({ ...lookup, pullHead });
 }
 
 export function githubGet(api, token) {
@@ -55,21 +70,25 @@ if (isMain(import.meta.url)) {
   }
   const tree = treeOf();
   let tested = false;
+  let rootTested = false;
   if (args[0] === "--lookup" && tree) {
-    const { GITHUB_API_URL = "https://api.github.com", GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+    const { GITHUB_API_URL = "https://api.github.com", GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA } = process.env;
+    const lookup = { tree, repository: GITHUB_REPOSITORY, runId: GITHUB_RUN_ID, get: githubGet(GITHUB_API_URL, GITHUB_TOKEN) };
     try {
-      const run = await passedRun({ tree, repository: GITHUB_REPOSITORY, runId: GITHUB_RUN_ID, get: githubGet(GITHUB_API_URL, GITHUB_TOKEN) });
+      const run = await passedRun(lookup);
       if (run) {
         tested = true;
         console.log(`ci-tested-tree: ${run.html_url} already passed this tree (${run.event}, head ${run.head_sha})`);
+        rootTested = Boolean(await passedPullRun({ ...lookup, commit: GITHUB_SHA, previousRun: run }));
       } else {
         console.log("ci-tested-tree: no passed run of this tree, running every check");
       }
     } catch (error) {
-      console.log(`::warning::ci-tested-tree: lookup failed, running every check: ${error.message}`);
+      console.log(`::warning::ci-tested-tree: ${tested ? "pull request lookup failed, running the root tests" : "lookup failed, running every check"}: ${error.message}`);
     }
   }
   console.log(`ci-tested-tree: tree=${tree ?? "unknown"}`);
   console.log(`ci-tested-tree: tested=${tested}`);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tree=${tree ?? ""}\ntested=${tested}\n`);
+  console.log(`ci-tested-tree: root_tested=${rootTested}`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tree=${tree ?? ""}\ntested=${tested}\nroot_tested=${rootTested}\n`);
 }

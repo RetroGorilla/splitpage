@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { markerName, treeOf, passedRun, WORKFLOW } from "./ci-tested-tree.mjs";
+import { markerName, treeOf, passedRun, passedPullRun, WORKFLOW } from "./ci-tested-tree.mjs";
 
 let passed = 0;
 const failures = [];
@@ -34,12 +34,15 @@ console.log("\npassedRun():\n");
 
 const REPOSITORY = "owner/repo";
 const T = "a".repeat(40);
+const MERGE = "c".repeat(40);
+const HEAD = "d".repeat(40);
 const good = { id: 1, conclusion: "success", path: WORKFLOW, head_repository: { full_name: REPOSITORY } };
-function api(runs, artifacts) {
+function api(runs, artifacts, pulls = []) {
   const calls = [];
   const get = async (path) => {
     calls.push(path);
     if (path.startsWith(`/repos/${REPOSITORY}/actions/artifacts?`)) return { artifacts };
+    if (path === `/repos/${REPOSITORY}/commits/${MERGE}/pulls`) return pulls;
     const id = Number(path.split("/").pop());
     const run = runs.find((r) => r.id === id);
     if (!run) throw new Error("GET " + path + ": HTTP 404");
@@ -71,6 +74,32 @@ eq("a later good run is found after a bad one", await found([{ ...good, conclusi
 let threw = "";
 try { await found([], [marker(7)]); } catch (error) { threw = error.message; }
 eq("an API failure reaches the caller, which then runs every check", threw.includes("HTTP 404"), true);
+
+console.log("\npassedPullRun():\n");
+
+const pull = { merged_at: "2026-12-01T00:00:00Z", merge_commit_sha: MERGE, base: { ref: "main" }, head: { sha: HEAD } };
+const pullRun = { ...good, event: "pull_request", status: "completed", head_sha: HEAD };
+const foundPull = async ({ runs = [pullRun], artifacts = [marker(1)], pulls = [pull] } = {}) => {
+  const lookup = { tree: T, repository: REPOSITORY, runId: 99, get: api(runs, artifacts, pulls).get };
+  const previousRun = await passedRun(lookup);
+  if (!previousRun) return null;
+  return (await passedPullRun({ ...lookup, commit: MERGE, previousRun }))?.id ?? null;
+};
+eq("a completed PR run of the exact pushed tree counts", await foundPull(), 1);
+eq("a direct push with a matching marker still runs the root tests", await foundPull({ pulls: [] }), null);
+eq("an open PR with the same candidate merge SHA does not count", await foundPull({ pulls: [{ ...pull, merged_at: null }] }), null);
+eq("an associated PR merged at a different commit does not count", await foundPull({ pulls: [{ ...pull, merge_commit_sha: HEAD }] }), null);
+eq("a PR merged to another branch does not count", await foundPull({ pulls: [{ ...pull, base: { ref: "hotfix/x" } }] }), null);
+eq("a successful push run of the same tree does not count", await foundPull({ runs: [{ ...pullRun, event: "push" }] }), null);
+eq("a successful PR run of a different head does not count", await foundPull({ runs: [{ ...pullRun, head_sha: MERGE }] }), null);
+eq("a successful older trial merge of that head cannot cover a different tree", await foundPull({ artifacts: [marker(1, { name: markerName(MERGE) })] }), null);
+for (const conclusion of ["failure", "cancelled", null]) {
+  eq(`a PR run with conclusion ${conclusion} does not count`, await foundPull({ runs: [{ ...pullRun, conclusion }] }), null);
+}
+eq("a rerun still in progress does not count", await foundPull({ runs: [{ ...pullRun, status: "in_progress" }] }), null);
+eq("an earlier matching PR run can follow a newer push run in the results", await foundPull({
+  runs: [{ ...pullRun, event: "push" }, { ...pullRun, id: 2 }], artifacts: [marker(1), marker(2)]
+}), 2);
 
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 if (failures.length) {
