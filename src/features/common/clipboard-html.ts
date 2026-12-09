@@ -50,14 +50,22 @@ function uniformDarkBackground(body: Element, namedColors: Map<string, string>):
   return common;
 }
 
+const WORD_MARKS = '[class^="Mso"], [class*=" Mso"], [style*="mso-"], o\\:p';
+const WORD_COMMENT_DECLARATION = /^(mso-element:comment(-list)?|mso-special-character:comment)$/;
+const WORD_COMMENT_TARGET = /^#_mso(com|anchor)_\d+$/;
+
 function fromOfficeEditor(body: Element): boolean {
-  return body.querySelector('[id^="docs-internal-guid"], [class^="Mso"], [class*=" Mso"], [style*="mso-"], o\\:p') !== null;
+  return body.querySelector('[id^="docs-internal-guid"], ' + WORD_MARKS) !== null;
+}
+
+function isWordComment(element: Element): boolean {
+  if (WORD_COMMENT_TARGET.test(element.getAttribute("href") ?? "")) return true;
+  return (element.getAttribute("style") ?? "").split(";").some(part => WORD_COMMENT_DECLARATION.test(part.replace(/\s+/g, "").toLowerCase()));
 }
 
 export function tidyClipboardHtml(body: Element): void {
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
-  body.querySelectorAll('.MsoCommentReference, a.msocomanchor, .msocomtxt, hr.msocomoff, [style*="mso-element:comment"], ' +
-    '[style*="mso-comment-reference"], [style*="mso-special-character:comment"]').forEach(el => el.remove());
+  if (body.querySelector(WORD_MARKS)) body.querySelectorAll("[style], [href]").forEach(el => { if (isWordComment(el)) el.remove(); });
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
   if (!spans.length) return;
   const namedColors = new Map<string, string>();
