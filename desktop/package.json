@@ -40,12 +40,16 @@
     "test:voice-grace": "node test/voice-grace.test.mjs"
   },
   "devDependencies": {
-    "electron": "^45.6.0",
+    "electron": "^45.6.1",
     "electron-builder": "^26.15.3"
   },
   "overrides": {
     "app-builder-lib": {
       "minimatch": "^11.0.5",
+      "tar": "^8.1.0",
+      "@electron/rebuild": {
+        "node-gyp": "^13.2.0"
+      },
       "dir-compare": {
         "minimatch": "^3.0.5"
       },
