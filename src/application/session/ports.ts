@@ -70,8 +70,10 @@ export interface RecordsPlan {
 
 export interface ReconcilePort {
   anchors: (doc: ValidatedDocument) => number;
-  records?: ((doc: ValidatedDocument, changes: ChangeSet) => RecordsPlan | null) | undefined;
+  records?: ((doc: ValidatedDocument, changes: ChangeSet, before: EditedTextBefore) => RecordsPlan | null) | undefined;
 }
+
+export type EditedTextBefore = ReadonlyMap<string, Readonly<Record<string, string>>>;
 
 export type ReportPort = (error: unknown) => void;
 
