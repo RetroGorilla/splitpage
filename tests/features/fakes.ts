@@ -30,6 +30,7 @@ import type { SharedScriptCatalogueEntry } from "../../shared/shared-script.ts";
 import { sharedScriptKey } from "../../shared/shared-script.ts";
 import type { CollaborationReads } from "../../src/application/collaboration/state.ts";
 import type { SharedCommandGuard } from "../../src/application/session/document-edits.ts";
+import type { Workspace, WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
 
 export function fakeCollaboration(): Pick<CollaborationReads, "snapshot"> {
   return { snapshot: () => IDLE_COLLABORATION_SNAPSHOT };
@@ -235,7 +236,7 @@ export function fakeWriterPorts(initial: DocumentView) {
       selection: () => selection, paint: () => paint
     },
     undo: { breakCoalescing: () => {}, last: () => null, nextRedo: () => null, mark: () => 0, lifetime: () => state.lifetime, serial: () => state.serial },
-    panels: () => ({ closeAll: () => { calls.push(["closeAll"]); }, open: (id) => { calls.push(["openPanel", id]); } }),
+    panels: () => ({ closeAll: () => { calls.push(["closeAll"]); } }),
     preferences: () => ({ writerSize: () => state.size, setWriterSize: (size) => { state.size = size; } }),
     view: () => ({ writerOpen: () => state.open, findOpen: () => false, setWriterOpen: (open) => { state.open = open; calls.push(["setOpen", open]); } }),
     notices: notices.notices,
@@ -679,3 +680,52 @@ export function fakeSharedScriptCatalogue(initial: readonly SharedScriptCatalogu
   };
 }
 export const noSharedHistory = null;
+
+export function fakeWorkspace(initial: WorkspaceId = "split") {
+  let stored: WorkspaceId = initial;
+  let writer = false;
+  const listeners = new Set<(change: WorkspaceChange) => void>();
+  const sets: WorkspaceId[] = [];
+  const tell = (): void => { for (const listener of [...listeners]) listener({ step: writer ? "write" : stored, stored }); };
+  const workspace: Pick<Workspace, "current" | "stored" | "set" | "onChange"> = {
+    current: () => writer ? "write" : stored,
+    stored: () => stored,
+    set: (next) => { sets.push(next); if (next === stored) return; stored = next; tell(); },
+    onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }
+  };
+  return { workspace, sets, listenerCount: (): number => listeners.size, setWriter: (open: boolean): void => { writer = open; tell(); } };
+}
+
+export function fakeSidekickPanels(document: Document) {
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const panels: Pick<SidePanels, "open" | "close"> = {
+    open: (id) => {
+      opened.push(id);
+      for (const other of ["beat-panel", "comments-panel"]) { const el = document.getElementById(other); if (el) el.hidden = other !== id; }
+    },
+    close: (id) => { closed.push(id); const el = document.getElementById(id); if (el) el.hidden = true; }
+  };
+  return { panels, opened, closed };
+}
+
+export function fakeAnimations(window: Window, reduced = false) {
+  type Played = { target: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; id: string; cancelled: boolean; cancel: () => void };
+  const played: Played[] = [];
+  const proto = (window as Window & typeof globalThis).Element.prototype as Element & Record<string, unknown>;
+  Object.defineProperty(proto, "animate", { configurable: true, writable: true, value: function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+    const run: Played = { target: this, keyframes, options, id: "", cancelled: false, cancel: () => { run.cancelled = true; } };
+    played.push(run);
+    return run;
+  } });
+  Object.defineProperty(proto, "getAnimations", { configurable: true, writable: true, value: function (this: Element) {
+    return played.filter((run) => run.target === this && !run.cancelled);
+  } });
+  Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: (query: string) => ({ matches: reduced && query.includes("prefers-reduced-motion: reduce"), media: query }) });
+  return {
+    played,
+    live: (): Played[] => played.filter((run) => !run.cancelled),
+    shifts: (runs: readonly Played[]): (string | undefined)[] => runs.map((run) => run.keyframes[0]?.transform as string | undefined),
+    clear: (): void => { played.length = 0; }
+  };
+}

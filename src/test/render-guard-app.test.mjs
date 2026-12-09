@@ -10,6 +10,7 @@ import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-p
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
+window.scrollTo = function () {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 

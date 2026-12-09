@@ -205,7 +205,8 @@ function prepare(source: ValidatedDocument, ports: NativeConversionPorts) {
   return {
     meta: metaEntries(source), title: wellFormed(source.title),
     creation: [creation, { at, by }] as const, beats,
-    people: records(bags(source.people)), tags: tags.map(tag => ({ key: String(tag.id), entries: fileEntries(tag, ["id", "unmergedEdits"]),
+    people: records(bags(source.people)), tags: tags.map(tag => ({ key: String(tag.id),
+      entries: fileEntries(tag, tag.path === "" ? ["id", "unmergedEdits", "path"] : ["id", "unmergedEdits"]),
       alternatives: unmergedTagEdits(tag.unmergedEdits) })),
     shots: bags(source.brollShots).map(shot => ({ key: String(shot.id), entries: fileEntries(shot, ["id", "props"]),
       props: normalizeBrollProps(shot.props, []) })),

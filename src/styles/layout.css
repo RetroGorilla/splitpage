@@ -24,7 +24,7 @@
 }
 .topbar-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   column-gap: var(--space-16);
   height: 52px;
@@ -40,14 +40,19 @@
 .topbar-rule { flex: none; width: 1px; height: 20px; background: var(--border); }
 .toolbar {
   display: flex;
-  gap: var(--space-12);
+  gap: 10px;
   align-items: center;
   justify-content: flex-end;
+  min-width: 0;
 }
 .toolbar > .btn { flex: none; }
 .toolbar.is-width-jump .btn,
 .toolbar.is-width-jump .btn::before,
 .toolbar.is-width-jump .btn-label { transition: none !important; }
+@media (min-width: 761px) {
+  /* why: the row keeps one width whether the page's scroll bar shows or not, so views never shift it sideways */
+  .topbar-row { padding-right: calc(var(--space-20) + max(0px, var(--scrollbar-size, 0px) - (100vw - 100%))); }
+}
 @media (max-width: 999px) {
   .topbar-row { column-gap: var(--space-12); }
   .topbar-left { gap: var(--space-8); }
@@ -260,6 +265,7 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
   }
   .topbar-rule { display: none; }
   .toolbar { flex: none; gap: 0; }
+  .toolbar > #btn-command { order: -1; }
   .topbar .rundown { padding: 0 var(--space-16); }
   .col-head { display: none; }
   .row {

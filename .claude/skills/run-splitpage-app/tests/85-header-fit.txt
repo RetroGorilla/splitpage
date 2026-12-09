@@ -2,8 +2,8 @@
 #
 # Nothing in the header row may overlap at any width from 761px up — the
 # File button (the mark and the name, #166), the title, the save status,
-# each of the document's facts and your name (#identity-chip), Search
-# (#175), the panel toggles, Write and Present. (The program clock was in
+# the document's file chip, your name (#identity-chip, in the toolbar), Search
+# (#175), the four steps, Hide filmed and Beat. (The program clock was in
 # the middle of the row until #207; the script's length is at the end of
 # the rundown now, which #190's check below finds on the strip.) An overflow there is
 # not clipped and not counted in scrollWidth (it spills out of a flex-end
@@ -17,9 +17,9 @@
 # its layout is read straight out of its document (same origin).
 #
 # Then, at the widths each issue names:
-#   #183  a 60-character title ends in "…" (it is cut short: scrollWidth >
-#         clientWidth) with the whole of it as the tooltip, your name is
-#         visible, unobstructed and the element at its own centre (so it is
+#   #183  a 60-character title has the whole of it as the tooltip, your name
+#         sits in the toolbar, clear of the title's half, visible,
+#         unobstructed and the element at its own centre (so it is
 #         clickable), and clicking into the title gives the whole title back
 #   #166  opening each panel changes neither the header's height nor its
 #         left edge, nor the File button's place
@@ -32,9 +32,8 @@
 #         while a panel is open
 #   #188  an open panel's right edge is the window's, its top the row's
 #         bottom edge
-#   #175  Search is there at every width, the field on a wide window, the
-#         word and its keycaps a step down, the magnifier below 1600 and on
-#         a phone width
+#   #175  Search is there at every width, a 30px magnifier at the row's
+#         right end, 44px on a phone width
 #
 # Every `eval` is one physical line (the driver splits on newlines).
 
@@ -46,7 +45,7 @@ eval (function(){ var f=document.createElement('iframe'); f.id='hf'; f.style.css
 wait document.getElementById('hf').contentDocument && document.getElementById('hf').contentDocument.querySelectorAll('#rows .row').length > 0
 sleep 800
 
-eval (function(){ var W=window; W.__d=function(){return document.getElementById('hf').contentDocument;}; W.__w=function(){return document.getElementById('hf').contentWindow;}; W.__atNow=function(w){ document.getElementById('hf').style.width=w+'px'; W.__d().body.getBoundingClientRect(); return true; }; W.__frames=function(n){ return new Promise(function(res){ var w=W.__w(); var k=function(){ if(--n<=0) res(true); else w.requestAnimationFrame(k); }; w.requestAnimationFrame(k); }); }; W.__at=async function(w){ W.__atNow(w); await W.__frames(3); return true; }; W.__boxes=function(){ var d=W.__d(); var sel={file:'#btn-file',rule:'.topbar-rule',title:'#doc-title',save:'.save-state',search:'#btn-command',panels:'.btn-group',write:'#btn-write',present:'#btn-present'}; var out=[]; Object.keys(sel).forEach(function(k){ var e=d.querySelector(sel[k]); if(e){ var r=e.getBoundingClientRect(); if(r.width>0) out.push({k:k,l:r.left,r:r.right,t:r.top,b:r.bottom}); } }); Array.prototype.forEach.call(d.querySelectorAll('.doc-meta > *'), function(e,i){ var r=e.getBoundingClientRect(); if(!e.hidden && r.width>0) out.push({k:'fact'+i+(e.id?'#'+e.id:''),l:r.left,r:r.right,t:r.top,b:r.bottom}); }); return out; }; W.__check=async function(w){ await W.__at(w); var d=W.__d(); var vw=d.documentElement.clientWidth; var bs=W.__boxes(); var bad=[]; bs.forEach(function(a,i){ if(a.l<-0.5||a.r>vw+0.5) bad.push(a.k+' outside '+Math.round(a.l)+'-'+Math.round(a.r)); for(var j=i+1;j<bs.length;j++){ var b=bs[j]; var o=Math.min(a.r,b.r)-Math.max(a.l,b.l); var v=Math.min(a.b,b.b)-Math.max(a.t,b.t); if(o>0.5&&v>0.5) bad.push(a.k+'/'+b.k+' by '+Math.round(o)); } }); ['file','title','save','search','panels','write','present'].forEach(function(k){ if(!bs.some(function(b){return b.k===k;})) bad.push(k+' missing'); }); if(!bs.some(function(b){return b.k.indexOf('#identity-chip')>0;})) bad.push('your name missing'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; W.__title=function(t){ var i=W.__d().getElementById('doc-title'); i.value=t; i.dispatchEvent(new Event('input',{bubbles:true})); i.blur(); return true; }; W.__panel=function(id){ W.__d().getElementById(id).click(); return true; }; W.__hdr=function(){ var r=W.__d().querySelector('.topbar-row').getBoundingClientRect(); var f=W.__d().getElementById('btn-file').getBoundingClientRect(); return [Math.round(r.left),Math.round(r.height),Math.round(f.left)].join(','); }; return true; })()
+eval (function(){ var W=window; W.__d=function(){return document.getElementById('hf').contentDocument;}; W.__w=function(){return document.getElementById('hf').contentWindow;}; W.__atNow=function(w){ document.getElementById('hf').style.width=w+'px'; W.__d().body.getBoundingClientRect(); return true; }; W.__frames=function(n){ return new Promise(function(res){ var w=W.__w(); var k=function(){ if(--n<=0) res(true); else w.requestAnimationFrame(k); }; w.requestAnimationFrame(k); }); }; W.__at=async function(w){ W.__atNow(w); await W.__frames(3); return true; }; W.__boxes=function(){ var d=W.__d(); var sel={file:'#btn-file',rule:'.topbar-rule',title:'#doc-title',save:'.save-state',search:'#btn-command',panels:'.flow-seg',hideshot:'#hide-shot-toggle',sidekick:'#btn-sidekick',present:'#btn-present',name:'#identity-chip'}; var out=[]; Object.keys(sel).forEach(function(k){ var e=d.querySelector(sel[k]); if(e){ var r=e.getBoundingClientRect(); if(r.width>0) out.push({k:k,l:r.left,r:r.right,t:r.top,b:r.bottom}); } }); Array.prototype.forEach.call(d.querySelectorAll('.doc-meta > *'), function(e,i){ var r=e.getBoundingClientRect(); if(!e.hidden && r.width>0) out.push({k:'fact'+i+(e.id?'#'+e.id:''),l:r.left,r:r.right,t:r.top,b:r.bottom}); }); return out; }; W.__check=async function(w){ await W.__at(w); var d=W.__d(); var vw=d.documentElement.clientWidth; var bs=W.__boxes(); var bad=[]; bs.forEach(function(a,i){ if(a.l<-0.5||a.r>vw+0.5) bad.push(a.k+' outside '+Math.round(a.l)+'-'+Math.round(a.r)); for(var j=i+1;j<bs.length;j++){ var b=bs[j]; var o=Math.min(a.r,b.r)-Math.max(a.l,b.l); var v=Math.min(a.b,b.b)-Math.max(a.t,b.t); if(o>0.5&&v>0.5) bad.push(a.k+'/'+b.k+' by '+Math.round(o)); } }); ['file','title','save','search','panels','sidekick'].forEach(function(k){ if(!bs.some(function(b){return b.k===k;})) bad.push(k+' missing'); }); if(bs.some(function(b){return b.k==='present';})) bad.push('Present in the header'); if(!bs.some(function(b){return b.k==='name';})) bad.push('your name missing'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; W.__title=function(t){ var i=W.__d().getElementById('doc-title'); i.value=t; i.dispatchEvent(new Event('input',{bubbles:true})); i.blur(); return true; }; W.__panel=function(id){ var d=W.__d(), hidden=d.getElementById('production-panel').hidden; if(id==='btn-production'){ if(hidden) W.__w().__desktopTest.runMenuCommand('panel-production'); return true; } if(id==='btn-split'&&!hidden) W.__w().__desktopTest.runMenuCommand('panel-production'); d.getElementById(id).click(); return true; }; W.__hdr=function(){ var r=W.__d().querySelector('.topbar-row').getBoundingClientRect(); var f=W.__d().getElementById('btn-file').getBoundingClientRect(); return [Math.round(r.left),Math.round(r.height),Math.round(f.left)].join(','); }; return true; })()
 expect true
 eval (function(){ var s=window.__d().documentElement.style; ['--dur-press','--dur-fast','--dur-enter','--dur-exit','--dur-move'].forEach(function(t){ s.setProperty(t,'0.01ms'); }); return true; })()
 
@@ -106,7 +105,7 @@ expect window.__last === ''
 # =============================================================================
 # #183: the title gives way, your name stays, at 1100 1280 1440 1920
 # =============================================================================
-eval (function(){ var W=window; W.__name=async function(w){ await W.__at(w); var d=W.__d(); var c=d.getElementById('identity-chip'); var r=c.getBoundingClientRect(); var row=d.querySelector('.topbar-row').getBoundingClientRect(); var hit=d.elementFromPoint(r.left+r.width/2, r.top+r.height/2); var t=d.getElementById('doc-title'); var bad=[]; if(r.width<40) bad.push('name only '+Math.round(r.width)+'px'); if(r.left<row.left||r.right>row.right) bad.push('name outside the row'); if(!hit||!c.contains(hit)) bad.push('name covered by '+(hit&&(hit.id||hit.className))); if(!(t.scrollWidth>t.clientWidth)) bad.push('title not cut short'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
+eval (function(){ var W=window; W.__name=async function(w){ await W.__at(w); var d=W.__d(); var c=d.getElementById('identity-chip'); var r=c.getBoundingClientRect(); var row=d.querySelector('.topbar-row').getBoundingClientRect(); var hit=d.elementFromPoint(r.left+r.width/2, r.top+r.height/2); var t=d.getElementById('doc-title'); var bad=[]; if(r.width<40) bad.push('name only '+Math.round(r.width)+'px'); if(r.left<row.left||r.right>row.right) bad.push('name outside the row'); if(!hit||!c.contains(hit)) bad.push('name covered by '+(hit&&(hit.id||hit.className))); if(!c.closest('.toolbar')) bad.push('name not in the toolbar'); if(t.getBoundingClientRect().right>r.left) bad.push('title reaches the name'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
 expect true
 eval window.__name(1100)
 expect window.__last === ''
@@ -221,7 +220,7 @@ expect window.__hdr() === '0,52,14'
 # #190, #189: the header and the strip span the window; the script stays
 # 1800px (1760 of #rows) and centred
 # =============================================================================
-eval (function(){ var W=window; W.__wide=function(w){ W.__atNow(w); var d=W.__d(); var vw=d.documentElement.clientWidth; var row=d.querySelector('.topbar-row').getBoundingClientRect(); var strip=d.getElementById('rundown').getBoundingClientRect(); var rows=d.getElementById('rows').getBoundingClientRect(); var open=d.querySelector('.comments-panel:not([hidden])'); var edge=open? open.getBoundingClientRect().left : vw; var bad=[]; if(Math.abs(row.left)>0.5||Math.abs(row.right-vw)>0.5) bad.push('row '+Math.round(row.left)+'-'+Math.round(row.right)+' of '+vw); if(Math.abs(strip.left)>0.5||Math.abs(strip.right-edge)>1) bad.push('strip '+Math.round(strip.left)+'-'+Math.round(strip.right)+' to '+Math.round(edge)); if(Math.abs(rows.width-1760)>0.5) bad.push('script '+Math.round(rows.width)); if(Math.abs((rows.left+rows.right)/2-edge/2)>1) bad.push('script centred on '+Math.round((rows.left+rows.right)/2)+' not '+Math.round(edge/2)); var c=d.getElementById('runtime-chip').getBoundingClientRect(); var tr=d.querySelector('#rundown .rundown-track').getBoundingClientRect(); if(c.width<20||c.left<tr.left-0.5||c.right>tr.right+0.5) bad.push('the length is not on the strip'); var f=d.getElementById('btn-file').getBoundingClientRect(); if(f.left>20) bad.push('File button at '+Math.round(f.left)); var p=d.getElementById('btn-present').getBoundingClientRect(); if(vw-p.right>20.5) bad.push('Present ends '+Math.round(vw-p.right)+'px short'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
+eval (function(){ var W=window; W.__wide=function(w){ W.__atNow(w); var d=W.__d(); var vw=d.documentElement.clientWidth; var row=d.querySelector('.topbar-row').getBoundingClientRect(); var strip=d.getElementById('rundown').getBoundingClientRect(); var rows=d.getElementById('rows').getBoundingClientRect(); var open=d.querySelector('.comments-panel:not([hidden])'); var edge=open? open.getBoundingClientRect().left : vw; var bad=[]; if(Math.abs(row.left)>0.5||Math.abs(row.right-vw)>0.5) bad.push('row '+Math.round(row.left)+'-'+Math.round(row.right)+' of '+vw); if(Math.abs(strip.left)>0.5||Math.abs(strip.right-edge)>1) bad.push('strip '+Math.round(strip.left)+'-'+Math.round(strip.right)+' to '+Math.round(edge)); if(Math.abs(rows.width-1760)>0.5) bad.push('script '+Math.round(rows.width)); if(Math.abs((rows.left+rows.right)/2-edge/2)>1) bad.push('script centred on '+Math.round((rows.left+rows.right)/2)+' not '+Math.round(edge/2)); var c=d.getElementById('runtime-chip').getBoundingClientRect(); var tr=d.querySelector('#rundown .rundown-track').getBoundingClientRect(); if(c.width<20||c.left<tr.left-0.5||c.right>tr.right+0.5) bad.push('the length is not on the strip'); var f=d.getElementById('btn-file').getBoundingClientRect(); if(f.left>20) bad.push('File button at '+Math.round(f.left)); var q=d.getElementById('btn-command').getBoundingClientRect(); var sb=parseFloat(d.documentElement.style.getPropertyValue('--scrollbar-size'))||0; var iw=W.__w().innerWidth; if(Math.abs(iw-sb-20-q.right)>0.5) bad.push('Search ends '+Math.round(iw-q.right)+'px short of the window, not '+(sb+20)); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
 expect true
 # wait, not eval + expect: the rundown places its length label (#207) a
 # frame after the frame resizes, so a check right after the resize can
@@ -253,7 +252,7 @@ expect window.__w().innerWidth - window.__d().documentElement.clientWidth === 0
 expect Math.abs(window.__d().getElementById('production-panel').getBoundingClientRect().right - window.__w().innerWidth) < 0.5
 expect Math.abs(window.__d().getElementById('production-panel').getBoundingClientRect().top - window.__d().querySelector('.topbar-row').getBoundingClientRect().bottom) < 1
 expect Math.abs(window.__d().querySelector('.topbar-row').getBoundingClientRect().right - window.__w().innerWidth) < 0.5
-eval window.__panel('btn-production')
+eval window.__panel('btn-split')
 sleep 500
 # no panel: the page's bar is back, and it is the slim one (10px, where the
 # browser's own is 15-17px)
@@ -264,29 +263,64 @@ expect (function(){ var d=window.__d(); var s=d.createElement('div'); s.style.cs
 expect window.__w().getComputedStyle(window.__d().querySelector('.prompter-scroll')).scrollbarWidth == none
 
 # =============================================================================
-# #175: Search at each width — the field, the word, the magnifier
+# #175: Search at each width — the magnifier at the row's right end
 # =============================================================================
 eval window.__at(1920)
-expect window.__d().getElementById('btn-command').getBoundingClientRect().width > 240
-expect window.__d().querySelector('#btn-command .cmdk-trigger-more').getBoundingClientRect().width > 50
-expect window.__d().querySelector('#btn-command .mi-keys').getBoundingClientRect().width > 30
-eval window.__at(1700)
-expect window.__d().getElementById('btn-command').getBoundingClientRect().width > 100
-expect window.__d().getElementById('btn-command').getBoundingClientRect().width < 200
-expect window.__d().querySelector('#btn-command .cmdk-trigger-more').getBoundingClientRect().width <= 1
-expect window.__d().querySelector('#btn-command .mi-keys').getBoundingClientRect().width > 30
+expect Math.round(window.__d().getElementById('btn-command').getBoundingClientRect().width) == 30
+expect window.__d().querySelector('#btn-command .btn-label').getBoundingClientRect().width <= 1
 eval window.__at(1440)
-expect Math.round(window.__d().getElementById('btn-command').getBoundingClientRect().width) == 32
+expect Math.round(window.__d().getElementById('btn-command').getBoundingClientRect().width) == 30
 eval window.__at(761)
-expect Math.round(window.__d().getElementById('btn-command').getBoundingClientRect().width) == 32
-# its name is the whole phrase at every width
+expect Math.round(window.__d().getElementById('btn-command').getBoundingClientRect().width) == 30
+# its name is the whole phrase at every width, the shortcut in its tooltip
 expect window.__d().getElementById('btn-command').textContent.indexOf('Search or run a command') === 0
-# the panel toggles below 1250: an icon and a count, the label still the name
-eval window.__at(1290)
+expect window.__d().getElementById('btn-command').title === 'Search or run a command (Ctrl+K)'
+# the four steps and Beat below 1150: an icon and a count, the label still the name
+eval window.__at(1149)
 expect window.__d().querySelector('#btn-production .btn-label').getBoundingClientRect().width <= 1
+expect window.__d().querySelector('#btn-production .btn-icon').getBoundingClientRect().width > 10
+expect window.__d().querySelector('#btn-sidekick .btn-label').getBoundingClientRect().width <= 1
 expect window.__d().getElementById('btn-production').textContent.indexOf('Production') === 0
-eval window.__at(1300)
+eval window.__at(1150)
 expect window.__d().querySelector('#btn-production .btn-label').getBoundingClientRect().width > 40
+expect window.__d().querySelector('#btn-production .btn-icon').getBoundingClientRect().width === 0
+expect window.__d().querySelector('#btn-write .btn-icon').getBoundingClientRect().width > 10
+
+# =============================================================================
+# the mock-up's row: the steps centred, every label and Beat's showing from
+# 1150 up, Search last at the right end, no Present (it is in Search)
+# =============================================================================
+eval (function(){ var W=window; W.__mock=async function(w){ await W.__at(w); var d=W.__d(); var bad=[]; var row=d.querySelector('.topbar-row'); var rr=row.getBoundingClientRect(); var cs=W.__w().getComputedStyle(row); var inL=rr.left+parseFloat(cs.paddingLeft), inR=rr.right-parseFloat(cs.paddingRight); var seg=d.querySelector('.flow-seg').getBoundingClientRect(); if(Math.abs((seg.left+seg.right)/2-(inL+inR)/2)>1) bad.push('steps centred on '+Math.round((seg.left+seg.right)/2)+' not '+Math.round((inL+inR)/2)); if(w>=1150) Array.prototype.forEach.call(d.querySelectorAll('.flow-seg .btn-label, #btn-sidekick .btn-label'), function(l){ if(l.getBoundingClientRect().width<=1) bad.push(l.textContent+' label hidden'); }); var q=d.getElementById('btn-command').getBoundingClientRect(); if(q.width<28||q.width>32) bad.push('Search '+Math.round(q.width)+'px wide'); if(Math.abs(q.right-inR)>1) bad.push('Search ends at '+Math.round(q.right)+' not '+Math.round(inR)); Array.prototype.forEach.call(d.querySelector('.toolbar').children, function(c){ var r=c.getBoundingClientRect(); if(r.width>0&&r.right>q.right+0.5) bad.push(c.id+' right of Search'); }); if(d.getElementById('present-split').getBoundingClientRect().width>0) bad.push('Present shown'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
+expect true
+eval window.__mock(1920)
+expect window.__last === ''
+eval window.__mock(1440)
+expect window.__last === ''
+eval window.__mock(1280)
+expect window.__last === ''
+eval window.__mock(1150)
+expect window.__last === ''
+eval window.__mock(1000)
+expect window.__last === ''
+# Present stays in Search, listed and runnable, with the header's button gone
+expect window.__w().__commandTest.results('present').some(function(g){ return g.items.some(function(it){ return it.id === 'present' && !it.disabled; }); })
+eval window.__w().__desktopTest.runMenuCommand('present')
+wait !window.__d().getElementById('prompter').hidden
+eval window.__d().getElementById('pp-close').click()
+wait window.__d().getElementById('prompter').hidden
+# the writer keeps the same row: the steps' centre, Search and Beat, no length
+eval window.__at(1440)
+eval (function(){ var r=window.__d().querySelector('.flow-seg').getBoundingClientRect(); window.__segMid=(r.left+r.right)/2; window.__titleBox=JSON.stringify([Math.round(window.__d().getElementById('doc-title').getBoundingClientRect().left),Math.round(window.__d().getElementById('doc-title').getBoundingClientRect().height)]); return window.__segMid; })()
+eval window.__d().getElementById('btn-write').click()
+wait window.__d().body.classList.contains('writer-flow-open')
+wait (function(){ var r=window.__d().querySelector('.flow-seg').getBoundingClientRect(); return Math.abs((r.left+r.right)/2-window.__segMid) < 1; })()
+expect ['btn-command','btn-sidekick'].every(function(id){ return window.__d().getElementById(id).checkVisibility({visibilityProperty:true}); })
+expect window.__d().getElementById('length-status').getBoundingClientRect().width === 0 && window.__d().getElementById('present-split').getBoundingClientRect().width === 0
+expect JSON.stringify([Math.round(window.__d().getElementById('writer-title').getBoundingClientRect().left),Math.round(window.__d().getElementById('writer-title').getBoundingClientRect().height)]) === window.__titleBox
+eval window.__mock(1440)
+expect window.__last === ''
+eval window.__d().getElementById('btn-split').click()
+wait !window.__d().body.classList.contains('writer-flow-open')
 # a phone's width: the magnifier as a 44px target, inside the screen
 eval window.__at(375)
 sleep 200
@@ -302,11 +336,11 @@ sleep 800
 eval (function(){ var d=window.__d(); d.getElementById('file-chip').hidden=false; d.getElementById('file-chip-name').textContent='The Long Road Home.splitpage'; d.getElementById('file-chip-state').textContent='· unsaved changes'; return true; })()
 expect window.__d().getElementById('doc-title').value === 'The Long Road Home: Episode Four of the Documentary Series!!'
 expect !window.__d().getElementById('file-chip').hidden
-expect !window.__d().getElementById('progress-chip').hidden
+expect !window.__d().getElementById('progress-chip').hidden && window.__d().getElementById('progress-chip').parentElement.id === 'rundown'
 expect !window.__d().getElementById('hide-shot-toggle').hidden
-expect window.__boxes().filter(function(b){ return b.k.indexOf('fact') === 0; }).length === 4
+expect window.__boxes().filter(function(b){ return b.k.indexOf('fact') === 0; }).length === 1 && window.__boxes().some(function(b){ return b.k === 'hideshot'; })
 eval window.__at(800)
-wait (function(){ var d=window.__d(); var lab=d.querySelector('#hide-shot-toggle .hide-shot-label'); var l=lab.getBoundingClientRect(); var s=getComputedStyle(lab); var row=d.querySelector('.topbar-row').getBoundingClientRect(); return lab.textContent === 'Hide filmed beats' && l.width >= 24 && l.height >= 11 && s.clipPath === 'none' && s.position === 'static' && parseFloat(s.fontSize) >= 11 && l.top >= row.top && l.bottom <= row.bottom; })()
+wait (function(){ var d=window.__d(); var lab=d.querySelector('#hide-shot-toggle .hide-shot-label'); var l=lab.getBoundingClientRect(); var s=getComputedStyle(lab); var row=d.querySelector('.topbar-row').getBoundingClientRect(); return lab.textContent === 'Hide filmed' && l.width >= 24 && l.height >= 11 && s.clipPath === 'none' && s.position === 'static' && parseFloat(s.fontSize) >= 11 && l.top >= row.top && l.bottom <= row.bottom; })()
 eval window.__at(1440)
 eval window.__d().getElementById('doc-title').blur()
 sleep 300

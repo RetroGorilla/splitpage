@@ -1,5 +1,5 @@
 import { newBrollShot } from "../../core/document/broll.ts";
-import { MAX_MORE, addGalleryFile, addGalleryPicture, addGalleryVideo, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
+import { addGalleryFile, addGalleryPicture, addGalleryVideo, galleryAtAddLimit, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
 import type { IdSource, ImageRef } from "../../core/document/ports.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
@@ -57,6 +57,7 @@ export interface AttachedCount {
   videos: number;
   files?: number;
   full?: number;
+  had?: { pictures: number; videos: number; files: number };
   paths?: string[];
   links: string[];
 }
@@ -113,15 +114,32 @@ export interface BrollScope {
 export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]): AttachedCount {
   const out: AttachedCount = { pictures: 0, videos: 0, links: [] };
   const acceptedPaths: string[] = [];
+  const startingItemCount = attach.some(item => item.kind === "file") ? rowSlots(row).length : undefined;
+  let gallery = galleryFingerprint(row);
+  function added(kind: "pictures" | "videos" | "files"): boolean {
+    const now = galleryFingerprint(row);
+    if (now !== gallery) {
+      gallery = now;
+      return true;
+    }
+    out.had = out.had || { pictures: 0, videos: 0, files: 0 };
+    out.had[kind]++;
+    return false;
+  }
   attach.forEach(function (item) {
     if (item.kind === "image") {
-      if (addGalleryPicture(row, item.ref, item.name) !== -1) out.pictures++;
-      else out.full = (out.full || 0) + 1;
+      if (addGalleryPicture(row, item.ref, item.name) === -1) out.full = (out.full || 0) + 1;
+      else if (added("pictures")) out.pictures++;
       return;
     }
     if (item.kind === "file") {
       const at = item.path ? { kind: "path", path: item.path } : undefined;
-      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }) === -1) return;
+      // why: A file in the same drop doesn't use the gallery tile that another attachment just filled.
+      if (addGalleryFile(row, { name: item.name, size: item.size, location: at }, startingItemCount) === -1) {
+        if (galleryAtAddLimit(rowSlots(row), startingItemCount)) out.full = (out.full || 0) + 1;
+        return;
+      }
+      if (!added("files")) return;
       out.files = (out.files || 0) + 1;
       if (item.path) acceptedPaths.push(item.path);
       return;
@@ -129,10 +147,12 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     const link = item.kind === "video" ? { href: item.href }
       : { name: item.name, size: item.size, duration: item.duration, location: item.path ? { kind: "path", path: item.path } : undefined };
     if (addGalleryVideo(row, link, item.kind === "videoFile" ? item.poster || null : null) !== -1) {
-      out.videos++;
+      // why: pasting a link the beat already has still fetches its thumbnail when it has none yet.
       if (item.kind === "video") out.links.push(item.href);
-      else if (item.path) acceptedPaths.push(item.path);
-    } else if (rowSlots(row).length > MAX_MORE) out.full = (out.full || 0) + 1;
+      if (!added("videos")) return;
+      out.videos++;
+      if (item.kind !== "video" && item.path) acceptedPaths.push(item.path);
+    } else if (galleryAtAddLimit(rowSlots(row))) out.full = (out.full || 0) + 1;
   });
   if (acceptedPaths.length) {
     const linkedPaths = new Set(rowVideoLinks(row).flatMap((link) => link.location?.kind === "path" ? [link.location.path] : []));
@@ -140,6 +160,10 @@ export function attachToGallery(row: GalleryRow, attach: readonly Attachment[]):
     if (paths.length) out.paths = paths;
   }
   return out;
+}
+
+function galleryFingerprint(row: GalleryRow): string {
+  return JSON.stringify(GALLERY_FIELDS.map(function (key) { return row[key] ?? null; }));
 }
 
 export function takenBrollIds(
@@ -276,7 +300,7 @@ export function pasteCommand(request: PasteRequest, ports: ClipboardPorts): Repo
       if (request.attach.length) {
         const probe = attachToGallery(galleryProbe(row), request.attach);
         if (probe.pictures || probe.videos || probe.files) counts = probe;
-        else if (probe.full) attached = probe;
+        else if (probe.full || probe.had) attached = probe;
       }
       if (!textChanged && !counts && !shots.length) return null;
       const seed = shots.length ? ports.brollSeed(row) : null;

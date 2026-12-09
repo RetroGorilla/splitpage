@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
+import { nativeJoinOf } from "../../../../src/adapters/collab/native/join-separators.ts";
+import { mintNativeId } from "../../../../src/adapters/collab/native/values.ts";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
@@ -144,8 +146,9 @@ function history(seed: number, options: Options = {}): Counts {
       continue;
     } else if (roll < 0.76) {
       const above = before[at - 1], glue = pick([" ", "", " - "]);
-      expected = !above || above.heading ? "refused" : row.joined === JSON.stringify({ into: above.id, glue }) ? "unchanged" : "written";
-      if (expected === "written" && above) want = before.map(entry => entry !== row ? entry : { ...entry, joined: JSON.stringify({ into: above.id, glue }) });
+      const join = nativeJoinOf(actor.roots.beats.get(row.id));
+      expected = !above || above.heading ? "refused" : join?.into === above.id && join.glue === glue ? "unchanged" : "written";
+      if (expected === "written" && above) want = before.map(entry => entry !== row ? entry : { ...entry, joined: JSON.stringify({ into: above.id, glue, occurrence: mintNativeId(actor.doc, "j") }) });
       const into = above && !above.heading ? above.id : pick(rows).id;
       act = () => joinNativeRow(actor, row.id, into, glue);
     } else if (roll < 0.82) {

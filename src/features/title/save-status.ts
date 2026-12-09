@@ -14,6 +14,42 @@ function setText(el: Element, text: string) {
   if (el.textContent !== text) el.textContent = text;
 }
 
+export type SaveIcon = "saved" | "server-saved" | "syncing" | "save" | "unsaved" | "offline" | "alert";
+
+const SAVE_ICON_SYMBOL: Readonly<Record<SaveIcon, string>> = Object.freeze({
+  saved: "#i-check-circle",
+  "server-saved": "#i-cloud-check",
+  syncing: "#i-sync",
+  save: "#i-save",
+  unsaved: "#i-save",
+  offline: "#i-cloud-off",
+  alert: "#i-alert"
+});
+
+export function sharedSaveIcon(shared: Pick<SharedSaveStatusView, "label" | "state">): SaveIcon {
+  if (shared.state === "warn") return shared.label.startsWith("Offline") ? "offline" : "alert";
+  if (shared.state === "ok") return shared.label === SERVER_SAVED_LABEL ? "server-saved" : "saved";
+  return "syncing";
+}
+
+export function localSaveIcon(input: Pick<SaveStatusInput, "busy" | "dirty" | "target" | "autoSaveOn">, problem: boolean): SaveIcon {
+  if (problem) return "alert";
+  if (input.busy) return "syncing";
+  if (input.dirty) return "unsaved";
+  if (!input.target || !input.autoSaveOn) return "save";
+  return "saved";
+}
+
+function paintSaveButton(btn: HTMLElement, label: string, icon: SaveIcon) {
+  const labelEl = btn.querySelector(".save-btn-label");
+  if (labelEl) setText(labelEl, label);
+  else setText(btn, label);
+  if (btn.getAttribute("data-icon") === icon) return;
+  btn.setAttribute("data-icon", icon);
+  const use = btn.querySelector(".save-btn-icon use");
+  if (use) use.setAttribute("href", SAVE_ICON_SYMBOL[icon]);
+}
+
 function setSaveButtons() {
   (ports as SaveStatusPorts).identity.sync();
   (ports as SaveStatusPorts).drafts.noteChange();
@@ -105,9 +141,58 @@ function paintWriterCollabStatus(shared: SharedSaveStatusView | null) {
   wrBtn.title = shared.title + (shared.actionable ? " Click to see recovery options." : "");
 }
 
+export const SHARED_CALM_HOLD_MS = 350;
+const SERVER_SAVED_LABEL = "Saved to server";
+let calmTimer: ReturnType<typeof setTimeout> | null = null;
+let calmHeld: { shared: SharedSaveStatusView; dirty: boolean } | null = null;
+
+function stopCalmHold() {
+  if (calmTimer) clearTimeout(calmTimer);
+  calmTimer = null;
+  calmHeld = null;
+}
+
+function calmTransient(shared: SharedSaveStatusView) {
+  if (shared.actionable || shared.banner) return false;
+  if (shared.state === "busy") return true;
+  if (shared.state === "pending") return !shared.label.endsWith("uploading pictures");
+  return shared.state === "ok" && shared.label !== SERVER_SAVED_LABEL;
+}
+
+function showsServerSaved() {
+  return wasShared && lastSharedViewKey.startsWith(SERVER_SAVED_LABEL + "\0");
+}
+
+function syncSharedDirty(dirty: boolean) {
+  const btn = document.getElementById("btn-save");
+  if (btn && btn.getAttribute("data-dirty") !== String(dirty)) btn.setAttribute("data-dirty", String(dirty));
+}
+
 function paintSharedSaveStatus(shared: SharedSaveStatusView, dirty: boolean) {
+  // why: a keystroke's quick local write and relay round trip would otherwise strobe three labels past a settled one
+  if (showsServerSaved() && calmTransient(shared)) {
+    calmHeld = { shared, dirty };
+    syncSharedDirty(dirty);
+    if (!calmTimer) {
+      calmTimer = setTimeout(function () {
+        const held = calmHeld;
+        calmTimer = null;
+        calmHeld = null;
+        if (held && ports) paintSharedSaveStatusNow(held.shared, held.dirty);
+      }, SHARED_CALM_HOLD_MS);
+    }
+    return;
+  }
+  stopCalmHold();
+  paintSharedSaveStatusNow(shared, dirty);
+}
+
+function paintSharedSaveStatusNow(shared: SharedSaveStatusView, dirty: boolean) {
   const viewKey = `${shared.label}\0${shared.state}\0${shared.actionable}\0${shared.title}\0${dirty}`;
-  if (wasShared && viewKey === lastSharedViewKey) return;
+  if (wasShared && viewKey === lastSharedViewKey) {
+    syncSharedDirty(dirty);
+    return;
+  }
   wasShared = true;
   lastSharedViewKey = viewKey;
   if (justNowTimer) {
@@ -126,7 +211,7 @@ function paintSharedSaveStatus(shared: SharedSaveStatusView, dirty: boolean) {
   }
   const btn = document.getElementById("btn-save") as HTMLButtonElement | null;
   if (btn) {
-    setText(btn, shared.label);
+    paintSaveButton(btn, shared.label, sharedSaveIcon(shared));
     btn.setAttribute("data-status", shared.label);
     btn.setAttribute("data-dirty", String(dirty));
     btn.setAttribute("data-actionable", String(shared.actionable));
@@ -145,6 +230,7 @@ function updateSaveStatus() {
     paintSharedSaveStatus(sharedSaveStatus(collab), collab.localPending || collab.localWriteError !== null);
     return;
   }
+  stopCalmHold();
   if (wasShared) {
     wasShared = false;
     lastSharedViewKey = "";
@@ -174,7 +260,7 @@ function updateSaveStatus() {
     if (input.halted) flowProblem = input.halted;
     const flow = flowSaveStatus({ ...input, halted: input.halted || flowProblem });
     const label = flow.text === "Saved" ? savedStatusText(savedAt, Date.now()) : flow.text;
-    setText(btn, label);
+    paintSaveButton(btn, label, localSaveIcon(input, flow.problem));
     btn.setAttribute("data-status", label);
     btn.setAttribute("data-dirty", String(input.dirty));
     btn.setAttribute("data-actionable", String(flow.actionable));
@@ -221,6 +307,7 @@ export function mountSaveStatus(nextPorts: SaveStatusPorts) {
       activeMount = null;
       if (justNowTimer) clearTimeout(justNowTimer);
       justNowTimer = null;
+      stopCalmHold();
       savedAt = 0;
       lastViewText = "";
       flowProblem = "";

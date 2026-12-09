@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mountSaveStatus } from "../../../src/features/title/save-status.ts";
+import { localSaveIcon, mountSaveStatus, sharedSaveIcon } from "../../../src/features/title/save-status.ts";
 import { showRefusal } from "../../../src/features/title/refusal.ts";
 import type { SaveStatusMount, SaveStatusPorts } from "../../../src/features/title/ports.ts";
 import type { Home } from "../../../src/application/location/document-location.ts";
@@ -215,4 +215,49 @@ test("the shared Save control distinguishes unsaved edits from an actionable unt
     mount.refresh();
     assert.equal(byId("btn-save").dataset.dirty, "false");
   } finally { mount.dispose(); }
+});
+
+test("the save button keeps its words in its label and switches its icon with the state", () => {
+  const { mount, save } = mounted({ unsaved: true });
+  try {
+    document.body.innerHTML = '<button id="btn-save" data-icon="save"><svg class="save-btn-icon"><use href="#i-save"></use></svg><span class="save-btn-label">Save</span></button><span id="save-status" hidden></span>';
+    const listeners = mount.listeners();
+    listeners.paint();
+    const btn = byId("btn-save");
+    const use = btn.querySelector(".save-btn-icon use") as Element;
+    assert.equal(btn.textContent, "Unsaved changes");
+    assert.equal(btn.querySelector(".save-btn-label")?.textContent, "Unsaved changes");
+    assert.equal(btn.getAttribute("data-icon"), "unsaved");
+    assert.equal(use.getAttribute("href"), "#i-save");
+    save.state.busy = true;
+    listeners.save("running");
+    assert.equal(btn.textContent, SAVING_LABEL);
+    assert.equal(btn.getAttribute("data-icon"), "syncing");
+    assert.equal(use.getAttribute("href"), "#i-sync");
+    save.state.busy = false;
+    save.state.unsaved = false;
+    listeners.save("change");
+    assert.equal(btn.textContent, "Saved just now");
+    assert.equal(btn.getAttribute("data-icon"), "saved");
+    assert.equal(use.getAttribute("href"), "#i-check-circle");
+    assert.equal(btn.querySelector(".save-btn-icon use"), use);
+  } finally {
+    mount.dispose();
+  }
+});
+
+test("each save state has its own icon", () => {
+  assert.equal(localSaveIcon({ busy: false, dirty: false, target: "file", autoSaveOn: true }, true), "alert");
+  assert.equal(localSaveIcon({ busy: true, dirty: true, target: "file", autoSaveOn: true }, false), "syncing");
+  assert.equal(localSaveIcon({ busy: false, dirty: true, target: "file", autoSaveOn: true }, false), "unsaved");
+  assert.equal(localSaveIcon({ busy: false, dirty: false, target: null, autoSaveOn: true }, false), "save");
+  assert.equal(localSaveIcon({ busy: false, dirty: false, target: "file", autoSaveOn: false }, false), "save");
+  assert.equal(localSaveIcon({ busy: false, dirty: false, target: "file", autoSaveOn: true }, false), "saved");
+  assert.equal(sharedSaveIcon({ label: "Saved to server", state: "ok" }), "server-saved");
+  assert.equal(sharedSaveIcon({ label: "Saved on this device", state: "ok" }), "saved");
+  assert.equal(sharedSaveIcon({ label: "Saving on this device…", state: "busy" }), "syncing");
+  assert.equal(sharedSaveIcon({ label: "Saved on this device · syncing", state: "pending" }), "syncing");
+  assert.equal(sharedSaveIcon({ label: "Offline · local work kept", state: "warn" }), "offline");
+  assert.equal(sharedSaveIcon({ label: "Offline · saved on this device", state: "warn" }), "offline");
+  assert.equal(sharedSaveIcon({ label: "Could not save on this device", state: "warn" }), "alert");
 });

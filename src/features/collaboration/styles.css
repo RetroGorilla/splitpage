@@ -11,11 +11,6 @@
   .shared-avatar-jump:hover:not(:disabled) { background: var(--hover); }
   .shared-avatar-jump:focus-visible { outline: 2px solid var(--focus-ring); }
   .shared-avatar-jump:disabled { opacity: 0.5; cursor: default; }
-  @media (min-width: 761px) {
-    /* why: Writer hides the Split toolbar; of its controls only the people icons stay, without the Shared button */
-    .writer-flow-open .topbar .toolbar:has(> .shared-avatars:not([hidden])) { display: flex; }
-    .writer-flow-open .topbar .toolbar > :not(.shared-avatars) { display: none; }
-  }
   .sharing-details {
     --sharing-top: 8px;
     --sharing-left: 8px;

@@ -1,0 +1,403 @@
+# The full-width Production and Post workspaces (Slice 6): the top bar moves
+# Split -> Production (Items, B-roll, Prep, Shoot, People, Packing) -> Post
+# (All post, VFX & graphics, Music & SFX, Assets & paths) -> Split; the page
+# fills the window with the script and any side panel out of the way; opening
+# the Beat sidekick or the writer leaves it; columns resize, reorder and reset;
+# Jump to beat goes back to the script; a beat or scene clicked in the rundown
+# filters every Production and Post tab until clicked again, cleared or left,
+# while in Split it still jumps to the beat; a Notes edit in the B-roll inspector
+# or typed straight into the B-roll table saves and the click that ended it
+# still lands; on a wide window the tables fill their width; on a long script
+# the page's scroll bar shows in Split only, below the top bar, its thumb
+# dragging end to end and a click beside the top bar scrolling up, never beside the writer, the
+# writer hands Split back its place, and no step change moves the segment or
+# Search by more than 1px on any frame. Every `eval` is one line.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} window.__opened = []; window.open = function (url) { window.__opened.push(url); return null; }; window.__copied = []; try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function (t) { window.__copied.push(t); return Promise.resolve(); } } }); } catch (e) {} return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writerFlowTest; var tag = function (cat, name, text) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + text + '</span>'; }; var key = function (id) { return '<span class="broll-key" data-broll-id="' + id + '" contenteditable="false">B-roll:</span>'; }; var doc = { schema: 2, title: 'Harbour sheets', rows: [{ id: 'r1', visualText: 'Host at the ' + tag('location', 'Harbour', 'harbour') + ' wall.<br>' + key('bs1') + ' gulls over the ' + tag('prop', 'Fishing nets', 'nets') + '<br>' + key('bs2') + ' boats at dawn', audioText: 'Every morning the town wakes to the same sound.', status: 'todo' }, { id: 'r2', visualText: key('bs3') + ' steam off the ' + tag('prop', 'Kettle', 'kettle') + ' and a ' + tag('gear', 'Tripod', 'tripod'), audioText: 'Inside, the cafe has been open since five.', status: 'todo' }, { id: 'r3', visualText: 'Interview, two shot. ' + tag('vfx', 'Lower third', 'lower third') + ' ' + tag('sound', 'Gull ambience', 'gulls'), audioText: 'Mara has mended nets on this quay for thirty years.', status: 'todo' }], sections: [{ id: 'sc1', name: 'Harbour', firstSceneId: 'r1' }, { id: 'sc2', name: 'Interview', firstSceneId: 'r3' }], people: [{ id: 'p1', name: 'Jordan Sato' }, { id: 'p2', name: 'Ada Brenner' }], productionTags: [{ cat: 'prop', name: 'Fishing nets', status: 'have', owner: 'p1' }, { cat: 'prop', name: 'Kettle', status: 'sourcing' }, { cat: 'location', name: 'Harbour' }, { cat: 'gear', name: 'Tripod' }, { cat: 'vfx', name: 'Lower third', path: 'https://example.com/lower-third' }, { cat: 'sound', name: 'Gull ambience', path: 'edit/sfx/gulls.wav' }], brollShots: [{ id: 'bs1', name: 'gulls over the nets', status: 'unshot', location: 'Harbour', owner: 'p1', props: [{ name: 'Fishing nets' }] }, { id: 'bs2', name: 'boats at dawn', status: 'unshot', location: 'Harbour', owner: 'p2' }, { id: 'bs3', name: 'steam off the kettle', status: 'unshot', location: 'Cafe', props: [{ name: 'Kettle' }] }], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'harbour-sheets.splitpage')); return true; })()
+wait F.state().title === 'Harbour sheets' && document.querySelector('#rows .row[data-id="r3"]')
+eval (function(){ window.__ws = function () { var w = document.getElementById('workspace'); return !w.hidden && document.body.classList.contains('ws-sheet'); }; window.__shown = function (id) { var e = document.getElementById(id); return !!e && !e.hidden; }; window.__tabs = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace .sheet-tab'), function (t) { return t.firstChild.textContent; }).join('|'); }; window.__tab = function () { var t = document.querySelector('#workspace .sheet-tab[aria-selected="true"]'); return t ? t.getAttribute('data-view-id') : ''; }; window.__full = function () { var r = document.getElementById('workspace').getBoundingClientRect(); return r.width > 0 && Math.abs(r.left) < 1 && Math.abs(r.right - document.documentElement.clientWidth) < 1; }; window.__step = function () { return document.body.getAttribute('data-flow-step'); }; window.__rowsGone = function () { return getComputedStyle(document.getElementById('rows')).display === 'none' && getComputedStyle(document.querySelector('.col-head')).display === 'none' && getComputedStyle(document.querySelector('.add-row-bar')).display === 'none'; }; window.shot = function (id) { return F.state().brollShots.filter(function (s) { return s.id === id; })[0]; }; window.brow = function (id) { return document.querySelector('#workspace tr.srow[data-id="' + id + '"]'); }; window.__mid = function (el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }; return true; })()
+
+# ---- 1. Split -> Production: full width, every tab in order ---------------
+expect __step() === 'split' && !__ws()
+click #btn-production
+wait __ws() && __step() === 'production'
+expect __tabs() === 'Items|B-roll|Prep|Shoot|People|Packing'
+expect __tab() === 'items'
+expect __full() && __rowsGone()
+expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+expect !document.body.classList.contains('panel-open') && !__shown('production-panel')
+expect !document.getElementById('workspace').hasAttribute('role') && !document.getElementById('workspace').hasAttribute('aria-modal')
+expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
+wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 4
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1') && !!brow('bs3')
+click #workspace [data-group-by="prop"]
+wait document.querySelector('#workspace [data-group-by="prop"]').getAttribute('aria-pressed') === 'true'
+expect Array.prototype.map.call(document.querySelectorAll('#workspace tr.sgrp'), function (g) { return g.firstChild.firstChild.textContent; }).join('|').indexOf('Fishing nets') !== -1
+click #workspace .sheet-tab[data-view-id="prep"]
+wait __tab() === 'prep' && document.querySelectorAll('#workspace .tag-sheet').length === 1
+click #workspace .sheet-tab[data-view-id="shoot"]
+wait __tab() === 'shoot' && document.querySelectorAll('#workspace .tag-sheet').length === 1
+click #workspace .sheet-tab[data-view-id="people"]
+wait __tab() === 'people' && document.querySelectorAll('#workspace .tag-sheet').length === 1
+click #workspace .sheet-tab[data-view-id="packing"]
+wait __tab() === 'packing' && !!document.querySelector('#workspace tr.srow[data-key="gear tripod"]')
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && document.querySelectorAll('#workspace tr.srow[data-key]').length === 4
+mouse click __mid(Array.from(document.querySelectorAll('.sheet-bar button')).find(b => b.textContent === 'Select'))
+click #workspace [data-select-key="prop fishing nets"]
+click #workspace [data-select-key="prop kettle"]
+wait document.querySelector('#workspace .sheet-bulk strong').textContent === '2 selected'
+eval (function(){ var s = document.querySelector('#workspace .sheet-search input'); s.value = 'kettle'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
+wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 1 && document.querySelector('#workspace .sheet-bulk strong').textContent === '2 selected, 1 not shown'
+click #workspace .sheet-bulk [data-bulk="have"]
+wait F.state().productionTags.filter(function (t) { return t.name === 'Kettle'; })[0].status === 'have'
+wait Array.prototype.some.call(document.querySelectorAll('#toast-host .toast'), function (t) { return t.textContent.indexOf('Marked 2 items Have it, 1 not shown') === 0; })
+click #workspace .sheet-clear-search
+wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 4 && document.querySelector('#workspace .sheet-bulk strong').textContent === '2 selected'
+click #workspace .sheet-bulk [data-bulk="done"]
+wait !document.querySelector('#workspace .sheet-bulk') && !document.querySelector('#workspace [data-select-key]')
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1') && !!brow('bs3')
+mouse click __mid(Array.from(document.querySelectorAll('.sheet-bar button')).find(b => b.textContent === 'Select'))
+click #workspace .broll-sheet-select[data-id="bs1"]
+click #workspace .broll-sheet-select[data-id="bs3"]
+wait /^2 selected(?!,)/.test(document.querySelector('#workspace .broll-sheet-bulk').textContent)
+eval (function(){ var s = document.querySelector('#workspace .sheet-search input'); s.value = 'kettle'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
+wait !brow('bs1') && !!brow('bs3') && document.querySelector('#workspace .broll-sheet-bulk').textContent.indexOf('2 selected, 1 not shown') === 0
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs1').status === 'shot' && shot('bs3').status === 'shot'
+wait Array.prototype.some.call(document.querySelectorAll('#toast-host .toast'), function (t) { return t.textContent.indexOf('Marked 2 shots filmed, 1 not shown.') === 0; })
+wait document.querySelector('.broll-sheet-bulk-filmed').textContent === 'Mark To film'
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs1').status === 'unshot' && shot('bs3').status === 'unshot'
+wait Array.prototype.some.call(document.querySelectorAll('#toast-host .toast'), function (t) { return t.textContent.indexOf('Marked 2 shots to film, 1 not shown.') === 0; })
+click #workspace .sheet-clear-search
+wait !!brow('bs1') && /^2 selected(?!,)/.test(document.querySelector('#workspace .broll-sheet-bulk').textContent)
+click #workspace .broll-sheet-bulk-done
+wait !document.querySelector('#workspace .broll-sheet-bulk') && !document.querySelector('#workspace .broll-sheet-select')
+
+# ---- 2. B-roll Notes: the edit saves and the next click still lands -------
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1')
+click #workspace tr.srow[data-id="bs1"] .broll-sheet-c-desc
+wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs1"]')
+caret #workspace .broll-insp-notes[data-id="bs1"]
+type Bring the long lens
+key Enter
+type Pack the tripod
+wait document.querySelector('#workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input').value === 'Bring the long lens\nPack the tripod'
+mouse click __mid(brow('bs2').querySelector('.broll-sheet-c-desc'))
+wait (shot('bs1').notes || '') === 'Bring the long lens\nPack the tripod'
+wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs2"]')
+expect brow('bs2').classList.contains('active') && !brow('bs1').classList.contains('active')
+caret #workspace .broll-insp-notes[data-id="bs2"]
+type Low tide only
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-filmed'))
+wait (shot('bs2').notes || '') === 'Low tide only'
+wait shot('bs3').status === 'shot'
+expect brow('bs3').querySelector('.broll-sheet-filmed').checked
+
+# ---- 2b. B-roll Notes typed in the table: no inspector, saves, clicks land -
+click #workspace [aria-label="Close inspector"]
+wait !document.querySelector('#workspace .broll-insp')
+click #workspace tr.srow[data-id="bs1"] .broll-sheet-notes-input
+wait document.activeElement === brow('bs1').querySelector('.broll-sheet-notes-input')
+key Tab
+expect shot('bs1').notes === 'Bring the long lens\nPack the tripod'
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-notes-input'))
+wait document.activeElement === brow('bs3').querySelector('.broll-sheet-notes-input')
+expect !document.querySelector('#workspace .broll-insp') && !brow('bs3').classList.contains('active')
+type Steam at seven
+expect (shot('bs3').notes || '') === '' && !document.querySelector('#workspace .broll-insp')
+mouse click __mid(brow('bs1').querySelector('.broll-sheet-filmed'))
+wait (shot('bs3').notes || '') === 'Steam at seven'
+wait shot('bs1').status === 'shot'
+expect brow('bs1').querySelector('.broll-sheet-filmed').checked && !document.querySelector('#workspace .broll-insp')
+mouse click __mid(brow('bs2').querySelector('.broll-sheet-notes-input'))
+wait document.activeElement === brow('bs2').querySelector('.broll-sheet-notes-input')
+key End
+type , then wide
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-c-desc'))
+wait (shot('bs2').notes || '') === 'Low tide only, then wide'
+wait !!document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]')
+expect document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]').value === 'Steam at seven' && brow('bs3').classList.contains('active')
+eval brow('bs3').querySelector('.broll-sheet-notes-input').scrollIntoView({ block: 'center', inline: 'center' }); true
+mouse click __mid(brow('bs3').querySelector('.broll-sheet-notes-input'))
+wait document.activeElement === brow('bs3').querySelector('.broll-sheet-notes-input')
+expect !!document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]') && brow('bs3').classList.contains('active')
+key End
+type , please
+expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at seven, please' && document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]').value === 'Steam at seven, please'
+key Escape
+wait document.activeElement !== brow('bs3').querySelector('.broll-sheet-notes-input')
+expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at seven' && (shot('bs3').notes || '') === 'Steam at seven'
+expect !!document.querySelector('#workspace .broll-insp-notes[data-id="bs3"]')
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items'
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs3')
+expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at seven' && brow('bs2').querySelector('.broll-sheet-notes-input').value === 'Low tide only, then wide'
+
+# ---- 3. columns: resize, reorder, Reset columns ---------------------------
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && !!document.querySelector('#workspace th[data-col-id="status"] .col-resizer')
+expect document.querySelector('#workspace .sheet-reset').hidden
+eval window.__w0 = document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width; true
+eval window.__grip = function () { var r = document.querySelector('#workspace th[data-col-id="item"] .col-resizer').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }; window.__g = __grip(); true
+mouse down window.__g
+mouse move ({ x: window.__g.x + 30, y: window.__g.y })
+mouse move ({ x: window.__g.x + 80, y: window.__g.y })
+mouse up ({ x: window.__g.x + 80, y: window.__g.y })
+wait document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width > window.__w0 + 40
+wait !document.querySelector('#workspace .sheet-reset').hidden
+eval (function(){ var head = function (id) { return document.querySelector('#workspace th[data-col-id="' + id + '"]'); }; var dt = new DataTransfer(); var from = head('notes'), to = head('item'); var r = to.getBoundingClientRect(); from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 4, clientY: r.top + 4 })); to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 4, clientY: r.top + 4 })); from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); return true; })()
+wait document.querySelector('#workspace .stbl thead th').getAttribute('data-col-id') === 'notes'
+click #workspace .sheet-reset
+wait document.querySelector('#workspace .stbl thead th').getAttribute('data-col-id') === 'item' && document.querySelector('#workspace .sheet-reset').hidden
+expect Math.abs(document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width - window.__w0) < 2
+
+# ---- 3b. a wide window: the Items and B-roll tables fill their wrap -------
+eval window.__fills = function () { var w = document.querySelector('#workspace .stbl-wrap'), t = w && w.querySelector('table.stbl'); return !!t && w.clientWidth > 0 && t.getBoundingClientRect().width >= w.clientWidth - 2; }; true
+viewport 1600 900
+wait __full()
+wait __tab() === 'items' && __fills()
+expect document.querySelector('#workspace .stbl-wrap').clientWidth > 1200
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs1') && __fills()
+viewport 1440 900
+wait __full() && __fills()
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items'
+
+# ---- 4. Production -> Post: tabs, Assets & paths opens links and paths ----
+click #btn-post
+wait __ws() && __step() === 'post' && __tabs() === 'All post|VFX & graphics|Music & SFX|Assets & paths'
+expect __tab() === 'all' && __full()
+expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
+viewport 1280 720
+wait __full()
+expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
+viewport 1440 900
+wait __full()
+click #workspace .sheet-tab[data-view-id="vfx"]
+wait __tab() === 'vfx' && !!document.querySelector('#workspace tr.srow[data-key="vfx lower third"]')
+click #workspace .sheet-tab[data-view-id="sound"]
+wait __tab() === 'sound' && !!document.querySelector('#workspace tr.srow[data-key="sound gull ambience"]')
+click #workspace .sheet-tab[data-view-id="assets"]
+wait __tab() === 'assets' && document.querySelectorAll('#workspace .path-link').length === 2
+click #workspace .path-link[data-path="https://example.com/lower-third"]
+wait window.__opened.join('|') === 'https://example.com/lower-third'
+click #workspace .path-link[data-path="edit/sfx/gulls.wav"]
+wait window.__copied.join('|') === 'edit/sfx/gulls.wav'
+
+# ---- 5. Post -> Split: the script comes back ------------------------------
+click #btn-split
+wait !__ws() && __step() === 'split'
+expect getComputedStyle(document.getElementById('rows')).display !== 'none' && document.getElementById('workspace').hidden
+
+# ---- 6. Beat sidekick open, then Production: the sidekick steps aside ------
+click #btn-sidekick
+wait __shown('beat-panel') && document.body.classList.contains('panel-open')
+click #btn-production
+wait __ws() && !__shown('beat-panel') && !document.body.classList.contains('panel-open')
+expect __full()
+
+# ---- 7. Beat sidekick from Production: back to Split, sidekick pushed in --
+click #btn-sidekick
+wait __shown('beat-panel') && !__ws() && __step() === 'split'
+expect document.body.classList.contains('panel-open') && getComputedStyle(document.getElementById('rows')).display !== 'none'
+eval document.getElementById('beat-panel-close').click(); true
+wait !__shown('beat-panel')
+click #btn-post
+wait __ws() && __step() === 'post'
+click #btn-sidekick
+wait __shown('beat-panel') && !__ws() && __step() === 'split'
+eval document.getElementById('beat-panel-close').click(); true
+wait !__shown('beat-panel')
+
+# ---- 8. Writer from Production: the workspace closes, the writer opens ----
+click #btn-production
+wait __ws()
+click #btn-write
+wait W.on() && !__ws() && __step() === 'write'
+expect !document.body.classList.contains('ws-sheet') && document.getElementById('workspace').hidden
+wait document.getAnimations().every(function (a) { return a.playState === 'finished' || a.playState === 'idle' || a.effect.getTiming().iterations === Infinity; })
+click #btn-split
+wait !W.on() && __step() === 'split' && !__ws()
+
+# ---- 9. Jump to beat from the inspector: back to the script, beat shown ---
+click #btn-production
+wait __ws() && __tab() === 'items'
+click #workspace tr.srow[data-key="prop kettle"]
+wait !!document.querySelector('#workspace .sheet-insp [data-act="jump"][data-row="r2"]')
+click #workspace .sheet-insp [data-act="jump"][data-row="r2"]
+wait !__ws() && __step() === 'split'
+wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
+click #btn-production
+wait __ws()
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && !!brow('bs3')
+click #workspace tr.srow[data-id="bs3"] .broll-sheet-c-desc
+wait !!document.querySelector('#workspace .broll-insp-jump')
+click #workspace .broll-insp-jump
+wait !__ws() && __step() === 'split'
+wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
+click #btn-post
+click .inline-add-trigger
+click .sheet-add-name
+type New lower third
+click .sheet-add-path
+type edit/graphics.mov
+click tr[data-key="vfx lower third"] .sheet-item-name
+wait !!document.querySelector('#workspace .sheet-insp')
+expect document.querySelector('.sheet-add-name').value === 'New lower third' && document.querySelector('.sheet-add-path').value === 'edit/graphics.mov'
+click #workspace [data-add="cancel"]
+key ctrl KeyF
+wait !__ws() && document.activeElement.id === 'find-input'
+type five
+wait document.querySelector('.find-count').textContent.includes('1 of 1')
+click #btn-production
+wait __ws() && document.getElementById('findbar').hidden
+
+# ---- 9b. the rundown filters Production and Post to a beat or a scene -----
+eval window.__scope = function () { var b = document.querySelector('#workspace .active-bar'), s = document.querySelector('#workspace .sheet-scope'); return b && !b.hidden && s && !s.hidden ? s.textContent : null; }; window.__keys = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace tr.srow[data-key]'), function (r) { return r.getAttribute('data-key'); }).sort().join('|'); }; window.__shots = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace tr.srow[data-id]'), function (r) { return r.getAttribute('data-id'); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort().join('|'); }; window.__marked = function () { return Array.prototype.map.call(document.querySelectorAll('#rundown .rd-block.is-filter'), function (b) { return b.getAttribute('data-row'); }).join('|'); }; window.__section = function (start) { return document.querySelector('#rundown .rd-section[data-start="' + start + '"]'); }; true
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle' && __scope() === null
+click #rundown .rd-block[data-row="r2"]
+wait __ws() && __step() === 'production' && __scope() === 'Beat A.2'
+expect __keys() === 'gear tripod|prop kettle' && __marked() === 'r2'
+expect document.querySelector('#rundown .rd-block[data-row="r2"]').getAttribute('aria-pressed') === 'true' && document.querySelector('#rundown .rd-block[data-row="r1"]').getAttribute('aria-pressed') === 'false'
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && __shots() === 'bs3' && __scope() === 'Beat A.2'
+click #btn-post
+wait __ws() && __step() === 'post' && __scope() === 'Beat A.2'
+wait document.querySelector('#workspace .sec-empty').textContent === 'No post items or assets needed for Beat A.2.'
+click #rundown .rd-block[data-row="r3"]
+wait __scope() === 'Beat B.1' && __keys() === 'sound gull ambience|vfx lower third' && __marked() === 'r3'
+click #rundown .rd-block[data-row="r3"]
+wait __scope() === null && __marked() === '' && __keys() === 'sound gull ambience|vfx lower third'
+expect __ws() && __step() === 'post'
+click #btn-production
+wait __ws() && __step() === 'production'
+click #workspace .sheet-tab[data-view-id="items"]
+wait __tab() === 'items' && __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle'
+expect __section(0).getAttribute('role') === 'button' && __section(0).getAttribute('aria-pressed') === 'false'
+mouse click __mid(__section(0))
+wait __scope() === 'Scene A — Harbour' && __marked() === 'r1|r2' && __section(0).classList.contains('is-filter')
+expect __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle'
+mouse click __mid(__section(2))
+wait __scope() === 'Scene B — Interview' && __marked() === 'r3' && !__section(0).classList.contains('is-filter')
+wait document.querySelector('#workspace .sec-empty').textContent === 'No items needed for Scene B — Interview.'
+click #workspace .sheet-tab[data-view-id="broll"]
+wait __tab() === 'broll' && __shots() === '' && document.querySelector('#workspace .broll-sheet-empty').textContent === 'No shots needed for Scene B — Interview.'
+mouse click __mid(__section(2))
+wait __scope() === null && __shots() === 'bs1|bs2|bs3'
+click #rundown .rd-block[data-row="r1"]
+wait __scope() === 'Beat A.1' && __shots() === 'bs1|bs2'
+eval Array.prototype.find.call(document.querySelectorAll('#workspace .active-bar .sheet-button'), function (b) { return b.textContent === 'Clear'; }).click(); true
+wait __scope() === null && __marked() === '' && __shots() === 'bs1|bs2|bs3'
+click #rundown .rd-block[data-row="r2"]
+wait __scope() === 'Beat A.2' && __marked() === 'r2'
+click #btn-split
+wait !__ws() && __step() === 'split' && __marked() === ''
+expect !document.querySelector('#rundown .rd-block[aria-pressed]') && !__section(0).hasAttribute('role')
+click #btn-production
+wait __ws() && __scope() === null && __marked() === ''
+click #btn-split
+wait !__ws() && __step() === 'split'
+click #rundown .rd-block[data-row="r3"]
+wait !__ws() && !!document.activeElement.closest('#rows .row[data-id="r3"]')
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'r1',offset:3},head:{kind:'beat',rowId:'r1',offset:3}}); true
+click #btn-write
+type X
+wait F.state().rows[0].audioText.startsWith('EveXry morning')
+click #btn-split
+wait !W.on()
+viewport 375 812 mobile
+click #phone-bar [data-for="btn-production"]
+wait __ws()
+click #workspace .sheet-tab[data-view-id="broll"]
+mouse click __mid(Array.from(document.querySelectorAll('.sheet-bar button')).find(b => b.textContent === 'Select'))
+click .broll-sheet-select[data-id="bs2"]
+wait !document.querySelector('.broll-sheet-bulk-filmed').disabled
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs2').status === 'shot'
+viewport 1440 900
+click #btn-split
+wait !__ws() && __step() === 'split'
+
+# ---- 10. a long script: one page scroll bar in Split only, a still top bar --
+eval (function(){ var rows = []; for (var i = 0; i < 40; i++) rows.push({ id: 'L' + i, visualText: 'Shot ' + i + ' along the harbour wall.', audioText: 'Line ' + i + ' of the narration, long enough to wrap onto a second line in the audio column.', status: 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, title: 'Long harbour', rows: rows, comments: [] })], 'long-harbour.splitpage')); return true; })()
+wait F.state().title === 'Long harbour' && document.querySelectorAll('#rows .row').length === 40 && __step() === 'split'
+eval window.__bar = function () { var s = document.querySelector('.flow-seg').getBoundingClientRect(), c = document.getElementById('btn-command').getBoundingClientRect(); return { seg: s.left + s.width / 2, cmd: c.right }; }; window.__home = __bar(); window.__still = function () { var b = __bar(); return Math.abs(b.seg - __home.seg) <= 1 && Math.abs(b.cmd - __home.cmd) <= 1; }; window.__drift = function (sel) { var worst = 0; var t0 = performance.now(); return new Promise(function (done) { function frame() { var b = __bar(); worst = Math.max(worst, Math.abs(b.seg - __home.seg), Math.abs(b.cmd - __home.cmd)); if (performance.now() - t0 < 450) requestAnimationFrame(frame); else done(worst); } document.querySelector(sel).click(); requestAnimationFrame(frame); }); }; window.__noPageBar = function () { return getComputedStyle(document.documentElement).overflowY === 'hidden' && document.documentElement.clientWidth === innerWidth; }; true
+expect document.documentElement.scrollHeight > innerHeight && document.documentElement.clientWidth < innerWidth
+eval window.__barTop = function () { return document.documentElement.style.getPropertyValue('--topbar-height') === document.querySelector('.topbar').offsetHeight + 'px'; }; window.scrollTo(0, 0); true
+sleep 300
+expect __barTop() && document.querySelector('.topbar').offsetHeight > 52
+mouse down ({x: innerWidth - 5, y: document.querySelector('.topbar').offsetHeight + 12})
+mouse move ({x: innerWidth - 5, y: 500})
+mouse move ({x: innerWidth - 5, y: innerHeight - 1})
+mouse up ({x: innerWidth - 5, y: innerHeight - 1})
+wait scrollY >= document.documentElement.scrollHeight - innerHeight - 1
+sleep 300
+expect __barTop() && document.querySelector('.topbar').classList.contains('is-condensed')
+eval window.__yBand = scrollY; true
+mouse click ({x: innerWidth - 5, y: 30})
+sleep 300
+expect scrollY < window.__yBand && scrollY > window.__yBand - 200
+mouse down ({x: innerWidth - 5, y: innerHeight - 12})
+mouse move ({x: innerWidth - 5, y: 400})
+mouse move ({x: innerWidth - 5, y: 0})
+mouse up ({x: innerWidth - 5, y: 0})
+wait scrollY === 0
+caret #rows .cell-editable[data-id="L20"][data-field="audioText"]
+eval document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').scrollIntoView({ block: 'center' }); true
+sleep 300
+eval document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').scrollIntoView({ block: 'center' }); true
+sleep 300
+eval window.__beatMid = function () { var r = document.querySelector('#rows .cell-editable[data-id="L20"][data-field="audioText"]').getBoundingClientRect(); return r.top + r.height / 2; }; window.__y = scrollY; window.__mid0 = __beatMid(); true
+expect window.__y > 0
+click #btn-write
+wait W.on() && __step() === 'write'
+expect __noPageBar() && __still()
+click #btn-split
+wait !W.on() && __step() === 'split'
+sleep 300
+expect Math.abs(__beatMid() - window.__mid0) <= 1 && Math.abs(scrollY - window.__y) <= 4 && document.documentElement.clientWidth < innerWidth && __still()
+eval __drift('#btn-production').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait __ws() && __step() === 'production'
+expect document.documentElement.clientWidth === innerWidth && __still()
+eval __drift('#btn-split').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait !__ws() && __step() === 'split'
+eval __drift('#btn-production').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+eval __drift('#btn-write').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait W.on() && __noPageBar()
+eval __drift('#btn-split').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+wait !W.on() && __step() === 'split'
+eval __drift('#btn-post').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+eval __drift('#btn-write').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+eval __drift('#btn-split').then(function (d) { window.__d1 = d; return d; })
+expect window.__d1 <= 1
+click #btn-sidekick
+wait __shown('beat-panel') && document.body.classList.contains('panel-open')
+sleep 400
+expect __still()
+eval window.__rowMoves = (function(){ document.getElementById('btn-production').click(); var row = document.querySelector('.topbar-row'); getComputedStyle(row).marginRight; return row.getAnimations().filter(function (a) { return a.transitionProperty === 'margin-right'; }).length; })(); true
+expect window.__rowMoves === 0
+wait __ws() && __step() === 'production'
+expect __still() && getComputedStyle(document.querySelector('.topbar-row')).marginRight === '0px'
+quit

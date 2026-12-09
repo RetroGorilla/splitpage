@@ -115,6 +115,7 @@ function harness(setup: Setup = {}) {
         if (state.holding) heldAt.push("write");
         return setup.writeFails ? Promise.reject(setup.writeFails) : Promise.resolve({ lastModified: 77 });
       },
+      holds: () => Promise.resolve(true),
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename, _data, options) => { log.push("deliver:" + filename + ":" + String(options && options.savedMsg)); return Promise.resolve(setup.delivered ?? true); } },
@@ -123,7 +124,8 @@ function harness(setup: Setup = {}) {
       confirmSavedNow: () => { log.push("confirmSavedNow"); if (state.holding) heldAt.push("confirm"); },
       halt: (reason) => { log.push("halt:" + reason); },
       resume: () => { log.push("resume"); },
-      changes: () => state.changes
+      changes: () => state.changes,
+      unsaved: () => false
     },
     notices: {
       show: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },
@@ -156,6 +158,7 @@ function job(kind: string, owns = true) {
     generation: 1,
     operation: () => ({}) as OperationContext,
     owns: () => owns,
+    sameDocument: () => true,
     alive: () => true,
     moved: () => { moves.push("moved"); },
     landed: (steps) => { if (owns) steps.current(); else steps.obsolete(); }

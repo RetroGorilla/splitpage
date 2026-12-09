@@ -1,0 +1,329 @@
+import { isRuledTagCategory, normalizeTagName, registryKey } from "../document/tags.ts";
+import type { TagName } from "../document/tags.ts";
+import { cappedName } from "../document/text-policy.ts";
+import { foldCaseKeepLength, isTagWordChar, registryEntry } from "./tags.ts";
+import type { RegistryList } from "./tags.ts";
+import { explode, implode } from "../text/edits.ts";
+import type { Char, TextChar } from "../text/edits.ts";
+import { namedTagId, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
+import type { Marks, Run } from "../text/runs.ts";
+
+export type TagRenameCell = { readonly cell: Run[]; readonly updated: number };
+
+export type TagRenameRefusal = { readonly blocked: TagName } | { readonly touching: TagName };
+
+type Mention = { readonly from: number; readonly to: number; readonly depth: number };
+
+type InnerLabels = { readonly from: number; readonly to: number; readonly id: string };
+
+type Folded = { readonly text: string; readonly starts: readonly number[]; readonly ends: readonly number[] };
+
+type Span = { readonly from: number; readonly to: number };
+
+function stackOf(c: Char | undefined): readonly string[] {
+  return !c || c.atom ? [] : tagStack(c.marks);
+}
+
+function sameItem(id: string, cat: string, name: string): boolean {
+  const t = tagNameOf(id);
+  return !!t && t.cat === cat && normalizeTagName(t.name) === name;
+}
+
+function samePrefix(a: readonly string[], b: readonly string[], length: number): boolean {
+  if (a.length < length || b.length < length) return false;
+  for (let i = 0; i < length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function mentionsOf(chars: readonly Char[], isOld: (id: string) => boolean): Mention[] {
+  const out: Mention[] = [];
+  let pos = 0;
+  while (pos < chars.length) {
+    const stack = stackOf(chars[pos]);
+    const depth = stack.findIndex(isOld);
+    if (depth === -1) { pos++; continue; }
+    let end = pos + 1;
+    while (end < chars.length && samePrefix(stackOf(chars[end]), stack, depth + 1)) end++;
+    out.push({ from: pos, to: end, depth: depth });
+    pos = end;
+  }
+  return out;
+}
+
+function caseless(text: string): Folded {
+  let out = "";
+  const starts: number[] = [], ends: number[] = [];
+  let at = 0, space = false;
+  for (const ch of text) {
+    const next = at + ch.length;
+    if (/\s/.test(ch)) {
+      if (out) space = true;
+    } else {
+      if (space) { out += " "; starts.push(at); ends.push(at); space = false; }
+      for (const unit of foldCaseKeepLength(ch).split("")) { out += unit; starts.push(at); ends.push(next); }
+    }
+    at = next;
+  }
+  return { text: out, starts: starts, ends: ends };
+}
+
+function placeIn(name: string, folded: Folded, words: string, taken: readonly Span[]): Span | null {
+  const needle = caseless(words).text;
+  if (!needle) return null;
+  let prefix: Span | null = null;
+  for (let at = folded.text.indexOf(needle); at !== -1; at = folded.text.indexOf(needle, at + 1)) {
+    const from = folded.starts[at] as number, to = folded.ends[at + needle.length - 1] as number;
+    if (taken.some(function (t) { return from < t.to && t.from < to; }) || isTagWordChar(name.charAt(from - 1))) continue;
+    if (!isTagWordChar(name.charAt(to))) return { from: from, to: to };
+    prefix = prefix || { from: from, to: to };
+  }
+  return prefix;
+}
+
+function innerLabelsOf(suffixes: readonly (readonly string[])[], from: number): InnerLabels[] {
+  const out: InnerLabels[] = [];
+  suffixes.forEach(function (suffix, i) {
+    const id = suffix[0];
+    const last = out[out.length - 1];
+    if (id === undefined) return;
+    if (last && last.id === id && last.to === from + i) out[out.length - 1] = { from: last.from, to: from + i + 1, id: id };
+    else out.push({ from: from + i, to: from + i + 1, id: id });
+  });
+  return out;
+}
+
+function wordsOf(chars: readonly Char[], from: number, to: number): string {
+  let out = "";
+  for (let i = from; i < to; i++) out += (chars[i] as TextChar).ch;
+  return out;
+}
+
+function sameSuffixes(list: readonly (readonly string[])[]): boolean {
+  const first = JSON.stringify(list[0] ?? []);
+  return list.every(function (s) { return JSON.stringify(s) === first; });
+}
+
+function refusalOf(id: string): TagRenameRefusal {
+  const t = tagNameOf(id) as TagName;
+  return { blocked: { cat: t.cat, name: t.name.trim() } };
+}
+
+export function renameTagWords(cell: readonly Run[], cat: string, oldName: string, name: string): TagRenameCell | TagRenameRefusal {
+  const target = normalizeTagName(oldName), item = normalizeTagName(name);
+  const toId = namedTagId(cat, name);
+  const rewrite = target !== item;
+  const isOld = (id: string) => sameItem(id, cat, target);
+  const isNew = (id: string) => isOld(id) || sameItem(id, cat, item);
+  const chars = explode(cell);
+  const out: Char[] = [];
+  const folded = caseless(name);
+  let updated = 0, done = 0;
+  for (const m of mentionsOf(chars, isOld)) {
+    out.push(...chars.slice(done, m.from));
+    done = m.to;
+    const first = chars[m.from] as TextChar;
+    const prefix = tagStack(first.marks).slice(0, m.depth);
+    const suffixes = chars.slice(m.from, m.to).map(function (c) {
+      return stackOf(c).slice(m.depth + 1).filter(function (id) { return !isNew(id); });
+    });
+    if (prefix.some(isNew)) {
+      chars.slice(m.from, m.to).forEach(function (c, i) {
+        out.push({ ch: (c as TextChar).ch, marks: withTagStack((c as TextChar).marks, [...prefix, ...(suffixes[i] as string[])]) });
+      });
+      continue;
+    }
+    const label = [...prefix, toId];
+    if (!rewrite || normalizeTagName(wordsOf(chars, m.from, m.to)) === item) {
+      chars.slice(m.from, m.to).forEach(function (c, i) {
+        out.push({ ch: (c as TextChar).ch, marks: withTagStack((c as TextChar).marks, [...label, ...(suffixes[i] as string[])]) });
+      });
+      continue;
+    }
+    const placed: (readonly string[])[] = Array.from({ length: name.length }, function () { return []; });
+    const taken: Span[] = [];
+    for (const inner of innerLabelsOf(suffixes, m.from)) {
+      const own = suffixes.slice(inner.from - m.from, inner.to - m.from);
+      const words = wordsOf(chars, inner.from, inner.to);
+      const spot = placeIn(name, folded, words, taken);
+      if (!spot) return refusalOf(inner.id);
+      if (spot.to - spot.from === own.length) own.forEach(function (s, i) { placed[spot.from + i] = s; });
+      else if (sameSuffixes(own)) for (let i = spot.from; i < spot.to; i++) placed[i] = own[0] as string[];
+      else return refusalOf(inner.id);
+      taken.push(spot);
+    }
+    const cache = new Map<string, Marks>();
+    for (let i = 0; i < name.length; i++) {
+      const suffix = placed[i] as string[];
+      const key = suffix.join("\u0000");
+      let marks = cache.get(key);
+      if (!marks) { marks = withTagStack(first.marks, [...label, ...suffix]); cache.set(key, marks); }
+      out.push({ ch: name[i] as string, marks: marks });
+    }
+    updated++;
+  }
+  out.push(...chars.slice(done));
+  const cellOut = implode(out);
+  const isItem = (id: string) => sameItem(id, cat, item);
+  if (mentionsOf(explode(cellOut), isItem).length < mentionsOf(chars, isNew).length) return { touching: { cat: cat, name: oldName.trim() } };
+  return { cell: cellOut, updated: updated };
+}
+
+export type TagRenameStep = { readonly cat: string; readonly from: string; readonly to: string };
+
+export type TagRenameBlock = {
+  readonly why: "inner" | "taken" | "unclear" | "long" | "kept" | "touching" | "differs";
+  readonly label: TagName;
+  readonly other: TagName;
+  readonly to: string;
+};
+
+export type TagRenameCascade = {
+  readonly cells: readonly (readonly Run[])[];
+  readonly updated: number;
+  readonly steps: readonly TagRenameStep[];
+};
+
+const NAME_MAX = 80;
+
+function nameOf(step: TagRenameStep): TagName {
+  return { cat: step.cat, name: step.from.trim() };
+}
+
+function blockOf(why: TagRenameBlock["why"], label: TagName, other: TagName, to: string): { readonly blocked: TagRenameBlock } {
+  return { blocked: { why: why, label: label, other: other, to: to } };
+}
+
+function parentOf(stack: readonly string[], depth: number, isSelf: (id: string) => boolean): TagName | null {
+  if (stack.slice(0, depth).some(isSelf)) return null;
+  for (let i = depth - 1; i >= 0; i--) {
+    const id = stack[i] as string;
+    const t = tagNameOf(id);
+    if (t && isRuledTagCategory(t.cat)) return { cat: t.cat, name: t.name.trim() };
+  }
+  return null;
+}
+
+function spansOf(chars: readonly Char[], m: Mention, isInner: (id: string) => boolean): Span[] {
+  const out: Span[] = [];
+  for (let i = m.from; i < m.to; i++) {
+    if (!stackOf(chars[i]).slice(m.depth + 1).some(isInner)) continue;
+    const last = out[out.length - 1];
+    if (last && last.to === i - m.from) out[out.length - 1] = { from: last.from, to: i - m.from + 1 };
+    else out.push({ from: i - m.from, to: i - m.from + 1 });
+  }
+  return out;
+}
+
+function replaced(text: string, spots: readonly Span[], words: string): string {
+  return [...spots].sort(function (a, b) { return b.from - a.from; }).reduce(function (out, s) {
+    return out.slice(0, s.from) + words + out.slice(s.to);
+  }, text);
+}
+
+function spotsInName(words: Folded, name: Folded, spans: readonly Span[]): Span[] | null {
+  const out: Span[] = [];
+  for (const s of spans) {
+    const j = words.starts.findIndex(function (at, i) { return at === s.from && (words.ends[i] as number) > at; });
+    let k = -1;
+    for (let i = words.ends.length - 1; i >= 0 && k === -1; i--) if (words.ends[i] === s.to && (words.starts[i] as number) < s.to) k = i;
+    if (j === -1 || k < j) return null;
+    out.push({ from: name.starts[j] as number, to: name.ends[k] as number });
+  }
+  return out;
+}
+
+type FollowedName = { readonly to: string } | { readonly why: "unclear" | "differs" };
+
+function followedName(cells: readonly (readonly Char[])[], step: TagRenameStep, parent: TagName, name: string): FollowedName {
+  const own = normalizeTagName(name), from = normalizeTagName(step.from);
+  const isParent = (id: string) => sameItem(id, parent.cat, own);
+  const isInner = (id: string) => sameItem(id, step.cat, from);
+  const folded = caseless(name), fromText = caseless(step.from).text;
+  let out: string | null = null;
+  for (const chars of cells) {
+    for (const m of mentionsOf(chars, isParent)) {
+      const spans = spansOf(chars, m, isInner);
+      if (!spans.length) return { why: "unclear" };
+      const words = caseless(wordsOf(chars, m.from, m.to));
+      if (words.text !== folded.text) return { why: "differs" };
+      const spots = spotsInName(words, folded, spans);
+      if (!spots || spots.some(function (s) { return caseless(name.slice(s.from, s.to)).text !== fromText; })) return { why: "unclear" };
+      const next = replaced(name, spots, step.to);
+      if (out !== null && next !== out) return { why: "unclear" };
+      out = next;
+    }
+  }
+  return out === null ? { why: "unclear" } : { to: out };
+}
+
+function parentsOf(cells: readonly (readonly Char[])[], step: TagRenameStep): TagName[] {
+  const from = normalizeTagName(step.from), to = normalizeTagName(step.to);
+  const isOld = (id: string) => sameItem(id, step.cat, from);
+  const isSelf = (id: string) => isOld(id) || sameItem(id, step.cat, to);
+  const out = new Map<string, TagName>();
+  for (const chars of cells) {
+    for (const m of mentionsOf(chars, isOld)) {
+      const parent = parentOf(stackOf(chars[m.from]), m.depth, isSelf);
+      if (parent && !out.has(registryKey(parent.cat, parent.name))) out.set(registryKey(parent.cat, parent.name), parent);
+    }
+  }
+  return Array.from(out.values());
+}
+
+export function renameTagCascade(cells: readonly (readonly Run[])[], registry: RegistryList, cat: string, oldName: string, name: string):
+  TagRenameCascade | { readonly blocked: TagRenameBlock } {
+  const chars = cells.map(function (cell) { return explode(cell); });
+  const steps: TagRenameStep[] = [{ cat: cat, from: oldName, to: name }];
+  const via = new Map<TagRenameStep, TagName>();
+  const byOld = new Map<string, TagRenameStep>([[registryKey(cat, oldName), steps[0] as TagRenameStep]]);
+  const kept = registryKey(cat, name) !== registryKey(cat, oldName) ? registryKey(cat, name) : null;
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i] as TagRenameStep;
+    for (const parent of parentsOf(chars, step)) {
+      const entry = registryEntry(registry, parent.cat, parent.name);
+      const own = entry ? entry.name : parent.name;
+      const label = { cat: parent.cat, name: own.trim() };
+      const key = registryKey(parent.cat, own);
+      if (key === kept) return blockOf("kept", label, nameOf(step), "");
+      const followed = followedName(chars, step, parent, own);
+      if ("why" in followed) return blockOf(followed.why, label, nameOf(step), "");
+      const to = followed.to;
+      if (to === own) continue;
+      const toKey = registryKey(parent.cat, to);
+      const had = byOld.get(key);
+      if (had) {
+        if (registryKey(had.cat, had.to) !== toKey) return blockOf("unclear", label, nameOf(step), "");
+        continue;
+      }
+      if (cappedName(to, NAME_MAX) !== to) return blockOf("long", label, nameOf(step), to);
+      const other = registryEntry(registry, parent.cat, to);
+      const clash = toKey !== key && (other && registryKey(other.cat, other.name) !== key ||
+        steps.some(function (s) { return registryKey(s.cat, s.to) === toKey; }));
+      if (clash) return blockOf("taken", label, nameOf(step), to);
+      const next = { cat: parent.cat, from: own, to: to };
+      steps.push(next);
+      via.set(next, nameOf(step));
+      byOld.set(key, next);
+    }
+  }
+  let out: readonly Run[][] = cells.map(function (cell) { return cell as Run[]; });
+  let updated = 0;
+  for (const step of steps) {
+    const from = normalizeTagName(step.from);
+    const isOld = (id: string) => sameItem(id, step.cat, from);
+    const inner = via.get(step);
+    const next: Run[][] = [];
+    for (const cell of out) {
+      if (!mentionsOf(explode(cell), isOld).length) { next.push(cell); continue; }
+      const done = renameTagWords(cell, step.cat, step.from, step.to);
+      if ("blocked" in done) return blockOf("inner", done.blocked, nameOf(step), step.to);
+      if ("touching" in done) return blockOf("touching", done.touching, inner ?? nameOf(step), step.to);
+      // why: an outer item only relabels; rewriting its words would drop text or spread the inner's formatting
+      if (inner && done.updated) return blockOf("unclear", nameOf(step), inner, "");
+      updated += done.updated;
+      next.push(done.cell);
+    }
+    out = next;
+  }
+  return { cells: out, updated: updated, steps: steps.slice(1) };
+}

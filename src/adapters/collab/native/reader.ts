@@ -2,14 +2,17 @@ import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
+import { galleryJoinRefusal, rowSlots } from "../../../core/document/gallery.ts";
+import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
+import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import { compareNativeRankedIds } from "./rank.ts";
-import { foldNativeBrollRecords, nativeRegistryRowChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
-import type { NativeRegistryRowInputs } from "./registry-projection.ts";
+import { NativeRegistryLabels } from "./registry-labels.ts";
+import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
 import { nativeBrollClaims, nativeBrollClaimField, projectNativeBrollCell, readNativeBrollLayout } from "./broll-claims.ts";
 import type { NativeBrollCellLayout } from "./broll-claims.ts";
 import type { NativeRoots } from "./roots.ts";
@@ -47,7 +50,7 @@ export interface NativeReadBeat {
   readonly narration: readonly Run[];
   readonly visual: readonly Run[];
   readonly fields: Readonly<Record<string, unknown>>;
-  readonly joined: Readonly<{ into: string; glue: string }> | null;
+  readonly joined: Readonly<{ into: string; glue: string; visualGlue?: string }> | null;
 }
 
 export type NativeUnplacedReason = "no-order";
@@ -81,6 +84,17 @@ export interface NativeSpanContent {
   readonly start: number;
   readonly end: number;
   readonly items: readonly NativeDeltaItem[];
+}
+
+export interface NativeNarrationPiece {
+  readonly text: Y.Text;
+  readonly start: number;
+  readonly items: readonly NativeDeltaItem[];
+  readonly from: number;
+  readonly until: number;
+  readonly projectedFrom: number;
+  readonly projectedTo: number;
+  readonly empty?: { readonly beat: string; readonly place: NativeSpanPlace };
 }
 
 export interface NativeRankedBlock {
@@ -133,6 +147,17 @@ function gallerySlots(fields: Readonly<Record<string, unknown>>): { readonly pat
   return slots;
 }
 
+function projectJoinedFields(root: Record<string, unknown>, members: readonly { id: string; fields: Record<string, unknown> }[]) {
+  const galleries = members.map(member => gallerySlots(member.fields));
+  const records = galleries.flatMap((slots, member) => slots.map(({ slot }, index) => {
+    const { links, ...picture } = slot;
+    return { key: String(index).padStart(10, "0"), fields: {
+      beat: members[member]?.id, picture, links: Array.isArray(links) ? links.filter(galleryLink).map(fields => ({ fields })) : []
+    } };
+  }));
+  return { ...projectSharedJoinedFields(root, members.map(member => ({ ...member.fields, id: member.id })), records), galleries };
+}
+
 function gallerySlotShown(source: Readonly<Record<string, unknown>>, output: Readonly<Record<string, unknown>>): boolean {
   return Object.entries(source).every(([key, value]) => {
     if (key !== "links" || !Array.isArray(value)) return sameNativeValue(value, output[key]);
@@ -176,7 +201,7 @@ function beatExtraEntries(record: Y.Map<unknown>, where: string, problems: Probl
   const entries: [string, unknown][] = [];
   if (gallery) for (const entry of Object.entries(gallery)) entries.push(entry);
   record.forEach((stored, key) => {
-    if (key === "rank" || key === "joined" || isNativeBeatField(key)) return;
+    if (key === "rank" || key === NATIVE_JOIN || isNativeSeparatorKey(key) || isNativeBeatField(key)) return;
     if (key === NATIVE_GALLERY_KEY) {
       if (gallery) return;
       const value = readNativeGallery(stored);
@@ -270,18 +295,18 @@ function frozenRuns(runs: Run[]): readonly Run[] {
   return Object.freeze(runs);
 }
 
-interface RowMember { readonly id: string; readonly glue: string }
+interface RowMember { readonly id: string; readonly glue: string; readonly visualGlue: string }
+
+export interface NativeProjectedSeam {
+  readonly member: string;
+  readonly start: number;
+  readonly end: number;
+  readonly glue: string;
+}
 export interface NativeRemovedHeading { readonly id: string; readonly name: string }
 
 function sameSpans(left: readonly NativeSpanPlace[], right: readonly NativeSpanPlace[] | undefined): boolean {
   return left.length === right?.length && left.every((ref, at) => ref.segment === right[at]?.segment && ref.span === right[at]?.span);
-}
-
-function joinOf(record: unknown): { into: string; glue: string } | null {
-  const joined: unknown = record instanceof Y.Map ? record.get("joined") : undefined;
-  if (!joined || typeof joined !== "object") return null;
-  const value = joined as Readonly<Record<string, unknown>>;
-  return typeof value.into === "string" && typeof value.glue === "string" ? { into: value.into, glue: value.glue } : null;
 }
 
 const EMPTY_SPANS: readonly NativeSpanPlace[] = Object.freeze([]);
@@ -302,10 +327,14 @@ export class NativeScriptReader {
   private readonly rowCache = new Map<string, NativeReadRow>();
   private pictureRefsByRow?: WeakMap<NativeReadRow, readonly string[]>;
   private readonly seamsByRow = new Map<string, NativeNarrationSeams>();
-  private registryCache: { readonly records: Registries; readonly inputs: NativeRegistryRowInputs;
+  private readonly narrationSeamsByRow = new Map<string, readonly NativeProjectedSeam[]>();
+  private readonly visualSeamsByRow = new Map<string, readonly NativeProjectedSeam[]>();
+  private registryCache: { readonly records: Registries;
     readonly groups: ReadonlyMap<string, readonly string[]>;
     readonly shotAlternatives: ReturnType<typeof projectNativeRegistries>["shotAlternatives"] } | null = null;
   private tagProjection: ReturnType<typeof projectNativeTags> | null = null;
+  private registryLabels: NativeRegistryLabels | undefined;
+  private shotLines: { readonly plan: ReturnType<typeof nativeShotLinePlan>; readonly seeded: ReadonlySet<string> } | undefined;
   private closeClaims: ReturnType<typeof nativeBrollClaims> | undefined;
   private shotFold?: ReturnType<typeof foldNativeBrollRecords> | undefined;
   private visualDeltas = new WeakMap<Y.Text, readonly NativeDeltaItem[]>();
@@ -353,7 +382,8 @@ export class NativeScriptReader {
         const [beat] = event.path;
         if (typeof beat !== "string") { this.structural = true; for (const key of event.keys.keys()) this.dirtyBeats.add(key); continue; }
         this.dirtyBeats.add(beat);
-        if (event.path.length === 1 && (event.keys.has("rank") || event.keys.has("joined"))) this.structural = true;
+        if (event.path.length === 1 && (event.keys.has("rank") || event.keys.has(NATIVE_JOIN)
+          || [...event.keys.keys()].some(isNativeSeparatorKey))) this.structural = true;
       }
     });
     observe(roots.visuals, events => {
@@ -386,6 +416,7 @@ export class NativeScriptReader {
     observe(roots.shots, events => {
       this.registryCache = null;
       this.shotFold = undefined;
+      this.shotLines = undefined;
       if (!events.some(event => event.path.length === 0 || event.path.length === 1 && [...event.keys.keys()].some(nativeBrollClaimField))) return;
       this.closeClaims = undefined;
       this.visualDeltas = new WeakMap();
@@ -430,7 +461,9 @@ export class NativeScriptReader {
     if (!this.structural && !this.dirtySegments.size && !this.dirtyBeats.size && !this.dirtyHeadings.size) return;
     this.reparse();
     if (this.structural) {
-      if (this.registryCache?.inputs.tags || this.registryCache?.inputs.shots) this.registryCache = null;
+      this.registryCache = null;
+      this.registryLabels = undefined;
+      this.shotLines = undefined;
       this.restructure();
     }
     const dirtyRows = new Set<string>();
@@ -441,7 +474,11 @@ export class NativeScriptReader {
     }
     for (const id of dirtyRows) {
       const previous = this.rowCache.get(id), row = this.buildRow(id);
-      if (this.registryCache && previous && nativeRegistryRowChanged(this.registryCache.inputs, previous, row, this.brollClaims())) this.registryCache = null;
+      if (this.registryLabels?.update(row, previous)) this.registryCache = null;
+      if (this.shotLines && previous && nativeShotLinesChanged(this.shotLines.seeded, previous, row, this.brollClaims())) {
+        this.registryCache = null;
+        this.shotLines = undefined;
+      }
       this.rowCache.set(id, row);
       if (!previous || row.audioText !== previous.audioText || row.visualText !== previous.visualText) this.indexCommentAnchors(row);
       if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) {
@@ -599,7 +636,7 @@ export class NativeScriptReader {
     const outline: NativeOutlineEntry[] = [], groups = new Map<string, RowMember[]>(), heads = new Map<string, string>();
     const start = (id: string): RowMember[] => {
       outline.push(Object.freeze({ kind: "row", id }));
-      const group = [{ id, glue: "" }];
+      const group = [{ id, glue: "", visualGlue: "" }];
       groups.set(id, group);
       heads.set(id, id);
       return group;
@@ -615,9 +652,9 @@ export class NativeScriptReader {
         continue;
       }
       this.removedJoins.delete(id);
-      const joined = joinOf(this.roots.beats.get(id)), head = previous?.[0];
-      if (head && previous && joined && joined.into === previous.at(-1)?.id) {
-        previous.push({ id, glue: joined.glue });
+      const record = this.roots.beats.get(id), joined = nativeJoinOf(record), head = previous?.[0];
+      if (head && previous && record instanceof Y.Map && joined && joined.into === previous.at(-1)?.id) {
+        previous.push({ id, glue: nativeSeparatorOf(record, joined, false), visualGlue: nativeSeparatorOf(record, joined, true) });
         heads.set(id, head.id);
       } else previous = start(id);
     }
@@ -625,12 +662,13 @@ export class NativeScriptReader {
       if (groups.has(id)) continue;
       this.dropCommentAnchors(id);
       this.rowCache.delete(id); this.pendingRows.delete(id); this.pendingGone.add(id);
-      this.seamsByRow.delete(id);
+      this.dropSeams(id);
     }
     for (const [id, group] of groups) {
       const before = this.groups.get(id);
-      if (group.length === 1 && before && before.length > 1) this.seamsByRow.delete(id);
-      if (group.length !== before?.length || group.some((member, index) => member.id !== before[index]?.id || member.glue !== before[index]?.glue)) {
+      if (group.length === 1 && before && before.length > 1) this.dropSeams(id);
+      if (group.length !== before?.length || group.some((member, index) => member.id !== before[index]?.id
+        || member.glue !== before[index]?.glue || member.visualGlue !== before[index]?.visualGlue)) {
         if (before) for (const [index, member] of before.entries()) {
           const prior = before[index - 1];
           if (prior && !heads.has(member.id)) this.removedJoins.set(member.id, { row: id, previous: prior.id });
@@ -716,14 +754,7 @@ export class NativeScriptReader {
     const members = group.map(member => ({
       id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacement?.beat === member.id ? replacement.gallery : undefined)
     }));
-    const galleries = members.map(member => gallerySlots(member.fields));
-    const records = galleries.flatMap((slots, member) => slots.map(({ slot }, index) => {
-      const { links, ...picture } = slot;
-      return { key: String(index).padStart(10, "0"), fields: {
-        beat: members[member]?.id, picture, links: Array.isArray(links) ? links.filter(galleryLink).map(fields => ({ fields })) : []
-      } };
-    }));
-    const { row: projected, overflow } = projectSharedJoinedFields(root, members.map(member => ({ ...member.fields, id: member.id })), records);
+    const { row: projected, overflow, galleries } = projectJoinedFields(root, members);
     // why: previewing a write checks whether the assembled gallery would change on reload; reading keeps only what
     // reload keeps
     const row = replacement ? projected : normalizeNativeGallery(projected);
@@ -748,37 +779,55 @@ export class NativeScriptReader {
     return row;
   }
 
+  private dropSeams(id: string): void {
+    this.seamsByRow.delete(id);
+    this.narrationSeamsByRow.delete(id);
+    this.visualSeamsByRow.delete(id);
+  }
+
   private buildRow(id: string): NativeReadRow {
     this.rowsBuilt++;
     const group = this.groups.get(id) ?? [], audio: NativeDeltaItem[] = [], visual: NativeDeltaItem[] = [];
-    const seamItems = group.length > 1 ? new Map<number, boolean>() : null;
+    const audioSeams = group.length > 1 ? new Map<number, { member: string; glue: string }>() : null;
+    const visualSeams = audioSeams && new Map<number, { member: string; glue: string }>();
     for (const member of group) {
       const refs = this.narration.get(member.id) ?? EMPTY_SPANS;
       this.builtNarration.set(member.id, this.narrationContent(refs));
       const items = this.narrationItems(refs);
       if (audio.length && items.length) {
-        seamItems?.set(audio.length, !!member.glue);
+        audioSeams?.set(audio.length, { member: member.id, glue: member.glue });
         if (member.glue) audio.push({ insert: member.glue });
       }
       for (const item of items) audio.push(item);
       const delta = this.visualItems(member.id);
-      if (visual.length && delta.length) visual.push({ insert: "\n" });
+      if (visual.length && delta.length) {
+        visualSeams?.set(visual.length, { member: member.id, glue: member.visualGlue });
+        if (member.visualGlue) visual.push({ insert: member.visualGlue });
+      }
       for (const item of delta) visual.push(item);
     }
-    const seams: (readonly [number, number])[] = [];
-    let offset = 0;
-    const narration = nativeRunsOf(audio, seamItems?.size ? (index, width) => {
-      const glue = seamItems.get(index);
-      if (glue !== undefined) seams.push(Object.freeze([offset, offset + (glue ? width : 0)]));
-      offset += width;
-    } : undefined);
-    if (seamItems) this.seamsByRow.set(id, Object.freeze(seams));
-    const visualRuns = nativeRunsOf(visual);
+    const narration = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
+    const visualRuns = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
+    if (audioSeams) this.seamsByRow.set(id, Object.freeze((this.narrationSeamsByRow.get(id) ?? [])
+      .map(({ start, end }) => Object.freeze([start, end] as const))));
     return Object.freeze({
       id, members: Object.freeze(id === this.stray ? [] : group.map(member => member.id)),
       narration: frozenRuns(narration), visual: frozenRuns(visualRuns), audioText: toHtml(narration), visualText: toHtml(visualRuns),
       fields: deepFrozen(this.rowFields(id, null))
     });
+  }
+
+  private projectCell(id: string, items: readonly NativeDeltaItem[], boundaries: Map<number, { member: string; glue: string }> | null,
+    stored: Map<string, readonly NativeProjectedSeam[]>): Run[] {
+    const seams: NativeProjectedSeam[] = [];
+    let offset = 0;
+    const runs = nativeRunsOf(items, boundaries?.size ? (index, width) => {
+      const seam = boundaries.get(index);
+      if (seam) seams.push(Object.freeze({ ...seam, start: offset, end: offset + (seam.glue ? width : 0) }));
+      offset += width;
+    } : undefined);
+    if (boundaries) stored.set(id, Object.freeze(seams));
+    return runs;
   }
 
   private narrationItems(refs: readonly NativeSpanPlace[]): readonly NativeDeltaItem[] {
@@ -790,12 +839,16 @@ export class NativeScriptReader {
     const row = this.groupHeads.get(id);
     if (row === undefined || id === this.stray) return null;
     const single = this.groups.get(row)?.length === 1 ? this.rowCache.get(row) : undefined;
+    const record = this.roots.beats.get(id), join = nativeJoinOf(record);
+    const joined = record instanceof Y.Map && join && {
+      into: join.into, glue: nativeSeparatorOf(record, join, false), visualGlue: nativeSeparatorOf(record, join, true)
+    };
     return Object.freeze({
       id, row,
       narration: single?.narration ?? frozenRuns(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS))),
       visual: single?.visual ?? frozenRuns(nativeRunsOf(this.visualItems(id))),
       fields: single?.fields ?? deepFrozen(this.beatFields(id, null)),
-      joined: deepFrozen(joinOf(this.roots.beats.get(id)))
+      joined: joined ? deepFrozen(joined.visualGlue === "\n" ? { into: joined.into, glue: joined.glue } : joined) : null
     });
   }
 
@@ -819,6 +872,17 @@ export class NativeScriptReader {
     if (layout.embeds.length) this.visualClaimRows.add(beat);
     else this.visualClaimRows.delete(beat);
     return items;
+  }
+
+  projectedSeams(row: string, visual: boolean): readonly NativeProjectedSeam[] {
+    this.sync();
+    return (visual ? this.visualSeamsByRow : this.narrationSeamsByRow).get(row) ?? [];
+  }
+
+  projectedCaret(row: string, offset: number, visual: boolean, right = false): { readonly beat: string; readonly offset: number } | null {
+    const at = (offset: number, right = false) => visual ? this.visualCaret(row, offset, right) : this.narrationCaret(row, offset, right);
+    const seam = this.projectedSeams(row, visual).find(({ start, end }) => start < offset && offset < end);
+    return seam ? at(seam.start) : at(offset, right);
   }
 
   row(id: string): NativeReadRow | null {
@@ -847,6 +911,44 @@ export class NativeScriptReader {
     }
     const first = members[0];
     return seam ?? (first && !length && offset === 0 ? { beat: first.id, offset: 0 } : null);
+  }
+
+  private visualMembersOnScreen(row: string) {
+    this.sync();
+    const members = this.groups.get(row) ?? [];
+    let offset = 0, hasItems = false;
+    return members.map(({ id, visualGlue }) => {
+      const items = this.visualItems(id);
+      if (hasItems && items.length) offset += visualGlue.length;
+      const part = { id, offset, length: nativeCellView(items).length, hasItems: items.length > 0 };
+      offset += part.length;
+      hasItems ||= part.hasItems;
+      return part;
+    });
+  }
+
+  visualCaret(row: string, offset: number, right = false): { readonly beat: string; readonly offset: number } | null {
+    this.sync();
+    if (row === this.stray || !Number.isSafeInteger(offset) || offset < 0) return null;
+    if (this.groups.get(row)?.length === 1) return { beat: row, offset };
+    const parts = this.visualMembersOnScreen(row);
+    const matches = (part: (typeof parts)[number]) => part.hasItems && offset >= part.offset && offset <= part.offset + part.length;
+    const part = right ? parts.findLast(matches) : parts.find(matches);
+    if (part) return { beat: part.id, offset: offset - part.offset };
+    const first = parts[0];
+    return first && offset === 0 && !parts.some(part => part.hasItems) ? { beat: first.id, offset } : null;
+  }
+
+  visualPoint(beat: string, offset: number): { readonly row: string; readonly offset: number } | null {
+    this.sync();
+    const row = this.groupHeads.get(beat);
+    if (row === undefined) return null;
+    if (this.groups.get(row)?.length === 1) return { row, offset };
+    const parts = this.visualMembersOnScreen(row);
+    const part = parts.find(part => part.id === beat);
+    if (!part || offset < 0 || offset > part.length) return null;
+    const visible = part.hasItems ? part : parts.slice(parts.indexOf(part) + 1).find(item => item.hasItems) ?? part;
+    return { row, offset: visible.offset + offset };
   }
 
   private narrationSpansOnScreen(row: string) {
@@ -879,11 +981,21 @@ export class NativeScriptReader {
     return null;
   }
 
-  narrationPieces(row: string, from: number, to: number) {
+  narrationPieces(row: string, from: number, to: number,
+    emptyAfter?: { readonly text: Y.Text; readonly start: number; readonly includeEnd: boolean }): NativeNarrationPiece[] {
     if (row === this.stray) return [];
-    return this.narrationSpansOnScreen(row).flatMap(({ text, span: { start, items }, offset, view }) => {
+    const spans = this.narrationSpansOnScreen(row);
+    const after = emptyAfter ? spans.findIndex(({ text, span }) => text === emptyAfter.text && span.start === emptyAfter.start) : -1;
+    return spans.flatMap<NativeNarrationPiece>(({ text, span, offset, view }, index) => {
+      const { start, end, items, key } = span;
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
-      return first < last ? [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last) }] : [];
+      if (first < last) return [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
+        projectedFrom: offset + first, projectedTo: offset + last }];
+      if (!emptyAfter || after < 0 || index <= after || start !== end || offset < from
+        || (emptyAfter.includeEnd ? offset > to : offset >= to) || !key?.startsWith("b:")) return [];
+      const beat = key.slice(2), place = this.places.get(beat);
+      return place && this.spanAt(place) === span
+        ? [{ text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
     });
   }
 
@@ -1010,7 +1122,7 @@ export class NativeScriptReader {
     while (!this.groupHeads.has(member) && !visited.has(member)) {
       visited.add(member);
       const proof = this.removedJoins.get(member);
-      if (proof?.row !== row || joinOf(this.roots.beats.get(member))?.into !== proof.previous) return null;
+      if (proof?.row !== row || nativeJoinOf(this.roots.beats.get(member))?.into !== proof.previous) return null;
       member = proof.previous;
     }
     if (this.groupHeads.get(member) !== row) return null;
@@ -1032,6 +1144,18 @@ export class NativeScriptReader {
     const head = this.groupHeads.get(beat);
     if (head === undefined || (this.groups.get(head)?.length ?? 0) < 2) return null;
     return nativeGalleryOf(this.rowFields(head, null, { beat, gallery }));
+  }
+
+  joinGalleryRefusal(upper: string, lower: string): GalleryJoinRefusal | null {
+    this.sync();
+    const upperHead = this.groupHeads.get(upper), lowerHead = this.groupHeads.get(lower);
+    if (upperHead === undefined || lowerHead === undefined || upperHead === lowerHead) return null;
+    const members = [...this.groups.get(upperHead) ?? [], ...this.groups.get(lowerHead) ?? []]
+      .map(({ id }) => ({ id, fields: this.beatFields(id, null) }));
+    const root = members[0];
+    if (!root) return null;
+    const { row, overflow } = projectJoinedFields(root.fields, members);
+    return galleryJoinRefusal(rowSlots(row), overflow.length);
   }
 
   rankedOrder(): readonly NativeRankedBlock[] {
@@ -1065,16 +1189,16 @@ export class NativeScriptReader {
     return Object.freeze({ before, after: after ?? "" });
   }
 
-  headingPlacement(beat: string, id: string, rank: string): { readonly segment: string; readonly at: number | null } | null {
+  headingPlacement(beat: string, id: string, rank: string, overrides?: ReadonlyMap<string, string>): { readonly segment: string; readonly at: number | null } | null {
     this.sync();
     const own = this.places.get(beat), first = this.narrationSpans(beat)[0];
     if (!own || !first) return null;
-    const boundary = this.previewHeading(beat, id, rank, own, false);
-    return boundary ?? (first === own ? null : this.previewHeading(beat, id, rank, first, true));
+    const boundary = this.previewHeading(beat, id, rank, own, false, overrides);
+    return boundary ?? (first === own ? null : this.previewHeading(beat, id, rank, first, true, overrides));
   }
 
   // why: a marker can redirect recovered text even when it leaves every narration item untouched
-  private previewHeading(beat: string, id: string, rank: string, place: NativeSpanPlace, prefix: boolean) {
+  private previewHeading(beat: string, id: string, rank: string, place: NativeSpanPlace, prefix: boolean, overrides?: ReadonlyMap<string, string>) {
     const segment = this.parsed.get(place.segment), span = segment?.spans[place.span];
     if (!segment || !span) return null;
     const key = "h:" + id, standalone = !prefix && place.span === 0;
@@ -1088,7 +1212,7 @@ export class NativeScriptReader {
       if (entry === place.segment) return { hasText: true, spans: proposed };
       return this.parsed.get(entry) ?? null;
     };
-    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank });
+    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank }, overrides);
     const index = ranked.findIndex(({ block }) => block.kind === "h" && block.id === id);
     const target = ranked[index + 1]?.block;
     if (index < 0 || target?.kind !== "b" || target.id !== beat) return null;
@@ -1236,11 +1360,24 @@ export class NativeScriptReader {
     const document = { ...this.collect(null), rows, ...sections.length ? { sections } : {} };
     if (this.registryCache) return deepFrozen({ ...document, ...this.registryCache.records });
     const snapshot = { ...document, ...this.storedRegistries(null, this.tagProjection?.stored) };
-    const { inputs, groups, shotAlternatives } = projectNativeRegistries(snapshot, this.roots, () => this.rows(),
-      (tags, people) => this.tagProjection ??= projectNativeTags(tags, this.roots, people), this.brollClaims(),
-      (records, people, claims) => this.shotFold ??= foldNativeBrollRecords(records, people, claims));
+    let visible: readonly NativeReadRow[] | undefined;
+    const rowsForRegistry = () => visible ??= this.rows();
+    const claims = this.brollClaims();
+    const { groups, shotAlternatives } = projectNativeRegistries(snapshot, this.roots, rowsForRegistry, {
+      claims,
+      tags: (tags, people) => this.tagProjection ??= projectNativeTags(tags, this.roots, people),
+      shots: (records, people, claims) => this.shotFold ??= foldNativeBrollRecords(records, people, claims),
+      derivedTags: published => (this.registryLabels ??= new NativeRegistryLabels(rowsForRegistry())).derive(published),
+      shotLines: document => {
+        if (!this.shotLines) {
+          const plan = nativeShotLinePlan(document, rowsForRegistry(), claims);
+          this.shotLines = { plan, seeded: new Set(plan.create.map(shot => shot.id)) };
+        }
+        return this.shotLines.plan;
+      }
+    });
     const { people, productionTags, brollShots } = snapshot;
-    this.registryCache = { inputs, groups, shotAlternatives, records: deepFrozen({ people, productionTags, brollShots }) };
+    this.registryCache = { groups, shotAlternatives, records: deepFrozen({ people, productionTags, brollShots }) };
     return deepFrozen(snapshot);
   }
 

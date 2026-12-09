@@ -85,7 +85,7 @@ sleep 200
 expect __txt() === __rows0
 
 # --- the panels: category heads and dots become the icon --------------------
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait !document.getElementById('production-panel').hidden
 sleep 300
@@ -100,11 +100,11 @@ expect (function(){var d=document.querySelector('#production-list .tag-row-dot[d
 jsclick #production-modes [data-group="cat"]
 sleep 300
 shot 217-production-icons-light
-click #btn-gear
+jsclick #btn-gear
 wait !document.getElementById('gear-panel').hidden
 sleep 300
 expect (function(){var d=document.querySelector('#gear-panel .tag-row-dot[data-tag-cat="gear"]');var cs=getComputedStyle(d);return cs.width==='12px'&&(cs.webkitMaskImage||cs.maskImage).indexOf('data:image/svg+xml')!==-1;})()
-click #btn-gear
+jsclick #btn-gear
 sleep 300
 
 # --- the tagging reference ----------------------------------------------------
@@ -119,7 +119,7 @@ key Escape
 sleep 200
 
 # --- not in the teleprompter -------------------------------------------------
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 sleep 300
 expect document.querySelectorAll('#prompter-content .tag-anchor').length >= 1

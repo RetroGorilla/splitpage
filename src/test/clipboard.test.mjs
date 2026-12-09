@@ -80,6 +80,87 @@ test("a paste is sanitised, keeps formatting and tags, and drops pictures and vi
   assert.equal(projection(onlyPic.cell), "");
 });
 
+const BACKGROUND_CLIPBOARD_HTML = [
+  ["Chrome web page", '<meta charset="utf-8"><span style="color: rgb(32, 33, 36); font-family: arial, sans-serif; ' +
+    'font-size: 14px; font-weight: 400; white-space: normal; background-color: rgb(255, 255, 255); ' +
+    'display: inline !important; float: none;">Plain words from a web page</span>', "Plain words from a web page"],
+  ["dark web page", '<span style="color: rgb(230, 230, 230); background-color: rgb(32, 33, 36); ' +
+    'font-style: italic;">dark page text</span>', "<em>dark page text</em>"],
+  ["Word", '<p class="MsoNormal"><span style="background:white">Word text</span></p>', "Word text"],
+  ["dark fragment", '<span style="background:#202124">one</span><span style="background-color:rgb(32,33,36)"><b>two</b></span>',
+    "one<strong>two</strong>"],
+  ["transparent span", '<span style="background-color:rgba(255,0,0,0)">clear</span>', "clear"],
+  ["matching named and numeric colours", '<p style="background:midnightblue">' +
+    '<span style="background-color:#191970">plain</span></p>', "plain"],
+  ["coloured containers", '<body style="background:red"><div style="background:green">plain ' +
+    '<table><tr><td style="background:blue">cell</td></tr></table></div></body>', "plain <br>cell"]
+];
+
+for (const [source, html, expected] of BACKGROUND_CLIPBOARD_HTML) {
+  test(`a ${source} background does not highlight pasted script text`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const HIGHLIGHT_CLIPBOARD_HTML = [
+  ["Google Docs", '<span style="background-color:#ffff00">yellow</span>plain', "<mark>yellow</mark>plain"],
+  ["Word", '<span style="background:yellow;mso-highlight:yellow">wordhl</span> rest', "<mark>wordhl</mark> rest"],
+  ["Word explicit", '<span style="background:white;mso-highlight:yellow">wordhl</span>', "<mark>wordhl</mark>"],
+  ["dark body", '<body style="background:#202124"><span style="background-color:rgb(32,33,36)">plain</span>' +
+    '<span style="background-color:#ffff00">yellow</span></body>', "plain<mark>yellow</mark>"],
+  ["coloured div", '<div style="background:#235"><span style="background:#223355">plain</span>' +
+    '<span style="background:yellow">yellow</span></div>', "plain<mark>yellow</mark>"],
+  ["coloured paragraph", '<p style="background:#ffd"><span style="background:#ffffdd">plain</span>' +
+    '<span style="background:#bbf">blue</span></p>', "plain<mark>blue</mark>"],
+  ["coloured table cell", '<table><tr><td style="background:#fee"><span style="background:#ffeeee">plain</span>' +
+    '<span style="background:yellow">yellow</span></td></tr></table>', "plain<mark>yellow</mark>"],
+  ["explicit mark", "<mark>marked</mark> rest", "<mark>marked</mark> rest"]
+];
+
+for (const [source, html, expected] of HIGHLIGHT_CLIPBOARD_HTML) {
+  test(`a ${source} highlight survives pasting into a script cell`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const DARK_OFFICE_HIGHLIGHT_HTML = [
+  ["Google Docs dark blue sentence", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#003366">A whole sentence.</span></b>', "<mark>A whole sentence.</mark>"],
+  ["Google Docs dark green word", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#006600">Word</span></b>', "<mark>Word</mark>"],
+  ["Word dark blue sentence", '<p class="MsoNormal"><span style="background:#003366">A whole sentence.</span></p>',
+    "<mark>A whole sentence.</mark>"]
+];
+
+for (const [source, html, expected] of DARK_OFFICE_HIGHLIGHT_HTML) {
+  test(`a whole-selection ${source} highlight survives pasting into a script cell`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+test("a dark-mode web page paste still loses its page colour next to Office highlights", { timeout: 5000 }, () => {
+  const html = '<meta charset="utf-8"><span style="color: rgb(232, 234, 237); font-family: arial, sans-serif; ' +
+    'background-color: rgb(0, 51, 102); display: inline !important;">Dark page words</span>';
+  assert.equal(toHtml(cellFromClipboard(html, "").cell), "Dark page words");
+});
+
+test("copying and pasting a Splitpage cell keeps its highlight and final line break", { timeout: 5000 }, () => {
+  const html = "one <mark><strong>two</strong></mark><br>";
+  const copied = clipboardOfCell(fromHtml(html));
+  assert.equal(toHtml(cellFromClipboard(copied.html, copied.text).cell), html);
+});
+
+test("cutting and pasting a Splitpage cell keeps its highlight and final line break", { timeout: 5000 }, () => {
+  const html = "one <mark><strong>two</strong></mark><br>";
+  const nonce = "cut123";
+  const cut = clipboardOfCell(fromHtml(html), { keepComments: true, nonce });
+  assert.equal(cut.html, `<span data-splitpage-cut="${nonce}">${html}</span>`);
+  assert.equal(cut.text, "one two\n");
+  const pasted = cellFromClipboard(cut.html, cut.text, { nonce });
+  assert.equal(pasted.fromCut, true);
+  assert.equal(toHtml(pasted.cell), html);
+});
+
 test("a Google Docs fragment's font-weight:normal wrapper cancels its own <b>, not its bold spans (#121)", () => {
   const html = '<b style="font-weight:normal;" id="docs-internal-guid-x">' +
     '<span style="font-weight:700;">GBOLD</span>' +
@@ -137,6 +218,24 @@ test("what a paste attaches goes into the scene's gallery, each its own item (#1
   attachToGallery(row2, [{ kind: "videoFile", name: "b.mov", size: 9, poster: P2 }]);
   assert.equal(row2.imageRef.sha256, P1.sha256);
   assert.deepEqual(row2.moreImages, [{ imageRef: P2, links: [{ name: "b.mov", size: 9, poster: true }] }]);
+});
+
+test("an attachment the gallery already holds is counted as had, not added, and leaves the row as it was (#1894)", () => {
+  const P1 = { sha256: "a".repeat(64), width: 4, height: 3, mime: "image/png" };
+  const P2 = { sha256: "b".repeat(64), width: 4, height: 3, mime: "image/png" };
+  const row = { id: "r1", imageRef: null };
+  attachToGallery(row, [{ kind: "video", href: "https://youtu.be/abc" }, { kind: "image", ref: P1 }, { kind: "file", name: "notes.pdf", size: 4 }]);
+  const before = JSON.stringify(row);
+  assert.deepEqual(attachToGallery(row, [{ kind: "video", href: "https://youtu.be/abc" }]),
+    { pictures: 0, videos: 0, links: ["https://youtu.be/abc"], had: { pictures: 0, videos: 1, files: 0 } });
+  assert.deepEqual(attachToGallery(row, [{ kind: "image", ref: P1 }]),
+    { pictures: 0, videos: 0, links: [], had: { pictures: 1, videos: 0, files: 0 } });
+  assert.deepEqual(attachToGallery(row, [{ kind: "file", name: "notes.pdf", size: 4 }]),
+    { pictures: 0, videos: 0, links: [], had: { pictures: 0, videos: 0, files: 1 } });
+  assert.equal(JSON.stringify(row), before);
+  assert.deepEqual(attachToGallery(row, [
+    { kind: "image", ref: P1 }, { kind: "image", ref: P2 }, { kind: "video", href: "https://youtu.be/abc" }, { kind: "video", href: "https://youtu.be/new" }
+  ]), { pictures: 1, videos: 1, links: ["https://youtu.be/abc", "https://youtu.be/new"], had: { pictures: 1, videos: 1, files: 0 } });
 });
 
 test("plain text goes in as typing, a line break as a line break", () => {

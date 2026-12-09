@@ -3,7 +3,7 @@ import type { LocalFileMenuPorts, LocalFileMenuControls } from "../../../feature
 import type { ImportSavingPorts } from "../../../application/save/import-saving-ports.ts";
 import type { LocalFileAccess } from "../../../application/files/local-file-access.ts";
 import { localFileAccess } from "../../../adapters/files/local-files.ts";
-import { loadLastFileHandle, rememberLastFileHandle } from "../../../adapters/files/last-file.ts";
+import { forgetLastFileHandle, loadLastFileHandle, rememberLastFileHandle } from "../../../adapters/files/last-file.ts";
 import { detectTwoColumnFormat, parseImportRows } from "../../../adapters/formats/import-text.ts";
 import { docxToRows } from "../../../adapters/formats/docx.ts";
 import { csvToRows } from "../../../adapters/formats/csv.ts";
@@ -13,6 +13,7 @@ import { exportAssetsRequest } from "../../../adapters/formats/export-assets.ts"
 import { standaloneHtmlFor } from "../../../adapters/page/standalone-html.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { presence } from "./desktop-presence.ts";
+import { recents } from "./desktop.ts";
 import { capabilities, entryCapabilities } from "./capabilities.ts";
 import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.ts";
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
@@ -62,7 +63,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     saves,
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
-    lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle },
+    lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle, forget: forgetLastFileHandle },
     syncIdentity: () => { documentIdentity.syncDocIdentity(); },
     stamps: { stampRow },
     notices,
@@ -82,7 +83,8 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     desktop: {
       running: presence.running,
       openFileDialog: () => requireDesktop().openFileDialog(),
-      routeOpen: (request) => requireDesktop().routeOpen(request)
+      routeOpen: (request) => requireDesktop().routeOpen(request),
+      openFailed: recents.openFailed
     },
     files,
     chooseFallback: () => { (document.getElementById("open-file-input") as HTMLInputElement).click(); }

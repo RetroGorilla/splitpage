@@ -12,7 +12,6 @@
   "src/features/comments/styles-badge-narrow.css",
   "src/features/file-menu/styles-brand-narrow.css",
   "src/features/comments/styles-phone-controls.css",
-  "src/features/file-menu/styles-save-button-narrow.css",
   "src/features/prompter/styles.css",
   "src/features/overlay/styles.css",
   "src/features/writer/styles.css",
@@ -79,5 +78,8 @@
   "src/features/file-menu/styles-merge.css",
   "src/features/collaboration/styles.css",
   "src/styles/overrides.css",
-  "src/features/tags/styles-outline.css"
+  "src/features/tags/styles-outline.css",
+  "src/features/title/styles-flow-seg.css",
+  "src/features/sidekick/styles.css",
+  "src/features/workspace/styles.css"
 ]

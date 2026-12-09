@@ -3,7 +3,7 @@ import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { prepContext, prepSceneKey, renderProductionOutline } from "./outline.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
-import type { RemoveTagPorts } from "../../application/commands/production-actions.ts";
+import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
@@ -32,7 +32,8 @@ import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
 import { idMap } from "../../core/document/id-map.ts";
-import { cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd } from "../../core/production/tags.ts";
 import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
@@ -40,7 +41,9 @@ import type { RecordCommandRun, SharedRecordBuild } from "../../application/comm
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
-import { retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
+import { renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
+import type { TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
+import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
 import { removeTag, renameTag } from "../../application/commands/production-actions.ts";
 import { rewrittenCopies } from "../../application/commands/document-edit.ts";
@@ -49,7 +52,7 @@ import { rewrittenCopies } from "../../application/commands/document-edit.ts";
 export let IS_TOUCH: boolean | undefined;
 
 let ports: TagPanelPorts | null = null;
-let tagEditPorts: RemoveTagPorts | null = null;
+let tagEditPorts: (RemoveTagPorts & RenameTagPorts) | null = null;
 
 function safeId(id: unknown, prefix: string) {
   return safeIdFrom(id, prefix, (ports as TagPanelPorts).ids);
@@ -353,7 +356,7 @@ export function tagAllMentions(key: string | null) {
 
 function unmergedTagEditsHtml(item: PresentedProductionEntry): string {
   return (item.unmergedEdits ?? []).map(({ field, value }) => {
-    const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : "Status";
+    const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : field === "path" ? "File path / link" : "Status";
     const text = field === "owner" ? personById(value)?.name ?? value : field === "status" ? tagStatus(value)?.label ?? value : value;
     return '<dt>Unmerged edit · ' + label + '</dt><dd>' + escapeHtml(text).replace(/\n/g, '<br>') + '</dd>';
   }).join("");
@@ -678,6 +681,7 @@ export function renderProduction() {
     renderProductionPanel();
     renderGearList();
     if ((ports as TagPanelPorts).shared.native?.() && !document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
+    followArmedTag();
   };
   const shared = sharedRegistryLife();
   if (!shared) { typedLife = null; typed().clear(); draw(); return; }
@@ -688,10 +692,11 @@ export function renderProduction() {
 
 let drawingTags = 0;
 
-const TAG_DRAFT_BOXES = ["tag-notes-input", "tag-person-input", "tag-rename-input", "bulk-person-input", "gear-quickadd-input"];
+const TAG_DRAFT_BOXES = ["tag-notes-input", "tag-path-input", "tag-person-input", "tag-rename-input", "bulk-person-input", "gear-quickadd-input"];
 
 const TAG_UNSAVED_WHAT: Record<string, string> = {
-  "tag-notes-input": "notes", "tag-person-input": "new person", "tag-rename-input": "new name", "bulk-person-input": "new person", "gear-quickadd-input": "gear list"
+  "tag-notes-input": "notes", "tag-path-input": "file path", "tag-person-input": "new person", "tag-rename-input": "new name",
+  "bulk-person-input": "new person", "gear-quickadd-input": "gear list"
 };
 
 let drafts: TypedDrafts | null = null;
@@ -1115,25 +1120,80 @@ export function jumpToTag(rowId: string | null, key: string | null) {
   });
 }
 
+export function removeTagLabel(key: string | null): void {
+  const item = findTagByKey(key);
+  if (!item) return;
+  (ports as TagPanelPorts).undo.breakCoalescing();
+  if (sharedRegistryLife()) {
+    (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
+    return;
+  }
+  const n = removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
+  (ports as TagPanelPorts).undo.breakCoalescing();
+  (ports as TagPanelPorts).notices.show("Removed " + item.name + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+}
+
+export function deleteTagFromList(key: string | null): void {
+  const item = findTagByKey(key);
+  if (!item) return;
+  if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
+  (ports as TagPanelPorts).notices.show("Deleted " + item.name + " from the production list", "ok");
+}
+
 export function armRemoveTag(btn: Element, key: string | null) {
   if ((ports as TagPanelPorts).deletion.armedId("tag") === key) {
     (ports as TagPanelPorts).deletion.disarm("tag");
-    const item = findTagByKey(key);
-    if (!item) return;
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    if (sharedRegistryLife()) {
-      (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
-      return;
-    }
-    const n = removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    (ports as TagPanelPorts).notices.show("Removed " + item.name + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+    removeTagLabel(key);
     return;
   }
-  let disarm: () => void;
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
+}
+
+interface ArmedTagLook {
+  readonly btn: Element;
+  readonly undo: () => void;
+  readonly list: string | null;
+  readonly scene: string | null;
+}
+
+let armedTagLook: ArmedTagLook | null = null;
+
+function showArmedTag(btn: Element): void {
+  unarmTagLook();
+  armedTagLook = {
+    btn, undo: armButton(btn), list: btn.closest("#production-list, #gear-list")?.id ?? null,
+    scene: btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null
+  };
+}
+
+function unarmTagLook(): void {
+  const look = armedTagLook;
+  armedTagLook = null;
+  look?.undo();
+}
+
+function drawnTagButton(key: string, look: ArmedTagLook): Element | null {
+  const person = key.indexOf("person:") === 0;
+  const targets = person ? ['[data-action="person-delete"][data-person="' + cssAttr(key.slice(7)) + '"]']
+    : ['[data-action="tag-remove"][data-key="' + cssAttr(key) + '"]', '[data-action="tag-delete"][data-key="' + cssAttr(key) + '"]'];
+  const lists = look.list === "gear-list" ? ["#gear-panel:not([hidden]) #gear-list"]
+    : look.list === "production-list" ? ["#production-panel:not([hidden]) #production-list"]
+    : ["#production-panel:not([hidden]) #production-list", "#gear-panel:not([hidden]) #gear-list"];
+  const copies = Array.from(document.querySelectorAll(lists.map(list => targets.map(target => list + " " + target).join(", ")).join(", ")))
+    .filter(btn => (btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null) === look.scene);
+  return copies.length === 1 ? copies[0] as Element : null;
+}
+
+function followArmedTag(): void {
+  const look = armedTagLook;
+  if (!look) return;
+  const key = (ports as TagPanelPorts).deletion.armedId("tag");
+  if (key === null) { unarmTagLook(); return; }
+  if (look.btn.isConnected) return;
+  const btn = drawnTagButton(key, look);
+  if (btn) { armedTagLook = { ...look, btn, undo: armButton(btn) }; return; }
+  armedTagLook = null;
+  (ports as TagPanelPorts).deletion.disarm("tag");
 }
 
 function armButton(btn: Element) {
@@ -1153,16 +1213,10 @@ function armButton(btn: Element) {
 export function armDeleteTag(btn: Element, key: string | null) {
   if ((ports as TagPanelPorts).deletion.armedId("tag") === key) {
     (ports as TagPanelPorts).deletion.disarm("tag");
-    const item = findTagByKey(key);
-    if (!item) return;
-    if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
-    (ports as TagPanelPorts).notices.show("Deleted " + item.name + " from the production list", "ok");
+    deleteTagFromList(key);
     return;
   }
-  let disarm: () => void;
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 export function toggleCardSelection(key: string | null) {
@@ -1381,6 +1435,66 @@ export function setTagNotes(key: string | null, text: string, resubmit = false) 
   typed().submit("tag-notes-input", record, text, notesSave(key, record));
 }
 
+function pathSave(key: string, record: string): TypedSave {
+  return (text, quiet) => {
+    const item = sharedRegistryLife() && (record || !(ports as TagPanelPorts).shared.native?.())
+      ? tagByRecord(record) : findTagByKey(key);
+    if (!item) return text.trim() ? "gone" : "saved";
+    return heldWrite(updateTags([item], { path: cappedText(text, PATH_MAX) }, quiet));
+  };
+}
+
+export function setTagPath(key: string | null, text: string, resubmit = false): void {
+  if (drawingTags || key === null) return;
+  const item = findTagByKey(key);
+  if (!item) return;
+  const record = item.id ?? "";
+  if (!resubmit && sharedRegistryLife() && typed().draft("tag-path-input", record) !== null) {
+    typed().revise("tag-path-input", record, text, item.path ?? "");
+    return;
+  }
+  typed().submit("tag-path-input", record, text, pathSave(key, record));
+}
+
+export function tagFieldDraft(field: "notes" | "path", key: string | null): string | null {
+  const item = findTagByKey(key);
+  if (!item || !sharedRegistryLife()) return null;
+  return typed().draft(field === "notes" ? "tag-notes-input" : "tag-path-input", item.id ?? "");
+}
+
+export function addTagItem(cat: TagCategoryId, name: string, path: string): RecordCommandRun {
+  const clean = cappedText(name, 80);
+  if (!clean) return NOTHING_RAN;
+  const p = ports as TagPanelPorts;
+  if (findTagByKey(tagKey(cat, clean))) {
+    p.notices.show(clean + " is already in the list", "warn");
+    return NOTHING_RAN;
+  }
+  const change: TagChange = path.trim() ? { path: cappedText(path, PATH_MAX) } : {};
+  const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change)
+    ?? editRecords(shared => updateTagsCommand([{ cat, name: clean }], change, p.ids, shared));
+  if (run.changed) {
+    renderProduction();
+    p.notices.show("Added " + clean, "ok");
+  }
+  return run;
+}
+
+export function setTagsStatus(keys: readonly string[], statusId: string, notShown = 0): void {
+  const items = keys.flatMap(key => findTagByKey(key) ?? []);
+  if (!items.length) return;
+  const want = tagStatus(statusId) || (TAG_STATUSES[0] as PanelTagStatus);
+  if (updateTags(items, { status: want.id }).held) return;
+  renderProduction();
+  (ports as TagPanelPorts).notices.show("Marked " + items.length + " item" + (items.length === 1 ? "" : "s") + " " + want.label +
+    (notShown ? ", " + notShown + " not shown" : ""), "ok");
+}
+
+export function untaggedMentions(key: string | null): number {
+  const item = findTagByKey(key);
+  return item ? untaggedMentionCount(item) : 0;
+}
+
 function personSave(key: string | null): TypedSave {
   return (text, quiet) => {
     const shared = sharedRegistryLife() !== null;
@@ -1415,10 +1529,7 @@ export function armPersonDelete(btn: Element, personId: string | null) {
       " — their items are now unassigned", "ok");
     return;
   }
-  let disarm: () => void;
-  (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 function renamedNotes(context: string, key: string | null, nextKey: string | null): string | null {
@@ -1434,6 +1545,23 @@ export function saveTagRename(key: string | null, renamed: string): string | nul
     return done.wrote;
   });
   return result;
+}
+
+function renameBlockedNotice(block: TagRenameBlock): string {
+  const cat = TAG_CATEGORIES.find(c => c.id === block.label.cat);
+  const label = cat ? cat.label + " " : "";
+  if (block.why === "inner") return "Not renamed: the new name must include " + block.label.name + ", the " + label + "tag inside " + block.other.name + ".";
+  if (block.why === "touching") return "Not renamed: two mentions of " + block.label.name + ", the " + label + "tag, sit side by side and would join into one.";
+  if (block.why === "kept") return "Not renamed: " + block.label.name + ", the " + label + "tag this merge keeps, holds " + block.other.name + " and would have to be renamed too.";
+  const outer = "Not renamed: " + block.label.name + ", the " + label + "tag around " + block.other.name + ", ";
+  if (block.why === "taken") return outer + "would become " + block.to + ", which is already a " + label + "name.";
+  if (block.why === "long") return outer + "would get a name longer than 80 characters.";
+  if (block.why === "differs") return outer + "has a mention that reads differently from its name.";
+  return outer + "does not hold " + block.other.name + " in the same place in every mention, so its new name is unclear.";
+}
+
+function cascadeNotice(steps: readonly TagRenameStep[]): string {
+  return steps.map(step => "; " + step.from + " is now " + step.to).join("");
 }
 
 function renameOnce(key: string | null, renamed: string, quiet: boolean): { readonly key: string | null; readonly wrote: TypedWrite } {
@@ -1464,14 +1592,27 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
     wrote = heldWrite(run);
     return run.changed;
   };
+  let planned: TagRenamePlan | null = null;
+  const edit = tagEditPorts as RemoveTagPorts & RenameTagPorts;
   const changed = native ? recordRename(native.renameTag(item.id, clean))
-    : renameTag(item.cat.id, item.name, renamed, { ...(tagEditPorts as RemoveTagPorts), run: command => recordRename(editRecords(() => command, quiet)) });
+    : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
+      const plan = edit.renames(tag, toName);
+      return doc => (planned = plan(doc));
+    } });
+  const blocked = changed ? null : (planned as TagRenamePlan | null)?.blocked ?? null;
+  if (blocked) {
+    wrote = "kept";
+    if (!quiet) p.notices.show(renameBlockedNotice(blocked), "warn");
+  }
+  const updated = changed ? (planned as TagRenamePlan | null)?.updated ?? 0 : 0;
+  const cascade = changed ? (planned as TagRenamePlan | null)?.cascade ?? [] : [];
   const held = isHeld(wrote);
   if (held) (ports as TagPanelPorts).view.setTagRenaming(quiet ? renaming : key);
   else if (shared) (ports as TagPanelPorts).view.setTagRenaming(null);
   if (changed) {
     (ports as TagPanelPorts).undo.breakCoalescing();
     (ports as TagPanelPorts).notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
+      (updated ? " and updated " + updated + " mention" + (updated === 1 ? "" : "s") : "") + cascadeNotice(cascade) +
       (shortened ? " — the merged notes were shortened." : ""), shortened ? "warn" : "ok");
   } else {
     p.view.setTagExpanded(previousExpanded);
@@ -1643,6 +1784,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
   tagEditPorts = {
     run: command => editRecords(() => command).changed, read: (ports as TagPanelPorts).document.read, stamps: (ports as TagPanelPorts).edits.stamps,
     rewrites: (tags, toName) => retagRewrites((ports as TagPanelPorts).text, tags, toName),
+    renames: (tag, toName) => renameRewrites((ports as TagPanelPorts).text, tag, toName),
     mentions: (doc, tags) => retagMentions((ports as TagPanelPorts).text, doc, tags)
   };
   document.addEventListener("click", onTagMenuClick);
@@ -1666,6 +1808,21 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
     addPersonForTag: (...args: Parameters<typeof addPersonForTag>) => command(addPersonForTag)(...args) ?? { changed: false, held: false },
     setTagOwner: command(setTagOwner),
     setTagNotes: command(setTagNotes),
+    sheet: Object.freeze({
+      setStatus: command(setTagStatus),
+      setStatusOf: command(setTagsStatus),
+      setOwner: command(setTagOwner),
+      setNotes: command(setTagNotes),
+      setPath: command(setTagPath),
+      draft: (...args: Parameters<typeof tagFieldDraft>) => command(tagFieldDraft)(...args) ?? null,
+      rename: (...args: Parameters<typeof saveTagRename>) => command(saveTagRename)(...args) ?? null,
+      removeLabel: command(removeTagLabel),
+      deleteFromList: command(deleteTagFromList),
+      tagAll: command(tagAllMentions),
+      untagged: (key: string) => command(untaggedMentions)(key) ?? 0,
+      addItem: (...args: Parameters<typeof addTagItem>) => command(addTagItem)(...args) ?? NOTHING_RAN,
+      addPerson: (name: string) => command(addPersonForTag)(null, name) ?? NOTHING_RAN
+    }),
     dispose: function () {
       if (!active) return;
       active = false;

@@ -5,7 +5,7 @@ import "./_preferences-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { intern } from "../adapters/storage/02c-blobs.ts";
+import { inlineStateImages, intern } from "../adapters/storage/02c-blobs.ts";
 import {
   ANNOTATION_COLORS, annotateGallerySlot, moveGallerySlot, normalizeMarks, removeGallerySlot, replaceGalleryPicture, rowSlots, slotOriginal
 } from "../core/document/gallery.ts";
@@ -145,6 +145,43 @@ test("a .splitpage file carries the originals inline and reads back the same ann
   assert.deepEqual(back.rows[0].imageAnnotation, s.rows[0].imageAnnotation);
   assert.deepEqual(back.rows[0].moreImages, s.rows[0].moreImages);
   assert.equal(back.rows[0].imageRef.sha256, F1.sha256);
+});
+
+for (const standalone of ["absent", "before", "after"]) {
+  test("a .splitpage fold keeps each thumbnail's annotation with a standalone picture " + standalone, () => {
+    const poster = { href: "https://example.test/video", poster: true };
+    const firstAnnotation = { imageRef: O1, marks: [PEN] };
+    const secondAnnotation = { imageRef: O2, marks: [TEXT] };
+    const duplicate = { imageRef: F2, annotation: secondAnnotation, links: [poster] };
+    const picture = { imageRef: F2, name: "Standalone" };
+    const unrelated = { imageRef: P3 };
+    const legacyItems = standalone === "before" ? [picture, unrelated, duplicate]
+      : standalone === "after" ? [duplicate, unrelated, picture]
+        : [duplicate, unrelated];
+    const foldedPicture = standalone === "absent" ? { imageRef: F2, annotation: secondAnnotation }
+      : { ...picture, annotation: secondAnnotation };
+    const expected = standalone === "after" ? [unrelated, foldedPicture] : [foldedPicture, unrelated];
+    const legacy = { schema: 2, title: "Annotate", rows: [clone({ id: "r0", imageRef: F1,
+      imageAnnotation: firstAnnotation, imageLinks: [poster], moreImages: legacyItems })] };
+    assert.deepEqual(inlineStateImages(legacy), []);
+    const value = migrateRows(parseSplitpageFile(JSON.stringify(legacy)));
+    const reopened = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(value))));
+    for (const result of [value, reopened, migrateRows(clone(reopened))]) {
+      const row = result.rows[0];
+      assert.deepEqual(row.imageRef, F1);
+      assert.deepEqual(row.imageLinks, [poster]);
+      assert.deepEqual(row.imageAnnotation, firstAnnotation);
+      assert.deepEqual(row.moreImages, expected);
+    }
+  });
+}
+
+test("the spare thumbnail keeps its annotation when the first thumbnail has no marks", () => {
+  const poster = { href: "https://example.test/video", poster: true };
+  const annotation = { imageRef: O2, marks: [TEXT] };
+  const value = doc([{ imageRef: F1, imageLinks: [poster], moreImages: [{ imageRef: F2, annotation, links: [poster] }] }]);
+  assert.equal(value.rows[0].imageAnnotation, undefined);
+  assert.deepEqual(value.rows[0].moreImages, [{ imageRef: F2, annotation }]);
 });
 
 test(".md: an untouched file keeps the annotation; another picture put in the cell by hand drops it", async () => {

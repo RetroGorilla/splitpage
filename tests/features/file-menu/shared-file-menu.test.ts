@@ -34,7 +34,8 @@ function setup() {
       available: () => false,
       list: async () => [],
       routeOpen: async () => ({ where: "this-tab" }),
-      read: async () => ({ id: "f1", name: "x.splitpage" }) as RecentFileData
+      read: async () => ({ id: "f1", name: "x.splitpage" }) as RecentFileData,
+      openFailed: () => {}
     },
     recentHandle: () => ({ getFile: async () => new h.window.File([""], "x.splitpage") }),
     opening: { open: async () => true },

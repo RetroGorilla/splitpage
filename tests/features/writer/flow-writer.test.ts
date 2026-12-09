@@ -211,6 +211,78 @@ function openWithOld(h: ReturnType<typeof harness>): void {
   h.writer.openVisual("a");
 }
 
+test("the Writer Visual box keeps pasted emphasis without a page background", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html"
+        ? '<span style="background-color: rgb(32, 33, 36); font-style: italic;">New</span>'
+        : "New"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "<em>New</em>");
+  } finally { h.writer.dispose(); }
+});
+
+test("pasting into the Writer Visual box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = '<div style="background:#202124"><span style="background:#202124">plain</span> ' +
+      '<span style="background-color:#ffff00">Docs</span> <span style="background:white;mso-highlight:yellow">Word</span> ' +
+      '<mark>Splitpage</mark></div>';
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "plain Docs Word Splitpage"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark>");
+  } finally { h.writer.dispose(); }
+});
+
+test("the Writer Visual box keeps a whole-selection dark Google Docs highlight", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+      '<span style="background-color:#003366">A whole sentence.</span></b>';
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "A whole sentence."
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "<mark>A whole sentence.</mark>");
+  } finally { h.writer.dispose(); }
+});
+
+test("the Writer Visual box puts pasted headings, list items and table rows on their own lines", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = "<h2>One</h2><ul><li>Two</li></ul><table><tr><td><p>A</p></td><td><p>B</p></td></tr></table>";
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "One\nTwo\nA\tB"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "One<br>Two<br>A\tB");
+  } finally { h.writer.dispose(); }
+});
+
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {
   const h = harness();
   try {

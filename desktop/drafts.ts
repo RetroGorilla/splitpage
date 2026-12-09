@@ -128,6 +128,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
   const corruptDir = path.join(dir, "corrupt");
 
   const tabs = new Map<string, DraftTabRecord>();
+  const activeDraftIds = new Map<string, string>();
   const queues = new Map<string, Promise<void>>();
   let tombstones = new Set<string>();
   let previousSession = "none";
@@ -163,6 +164,24 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
 
   function tabDir(tabId: string) {
     return path.join(dir, tabId);
+  }
+
+  function activeDraftId(tabId: string) {
+    return activeDraftIds.get(tabId) ?? tabId;
+  }
+
+  function keepDraftSeparately(tabId: string) {
+    if (!validTabId(tabId)) return;
+    const currentId = activeDraftId(tabId);
+    const rec = tabs.get(currentId);
+    if (!rec?.held || !hasDraft(tabId)) return;
+    let nextId;
+    do { nextId = crypto.randomBytes(16).toString("hex"); }
+    while (tabs.has(nextId) || tombstones.has(nextId) || fs.existsSync(tabDir(nextId)));
+    tabRec(nextId);
+    // why: queued writes must not land in the old slot after it becomes a separate recovery draft
+    rec.epoch++;
+    activeDraftIds.set(tabId, nextId);
   }
 
   function enqueue<T>(tabId: string, task: () => T | Promise<T>): Promise<T> {
@@ -544,6 +563,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
 
   function write(tabId: string, header: DraftWriteInput, stateJson: string, baseJson: string | null | undefined, seq: number): Promise<DesktopWireDraftWrite> {
     if (!validTabId(tabId)) return Promise.resolve({ ok: false, code: "NO_TAB" });
+    tabId = activeDraftId(tabId);
     const rec = tabRec(tabId);
     const epoch = rec.epoch;
     const holdAtCall = rec.held ? rec.holdGen : null;
@@ -553,6 +573,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
 
   function discardClean(tabId: string | undefined, seq: number): Promise<DesktopWireDraftDiscard> {
     if (!validTabId(tabId)) return Promise.resolve({ ok: false, code: "NO_TAB" });
+    tabId = activeDraftId(tabId);
     const rec = tabRec(tabId);
     const epoch = rec.epoch;
     return enqueue(tabId, async () => {
@@ -567,7 +588,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
   }
 
   function discardForUserDecision(tabIds: string | undefined | readonly (string | undefined)[], reason: unknown) {
-    const ids = (Array.isArray(tabIds) ? tabIds : [tabIds]).filter(validTabId);
+    const ids = (Array.isArray(tabIds) ? tabIds : [tabIds]).filter(validTabId).map(activeDraftId);
     for (const id of ids) {
       tombstones.add(id);
       const rec = tabRec(id);
@@ -590,6 +611,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
 
   function take(tabId: string): Promise<DesktopWireTakenDraft | null> {
     if (!validTabId(tabId)) return Promise.resolve(null);
+    tabId = activeDraftId(tabId);
     return enqueue(tabId, async () => {
       if (tombstones.has(tabId)) return null;
       const cur = await readGeneration(tabId, "current.draft");
@@ -626,7 +648,9 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
   }
 
   function hasDraft(tabId: string) {
-    if (!validTabId(tabId) || tombstones.has(tabId)) return false;
+    if (!validTabId(tabId)) return false;
+    tabId = activeDraftId(tabId);
+    if (tombstones.has(tabId)) return false;
     const folder = tabDir(tabId);
     return fs.existsSync(path.join(folder, "current.draft")) || fs.existsSync(path.join(folder, "previous.draft"));
   }
@@ -739,6 +763,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
     pruneCorrupt();
 
     tabs.clear();
+    activeDraftIds.clear();
     session = {
       formatVersion: SESSION_FORMAT_VERSION,
       state: "running",
@@ -775,23 +800,25 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
     take,
     hasDraft,
     list,
+    activeDraftId,
+    keepDraftSeparately,
     hold(tabId: string) {
       if (!validTabId(tabId)) return;
-      const rec = tabRec(tabId);
+      const rec = tabRec(activeDraftId(tabId));
       if (!rec.held) {
         rec.held = true;
         rec.holdGen++;
       }
     },
     release(tabId: string) {
-      if (validTabId(tabId)) tabRec(tabId).held = false;
+      if (validTabId(tabId)) tabRec(activeDraftId(tabId)).held = false;
     },
     isHeld(tabId: string) {
-      return validTabId(tabId) && tabs.has(tabId) && (tabs.get(tabId) as DraftTabRecord).held;
+      return validTabId(tabId) && tabs.get(activeDraftId(tabId))?.held === true;
     },
     resetSeq(tabId: string) {
       if (!validTabId(tabId)) return;
-      const rec = tabRec(tabId);
+      const rec = tabRec(activeDraftId(tabId));
       rec.epoch++;
       rec.floor = -Infinity;
       rec.lastBase = null;
@@ -803,13 +830,13 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
       return markSession("session-end");
     },
     status(tabId: string) {
-      const rec = validTabId(tabId) ? tabs.get(tabId) : null;
+      const rec = validTabId(tabId) ? tabs.get(activeDraftId(tabId)) : null;
       return {
         tabId: validTabId(tabId) ? tabId : null,
         hasDraft: hasDraft(tabId),
         held: !!(rec && rec.held),
         lastSeq: rec ? rec.lastSeq : null,
-        tombstoned: validTabId(tabId) && tombstones.has(tabId),
+        tombstoned: validTabId(tabId) && tombstones.has(activeDraftId(tabId)),
         previousSession,
         writes: stats.writes,
         failures: stats.failures,
@@ -821,6 +848,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
 function restoreDoneAction(outcome: unknown) {
   if (outcome === "failed") return "open";
   if (outcome === "kept") return "drop";
+  if (outcome === "kept-after-edit") return "separate";
   return "release";
 }
 

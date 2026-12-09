@@ -1,5 +1,6 @@
 import type { IdSource } from "../../core/document/ports.ts";
 import { nextTagStatus } from "../../core/document/tags.ts";
+import { PATH_MAX, cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
 import {
   addPerson,
@@ -18,6 +19,7 @@ import type { Command, CommandRefusal, DocumentView, Plan } from "../session/doc
 import type { StampPorts } from "../session/ports.ts";
 import { applyRewrites, planByTrial, realRewrites, rewriteChanges, withFields } from "./document-edit.ts";
 import type { RewritePlanner } from "./document-edit.ts";
+import type { TagRenamePlanner } from "./tag-rewrites.ts";
 import { sharedRecordEdit, sharedRecordTrial, withSharedRecords } from "./shared-records.ts";
 import type { SharedRecordPorts } from "./shared-records.ts";
 
@@ -32,6 +34,7 @@ export interface TagChange {
   readonly status?: string | { readonly next: true } | undefined;
   readonly owner?: OwnerChoice | undefined;
   readonly notes?: string | undefined;
+  readonly path?: string;
 }
 
 export interface DeletedTag extends TagRef {
@@ -91,16 +94,34 @@ export function addPersonCommand(name: string, ids: IdSource, shared?: SharedRec
   };
 }
 
-export function retagCommand(tag: TagRef, newName: string | null, planner: RewritePlanner, stamps: StampPorts): Command {
+export function retagCommand(planner: RewritePlanner, stamps: StampPorts): Command {
   return {
-    name: newName === null ? "remove-tag" : "rename-tag",
+    name: "remove-tag",
     needs: "edit",
     plan: function (doc): Plan | null {
       const rewrites = realRewrites(doc, planner(doc));
-      const changes = withFields(rewriteChanges(rewrites, true), newName === null ? [] : ["productionTags", "brollShots"], true);
+      return planByTrial("retag", doc, withFields(rewriteChanges(rewrites, true), [], true), function (live) {
+        return applyRewrites(live, rewrites, stamps);
+      });
+    }
+  };
+}
+
+export const TAG_RENAME_BLOCKED = "tag-rename-blocked";
+
+export function renameTagCommand(tag: TagRef, newName: string, planner: TagRenamePlanner, stamps: StampPorts): Command {
+  return {
+    name: "rename-tag",
+    needs: "edit",
+    plan: function (doc): Plan | CommandRefusal | null {
+      const planned = planner(doc);
+      if (planned.blocked) return { refused: TAG_RENAME_BLOCKED };
+      const rewrites = realRewrites(doc, planned.rewrites);
+      const changes = withFields(rewriteChanges(rewrites, true), ["productionTags", "brollShots"], true);
       return planByTrial("retag", doc, changes, function (live) {
         const relabelled = applyRewrites(live, rewrites, stamps);
-        const renamed = newName !== null && renameRegistryTag(live, tag.cat, tag.name, newName);
+        let renamed = renameRegistryTag(live, tag.cat, tag.name, newName);
+        planned.cascade.forEach(function (step) { if (renameRegistryTag(live, step.cat, step.from, step.to)) renamed = true; });
         return relabelled || renamed;
       });
     }
@@ -156,6 +177,7 @@ function tagEntry(live: DocumentShape, tag: TagRef): { entry: NonNullable<Docume
 }
 
 export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, ids: IdSource, shared?: SharedRecordPorts): Command {
+  const path = change.path === undefined ? undefined : cappedText(change.path, PATH_MAX);
   return {
     name: "update-tags",
     needs: "edit",
@@ -175,6 +197,11 @@ export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, id
           }
           if (owner !== undefined && entry.owner !== owner) { entry.owner = owner; changed = true; }
           if (change.notes !== undefined && entry.notes !== change.notes) { entry.notes = change.notes; changed = true; }
+          if (path !== undefined && entry.path !== (path || undefined)) {
+            if (path) entry.path = path;
+            else delete entry.path;
+            changed = true;
+          }
         });
         return changed;
       }, sharedRecordTrial(doc, shared));

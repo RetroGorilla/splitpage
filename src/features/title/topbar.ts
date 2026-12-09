@@ -1,6 +1,9 @@
 import { cssDurationMs } from "../common/css-duration.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mountFlowTopbar } from "./flow-topbar.ts";
+import { mountFlowSeg } from "./flow-seg.ts";
+import type { FlowSegPorts } from "./flow-seg.ts";
+import { mountScrollbarRoom } from "./scrollbar-room.ts";
 
 interface PartMeasurement {
   top: number;
@@ -10,12 +13,14 @@ interface PartMeasurement {
   opacity: number;
 }
 
-export function mountTopbar({ window }: { window: Window }) {
+export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSegPorts }) {
   const document = window.document;
   const life = createViewLifetime(window);
   const { listen } = life;
   const flow = mountFlowTopbar(window);
   life.release(flow.dispose);
+  life.release(mountScrollbarRoom(window).dispose);
+  if (steps) life.release(mountFlowSeg(window, steps).dispose);
   (function setupToolbarLabels() {
     const buttons = document.querySelectorAll<HTMLElement>(".toolbar .panel-toggle, .toolbar .btn-mode");
     if (!buttons.length) return;
@@ -148,6 +153,7 @@ export function mountTopbar({ window }: { window: Window }) {
         if (ruler) out.push(ruler);
         if (track) out.push(track);
       }
+      for (const child of Array.from(topbar.children)) if (!child.matches(".topbar-row, .rundown")) out.push(child);
       let sib = topbar.nextElementSibling;
       while (sib) { out.push(sib); sib = sib.nextElementSibling; }
       return out;

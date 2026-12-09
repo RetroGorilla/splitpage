@@ -3,7 +3,7 @@ viewport 1280 960
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){var doc={schema:2,title:"The Desk Setup",rows:Array.from({length:200},function(_,i){return {id:"r"+i,visualText:"Beat "+(i+1)+": <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Camera\">Camera</span>",audioText:"Plan the desk setup.",status:i<2?"shot":"todo"};}),sections:Array.from({length:6},function(_,i){return {id:"s"+i,name:["Intro","The problem","Planning","Desk build","Lighting","Reveal"][i],firstSceneId:"r"+(i*34)};}),productionTags:[{id:"camera",cat:"prop",name:"Camera",status:"needed",notes:"Reference: https://example.com/camera"}],people:[{id:"adam",name:"Adam"}]};doc.rows[2].visualText+="<br><span class=\"broll-key\" data-broll-id=\"bs1\">B-roll:</span> Camera close-up";doc.brollShots=[{id:"bs1",name:"Camera close-up",status:"unshot"}];window.F=window.__splitpageFormats;window.U=window.__undoTest;return F.openFile(new File([JSON.stringify(doc)],"outline.splitpage"));})()
 wait document.querySelectorAll('#rows .row').length === 200
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait document.querySelectorAll('.prep-scene').length === 6
 wait document.getAnimations().every(function(a){return a.playState==='finished'||a.playState==='idle'||a.effect.getTiming().iterations===Infinity;})
 expect document.querySelectorAll('.prep-beat').length === 8
@@ -81,7 +81,7 @@ click [data-prep="shot"][data-id="bs1"]
 wait !document.getElementById('broll-panel').hidden
 expect document.querySelector('.broll-row.is-open [data-id="bs1"]') !== null
 click #broll-close
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait document.querySelectorAll('.prep-beat').length === 16
 viewport 920 760
 expect document.getElementById('production-list').scrollWidth <= document.getElementById('production-list').clientWidth

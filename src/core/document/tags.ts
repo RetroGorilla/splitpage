@@ -1,9 +1,15 @@
-import { cappedLongText, plainText } from "./text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedText, plainText } from "./text-policy.ts";
 import type { UnmergedTagEdit } from "./validated.ts";
 
 export const TAG_CATEGORY_IDS = ["prop", "location", "cast", "vfx", "sound", "gear"] as const;
 
 export type TagCategoryId = (typeof TAG_CATEGORY_IDS)[number];
+
+export const RULED_TAG_CATEGORY_IDS: readonly TagCategoryId[] = Object.freeze(["prop", "location", "cast", "gear"] as const);
+
+export function isRuledTagCategory(cat: unknown): boolean {
+  return RULED_TAG_CATEGORY_IDS.some(function (id) { return id === cat; });
+}
 
 export const TAG_STATUS_IDS = ["needed", "sourcing", "have", "returned"] as const;
 
@@ -72,8 +78,9 @@ export function unmergedTagEdits(value: unknown): UnmergedTagEdit[] {
   for (const entry of value as unknown[]) {
     if (!entry || typeof entry !== "object" || !("field" in entry) || !("value" in entry) || typeof entry.value !== "string") continue;
     const field = entry.field;
-    if (field !== "notes" && field !== "owner" && field !== "status") continue;
-    const text = field === "status" ? tagStatusId(entry.value) : cappedLongText(plainText(entry.value), 2000);
+    if (field !== "notes" && field !== "owner" && field !== "status" && field !== "path") continue;
+    const text = field === "status" ? tagStatusId(entry.value) : field === "path" ? cappedText(entry.value, PATH_MAX)
+      : cappedLongText(plainText(entry.value), 2000);
     if (!text) continue;
     const key = field + " " + text;
     if (seen.has(key)) continue;

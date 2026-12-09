@@ -14,7 +14,7 @@ export type SaveOutcome =
   | { readonly kind: "refused"; readonly reason: string; readonly conflict?: FileConflict };
 
 export type WriterResult =
-  | { readonly kind: "saved" }
+  | { readonly kind: "saved"; readonly destination?: unknown }
   | { readonly kind: "failed"; readonly error?: unknown }
   | { readonly kind: "cancelled" }
   | { readonly kind: "refused"; readonly reason: string; readonly conflict?: FileConflict };
@@ -29,6 +29,7 @@ export interface SaveJob<R> {
   readonly generation: number;
   readonly operation: () => OperationContext;
   readonly owns: () => boolean;
+  readonly sameDocument: () => boolean;
   readonly alive: () => boolean;
   readonly moved: () => void;
   readonly landed: (steps: SaveLanding) => void;
@@ -116,6 +117,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
   let cleanAt = 0;
   let activeCount = 0;
   let stopped = false;
+  const documentLifetime = ports.ownership.documentLifetime ?? (() => ports.ownership.capture().epoch);
 
   function announce(change: SaveStatusChange): void {
     if (!stopped) Array.from(listeners).forEach(function (listener) { listener(change); });
@@ -177,7 +179,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     }
     if (stopped) return { kind: "obsolete", here: false };
     if (!decide(null) || !ports.ownership.stillOwns(operation)) {
-      const here = result.kind === "saved" && sameKey(ports.destination.keyOf(operation.destination), keyNow());
+      const here = result.kind === "saved" && sameKey(ports.destination.keyOf(result.destination ?? operation.destination), keyNow());
       ports.report.obsolete(entry.request, here);
       return { kind: "obsolete", here: here };
     }
@@ -206,10 +208,12 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     }
     const current = entry;
     queue.active = true;
+    const documentAtStart = ports.ownership.documentLifetime?.() ?? epoch;
     setRunning(1);
     const generation = changes;
     let operation = ports.ownership.capture();
     let decided: boolean | null = null;
+    const sameDocument = () => !stopped && documentLifetime() === documentAtStart;
     const decide = function (steps: SaveLanding | null): boolean {
       if (decided !== null) return decided;
       decided = !stopped && ports.ownership.stillOwns(operation);
@@ -226,9 +230,10 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       generation: generation,
       operation: function () { return operation; },
       owns: function () { return !stopped && ports.ownership.stillOwns(operation); },
+      sameDocument,
       alive: function () { return !stopped; },
       moved: function () {
-        if (stopped) return;
+        if (!sameDocument()) return;
         operation = ports.ownership.capture();
         follow(queue);
       },

@@ -78,7 +78,7 @@ function placeAnchorPopover(el: HTMLElement, host: HTMLElement | null) {
 function openAnchorPopover(host: HTMLElement | null, id: string, label: string, html: string) {
   const wasOpen = anchorPopover && anchorPopover.el.id === id;
   closeAnchorPopover({ keepFocus: true });
-  if (wasOpen) { (host as HTMLElement).focus(); return null; }
+  if (wasOpen) { (host as HTMLElement).focus({ preventScroll: true }); return null; }
   const el = document.createElement("div");
   el.id = id;
   el.className = "anchor-popover";

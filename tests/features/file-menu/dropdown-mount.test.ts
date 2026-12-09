@@ -56,7 +56,8 @@ function harness() {
       available: () => true,
       list: async () => { calls.push(["listRecents"]); return state.recent as MalformedDesktopReply<Awaited<ReturnType<RecentFiles["list"]>>>; },
       routeOpen: async (request) => { calls.push(["routeOpen", request]); return { where: "this-tab" }; },
-      read: async (id) => { calls.push(["readFile", id]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; }
+      read: async (id) => { calls.push(["readFile", id]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; },
+      openFailed: () => { calls.push(["openFailed"]); }
     },
     recentHandle: (entry) => { calls.push(["makeDesktopHandle", entry]); return { getFile: async () => new win.File(["file"], (entry as NonNullable<typeof entry>).name) }; },
     opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
@@ -90,6 +91,24 @@ function names(calls: unknown[][]): unknown[] {
 function shown(notices: ReturnType<typeof fakeNotices>): unknown[] {
   return notices.shown.map((notice) => ({ message: notice.message, kind: notice.kind }));
 }
+
+test("closing the File menu gives its button the keyboard without scrolling the page", () => {
+  page();
+  const h = harness();
+  const mounted = startFileMenu(h.ports);
+  try {
+    const btn = win.document.getElementById("btn-file") as HTMLElement;
+    const seen: unknown[] = [];
+    const focus = btn.focus.bind(btn);
+    btn.focus = (options?: FocusOptions) => { seen.push(options); focus(options); };
+    mounted.toggleFileMenu(true);
+    assert.equal(win.document.activeElement?.id, "file-menu");
+    mounted.toggleFileMenu(false);
+    mounted.toggleFileMenu(false, { returnFocus: true });
+    assert.deepEqual(seen, [{ preventScroll: true }, { preventScroll: true }]);
+    assert.equal(win.document.activeElement, btn);
+  } finally { mounted.dispose(); }
+});
 
 test("a new script keeps the owners, arguments and order of the document-creating calls", () => {
   page();
@@ -265,6 +284,7 @@ test("a recent file deleted since it was listed says so and opens nothing", asyn
   }
   assert.deepEqual(failures, []);
   assert.equal(h.calls.some((call) => call[0] === "openDocument"), false);
+  assert.deepEqual(names(h.calls).slice(-3), ["routeOpen", "readFile", "openFailed"], "the page reports that it opened nothing");
   assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), [["That file isn't there any more — it may have been moved or deleted.", "warn"]]);
 });
 

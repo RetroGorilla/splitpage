@@ -56,7 +56,9 @@ export interface DesktopPort extends HistoryDesktopPort {
 
   readonly onRestoreNotice: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:restore-notice">[0]>) => void;
   readonly onReassignDocId: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:reassign-doc-id">[0]>) => void;
-  readonly onOpenFile: (cb: Listener<DesktopFileEntry>) => void;
+  readonly onOpenFileStarted: (cb: Listener<number>) => void;
+  readonly onOpenFile: (cb: (entry: DesktopFileEntry, requestId?: number) => void) => void;
+  readonly onOpenFileFailed: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:open-file-failed">[0]>) => void;
   readonly onJoinHandoff?: (cb: ((...ids: DesktopIpcReceiveArgs<"splitpage:join-handoff">) => void) | null) => void;
   readonly onMenuCommand: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:menu-command">[0]>) => void;
   readonly setDocumentState: (state: DesktopDocumentState) => void;
@@ -79,6 +81,8 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly openVideoFile: DesktopCall<"splitpage:video-file-open">;
   readonly videoFilePath: (file: unknown) => string | null;
   readonly openVideoPath: DesktopCall<"splitpage:video-path-open">;
+  readonly revealPath: DesktopCall<"splitpage:reveal-path">;
+  readonly pickAssetPath: DesktopCall<"splitpage:pick-asset-path">;
   readonly bundleVideoFile: (token: string, job: string, onProgress?: Listener<DesktopBundleProgress>) => ReturnType<DesktopCall<"splitpage:bundle-file">>;
   readonly moveVideoFile: (token: string, job: string, onProgress?: Listener<DesktopBundleProgress>) => ReturnType<DesktopCall<"splitpage:bundle-move">>;
   readonly planCreateBundle: DesktopCall<"splitpage:bundle-create-plan">;
@@ -122,12 +126,13 @@ export const DESKTOP_PORT_MEMBERS = [
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore",
   "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "routeOpen",
   "listRecents", "removeRecent", "clearRecents",
-  "onRestoreNotice", "onReassignDocId", "onOpenFile", "onMenuCommand", "setDocumentState",
+  "onRestoreNotice", "onReassignDocId", "onOpenFileStarted", "onOpenFile", "onOpenFileFailed", "onMenuCommand", "setDocumentState",
   "writeDraft", "discardDraft", "takeDraft", "draftRestoreDone", "onDraftFlush",
   "historyPut", "historyList", "historyGet", "historyCopy", "historyTouch", "historyListDocs",
   "blobPut", "blobGet", "blobMissing", "printToPdf",
   "nativeReplica", "getSessionInfo", "openExternal", "setTheme",
   "grantVideoFile", "openVideoFile", "videoFilePath", "openVideoPath",
+  "revealPath", "pickAssetPath",
   "bundleVideoFile", "moveVideoFile", "planCreateBundle", "bundlePath", "onBundleCarry", "cancelBundle", "openBundledFile", "planBundleSave", "chooseBundleSave",
   "planBundleExport", "exportBundle", "videoThumbnail",
   "getUpdateStatus", "checkForUpdate", "downloadUpdate", "installUpdate", "onUpdateStatus",
@@ -165,6 +170,12 @@ export function attachDesktop(bridge: DesktopPort | null | undefined): void {
 export function desktopPort(): DesktopPort | null {
   return current;
 }
+
+export const revealPath: DesktopPort["revealPath"] = (storedPath) =>
+  current?.revealPath?.(storedPath) ?? Promise.resolve({ ok: false, code: "UNAVAILABLE" });
+
+export const pickAssetPath: DesktopPort["pickAssetPath"] = () =>
+  current?.pickAssetPath?.() ?? Promise.resolve(null);
 
 export function runningOnDesktop(): boolean {
   return current !== null;

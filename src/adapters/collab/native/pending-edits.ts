@@ -1,4 +1,6 @@
-import { addNoticeEffects, currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
+import { cleanMarks, orderedMarks, sameMarks } from "../../../core/text/runs.ts";
+import type { Marks } from "../../../core/text/runs.ts";
+import { addNoticeEffects,currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
 import type { NativeNoticePeriods } from "./notice-effects.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
 import { deepFrozen, sameNativeValue } from "./values.ts";
@@ -66,22 +68,70 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+function isReadJoin(value: unknown): boolean {
+  return value === null || isRecord(value)
+    && typeof value.into === "string" && typeof value.glue === "string"
+    && (value.visualGlue === undefined || typeof value.visualGlue === "string");
+}
+
+function isStrings(value: unknown): boolean {
+  return Array.isArray(value) && value.every(item => typeof item === "string");
+}
+
+// why: a saved run with a malformed mark keeps its text and the marks Put it back accepts,
+// so it stays readable and restorable and the other saved edits still load
+function keepCleanMarks(run: Record<string, unknown>): true {
+  const clean = orderedMarks(cleanMarks(run.marks, false));
+  if (!isRecord(run.marks) || !sameMarks(clean, orderedMarks(run.marks as Marks))) run.marks = clean;
+  return true;
+}
+
+function isRuns(value: unknown): boolean {
+  return Array.isArray(value) && value.every(run => isRecord(run) && typeof run.text === "string" && keepCleanMarks(run));
+}
+
 function isReadBeat(value: unknown): value is NativeReadBeat {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.row === "string"
-    && Array.isArray(value.narration)
-    && Array.isArray(value.visual)
+    && isRuns(value.narration)
+    && isRuns(value.visual)
     && isRecord(value.fields)
-    && isNullableString(value.joined);
+    && isReadJoin(value.joined);
+}
+
+function isCounts(value: unknown): boolean {
+  return Array.isArray(value) && value.every(pair => Array.isArray(pair) && pair.length === 2
+    && typeof pair[0] === "string" && isRecord(pair[1])
+    && Number.isSafeInteger(pair[1].delta) && isNonNegativeInt(pair[1].wanted));
+}
+
+function isOrderChange(value: unknown): boolean {
+  return value === undefined || isRecord(value) && isStrings(value.before) && isStrings(value.after);
+}
+
+function isCellEffect(value: unknown): boolean {
+  return value === undefined || isRecord(value)
+    && isCounts(value.text) && isCounts(value.marks)
+    && isOrderChange(value.order) && isOrderChange(value.markOrder)
+    && isRuns(value.reading);
+}
+
+function isNoticeEffects(value: unknown): boolean {
+  return isRecord(value)
+    && isCellEffect(value.narration)
+    && isCellEffect(value.visual)
+    && (value.fields === undefined || Array.isArray(value.fields) && value.fields.every(pair =>
+      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && isRecord(pair[1])))
+    && (value.join === undefined || isRecord(value.join) && isReadJoin(value.join.before) && isReadJoin(value.join.after));
 }
 
 function isPeriods(value: unknown): value is NativeNoticePeriods {
   return isRecord(value)
-    && (value.start === undefined || isNonNegativeInt(value.start))
-    && (value.settled === undefined || isNonNegativeInt(value.settled))
-    && (value.prefix === undefined || isNonNegativeInt(value.prefix))
-    && (value.peer === undefined || isNonNegativeInt(value.peer));
+    && (value.start === null || isReadBeat(value.start))
+    && isNoticeEffects(value.settled)
+    && (value.prefix === undefined || isNoticeEffects(value.prefix))
+    && typeof value.peer === "boolean";
 }
 
 function isEncodedPlacement(value: unknown, orderCount: number): boolean {

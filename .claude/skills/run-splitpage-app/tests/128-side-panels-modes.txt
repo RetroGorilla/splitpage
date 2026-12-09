@@ -12,7 +12,7 @@ open
 eval (function(){window.__rootPad0=getComputedStyle(document.getElementById('root')).paddingRight;window.__noPanel=function(){return !document.body.classList.contains('panel-open') && ['comments-panel','production-panel','gear-panel','broll-panel','history-panel'].every(function(id){return document.getElementById(id).hidden;}) && getComputedStyle(document.getElementById('root')).paddingRight===window.__rootPad0 && [].every.call(document.querySelectorAll('.panel-toggle'),function(b){return b.getAttribute('aria-pressed')!=='true';});};window.__settled=function(){return document.getAnimations().every(function(a){return a.playState==='finished'||a.playState==='idle'||a.effect.getTiming().iterations===Infinity;});};return window.__rootPad0;})()
 expect __noPanel()
 # --- production-panel under Present ---
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 wait document.body.classList.contains('panel-open')
 wait getComputedStyle(document.getElementById('root')).paddingRight !== __rootPad0
@@ -94,23 +94,21 @@ expect document.getElementById('history-panel').hidden
 expect __noPanel()
 eval window.__commentsOnly=function(){return document.body.classList.contains('panel-open') && !document.getElementById('comments-panel').hidden && ['production-panel','gear-panel','broll-panel','history-panel'].every(function(id){return document.getElementById(id).hidden;}) && document.getElementById('btn-comments').getAttribute('aria-pressed')==='true';};true
 # --- production-panel under Writer ---
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 wait document.body.classList.contains('panel-open')
 wait getComputedStyle(document.getElementById('root')).paddingRight !== __rootPad0
 jsclick #btn-write
 wait !document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('production-panel').hidden
-expect document.body.classList.contains('panel-open')
-expect __commentsOnly()
+expect !document.body.classList.contains('panel-open')
+expect __noPanel() && document.getElementById('beat-panel').hidden
 jsclick #wr-close
 wait document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('production-panel').hidden
-expect __commentsOnly()
-jsclick #btn-comments
-wait __noPanel()
+expect __noPanel() && document.getElementById('beat-panel').hidden
 # --- gear-panel under Writer ---
 jsclick #btn-gear
 wait !document.getElementById('gear-panel').hidden
@@ -118,17 +116,15 @@ wait document.body.classList.contains('panel-open')
 wait getComputedStyle(document.getElementById('root')).paddingRight !== __rootPad0
 jsclick #btn-write
 wait !document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('gear-panel').hidden
-expect document.body.classList.contains('panel-open')
-expect __commentsOnly()
+expect !document.body.classList.contains('panel-open')
+expect __noPanel() && document.getElementById('beat-panel').hidden
 jsclick #wr-close
 wait document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('gear-panel').hidden
-expect __commentsOnly()
-jsclick #btn-comments
-wait __noPanel()
+expect __noPanel() && document.getElementById('beat-panel').hidden
 # --- broll-panel under Writer ---
 jsclick #btn-broll
 wait !document.getElementById('broll-panel').hidden
@@ -136,17 +132,15 @@ wait document.body.classList.contains('panel-open')
 wait getComputedStyle(document.getElementById('root')).paddingRight !== __rootPad0
 jsclick #btn-write
 wait !document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('broll-panel').hidden
-expect document.body.classList.contains('panel-open')
-expect __commentsOnly()
+expect !document.body.classList.contains('panel-open')
+expect __noPanel() && document.getElementById('beat-panel').hidden
 jsclick #wr-close
 wait document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('broll-panel').hidden
-expect __commentsOnly()
-jsclick #btn-comments
-wait __noPanel()
+expect __noPanel() && document.getElementById('beat-panel').hidden
 # --- comments-panel under Writer ---
 jsclick #btn-comments
 wait !document.getElementById('comments-panel').hidden
@@ -173,17 +167,15 @@ wait document.body.classList.contains('panel-open')
 wait getComputedStyle(document.getElementById('root')).paddingRight !== __rootPad0
 jsclick #btn-write
 wait !document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('history-panel').hidden
-expect document.body.classList.contains('panel-open')
-expect __commentsOnly()
+expect !document.body.classList.contains('panel-open')
+expect __noPanel() && document.getElementById('beat-panel').hidden
 jsclick #wr-close
 wait document.getElementById('writer').hidden
-wait __commentsOnly() && __settled()
+wait __noPanel() && __settled()
 expect document.getElementById('history-panel').hidden
-expect __commentsOnly()
-jsclick #btn-comments
-wait __noPanel()
+expect __noPanel() && document.getElementById('beat-panel').hidden
 # --- Help goes through the same helper: B-roll and History, which the old
 #     Writer list missed ---
 jsclick #btn-broll

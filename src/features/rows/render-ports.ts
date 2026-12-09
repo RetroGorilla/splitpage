@@ -11,12 +11,12 @@ import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { ViewFlags } from "../../application/preferences/view-flags.ts";
 import type { DocumentEdits } from "../../application/session/document-edits.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
+import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import type { ShotHiding } from "../../application/shot-hiding.ts";
 import type { SceneView } from "../../application/editing/scene-view.ts";
 import type { TagPanelState } from "../../application/tag-panel-state.ts";
 import type { TextServices } from "../../application/text/services.ts";
 import type { IdSource } from "../../core/document/ports.ts";
-import type { TagWrite } from "../../core/production/tags.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import type { Run } from "../../core/text/runs.ts";
 
@@ -58,13 +58,13 @@ export interface RowsRenderPorts {
   readonly view: () => Pick<ViewFlags, "writerOpen">;
   readonly notices: NoticePort;
   readonly actions: Pick<ActionRegistry, "invoke">;
-  readonly deletes: () => Pick<DeleteConfirm, "disarm">;
+  readonly deletes: () => Pick<DeleteConfirm, "armedId" | "disarm">;
+  readonly peer: Pick<SharedDocumentSession, "isPeerProjection">;
   readonly tagPanel: Pick<TagPanelState, "setTagAddingPerson">;
   readonly ids: Pick<IdSource, "id">;
   readonly production: {
     readonly stats: () => { derived: number; flushes: number };
     readonly resetStats: () => void;
     readonly scan: () => void;
-    readonly occurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean) => TagWrite;
   };
 }

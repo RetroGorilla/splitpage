@@ -3,7 +3,7 @@
 import type { DesktopNativePath, DesktopNativeFsPromises, DesktopNativeFs } from "./native-inputs.d.ts";
 
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
-import type { DesktopIpcEvent, DesktopFileIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
+import type { DesktopIpcEvent, DesktopFileIpcDependencies, DesktopShellIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
 
 import type { DesktopWireHistoryMeta, DesktopWireUpdateStatus, DesktopIpcArgs, DesktopIpcReceiveArgs, DesktopIpcResult } from "../shared/desktop-contract.d.ts";
 
@@ -174,6 +174,7 @@ const SKIP_UPDATE_CHECK = process.env.SPLITPAGE_NO_UPDATE_CHECK === "1";
 const testExternalOpens: string[] = [];
 const testChromiumLaunches: { browser: string; url: string }[] = [];
 const testVideoOpens: string[] = [];
+const testPathReveals: DesktopShellIpcDependencies["testPathReveals"] = [];
 const videoFileGrants = new Map<string, VideoFileGrant>();
 if (TEST_MODE) {
 
@@ -249,6 +250,7 @@ const queuedHandoffs: SharedScriptIdentity[] = [];
 const startupHandoff = COLLAB_UI && readDesktopHandoff(rawArgv, handoffScheme);
 if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
+const queuedOpenPaths: string[] = [];
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
 
 if (TEST_MODE) {
@@ -262,6 +264,7 @@ if (TEST_MODE) {
 }
 
 const fileIds = createFileRegistry();
+let nextOpenRequestId = 0;
 
 const TITLEBAR_H = 36;
 
@@ -515,22 +518,23 @@ function shellStateAsV2() {
   for (const w of windowsById.values()) {
     if (!w.win || w.win.isDestroyed()) continue;
     const rows = [];
+    const activeTabId = w.activeTabId && draftStore ? draftStore.activeDraftId(w.activeTabId) : w.activeTabId;
     for (const tabId of w.tabIds) {
       const tab = tabs.get(tabId);
       if (!tab) continue;
       const shared = COLLAB_UI ? tab.shared : undefined;
       if (!shared && tab.source.kind === "blank" && !draftsHasDraft(tabId)) continue;
-      rows.push({ tabId, source: normalizeTabSource(tab.source, readSharedScriptIdentity), lastKnownTitle: tab.title || "", ...(shared && { shared }) });
+      rows.push({ tabId: draftStore?.activeDraftId(tabId) ?? tabId, source: normalizeTabSource(tab.source, readSharedScriptIdentity), lastKnownTitle: tab.title || "", ...(shared && { shared }) });
     }
     if (!rows.length) {
       const active = tabs.get(w.activeTabId);
-      rows.push({ tabId: w.activeTabId, source: { kind: "blank" }, lastKnownTitle: (active && active.title) || "" });
+      rows.push({ tabId: activeTabId, source: { kind: "blank" }, lastKnownTitle: (active && active.title) || "" });
     }
     windows.push({
       windowId: w.id,
       bounds: normalizeBounds(w.bounds),
       maximized: !!w.maximized,
-      activeTabId: w.activeTabId,
+      activeTabId,
       tabs: rows
     });
   }
@@ -673,7 +677,7 @@ function updateApiUrl() {
 
 let updateDownloadSession: Electron.Session | null = null;
 
-function fetchUpdateFile(url: string) {
+function fetchUpdateFile(url: string, signal: AbortSignal) {
   if (!updateDownloadSession) {
     const apiUrl = updateApiUrl();
     updateDownloadSession = session.fromPartition("splitpage-update-download", { cache: false });
@@ -682,16 +686,16 @@ function fetchUpdateFile(url: string) {
       callback({ cancel: !isAllowedDownloadHop(details.url, apiUrl, TEST_MODE) });
     });
   }
-  return updateDownloadSession.fetch(url, { headers: { "User-Agent": "splitpage-desktop" } });
+  return updateDownloadSession.fetch(url, { headers: { "User-Agent": "splitpage-desktop" }, signal });
 }
 
-async function fetchPublishedChecksum(assets: Parameters<typeof findChecksumsAsset>[0], assetName: Parameters<typeof checksumFor>[1]) {
+async function fetchPublishedChecksum(assets: Parameters<typeof findChecksumsAsset>[0], assetName: Parameters<typeof checksumFor>[1], signal: AbortSignal) {
   const entry = findChecksumsAsset(assets, updateApiUrl(), TEST_MODE);
   if (!entry) return null;
   const url = (entry as Record<string, unknown>).browser_download_url;
   if (typeof url !== "string") return null;
   try {
-    const res = await fetchUpdateFile(url);
+    const res = await fetchUpdateFile(url, signal);
     if (!res.ok) return null;
     return checksumFor(await res.text(), assetName);
   } catch { }
@@ -716,6 +720,8 @@ let updateAsset: ReturnType<typeof pickUpdateAsset> = null;
 let updateAssets: Parameters<typeof pickUpdateAsset>[0] = [];
 let updateFile: string | null = null;
 let updateDownloadPromise: Promise<DesktopIpcResult<"splitpage:update-download">> | null = null;
+const UPDATE_CHECK_TIMEOUT_MS = 30_000;
+const UPDATE_DOWNLOAD_IDLE_MS = 60_000;
 
 function updateDir() {
   return path.join(app.getPath("userData"), "updates");
@@ -741,9 +747,12 @@ async function checkForUpdate() {
   if (SKIP_UPDATE_CHECK) return;
   const current = readAppVersion();
   const apiUrl = updateApiUrl();
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new Error("the update check timed out")), UPDATE_CHECK_TIMEOUT_MS);
   try {
     const res = await net.fetch(apiUrl, {
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "splitpage-desktop" }
+      headers: { "Accept": "application/vnd.github+json", "User-Agent": "splitpage-desktop" },
+      signal: timeout.signal
     });
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     const body = await res.json() as Record<string, unknown>;
@@ -775,8 +784,10 @@ async function checkForUpdate() {
       releaseUrl: null,
       checkedAt: new Date().toISOString(),
       checking: false,
-      error: (err as Error).message
+      error: ((timeout.signal.aborted ? timeout.signal.reason : err) as Error).message
     });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -790,6 +801,13 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   if (!asset) return Promise.resolve({ ok: false, error: "no-installer" });
   if (!isAllowedDownloadHost(asset.url, updateApiUrl(), TEST_MODE)) return Promise.resolve({ ok: false, error: "bad-url" });
 
+  const stalled = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const stillReceiving = () => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => stalled.abort(new Error("the download stopped receiving data")), UPDATE_DOWNLOAD_IDLE_MS);
+  };
+
   updateDownloadPromise = (async (): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const dir = updateDir();
     const target = path.join(dir, asset.name);
@@ -801,7 +819,9 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
     setDownloadState({ state: "downloading", received: 0, total: asset.size || 0, error: null });
     if (!asset.digest) throw new Error("this release has no valid SHA-256 asset digest, so it is not being installed");
 
-    const res = await fetchUpdateFile(asset.url);
+    stillReceiving();
+    const res = await fetchUpdateFile(asset.url, stalled.signal);
+    stillReceiving();
     let reader: ReturnType<NonNullable<typeof res.body>["getReader"]> | null = null;
     let finished = false;
     try {
@@ -832,6 +852,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
           }
           hash.update(buf);
           received += buf.length;
+          stillReceiving();
           const now = Date.now();
           if (now - lastReport > 200) { lastReport = now; setDownloadState({ received }); }
         }
@@ -847,7 +868,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
       if (asset.digest !== digest) {
         throw new Error("the download does not match the SHA-256 asset digest published for it");
       }
-      const published = await fetchPublishedChecksum(assets, asset.name);
+      const published = await fetchPublishedChecksum(assets, asset.name, stalled.signal);
       if (!published) {
         throw new Error("this release has no published checksum, so it is not being installed");
       }
@@ -865,11 +886,15 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
       reader?.releaseLock();
     }
   })().catch(async (err): Promise<DesktopIpcResult<"splitpage:update-download">> => {
+    const message = ((stalled.signal.aborted ? stalled.signal.reason : err) as Error).message;
     updateFile = null;
     await fsp.rm(updateDir(), { recursive: true, force: true }).catch(() => {});
-    setDownloadState({ state: "failed", error: (err as Error).message });
-    return { ok: false, error: "download-failed", message: (err as Error).message };
-  }).finally(() => { updateDownloadPromise = null; });
+    setDownloadState({ state: "failed", error: message });
+    return { ok: false, error: "download-failed", message };
+  }).finally(() => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    updateDownloadPromise = null;
+  });
 
   return updateDownloadPromise;
 }
@@ -1271,7 +1296,7 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
     fileId: null,
     title: "",
     dirty: false,
-    pristine: true,
+    pristine: o.launchIntent?.type !== "restore-draft",
     docId: null,
     launchIntent: o.launchIntent || { type: "blank" },
     ready: false,
@@ -1397,6 +1422,7 @@ function wireTabView(tab: DesktopMainTab) {
   contents.on("did-navigate", () => {
     if (!tabs.has(tabId)) return;
     sharedRecoveryAttempts.delete(tab);
+    delete tab.openRequestId;
     tab.ready = false;
     tab.sharedAttached = false;
     if (draftStore) { try { draftStore.resetSeq(tabId); } catch { } }
@@ -1521,12 +1547,26 @@ function pushShellState(windowId: string) {
 
 function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
   const id = fileIds.register(absPath);
+  const requestId = ++nextOpenRequestId;
+  tab.openRequestId = requestId;
+  tab.view.webContents.send("splitpage:open-file-started", requestId);
+  const current = () => tab.openRequestId === requestId && !tab.view.webContents.isDestroyed();
   readFileEntry(id, absPath).then((entry) => {
-    if (tab.view.webContents.isDestroyed()) return;
+    if (!current()) return;
     if (fileCopies) fileIds.rememberBytes(id, entry.bytes);
     tab.fileId = id;
-    tab.view.webContents.send("splitpage:open-file", entry);
+    tab.view.webContents.send("splitpage:open-file", entry, requestId);
     noteRecentDocumentAndPersist(absPath, tab.title || "");
+  }, () => {
+    if (!current()) return;
+    if (tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(absPath)) {
+      unindexTabSource(tab);
+      tab.source = { kind: "blank" };
+      indexTabSource(tab);
+      pushShellState(tab.windowId);
+      persistShellState();
+    }
+    tab.view.webContents.send("splitpage:open-file-failed", { name: path.basename(String(absPath)), requestId });
   }).catch(() => { });
 }
 
@@ -1587,9 +1627,12 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   if (!w) return null;
   const target = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
   if (target && target.source.kind !== "shared" && target.pristine && target.ready) {
+    unindexTabSource(target);
     target.source = { kind: "file", absPath: resolved };
     indexTabSource(target);
-    deliverOpenFile(target, resolved);
+    // why: the tab that asked through route-open opens the file itself on a this-tab answer,
+    // so sending it the file as well opened it twice
+    if (target.id !== o.fromTabId) deliverOpenFile(target, resolved);
     activateTab(target.id);
     focusWindow(target.windowId);
     persistShellState();
@@ -2115,6 +2158,20 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
   return desktopState.read().sharedScripts?.find(entry => sharedScriptKey(entry) === key);
 }
 
+function finishLaunchRestore(): void {
+  launchRestored = true;
+  for (const absPath of queuedOpenPaths.splice(0)) routeHandedPath(absPath);
+  for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+}
+
+function routeHandedPath(absPath: string): void {
+  if (!launchRestored) {
+    queuedOpenPaths.push(absPath);
+    return;
+  }
+  routeOpenPath(absPath, { fromWindowId: lastFocusedWindowId });
+}
+
 function routeDesktopHandoff(identity: SharedScriptIdentity): void {
   if (!launchRestored) {
     queuedHandoffs.push(identity);
@@ -2186,7 +2243,15 @@ const { registerShellIpc, openFound } = createShellIpc({
   tabOf, launchIntentFor, draftStore: () => draftStore, draftsIsHeld, hadPriorSession,
   shell, nativeTheme, themeChoice, videoFileGrants, ATTACHABLE_FILE: videoEmbed.ATTACHABLE_FILE,
   openableVideoPath: videoEmbed.openableVideoPath, bundleJobs,
-  testVideoOpens, testMode: TEST_MODE,
+  testVideoOpens, testPathReveals, testMode: TEST_MODE,
+  async pickLocalAsset(event) {
+    if (TEST_MODE) {
+      const answer = consumeTestDialogAnswer();
+      return typeof answer === "string" ? answer : null;
+    }
+    const result = await dialog.showOpenDialog(dialogParentFor(event), { title: "Choose asset file", properties: ["openFile"] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  },
   videoThumbnail, updateStatus: () => updateStatus, skipUpdateCheck: SKIP_UPDATE_CHECK, setUpdateStatus,
   checkForUpdate, downloadUpdate, runUpdateInstaller, openPrompterInBrowser,
   voiceHelperInstance: voice.voiceHelperInstance
@@ -2321,7 +2386,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
@@ -2342,7 +2407,7 @@ const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab,
   draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
   shellStateForWindow, createTab, activateTab, reorderTab, createTabWindow, moveTabToWindow, liveWindows,
-  testExternalOpens, testChromiumLaunches, testVideoOpens, prompterShare: voice.prompterShare,
+  testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance
 });
 
@@ -2351,7 +2416,7 @@ const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app
 app.on("second-instance", (_event, argv, cwd) => {
   const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
   const files = launchFilesFrom(args, cwd);
-  for (const f of files) routeOpenPath(f, { fromWindowId: lastFocusedWindowId });
+  for (const f of files) routeHandedPath(f);
   const handoff = COLLAB_UI && readDesktopHandoff(args, handoffScheme);
   if (handoff) routeDesktopHandoff(handoff);
   else focusWindow(lastFocusedWindowId);
@@ -2370,7 +2435,7 @@ app.on("open-file", (event, filePath) => {
     argvFilesToOpen.push(filePath);
     return;
   }
-  routeOpenPath(filePath, { fromWindowId: lastFocusedWindowId });
+  routeHandedPath(filePath);
   focusWindow(lastFocusedWindowId);
 });
 
@@ -2442,8 +2507,7 @@ app.whenReady().then(async () => {
   if (!SKIP_UPDATE_CHECK) checkForUpdate();
 
   restoreSessionAtLaunch(draftInit);
-  launchRestored = true;
-  for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+  finishLaunchRestore();
 
   registerActivate();
 });

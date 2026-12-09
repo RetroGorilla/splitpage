@@ -82,11 +82,37 @@ test("viewing-only flow host cancels input and editing keys before its surface h
   } finally { writer.dispose(); }
 });
 
-test("writer runtime opens comments before opening, schedules its existing idle job, and clears modal and redo state on dispose", () => {
+function openWithPanel(id: string | null) {
+  const h = harness();
+  for (const panel of ["beat-panel", "comments-panel", "production-panel"]) {
+    const el = document.getElementById(panel); assert.ok(el, panel);
+    el.hidden = panel !== id;
+  }
+  const writer = startWriter(h.ports);
+  try { writer.openWriter(); } finally { writer.dispose(); }
+  return h.calls.slice(0, h.calls.findIndex(call => call[0] === "setOpen") + 1);
+}
+
+test("entering the Writer with the sidekick closed keeps it closed", () => {
+  assert.deepEqual(openWithPanel(null), [["closeAll"], ["setOpen", true]]);
+});
+
+test("entering the Writer keeps an open Beat or Comments sidekick as it is", () => {
+  for (const id of ["beat-panel", "comments-panel"]) {
+    assert.deepEqual(openWithPanel(id), [["setOpen", true]], id);
+    assert.equal(document.getElementById(id)?.hidden, false, id);
+  }
+});
+
+test("entering the Writer closes a side panel that is not the sidekick", () => {
+  assert.deepEqual(openWithPanel("production-panel"), [["closeAll"], ["setOpen", true]]);
+});
+
+test("writer runtime closes side panels before opening, schedules its existing idle job, and clears modal and redo state on dispose", () => {
   const h = harness();
   const first = startWriter(h.ports);
   first.openWriter();
-  assert.deepEqual(h.calls.slice(0, 2), [["openPanel", "comments-panel"], ["setOpen", true]]);
+  assert.deepEqual(h.calls.slice(0, 2), [["closeAll"], ["setOpen", true]]);
   assert.equal(document.getElementById("writer")?.hidden, false);
   first.scheduleWriterStats();
   assert.equal(h.calls.filter(call => call[0] === "schedule").length, 1);

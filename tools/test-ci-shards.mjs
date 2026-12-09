@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
@@ -133,6 +133,8 @@ const bash = candidates.find((exe) => spawnSync(exe, ["-c", "exit 0"], { timeout
 if (!bash && (process.platform !== "win32" || process.env.CI)) throw new Error("bash is required to verify the CI gate's actual success/failure behavior");
 let cases = 0;
 const results = ["success", "failure", "cancelled", "skipped"];
+const gateCases = [];
+const gateCase = (env, expected, detail) => gateCases.push({ env, expected, detail });
 for (const change of bash ? results : []) {
   const others = change === "success" ? results : ["success", "skipped"];
   for (const code of ["true", "false"]) {
@@ -141,21 +143,14 @@ for (const change of bash ? results : []) {
         for (const check of others) {
           for (const test of others) {
             for (const smokeResult of others) {
-              const result = spawnSync(bash, ["-e", "-c", step.run], {
-                env: {
-                  ...process.env,
-                  CHANGES: change, CODE: code, ROOT_DUE: String(code === "true" && tested !== "true"),
-                  TESTED: tested, DESKTOP: desktop, RELAY: "false", CHECKS: check, TESTS: test,
-                  SMOKE: smokeResult, RELAY_SMOKE: "skipped"
-                },
-                encoding: "utf8",
-                timeout: 5000
-              });
               const ranFresh = code === "true" && tested !== "true";
               const wantSmoke = ranFresh && desktop === "true" ? "success" : "skipped";
               const expected = change === "success" && (ranFresh ? check === "success" && test === "success" : check === "skipped" && test === "skipped") && smokeResult === wantSmoke;
-              assert.equal(result.status === 0, expected, JSON.stringify({ change, code, tested, desktop, check, test, smoke: smokeResult, error: result.error?.message }));
-              cases++;
+              gateCase({
+                CHANGES: change, CODE: code, ROOT_DUE: String(code === "true" && tested !== "true"),
+                TESTED: tested, DESKTOP: desktop, RELAY: "false", CHECKS: check, TESTS: test,
+                SMOKE: smokeResult, RELAY_SMOKE: "skipped"
+              }, expected, { change, code, tested, desktop, check, test, smoke: smokeResult });
             }
           }
         }
@@ -168,25 +163,78 @@ for (const code of bash ? ["true", "false"] : []) {
     for (const relay of ["true", "false"]) {
       for (const relaySmokeResult of results) {
         const ranFresh = code === "true" && tested !== "true";
-        const result = spawnSync(bash, ["-e", "-c", step.run], {
-          env: {
-            ...process.env,
-            CHANGES: "success", CODE: code, ROOT_DUE: String(ranFresh), TESTED: tested,
-            DESKTOP: "false", RELAY: relay,
-            CHECKS: ranFresh ? "success" : "skipped",
-            TESTS: ranFresh ? "success" : "skipped",
-            SMOKE: "skipped",
-            RELAY_SMOKE: relaySmokeResult
-          },
-          encoding: "utf8",
-          timeout: 5000
-        });
         const wantRelay = ranFresh && relay === "true" ? "success" : "skipped";
-        assert.equal(result.status === 0, relaySmokeResult === wantRelay, JSON.stringify({ code, tested, relay, relaySmoke: relaySmokeResult, error: result.error?.message }));
-        cases++;
+        gateCase({
+          CHANGES: "success", CODE: code, ROOT_DUE: String(ranFresh), TESTED: tested,
+          DESKTOP: "false", RELAY: relay,
+          CHECKS: ranFresh ? "success" : "skipped",
+          TESTS: ranFresh ? "success" : "skipped",
+          SMOKE: "skipped",
+          RELAY_SMOKE: relaySmokeResult
+        }, relaySmokeResult === wantRelay, { code, tested, relay, relaySmoke: relaySmokeResult });
       }
     }
   }
+}
+if (gateCases.length > 0) {
+  const names = Object.keys(gateCases[0].env);
+  for (const { env } of gateCases) {
+    assert.deepEqual(Object.keys(env), names);
+    for (const value of Object.values(env)) assert.match(value, /^[a-z]*$/);
+  }
+  const work = mkdtempSync(join(tmpdir(), "splitpage-gate-"));
+  try {
+    const script = join(work, "gate.sh");
+    writeFileSync(script, step.run);
+    // why: each Git Bash fork costs about a second on Windows, so every case runs as a function in one shell.
+    // exit becomes return there; the representative cases below still run the step under real bash -e.
+    const loop = [
+      "shopt -s expand_aliases",
+      "alias exit=return",
+      'eval "gate() { $(cat "$1")',
+      '}"',
+      `while IFS='|' read -r ${names.join(" ")}; do export ${names.join(" ")}; gate >/dev/null 2>&1; printf '%s\\n' "$?"; done`
+    ].join("\n");
+    const result = spawnSync(bash, ["-c", loop, "gate", script.replaceAll("\\", "/")], {
+      input: gateCases.map(({ env }) => names.map((name) => env[name]).join("|") + "\n").join(""),
+      encoding: "utf8",
+      timeout: 60000
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0, result.stderr);
+    const statuses = result.stdout.split("\n").filter(Boolean);
+    assert.equal(statuses.length, gateCases.length);
+    gateCases.forEach(({ expected, detail }, index) => {
+      assert.match(statuses[index], /^\d+$/);
+      assert.equal(statuses[index] === "0", expected, JSON.stringify(detail));
+      cases++;
+    });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  const representative = [
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "failure", TESTS: "success", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "failure", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "true", CHECKS: "success", TESTS: "success", SMOKE: "success", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "true", CHECKS: "success", TESTS: "success", SMOKE: "failure", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "true", RELAY_SMOKE: "success" },
+    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "true", RELAY_SMOKE: "failure" },
+    { CHANGES: "success", CODE: "false", TESTED: "", DESKTOP: "false", CHECKS: "skipped", TESTS: "skipped", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "success", CODE: "true", TESTED: "true", DESKTOP: "false", CHECKS: "success", TESTS: "skipped", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
+    { CHANGES: "failure", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" }
+  ];
+  const representativeExpected = [];
+  for (const partial of representative) {
+    const env = { ...partial, ROOT_DUE: String(partial.CODE === "true" && partial.TESTED !== "true") };
+    const match = gateCases.find((entry) => names.every((name) => entry.env[name] === env[name]));
+    assert.ok(match, JSON.stringify(env));
+    const result = spawnSync(bash, ["-e", "-c", step.run], { env: { ...process.env, ...env }, encoding: "utf8", timeout: 15000 });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status === 0, match.expected, JSON.stringify({ ...match.detail, bashE: true }));
+    representativeExpected.push(match.expected);
+  }
+  assert.deepEqual(representativeExpected, [true, false, false, true, false, true, false, true, false, false]);
 }
 if (bash) {
   const shardJobs = (label, count) => Array.from({ length: count }, (_, index) => `${label} (${index + 1}/${count})\t1\tsuccess`);
@@ -221,7 +269,7 @@ if (bash) {
         ROOT_TESTS: "true", ROOT_SHARDS: String(shardCount)
       },
       encoding: "utf8",
-      timeout: 5000
+      timeout: 15000
     });
     assert.equal(result.error, undefined);
     const detail = JSON.stringify({ jobs, later, apiStatus, output: result.stdout, error: result.stderr });

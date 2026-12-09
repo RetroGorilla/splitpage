@@ -103,6 +103,8 @@ expect document.getElementById('settings-script-scale').value === '100'
 # another lane's own control changing it: Settings follows
 eval (function(){localStorage.setItem('splitpage-script-scale','1.2');document.dispatchEvent(new CustomEvent('splitpage:pref',{detail:{key:'splitpage-script-scale',value:'1.2'}}));return true;})()
 expect document.getElementById('settings-script-scale').value === '120'
+eval (function(){localStorage.setItem('splitpage-script-scale','1.25');document.dispatchEvent(new CustomEvent('splitpage:pref',{detail:{key:'splitpage-script-scale',value:'1.25'}}));return true;})()
+expect document.getElementById('settings-script-scale').value === '125' && document.getElementById('settings-script-scale-out').textContent === '125 %'
 
 # --- Writer text size: the writer's own slider and key ---------------------
 eval window.__set('settings-writer-size', 24)

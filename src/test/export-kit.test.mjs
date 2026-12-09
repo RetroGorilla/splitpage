@@ -108,6 +108,19 @@ test("nested and overlapping spans count the way the script's counter does", () 
   assert.deepEqual(marked[0].markers, [1, 2]);
 });
 
+test("a comment spanning line breaks gets one marker on its last line", { timeout: 5000 }, () => {
+  for (const breakCount of [1, 2, 3]) {
+    const html = '<span class="cmt-anchor" data-cmt="a">First line' + '<br>'.repeat(breakCount)
+      + 'last line</span><br><span class="cmt-anchor" data-cmt="b">Another comment</span>';
+    const runs = exportRuns(html, { a: 1, b: 2 });
+    assert.equal(runs.filter((run) => run.text === "\n").length, breakCount + 1);
+    assert.deepEqual(runs.filter((run) => run.markers).map((run) => [run.text, run.markers]), [
+      ["last line", [1]],
+      ["Another comment", [2]]
+    ]);
+  }
+});
+
 test("a cell's runs carry their tag and its colour, the b-roll key, and the markers", () => {
   demo();
   const nums = exportDocumentOf(currentDocument()).commentNumbers;

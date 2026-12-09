@@ -14,6 +14,7 @@ function harness() {
   doc.body.innerHTML = '<div class="toolbar" id="toolbar"><button class="btn"><span id="toolbar-button"></span></button><input id="toolbar-input"></div>' +
     '<div class="row-menu-wrap"><button id="menu-item"></button></div><input id="outside">' +
     '<div id="production-panel" hidden></div><div id="comment-modal" hidden></div><div id="comments-panel" hidden></div>' +
+    '<div id="beat-panel"><button id="beat-step"></button><button id="beat-back"></button></div>' +
     '<div id="writer"><div id="writer-doc" class="is-flow" tabindex="0"><p class="wr-beat" id="first" tabindex="0"></p><p class="wr-beat" id="second" tabindex="0"></p></div><button id="wr-close"></button>' +
     '<div class="writer-bar" id="writer-bar"><button class="wr-fmt"><span id="writer-button"></span></button><input id="writer-input"></div></div>' +
     '<div class="modal-backdrop" id="modal"><input id="modal-input"></div><div class="toast"><button id="toast-button"></button></div>';
@@ -208,6 +209,20 @@ test("overlay: Writer focus trap preserves paint, closed Writer, modal, toast an
   } finally { owner.dispose(); h.win.close(); }
 });
 
+test("overlay: the Writer focus trap lets keyboard focus move through the Beat panel", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    h.state.writer = true;
+    h.el("beat-step").focus();
+    h.el("beat-back").focus();
+    assert.deepEqual(h.calls, []);
+    assert.equal(h.doc.activeElement, h.el("beat-back"));
+    h.el("outside").focus();
+    assert.deepEqual(h.calls, ["focus:writer-doc"]);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
 test("overlay: Writer Escape dismisses the ghost before closing and preserves interleaved window handler order", () => {
   const h = harness();
   h.win.addEventListener("keydown", () => { h.calls.push("before"); });
@@ -229,6 +244,23 @@ test("overlay: Writer Escape dismisses the ghost before closing and preserves in
     h.calls.length = 0; h.state.writer = true;
     h.fire(h.win, "keydown", "Enter");
     assert.deepEqual(h.calls, ["before", "between", "after"]);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: Escape that a dialog takes leaves the Writer open behind it", () => {
+  const h = harness();
+  const owner = h.mount();
+  h.state.writer = true;
+  try {
+    h.view.state.dialog = true;
+    h.fire(h.win, "keydown", "Escape");
+    assert.deepEqual(h.calls, []);
+    h.view.state.dialog = false;
+    h.el("modal-input").addEventListener("keydown", (event) => { event.preventDefault(); }, { once: true });
+    h.fire(h.el("modal-input"), "keydown", "Escape");
+    assert.deepEqual(h.calls, []);
+    h.fire(h.win, "keydown", "Escape");
+    assert.deepEqual(h.calls, ["writer"]);
   } finally { owner.dispose(); h.win.close(); }
 });
 

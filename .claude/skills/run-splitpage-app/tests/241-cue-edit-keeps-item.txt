@@ -31,7 +31,7 @@ expect names() == slow piano intro/needed
 expect document.getElementById('production-badge').textContent == 1
 
 # --- "Have it", then a one-letter fix: the same item, still "Have it" --------
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait !document.getElementById('production-panel').hidden
 sleep 400

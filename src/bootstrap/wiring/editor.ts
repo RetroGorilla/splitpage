@@ -3,6 +3,7 @@ import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../feat
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
 import { syncAnchorResolvedClasses } from "../../features/common/comment-anchors.ts";
+import { closeWorkspace } from "./ports/workspace.ts";
 import type { ActionDefinition } from "../../application/actions.ts";
 import { rowActions } from "../../features/rows/actions.ts";
 import { owned } from "../../features/routing/owned.ts";
@@ -158,6 +159,7 @@ interface PasteAttached {
   readonly videos: number;
   readonly files?: number | undefined;
   readonly full?: number | undefined;
+  readonly had?: { readonly pictures: number; readonly videos: number; readonly files: number } | undefined;
   readonly paths?: readonly string[] | undefined;
   readonly links?: readonly unknown[];
 }
@@ -482,7 +484,12 @@ export function mountRowsFeature(): ReturnType<typeof mountRowRoutes> {
 export const stopRowsFeature = rowRoutes.stop;
 
 export function rowsActions(): ActionDefinition[] {
-  return rowActions({ reveal: (rowId) => { const doc = numberedDocument.current(); if (doc) sceneView().reveal(doc, rowId); shotHiding().reveal(rowId); } });
+  return rowActions({ reveal: (rowId) => {
+    closeWorkspace();
+    const doc = numberedDocument.current();
+    if (doc) sceneView().reveal(doc, rowId);
+    shotHiding().reveal(rowId);
+  } });
 }
 
 const rowsEditor = owned<ReturnType<typeof mountRowsEditor>>();
@@ -779,15 +786,27 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
 
 function announceAttached(attached: PasteAttached, rowIndex: number, before: unknown): void {
   function n(count: number, one: string): string { return count === 1 ? one : count + " " + one + "s"; }
-  const beat = numberedDocument.numbering().beats[numberedDocument.current()?.rows[rowIndex]?.id ?? ""]?.full ?? "";
-  if (attached.full) {
-    showToast(galleryFullText(beat), "warn");
-    if (!attached.pictures && !attached.videos && !attached.files) return;
+  const row = numberedDocument.current()?.rows[rowIndex];
+  const beat = numberedDocument.numbering().beats[row?.id ?? ""]?.full ?? "";
+  function listed(parts: readonly string[]): string {
+    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || "";
   }
+  const had = attached.had ? ([[attached.had.pictures, "picture"], [attached.had.videos, "video"], [attached.had.files, "file"]] as const)
+    .filter(function (p) { return p[0] > 0; }) : [];
+  const hadCount = had.reduce(function (sum, p) { return sum + p[0]; }, 0);
+  if (attached.full) showToast(galleryFullText(beat, row), "warn");
   const parts = ([[attached.pictures, "picture"], [attached.videos, "video"], [attached.files || 0, "file"]] as const)
     .filter(function (p) { return p[0] > 0; }).map(function (p) { return n(p[0], p[1]); });
-  const what = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || n(0, "video");
-  const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat;
+  if (!parts.length) {
+    if (!hadCount) return;
+    const these = hadCount === 1 ? "this " + (had[0] as readonly [number, string])[1]
+      : had.length === 1 ? "these " + n(hadCount, (had[0] as readonly [number, string])[1])
+        : "these " + listed(had.map(function (p) { return p[1] + "s"; }));
+    showToast("Beat " + beat + " already has " + these, "ok");
+    return;
+  }
+  const what = listed(parts);
+  const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " · " + hadCount + " already there" : "");
   const entry = undoOwner().last();
   if (!entry || entry === before) { showToast(msg, "ok"); return; }
   showActionToast(msg, "ok", "Undo", function () {

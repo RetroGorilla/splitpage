@@ -1098,13 +1098,13 @@ test("lifecycle: start, stop and start again three times with the same owners an
 
 const SURVIVING_GLOBAL_LISTENERS: Record<string, number> = {
   "document beforecopy/C": 1, "document beforecut/C": 1, "document click/B": 1, "document click/C": 2, "document contextmenu/B": 1, "document copy/C": 1,
-  "document cut/C": 1, "document dragend/B": 1, "document dragover/B": 1, "document dragstart/C": 1, "document drop/B": 1, "document focusin/B": 1,
-  "document input/B": 1, "document input/C": 2, "document keydown/C": 4, "document mousedown/B": 1, "document mousedown/C": 2, "document mousemove/B": 1,
+  "document cut/C": 1, "document dragend/B": 1, "document dragover/B": 1, "document dragstart/C": 1, "document drop/B": 1, "document focusin/B": 2,
+  "document input/B": 1, "document input/C": 2, "document keydown/B": 1, "document keydown/C": 4, "document mousedown/B": 1, "document mousedown/C": 2, "document mousemove/B": 1,
   "document mouseup/B": 1, "document paste/C": 1, "document securitypolicyviolation/B": 1, "document selectionchange/B": 3,
   "document splitpage:pref/B": 7, "document undo-owner-cleared/B": 1, "document visibilitychange/B": 2, "window beforeinput/C": 1,
-  "window blur/B": 2, "window click/C": 1, "window compositionstart/C": 1, "window cut/C": 1, "window dragstart/C": 1, "window drop/C": 1,
+  "window blur/B": 3, "window click/C": 1, "window compositionstart/C": 1, "window cut/C": 1, "window dragstart/C": 1, "window drop/C": 1,
   "window input/C": 1, "window keydown/B": 4, "window keydown/C": 4, "window mousedown/C": 1, "window pagehide/B": 1,
-  "window paste/C": 1, "window pointerdown/C": 1, "window resize/B": 5,
+  "window paste/C": 1, "window pointercancel/C": 1, "window pointerdown/C": 1, "window pointerup/C": 1, "window resize/B": 5,
   "window scroll/C": 2, "window storage/B": 5, "window touchmove/B": 1, "window wheel/B": 1
 };
 

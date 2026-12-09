@@ -261,6 +261,142 @@ test("a guest approval shows no preview until the owner approves the device", { 
   t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
 
+for (const [scenario, title] of [
+  ["editor", "reconnects once approved"],
+  ["viewer", "reconnects as a viewer and keeps unsent edits"],
+  ["reload", "reuses a pending approval after reloading"],
+  ["storage", "reuses approval after the device fails to save access"]
+]) test("an approved guest asks again after the owner sets a link password and " + title, { timeout: 60_000 }, async t => {
+  const kit = serverHarness(t, 55_000);
+  const port = await freePort();
+  const origin = "http://127.0.0.1:" + port;
+  const password = "Approval " + randomUUID();
+  await writeFile(join(kit.directory, "index.html"), build(true));
+  const relay = kit.launch({
+    SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: [origin, ORIGIN].join(","),
+    SPLITPAGE_DEPLOYMENT_ID: randomUUID(), SPLITPAGE_APP_DIR: kit.directory
+  });
+  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seed());
+  assert.ok(owner && guest);
+  const scope = `scripts/${scriptId}/sharing-people`;
+  const change = value => relay.owner(scope, { method: "PATCH", body: JSON.stringify(value) }, owner.token);
+  assert.equal((await change(["policy", "approval"])).status, 200);
+  const link = `${origin}/?join=${scriptId}#${guest.token}`;
+  await writeFile(join(kit.directory, "approval-link.html"), `<!doctype html><a id="invite" href="${link}">Open invitation</a>`);
+  const banner = "document.getElementById('collab-access-banner')";
+  const recovery = "#collab-access-reenter-password";
+  const reentryInput = "#link-password-modal input[type=password]";
+  const audio = "window.__sharedTest?.read().app?.rows[0]?.audioText";
+  const online = "document.getElementById('shared-pill')?.getAttribute('aria-label')?.includes('· Connected')";
+  const connected = `${audio}==='word' && document.getElementById('shared-pill')?.getAttribute('aria-label')==='Shared · Connected'`;
+  const refused = "!" + banner + ".hidden && !document.querySelector('" + recovery + "').hidden";
+  const waiting = "document.querySelector('#link-password-modal [role=status]')?.textContent==='Waiting for the owner to approve this device.'";
+  const submit = "click #link-password-modal [type=submit]";
+  const reenter = ["click " + recovery,
+    "wait document.querySelector(" + JSON.stringify(reentryInput + ":not(:disabled)") + ")",
+    "focus " + reentryInput, "type " + password, submit];
+  const reload = ["eval window.beforeApprovalReload=true;location.reload();true",
+    "wait !window.beforeApprovalReload && performance.getEntriesByType('navigation')[0]?.type==='reload'"];
+  const cell = '#rows .cell-editable[data-field="audioText"]';
+  const viewer = "document.querySelector('#shared-popover [data-connection]')?.textContent==='Viewer (read-only) · Connected'";
+  const suite = join(kit.directory, "approval-password.txt");
+  await writeFile(suite, [
+    "open /approval-link.html", "click #invite",
+    "wait document.querySelector('#join-script-modal [type=submit]')?.textContent==='Request to join'",
+    "eval document.querySelector('#join-script-name').value='Approved guest';true",
+    "click #join-script-modal [type=submit]",
+    "wait document.querySelector('#join-script-status')?.textContent.includes('Waiting for the owner')",
+    'eval "approve"',
+    "wait document.querySelector('#join-script-summary').hidden===false",
+    "click #join-script-modal [type=submit]",
+    "wait " + connected,
+    'eval "set-password"',
+    "wait " + refused,
+    ...(scenario === "viewer" ? ["caret " + cell, "type local", "wait " + audio + "==='wordlocal'"] : []),
+    ...reenter,
+    "wait " + waiting,
+    ...(scenario === "reload" ? ['eval "remember-request"', ...reload, "wait " + refused, ...reenter, "wait " + waiting] : []),
+    ...(scenario === "storage" ? ["eval window.putInvitation=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='invitations')throw Error('Fixture write failure');return window.putInvitation.apply(this,args)};true"] : []),
+    'eval "approve"',
+    ...(scenario === "storage" ? [
+      "wait document.querySelector('#link-password-modal [role=status]')?.textContent.startsWith('Could not save the new access')",
+      ...reload, "wait " + refused, ...reenter, "wait (" + waiting + ") || (" + online + ")", 'eval "check-queue"'
+    ] : []),
+    "wait !document.querySelector('#link-password-modal')",
+    ...(scenario === "viewer" ? ["click #shared-pill",
+      "expect document.querySelector('#shared-popover [data-connection]')?.textContent.startsWith('Viewer (read-only)')"] : []),
+    "wait " + (scenario === "viewer" ? online : connected),
+    "expect !document.querySelector('#link-password-modal') && " + banner + ".hidden",
+    ...(scenario === "viewer" ? [
+      "expect " + viewer, "expect !document.querySelector('#shared-local-edits').hidden",
+      `expect !document.querySelector(${JSON.stringify(cell)}).isContentEditable`,
+      "expect " + audio + "==='wordlocal'",
+      'eval "owner-edit"', "wait " + audio + ".includes('owner')", "expect " + audio + ".includes('local')",
+      "wait document.getElementById('btn-save')?.dataset.dirty==='false'",
+      ...reload, "wait " + online, "click #shared-pill", "expect " + viewer,
+      `expect !document.querySelector(${JSON.stringify(cell)}).isContentEditable`,
+      "expect " + audio + ".includes('owner') && " + audio + ".includes('local')"
+    ] : []),
+    "quit"
+  ].join("\n"));
+  const pendingRequests = async () => {
+    const response = await relay.owner(scope, {}, owner.token);
+    assert.equal(response.status, 200);
+    return (await response.json()).requests;
+  };
+  let originalRequest;
+  const approve = async level => {
+    const pending = await pendingRequests();
+    assert.equal(pending.length, 1, "the owner should see exactly one pending request");
+    if (originalRequest) assert.equal(pending[0].id, originalRequest);
+    assert.equal((await change(["request", pending[0].id, level])).status, 200);
+  };
+  const actions = [["approve", () => approve("editor")], ["set-password", async () => {
+    const response = await relay.owner(`scripts/${scriptId}/password`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password })
+    }, owner.token);
+    assert.equal(response.status, 204);
+  }], ...(scenario === "reload" ? [["remember-request", async () => {
+    const pending = await pendingRequests();
+    assert.equal(pending.length, 1);
+    originalRequest = pending[0].id;
+  }]] : []), ["approve", () => approve(scenario === "viewer" ? "viewer" : "editor")],
+  ...(scenario === "storage" ? [["check-queue", async () => assert.equal((await pendingRequests()).length, 0)]] : []),
+  ...(scenario === "viewer" ? [["owner-edit", async () => {
+    const editor = kit.copy(port, undefined, scriptId, owner.token);
+    await kit.until(() => editor.text() === "word" || undefined);
+    appendText(editor.session, " owner", 4);
+  }]] : [])];
+  const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
+    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 50_000, signal: t.signal });
+  let seen = 0;
+  let work = Promise.resolve();
+  let actionFailure;
+  let buffer = "";
+  running.child.stdout.on("data", chunk => {
+    buffer += chunk;
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (line !== actions[seen]?.[0]) continue;
+      const action = actions[seen++][1];
+      work = work.then(action);
+      void work.catch(error => { actionFailure = error; running.child.kill(); });
+    }
+  });
+  const result = await running.catch(error => error);
+  await work.catch(() => {});
+  const logs = [result.stdout, result.stderr, relay.output(), relay.errors()].join("\n");
+  const secrets = [password, guest.token, owner.token];
+  const redacted = secrets.reduce((output, secret) => output.replaceAll(secret, "<redacted>"), logs);
+  assert.equal(logs === redacted, true, "captured logs must exclude passwords and invitations\n" + redacted);
+  if (actionFailure) throw actionFailure;
+  assert.ok(!result.code && !result.killed, logs);
+  assert.equal(seen, actions.length);
+  assert.match(result.stdout, /RESULT: \d+\/\d+ checks passed/);
+  t.diagnostic(result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
+});
+
 test("Link policy prefers a signed-in viewer's role and still admits a signed-in non-member by link", { timeout: 45_000 }, async t => {
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();

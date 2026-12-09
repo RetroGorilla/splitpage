@@ -9,29 +9,61 @@
     white-space: nowrap;
   }
   .save-btn {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    height: 32px;
-    padding: 0 var(--space-6);
-    margin: 0 -2px;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-faint);
     font-size: 0;
-    white-space: nowrap;
     cursor: pointer;
     transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   }
-  .save-btn::before {
-    content: attr(data-status);
-    font-family: var(--font-body);
-    font-size: 13px;
-    line-height: 16px;
-    font-weight: 450;
+  .save-btn-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .save-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .save-btn:hover { background: var(--hover); color: var(--text-dim); }
-  .save-btn[data-state="pending"] { color: var(--text-dim); }
-  .save-btn[data-state="warn"] { color: var(--accent); }
+  .save-btn[data-icon="syncing"] { color: var(--text-dim); }
+  .save-btn[data-icon="syncing"] .save-btn-icon { animation: save-sync-spin 1.2s linear infinite; }
+  .save-btn[data-icon="unsaved"] { color: var(--text-dim); }
+  .save-btn[data-icon="unsaved"]::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--audio);
+    box-shadow: 0 0 0 1.5px var(--bg);
+  }
+  .save-btn[data-icon="offline"] { color: var(--accent); }
+  .save-btn[data-icon="alert"] { color: var(--danger); }
   .save-btn:disabled { cursor: default; }
   .save-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  @keyframes save-sync-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .save-btn[data-icon="syncing"] .save-btn-icon { animation: none; }
+  }

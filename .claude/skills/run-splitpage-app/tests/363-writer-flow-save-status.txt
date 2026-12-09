@@ -5,7 +5,7 @@ goto /index.html
 wait document.body.classList.contains('writer-flow-bar')
 eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; window.A=F.autosave; window.B=document.getElementById('btn-save'); window.picks=0; window.showSaveFilePicker=()=>{picks++;return Promise.reject(new DOMException('cancelled','AbortError'))}; window.__saveStatusTest.refresh()
 expect B.getAttribute('data-status') === 'Not saved yet' && !B.disabled && B.getAttribute('data-actionable') === 'true'
-expect getComputedStyle(B).textDecorationLine.includes('underline')
+expect B.getAttribute('data-icon') === 'save' && B.querySelector('.save-btn-icon use').getAttribute('href') === '#i-save' && B.querySelector('.save-btn-icon').getBoundingClientRect().width >= 12
 click #btn-save
 wait picks === 1
 click #btn-write

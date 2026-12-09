@@ -42,7 +42,7 @@ function fixture() {
     },
     production: () => index,
     editing: {
-      cells: () => ({ edit: () => null, sync: () => null }),
+      cells: () => ({ edit: () => null, leave: () => null }),
       focus: () => ({ promptMutedFor: () => null })
     },
     undo: { breakCoalescing: () => { throw new Error("No undo break expected"); } },
@@ -66,6 +66,30 @@ test("rule 73: the tag composer refuses single and bulk tagging without a succes
     try {
       openTagComposer({ quotedText: "Cup", rowId: "R1", field: "visualText" });
       (document.getElementById("tag-name") as HTMLInputElement).value = "Cup";
+      (document.getElementById("tag-all") as HTMLInputElement).checked = all;
+      const before = replica.port.project();
+      applyTag();
+      assert.deepEqual(h.notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
+      assert.deepEqual(replica.port.project(), before);
+      assert.deepEqual([h.edits.ran, shared.undo], [[], []]);
+    } finally { mounted.dispose(); shared.session.dispose(); }
+  }
+});
+
+test("in a shared script, tagging words as a differently named Prop is refused as before and rewrites nothing", () => {
+  for (const all of [false, true]) {
+    const replica = fakeReplica({ rows: [{ id: "R1", audioText: "the cup" }] });
+    const shared = sharedHarness(replica.port), h = fixture();
+    document.body.innerHTML = '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div><div id="tag-name-list"></div>' +
+      '<input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
+    const mounted = startProductionTags({ ...h.ports,
+      sharedCommands: sharedCommandGuard(() => shared.session.read(doc => doc !== null), h.notices.notices),
+      undo: { breakCoalescing: () => { assert.fail("standalone undo reached"); } }
+    });
+    try {
+      openTagComposer({ quotedText: "cup", rowId: "R1", field: "audioText", cellText: "the cup", from: 4, to: 7 });
+      assert.equal(document.querySelector("#tag-cats .tag-cat-btn.is-active")?.getAttribute("data-tag-cat"), "prop");
+      (document.getElementById("tag-name") as HTMLInputElement).value = "Blue mug";
       (document.getElementById("tag-all") as HTMLInputElement).checked = all;
       const before = replica.port.project();
       applyTag();
@@ -101,7 +125,7 @@ for (const selection of ["partial-end", "partial-start", "enclosing", "inside", 
     const quote = selected.toString();
     const mounted = startProductionTags(h.ports);
     try {
-      openTagComposer({ rowId: "r1", field: "visualText", quotedText: quote, occurrenceIndex: 0 });
+      openTagComposer({ rowId: "r1", field: "visualText", quotedText: quote, from: 0, to: quote.length });
       const refused = selection !== "before" && selection !== "after";
       assert.equal(document.getElementById("tag-modal")?.hidden, refused);
       assert.equal(cell.innerHTML, before);

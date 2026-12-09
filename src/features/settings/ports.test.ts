@@ -29,6 +29,7 @@ function setup(microphones: SettingsPorts["microphones"] = { support: () => "bro
   const calls: unknown[][] = [];
   const ports: SettingsPorts = {
     relayOwner,
+    capability: { autosave: () => ({ allowed: true }) },
     preferences,
     changes: { onChange: (listener) => { hearing.add(listener); return () => { hearing.delete(listener); }; } },
     elsewhere: (listener) => { stored.add(listener); return () => { stored.delete(listener); }; },
@@ -119,6 +120,78 @@ function change(id: string, value: string | boolean) {
   else element.value = value;
   element.dispatchEvent(new win.Event("change", { bubbles: true }));
 }
+
+test("reopened Settings shows the saved name and reading speed before Enter commits either field", { timeout: 5000 }, () => {
+  const h = setup();
+  try {
+    h.preferences.setCommentAuthor("Ada");
+    h.preferences.setDefaultWpm(150);
+    h.mounted.openSettings({ focus: "settings-name" });
+    assert.equal(input("settings-name").value, "Ada");
+    assert.equal(input("settings-default-wpm").value, "150");
+    input("settings-name").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(win.document.getElementById("settings-modal")?.hidden, true);
+
+    h.preferences.setCommentAuthor("Bo Park");
+    h.preferences.setDefaultWpm(180);
+    h.mounted.openSettings({ focus: "settings-name" });
+    const shown = [input("settings-name").value, input("settings-default-wpm").value];
+    for (const id of ["settings-name", "settings-default-wpm"]) {
+      input(id).dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    }
+    assert.deepEqual({ shown, name: h.preferences.commentAuthor(), wpm: h.preferences.defaultWpm() },
+      { shown: ["Bo Park", "180"], name: "Bo Park", wpm: 180 });
+  } finally {
+    h.mounted.dispose();
+  }
+});
+
+test("the Script zoom slider sits on the stored zoom for every key step and a wheel zoom, matching its label", { timeout: 5000 }, () => {
+  const h = setup();
+  try {
+    h.mounted.openSettings();
+    for (const scale of [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 1.234]) {
+      h.preferences.setScriptScale(scale);
+      const shown = Math.round(scale * 100);
+      const slider = input("settings-script-scale");
+      assert.equal(slider.value, String(shown));
+      assert.equal(slider.validity.stepMismatch, false, shown + " % is a value the slider can hold, so a browser does not snap it");
+      assert.equal(win.document.getElementById("settings-script-scale-out")?.textContent, shown + " %");
+    }
+  } finally {
+    h.mounted.dispose();
+  }
+});
+
+test("reopened Settings shows the saved relay account fields, not unsaved typing from before Escape", { timeout: 5000 }, async () => {
+  Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true, HTMLInputElement: win.HTMLInputElement });
+  const plain = setup();
+  plain.mounted.dispose();
+  const mounted = mountSettings({ ...plain.ports, relayAccount: {
+    takeInitialLink: () => null,
+    invoke: async () => ({ kind: "signed-out" }),
+    remembered: () => ({ address: "https://saved.example", deployment: "d1" }),
+    remember: () => {},
+    deviceLabel: "This computer"
+  } });
+  try {
+    mounted.openSettings({ focus: "settings-account-address" });
+    await nextTurn();
+    assert.equal(input("settings-account-address").value, "https://saved.example");
+    input("settings-account-address").value = "https://typed.example";
+    input("settings-account-label").value = "Typed device";
+    input("settings-account-code").value = "ae_" + "x".repeat(43);
+    input("settings-account-address").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(win.document.getElementById("settings-modal")?.hidden, true);
+    mounted.openSettings();
+    await nextTurn();
+    assert.deepEqual(["address", "label", "code"].map(id => input("settings-account-" + id).value), ["https://saved.example", "", ""]);
+  } finally {
+    mounted.dispose();
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
+    Reflect.deleteProperty(globalThis, "HTMLInputElement");
+  }
+});
 
 test("settings ports preserve field edits and focus across local and external preference changes", () => {
   const h = setup();

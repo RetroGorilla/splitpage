@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
 import {
   addGalleryPicture, addGalleryVideo, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey
@@ -15,10 +16,12 @@ import {
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
-import { markdownExportImages, toMarkdownDoc } from "../adapters/formats/export-text.ts";
+import { htmlToPlainScript, markdownExportImages, toMarkdownDoc } from "../adapters/formats/export-text.ts";
 import { exportAssetsNow } from "../adapters/formats/export-assets.ts";
 import { parseImportRows } from "../adapters/formats/import-text.ts";
 import { buildDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { buildScriptPrintPage } from "../adapters/formats/script-print.ts";
+import { exportServices } from "../application/export/services.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { refsIn } from "../../shared/blob-policy.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
@@ -36,6 +39,48 @@ function doc(rows) {
   return migrateRows({ schema: 2, title: "Gallery", comments: [], rows: rows.map((r, i) => Object.assign({ id: "r" + i, visualText: "", audioText: "", status: "todo" }, r)) });
 }
 
+for (const linkCount of [21, 210]) {
+  test("a folded " + linkCount + "-link video survives saving and reopening the project", () => {
+    const video = { href: "https://example.test/watch", poster: true };
+    const links = Array.from({ length: linkCount - 1 }, (_, i) => ({ href: "https://example.test/" + i }));
+    const middle = Math.floor(links.length / 2);
+    const value = doc([{ imageRef: P1, imageLinks: [video, ...links.slice(0, middle)],
+      moreImages: [{ imageRef: P2, links: [video, ...links.slice(middle)] }] }]);
+    const overflow = [];
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(value))),
+      { kind: "file" }, notice => overflow.push(notice));
+    assert.deepEqual(reopened.rows[0].imageLinks, [video, ...links]);
+    assert.deepEqual(reopened.rows[0].moreImages, [{ imageRef: P2 }]);
+    assert.deepEqual(overflow, []);
+  });
+}
+
+test("merging timestamp twins sharing a thumbnail keeps deletion and separate link edits in both directions", () => {
+  const tile = time => ({ imageRef: P2, links: [{ href: "https://example.test/watch?t=" + time, poster: true }] });
+  const base = doc([{ imageRef: P1, moreImages: [tile(10), tile(20)] }]);
+  const removed = structuredClone(base);
+  removed.rows[0].moreImages.shift();
+  for (const [mine, theirs] of [[base, removed], [removed, base]]) {
+    assert.deepEqual(mergeStates(base, mine, theirs).merged.rows[0].moreImages, [tile(20)]);
+  }
+  const left = structuredClone(base), right = structuredClone(base);
+  left.rows[0].moreImages[0].links.push({ href: "https://example.test/first" });
+  right.rows[0].moreImages[1].links.push({ href: "https://example.test/second" });
+  for (const [mine, theirs] of [[left, right], [right, left]]) {
+    assert.deepEqual(mergeStates(base, mine, theirs).merged.rows[0].moreImages,
+      [left.rows[0].moreImages[0], right.rows[0].moreImages[1]]);
+  }
+  const bare = structuredClone(base);
+  delete bare.rows[0].moreImages[0].imageRef;
+  const survivor = structuredClone(removed);
+  survivor.rows[0].moreImages[0].links.push({ href: "https://example.test/survivor" });
+  for (const [mine, theirs] of [[survivor, base], [base, survivor]]) {
+    const items = mergeStates(bare, mine, theirs).merged.rows[0].moreImages;
+    assert.deepEqual(items.filter(item => item.links), survivor.rows[0].moreImages);
+    assert.deepEqual(items.filter(item => !item.links), [{ imageRef: P2 }]);
+  }
+});
+
 test("mergeStates keeps a video link removed after the other editor sets its thumbnail (#1278)", () => {
   for (const ref of [null, P2]) {
     const base = doc([{ imageRef: P1, moreImages: [{ ...(ref ? { imageRef: ref } : {}), links: [{ name: "take.mp4", size: 3, poster: true }] }] }]);
@@ -47,6 +92,19 @@ test("mergeStates keeps a video link removed after the other editor sets its thu
       assert.deepEqual(result.conflicts, []);
       assert.deepEqual(result.merged.rows[0].moreImages, [{ imageRef: P3 }]);
       assert.equal(rowSlots(migrateRows(structuredClone(result.merged)).rows[0]).some((slot) => slot.links.length), false);
+    }
+  }
+});
+
+test("merging independent picture and video additions preserves both identities when they show the same image", () => {
+  const common = doc([{ imageRef: P1 }]);
+  const picture = doc([{ imageRef: P1, moreImages: [{ imageRef: P2 }] }]);
+  const video = doc([{ imageRef: P1, moreImages: [{ imageRef: P2, links: [{ href: "https://example.test/v", poster: true }] }] }]);
+  for (const base of [common, null]) {
+    for (const [mine, theirs] of [[picture, video], [video, picture]]) {
+      const items = mergeStates(base, mine, theirs).merged.rows[0].moreImages;
+      assert.deepEqual(items.filter(item => item.links), video.rows[0].moreImages);
+      assert.deepEqual(items.filter(item => !item.links), picture.rows[0].moreImages);
     }
   }
 });
@@ -71,9 +129,10 @@ test("mergeStates keeps a video reassigned onto an existing picture key (#1278)"
   const v = { name: "reassigned.mp4", size: 3, poster: true };
   const w = { name: "original.mp4", size: 4, poster: true };
   const filler = intern(jpegBytes(75, 75, 4));
-  const base = doc([{ imageRef: filler, moreImages: [
+  const base = doc([{ imageRef: filler }]);
+  base.rows[0].moreImages = [
     { imageRef: P1, links: [v] }, { imageRef: P2, links: [w] }, { imageRef: P3, links: [v] }
-  ] }]);
+  ];
   const removed = structuredClone(base), changed = structuredClone(base);
   changed.rows[0].moreImages.shift();
   changed.rows[0].moreImages[0].links = [v];
@@ -97,8 +156,9 @@ test("migrateRows keeps a gallery, and makes it safe", () => {
   assert.deepEqual(r0.imageLinks, [{ href: "https://youtu.be/abc", poster: true }, { name: "take.mp4", size: 12 }]);
   assert.deepEqual(r0.moreImages, [
     { imageRef: P2, links: [{ href: "https://vimeo.com/1" }] },
+    { imageRef: P1 },
     { imageRef: P3 }
-  ], "a repeat of the first picture, a bad record and a non-object are dropped; nothing else rides along");
+  ], "a standalone copy of the thumbnail stays and malformed entries are dropped");
   assert.equal(s.rows[1].imageRef.sha256, P3.sha256);
   assert.deepEqual(s.rows[1].imageLinks, [{ href: "https://loom.com/share/x" }]);
   assert.equal(s.rows[1].moreImages, undefined);
@@ -118,6 +178,8 @@ test("the slot operations: every picture and video its own item; replace, move, 
   assert.equal(addGalleryVideo(row, { href: "https://youtu.be/v1" }, null), 0, "the same video twice is one item");
   assert.deepEqual(row.moreImages[2], { imageRef: P3, links: [{ href: "https://youtu.be/v2", poster: true }] });
   replaceGalleryPicture(row, 1, P3);
+  assert.equal(rowSlots(row).length, 4, "a video and a picture may show the same image");
+  replaceGalleryPicture(row, 1, P2);
   assert.equal(rowSlots(row).length, 3, "a picture already there: the replaced slot goes");
   moveGallerySlot(row, 2, 0);
   assert.equal(row.imageRef.sha256, P3.sha256, "a video tile can be the cover");
@@ -202,6 +264,31 @@ test("Markdown names every picture and every link", () => {
   assert.ok(md.indexOf("](images/beat-A-1-2.jpg)") !== -1);
   assert.ok(md.indexOf("▶ [youtu.be/abc](https://youtu.be/abc)") !== -1);
   assert.ok(md.indexOf("▶ b.mov _(video file)_") !== -1);
+});
+
+test("script exports include 64 gallery pictures and all 25 links on the last picture", async () => {
+  const refs = Array.from({ length: 64 }, (_, i) => intern(jpegBytes(64 + i, 40, i)));
+  const links = Array.from({ length: 25 }, (_, i) => ({ href: "https://example.test/gallery/" + i }));
+  const moreImages = refs.slice(1).map(imageRef => ({ imageRef }));
+  moreImages[62].links = links;
+  const captured = exportDocumentOf(doc([{ visualText: "Wide", audioText: "Hello.", imageRef: refs[0], moreImages }]));
+  const assets = exportAssetsNow(captured);
+  const files = markdownExportImages(captured, assets);
+  assert.equal(files.length, 64);
+  assert.equal(files.at(-1).path, "images/beat-A-1-64.jpg");
+  const markdown = toMarkdownDoc(captured, { assets });
+  const text = htmlToPlainScript(captured);
+  const print = new DOMParser().parseFromString(buildScriptPrintPage({ doc: captured, assets, services: exportServices() }), "text/html");
+  const word = (await docxToRows(new File([buildDocx(captured, assets)], "large-gallery.docx"))).rows[0];
+  assert.equal(print.querySelectorAll('img[alt$="gallery picture"]').length, 63);
+  assert.equal(word.imageRef.sha256, refs[0].sha256);
+  assert.deepEqual(word.moreImages.slice(0, 63).map(item => item.imageRef.sha256), refs.slice(1).map(ref => ref.sha256));
+  assert.deepEqual(word.moreImages.slice(63).map(item => item.links[0].href), links.map(link => link.href));
+  for (const { href } of links) {
+    assert.ok(markdown.includes("](" + href + ")"), href);
+    assert.ok(text.split("\n").includes("      VIDEO: " + href), href);
+    assert.ok(print.querySelector('a[href="' + href + '"]'), href);
+  }
 });
 
 test("Markdown image links and bundle names use full beat numbers across scenes", () => {

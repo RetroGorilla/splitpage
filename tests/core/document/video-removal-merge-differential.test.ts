@@ -1,10 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeGalleryField as currentMergeGalleryField, galleryItemKey, mergeGalleryThumbnailRemovals, videoLinkKey } from "../../../src/core/document/gallery.ts";
+import { mergeGalleryField as currentMergeGalleryField, mergeGalleryThumbnailRemovals, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import type { GalleryItem, GallerySide, VideoLink } from "../../../src/core/document/gallery.ts";
 import type { ImageRef } from "../../../src/core/document/ports.ts";
 
 function copy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
+
+function mainItemKey(item: GalleryItem): string {
+  const poster = item.links?.find(link => link.poster);
+  return item.imageRef?.sha256 || (poster ? "v:" + videoLinkKey(poster) : "");
+}
 
 function locationKey(l: VideoLink | null | undefined): string {
   if (!l || !l.location) return "";
@@ -50,7 +55,9 @@ function baseMergeGalleryField(f: string, b: GallerySide | null | undefined, m: 
   if (f === "imageLinks") {
     list = mergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, mergeLink);
   } else {
-    list = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, galleryItemKey, function (bi, mi, ti) {
+    const itemKey = (item: GalleryItem) => !b && item.imageRef && !item.links?.some(link => link.poster)
+      ? "picture:" + item.imageRef.sha256 : mainItemKey(item);
+    list = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, itemKey, function (bi, mi, ti) {
       const out = copy(ti);
       const links = mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, mergeLink);
       if (links.length) out.links = links; else delete out.links;

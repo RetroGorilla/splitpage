@@ -193,4 +193,14 @@ wait JSON.stringify(F.state().rows.map(function(r){ return [r.imageRef, r.imageN
 wait tiles('r10').length === 4
 expect (function(){ var j = JSON.stringify(F.state()); return j.indexOf('data:image') === -1 && j.indexOf('blob:') === -1; })()
 
+eval (function(){ var more = Array.from({length: 63}, function(_,i){ return { visualImage: png(20 + i, 20, '#36c'), name: 'Picture ' + (i + 2) }; }); more[62].links = Array.from({length: 25}, function(_,i){ return { href: 'https://example.test/link/' + i }; }); return F.openFile(new File([JSON.stringify({ schema: 2, title: 'Large gallery', rows: [{ id: 'large', audioText: 'A large gallery.', visualImage: png(90, 20, '#c33'), moreImages: more }] })], 'large.splitpage')); })()
+wait F.state().title === 'Large gallery' && tiles('large').length === 4
+expect !!document.querySelector('#rundown .rd-block')
+eval tiles('large')[0].click()
+wait !M().hidden && grid().length === 64
+expect M().querySelector('.scene-gallery-limit').textContent === 'Beat A.1 holds 64 items. A beat can hold 61. Remove 3 to add more. An item in beat A.1 holds 25 links. An item can hold 20. Remove 5 to add more.'
+eval grid()[63].click()
+expect M().querySelector('.scene-gallery-position').textContent === '64 / 64' && M().querySelectorAll('.scene-gallery-preview-caption .scene-gallery-link').length === 25
+expect M().querySelector('.scene-gallery-preview-caption .scene-gallery-link[title="https://example.test/link/24"]') !== null
+expect JSON.parse(F.buildSplitpage()).rows[0].moreImages[62].links.length === 25
 logs

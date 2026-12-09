@@ -28,12 +28,12 @@ test("gallery fold follows first nonempty metadata and link fill without mutatin
   const root = freeze({ id: "R1", status: "todo", imageRef: null }), members = freeze([root, { id: "R2" }]);
   const records = freeze([
     { key: "z", fields: { beat: "R1", picture: { imageRef, name: "", annotation: { imageRef: annotation.imageRef, marks: [] } }, links: [{ fields: { href: "https://example.test/v", duration: 3 } }] } },
-    { key: "a", fields: { beat: "R2", picture: { imageRef, name: "First name", annotation }, links: [{ fields: { href: "https://example.test/v", duration: 9, poster: true } }] } },
+    { key: "a", fields: { beat: "R2", picture: { imageRef, name: "First name", annotation }, links: [{ fields: { href: "https://example.test/v", duration: 9 } }] } },
     { key: "b", fields: { beat: "R2", picture: { imageRef, name: "Later name" }, links: [{ fields: { href: "https://example.test/other" } }] } }
   ]);
   const before = JSON.stringify({ root, members, records });
   const expected = { row: { id: "R1", status: "todo", imageRef, imageName: "First name", imageAnnotation: annotation,
-    imageLinks: [{ href: "https://example.test/v", duration: 3, poster: true }, { href: "https://example.test/other" }] }, overflow: [] };
+    imageLinks: [{ href: "https://example.test/v", duration: 3 }, { href: "https://example.test/other" }] }, overflow: [] };
   assert.deepEqual(projectSharedGroupGallery(root, members, records), expected);
   assert.deepEqual(projectSharedGroupGallery(root, members, records.toReversed()), expected);
   assert.equal(JSON.stringify({ root, members, records }), before);
@@ -58,7 +58,7 @@ test("folded file links keep the first details and fill a missing location", () 
   const imageRef = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" }, root = { id: "R1", imageRef: null };
   const location = { kind: "bundled", name: "clip.mp4" } as const;
   const records = [
-    { key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3 } }] } },
+    { key: "a", fields: { beat: "R1", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 3, poster: true } }] } },
     { key: "b", fields: { beat: "R2", picture: { imageRef }, links: [{ fields: { name: "clip.mp4", size: 7, duration: 9, location, poster: true } }] } }
   ];
   assert.deepEqual(projectSharedGroupGallery(root, [root, { id: "R2" }], records), { row: { id: "R1", imageRef,
@@ -83,7 +83,7 @@ test("gallery rank wins over item ID and a blank placeholder does not take the p
 
 test("video-only gallery items retain distinct slots after a join", () => {
   const root = { id: "R1" }, child = { id: "R2" };
-  const first = { href: "https://example.test/one" }, second = { href: "https://example.test/two" };
+  const first = { href: "https://example.test/one", poster: true }, second = { href: "https://example.test/two", poster: true };
   const records = [
     { key: "first", fields: { beat: "R1", picture: { imageRef: null }, links: [{ fields: first }] } },
     { key: "second", fields: { beat: "R2", picture: { imageRef: null }, links: [{ fields: second }] } }
@@ -106,6 +106,20 @@ test("gallery overflow starts with the first item past the 61 visible slots", ()
     overflow: [{ itemId: "61", beat: "R1", slot: slots[61] }, { itemId: "62", beat: "R1", slot: slots[62] }]
   });
 });
+
+test("a links-only cover folds onto the first picture before the shared gallery cutoff", () => {
+  const root = { id: "R1" }, child = { id: "R2" };
+  const pictures = Array.from({ length: 61 }, (_, i) => ({
+    key: String(i).padStart(2, "0"),
+    fields: { beat: "R1", picture: { imageRef: { sha256: i.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" } } }
+  }));
+  const link = { href: "https://example.test/cover" };
+  const linksOnly = { key: "child-cover", fields: { beat: "R2", picture: { imageRef: null }, links: [{ fields: link }] } };
+  const result = projectSharedGroupGallery(root, [root, child], [...pictures, linksOnly]);
+  assert.deepEqual(result.row, { ...projectSharedGroupGallery(root, [root, child], pictures).row, imageLinks: [link] });
+  assert.deepEqual(result.overflow, []);
+});
+
 test("pure b-roll callers without stable atom identities are rejected before and after unrelated typing", () => {
   const id = readSharedContentRef("S1"); assert.ok(id);
   const unit: SharedProjectionUnit = freeze({ value: { atom: "broll", id, text: "B-roll:" }, marks: [] });

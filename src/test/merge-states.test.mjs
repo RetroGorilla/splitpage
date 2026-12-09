@@ -18,6 +18,9 @@ import { cloneState } from "../core/document/clone.ts";
 import { loadTestDocument } from "./_document.mjs";
 import { holdMergeBase, mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { toHtml } from "../core/text/html.ts";
+import { fromHtml } from "../bootstrap/richtext.ts";
+import { renameRegistryTag } from "../core/production/records.ts";
 
 startRecovery({
   capability: createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) }),
@@ -794,6 +797,273 @@ test("a tag renamed on one side and the cell edited on the other: both, under th
       "one entry, renamed — the old name is not healed back in beside it");
   }
 });
+
+test("a prop renamed on one side, its mention's words rewritten, and the cell edited elsewhere on the other: both kept", () => {
+  const base = cellDoc("Pour the " + span("prop", "Mug", "mug") + " out now");
+  const id = base.productionTags[0].id;
+  const renamed = cellDoc("Pour the " + span("prop", "Blue cup", "Blue cup") + " out now",
+    [{ id: id, cat: "prop", name: "Blue cup", owner: "", notes: "", status: "needed" }]);
+  const edited = cellDoc("Pour the " + span("prop", "Mug", "mug") + " out slowly");
+  for (const [m, t] of [[renamed, edited], [edited, renamed]]) {
+    const res = mergeStates(base, cloneState(m), cloneState(t));
+    assert.equal(res.merged.rows[0].audioText, "Pour the " + span("prop", "Blue cup", "Blue cup") + " out slowly");
+    assert.equal(res.conflicts.length, 0);
+    assert.deepEqual(res.merged.productionTags.map((x) => [x.id, x.name]), [[id, "Blue cup"]]);
+  }
+});
+
+test("a prop renamed on one side while the other side changed the same mention's words: their cell stays live, mine is an Unmerged edit card", () => {
+  const base = cellDoc("Pour the " + span("prop", "Mug", "mug") + " out");
+  const id = base.productionTags[0].id;
+  const renamed = cellDoc("Pour the " + span("prop", "Blue cup", "Blue cup") + " out",
+    [{ id: id, cat: "prop", name: "Blue cup", owner: "", notes: "", status: "needed" }]);
+  const reworded = cellDoc("Pour the " + span("prop", "Mug", "old mug") + " out");
+  const res = mergeStates(base, cloneState(renamed), cloneState(reworded));
+  assert.equal(res.conflicts.length, 1);
+  assert.equal(res.merged.rows[0].audioText, "Pour the " + span("prop", "Blue cup", "old mug") + " out",
+    "their words stay live under the renamed label");
+  const card = res.merged.comments.find((c) => c.kind === "conflict");
+  assert.ok(card, "my rewritten words are kept on a card, never dropped");
+  assert.match(card.body, /Blue cup/);
+});
+
+test("a tag renamed on one side reaches a beat only the other side holds", () => {
+  const base = cellDoc("Pour the " + span("prop", "Mug", "mug"),
+    [{ id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "Blue one", status: "have" }]);
+  const renamed = cloneState(base);
+  renamed.productionTags[0].name = "Cup";
+  renamed.rows[0].audioText = "Pour the " + span("prop", "Cup", "mug");
+  const added = cloneState(base);
+  added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") + " again", status: "todo" });
+  for (const [m, t] of [[renamed, added], [added, renamed]]) {
+    const res = mergeStates(base, migrateRows(cloneState(m)), migrateRows(cloneState(t)));
+    assert.deepEqual(res.merged.rows.map((r) => r.audioText), [
+      "Pour the " + span("prop", "Cup", "mug"), "Fill the " + span("prop", "Cup", "mug") + " again"]);
+    assert.deepEqual(res.merged.productionTags.map((x) => [x.id, x.name, x.notes, x.status]), [["t_m", "Cup", "Blue one", "have"]],
+      "one entry, renamed — the old name is not registered again as a new item");
+  }
+});
+
+test("a beat deleted on one side stays deleted when the other side only renamed a tag in it", () => {
+  const base = migrateRows({
+    title: "R", schema: 2,
+    rows: [{ id: "r0", audioText: "Intro" }, { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug") }],
+    productionTags: [{ id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" }]
+  });
+  const deleted = cloneState(base);
+  deleted.rows.splice(1, 1);
+  const renamed = cloneState(base);
+  renamed.productionTags[0].name = "Cup";
+  renamed.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug");
+  for (const [m, t] of [[deleted, renamed], [renamed, deleted]]) {
+    const res = mergeStates(base, migrateRows(cloneState(m)), migrateRows(cloneState(t)));
+    assert.deepEqual(res.merged.rows.map((r) => r.id), ["r0"]);
+    assert.deepEqual(res.merged.productionTags.map((x) => [x.id, x.name]), [["t_m", "Cup"]]);
+  }
+  const edited = cloneState(renamed);
+  edited.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug") + " slowly";
+  for (const [m, t] of [[deleted, edited], [edited, deleted]]) {
+    const res = mergeStates(base, migrateRows(cloneState(m)), migrateRows(cloneState(t)));
+    assert.deepEqual(res.merged.rows.map((r) => r.id), ["r0", "r1"], "a real edit beside the rename still keeps the beat");
+  }
+});
+
+const mugRecord = { id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "Blue one", status: "have" };
+const cupRecord = { id: "t_c", cat: "prop", name: "Cup", owner: "", notes: "On the shelf", status: "needed" };
+const inlineMedia = toHtml([
+  { atom: "video", href: "https://www.youtube.com/watch?v=12345678901", host: "youtube.com" },
+  { atom: "image", ref: { sha256: "a".repeat(64), width: 160, height: 90, mime: "image/png" } }
+]);
+const inlineKinds = toHtml([
+  { atom: "who", name: "Ada" },
+  { atom: "broll", id: "shot", text: "B-roll:" },
+  { text: "linked and formatted", marks: { href: "https://example.com/", b: true, i: true, u: true, s: true, hl: true, cmt: ["note"] } },
+  { text: "\nPause", marks: { dir: true } },
+  { text: "\nMusic: Theme", marks: { cue: true } },
+  { text: "\nwide angle", marks: { tag: "t:gear:Wide" } }
+]);
+
+for (const side of ["mine", "theirs"]) {
+  test(`a beat recovered from ${side} keeps all its inline content through a tag rename`, { timeout: 10000 }, () => {
+    const original = "Pour the " + span("prop", "Mug", "mug") + "<br>" + inlineKinds;
+    const base = migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" }, { id: "r1", visualText: original }],
+      productionTags: [mugRecord], brollShots: [{ id: "shot" }], comments: [{ id: "note", anchorId: "note", rowId: "r1", field: "visualText", body: "Keep this" }] });
+    assert.equal(base.rows[1].visualText, original, "the fixture preserves every non-media inline kind through migration");
+    const renamed = cloneState(base);
+    renamed.productionTags.find((tag) => tag.id === "t_m").name = "Cup";
+    renamed.rows.splice(1, 1);
+    const edited = cloneState(base);
+    edited.rows[1].visualText = "Fill the " + span("prop", "Mug", "mug") + "<br>" + inlineMedia + inlineKinds;
+    const [mine, theirs] = side === "mine" ? [edited, renamed] : [renamed, edited];
+    const result = mergeStates(base, mine, theirs).merged;
+    assert.equal(result.rows[1].visualText, "Fill the " + span("prop", "Cup", "mug") + "<br>" + inlineKinds);
+    assert.equal(result.comments.find((comment) => comment.id === "note").body, "Keep this");
+    assert.deepEqual(result.comments.filter((comment) => comment.id !== "note").map((comment) => comment.body.split("<br>")[1]).join(""), inlineMedia);
+  });
+
+  test(`a tag folded on ${side} reaches a beat added on the other side`, { timeout: 10000 }, () => {
+    const base = cellDoc("Pour the " + span("prop", "Mug", "mug"), [mugRecord, cupRecord]);
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[0].audioText = "Pour the " + span("prop", "Cup", "mug");
+    const added = cloneState(base);
+    added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") });
+    const [mine, theirs] = side === "mine" ? [folded, added] : [added, folded];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r2").audioText, "Fill the " + span("prop", "Cup", "mug"));
+    assert.deepEqual(result.productionTags.map(({ id, name, notes, status }) => [id, name, notes, status]),
+      [["t_c", "Cup", "On the shelf\nBlue one", "have"]]);
+  });
+
+  test(`a fold on ${side} preserves the two different links in an added beat`, { timeout: 10000 }, () => {
+    const base = cellDoc(span("prop", "Mug", "mug"), [mugRecord, cupRecord]);
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[0].audioText = span("prop", "Cup", "mug");
+    const added = cloneState(base);
+    const first = "https://first.example/", second = "https://second.example/";
+    added.rows.push({ id: "r2", audioText: span("prop", "Mug", link(first, "blue")) + span("prop", "Cup", link(second, "red")) });
+    const [mine, theirs] = side === "mine" ? [folded, added] : [added, folded];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.deepEqual(fromHtml(result.rows.find((row) => row.id === "r2").audioText).map((run) => [run.text, run.marks.href]),
+      [["blue", first], ["red", second]]);
+  });
+
+  test(`a fold on ${side} does not hide a manual retag in a deleted beat`, { timeout: 10000 }, () => {
+    const base = migrateRows({ schema: 2, rows: [{ id: "r0", audioText: span("prop", "Mug", "mug") },
+      { id: "r1", audioText: span("prop", "Mug", "handle with care") }], productionTags: [mugRecord, cupRecord] });
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[0].audioText = span("prop", "Cup", "mug");
+    folded.rows.splice(1, 1);
+    const retagged = cloneState(base);
+    retagged.rows[1].audioText = span("prop", "Cup", "handle with care");
+    const [mine, theirs] = side === "mine" ? [folded, retagged] : [retagged, folded];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r1")?.audioText, retagged.rows[1].audioText);
+  });
+
+  test(`a rename on ${side} does not hide a cover picture filename change in a deleted beat`, { timeout: 10000 }, () => {
+    const imageRef = { sha256: "a".repeat(64), width: 160, height: 90, mime: "image/png" };
+    const base = migrateRows({ schema: 2, rows: [{ id: "r0", audioText: "Intro" },
+      { id: "r1", audioText: span("prop", "Mug", "mug"), imageRef, imageName: "before.png" }], productionTags: [mugRecord] });
+    const renamed = cloneState(base);
+    renamed.productionTags[0].name = "Cup";
+    renamed.rows[1].audioText = span("prop", "Cup", "mug");
+    renamed.rows[1].imageName = "after.png";
+    const deleted = cloneState(base);
+    deleted.rows.splice(1, 1);
+    const [mine, theirs] = side === "mine" ? [renamed, deleted] : [deleted, renamed];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r1")?.imageName, "after.png");
+  });
+
+  test(`a fold on ${side} recovers a deleted beat with or without another edit`, { timeout: 10000 }, () => {
+    const base = migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" },
+      { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug") }], productionTags: [mugRecord, cupRecord] });
+    const folded = cloneState(base);
+    assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
+    folded.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug");
+    const deleted = cloneState(base);
+    deleted.rows.splice(1, 1);
+    const merge = (retained) => side === "mine" ? mergeStates(base, retained, deleted).merged : mergeStates(base, deleted, retained).merged;
+    assert.deepEqual(merge(folded).rows.map((row) => row.id), ["r0", "r1"]);
+    base.rows[0].visualText = deleted.rows[0].visualText = span("prop", "Mug", "mug");
+    folded.rows[0].visualText = span("prop", "Cup", "mug");
+    folded.rows[1].audioText += " slowly";
+    assert.deepEqual(merge(folded).rows.map((row) => row.id), ["r0", "r1"]);
+  });
+
+  test(`a case-only rename on ${side} updates stored markup in a one-side beat`, { timeout: 10000 }, () => {
+    const base = cellDoc("Pour the " + span("prop", "Mug", "mug"), [mugRecord]);
+    const renamed = cloneState(base);
+    renamed.productionTags[0].name = "MUG";
+    renamed.rows[0].audioText = "Pour the " + span("prop", "MUG", "mug");
+    const added = cloneState(base);
+    added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") });
+    const [mine, theirs] = side === "mine" ? [renamed, added] : [added, renamed];
+    const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
+    assert.equal(result.rows.find((row) => row.id === "r2").audioText, "Fill the " + span("prop", "MUG", "mug"));
+    assert.deepEqual(result.productionTags.map(({ id, name }) => [id, name]), [["t_m", "MUG"]]);
+  });
+}
+
+const coverPicture = { sha256: "a".repeat(64), width: 160, height: 90, mime: "image/png" };
+const secondPicture = { sha256: "b".repeat(64), width: 160, height: 90, mime: "image/png" };
+const secondDrawn = { sha256: "c".repeat(64), width: 160, height: 90, mime: "image/png" };
+const stroke = (n) => ({ kind: "pen", color: "#e5383b", width: 0.01, points: [0, 0, n / 10, n / 10] });
+const beatComment = (id, extra) => ({ id, rowId: "r1", field: "visualImage", anchorId: null, quotedText: "", body: "Check the light",
+  author: "Sam", resolved: false, assignee: "", kind: "anchor", createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z", replies: [], ...extra });
+function galleryBeatDoc() {
+  return migrateRows({ schema: 2, title: "R", rows: [{ id: "r0", audioText: "Intro" },
+    { id: "r1", audioText: "Pour the " + span("prop", "Mug", "mug"), imageRef: coverPicture, imageName: "cover.png",
+      imageLinks: [{ href: "https://www.youtube.com/watch?v=12345678901", duration: 30 }],
+      moreImages: [{ imageRef: secondDrawn, name: "second.png", annotation: { imageRef: secondPicture, marks: [stroke(4)] } }] }],
+  productionTags: [mugRecord], sections: [{ id: "s1", name: "Opening", firstSceneId: "r0" }], comments: [beatComment("c1")] });
+}
+const BESIDE_THE_RENAME = {
+  "a second picture's file name": [(d) => { d.rows[1].moreImages[0].name = "kitchen.png"; },
+    (r) => assert.equal(r.rows.find((row) => row.id === "r1")?.moreImages?.[0]?.name, "kitchen.png")],
+  "a stroke added to a second picture's drawing": [(d) => { d.rows[1].moreImages[0].annotation.marks.push(stroke(8)); },
+    (r) => assert.equal(r.rows.find((row) => row.id === "r1")?.moreImages?.[0]?.annotation?.marks?.length, 2)],
+  "a beat note": [(d) => { d.comments.push(beatComment("n1", { body: "Reshoot this" })); },
+    (r) => assert.equal(r.comments.find((c) => c.id === "n1")?.rowId, "r1")],
+  "a reply on the beat's comment": [(d) => { d.comments[0].replies = [{ id: "rp1", body: "Done", author: "Ada", createdAt: "2026-01-02T00:00:00.000Z" }]; },
+    (r) => assert.deepEqual(r.comments.find((c) => c.id === "c1")?.replies?.map((x) => x.id), ["rp1"])],
+  "a scene starting at the beat": [(d) => { d.sections.push({ id: "s2", name: "Kitchen", firstSceneId: "r1" }); },
+    (r) => assert.deepEqual(r.sections?.map((s) => [s.name, s.firstSceneId]), [["Opening", "r0"], ["Kitchen", "r1"]])],
+  "a video link's length": [(d) => { d.rows[1].imageLinks[0].duration = 45; },
+    (r) => assert.equal(r.rows.find((row) => row.id === "r1")?.imageLinks?.[0]?.duration, 45)]
+};
+
+for (const side of ["mine", "theirs"]) {
+  const renamedGalleryBeat = (base) => {
+    const renamed = cloneState(base);
+    renamed.productionTags[0].name = "Cup";
+    renamed.rows[1].audioText = "Pour the " + span("prop", "Cup", "mug");
+    return renamed;
+  };
+  const deletedGalleryBeat = (base) => {
+    const deleted = cloneState(base);
+    deleted.rows.splice(1, 1);
+    deleted.comments = deleted.comments.filter((c) => c.rowId !== "r1");
+    return deleted;
+  };
+  const mergeAgainstDelete = (base, kept) => {
+    const deleted = deletedGalleryBeat(base);
+    const [mine, theirs] = side === "mine" ? [kept, deleted] : [deleted, kept];
+    return mergeStates(base, migrateRows(cloneState(mine)), migrateRows(cloneState(theirs))).merged;
+  };
+
+  test(`a gallery beat deleted on the other side stays deleted when ${side} only renamed a tag in it`, { timeout: 10000 }, () => {
+    const base = galleryBeatDoc();
+    const result = mergeAgainstDelete(base, renamedGalleryBeat(base));
+    assert.deepEqual(result.rows.map((row) => row.id), ["r0"]);
+    assert.deepEqual(result.comments.map((c) => c.id), []);
+  });
+
+  for (const [what, [edit, survived]] of Object.entries(BESIDE_THE_RENAME)) {
+    test(`a rename on ${side} beside ${what} keeps a beat the other side deleted`, { timeout: 10000 }, () => {
+      const base = galleryBeatDoc();
+      const kept = renamedGalleryBeat(base);
+      edit(kept);
+      const result = mergeAgainstDelete(base, kept);
+      assert.deepEqual(result.rows.map((row) => row.id), ["r0", "r1"]);
+      assert.equal(result.rows[1].audioText, "Pour the " + span("prop", "Cup", "mug"));
+      survived(result);
+    });
+  }
+
+  test(`a rename on ${side} beside a beat field the merge has never heard of keeps a beat the other side deleted`, { timeout: 10000 }, () => {
+    const base = galleryBeatDoc();
+    const kept = migrateRows(renamedGalleryBeat(base));
+    kept.rows[1].fieldFromALaterVersion = "kept";
+    const deleted = migrateRows(deletedGalleryBeat(base));
+    const [mine, theirs] = side === "mine" ? [kept, deleted] : [deleted, kept];
+    assert.deepEqual(mergeStates(base, mine, theirs).merged.rows.map((row) => row.id), ["r0", "r1"]);
+  });
+}
 
 test("a formatting change on one side and a text change on the other: both", () => {
   const base = cellDoc("a quick brown fox");

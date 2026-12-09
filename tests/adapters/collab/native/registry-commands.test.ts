@@ -10,6 +10,7 @@ import { encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey } from
 import { BROLL_PROPS_MAX } from "../../../../src/core/document/broll.ts";
 import { isTagId } from "../../../../src/core/document/tags.ts";
 import { mintTagId } from "../../../../src/core/document/tags.ts";
+import { PATH_MAX } from "../../../../src/core/document/text-policy.ts";
 import { convertedScript } from "./helpers.ts";
 import { registryCopies, registryReload, registrySession, registrySource } from "./registry-harness.ts";
 
@@ -103,6 +104,46 @@ test("registry commands copy caller values once and refuse busy and closing writ
     unchanged(script, { ...change, fields: { notes: "Late" } }, "closed");
     unchanged(script, { ...change, fields: { notes: "Closed" } }, "closed");
   } finally { script.doc.destroy(); }
+});
+
+test("tag paths validate, converge, and clear without storing an empty field", () => {
+  const setPath = (path: unknown): NativeRegistryChange =>
+    ({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { path } });
+  registryCopies((left, right, settle) => {
+    for (const value of [3, " padded ", "<b>markup</b>", "x".repeat(PATH_MAX + 1)]) unchanged(left, setPath(value), "value");
+    unchanged(left, { kind: "set", collection: "shots", ids: ["bs1"], fields: { path: "clip.mov" } }, "value");
+    unchanged(left, setPath(""));
+    assert.equal(changeNativeRegistry(left, setPath("https://example.org/lamp")).kind, "written");
+    settle();
+    assert.equal(right.reader.document().productionTags.find(tag => tag?.id === "t_lamp")?.path, "https://example.org/lamp");
+    assert.equal(changeNativeRegistry(right, setPath("")).kind, "written");
+    settle();
+    const tag = left.reader.document().productionTags.find(tag => tag?.id === "t_lamp");
+    assert.ok(tag);
+    assert.equal(Object.hasOwn(tag, "path"), false);
+    assert.equal(left.roots.tags.get("t_lamp")?.has(nativeFieldKey("path")), false);
+  });
+});
+
+test("concurrent duplicate tags preserve different paths until an explicit clear resolves them", () => {
+  const create = (path: string): NativeRegistryChange =>
+    ({ kind: "create", collection: "tags", fields: { cat: "sound", name: "Wind", path } });
+  registryCopies((left, right, settle) => {
+    assert.equal(changeNativeRegistry(left, create("wind-a.wav")).kind, "written");
+    assert.equal(changeNativeRegistry(right, create("wind-b.wav")).kind, "written");
+    settle();
+    const findTag = () => left.reader.document().productionTags.find(tag => tag?.name === "Wind");
+    const tag = findTag();
+    assert.ok(tag?.id && tag.path);
+    assert.equal(tag.sharedFold, true);
+    assert.deepEqual(tag.unmergedEdits, [{ field: "path", value: tag.path === "wind-a.wav" ? "wind-b.wav" : "wind-a.wav" }]);
+    assert.equal(changeNativeRegistry(left, { kind: "set", collection: "tags", ids: [tag.id], fields: { path: "" } }).kind, "written");
+    settle();
+    const cleared = findTag();
+    assert.ok(cleared);
+    assert.equal(Object.hasOwn(cleared, "path"), false);
+    assert.equal(cleared.unmergedEdits, undefined);
+  });
 });
 
 test("registry preparation guards both document handles and skips getters when busy or held", () => {

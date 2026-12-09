@@ -54,7 +54,7 @@ expect document.querySelectorAll('.hidden-shot-strip').length == 0
 expect !document.getElementById('progress-chip').hidden
 expect !document.getElementById('hide-shot-toggle').hidden
 expect document.getElementById('hide-shot-toggle').getAttribute('role') == switch
-expect document.getElementById('hide-shot-toggle').textContent == Hide filmed beats
+expect document.getElementById('hide-shot-toggle').textContent == Hide filmed
 expect document.getElementById('hide-shot-toggle').getAttribute('aria-checked') == false
 expect document.getElementById('menu-hide-shot') === null
 click #hide-shot-toggle
@@ -128,7 +128,7 @@ sleep 200
 expect document.querySelectorAll('.hidden-shot-strip').length == 1
 expect document.querySelector('.hidden-shot-strip').textContent.indexOf("2 filmed beats hidden") !== -1
 
-click #btn-comments
+jsclick #btn-comments
 wait document.querySelectorAll('.comment-card').length == 1
 click .comment-card
 wait document.querySelector('#rows .row[data-id="r2"]') !== null
@@ -143,7 +143,7 @@ key ctrl+alt KeyH
 sleep 200
 expect document.querySelectorAll('.hidden-shot-strip').length == 1
 
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait document.querySelectorAll('#production-list .tag-entity').length == 1
 jsclick .tag-entity-head
@@ -173,7 +173,7 @@ key ctrl+alt KeyH
 sleep 150
 key ctrl+alt KeyH
 sleep 200
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 expect document.getElementById('prompter-content').textContent.indexOf("zephyrion") === -1
 expect document.getElementById('prompter-content').textContent.indexOf("welcome back") !== -1

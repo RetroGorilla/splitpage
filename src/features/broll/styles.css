@@ -464,3 +464,85 @@
     .broll-page-row.is-flagged .broll-page-c-note .broll-page-note { grid-column: 3; }
     .broll-page-note::placeholder { color: var(--text-faint); }
   }
+
+  .sheet .broll-sheet-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sheet .broll-seg { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+  .sheet .broll-seg button {
+    min-height: 26px; padding: 0 10px; border: 0; border-radius: 5px;
+    background: transparent; color: var(--text-dim); font: 500 12.5px var(--font-body); cursor: pointer;
+  }
+  .sheet .broll-seg button:hover { color: var(--text); }
+  .sheet .broll-seg button[aria-pressed="true"] { background: var(--hover); color: var(--text); font-weight: 600; }
+  .sheet .broll-sheet-summary { color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .sheet .broll-sheet-group-count { margin-left: 8px; color: var(--text-faint); font-weight: 400; font-size: 12px; }
+  .sheet .broll-sheet-lead { display: inline-flex; gap: 6px; margin-right: 8px; vertical-align: middle; }
+  .sheet .broll-sheet-lead input { margin: 0; cursor: pointer; }
+  .sheet .broll-sheet-num { font: 500 12.5px var(--font-display); font-variant-numeric: tabular-nums; }
+  .sheet .broll-sheet-flag { display: block; margin-top: 2px; color: var(--danger); font-size: 11px; font-weight: 600; }
+  .sheet .broll-sheet-name { display: block; }
+  .sheet .broll-sheet-desc { display: block; color: var(--text-faint); font-size: 12.5px; }
+  .sheet .stbl tr.srow.is-filmed .broll-sheet-name { color: var(--text-dim); }
+  .sheet .stbl .broll-sheet-c-cuts { color: var(--text-dim); font-style: italic; }
+  .sheet .stbl tr.srow.is-selected td { background: var(--visual-soft); }
+  .sheet .broll-sheet-empty { margin: 24px 0; text-align: center; }
+  .sheet .broll-sheet-add-row { margin-top: 10px; }
+  .sheet .broll-sheet-add {
+    padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--text-dim); font: 500 13px var(--font-body); cursor: pointer;
+  }
+  .sheet .broll-sheet-add:hover { background: var(--hover); color: var(--text); }
+  .sheet .broll-sheet-add-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .sheet .broll-sheet-add-input { flex: 1 1 220px; min-width: 0; }
+  .sheet .stbl .broll-sheet-notes-input {
+    display: block; width: 100%; min-width: 0; box-sizing: border-box; margin: 0; padding: 3px 6px;
+    border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text); font: 400 12.5px var(--font-body); resize: vertical; cursor: text;
+  }
+  .sheet .stbl .broll-sheet-notes-input::placeholder { color: var(--text-faint); }
+  .sheet .stbl .broll-sheet-notes-input:hover { border-color: var(--border); }
+  .sheet .stbl .broll-sheet-notes-input:focus {
+    border-color: var(--border); background: var(--surface); outline: 2px solid var(--focus-ring); outline-offset: -1px;
+  }
+
+  .sheet .broll-insp { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 20px; }
+  .sheet .broll-insp-part:empty { display: none; }
+  .sheet .broll-insp-part-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .sheet .broll-insp-num { font: 600 13px var(--font-display); font-variant-numeric: tabular-nums; }
+  .sheet .broll-insp-num.is-orphan { color: var(--danger); }
+  .sheet .broll-insp-jump { border: 0; background: transparent; color: var(--visual); font: 500 12.5px var(--font-body); cursor: pointer; }
+  .sheet .broll-insp-jump:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .sheet .broll-insp-orphan { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 12.5px; }
+  .sheet .broll-insp-name { margin: 0; font: 600 15px/1.35 var(--font-body); overflow-wrap: anywhere; }
+  .sheet .broll-insp-desc { margin: 4px 0 0; color: var(--text-dim); font-size: 13px; }
+  .sheet .broll-insp-rename, .sheet .broll-insp-prop-add { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sheet .broll-insp-rename-input, .sheet .broll-insp-prop-input { flex: 1 1 160px; min-width: 0; }
+  .sheet .broll-insp-label {
+    display: block; margin-bottom: 6px; color: var(--text-faint);
+    font: 600 11px/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .sheet .broll-insp-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sheet .broll-insp-reshoot {
+    min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--text-dim); font: 500 12.5px var(--font-body); cursor: pointer;
+  }
+  .sheet .broll-insp-reshoot.is-active { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+  .sheet .broll-insp :is(select, textarea) { width: 100%; box-sizing: border-box; }
+  .sheet .broll-insp-props { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+  .sheet .broll-insp-prop {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px;
+    border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px;
+  }
+  .sheet .broll-insp-prop-remove {
+    width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: var(--text-faint); cursor: pointer;
+  }
+  .sheet .broll-insp-prop-remove:hover { background: var(--hover); color: var(--text); }
+  .sheet .broll-insp-cuts {
+    margin: 0; padding: 8px 10px; border-left: 2px solid var(--border-strong);
+    color: var(--text-dim); font-style: italic; font-size: 13px;
+  }
+  .sheet .broll-insp-notes { min-height: 84px; resize: vertical; font: 13px/1.45 var(--font-body); }
+  .sheet .broll-insp-links { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .sheet .broll-insp-link { color: var(--visual); font-size: 12.5px; overflow-wrap: anywhere; }
+  .sheet .broll-insp-part-foot { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .sheet .broll-insp-part-foot .is-danger { color: var(--danger); }

@@ -25,9 +25,19 @@ export interface RowsEditor {
   readonly dispose: () => void;
 }
 
-type Realm = Window & typeof globalThis & {
-  document: Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
-};
+type Realm = Window & typeof globalThis;
+
+export function placeDropCaret(cell: Element, event: DragEvent): boolean {
+  try {
+    const doc = cell.ownerDocument;
+    const point = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
+    const selection = doc.getSelection();
+    if (!point || !cell.contains(point.startContainer) || !selection) return false;
+    selection.removeAllRanges();
+    selection.addRange(point);
+    return true;
+  } catch { return false; }
+}
 
 export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   const ports = mount.ports;
@@ -57,22 +67,6 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   function copyEffect(e: DragEvent): void {
     try {
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    } catch {
-      return;
-    }
-  }
-
-  function placeCaretAt(cell: Element, e: DragEvent): void {
-    try {
-      const doc = realm.document;
-      const range = doc.caretRangeFromPoint ? doc.caretRangeFromPoint(e.clientX, e.clientY) : null;
-      if (range && cell.contains(range.startContainer)) {
-        const sel = realm.getSelection();
-        if (sel) {
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      }
     } catch {
       return;
     }
@@ -166,7 +160,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     if (!html && !text && !ports.hasMedia(files)) return;
     const script = ports.scriptCell(cell);
     if (cell instanceof realm.HTMLElement) cell.focus();
-    placeCaretAt(cell, e);
+    placeDropCaret(cell, e);
     if (script) ports.insert(cell, html, text, files);
   }
 

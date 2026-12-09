@@ -437,7 +437,6 @@ function exportSummary(action: string | null | undefined) {
   const doc = captureExportDocument();
   const bits = [];
   if (f.format.group === "whole") {
-    const pics = rows.filter(function (r) { return !!rowImage(r); }).length;
     if (action === "export-csv") {
       bits.push(plural(rows.length, "beat") + (rows.length ? ", with start and read times, tags and b-roll" : ""));
       if (((currentDocument() as DocumentView).comments || []).length) bits.push("comments below");
@@ -454,8 +453,10 @@ function exportSummary(action: string | null | undefined) {
     } else {
       bits.push(plural(rows.length, "beat") + (rows.length ? " with timecodes, status and read times" : ""));
     }
+    const exporter = exportFormats.byAction(action);
+    const pics = exporter?.pictureRefs?.(doc).length;
     if (!f.format.pictures) bits.push("pictures not included");
-    else if (pics) bits.push(plural(pics, "picture") + (action === "export-md" ? " in a zip beside it" : " included"));
+    else if (pics) bits.push(plural(pics, "picture") + (exporter?.bundlesPictures ? " in a zip beside it" : " included"));
     if (f.format.extras) {
       const tail = tailSummary(doc);
       if (tail) bits.push(tail);
@@ -491,7 +492,7 @@ function exportSummary(action: string | null | undefined) {
 function exportFileNameFor(action: string | null | undefined) {
   const exporter = exportFormats.byAction(action);
   if (!exporter || !currentDocument()) return "";
-  const bundle = !!exporter.bundlesPictures && (currentDocument() as DocumentView).rows.some(function (r) { return !!rowImage(r); });
+  const bundle = !!exporter.bundlesPictures && !!exporter.pictureRefs?.(captureExportDocument()).length;
   return (ports as FileMenuExportPorts).fileName(exporter.id, { imageBundle: bundle });
 }
 
@@ -577,7 +578,7 @@ function closeExportDialog() {
   modal.hidden = true;
   const back = returnFocusTo;
   returnFocusTo = null;
-  if (back && document.contains(back) && typeof (back as HTMLElement).focus === "function") (back as HTMLElement).focus();
+  if (back && document.contains(back) && typeof (back as HTMLElement).focus === "function") (back as HTMLElement).focus({ preventScroll: true });
 }
 
 function exportChosen() {

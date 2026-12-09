@@ -1,12 +1,13 @@
 export interface FileWritable {
   readonly write: (body: unknown) => Promise<unknown>;
   readonly close: () => Promise<unknown>;
+  readonly abort?: () => Promise<unknown>;
 }
 
 export interface FileHandle {
   readonly name: string;
   readonly createWritable: () => Promise<FileWritable>;
-  readonly getFile: () => Promise<{ readonly lastModified: number }>;
+  readonly getFile: () => Promise<{ readonly lastModified: number; readonly text?: () => Promise<string> }>;
 }
 
 export type FileTarget<H extends FileHandle> =
@@ -55,15 +56,38 @@ function stampOf(closed: unknown): number | null {
   return typeof stamp === "number" && Number.isFinite(stamp) ? stamp : null;
 }
 
-export async function writeToHandle(handle: FileHandle, body: unknown): Promise<Written> {
+async function abandonWrite(writable: FileWritable): Promise<null> {
+  try { await writable.abort?.(); } catch {}
+  return null;
+}
+
+export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, closing?: () => void): Promise<Written | null> {
   const writable = await handle.createWritable();
+  if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
+  if (stillSaving?.() === false) return abandonWrite(writable);
+  closing?.();
   const stamped = stampOf(await writable.close());
   if (stamped !== null) return Object.freeze({ lastModified: stamped });
   try {
     return Object.freeze({ lastModified: (await handle.getFile()).lastModified });
   } catch {
     return Object.freeze({ lastModified: null });
+  }
+}
+
+function hasFileTimestamp(lastModified: number | null | undefined): boolean {
+  return Boolean(lastModified);
+}
+
+export async function holdsWrite(handle: Pick<FileHandle, "getFile">, body: string, lastModified: number | null): Promise<boolean> {
+  if (!hasFileTimestamp(lastModified)) return false;
+  try {
+    const file = await handle.getFile();
+    if (file.lastModified !== lastModified || typeof file.text !== "function") return false;
+    return (await file.text()) === body;
+  } catch {
+    return false;
   }
 }
 
@@ -78,7 +102,7 @@ function permissionRefused(error: unknown): boolean {
 }
 
 export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFile">> | null | undefined, lastModified: number | null | undefined): Promise<FileCheck> {
-  if (!lastModified) return { ok: true };
+  if (!hasFileTimestamp(lastModified)) return { ok: true };
   let current: { readonly lastModified: number };
   try {
     current = await (handle as Pick<FileHandle, "getFile">).getFile();
@@ -86,7 +110,7 @@ export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFil
     if (permissionRefused(error)) return { ok: false, current: null, denied: true };
     return { ok: false, current: null };
   }
-  if (current.lastModified && current.lastModified !== lastModified) {
+  if (hasFileTimestamp(current.lastModified) && current.lastModified !== lastModified) {
     return { ok: false, current: current };
   }
   return { ok: true };

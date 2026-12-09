@@ -19,7 +19,7 @@ eval S.enter()
 expect writerIs(['r2',4],['r1',3])
 eval S.leave()
 expect writerIs(['r2',4],['r1',3])
-click #wr-close
+jsclick #wr-close
 eval window.cell=id=>document.querySelector('#rows .cell-editable[data-field="audioText"][data-id="'+id+'"]');window.splitAt=(a,h)=>{cell(a[0]).focus();getSelection().setBaseAndExtent(cell(a[0]).firstChild,a[1],cell(h[0]).firstChild,h[1]);return true};window.splitIs=(a,h)=>{const s=getSelection();return document.activeElement===cell(a[0])&&s.anchorNode===cell(a[0]).firstChild&&s.anchorOffset===a[1]&&s.focusNode===cell(h[0]).firstChild&&s.focusOffset===h[1]};true
 eval splitAt(['r1',3],['r2',4])
 expect splitIs(['r1',3],['r2',4])

@@ -5,7 +5,7 @@ import type { NativeReplicaReply } from "../shared/native-replica.d.ts";
 import type { chooseDuplicateLoser } from "../shared/doc-id-policy.ts";
 import type {
   DesktopIpcArgs, DesktopIpcResult, DesktopWireBoot,
-  DesktopWireHistoryMeta, DesktopWireLaunch,
+  DesktopWireHistoryMeta, DesktopWireLaunch, DesktopWirePathReveal,
   DesktopWireUpdateStatus
 } from "../shared/desktop-contract.d.ts";
 import type { createDraftStore } from "./drafts.ts";
@@ -70,7 +70,8 @@ export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tab
   bundleJobs: Pick<ReturnType<typeof createBundleJobs>, "noteSaveTarget" | "prepareWrite" | "planSave" | "chooseSave" | "exportPlanToken" | "noteExportTarget" | "planExport" | "startExport">;
 }
 
-export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession"> {
+export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession"> {
+  pathToTabId: Map<string, string>;
   canAttachFile?: (tab: DesktopMainTab, absPath: string) => boolean;
   routeSharedRecent: (tab: DesktopMainTab, fileId: string) => { where: "other-tab" | "new-tab" } | null;
   nativeReplicaForDevice: (sender: WebContents, request: unknown) => Promise<NativeReplicaReply>;
@@ -102,7 +103,8 @@ export interface DesktopShellIpcDependencies extends Pick<DesktopMainCommon, "ta
   launchIntentFor: (tab: DesktopMainTab) => DesktopWireBoot["launchIntent"];
   draftsIsHeld: (id: string) => boolean;
   hadPriorSession: () => boolean;
-  shell: Pick<Shell, "openExternal" | "openPath">;
+  shell: Pick<Shell, "openExternal" | "openPath" | "showItemInFolder">;
+  pickLocalAsset: (event: DesktopIpcEvent) => Promise<string | null>;
   nativeTheme: Pick<NativeTheme, "themeSource">;
   themeChoice: Pick<ReturnType<typeof createThemeChoice>, "write">;
   videoFileGrants: Map<string, VideoFileGrant>;
@@ -110,6 +112,7 @@ export interface DesktopShellIpcDependencies extends Pick<DesktopMainCommon, "ta
   openableVideoPath: typeof openableVideoPath;
   bundleJobs: Pick<ReturnType<typeof createBundleJobs>, "copy" | "move" | "moveGrantOf" | "cancel" | "inspectPath" | "openBeside" | "openBundled">;
   testVideoOpens: string[];
+  testPathReveals: DesktopWirePathReveal[];
   videoThumbnail: (...args: DesktopIpcArgs<"splitpage:video-thumbnail">) => Promise<DesktopIpcResult<"splitpage:video-thumbnail">>;
   updateStatus: () => DesktopWireUpdateStatus;
   skipUpdateCheck: boolean;
@@ -139,7 +142,7 @@ export interface DesktopTabStripIpcDependencies extends Pick<DesktopMainCommon, 
   tearOffToNewWindow: (tabId: string, x: number, y: number) => void;
 }
 
-export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, "testMode" | "tabOf" | "tabs" | "windowsById" | "requestCloseTab" | "draftStore" | "draftsPreviousSession" | "shellStateForWindow" | "createTab" | "activateTab" | "reorderTab" | "moveTabToWindow"> {
+export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, "testMode" | "tabOf" | "tabs" | "windowsById" | "requestCloseTab" | "draftStore" | "draftsPreviousSession" | "shellStateForWindow" | "createTab" | "activateTab" | "reorderTab" | "moveTabToWindow">, Pick<DesktopShellIpcDependencies, "testPathReveals"> {
   app: Pick<App, "quit" | "getPath">;
   BrowserWindow: Pick<typeof BrowserWindow, "fromWebContents">;
   Menu: Pick<typeof Menu, "getApplicationMenu">;

@@ -13,10 +13,11 @@ import { tagFieldOccurrences, tagsInField } from "../features/tags/production-ta
 import { tagOccurrences } from "../core/production/tags.ts";
 import { removeTag, renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, readSession, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
+import { renameRewrites, retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
 const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);
 import { domProjection } from "../features/common/find-dom.ts";
 import { STORED, rng, tagSpan } from "./_stored-cells.mjs";
@@ -98,7 +99,7 @@ const oldRemove = (html, cat, name) => oldEachTagSpan(html, cat, name, (el) => {
   el.parentNode.removeChild(el);
 });
 
-const MARK = "t:prop:Zz";
+const MARK = "t:sound:Zz";
 
 function tagStretches(cell, id) {
   const out = [];
@@ -197,7 +198,7 @@ test("tagging: every occurrence the old walk tagged is tagged, but for a neighbo
         assert.ok(nodes.size > 1, JSON.stringify({ html, phrase, r, oldRanges }));
         crossed++;
       }
-      const res = tagFieldOccurrences(html, phrase, "prop", "Zz", false);
+      const res = tagFieldOccurrences(html, phrase, "sound", "Zz", false);
       assert.equal(res.hits, found.length);
       if (!res.hits) { assert.equal(res.html, html); continue; }
       const after = cellOf(res.html);
@@ -211,9 +212,11 @@ test("tagging: every occurrence the old walk tagged is tagged, but for a neighbo
 });
 
 test("tagging: the rules, one by one", () => {
-  const tagged = (html, phrase, only) => tagStretches(cellOf(tagFieldOccurrences(html, phrase, "prop", "Zz", false, only).html), MARK);
+  const tagged = (html, phrase, only) => tagStretches(cellOf(tagFieldOccurrences(html, phrase, "sound", "Zz", false, only).html), MARK);
+  assert.equal(tagFieldOccurrences("A Red Mug.", "red mug", "sound", "Zz", false).html,
+    'A <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Zz" contenteditable="false">Red Mug</span>.');
   assert.equal(tagFieldOccurrences("A Red Mug.", "red mug", "prop", "Zz", false).html,
-    'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Zz" contenteditable="false">Red Mug</span>.');
+    'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Zz" contenteditable="false">Zz</span>.');
   assert.deepEqual(tagged("Ana Anaïs ana", "ana"), ["0:3", "10:13"]);
   assert.deepEqual(tagged(tagSpan("prop", "Mug", "mug") + " mug", "mug"), ["4:7"]);
   assert.deepEqual(tagged('<a href="https://e.x/">mug</a> mug', "mug"), ["4:7"]);
@@ -222,15 +225,18 @@ test("tagging: the rules, one by one", () => {
   assert.deepEqual(tagged("red <strong>mug</strong>", "red mug"), ["0:7"]);
   assert.deepEqual(tagged('red <span class="cmt-anchor" data-cmt="c1">mug</span>', "red mug"), []);
   assert.deepEqual(tagged('<span class="cmt-anchor" data-cmt="c1">a red mug</span>', "red mug"), ["2:9"]);
-  assert.deepEqual(tagged("mug, mug, mug", "mug", 1), ["5:8"]);
-  assert.deepEqual(tagged("mug, mug, mug", "mug", 3), []);
+  assert.deepEqual(tagged("mug, mug, mug", "mug", { from: 5, to: 8 }), ["5:8"]);
+  assert.deepEqual(tagged("mug, mug, mug", "mug", { from: 4, to: 9 }), ["5:8"]);
+  assert.deepEqual(tagged("mug, mug, mug", "mug", { from: 6, to: 13 }), ["10:13"]);
+  assert.deepEqual(tagged("mug, mugs, mug", "mug", { from: 5, to: 8 }), []);
+  assert.deepEqual(tagged('mug, <a href="https://e.x/">mug</a>, mug', "mug", { from: 5, to: 8 }), []);
   assert.deepEqual(tagFieldOccurrences("mug, mug", "mug", "prop", "Zz", true), { hits: 2, html: "mug, mug" });
 });
 
 test("tagging: a cell still holding a video card is tagged in place, the card kept", () => {
   const html = sanitizeHtml('a red <strong>mug</strong> <a class="video-embed-card" href="https://youtu.be/x">x</a> mug');
   assert.match(html, /video-embed-card/);
-  const res = tagFieldOccurrences(html, "red mug", "prop", "Zz", false);
+  const res = tagFieldOccurrences(html, "red mug", "sound", "Zz", false);
   assert.equal(res.hits, 1);
   assert.match(res.html, /video-embed-card/);
   assert.deepEqual(tagStretches(cellOf(res.html), MARK), ["2:9"]);
@@ -250,7 +256,7 @@ test("rename and remove leave every stored cell reading as the old code left it,
       const [cat, name] = key.split("\u0000");
       const target = name.toUpperCase() === name ? name.toLowerCase() : name.toUpperCase();
       const was = oldRename(html, cat, name, target);
-      const n = withRows([html], () => { renameTag(cat, name, target, { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }); return currentDocument().rows[0].visualText; });
+      const n = withRows([html], () => { renameTag(cat, name, target, { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }); return currentDocument().rows[0].visualText; });
       assert.deepEqual(cellOf(n), cellOf(was.html), JSON.stringify({ html, name }));
       assert.equal(sanitizeHtml(n), n);
 
@@ -268,18 +274,27 @@ test("rename and remove leave every stored cell reading as the old code left it,
   assert.ok(joined > 0, "the cells do exercise two spans of one tag side by side");
 });
 
-test("rename: other tags keep their exact spelling; a cell without the tag is not touched", () => {
+test("rename: a prop mention's words become the new name, other tags keep their exact spelling, a cell without the tag is not touched", () => {
   const cellA = tagSpan("prop", "mug", "the mug") + " and " + tagSpan("prop", "Kettle", "kettle") + " <em><strong>x</strong></em>";
   const plain = "<em><strong>untouched</strong></em>";
   withRows([cellA, plain], () => {
-    assert.ok(renameTag("prop", "MUG", "Cup", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+    assert.ok(renameTag("prop", "MUG", "Cup", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
     assert.equal(currentDocument().rows[0].visualText,
-      '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Cup" contenteditable="false">the mug</span> and ' +
+      '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Cup" contenteditable="false">Cup</span> and ' +
       '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Kettle" contenteditable="false">kettle</span> <strong><em>x</em></strong>');
     assert.equal(currentDocument().rows[1].visualText, plain);
     assert.equal(removeTag("prop", "cup", { run: runDocumentEdit, read: readSession, mentions: retagMentions, rewrites: retagRewrites, stamps: sessionStamps }), 1);
     assert.equal(currentDocument().rows[0].visualText,
-      'the mug and <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Kettle" contenteditable="false">kettle</span> <strong><em>x</em></strong>');
+      'Cup and <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Kettle" contenteditable="false">kettle</span> <strong><em>x</em></strong>');
+  });
+});
+
+test("rename: a Music/SFX mention keeps its words", () => {
+  withRows([tagSpan("sound", "mug", "the mug") + " and " + tagSpan("sound", "Kettle", "kettle")], () => {
+    assert.ok(renameTag("sound", "MUG", "Cup", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
+    assert.equal(currentDocument().rows[0].visualText,
+      '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="Cup" contenteditable="false">the mug</span> and ' +
+      '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="Kettle" contenteditable="false">kettle</span>');
   });
 });
 
@@ -294,7 +309,7 @@ test("rename and remove: two spans of one tag side by side are one mention, as t
 test("rename and remove in a cell still holding a video card keep the card", () => {
   const html = sanitizeHtml(tagSpan("prop", "Mug", "mug") + ' <a class="video-embed-card" href="https://youtu.be/x">x</a>');
   withRows([html], () => {
-    assert.ok(renameTag("prop", "Mug", "Cup", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+    assert.ok(renameTag("prop", "Mug", "Cup", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
     assert.match(currentDocument().rows[0].visualText, /data-tag-name="Cup"/);
     assert.match(currentDocument().rows[0].visualText, /video-embed-card/);
     assert.equal(removeTag("prop", "Cup", { run: runDocumentEdit, read: readSession, mentions: retagMentions, rewrites: retagRewrites, stamps: sessionStamps }), 1);

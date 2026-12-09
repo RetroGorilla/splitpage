@@ -174,7 +174,9 @@ const APP_LIFETIME_LISTENERS = [
   "window:mousedown",
   "window:pagehide",
   "window:paste",
+  "window:pointercancel",
   "window:pointerdown",
+  "window:pointerup",
   "window:resize",
   "window:scroll",
   "window:storage",
@@ -185,12 +187,15 @@ const APP_LIFETIME_UNNAMED_ELEMENT_LISTENERS = [
   "element#a:click",
   "element#button:click",
   "element#div:click",
+  "element#div:keydown",
   "element#div:mousedown",
+  "element#div:pointerdown",
   "element#div:pointerleave",
   "element#div:pointermove",
-  "element#input:change"
+  "element#input:change",
+  "element#input:input"
 ];
-const APP_LIFETIME_OBSERVERS = ["MutationObserver:element#comments-badge", "MutationObserver:element#html", "MutationObserver:element#rows"];
+const APP_LIFETIME_OBSERVERS = ["MutationObserver:element#comments-badge", "MutationObserver:element#comments-panel", "MutationObserver:element#html", "MutationObserver:element#rows"];
 
 test("E9: no app module subscribes to the document session, so none outlives a replacement", () => {
   assert.deepEqual(subscribers, APP_LIFETIME_SUBSCRIPTIONS_TO_THE_SESSION, "the sites that subscribed to the live session during boot");

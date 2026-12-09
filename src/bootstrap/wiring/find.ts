@@ -1,3 +1,4 @@
+import { closeWorkspace } from "./ports/workspace.ts";
 import type { ActionDefinition } from "../../application/actions.ts";
 import { documentReader as portDocument, refresh } from "./ports/document.ts";
 import { edits as portEdits, undoControl as portUndo } from "./ports/editing.ts";
@@ -66,5 +67,5 @@ export function mountFindEventsFeature(): ReturnType<typeof mountFindEvents> {
 export const stopFindEventsFeature = events.stop;
 
 export function findActions(): ActionDefinition[] {
-  return definitions(find.owner, { screen: portScreen, flags: portFlags, flowWriterOpen: () => !!writerControls()?.writerFlowControl() });
+  return definitions(find.owner, { closeWorkspace, screen: portScreen, flags: portFlags, flowWriterOpen: () => !!writerControls()?.writerFlowControl() });
 }

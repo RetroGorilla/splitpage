@@ -46,7 +46,9 @@ import { updateSaveStatus } from "./save-status.ts";
 import { showToast } from "./effects-owner.ts";
 import { panelWidths, preferences } from "./preferences-owner.ts";
 import { sidePanels } from "./ports/panels.ts";
-import { SIDE_PANEL_IDS } from "../../application/preferences/panel-widths.ts";
+import { SIDE_PANEL_IDS, sidekickCap } from "../../application/preferences/panel-widths.ts";
+import { panelWidthNow } from "./side-panels.ts";
+import { flowSegPorts } from "./flow.ts";
 import { mountPanels } from "../../features/panels/mount.ts";
 import { fileConflicts, saveDoc } from "./save-owners.ts";
 import { fileDelivery } from "./ports/files.ts";
@@ -128,7 +130,7 @@ export function mountSharedBannersFeature(): Disposable {
 
 export function mountTopbarFeature(): Disposable {
   return replaceViewMount("mountTopbar", function () {
-    const mounted = mountTopbar({ window: window });
+    const mounted = mountTopbar({ window: window, steps: flowSegPorts() });
     topbar = mounted;
     return { dispose: () => {
       if (topbar === mounted) topbar = null;
@@ -260,9 +262,9 @@ export function mountPanelsFeature(): Disposable {
   return replaceViewMount("mountPanels", function () {
     return mountPanels({ window: window, ports: {
       ids: SIDE_PANEL_IDS,
-      readWidth: (id) => panelWidths().read(id),
+      readWidth: panelWidthNow,
       defaultWidth: (id) => panelWidths().defaultWidth(id),
-      clampWidth: (width, id) => panelWidths().clamp(width, id),
+      clampWidth: (width, id) => sidekickCap(id, window.innerWidth, panelWidths().clamp(width, id)),
       applyWidth: (id, width) => { sidePanels().applyWidth(id, width); },
       saveWidth: (id, width) => { panelWidths().save(id, width); }
     } });
@@ -346,6 +348,7 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       chooseMicrophone: (id) => { prompterControls()?.chooseMicrophone(id); },
       applyPrompterSize: () => { prompterControls()?.applyPrompterSize(); },
       updatePrompterStatus: () => { prompterControls()?.updatePrompterStatus(); },
+      updatePrompterLayout: () => { prompterControls()?.updatePrompterLayout(); },
       buildPrompterContent: () => { prompterControls()?.buildPrompterContent(); },
       updateVoiceAvailability: () => { prompterControls()?.updateVoiceAvailability(); },
       cueBeatForCurrentPosition: () => { prompterControls()?.cueBeatForCurrentPosition(); },

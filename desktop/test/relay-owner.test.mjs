@@ -255,3 +255,27 @@ test("addresses blocked for sharing are refused before a relay request, includin
   }
   assert.deepEqual(requests, []);
 });
+
+for (const [label, membership, guestStatus, passwordStatus, expected] of [
+  ["an owner without a guest link", { role: "owner", token: "a".repeat(43), editorsCanName: true }, 200, 200,
+    { role: "owner", token: "a".repeat(43), editorsCanName: true, linkPasswordRequired: true }],
+  ["an owner whose guest link was revoked", { role: "owner", token: "a".repeat(43), guestLinkToken: "b".repeat(43), editorsCanName: false },
+    403, 200, { role: "owner", token: "a".repeat(43), editorsCanName: false, linkPasswordRequired: true }],
+  ["an owner on a relay without link passwords",
+    { role: "owner", token: "a".repeat(43), guestLinkToken: "b".repeat(43), linkPasswordRequired: true, editorsCanName: true }, 403, 404,
+    { role: "owner", token: "a".repeat(43), editorsCanName: true }]
+]) {
+  test("checking the link for " + label + " keeps who can name versions", async t => {
+    const { dir, keyStore } = store(t);
+    const request = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/link")) return new Response(null, { status: guestStatus, headers: { "Splitpage-Deployment": "dep" } });
+      if (url.pathname.endsWith("/password")) {
+        return passwordStatus === 200 ? Response.json({ required: true }) : new Response(null, { status: passwordStatus });
+      }
+      return new Response(null, { status: 404 });
+    };
+    const owner = createRelayOwner(dir, keyStore, request);
+    assert.deepEqual(await owner.manageSharing("check-link", "dep/script1", "https://relay.example", membership), expected);
+  });
+}

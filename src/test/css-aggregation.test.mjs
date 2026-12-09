@@ -10,7 +10,7 @@ import { build } from "../../build.mjs";
 test("avatar and ownership styles are present only in collaboration builds", () => {
   const shared = build(false, true);
   const local = build(false, false);
-  for (const rule of [".shared-avatar-jump {", ".writer-flow-open .topbar .toolbar:has(> .shared-avatars:not([hidden]))",
+  for (const rule of [".shared-avatar-jump {", ".presence-caret-flag {",
     ".sharing-details [data-ownership] > section"]) {
     assert.equal(shared.includes(rule), true, rule);
     assert.equal(local.includes(rule), false, rule);
@@ -47,7 +47,6 @@ test("CSS aggregation preserves listed order, separators and single-file bytes",
     "src/features/comments/styles-badge-narrow.css",
     "src/features/file-menu/styles-brand-narrow.css",
     "src/features/comments/styles-phone-controls.css",
-    "src/features/file-menu/styles-save-button-narrow.css",
     "src/features/prompter/styles.css",
     "src/features/overlay/styles.css",
     "src/features/writer/styles.css",
@@ -114,7 +113,10 @@ test("CSS aggregation preserves listed order, separators and single-file bytes",
     "src/features/file-menu/styles-merge.css",
     "src/features/collaboration/styles.css",
     "src/styles/overrides.css",
-    "src/features/tags/styles-outline.css"
+    "src/features/tags/styles-outline.css",
+    "src/features/title/styles-flow-seg.css",
+    "src/features/sidekick/styles.css",
+    "src/features/workspace/styles.css"
   ]);
   assert.equal(cssInputs[0], "src/styles/base.css");
   assert.equal(appCss(), cssInputs.map((path) => readFileSync(new URL(path, repoUrl), "utf8")).join("\n"));

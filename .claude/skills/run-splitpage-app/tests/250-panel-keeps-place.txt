@@ -40,7 +40,7 @@ sleep 800
 eval window.__note()
 eval window.__p0 = window.__present()
 eval window.__sample(700)
-click #btn-comments
+jsclick #btn-comments
 wait !window.__sampling
 expect !document.getElementById('comments-panel').hidden
 eval 'worst ' + window.__worst.toFixed(1) + ' over ' + window.__frames + ' frames, scrollY ' + Math.round(scrollY)
@@ -54,7 +54,7 @@ expect window.innerWidth - document.documentElement.clientWidth === 0
 shot 250-open
 eval window.__note()
 eval window.__sample(700)
-click #btn-comments
+jsclick #btn-comments
 wait !window.__sampling
 expect document.getElementById('comments-panel').hidden
 eval 'worst ' + window.__worst.toFixed(1) + ' over ' + window.__frames + ' frames'
@@ -66,12 +66,12 @@ expect window.innerWidth - document.documentElement.clientWidth === 10
 # switching from Comments (488px) to Production (700px): the script narrows
 # again with the panel still open
 # =============================================================================
-click #btn-comments
+jsclick #btn-comments
 sleep 600
 eval window.__note()
 eval window.__y0 = scrollY
 eval window.__sample(700)
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !window.__sampling
 expect !document.getElementById('production-panel').hidden && document.getElementById('comments-panel').hidden
 expect Math.round(document.getElementById('production-panel').getBoundingClientRect().width) === 700
@@ -79,7 +79,7 @@ eval 'worst ' + window.__worst.toFixed(1) + ', scrollY ' + Math.round(window.__y
 expect scrollY > window.__y0 + 100
 expect window.__worst <= 3
 expect window.__present() === window.__p0
-click #btn-production
+eval (!document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 600
 expect document.getElementById('production-panel').hidden
 
@@ -88,10 +88,10 @@ expect document.getElementById('production-panel').hidden
 # =============================================================================
 eval window.scrollTo(0, 0)
 sleep 600
-click #btn-comments
+jsclick #btn-comments
 sleep 600
 expect scrollY === 0
-click #btn-comments
+jsclick #btn-comments
 sleep 600
 eval window.scrollTo(0, 3000)
 sleep 600

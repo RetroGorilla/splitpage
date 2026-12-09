@@ -3,10 +3,10 @@ import { text } from "../../../src/bootstrap/wiring/ports/text.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newBrollRecord, removeBrollProp, removeTag, renameTag } from "../../../src/application/commands/production-actions.ts";
-import type { NewBrollPorts, RemoveTagPorts } from "../../../src/application/commands/production-actions.ts";
+import type { NewBrollPorts, RemoveTagPorts, RenameTagPorts } from "../../../src/application/commands/production-actions.ts";
 import { brollPropKey } from "../../../src/core/document/broll.ts";
 import { SCHEMA_VERSION } from "../../../src/core/document/fields.ts";
-import { retagMentions, retagRewrites } from "../../../src/application/commands/tag-rewrites.ts";
+import { renameRewrites, retagMentions, retagRewrites } from "../../../src/application/commands/tag-rewrites.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import type { Command } from "../../../src/application/session/document-session.ts";
 import type { StampPorts } from "../../../src/application/session/ports.ts";
@@ -44,7 +44,7 @@ function opened(extra: Record<string, unknown> = {}): Harness {
 }
 
 interface Rig {
-  ports: RemoveTagPorts & NewBrollPorts;
+  ports: RemoveTagPorts & RenameTagPorts & NewBrollPorts;
   runs: Command[];
 }
 
@@ -60,6 +60,7 @@ function rig(h: Harness, firstId = 1): Rig {
         return out.kind === "applied" || out.kind === "committed";
       },
       rewrites: function (tags, name) { return retagRewrites(text, tags, name); },
+      renames: function (tag, name) { return renameRewrites(text, tag, name); },
       stamps: stamps(),
       read: function (select) { return h.session.read(select); },
       mentions: function (doc, tags) { return retagMentions(text, doc, tags); },
@@ -86,7 +87,7 @@ test("renaming a tag rewrites its mentions and its registry entry through one co
   assert.equal(renameTag("prop", "Mug", "Cup", r.ports), true);
   assert.equal(r.runs.length, 1);
   assert.equal(r.runs[0]?.name, "rename-tag");
-  assert.equal(rowHtml(h, "r1"), "pour from " + tag("prop", "Cup", "the mug"));
+  assert.equal(rowHtml(h, "r1"), "pour from " + tag("prop", "Cup", "Cup"));
   assert.deepEqual(registryNames(h), ["Cup"]);
 });
 

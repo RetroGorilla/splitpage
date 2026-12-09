@@ -1,7 +1,10 @@
+  /* why: a drag sets this on body each frame; inherited, it restyled every script row, so only its readers take it */
+  @property --open-panel-width { syntax: "<length>"; inherits: false; initial-value: 488px; }
+  #root, .topbar, .topbar-row, .topbar .rundown, .findbar, .tagging-help, .writer { --open-panel-width: inherit; }
   html:has(> body.panel-open) { scrollbar-width: none; }
   html:has(> body.panel-open)::-webkit-scrollbar { display: none; }
   @media (min-width: 761px) {
-    body.panel-open .topbar-row { padding-right: calc(20px + var(--page-gutter, 0px)); }
+    body.panel-open .topbar-row { padding-right: calc(20px + var(--scrollbar-size, 0px)); }
   }
   @media (min-width: 761px) and (max-width: 1099px) {
     html:has(> body.panel-open) { padding-right: var(--page-gutter, 0px); }

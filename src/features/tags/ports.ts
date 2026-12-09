@@ -26,11 +26,48 @@ import type { registryCompletion } from "../../core/production/records.ts";
 import type { CellPoints } from "../../core/text/selection.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
+import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
+import type { TableColumnLayouts } from "../../application/preferences/table-column-layout.ts";
 
 export interface TagPanelMount extends TagPanelCommands {
   readonly openProductionPanel: () => void;
   readonly openGearPanel: () => void;
+  readonly sheet: TagSheetWriters;
   readonly dispose: () => void;
+}
+
+export interface TagSheetWriters {
+  readonly setStatus: (key: string, statusId: string | null) => void;
+  readonly setStatusOf: (keys: readonly string[], statusId: string, notShown: number) => void;
+  readonly setOwner: (key: string, personId: string) => void;
+  readonly setNotes: (key: string, text: string, resubmit?: boolean) => void;
+  readonly setPath: (key: string, text: string, resubmit?: boolean) => void;
+  readonly draft: (field: "notes" | "path", key: string) => string | null;
+  readonly rename: (key: string, name: string) => string | null;
+  readonly removeLabel: (key: string) => void;
+  readonly deleteFromList: (key: string) => void;
+  readonly tagAll: (key: string) => void;
+  readonly untagged: (key: string) => number;
+  readonly addItem: (cat: TagCategoryId, name: string, path: string) => RecordCommandRun;
+  readonly addPerson: (name: string) => RecordCommandRun;
+}
+
+export interface TagSheetFiles {
+  readonly reveal: (path: string) => void;
+  readonly pick: () => Promise<string | null>;
+  readonly canPick: () => boolean;
+}
+
+export interface TagSheetPorts {
+  readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
+  readonly production: Pick<ProductionIndexOwner, "entries">;
+  readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
+  readonly columns: TableColumnLayouts;
+  readonly writers: TagSheetWriters;
+  readonly beats: Pick<TagPanelPorts["beats"], "reveal">;
+  readonly files: TagSheetFiles;
+  readonly links: { readonly open: (url: string) => void };
+  readonly personColors: PersonColorLookup;
 }
 
 export interface PlainTagPorts {
@@ -146,7 +183,7 @@ export interface ProductionTagPorts {
   readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf" | "inertBody" | "sanitizeHtml" | "productionReaders">;
   readonly production: () => Pick<ProductionIndexOwner, "entries" | "current" | "recordsPlan" | "derived" | "resetDerived">;
   readonly editing: {
-    readonly cells: () => Pick<CellEditing<Element>, "edit" | "sync">;
+    readonly cells: () => Pick<CellEditing<Element>, "edit" | "leave">;
     readonly focus: () => Pick<FocusMemory<Element>, "promptMutedFor">;
   };
   readonly undo: Pick<UndoControl, "breakCoalescing">;

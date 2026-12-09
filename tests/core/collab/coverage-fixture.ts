@@ -65,12 +65,17 @@ export const builderOperationCoverage = [
     ["register alongside rewrites or register alone", ["record-create"]],
     ["no-op trial", []]
   ]]),
-  classified("could not classify", ["retagCommand", "text-mark", "text-insert,text-delete,mark,record-set,record-delete,status", [
-    ["planner replaces cell text", ["text-insert", "text-delete"]],
-    ["planner renames marks or null name unlabels them", ["mark"]],
+  classified("could not classify", ["renameTagCommand", "text-mark", "text-insert,text-delete,mark,record-set,record-delete,status", [
+    ["planner rewrites ruled mention words or replaces cell text", ["text-insert", "text-delete"]],
+    ["planner relabels marks", ["mark"]],
     ["rename registry fields / merge owner and notes / repoint shot props", ["record-set"]],
     ["collision removes the old registry record", ["record-delete"]],
     ["collision raises the surviving tag status", ["status"]],
+    ["blocked inner label refuses; no-op trial", []]
+  ]]),
+  classified("could not classify", ["retagCommand", "text-mark", "text-insert,text-delete,mark", [
+    ["planner replaces cell text", ["text-insert", "text-delete"]],
+    ["planner unlabels marks", ["mark"]],
     ["no-op trial", []]
   ]]),
   classified("serve", ["deleteTagsCommand", "text-mark", "text-insert,text-delete,mark,record-delete", [

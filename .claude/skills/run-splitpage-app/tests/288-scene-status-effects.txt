@@ -32,7 +32,7 @@ expect __disk('r2').status === 'shot'
 expect U.sizes().undo === 2
 expect __same()
 
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 expect __mark()
 eval __undo('r2')
@@ -65,7 +65,7 @@ sleep 700
 expect window.__written === window.__w0
 wait __cycled()
 expect __disk('r2').status === 'todo'
-click #btn-production
+eval (!document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait document.getElementById('production-panel').hidden
 sleep 300
 expect __same()

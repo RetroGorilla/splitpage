@@ -139,29 +139,30 @@ jsclick #pp-voice
 wait window.fakeP._prompterCalls === 3
 wait document.getElementById('pp-voice-status').textContent.indexOf("Could not read the saved file") !== -1
 
-# --- Present ▸ Present in browser…: the in-page route (#1163) ---------------
-# Offered on desktop, in the dropdown beside Present, and it hands off
-# through the same bridge call. Present itself still opens the in-app reader.
+# --- Present in browser…: the in-page route (#1163) -------------------------
+# Offered on desktop in Search (the header has no Present on a desktop
+# width; the phone's dropdown keeps the item), and it hands off through the
+# same bridge call. Present itself still opens the in-app reader.
 eval (function(){ window.fakeP._prompterAnswer = null; return true; })()
 jsclick #pp-close
 wait document.getElementById('prompter').hidden
 expect document.getElementById('btn-present-more').hidden === false
 expect document.getElementById('present-split').classList.contains('has-more')
-expect document.getElementById('present-menu').hidden === true
-click #btn-present-more
-wait !document.getElementById('present-menu').hidden
-expect document.getElementById('btn-present-more').getAttribute('aria-expanded') == true
-expect document.getElementById('present-menu-browser').getBoundingClientRect().height > 0
+expect document.getElementById('present-split').getBoundingClientRect().width === 0
 expect document.getElementById('present-menu-browser').textContent.trim().indexOf('Present in browser…') === 0
-click #present-menu-browser
+click #btn-command
+wait !document.getElementById('cmdk').hidden
+type present in browser
+wait document.querySelector('#cmdk [data-cmd="prompter-open-in-browser"]')
+expect document.querySelector('#cmdk [data-cmd="prompter-open-in-browser"]').textContent.indexOf('Present in browser') !== -1
+click #cmdk [data-cmd="prompter-open-in-browser"]
 wait window.fakeP._prompterCalls === 4
-expect document.getElementById('present-menu').hidden === true
+expect document.getElementById('cmdk').hidden === true
 expect document.getElementById('prompter').hidden === true
-click #btn-present-more
-wait !document.getElementById('present-menu').hidden
+click #btn-command
+wait !document.getElementById('cmdk').hidden
 key Escape
-wait document.getElementById('present-menu').hidden
-expect document.activeElement.id == btn-present-more
+wait document.getElementById('cmdk').hidden
 expect window.fakeP._prompterCalls === 4
 wait (function(){ var t = document.querySelectorAll('.toast'); for (var i = 0; i < t.length; i++) if (t[i].textContent.indexOf('Opened in your browser') !== -1) return true; return false; })()
 # the native View menu item runs the same action as that button, so the two

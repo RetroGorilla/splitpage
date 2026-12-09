@@ -137,8 +137,37 @@ test("tagOccurrences finds whole words outside tags, links and line breaks, fold
   assert.deepEqual(occ([T("kettle")], null), []);
 });
 
+test("tagOccurrences finds a Greek name ending in a capital sigma whether or not the cell also holds a dotted capital I", () => {
+  const name = "ΚΩΣΤΑΣ", lower = "κωστας";
+  assert.deepEqual(occ([T(name + " waves")], name), [[0, 6]]);
+  assert.deepEqual(occ([T("İstanbul: " + name + " waves")], name), [[10, 16]]);
+  assert.deepEqual(occ([T("İstanbul: " + name + " waves")], lower), [[10, 16]]);
+  assert.deepEqual(occ([T("İstanbul: " + lower + " waves")], name), [[10, 16]]);
+});
+
 test("tagOccurrences skips a match whose characters carry different comments", () => {
   assert.deepEqual(occ([T("ket"), T("tle", { cmt: ["c1"] }), T(" "), T("kettle", { cmt: ["c1"] })], "kettle"), [[7, 13]]);
+});
+
+test("tagOccurrences finds a whole-word name that overlaps an earlier candidate failing the whole-word check", () => {
+  assert.deepEqual(occ([T("amug mug mug")], "mug mug"), [[5, 12]]);
+  assert.deepEqual(occ([T("xκωστασ κωστας κωστας")], "κωστας κωστας"), [[8, 21]]);
+  assert.deepEqual(occ([T("XΚΩΣΤΑΣ ΚΩΣΤΑΣ ΚΩΣΤΑΣ")], "κωστας κωστας"), [[8, 21]]);
+  assert.deepEqual(occ([T("aMUG Mug MUG")], "mug mug"), [[5, 12]]);
+  assert.deepEqual(occ([T("xab ab ab")], "ab ab"), [[4, 9]]);
+  assert.deepEqual(occ([T("amug mug mug\nmug mug")], "mug mug"), [[5, 12], [13, 20]]);
+  assert.deepEqual(occ([T("x mug mug mug")], "mug mug"), [[2, 9]], "control: matches never overlap");
+  assert.deepEqual(occ([T("mug mug mug mug")], "mug mug"), [[0, 7], [8, 15]], "control: a name at the start and end of the line");
+  assert.deepEqual(occ([T("amug mug mugs")], "mug mug"), [], "control: no whole-word occurrence");
+  assert.deepEqual(occ([T("ab abab ab")], "ab ab"), [], "control: every candidate touches a letter");
+});
+
+test("tagOccurrences stays fast over a long run of candidates that all fail the whole-word check", { timeout: 10000 }, () => {
+  const started = performance.now();
+  assert.deepEqual(occ([T("aa ".repeat(3334))], "aa a"), []);
+  assert.deepEqual(occ([T("a".repeat(10000))], "a".repeat(80)), []);
+  assert.deepEqual(occ([T("a".repeat(10000) + " aa")], "aa"), [[10001, 10003]]);
+  assert.ok(performance.now() - started < 2000, "took " + Math.round(performance.now() - started) + " ms");
 });
 
 const BULK = cells.html([T("A kettle, a Kettle, and "), tag("prop", "Kettle", "kettle"), T(" again; kettles")]);
@@ -159,6 +188,16 @@ test("bulkTagCell tags every free occurrence and counts those already tagged", (
   const linked = cells.html([T("kettle", { href: "https://x.example/" }), T(" kettle")]);
   const counted = bulkTagCell(linked, "kettle", "prop", "Kettle", false, true, tagReaders, NO_MEDIA);
   assert.deepEqual([counted.hits, counted.inTags, counted.skipped], [1, 0, 1], "a whole word inside a link is skipped");
+});
+
+test("with Match case, a folded candidate of the wrong case never consumes the words an exact match needs (#2011)", () => {
+  for (const [before, needle] of [["κωστασ ", "κωστας κωστας"], ["mug ", "Mug Mug"]] as const) {
+    const html = cells.html([T(before + needle)]);
+    assert.deepEqual(bulkTagCell(html, needle, "cast", needle, true, false, tagReaders, NO_MEDIA), {
+      hits: 1, inTags: 0, skipped: 0, html: toHtml([T(before), tag("cast", needle, needle)])
+    }, needle);
+    assert.deepEqual(bulkTagCell(html, needle, "cast", needle, true, true, tagReaders, NO_MEDIA), { hits: 1, inTags: 0, skipped: 0, html }, needle);
+  }
 });
 
 test("a cell holding media is tagged through the media writer, which can refuse", () => {
@@ -190,15 +229,31 @@ test("a cell whose text or link address only names a picture or video card is ta
     hits: 2, inTags: 0, skipped: 0,
     html: toHtml([tag("prop", "Kettle", "kettle"), T(", video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")])
   });
-  assert.deepEqual(tagFieldOccurrences(html, "kettle", "prop", "Kettle", false, 1, tagReaders, NO_MEDIA),
+  assert.deepEqual(tagFieldOccurrences(html, "kettle", "prop", "Kettle", false, { from: 42, to: 48 }, tagReaders, NO_MEDIA),
     { hits: 1, html: toHtml([T("kettle, video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")]) });
+});
+
+test("a selected range counts each picture or video as one position, as the editor does (#2010)", () => {
+  const picture: Run = { atom: "image", ref: { sha256: "c".repeat(64) }, text: "", marks: {} };
+  const video: Run = { atom: "video", href: "https://youtu.be/y", host: "youtu.be", text: "", marks: {} };
+  const text = [T("mug  mug  mug mug")];
+  const media = cells.put(toHtml(text) + "<!-- media -->", text);
+  scripted.set(media, normalizeCell([T("mug "), video, video, T(" mug "), picture, T(" mug mug")]));
+  const found: unknown[] = [];
+  const writer: MediaTagWriter = function (_html, _decoded, spans) { found.push(spans.map((m) => [m.from, m.to])); return "wrapped"; };
+  for (const [from, to, expected] of [[0, 3, [0, 3]], [7, 10, [5, 8]], [6, 11, [5, 8]], [13, 16, [10, 13]], [17, 20, [14, 17]]] as const) {
+    found.length = 0;
+    assert.deepEqual(tagFieldOccurrences(media, "mug", "prop", "Mug", false, { from, to }, tagReaders, writer), { hits: 1, html: "wrapped" });
+    assert.deepEqual(found, [[expected]], from + ":" + to);
+  }
+  assert.deepEqual(tagFieldOccurrences(media, "mug", "prop", "Mug", false, { from: 4, to: 6 }, tagReaders, writer), { hits: 0, html: media });
 });
 
 test("tagFieldOccurrences tags one occurrence, all of them, or counts them", () => {
   const mugs = cells.html([T("mug, mug and mug")]);
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 1, tagReaders, NO_MEDIA),
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, { from: 5, to: 8 }, tagReaders, NO_MEDIA),
     { hits: 1, html: toHtml([T("mug, "), tag("prop", "Mug", "mug"), T(" and mug")]) });
-  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, 5, tagReaders, NO_MEDIA), { hits: 0, html: mugs });
+  assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, { from: 9, to: 12 }, tagReaders, NO_MEDIA), { hits: 0, html: mugs });
   assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", true, undefined, tagReaders, NO_MEDIA), { hits: 3, html: mugs });
   assert.equal(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, undefined, tagReaders, NO_MEDIA).hits, 3);
   assert.deepEqual(tagFieldOccurrences(undefined, "mug", "prop", "Mug", false, undefined, tagReaders, NO_MEDIA), { hits: 0, html: undefined });
@@ -250,8 +305,8 @@ test("deriveProductionIndex lists registry entries in order, then the live tags 
   assert.deepEqual(ix.unregistered.map((t) => t.key), ["location kitchen", "sound whistle"]);
   assert.equal(ix.entries[3]?.mentions, ix.unregistered[0]?.mentions);
   assert.equal(ix.rowCount, 2);
-  assert.equal(ix.tagSig.length, 42);
-  assert.deepEqual(ix.tagSig.slice(21, 28), [null, null, null, null, null, null, null]);
+  assert.equal(ix.tagSig.length, 48);
+  assert.deepEqual(ix.tagSig.slice(24, 32), [null, null, null, null, null, null, null, null]);
 });
 
 test("nested Production and Gear entries retain their own records and mentions", () => {
@@ -296,6 +351,10 @@ test("an index is kept through prose edits and goes stale when what it reads cha
   const restatused = jsonCopy(state);
   (restatused.productionTags[0] as RegistryTag).status = "sourcing";
   assert.equal(refreshedProductionIndex(deriveProductionIndex(state, readers), restatused, readers), null);
+  const withPath = jsonCopy(state);
+  (withPath.productionTags[0] as RegistryTag).path = "assets/kettle.png";
+  assert.equal(refreshedProductionIndex(ix, withPath, readers), null);
+  assert.equal(deriveProductionIndex(withPath, readers).entries.find(entry => entry.name === "Kettle")?.path, "assets/kettle.png");
   const conflicted = jsonCopy(state);
   (conflicted.productionTags[0] as RegistryTag).unmergedEdits = [{ field: "notes", value: "Spare" }];
   const conflictIndex = deriveProductionIndex(conflicted, readers);

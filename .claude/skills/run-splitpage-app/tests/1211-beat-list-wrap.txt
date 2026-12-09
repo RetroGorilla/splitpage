@@ -2,7 +2,7 @@ open
 caret #rows .row .audio-cell .cell-editable
 press  Grab the [gaffer tape] in the {kitchen}.
 sleep 400
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait !document.getElementById('production-panel').hidden
 wait !!document.querySelector('#production-list .tag-beat-links .tag-scene')

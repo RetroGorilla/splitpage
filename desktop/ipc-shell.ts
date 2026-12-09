@@ -18,14 +18,26 @@ const crypto: typeof NodeCrypto = require("node:crypto");
 const BUNDLE_JOB_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const PATH_STYLE = process.platform === "win32" ? "win32" : "posix";
 const hasControlCharacter = (s: string) => [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+const DRIVE_PATH = /^[A-Za-z]:[/\\]/;
+
+function isLocalAssetPath(value: unknown, windows: boolean): value is string {
+  if (typeof value !== "string" || !value.trim() || hasControlCharacter(value)) return false;
+  if (/^[/\\]{2}/.test(value) || value.startsWith("\\")) return false;
+  if (!windows) return true;
+  if (DRIVE_PATH.test(value)) return !value.slice(2).includes(":");
+  return !value.includes(":") && !value.startsWith("/");
+}
 
 function createShellIpc({
   tabOf, launchIntentFor, draftStore, draftsIsHeld, hadPriorSession, shell, nativeTheme, themeChoice,
   videoFileGrants, ATTACHABLE_FILE, openableVideoPath, bundleJobs,
-  testVideoOpens, testMode: TEST_MODE, videoThumbnail,
+  testVideoOpens, testPathReveals, testMode: TEST_MODE, videoThumbnail, pickLocalAsset,
   updateStatus, skipUpdateCheck: SKIP_UPDATE_CHECK, setUpdateStatus, checkForUpdate, downloadUpdate,
   runUpdateInstaller, openPrompterInBrowser, voiceHelperInstance
-}: DesktopShellIpcDependencies) {
+}: DesktopShellIpcDependencies, assetPathStyle: typeof PATH_STYLE = PATH_STYLE) {
+  const assetPath = path[assetPathStyle];
+  const windowsAssetPaths = assetPathStyle === "win32";
+
   function scriptOf(event: DesktopIpcEvent): string | null {
     const tab = tabOf(event);
     return tab && tab.source.kind === "file" && typeof tab.source.absPath === "string" ? tab.source.absPath : null;
@@ -130,6 +142,54 @@ function createShellIpc({
         if (beside.ok) return openFound(beside);
       }
       return openFound(found);
+    });
+
+    ipcHandle("splitpage:reveal-path", async (event, storedPath) => {
+      if (!isLocalAssetPath(storedPath, windowsAssetPaths)) return { ok: false, code: "REFUSED" };
+      let target = storedPath;
+      if (!assetPath.isAbsolute(target)) {
+        const script = scriptOf(event);
+        if (!isLocalAssetPath(script, windowsAssetPaths) || !assetPath.isAbsolute(script)) return { ok: false, code: "REFUSED" };
+        target = assetPath.resolve(assetPath.dirname(script), target);
+      }
+
+      let real;
+      let stat;
+      try {
+        real = await fsp.realpath(target);
+        // why: a mapped drive can resolve to UNC even though stored UNC paths are refused
+        if (hasControlCharacter(real)) return { ok: false, code: "REFUSED" };
+        stat = await fsp.stat(real);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return { ok: false, code: code === "ENOENT" || code === "ENOTDIR" ? "GONE" : "REFUSED" };
+      }
+
+      const kind = stat.isDirectory() ? "dir" : stat.isFile() ? "file" : null;
+      if (!kind) return { ok: false, code: "REFUSED" };
+      if (TEST_MODE) {
+        testPathReveals.push({ path: real, kind });
+      } else {
+        // why: opening an OS path can launch directory packages or a file swapped in after stat
+        try { shell.showItemInFolder(real); } catch { return { ok: false, code: "OPEN_FAILED" }; }
+      }
+      return { ok: true };
+    });
+
+    ipcHandle("splitpage:pick-asset-path", async (event) => {
+      const tab = tabOf(event);
+      if (!tab) return null;
+      const script = scriptOf(event);
+      const picked = await pickLocalAsset(event);
+      if (tabOf(event) !== tab || scriptOf(event) !== script ||
+          !isLocalAssetPath(picked, windowsAssetPaths) || !assetPath.isAbsolute(picked)) return null;
+      if (isLocalAssetPath(script, windowsAssetPaths) && assetPath.isAbsolute(script)) {
+        const relative = assetPath.relative(assetPath.dirname(script), picked);
+        if (relative && relative !== ".." && !relative.startsWith(".." + assetPath.sep) && !assetPath.isAbsolute(relative)) {
+          return relative.replaceAll(assetPath.sep, "/");
+        }
+      }
+      return picked;
     });
 
     ipcHandle("splitpage:bundle-file", async (event, token, job) => {

@@ -15,7 +15,7 @@ const MOUNT_ORDER = [
   "mountGalleryOverlayFeature", "mountRundownFeature", "mountCopyPasteFeature", "mountReadTimeFeature", "mountScriptZoomFeature",
   "mountTargetFeature", "mountGalleryVideoFeature", "mountGalleryFeature", "mountVideoFilesFeature", "mountBeatsFeature",
   "mountBeatMediaFeature", "mountProductionTagsFeature", "mountPlainTagsFeature", "mountWhoListFeature", "mountTagPanelsFeature", "mountBrollFeature",
-  "mountBrollPanelStateFeature", "mountFindFeature", "mountCommentsLogicFeature", "mountImportDialogFeature", "mountSaveStatusFeature",
+  "mountBrollPanelStateFeature", "mountWorkspaceFeature", "mountFindFeature", "mountCommentsLogicFeature", "mountSidekickFeature", "mountImportDialogFeature", "mountSaveStatusFeature",
   "mountFileSavingFeature", "mountLocalFilesFeature", "mountMergeReviewFeature", "mountFileMenuDropdownFeature",
   "mountFileMenuExportFeature", "mountCommandMenuFeature", "mountWriterRuntimeFeature", "mountPrompterRuntimeFeature",
   "mountUpdateFeature", "mountOnboardingFeature", "mountHelpFeature", "mountProjectFiles", "mountDesktopFeature", "mountDraftsFeature",

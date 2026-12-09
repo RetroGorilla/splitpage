@@ -50,7 +50,7 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       ids: randomIds,
       pictures: portPictures,
       text: portText,
-      migrate: (raw, onGalleryOverflow) => migrateRows(raw, undefined, onGalleryOverflow),
+      migrate: (raw, onGalleryOverflow, stagePictures) => migrateRows(raw, undefined, onGalleryOverflow, stagePictures),
       tagsInRows: collectTagsFromRows as BeatClipPorts["tagsInRows"],
       recordPastedBroll: (doc, rowId, cell, ids) => { recordPastedBroll(doc, rowId, cell, ids, portText, randomIds); }
     };

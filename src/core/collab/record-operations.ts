@@ -20,7 +20,7 @@ export type SharedRegistryOperations = { readonly operations: readonly SharedOpe
 function collections(): readonly SharedRegistryCollection[] { return ["people", "tags", "shots"]; }
 
 function storedFields(collection: SharedRegistryCollection): readonly string[] {
-  return collection === "people" ? ["name"] : collection === "tags" ? ["cat", "name", "owner", "notes"]
+  return collection === "people" ? ["name"] : collection === "tags" ? ["cat", "name", "owner", "notes", "path"]
     : ["name", "desc", "reshoot", "notes", "audioRef", "location", "owner", "origin", "props"];
 }
 

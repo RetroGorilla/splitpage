@@ -9,7 +9,7 @@ const targets: Record<string, readonly string[]> = {
   "production-list": ["pointerdown", "pointermove", "pointerup", "pointercancel", "click/C", "contextmenu"],
   "tag-ghost": ["pointerdown"], "tag-open-hint": ["pointerdown"],
   window: ["scroll/C", "resize", "scroll/C", "resize", "scroll/C", "resize", "keydown"],
-  "tag-suggest": ["mousedown", "click"], "btn-production": ["click"], "production-close": ["click"],
+  "tag-suggest": ["mousedown", "click"], "btn-production": [], "production-close": ["click"],
   "production-panel": ["click", "keydown", "change", "input", "focusout", "keydown", "change"],
   "btn-gear": ["click"], "gear-close": ["click"],
   "gear-panel": ["click", "keydown", "change", "input", "focusout"],
@@ -91,7 +91,7 @@ function harness() {
   return { win, doc, el, anchor, card, calls, state, pending, held, cleared, tick, ports, mount, fire, click };
 }
 
-test("tags: all 41 listeners behind the 54 ledger rows are removed and remounted once, with phase and multiplicity", () => {
+test("tags: all 40 listeners behind the 54 ledger rows, less the Production button the flow segment now owns, are removed and remounted once, with phase and multiplicity", () => {
   const h = harness();
   const records = Object.entries(targets).map(([id, expected]) => {
     const target: EventTarget = id === "window" ? h.win : h.el(id);
@@ -105,7 +105,7 @@ test("tags: all 41 listeners behind the 54 ledger rows are removed and remounted
     return { id, expected, added, active };
   });
   let owner = h.mount();
-  assert.equal(records.reduce((n, r) => n + r.added.length, 0), 41);
+  assert.equal(records.reduce((n, r) => n + r.added.length, 0), 40);
   for (const r of records) assert.deepEqual(r.added, r.expected, r.id);
   owner.dispose();
   owner.dispose();
@@ -268,11 +268,11 @@ test("tags: disposal removes every listener newest first and silences retained c
   }
   const owner = h.mount();
   try {
-    assert.equal(added.length, 41);
+    assert.equal(added.length, 40);
     assert.deepEqual(added.filter((entry) => entry.options === true).map((entry) => [entry.target, entry.type]), [[h.el("production-list"), "click"], [h.win, "scroll"], [h.win, "scroll"], [h.win, "scroll"]]);
     owner.dispose();
     owner.dispose();
-    assert.equal(removed.length, 41);
+    assert.equal(removed.length, 40);
     assert.deepEqual(removed, [...added].reverse());
     h.calls.length = 0;
     for (const entry of added) {

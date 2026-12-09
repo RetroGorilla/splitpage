@@ -1,0 +1,90 @@
+  .flow-seg {
+    display: inline-flex; align-items: center; gap: 2px; flex: none;
+    position: relative;
+    padding: 3px; border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+  .flow-seg-pill {
+    position: absolute; top: 0; left: 0; z-index: 0;
+    width: 0; height: 0;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: 0 1px 2px var(--switch-shadow);
+    opacity: 0; pointer-events: none;
+    transition: transform 210ms cubic-bezier(0.16, 1, 0.3, 1), width 210ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .flow-seg.has-pill .flow-seg-pill { opacity: 1; }
+  .flow-seg-pill.is-snapping { transition: none; }
+  .flow-seg .btn.flow-step {
+    display: inline-flex; align-items: center; gap: var(--space-6);
+    height: 28px; padding: 0 11px;
+    border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-dim);
+    font-size: 13px; line-height: 16px; font-weight: 500;
+    white-space: nowrap;
+    position: relative; z-index: 1;
+  }
+  .flow-seg .btn.flow-step:hover { color: var(--text); background: var(--hover); }
+  .flow-seg .btn.flow-step[aria-pressed="true"] {
+    background: var(--surface); color: var(--text); font-weight: 600;
+    box-shadow: 0 1px 2px var(--switch-shadow);
+  }
+  .flow-seg.has-pill .btn.flow-step[aria-pressed="true"] { background: transparent; box-shadow: none; }
+  .flow-seg .btn.flow-step:active { transform: none; }
+  .flow-seg .btn.flow-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .flow-seg .btn-label { display: inline; }
+  .flow-seg .comments-badge {
+    min-width: 0; height: auto; margin-left: 0; padding: 0;
+    border-radius: 0; background: none; color: var(--text-faint);
+    font-family: var(--font-display); font-size: 11px; font-weight: 500; line-height: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  .flow-seg .btn.flow-step[aria-pressed="true"] .comments-badge { color: var(--text-dim); }
+  .flow-legacy[hidden] { display: none; }
+  .flow-tools { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+  .flow-tools .hide-shot-switch { margin-left: 0; }
+  body[data-flow-step]:not([data-flow-step="split"]) .flow-tools .hide-shot-switch { display: none; }
+  .btn.sidekick-toggle {
+    display: inline-flex; align-items: center; gap: var(--space-6);
+    height: 30px; padding: 0 11px;
+    border: 1px solid var(--border); border-radius: 7px;
+    background: var(--surface); color: var(--text-dim);
+    font-size: 13px; line-height: 16px; font-weight: 500; white-space: nowrap;
+  }
+  .btn.sidekick-toggle:hover { color: var(--text); background: var(--hover); }
+  .btn.sidekick-toggle[aria-pressed="true"] { color: var(--surface); background: var(--text); border-color: var(--text); }
+  .btn.sidekick-toggle:active { transform: none; }
+  .btn.sidekick-toggle .comments-badge {
+    min-width: 0; height: auto; margin-left: 0; padding: 0;
+    border-radius: 0; background: none; color: inherit; opacity: 0.8;
+    font-family: var(--font-display); font-size: 11px; font-weight: 600; line-height: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  .writer-flow-bar .flow-seg #btn-write { flex: none; justify-content: flex-start; }
+  @media (min-width: 761px) {
+    .topbar-row > .flow-seg { grid-column: 2; }
+    .topbar-row > .toolbar { grid-column: 3; }
+    .topbar .present-split { display: none; }
+    .topbar #length-status { display: none; }
+    .writer-flow-open.flow-seg-bar #wr-close { display: none; }
+    .writer-flow-open .flow-seg #btn-write { display: inline-flex; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .flow-seg-pill { transition: none; }
+  }
+  @media (min-width: 1150px) {
+    .flow-seg .flow-step-text .btn-icon { display: none; }
+  }
+  @media (max-width: 1149px) {
+    .flow-seg .btn.flow-step, .btn.sidekick-toggle { padding: 0 var(--space-8); }
+    .flow-seg .btn-label, .btn.sidekick-toggle .btn-label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+  }
+  @media (min-width: 761px) and (max-width: 999px) {
+    .topbar-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  }
+  @media (max-width: 760px) {
+    .flow-seg, .btn.sidekick-toggle { display: none; }
+  }

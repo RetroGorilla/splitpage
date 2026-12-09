@@ -9,6 +9,7 @@ import { typingMarks } from "../../core/text/edits.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { editorKeys, resolveSelection, takeSnapshot } from "../../core/text/selection.ts";
+import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import type { MarkName, Marks, Run } from "../../core/text/runs.ts";
@@ -76,6 +77,7 @@ export interface Surface {
   readonly prepareVisual: (range: FlowRange) => FlowRange | null;
   readonly format: (mark: MarkName) => void;
   readonly pendingMarks: () => Marks | null;
+  readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
   readonly apply: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null) => FlowOutcome;
   readonly toOwnBeat: (range: FlowRange) => string | null;
   readonly domRange: (range: FlowRange) => Range | null;
@@ -235,9 +237,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       parent.insertBefore(node, at);
       return at;
     }
-    let sceneLetter = 0, beatNumber = 0;
-    let sceneTag = "A";
-    if (flowOf(doc)[0]?.kind === "heading") sceneLetter = -1;
+    const numbering = deriveDocumentNumbering(doc);
     flowOf(doc).forEach(function (block) {
       if (block.kind === "heading") {
         let el = keptHeads.get(block.scene.id);
@@ -249,9 +249,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         keptHeads.delete(block.scene.id);
         const name = emptyHeadings.get(block.scene.id) ?? block.scene.name;
         if (el.textContent !== name) el.textContent = name;
-        sceneLetter++;
-        beatNumber = 0;
-        sceneTag = String.fromCharCode(65 + (sceneLetter % 26));
+        const sceneTag = numbering.beats[block.scene.firstSceneId]?.scene.letter ?? "";
         if (el.getAttribute("data-letter") !== sceneTag) el.setAttribute("data-letter", sceneTag);
         cursor = place(root, el, cursor);
         return;
@@ -280,9 +278,9 @@ export function createSurface(ports: SurfacePorts): Surface {
           rendered.set(el, html);
         }
         keptBeats.delete(row.id);
-        beatNumber++;
         inner = place(par as Node, el, inner);
-        decorate(el, row, sceneTag + beatNumber);
+        const beat = numbering.beats[row.id];
+        decorate(el, row, beat ? beat.scene.letter + beat.short : "");
       });
       while (inner) {
         const next: Node | null = inner.nextSibling;
@@ -1342,6 +1340,11 @@ export function createSurface(ports: SurfacePorts): Surface {
     prepareVisual,
     format,
     pendingMarks: () => pending ? pending.marks : null,
+    takeTypingMarks: (beat, offset) => {
+      const held = pending;
+      pending = null;
+      return held?.pos.kind === "beat" && held.pos.rowId === beat && held.pos.offset === offset ? held.marks : null;
+    },
     apply,
     toOwnBeat,
     domRange,

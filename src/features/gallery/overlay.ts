@@ -1,4 +1,4 @@
-import { annotateGallerySlot, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, galleryAtAddLimit, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -123,12 +123,15 @@ function paint() {
   let videos = 0;
   slots.forEach(function (s) { videos += s.links.length; });
 
-  (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + ((ports as OverlayPortUse).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "") + " · Visual";
+  const beat = (ports as OverlayPortUse).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "";
+  const limitNotice = galleryLimitNotice(beat, slots);
+  (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + beat + " · Visual";
   const summary = [];
   if (pictures) summary.push(plural(pictures, "picture"));
   if (videos) summary.push(plural(videos, "video"));
   (document.getElementById("gallery-summary") as HTMLElement).innerHTML = escapeHtml(summary.join(" · ")) +
-    ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '');
+    ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
+    (limitNotice ? '<span class="scene-gallery-limit">' + escapeHtml(limitNotice) + '</span>' : '');
 
   const sel = (view as GalleryView).sel;
   const slot = slots[sel] as Slot;
@@ -190,7 +193,7 @@ function paint() {
           escapeHtml(videoLinkKey(l)) + '" title="' + escapeHtml(l.href || l.name) + '">' + escapeHtml(videoLinkLabel(l)) + '</button></div>';
       }).join("")
     : '<div class="scene-gallery-line is-name">' + escapeHtml(slot.name || (poster ? "" : "Picture " + (sel + 1))) + '</div>';
-  const retry = poster && !still && embeddableVideo(poster) && (ports as OverlayPortUse).video.thumbnailsAllowed()
+  const retry = poster && !still && !galleryAtAddLimit(slots) && embeddableVideo(poster) && (ports as OverlayPortUse).video.thumbnailsAllowed()
     ? '<button type="button" class="btn-outline" data-gact="retry-thumb" data-key="' + escapeHtml(videoLinkKey(poster)) + '"' +
       ((view as GalleryView).fetching === videoLinkKey(poster) ? ' disabled aria-busy="true"' : '') + '>Retry thumbnail</button>'
     : '';
@@ -225,7 +228,8 @@ function paint() {
     }
   });
   if (!(view as GalleryView).videos) {
-    grid += '<li><button type="button" class="scene-gallery-grid-tile is-add" data-gact="add" aria-label="Add a picture">' +
+    grid += '<li><button type="button" class="scene-gallery-grid-tile is-add" data-gact="add" aria-label="Add a picture"' +
+      (limitNotice ? ' disabled' : '') + '>' +
       '<svg aria-hidden="true"><use href="#i-plus"/></svg></button></li>';
   }
   grid += '</ol>';
@@ -424,10 +428,23 @@ export function announceGalleryEdit(msg: string, before: unknown) {
   const entry = (ports as OverlayPortUse).undo.last();
   (ports as OverlayPortUse).undo.breakCoalescing();
   if (!entry || entry === before) { (ports as OverlayPortUse).notices.show(msg, "ok"); return; }
+  const edited = view ? { rowId: view.rowId, sel: view.sel } : null;
   (ports as OverlayPortUse).notices.showAction(msg, "ok", "Undo", function () {
-    if ((ports as OverlayPortUse).undo.last() === entry) (ports as OverlayPortUse).undo.undo();
+    const undone = (ports as OverlayPortUse).undo.last() === entry;
+    if (undone) (ports as OverlayPortUse).undo.undo();
     else (ports as OverlayPortUse).notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
+    focusAfterToast(undone ? edited : null);
   });
+}
+
+function focusAfterToast(edited: { rowId: string; sel: number } | null) {
+  if (!view) return;
+  const got = rowOf(view.rowId);
+  if (!zoom && got && edited && edited.rowId === view.rowId && shownSlots(rowSlots(got.row)).indexOf(edited.sel) !== -1) view.sel = edited.sel;
+  refreshGalleryOverlay();
+  if (!view) return;
+  const target = zoom ? zoomEl() : modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
+  if (target) target.focus({ preventScroll: true });
 }
 
 function pick(i: number) {

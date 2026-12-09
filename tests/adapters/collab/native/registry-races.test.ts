@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { newNativeShotProps } from "../../../../src/adapters/collab/native/shot-props.ts";
+import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { decodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import type { DocumentShape } from "../../../../src/core/document/validated.ts";
@@ -30,6 +32,26 @@ function record(script: NativeScript, collection: Registry, id: string): Fields 
 function set(collection: Registry, id: string, fields: Fields): NativeRegistryChange {
   return { kind: "set", collection, ids: [id], fields };
 }
+
+test("a label racing a tag rename keeps both names in Production", { timeout: 5000 }, () => {
+  const source = registrySource({ rows: [{ id: "R1", audioText: "Bring a prop", visualText: "Bring the Rope" }] });
+  registryCopies((left, right, settle) => {
+    const anchored = anchorNativeText(right, { beat: "R1", cell: "visual" }, 10, 14);
+    assert.equal(anchored.kind, "anchored");
+    assert.equal(labelNativeVisual(right, anchored.range, { cat: "prop", name: "Rope", words: "Rope" }).kind, "written");
+    write(left, set("tags", "t_rope", { name: "Cord" }));
+
+    settle();
+
+    const document = left.reader.document();
+    assert.match(document.rows[0]?.visualText ?? "", /class="tag-anchor[^>]*>Rope<\/span>/);
+    const rope = document.productionTags.find(tag => tag?.name === "Rope");
+    assert.equal(rope?.cat, "prop");
+    assert.equal(rope?.notes, "");
+    assert.equal(record(left, "tags", "t_rope")?.name, "Cord");
+    assert.equal(record(left, "tags", "t_rope")?.notes, "blue, 10 m");
+  }, seed => write(seed, set("tags", "t_rope", { notes: "blue, 10 m" })), source);
+});
 
 function edits(side: "left" | "right"): NativeRegistryChange[] {
   const left = side === "left", p = left ? "p1" : "p2", t = left ? "t_lamp" : "t_rope", s = left ? "bs1" : "bs2";

@@ -1,9 +1,11 @@
+import { applyNativeWriterEdit } from "./writer-edit.ts";
 import * as Y from "yjs";
 import { continuesSharedTypingWord } from "../../../application/editing/undo/shared-undo.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
 import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "./client-id.ts";
+import { bulkTagNativeVisual, captureNativeBulkTags } from "./bulk-tags.ts";
 import {
   createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentBody
 } from "./comment-commands.ts";
@@ -24,7 +26,7 @@ import type { NativeScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
 import type { NativeSessionSize, NativeSizeOptions } from "./size.ts";
 import { deleteAndSplitNativeRow, finalizeNativeHeading, joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "./structure-commands.ts";
-import { anchorNativeText, captureNativeCompositionCaret, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
+import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome } from "./undo-commands.ts";
@@ -44,7 +46,7 @@ export interface NativeSessionOptions extends NativeSizeOptions {
   readonly noticeJournal?: true | NativePendingEditsData;
 }
 
-type CloseReason = "requested" | "failed";
+type CloseReason = "requested" | "failed" | "stopped";
 
 export type NativeSessionChange =
   | { readonly kind: "changed" }
@@ -399,11 +401,13 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   const commands = Object.freeze({
     createFirstBeat: bindCompound(createFirstNativeBeat),
     insertAdjacentBeat: bindCompound(insertNativeBeatAdjacent),
-    anchorText: bindCommand(anchorNativeText, script, false, "none").run,
+    anchorText: bindCommand((script: NativeScript, target: NativeTextTarget, from: number, to?: number, purpose?: "buffered-typing") =>
+      anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: NativeScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
     replaceText: bind((script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
+    writerEdit: bindCompound(applyNativeWriterEdit),
     replaceAll: bindCompound(replaceAllNativeText),
     deleteText: bind(deleteNativeText, writing),
     deleteTextInRun: bind((script: NativeScript, range: NativeTextRange, direction: -1 | 1, at: number,
@@ -420,6 +424,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     formatText: bind(formatNativeText, adding),
     formatCue: bind(formatNativeCue, adding),
     labelVisual: bind(labelNativeVisual, adding),
+    bulkTagVisual: bind(bulkTagNativeVisual, adding),
     splitRow: bind(splitNativeRow, adding, true, "split"),
     deleteAndSplit: bindCompound(deleteAndSplitNativeRow, "split"),
     putBack: bind(putBackNativeBeat, adding),
@@ -480,6 +485,10 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       const capturedAt = revision;
       return intact && (() => !refusal() && (capturedAt === revision || intact()));
     },
+    captureBulkTags: (rows: Parameters<typeof captureNativeBulkTags>[1], needle: string, matchCase: boolean) =>
+      refusal() ? null : captureNativeBulkTags(script, rows, needle, matchCase),
+    captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),
+    anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
     captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {
       const observers = caretObservers ??= new Set();
       observers.add(observe);
@@ -490,6 +499,10 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     }),
     resolveTextSelection: (range: NativeTextRange) => { const anchor = snapshotNativeUndoAnchor(script, range); return anchor && resolveNativeUndoSelection(script, anchor); },
     narrationCaret: (row: string, offset: number, right?: boolean) => script.reader.narrationCaret(row, offset, right),
+    visualCaret: (row: string, offset: number, right?: boolean) => script.reader.visualCaret(row, offset, right),
+    projectedCaret: (row: string, offset: number, visual: boolean, right?: boolean) => script.reader.projectedCaret(row, offset, visual, right),
+    visualSeams: (row: string) => script.reader.projectedSeams(row, true),
+    visualPoint: (beat: string, offset: number) => script.reader.visualPoint(beat, offset),
     readBeat: (beat: string) => script.reader.noticeBeat(beat),
     historyOutline: () => nativeHistoryOutline(script.reader),
     readRow: (row: string) => script.reader.row(row),
@@ -647,6 +660,10 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     close(): void {
       if (closing) return;
       requestClose("requested");
+    },
+    closeStopped(): void {
+      if (closing) return;
+      requestClose("stopped");
     }
   });
 }

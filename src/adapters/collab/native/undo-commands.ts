@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { nativeBrollUndoFilter } from "./broll-claims.ts";
+import { nativeTagEntryUndoFilter } from "./registry-commands.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { nativeAvailability, resolveNativeUndoSelection, snapshotNativeUndoAnchor } from "./text-commands.ts";
@@ -31,10 +32,11 @@ const UNCHANGED_UNPLACED: NativeUndoOutcome = Object.freeze({ kind: "unchanged",
 
 export function openNativeUndo(script: NativeScript) {
   const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots } = script.roots;
+  const allowsBrollUndo = nativeBrollUndoFilter(script.doc), allowsTagUndo = nativeTagEntryUndoFilter(script.doc);
   const manager = new Y.UndoManager([meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots], {
     trackedOrigins: new Set([script.origin]),
     captureTimeout: Infinity,
-    deleteFilter: nativeBrollUndoFilter(script.doc)
+    deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)
   });
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();

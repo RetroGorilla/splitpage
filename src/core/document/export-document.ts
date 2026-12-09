@@ -17,6 +17,7 @@ type ExportTagEntry = {
   orphaned: boolean;
   owner: string;
   notes: string;
+  path?: string | undefined;
   status: string;
 };
 

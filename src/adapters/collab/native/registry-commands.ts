@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
 import { isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId } from "../../../core/document/tags.ts";
-import { cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
 import { PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import { brollInCell, brollMarkerLines, brollNameJoins, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
@@ -20,8 +20,8 @@ import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
-import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
-import { nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
+import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeClock, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
+import { NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
 type Collection = "people" | "tags" | "shots";
 type Fields = Readonly<Record<string, unknown>>;
@@ -33,6 +33,7 @@ type Result = NativeRecordOutcome | { readonly kind: "written"; readonly created
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
 const TAG_ENTRY_ORIGIN = Symbol();
+const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
 export type NativeRegistryChange =
   | { readonly kind: "create"; readonly collection: Collection; readonly fields: Fields; readonly ownerName?: string }
@@ -104,6 +105,22 @@ function runWrites(writes: readonly Write[]): void {
 export function writeNativeTagEntries<T>(script: NativeScript, write: () => T): T {
   // why: list entries and their fields must survive Undo of the command that introduced them
   return script.doc.transact(write, TAG_ENTRY_ORIGIN);
+}
+
+export function nativeTagEntryUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
+  return ({ id }) => !atomicTagEntries.get(doc)?.get(id.client)?.has(id.clock);
+}
+
+export function writeAtomicNativeTagEntry(script: NativeScript, write: () => void): void {
+  const doc = script.doc, client = doc.clientID, start = nativeClock(doc);
+  write();
+  const end = nativeClock(doc);
+  let clients = atomicTagEntries.get(doc);
+  if (!clients) { clients = new Map(); atomicTagEntries.set(doc, clients); }
+  let clocks = clients.get(client);
+  if (!clocks) { clocks = new Set(); clients.set(client, clocks); }
+  // why: Undo removes only the label applications, so a peer can keep editing the new Production entry
+  for (let clock = start; clock < end; clock++) clocks.add(clock);
 }
 
 function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
@@ -253,7 +270,11 @@ function planNew(script: NativeScript, writes: Write[], collection: Collection, 
 }
 
 function appendTag(script: NativeScript, writes: Write[], id: string, fields: Fields, rank: string): void {
-  append(writes, script.roots.tags, id, fields, rank);
+  if (fields.path === "") {
+    const rest = { ...fields };
+    delete rest.path;
+    append(writes, script.roots.tags, id, rest, rank);
+  } else append(writes, script.roots.tags, id, fields, rank);
   writes.push(() => { script.roots.tagKeys.set(id, registryKey(String(fields.cat), fields.name)); });
 }
 
@@ -270,7 +291,7 @@ function tagAppender(script: NativeScript, writes: Write[], last: string | null)
 }
 
 function planCreatedTagFields(writes: Write[], root: Root, id: string, fields: Fields): void {
-  const initial = defaults("tags");
+  const initial: Fields = NATIVE_TAG_FIELDS;
   for (const [field, value] of Object.entries(fields)) {
     if (sameNativeValue(initial[field], value)) continue;
     const key = nativeFieldKey(field), encoded = encodeNativeValue(value);
@@ -317,6 +338,7 @@ function allowed(script: NativeScript, collection: Collection, fields: Fields, d
     if (key === "owner" && (value === "" || document.people.some(person => person.id === value))) continue;
     if (key === "notes" && typeof value === "string" && cappedLongText(plainText(value), BROLL_TEXT_MAX) === value) continue;
     if (collection === "tags") {
+      if (key === "path" && typeof value === "string" && cappedText(value, PATH_MAX) === value) continue;
       if (key === "cat" && creating && tagCategoryId(value) || key === "status" && tagStatusId(value)) continue;
       return false;
     }
@@ -396,11 +418,12 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
     const key = nativeFieldKey(field), value = requested[field];
     const alternatives = maps.map(map => storedNativeTagAlternatives(map).some(edit => edit.field === field));
     if (maps.some(map => map.has(key) && !decodeNativeValue(map.get(key)))) return refuseRecord("stored");
-    if (!alternatives.some(Boolean) && maps.every(map => sameNativeValue(stored(map, field, defaults("tags")[field]), value))) continue;
+    if (!alternatives.some(Boolean) && maps.every(map => sameNativeValue(stored(map, field, NATIVE_TAG_FIELDS[field]), value))) continue;
     const counter = maps.reduce((highest, map) => Math.max(highest, nativeTagCounter(map, field)), 0) + 1;
     if (!Number.isSafeInteger(counter)) return refuseRecord("stored");
     for (const [index, map] of maps.entries()) writes.push(() => {
-      map.set(key, encodeNativeValue(value));
+      if (field === "path" && value === "") map.delete(key);
+      else map.set(key, encodeNativeValue(value));
       map.set(nativeTagCounterKey(field), counter);
       if (alternatives[index]) map.set(nativeTagAlternativesKey(field), []);
     });

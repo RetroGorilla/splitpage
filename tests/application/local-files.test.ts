@@ -8,6 +8,8 @@ import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
 import { fakeNotices } from "../features/fakes.ts";
 import { MAY_EDIT } from "./plan-views.ts";
+import { mountSaveRecovery } from "../../src/features/file-menu/mount.ts";
+import { viewHarness } from "../features/view-harness.ts";
 
 function harness() {
   const log: string[] = [];
@@ -33,7 +35,8 @@ function harness() {
     saves: { unsaved: () => state.dirty },
     conflicts: { close: () => { log.push("closeConflict"); } },
     location,
-    lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); } },
+    lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },
+      forget: async (handle) => { log.push("forget:" + String(handle.name)); } },
     syncIdentity: () => { log.push("identity"); },
     stamps: { stampRow: () => { log.push("stamp"); } },
     notices: { ...notices.notices, busy: { begin: () => { log.push("beginBusy"); return 1; }, end: () => { log.push("endBusy"); } } },
@@ -47,7 +50,7 @@ function harness() {
     },
     text: { sanitizeHtml: (html) => String(html) },
     resumeNeeded: () => { log.push("banner"); },
-    desktop: { running: () => false, openFileDialog: async () => null, routeOpen: async () => null as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>> },
+    desktop: { running: () => false, openFileDialog: async () => null, routeOpen: async () => null as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>, openFailed: () => { log.push("openFailed"); } },
     files: {
       read: async () => { log.push("read"); return file; }, text: (data) => data.text(),
       permission: async (_handle, options) => { assert.deepEqual(options, { mode: "readwrite" }); log.push("permission"); return state.permission; },
@@ -222,7 +225,7 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
       finish = stage === "permission" ? "prompt" : {};
       open = () => h.owner.tryResumeLastProject();
     } else if (stage === "dialog" || stage === "route") {
-      ports = { ...ports, desktop: { running: () => true, openFileDialog: stage === "dialog" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>> : async () => ({ id: 1 } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>), routeOpen: stage === "route" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>> : async () => ({ where: "this-tab" }) } };
+      ports = { ...ports, desktop: { running: () => true, openFileDialog: stage === "dialog" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>> : async () => ({ id: 1 } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>), routeOpen: stage === "route" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>> : async () => ({ where: "this-tab" }), openFailed: ports.desktop.openFailed } };
       finish = stage === "dialog" ? { id: 1 } : { where: "this-tab" };
       open = () => h.owner.openLocalFile();
     } else if (stage === "picker") {
@@ -258,6 +261,20 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
   });
 }
 
+test("a desktop file that cannot be read after a this-tab answer reports that the page opened nothing", async () => {
+  const h = harness();
+  const stop = h.owner.startLocalFiles({ ...h.ports,
+    desktop: { running: () => true,
+      openFileDialog: async () => ({ id: "f1", name: "script.splitpage" } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>),
+      routeOpen: async () => { h.log.push("route"); return { where: "this-tab" }; },
+      openFailed: () => { h.log.push("openFailed"); } },
+    files: { ...h.ports.files, desktopHandle: () => ({ name: h.file.name, getFile: async () => h.file, queryPermission: async () => "granted", requestPermission: async () => "granted" }), read: async () => { h.log.push("read"); throw new Error("EBUSY: resource busy or locked"); } } });
+  try {
+    await assert.rejects(h.owner.openLocalFile(), /EBUSY/);
+    assert.deepEqual(h.log, ["route", "read", "openFailed"]);
+  } finally { stop(); }
+});
+
 test("local files refuse before startup and after teardown, including retained sources", async () => {
   const h = harness();
   assert.throws(() => h.owner.openLocalFile(), /not started yet/);
@@ -280,6 +297,106 @@ test("resume loads and asks permission before reading, adopts before confirming 
   assert.deepEqual(h.log, ["loadLast", "permission", "banner"]);
   stop();
 });
+
+function failure(name: string) {
+  const error = new Error(name);
+  error.name = name;
+  return error;
+}
+
+const READ_FAILURES = [
+  { name: "NotFoundError", forgotten: true },
+  { name: "NotReadableError", forgotten: false },
+  { name: "NotAllowedError", forgotten: false }
+] as const;
+
+for (const { name, forgotten } of READ_FAILURES) {
+  test("Resume on the banner when the last project fails with " + name + " tells the user and " + (forgotten ? "forgets" : "keeps") + " the stored handle", async () => {
+    const h = harness();
+    const stop = h.owner.startLocalFiles({ ...h.ports, files: { ...h.ports.files, read: async () => { h.log.push("read"); throw failure(name); } } });
+    const view = viewHarness();
+    const handle = { name: "Pilot.splitpage", requestPermission: async () => "granted" };
+    let pending: typeof handle | null = handle;
+    const toasts: unknown[][] = [];
+    const mounted = mountSaveRecovery({ window: view.window, ports: {
+      entry: { before: () => null },
+      opening: { track: work => work() },
+      hideResumeBanner: () => { h.log.push("hide banner"); pending = null; },
+      resumeFromHandle: (picked) => h.owner.resumeFromHandle(picked),
+      showToast: (...args) => { toasts.push(args); },
+      saveDoc: () => {}, exportAs: () => {},
+      pendingHandle: () => pending,
+      capture: view.capture
+    } });
+    try {
+      view.fire(view.el("resume-continue"), "click");
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.deepEqual(h.log, ["read", ...(forgotten ? ["forget:Pilot.splitpage"] : []), "hide banner"]);
+      assert.deepEqual(toasts, [["Could not reopen that file.", "error"]]);
+      assert.deepEqual(h.notices.shown, []);
+    } finally { mounted.dispose(); stop(); view.window.close(); }
+  });
+
+  test("automatic resume when the last project fails with " + name + " warns once and " + (forgotten ? "forgets" : "keeps") + " the stored handle", async () => {
+    const h = harness();
+    const stop = h.owner.startLocalFiles({ ...h.ports, files: { ...h.ports.files, read: async () => { h.log.push("read"); throw failure(name); } } });
+    try {
+      await h.owner.tryResumeLastProject();
+      assert.deepEqual(h.log, ["loadLast", "permission", "read", ...(forgotten ? ["forget:script.splitpage"] : [])]);
+      assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), [["Could not reopen script.splitpage.", "warn"]]);
+    } finally { stop(); }
+  });
+}
+
+test("automatic resume that becomes shared while the read fails neither forgets the handle nor warns", async () => {
+  const h = harness(); let permitted = true;
+  const stop = h.owner.startLocalFiles({ ...h.ports, lastFile: { ...h.ports.lastFile, permitted: () => permitted },
+    files: { ...h.ports.files, read: async () => { h.log.push("read"); permitted = false; throw failure("NotFoundError"); } } });
+  try {
+    await h.owner.tryResumeLastProject();
+    assert.deepEqual(h.log, ["loadLast", "permission", "read"]);
+    assert.deepEqual(h.notices.shown, []);
+  } finally { stop(); }
+});
+
+const PICKED = { name: "Pilot.csv", getFile: async () => { throw new Error("unused"); }, queryPermission: async () => "granted", requestPermission: async () => "granted" };
+
+test("Open on a picked file that cannot be read says so, keeps the current script and never uses the fallback picker", async () => {
+  const h = harness();
+  const stop = h.owner.startLocalFiles({ ...h.ports, files: { ...h.ports.files,
+    openPicker: async () => { h.log.push("picker"); return [PICKED]; },
+    read: async () => { h.log.push("read"); throw failure("NotReadableError"); } } });
+  try {
+    await h.owner.openLocalFile();
+    assert.deepEqual(h.log, ["picker", "read"]);
+    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), [["Could not read Pilot.csv.", "error"]]);
+    assert.equal(h.location.home().kind, "none");
+  } finally { stop(); }
+});
+
+test("Open on a picked file whose opening fails says so and never uses the fallback picker", async () => {
+  const h = harness();
+  const stop = h.owner.startLocalFiles({ ...h.ports,
+    imports: { ...h.ports.imports, parseProjectFileState: async () => { h.log.push("parse"); throw failure("TypeError"); } },
+    files: { ...h.ports.files, openPicker: async () => [PICKED] } });
+  try {
+    await h.owner.openLocalFile();
+    assert.deepEqual(h.log, ["read", "parse"]);
+    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), [["Could not read Pilot.csv.", "error"]]);
+  } finally { stop(); }
+});
+
+for (const { name, fallback } of [{ name: "TypeError", fallback: true }, { name: "SecurityError", fallback: true }, { name: "AbortError", fallback: false }]) {
+  test("Open when the picker itself fails with " + name + (fallback ? " uses the fallback picker" : " does nothing"), async () => {
+    const h = harness();
+    const stop = h.owner.startLocalFiles({ ...h.ports, files: { ...h.ports.files, openPicker: async () => { throw failure(name); } } });
+    try {
+      await h.owner.openLocalFile();
+      assert.deepEqual(h.log, fallback ? ["fallback"] : []);
+      assert.deepEqual(h.notices.shown, []);
+    } finally { stop(); }
+  });
+}
 
 test("a parsed project opens synchronously; reload closes the conflict before reading", async () => {
   const h = harness();

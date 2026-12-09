@@ -138,7 +138,7 @@ export interface DesktopWireDraftSuccess {
   previousSession?: string;
   usedPrevGeneration: boolean;
   file?: DesktopWireFile | null;
-  fileProblem?: "missing" | "unreadable" | null;
+  fileProblem?: "missing" | "unreadable" | "open-elsewhere" | null;
 }
 
 type DesktopDraftFailureFields = {
@@ -177,6 +177,7 @@ export interface DesktopWireHistoryMeta {
 export interface DesktopWireHistoryOptions {
   protect?: readonly { docId: string; id: string }[];
   older?: boolean;
+  imported?: boolean;
 }
 
 export interface DesktopWireHistoryUsage {
@@ -258,7 +259,12 @@ export interface DesktopWireTestShellArgs {
   label?: string;
 }
 
-export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] |
+export interface DesktopWirePathReveal {
+  path: string;
+  kind: "file" | "dir";
+}
+
+export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] | DesktopWirePathReveal[] |
   { browser: string; url: string }[] |
   { windows: { windowId: string; activeTabId: string | null; tabs: { tabId: string; title: string; dirty: boolean; pristine: boolean; path: unknown }[] }[] } |
   { listening: boolean; port: number | null; shares: string[]; voiceStreams?: number } |
@@ -340,6 +346,8 @@ export interface DesktopIpcContract {
   "splitpage:video-file-grant": DesktopChannelCall<[string], string | null>;
   "splitpage:video-file-open": DesktopChannelCall<[string], { ok: true } | DesktopWireFailure>;
   "splitpage:video-path-open": DesktopChannelCall<[string, number?], { ok: true } | DesktopWireFailure>;
+  "splitpage:reveal-path": DesktopChannelCall<[string], { ok: true } | DesktopWireFailure>;
+  "splitpage:pick-asset-path": DesktopChannelCall<[], string | null>;
   "splitpage:bundle-file": DesktopChannelCall<[string, string], DesktopWireBundleCopy>;
   "splitpage:bundle-move": DesktopChannelCall<[string, string], DesktopWireBundleMove>;
   "splitpage:bundle-create-plan": DesktopChannelCall<[string[]], { ok: true; plan: DesktopWireCreateBundlePlan } | DesktopWireFailure>;
@@ -358,7 +366,7 @@ export interface DesktopIpcContract {
   "splitpage:voice-start": DesktopChannelCall<[microphone?: string], DesktopWireVoiceStart>;
   "splitpage:voice-microphones": DesktopChannelCall<[], DesktopWireMicrophones>;
   "splitpage:voice-stop": DesktopChannelCall<[session?: number], { ok: true }>;
-  "splitpage:set-document-state": DesktopChannelCall<[{ title?: string; dirty?: boolean; pristine?: boolean; docId?: string | null; fileId?: string | null }], void>;
+  "splitpage:set-document-state": DesktopChannelCall<[{ title?: string; dirty?: boolean; pristine?: boolean; docId?: string | null; fileId?: string | null; openRequestId?: number }], void>;
   "splitpage:renderer-ready": DesktopChannelCall<[], void>;
   "splitpage:route-open": DesktopChannelCall<[{ kind: "file" | "shared"; fileId: string }], { where: DesktopRouteWhere }>;
   "splitpage:draft-write": DesktopChannelCall<[unknown], DesktopWireDraftWrite>;
@@ -376,7 +384,9 @@ export interface DesktopIpcContract {
   "splitpage:blob-get": DesktopChannelCall<[string], { bytes: Uint8Array; mime: string } | null>;
   "splitpage:blob-missing": DesktopChannelCall<[readonly string[]], string[]>;
   "splitpage:print-to-pdf": DesktopChannelCall<[string], Uint8Array>;
-  "splitpage:open-file": DesktopChannelCall<[DesktopWireFile], void>;
+  "splitpage:open-file-started": DesktopChannelCall<[number], void>;
+  "splitpage:open-file": DesktopChannelCall<[DesktopWireFile, number], void>;
+  "splitpage:open-file-failed": DesktopChannelCall<[{ name: string; requestId: number }], void>;
   "splitpage:join-handoff": DesktopChannelCall<[deployment: string, script: string], void>;
   "splitpage:menu-command": DesktopChannelCall<[string], void>;
   "splitpage:restore-notice": DesktopChannelCall<[{ skipped: { name: string; reason: string }[] }], void>;

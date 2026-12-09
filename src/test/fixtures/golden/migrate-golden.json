@@ -21,9 +21,6 @@
               {
                 "name": "clip.mp4",
                 "size": 10
-              },
-              {
-                "href": "https://youtu.be/y"
               }
             ],
             "imageAnnotation": {
@@ -66,6 +63,14 @@
             },
             "moreImages": [
               {
+                "links": [
+                  {
+                    "href": "https://youtu.be/y",
+                    "poster": true
+                  }
+                ]
+              },
+              {
                 "imageRef": {
                   "sha256": "6a6b53b623659f6fd748c3cc909627d25fb7b521500dd686215ffb79327b943f",
                   "width": 63,
@@ -98,6 +103,15 @@
                     }
                   ]
                 }
+              },
+              {
+                "imageRef": {
+                  "sha256": "ba5b89d514024deaf79fce3cab8dd8a6eb1e43877ba87306ae3c16e069ccf5bf",
+                  "width": 61,
+                  "height": 7,
+                  "mime": "image/png"
+                },
+                "name": "duplicate of the first"
               },
               {
                 "imageRef": {

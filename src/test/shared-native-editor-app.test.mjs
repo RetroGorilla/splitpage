@@ -109,6 +109,19 @@ test("out-of-scope input stays refused on the native path", async t => {
   for (const call of show.mock.calls) assert.deepEqual(call.arguments, ["This is not available in a shared session yet.", "warn"]);
 });
 
+test("Split copies the selected rich text without editing the shared document", async t => {
+  await enter(t, [{ id: "r1", audioText: '<strong>Hello</strong>', visualText: "Look" }]);
+  const target = cell("audioText"), written = {};
+  target.focus();
+  setCellSelection(target, 0, 5);
+  const event = new window.Event("copy", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { setData: (type, value) => { written[type] = value; } } });
+  target.dispatchEvent(event);
+  assert.equal(written["text/plain"], "Hello");
+  assert.match(written["text/html"], /<strong>Hello<\/strong>/);
+  assert.equal(text(), '<strong>Hello</strong>');
+});
+
 test("leave captures native text even if the changed event has not run", async t => {
   await enter(t);
   const target = cell("audioText");
@@ -394,7 +407,7 @@ test("native narration replacement cannot edit a protected production tag", asyn
   assert.equal(show.mock.callCount(), 2);
 });
 
-test("typing across joined members keeps the committed text visible and permits Leave", async t => {
+test("typing across a joined space replaces the selection on both copies and permits Leave", async t => {
   const doc = migrateRows({ title: "Join", rows: [{ id: "r1", audioText: "Hello" }, { id: "r2", audioText: "World" }] });
   adoptReplacement(doc);
   const show = t.mock.method(notices, "show", () => {});
@@ -405,10 +418,11 @@ test("typing across joined members keeps the committed text visible and permits 
   setCellSelection(target, 4, 7);
   assert.equal(beforeInput(target, "insertText", "X"), true);
   await flushed();
-  assert.equal(target.textContent, "Hello World");
-  assert.equal(text(), "Hello World");
-  assert.equal(hook.read().peer.rows[0].audioText, "Hello World");
-  assert.equal(show.mock.callCount(), 1);
+  assert.equal(cell("audioText").textContent, "HellXorld");
+  assert.equal(text(), "HellXorld");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.deepEqual(cellSelection(cell("audioText")), { from: 5, to: 5 });
+  assert.equal(show.mock.callCount(), 0);
   assert.deepEqual(hook.leave(), { ok: true });
 });
 
@@ -862,7 +876,7 @@ for (const scenario of ["open composition", "removed beat"]) test("failed close 
   assert.match(String(show.mock.calls[0]?.arguments[0]), /Unsent writing is still in the editor/);
 });
 
-test("a browser-applied title edit restores the title and a toolbar click stops before pending formatting", async t => {
+test("a browser-applied title edit restores the title and a toolbar click arms bold at the caret", async t => {
   const show = await enter(t);
   const title = document.getElementById("doc-title");
   title.value = "browser changed this";
@@ -873,7 +887,8 @@ test("a browser-applied title edit restores the title and a toolbar click stops 
   setCellSelection(target, 2);
   const bold = target.closest(".audio-cell").querySelector('button[data-cmd="bold"]');
   assert.equal(bold.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true })), false);
-  assert.equal(show.mock.callCount(), 2);
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(bold.classList.contains("is-active"), true);
 });
 
 test("leaving Writer narration and visual boxes skips standalone field sync", async t => {

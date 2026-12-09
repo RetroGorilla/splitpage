@@ -16,7 +16,7 @@ const help = await import("../../../src/features/help/help.ts");
 
 function page() {
   win.document.body.innerHTML = '<button id="outside">Outside</button><div id="rows"><div class="row"><div class="visual-cell"><div class="cell-editable"></div></div></div></div>' +
-    '<button id="btn-comments"></button><button id="btn-save"></button><button id="btn-present"></button>' +
+    '<button id="btn-comments"></button><button id="btn-save"></button><button id="btn-command"></button>' +
     '<div id="help-modal" hidden><button id="help-close"></button><div id="help-body"></div><nav id="help-toc"></nav></div>' +
     '<div id="tagging-help" hidden><div class="tagging-help-foot"></div></div>' +
     '<div id="tour-overlay" hidden><div id="tour-cutout"></div><div id="tour-card"><span id="tour-step"></span><h2 id="tour-title"></h2><p id="tour-body"></p>' +
@@ -76,6 +76,25 @@ test("help actions refuse before mount and over dialogs, and the tour reads its 
   } finally {
     h.dispose();
   }
+});
+
+test("closing Help gives the keyboard back without scrolling the page to it", () => {
+  const h = setup();
+  try {
+    h.loaded();
+    h.mount();
+    const outside = win.document.getElementById("outside") as HTMLElement;
+    const seen: unknown[] = [];
+    const focus = outside.focus.bind(outside);
+    outside.focus = (options?: FocusOptions) => { seen.push(options); focus(options); };
+    outside.focus();
+    seen.length = 0;
+    h.registry.invoke("help", "menu");
+    assert.equal(win.document.activeElement?.id, "help-close");
+    click("help-close");
+    assert.deepEqual(seen, [{ preventScroll: true }]);
+    assert.equal(win.document.activeElement, outside);
+  } finally { h.dispose(); }
 });
 
 test("tour refuses every screen overlay and loading without starting, while Help keeps its availability", () => {

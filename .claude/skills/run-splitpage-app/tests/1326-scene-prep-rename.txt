@@ -2,7 +2,7 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){var tag=function(cat,name){return '<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'">'+name+'</span>';};var doc={schema:2,title:'Scene prep rename',rows:[{id:'r1',visualText:tag('prop','Hat'),audioText:'Opening',status:'todo'}],sections:[{id:'s1',name:'Harbour',firstSceneId:'r1'}],productionTags:[{id:'t_hat',cat:'prop',name:'Hat'}]};window.__splitpageFormats.openFile(new File([JSON.stringify(doc)],'prep.splitpage'));return true;})()
 wait document.querySelector('#rows .row[data-id="r1"]')
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait document.querySelector('#production-list [data-prep="requirements"]') !== null
 jsclick #production-list [data-prep="requirements"]
 jsclick #production-list .prep-resource-name [data-prep="notes"]

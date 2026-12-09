@@ -11,10 +11,10 @@ const { render } = await import("../features/rows/render.ts");
 const { applyTag, findOrAddPerson, openTagComposer, registerProductionTag } = await import("../features/tags/production-tags.ts");
 const { renameTag } = await import("../application/commands/production-actions.ts");
 const { runDocumentEdit, sessionStamps } = await import("../bootstrap/wiring/session-owner.ts");
-const { retagRewrites: planRetagRewrites } = await import("../application/commands/tag-rewrites.ts");
+const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
 
 const retagText = portText;
-const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const { plainTagPhrase } = await import("../features/tags/plain-tag-text.ts");
 const { currentBrollRecords } = await import("../bootstrap/wiring/broll.ts");
 const addBrollProp = (...args) => currentBrollRecords().addBrollProp(...args);
@@ -76,13 +76,13 @@ for (const [what, c] of CASES) {
 
   test("07 renameTag: " + what + " (#344, #419)", () => {
     load();
-    assert.ok(renameTag("prop", "Kettle", c.typed(80), { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }));
+    assert.ok(renameTag("prop", "Kettle", c.typed(80), { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
     assert.deepEqual(currentDocument().productionTags.map((t) => t.name), [c.kept(80)]);
   });
 
   test("07 applyTag, the tag composer's name: " + what + " (#344, #419)", () => {
     load();
-    openTagComposer({ quotedText: "mug", cat: "prop", rowId: "r1", field: "audioText", occurrenceIndex: 0 });
+    openTagComposer({ quotedText: "mug", cat: "prop", rowId: "r1", field: "audioText", from: 4, to: 7 });
     document.getElementById("tag-name").value = c.typed(80);
     document.getElementById("tag-all").checked = true;
     applyTag();
@@ -249,7 +249,7 @@ test("07 registerProductionTag cuts by code point and refuses a name that cleans
 
 test("07 the tag composer offers the selected words cut by code point (#344)", () => {
   load();
-  openTagComposer({ quotedText: x(79) + GRIN + "y", cat: "prop", rowId: "r1", field: "audioText", occurrenceIndex: 0 });
+  openTagComposer({ quotedText: x(79) + GRIN + "y", cat: "prop", rowId: "r1", field: "audioText", from: 0, to: 0 });
   const value = document.getElementById("tag-name").value;
   assert.equal(value, x(79) + GRIN);
   assert.ok(!LONE.test(value));

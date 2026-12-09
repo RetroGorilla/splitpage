@@ -119,6 +119,19 @@ test("an adopted merge runs in the documented order: adopt, history, undo point,
   assert.equal(h.base, "nb");
 });
 
+test("an undo point the caller already stored is armed as is, takes no new snapshot and adopts at once", () => {
+  const h = harness();
+  const kept: UndoPointTicket = { id: "stored", docId: "d9", done: Promise.resolve({ stored: true }) };
+  const out = sync(applyIncomingMerge({ base: doc("b"), mine: doc("m"), theirs: doc("t"), source: "stash", recovery: true, undoPoint: doc("t"), undoPointKept: kept, report: false }, h.ports));
+  assert.deepEqual(h.calls, ["merge", "adopt:recovery:true", "armUndo"]);
+  assert.equal(out.snapshot, kept);
+  assert.deepEqual(h.undo, { id: "stored", docId: String((h.current as Record<string, unknown>).docId), source: "stash" });
+  const none = harness();
+  sync(applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), source: "stash", undoPoint: doc("t"), undoPointKept: null, report: false }, none.ports));
+  assert.deepEqual(none.calls, ["merge", "adopt:disk:true", "armUndo"]);
+  assert.equal(none.undo, null, "a refused undo point is cleared, as when the merge takes it");
+});
+
 test("unchanged adopts theirs with no merge and no undo point; reporting marks it unsaved", () => {
   const h = harness();
   const out = sync(applyIncomingMerge({ theirs: doc("t"), unchanged: true, undoPoint: doc("x"), source: "stash" }, h.ports));

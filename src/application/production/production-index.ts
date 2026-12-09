@@ -30,6 +30,7 @@ export function createProductionIndex(readers: ProductionReaders, seal: Seal): P
       orphaned: e.orphaned,
       owner: e.owner,
       notes: e.notes,
+      ...(e.path ? { path: e.path } : {}),
       status: e.status,
       ...(e.unmergedEdits ? { unmergedEdits: e.unmergedEdits } : {})
     };

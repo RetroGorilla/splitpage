@@ -146,9 +146,9 @@
     },
     {
       "label": "duplicate pictures not folded",
-      "file": "src/core/collab/projection/gallery.ts",
-      "find": "if (first && at !== undefined)",
-      "replace": "if (false && first && at !== undefined)",
+      "file": "src/core/document/gallery.ts",
+      "find": "let entry = key ? identities.get(key) : undefined",
+      "replace": "let entry = key.startsWith('v:') ? identities.get(key) : undefined",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
@@ -164,18 +164,18 @@
     },
     {
       "label": "later picture metadata wins",
-      "file": "src/core/collab/projection/gallery.ts",
-      "find": "if (!first.slot.name && slot.name)",
-      "replace": "if (slot.name)",
+      "file": "src/core/document/gallery.ts",
+      "find": "if (!entry.item.name && item.name)",
+      "replace": "if (item.name)",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
     },
     {
       "label": "video-only gallery items folded",
-      "file": "src/core/collab/projection/gallery.ts",
-      "find": "pictures.get(ref.sha256) : undefined",
-      "replace": "pictures.get(ref.sha256) : accumulators.length ? 0 : undefined",
+      "file": "src/core/document/gallery.ts",
+      "find": "const key = galleryItemKey(item);",
+      "replace": "const key = item.imageRef ? galleryItemKey(item) : 'all-video-only';",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
@@ -219,8 +219,8 @@
     {
       "label": "neutral placeholder consumes the primary picture slot",
       "file": "src/core/collab/projection/gallery.ts",
-      "find": "let changed = entries.length !== ordered.length;",
-      "replace": "let changed = false;",
+      "find": "      if (!slot.imageRef && Object.keys(slot).every(key => key === \"imageRef\")) { changed = true; return; }\n",
+      "replace": "",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
@@ -254,9 +254,9 @@
     },
     {
       "label": "gallery links are revisited while folding",
-      "file": "src/core/collab/projection/gallery.ts",
-      "find": "foldLinks(first.links, slot);",
-      "replace": "foldLinks(first.links, { links: [...first.links.values(), ...links(slot)] });",
+      "file": "src/core/document/gallery.ts",
+      "find": "    for (const link of item.links ?? []) {",
+      "replace": "    for (const link of [...entry.links.values(), ...(item.links ?? [])]) {",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]

@@ -30,8 +30,11 @@ Both fields are optional, retain only literal `true` on load, and are never
 written as `false`. Schema stays at 2. Unflagged project files retain their
 bytes through load and save. Clone and whole-beat clipboard retain row flags;
 both project formats retain the flag and document marker in their data record.
-Project Markdown's table still matches rows by position: accepting externally
-inserted or deleted table rows can attach a stored break to different text.
+Project Markdown's table aligns unchanged rows by text in order using a
+longest-common-subsequence match, then pairs leftover rows inside each gap by
+position. Nothing is ever paired across a gap, so externally inserted or
+deleted rows keep stored breaks on their surviving beats while a row moved
+across an anchor becomes a new beat.
 The human-readable table and narration exports do not display the flag.
 
 The row flag merges like `lengthSeconds`: a change against the base wins,
@@ -668,8 +671,12 @@ changes are combined"). What building it settled:
 - **Each side is read through its own registry.** `textMergeContext()`
   builds `registryTagHooks` for base, mine and theirs from each side's own
   `productionTags`, so a span renamed on one side (the registry entry and
-  its spans' `data-tag-name`, as `renameTag` does) resolves to the same id
-  on all three: a rename is not a change to the cell.
+  its spans' `data-tag-name`) resolves to the same id on all three: the
+  new label alone is not a change to the cell. For Prop, Location, Cast and
+  Gear, `renameTag` also rewrites each mention's words to the new name
+  (`RULED_TAG_CATEGORY_IDS`), and those words are an ordinary text change:
+  they merge with an edit elsewhere in the cell, and an edit to the same
+  mention's words on the other side is a conflict, as for any words.
 - **The result names tags the way the merged registry does.** The registry
   is merged before the rows. A cell taken whole from one side is rewritten
   through the model only when the merged registry renamed a tag that side's
@@ -787,7 +794,15 @@ until step 4.
      literal Markdown punctuation backslash-escaped per CommonMark and a
      direction as `((beat))`. A cell line starting with `#` is written
      `\#`, so it never reads back as a heading, and the title is one line
-     (`Untitled Script` when blank). Its meta line ends in
+     (`Untitled Script` when blank). A Visual line that is empty or only
+     white space ends in a `\` hard break in place of the two spaces, since
+     the reader ends the Visual at any line that trims to nothing; the
+     reader keeps the spaces after it, as after any line break. A `▶`
+     media line writes each line terminator in a file name as a space, so
+     the reader still skips it. A beat
+     with no Visual whose Audio starts with a line the reader would skip
+     as a picture or `▶` media line gets an empty `*Visual —*` line before
+     the Audio. Its meta line ends in
      `<!-- CommonMark sha256:<hex> -->`, the SHA-256 of the whole export
      (line endings as LF, ends trimmed) with that marker written as
      `<!-- CommonMark -->`. The writer and the check share one function for
@@ -844,7 +859,11 @@ until step 4.
    The edits made away from the selection are model edits too: applying
    a tag from the composer to one or all occurrences (found in the cell's
    projection, never inside a tag or a link, across a b-roll key or a
-   comment's edge; whole words), rename and remove through the panel
+   comment's edge; whole words; for Prop, Location, Cast and Gear an
+   occurrence whose words differ from the item's name beyond letter case is
+   replaced with the name by `replaceWithTag` in the same edit, and in a cell
+   holding a picture words that run across it are left untagged), rename
+   and remove through the panel
    (`retag`, the spans still renamed — D2), and the b-roll list's rename
    and anchoring pass. Tests: `tag-panel-model.test.mjs`,
    `broll-model.test.mjs`, browser suite 79. Still on the old paths only

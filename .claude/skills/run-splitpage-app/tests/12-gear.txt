@@ -114,11 +114,9 @@ sleep 500
 # throughout) - so every lookup below is by name, never the first DOM match
 expect document.querySelectorAll('#gear-list .tag-entity').length == 2
 expect Array.from(document.querySelectorAll('#gear-list .tag-entity-name')).some(function (e) { return e.textContent === 'wireless lav'; })
-# the script's own words are deliberately left as typed - only data-tag-name
-# (what the registry match is keyed on) changes, same rule accepting an
-# untagged mention follows
+# a gear item's words in the script become its new name, with data-tag-name
 expect document.querySelector('#rows .tag-anchor[data-tag-cat="gear"]').getAttribute('data-tag-name') == wireless lav
-expect document.querySelector('#rows .tag-anchor[data-tag-cat="gear"]').textContent == wireless lav mic
+expect document.querySelector('#rows .tag-anchor[data-tag-cat="gear"]').textContent == wireless lav
 
 # --- Remove label (keeps it tracked) and Delete from list (doesn't) --------
 # By name, not document order - "24-70mm lens" is already orphaned and so has
@@ -154,7 +152,7 @@ caret #rows .row .visual-cell .cell-editable
 press  <a lens> for the close-up.
 sleep 500
 eval document.activeElement.blur()
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 sleep 500
 expect !document.getElementById('production-panel').hidden
@@ -177,7 +175,7 @@ key Escape
 sleep 500
 
 # --- gear shows up in the general Production panel too ----------------------
-jsclick #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 sleep 600
 expect Array.from(document.querySelectorAll('#production-list .tag-entity-name')).some(function (e) { return e.textContent === 'a lens'; })
 jsclick #production-close

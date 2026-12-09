@@ -1,5 +1,5 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeEditStamp, NativeTextRange, NativeTextTarget } from "../../adapters/collab/native/text-commands.ts";
+import type { NativeEditStamp, NativeReplaceAllRange, NativeTextRange, NativeTextTarget, NativeUndoPoint, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
@@ -25,8 +25,16 @@ interface NativeFindPorts {
 }
 
 const UNAVAILABLE = "native-command-unavailable";
-type MatchRange = { readonly target: NativeTextTarget; readonly start: number; readonly end: number };
-type AnchoredMatch = { readonly target: NativeTextTarget; readonly range: NativeTextRange; readonly text: string; readonly intact: () => boolean };
+type FindTextTarget = Omit<NativeTextTarget, "cell"> & { readonly cell: "name" | "narration" | "visual" };
+type MatchRange = { readonly target: FindTextTarget; readonly start: number; readonly end: number };
+type LocatedMatch = {
+  readonly start: number;
+  readonly end: number;
+  readonly before: NativeUndoSelectionInput;
+  readonly edit: NativeReplaceAllRange;
+  readonly range?: NativeTextRange;
+};
+type AnchoredMatch = { readonly target: FindTextTarget; readonly text: string; readonly locate: () => LocatedMatch | null };
 type FoundMatch = AnchoredMatch | "unsupported" | null;
 type MatchSource = {
   text: string;
@@ -55,6 +63,28 @@ function cellText(doc: ReturnType<NativeFindPorts["native"]["document"]> | NonNu
 export function createNativeEditorFind({ native, session, input, editAttribution, publish, report }: NativeFindPorts): FindNativeAccess {
   return {
     cells: scriptCellOf,
+    captureBulkTags(rows, needle, matchCase) {
+      const captured = native.captureBulkTags(rows, needle, matchCase);
+      return category => {
+        const owner = session(), typing = input();
+        if (!owner || !typing || native.isClosingOrClosed()) return null;
+        try {
+          const admission = owner.admit();
+          if (admission?.kind === "failed") throw admission.error;
+          if (admission) { if (!admission.notified) typing.refuseCommand(admission.reason); return null; }
+          if (!editAllowed()) { owner.refuse(UNAVAILABLE); return null; }
+          if (typing.beforePress()) return null;
+          const result = captured && native.commands.bulkTagVisual(captured, category, editAttribution());
+          if (result?.kind === "refused") { typing.refuseCommand(result.reason); return null; }
+          publish();
+          return result?.kind === "written" ? result.hits : 0;
+        } catch (error) {
+          report(error);
+          owner.refuse(UNAVAILABLE);
+          return null;
+        }
+      };
+    },
     capture(matches) {
       if (native.isClosingOrClosed()) return () => null;
       const shown = documentReader.current(), current = native.document();
@@ -72,14 +102,40 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           text = target.cell === "name" ? html : projection(scriptCellOf(html));
           projected.set(key, text);
         }
-        const from = target.cell === "narration" ? native.narrationCaret(target.beat, start, true) : { beat: target.beat, offset: start };
-        const to = target.cell === "narration" ? native.narrationCaret(target.beat, end) : { beat: target.beat, offset: end };
+        const visual = target.cell === "visual";
+        const from = target.cell === "name" ? { beat: target.beat, offset: start } : native.projectedCaret(target.beat, start, visual, true);
+        const to = target.cell === "name" ? { beat: target.beat, offset: end } : native.projectedCaret(target.beat, end, visual);
         if (!from || !to) return null;
+        const matched = text.slice(start, end);
+        const joined = target.cell !== "name" && native.captureJoinedRange(target.beat, visual, start, end);
+        if (joined) {
+          return { target, text: matched, locate: () => {
+            const current = joined.locate();
+            return current && { ...current, before: joined.before,
+              edit: { row: target.beat, cell: target.cell, ...current, projected: true } };
+          } };
+        }
         if (from.beat !== to.beat) return "unsupported";
         const anchor = native.commands.anchorText({ ...target, beat: from.beat }, from.offset, to.offset);
         if (anchor.kind === "anchored") {
-          const intact = native.captureTextIdentity(anchor.range);
-          return intact && { target, range: anchor.range, text: text.slice(start, end), intact };
+          const { range } = anchor, intact = native.captureTextIdentity(range);
+          if (!intact) return null;
+          return { target, text: matched, locate: () => {
+            if (!intact()) return null;
+            const selection = native.resolveTextSelection(range);
+            if (!selection || selection.anchor.target.beat !== range.target.beat || selection.head.target.beat !== range.target.beat) return null;
+            const visualOffset = (point: NativeUndoPoint) => {
+              const shown = native.visualPoint(point.target.beat, point.offset);
+              return shown?.row === target.beat ? shown.offset : null;
+            };
+            const start = target.cell === "narration" ? native.narrationOffset(target.beat, range)
+              : target.cell === "visual" ? visualOffset(selection.anchor) : selection.anchor.offset;
+            const end = target.cell === "narration" ? native.narrationOffset(target.beat, { from: range.to }, -1)
+              : target.cell === "visual" ? visualOffset(selection.head) : selection.head.offset;
+            if (start === null || end === null || end <= start) return null;
+            return { start, end, before: range, range,
+              edit: { row: range.target.beat, cell: target.cell, start: selection.anchor.offset, end: selection.head.offset } };
+          } };
         }
         return target.cell === "visual" && anchor.reason === "range" ? "unsupported" : null;
       });
@@ -93,7 +149,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           if (!editAllowed()) { owner.refuse(UNAVAILABLE); return null; }
           if (typing.beforePress()) return null;
           const hits = index === null ? found : [found[index]];
-          if (hits.some(hit => hit === "unsupported" || index === null && hit?.range.target.cell === "name")) {
+          if (hits.some(hit => hit === "unsupported")) {
             owner.refuse(UNAVAILABLE);
             return null;
           }
@@ -101,13 +157,10 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           const doc = native.document(), rows = new Map(doc.rows.map(row => [row.id, row]));
           const read = new Map<string, MatchSource>();
           const valid = hits.flatMap(hit => {
-            if (!hit || hit === "unsupported" || !hit.intact()) return [];
-            const { range, target } = hit;
-            const selection = native.resolveTextSelection(range);
-            if (!selection || selection.anchor.target.beat !== range.target.beat || selection.head.target.beat !== range.target.beat) return [];
-            const start = target.cell === "narration" ? native.narrationOffset(target.beat, range) : selection.anchor.offset;
-            const end = target.cell === "narration" ? native.narrationOffset(target.beat, { from: range.to }, -1) : selection.head.offset;
-            if (start === null || end === null || end <= start) return [];
+            if (!hit || hit === "unsupported") return [];
+            const current = hit.locate();
+            if (!current) return [];
+            const { target } = hit, { start, end } = current;
             const key = JSON.stringify(target);
             let source = read.get(key);
             if (!source) {
@@ -125,7 +178,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             }
             if (source.text.slice(start, end) !== hit.text ||
               target.cell !== "name" && !source.free.some(piece => piece.start <= start && end <= piece.start + piece.text.length)) return [];
-            return [{ target, start, end, source, range, selection }];
+            return [{ target, source, ...current }];
           });
           if (valid.some(({ source, start, end }) => source.keyedLines.some(line => start < line.end && end > line.start))) {
             owner.refuse(UNAVAILABLE);
@@ -137,14 +190,13 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             publish();
             return 0;
           }
-          const { target, start, end, source, range } = first;
+          const { target, start, end, source, range, before, edit } = first;
           let length = text.length;
           let step;
-          if (index === null) {
-            step = native.commands.replaceAll.withSelection(range, valid.map(({ range, selection }) => ({
-              row: range.target.beat, cell: range.target.cell === "visual" ? "visual" : "narration",
-              start: selection.anchor.offset, end: selection.head.offset
-            })), text);
+          if (index === null || !range) {
+            if (edit.projected) length = replacementInsert(source.cell, start, end, text).length;
+            step = native.commands.replaceAll.withSelection(before, valid.map(({ edit }) => edit), text,
+              index === null ? undefined : editAttribution());
           } else if (target.cell === "name") {
             const name = source.text.slice(0, start) + text + source.text.slice(end);
             if (!name.trim() || [...name].length > 200) { owner.refuse(UNAVAILABLE); return null; }
@@ -157,7 +209,9 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           if (step.result.kind === "refused" || step.result.kind === "recovery") { typing.refuseCommand(step.result.reason); return null; }
           if (step.result.kind === "unchanged") return 0;
           const landing = start + length;
-          const point = target.cell === "narration" ? native.narrationCaret(target.beat, landing) : { beat: target.beat, offset: landing };
+          const point = target.cell === "narration" || edit.projected ? native.projectedCaret(target.beat, landing, target.cell === "visual")
+            : target.cell === "visual" ? { beat: edit.row, offset: edit.start + length }
+            : { beat: target.beat, offset: landing };
           const after = point && native.commands.anchorText({ ...target, beat: point.beat }, point.offset);
           if (after?.kind === "anchored") step.recordAfter(after.range);
           publish();

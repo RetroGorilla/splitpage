@@ -1,0 +1,77 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; window.S=window.__sharedTest; window.bp=(rowId,offset)=>({kind:'beat',rowId,offset}); window.select=(id,a,b)=>W.place({anchor:bp(id,a),head:bp(id,b)}); window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+eval window.loadDoc=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha Bravo Charlie',visualText:'Desk'},{id:'b',audioText:'End',paragraphStart:true}],comments:[]})],'writer-parity.splitpage')); window.snapshot=()=>S.read().peer?S.read().app:F.state(); window.rows=()=>snapshot().rows.map(r=>[r.audioText,r.visualText||'']); window.isRows=expected=>JSON.stringify(rows())===JSON.stringify(expected); window.openVisual=()=>document.querySelector('#wr-visual').click(); window.closeVisual=()=>document.querySelector('.wr-flow-visual-close').click(); window.beat=()=>document.querySelector('.wr-beat[data-id="b"]')
+eval loadDoc('Standalone comparison')
+wait F.state().title==='Standalone comparison'
+click #btn-write
+wait W.on()
+eval select('a',11,6);openVisual()
+expect document.activeElement.classList.contains('wr-flow-visual-text') && snapshot().rows.length===2
+type Drone
+expect isRows([['Alpha ','Desk'],['Bravo','Drone'],[' Charlie',''],['End','']]) && same()
+eval closeVisual()
+key ctrl KeyZ
+expect isRows([['Alpha Bravo Charlie','Desk'],['End','']]) && JSON.stringify(W.selection())===JSON.stringify({anchor:bp('a',11),head:bp('a',6)}) && same()
+key ctrl KeyY
+expect isRows([['Alpha ','Desk'],['Bravo','Drone'],[' Charlie',''],['End','']]) && same()
+eval select('b',0,0)
+press **bold**
+expect beat().querySelector('strong')?.textContent==='bold' && W.selection().head.offset===4
+key ctrl KeyZ
+expect beat().textContent.replace(/\u200b/g,'')==='**bold**End' && W.selection().head.offset===8 && same()
+key ctrl KeyY
+expect beat().querySelector('strong')?.textContent==='bold' && W.selection().head.offset===4 && same()
+press x
+eval window.afterRedoTyping=beat().innerHTML
+eval select('b',0,0)
+press ~~cut~~
+expect beat().querySelector('s')?.textContent==='cut' && W.selection().head.offset===3
+press x
+wait beat().textContent.replace(/\u200b/g,'').startsWith('cutx') && beat().querySelector('s')?.textContent==='cut'
+eval select('b',0,0)
+press *shot*
+expect beat().querySelector('em')?.textContent==='shot' && W.selection().head.offset===4 && same()
+eval loadDoc('Shared comparison')
+wait F.state().title==='Shared comparison'
+eval S.enter(); if(!W.on()) document.querySelector('#btn-write').click()
+wait W.on() && !!S.read().peer
+eval select('a',11,6);openVisual()
+expect document.activeElement.classList.contains('wr-flow-visual-text') && snapshot().rows.length===2
+type Drone
+expect isRows([['Alpha ','Desk'],['Bravo','Drone'],[' Charlie',''],['End','']]) && same()
+eval closeVisual()
+key ctrl KeyZ
+expect isRows([['Alpha Bravo Charlie','Desk'],['End','']]) && JSON.stringify(W.selection())===JSON.stringify({anchor:bp('a',11),head:bp('a',6)}) && same()
+key ctrl KeyY
+expect isRows([['Alpha ','Desk'],['Bravo','Drone'],[' Charlie',''],['End','']]) && same()
+eval select('b',0,0)
+press **bold**
+expect beat().querySelector('strong')?.textContent==='bold' && W.selection().head.offset===4
+key ctrl KeyZ
+expect beat().textContent.replace(/\u200b/g,'')==='**bold**End' && W.selection().head.offset===8 && same()
+key ctrl KeyY
+expect beat().querySelector('strong')?.textContent==='bold' && W.selection().head.offset===4 && same()
+press x
+expect beat().innerHTML===afterRedoTyping
+eval select('b',0,0)
+press ~~cut~~
+expect beat().querySelector('s')?.textContent==='cut' && W.selection().head.offset===3
+press x
+wait beat().textContent.replace(/\u200b/g,'').startsWith('cutx') && beat().querySelector('s')?.textContent==='cut'
+eval select('b',0,0)
+press *shot*
+expect beat().querySelector('em')?.textContent==='shot' && W.selection().head.offset===4 && same()
+eval select('a',4,1);openVisual()
+expect S.nativePeer.type('a',0,'X').kind==='written'
+wait rows()[0][0]==='XAlpha ' && same()
+type Peer shot
+expect rows().slice(0,3).map(r=>r.join('/')).join('|')==='XA/Desk|lph/Peer shot|a /' && same()
+eval closeVisual()
+key ctrl KeyZ
+expect rows()[0].join('/')==='XAlpha /Desk' && W.selection().anchor.offset===5 && W.selection().head.offset===2 && same()
+eval select('a',5,2);openVisual()
+expect S.nativePeer.type('a',3,'Y').kind==='written'
+wait rows()[0][0]==='XAlYpha ' && same()
+type Outdated
+expect rows()[0].join('/')==='XAlYpha /Desk' && !rows().some(r=>r[1]==='Outdated') && document.querySelector('.wr-flow-visual-box').hidden && same()

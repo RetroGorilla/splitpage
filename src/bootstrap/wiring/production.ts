@@ -110,8 +110,10 @@ export function mountTagPanelsFeature(): TagPanelMount {
 
 export const stopTagPanelsFeature = panelState.stop;
 
+export const currentTagPanels = panelState.owner;
+
 export function tagPanelActions() {
-  return panelDefinitions(panelState.owner, portScreen, portPanels);
+  return panelDefinitions(panelState.owner, portScreen, { close: portPanels.close });
 }
 
 export function mountTagsFeature(): ReturnType<typeof mountTags> {

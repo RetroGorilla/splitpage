@@ -11,7 +11,7 @@ import { fileTitleCommand, titleCommand } from "../../../src/application/command
 import { documentIdStamp, editStamp } from "../../../src/application/commands/save-stamps.ts";
 import { initializeFlowParagraphs, standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { rewriteCellsCommand } from "../../../src/application/commands/document-edit.ts";
-import { deleteTagsCommand, gearQuickAddCommand, retagCommand, tagCellsCommand } from "../../../src/application/commands/production-records.ts";
+import { deleteTagsCommand, gearQuickAddCommand, renameTagCommand, retagCommand, tagCellsCommand } from "../../../src/application/commands/production-records.ts";
 import { recordCommandRun } from "../../../src/application/commands/shared-records.ts";
 import { SHARED_SESSION_DISABLED } from "../../../src/application/session/ports.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
@@ -45,7 +45,8 @@ const factories: Record<string, (doc: DocumentView) => Command> = {
   titleCommand: () => titleCommand("Changed"),
   fileTitleCommand: doc => fileTitleCommand({ before: { title: doc.title, titleOrigin: doc.titleOrigin, titleVersion: doc.titleVersion }, title: "Changed", titleOrigin: "file", titleVersion: undefined }),
   tagCellsCommand: () => tagCellsCommand("tag", rewrites, { cat: "prop", name: "Cup" }, stamps),
-  retagCommand: () => retagCommand({ cat: "prop", name: "Cup" }, "Mug", rewrites, stamps),
+  retagCommand: () => retagCommand(rewrites, stamps),
+  renameTagCommand: () => renameTagCommand({ cat: "prop", name: "Cup" }, "Mug", () => ({ rewrites: rewrites(), updated: 1, blocked: null, cascade: [] }), stamps),
   rewriteCellsCommand: () => rewriteCellsCommand("rewrite", rewrites, stamps, { needs: "edit", stamped: true }),
   importRowsCommand: () => importRowsCommand({ rows: [{ id: "R3", audioText: "Imported" }], replace: false, scan: () => { assert.fail("import scanned"); } }, stamps).command,
   restoreConflictCommand: () => restoreConflictCommand("C1", { kind: "title", title: "Changed" }, stamps),

@@ -1064,7 +1064,10 @@ for (const peerAction of ["edit", "remove"] as const) {
       assert.equal(banner.hidden, true);
       assert.deepEqual(collaborationSnapshot().offlineClashes, []);
     } else {
-      while (collaborationSnapshot().localPending) await delay(10, undefined, { signal: t.signal });
+      await kit.until(() => {
+        const { localPending, relay } = collaborationSnapshot();
+        return relay.firstSyncDone && relay.pendingChangeCount === 0 && !localPending || undefined;
+      });
       const rows = [{ id: "r1", audioText: "A new document" }];
       const file = new File([JSON.stringify({ schema: 2, title: "Replacement", rows })], "replacement.splitpage");
       await openDocument({ kind: "file", file, handle: null });

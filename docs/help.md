@@ -9,9 +9,32 @@ Scripts save as plain Markdown (`.md`) you can open anywhere, or as
 `.splitpage` files. Splitpage runs in a browser or as a
 [desktop app](#desktop-app) for Windows.
 
-## What's new in 0.6.0
+## What's new in 0.7.0
 
 The instructions below describe this release.
+
+- **Four views.** **Write**, **Split**, **Production** and **Post** sit in
+  the middle of the top bar.
+- **Production and Post workspace.** Full-width sheets for items, B-roll,
+  prep, the shoot, people, packing and post work, with inspectors and CSV
+  export. In tables you can move and resize columns. Click a beat or scene in
+  the rundown to show only what it needs.
+- **Paths and links on items.** Give a post item a file path
+  or a link. In the desktop app, **Browse…** picks a file and you can open
+  its folder.
+- **Beat sidekick.** **Beat** in the top bar shows what the current beat
+  needs, including its open comments. The second tab shows comments across
+  the script.
+- **Shared scripts.** Rich cut, copy and paste, formatting, links and Find
+  replacement now work in shared scripts.
+- **Calmer top bar.** The save status is a symbol, the filmed count lives in
+  the rundown, and the top bar stays still when you switch views.
+- **Wrap symbols.** `^Maya^` makes a Cast tag and `|rain|` a Music/SFX tag,
+  only when the symbols touch the words.
+- Many fixes to Word, CSV and Markdown imports and exports, titles, file
+  names, gallery limits, Find and undo.
+
+## What's new in 0.6.0
 
 - **Saved to server.** A shared script says **Saved to server** once the
   relay confirms your changes. **Leave** warns you if it hasn't yet.
@@ -464,16 +487,15 @@ Each beat is a row: **Visual** on the left, **Audio** on the right.
   dragged beat on it to move the beat. **Minimise rundown**, at the strip's
   right edge, shrinks it to a thin strip; **Show rundown**, or a click
   anywhere on the strip, brings it back.
-- **The header's buttons**: **Production**, **Gear**, **B-roll** and
-  **Comments** open their panels; **Write** and **Present** are the two other
-  ways to see it. In a narrower window the panel buttons shrink to their icons
-  and counts, and Write to its icon. Point at one,
-  or <kbd>Tab</kbd> to it, and its name slides out over its neighbours.
+- **The header's buttons**: choose **Write** for flowing narration, **Split**
+  for the two columns, or **Production** and **Post** for the breakdown.
+  **Beat** opens the sidekick beside the script. The magnifier opens **Search**
+  (<kbd>Ctrl</kbd>+<kbd>K</kbd>). Point at the save symbol to read its status.
 - **Beat status**: click the lamp in the beat's gutter to cycle **To do →
   Ready → Filmed**.
-- **Hide filmed beats**: the switch beside the filmed count in the header
-  (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>) collapses Filmed beats into a
-  thin strip. Click the strip to see them.
+- **Hide filmed beats**: the rundown shows how many beats are filmed. In **Split**,
+  the **Hide filmed** switch in the header (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>)
+  collapses filmed beats into a thin strip. Click the strip to see them.
 - **Undo and redo**: <kbd>Ctrl</kbd>+<kbd>Z</kbd> and
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (or
   <kbd>Ctrl</kbd>+<kbd>Y</kbd>) work on the whole script from anywhere in it.
@@ -534,8 +556,8 @@ count.
 **Write** in the header opens the Audio column as one flowing document that
 types like a word processor, for when the job is writing narration. A
 paragraph holds one or more beats running together, and a small number marks
-each beat. Its tools sit along the top, under the title, and **Close** (or
-<kbd>Esc</kbd>) is beside **Save**.
+each beat. Its tools sit along the top, under the title. Choose **Split** or
+press <kbd>Esc</kbd> to return to the two columns.
 
 - <kbd>Enter</kbd> starts a new beat, <kbd>Enter</kbd> again starts a new
   paragraph, and <kbd>Shift</kbd>+<kbd>Enter</kbd> is a line break.
@@ -592,8 +614,8 @@ A cue is its own small line in the Music/SFX colour, with a note in front,
 so your eye skips it while reading. It is **never on the teleprompter**
 (a pause for the sound is a stage direction's job), doesn't count toward
 the read time, and is left out of the narration export. The script exports
-print it as its own line. Each cue is an item in the Production panel's
-**Music & SFX** list, named by the words after the colon (a tag or a stage
+print it as its own line. Each cue is an item in **Post ▸ Music & SFX**,
+named by the words after the colon (a tag or a stage
 direction on the line is not part of the name), with its own status and
 owner like any tag. Edit the cue's words and its item follows, keeping its
 status.
@@ -603,7 +625,7 @@ status.
 - **Leave one**: select text and press the comment button (the speech
   bubble) in the formatting toolbar. The words get a dotted underline and a
   number.
-- **The Comments panel** shows one card per thread. Click a card to jump to
+- Open **Beat** and choose **Comments** to see one card per thread. Click a card to jump to
   its words. **Write a reply…** replies, **Resolve** closes the thread,
   **Assign** hands it to someone, and **⋯ ▸ Delete** deletes it.
 - **Filter** with the **Open / Resolved / All** tabs and the person menu, and
@@ -682,9 +704,11 @@ picture back as it was. Saving is one step of the script's undo, so
 
 ### Presenting
 
-**Present** in the header opens the teleprompter. In the desktop app, the
-dropdown beside it offers **Present ▸ Present in browser…** to open a read-only
-teleprompter in your default browser, with the desktop app doing the listening.
+**Present** opens the teleprompter: run it from Search (the magnifier at the
+right of the header, or <kbd>Ctrl</kbd>+<kbd>K</kbd>) or the desktop **View** menu. On a
+phone it is the header's play button. In the desktop app, **Present in browser…**
+opens a read-only teleprompter in your default browser, with the desktop app
+doing the listening.
 Save the script first. This replaces the old Chromium speech-recognition option.
 
 - <kbd>Space</kbd> plays and pauses, <kbd>↑</kbd> / <kbd>↓</kbd> change the
@@ -712,7 +736,7 @@ margin, so a session can pick up "from 14". **Include stage directions** puts th
 
 ## Tagging and the production breakdown
 
-Tag things in the script and they appear in the **Production** panel, with
+Tag things in the script and they appear in **Production** or **Post**, with
 every beat they're in. While you type a tag you've used before,
 <kbd>Tab</kbd> accepts the completion Splitpage offers.
 
@@ -734,7 +758,7 @@ colon, or select the words and press **Tag**.
 icon before each tag as well as its colour: a box for a prop, a pin for a
 location, a person for cast, a sparkle for VFX, a note for music and sound,
 a camera for gear. It helps when the colours are hard to tell apart, for
-example in greyscale. The icons also show in the Production and Gear panels
+example in greyscale. The icons also show in the breakdown
 and on the tagging reference. They are never part of your text, so copying,
 exports and read times stay the same, and the teleprompter leaves them out.
 
@@ -749,6 +773,15 @@ shortcut beside each category. Click a category to start the same open tag at
 your saved caret. <kbd>Esc</kbd> or a click outside closes the menu without
 changing the script. With selected words, choosing a category labels those words.
 To type inside a finished tag, open it with **Edit tag** first.
+
+In the Audio column or Writer narration, select words and press **Tag** to
+choose a category and a name. For Prop, Location, Cast and Gear, the tagged
+words are the item's name: when the name differs from the selected words by
+more than letter case, the words are replaced with it. Select "mugs", choose
+Prop and **blue mug**, and the script reads `blue mug`. **Label every matching
+mention** does the same for each mention. One <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+brings your words back and removes the label. Music/SFX and VFX labels keep
+your words.
 
 - <kbd>Tab</kbd> (on a phone, tap the note under the box) makes them one
   tag.
@@ -793,50 +826,51 @@ clipboard, Undo and merge retain the nesting. Tags must fit completely inside
 one another; a selection that crosses a tag boundary is refused. Editor Find
 and replace still skips tagged words.
 
-### The Production panel
+### Production and Post
 
-**The Production panel** offers **Scene prep**, **Category**, **Person**,
-**Beat**, **Shoot** and **By scene**. Category and Person show a table:
-**Item · Status · Beats · Owner**. Click a beat number to jump to it.
+Choose **Production** for on-set work. **Items** groups the breakdown by
+category. **People** groups it by owner. **Prep** shows what each beat needs,
+**Shoot** groups work by location, **Packing** lists gear and **B-roll**
+lists shots.
 
-- **Open an item**: click its name in the panel. Clicking a tag in the script
-  offers **Edit tag** for that occurrence. Set the item's
-  **Status**, **Assigned to** (**Add person** adds a name), and **Notes &
-  links**. **⋯** has **Rename** and **Remove label** / **Delete from list**.
-- **Status**: **Needed → Sourcing → Have it → Returned**. Click the status to
-  step it on. "Returned" also means finished with, for a location or VFX
-  shot.
-- **Several at once**: <kbd>Ctrl</kbd>+click items (<kbd>Shift</kbd>+click
-  for a run) to assign, set status or delete them together. Deleting removes
-  their tags from the script too; the words stay. <kbd>Esc</kbd> clears the
-  selection.
-- **Group** by category, person, beat or scene, or **Shoot** to see beats grouped
-  by location, then scene, with what each needs. Shoot's beat cells wrap to fit
-  the panel; filmed beats have a fill and tick, and the current beat has its own
-  outline. Its count reads, for example, **7 of 18 filmed**, beside the duration.
+Choose **Post** for **All post**, **VFX & graphics** or **Music & SFX**.
+**Assets & paths** lists post items that have a file path or link.
+
+- **Open an item**: click its row to open the inspector beside the sheet.
+  Set its **Status** or **Owner**, edit its notes, or click a beat under
+  **Mentions in script** to jump there. To change several items' status at once,
+  choose **Select** and pick their rows.
+- **File path / link**: type a path or paste a web link in a post item's
+  inspector. An on-set item with a saved path also shows this field.
+  In the desktop app, **Browse…** picks a file and **Open** shows
+  it in File Explorer or Finder. For a web link, **Open** opens the browser.
+- **Columns**: drag a table heading to move the column. Drag its edge to
+  change its width. The layout is kept on this device. **Reset columns**
+  restores the original layout.
+- **CSV** exports the full breakdown, or the shot list from **B-roll**.
+  **Print** prints the on-set or post breakdown by category, the gear
+  checklist from **Packing**, or the shot list from **B-roll**.
 - **Untagged mentions**: write the name of something already tracked in
   the Visual column without tagging it, and it gets a dotted underline and a
   **Tag** offer. <kbd>Tab</kbd> takes it, <kbd>Esc</kbd> waves it off.
-  To tag them all at once, open the item and press **Tag all N mentions**.
+  To tag them all at once, open the item and choose **Tag all** followed by the count.
 - **Not in script**: deleting a tag from the script keeps the item, flagged,
   until you delete it.
-- **Export** it with the panel's **CSV** button, or File ▸ Export… ▸
-  Breakdown. PDF, Word and Markdown exports include the breakdown too.
 
 ### Scene prep and scene grouping
 
-**Scene prep** opens a scene-and-beat outline in Production. Expand a scene and
-beat to see its tagged requirements, change status or owner, or open an item's
-notes. Renaming an item with its detail open keeps the detail open and focus on
-the item. The ready button marks an item **Have it**; already-ready requirements
-can be expanded separately. Filmed beats can be shown again from the outline.
+In **Production ▸ Prep**, expand a beat under its scene to see the items it
+needs. Change an item's status or owner there, or click its name for notes.
+Choose **Show filmed** to include a scene's filmed beats. **Go to beat**
+takes you back to the script.
 
-**By scene** is also available in Production, Gear, B-roll and Comments. Each
-scene appears in script order, including automatic Scene A when present.
-Production and Gear list an item once in every scene that mentions it. These
-are the same items: changing one updates its other appearances. Entries without
-a current beat follow under **No scene**. Grouping is remembered separately for
-each panel on this device and changes no script data or export order.
+In **Production** or **Post**, click a beat or scene in the rundown to show
+only its work. The filter stays as you switch sheets. Click the same beat or
+scene again, or choose **Clear**, to see everything.
+
+Beside the script, **Beat** shows the current beat's on-set items, B-roll,
+post items and open comments. Click an entry for its details. Choose the
+**Comments** tab for threads across the script.
 
 ### Assigning with @Name
 
@@ -849,33 +883,24 @@ for its owner. The chip stays out of narration and read-time estimates.
 
 ### Gear
 
-**Gear** in the header lists equipment: cameras, mics, lights. Gear that's
-never written in the script goes in the **Add gear** box at the foot of the
-panel, one item per line; press **Update list**. **List**, **Beat** or **By scene**
-changes the view. **Packing list** prints a checklist with a box for going
-out and one for coming back, and lines to sign.
+Open **Production ▸ Packing** for cameras, mics and lights. Gear tagged in
+the script appears under **From script**. Choose **Add off-script gear** for
+equipment you need to bring even if no beat mentions it. **Print** makes a
+checklist for packing the gear and checking it back in.
 
 ### B-roll
 
 Start a line in the **Visual** column with `B-roll:` and it becomes a shot
-on the **B-roll** list. Lines under it, up to the next marker, are its
-description.
+on the **Production ▸ B-roll** sheet. Lines under it, up to the next marker,
+are its description.
 
-- **Mark a shot done**: tick its box.
-- **Filter** with **All / To film / Flagged / Filmed**, and group by beat,
-  scene or location, or choose **Not grouped**.
-- **Open a shot** to set its location, who's getting it, its props, a note,
-  or **Flag for reshoot**. **⋯** has **Rename in script** and **Delete from
-  list**.
-- **Props**: a prop tagged in a shot's lines counts for it. Add others with
-  **Add prop**.
-- **Several at once**: <kbd>Ctrl</kbd>+click or <kbd>Shift</kbd>+click shots,
-  then mark, assign, move or flag them together.
-- **Add a shot** at the foot of the panel for one the script doesn't have.
-- **The shot list**: the arrows button beside the panel's **×** opens every
-  shot on one page, grouped by location, beat or person, with **CSV** and
-  **Print shot list**, which prints it as you see it there. **← Script** or
-  <kbd>Esc</kbd> goes back.
+- Choose **By beat**, **By location** or **By prop** to group the shots.
+  Type straight into the **Notes** column to add a reminder.
+- Click a shot to open its inspector. Set its location and owner, choose
+  **Add prop**, mark it **Filmed**, or choose **Flag reshoot**.
+- Choose **Select** to mark several shots filmed together.
+- Choose **+ Add B-roll shot** for a shot that has no line in the script.
+  **CSV** exports the shot list and **Print** prints it.
 
 ## Saving your script
 
@@ -1076,8 +1101,9 @@ commands…**, and below it:
 
 Two full-width rows along the bottom: **Settings**, and **Help**, which opens User
 guide, Take the tour, Getting started…, Tagging reference and About
-Splitpage. Export and Import app data live in **Settings ▸ Data**. Hide filmed
-beats, Minimise rundown and Present in browser are beside their header controls.
+Splitpage. Export and Import app data live in **Settings ▸ Data**. **Hide filmed**
+is in the **Split** header and **Minimise rundown** is at the right of the rundown.
+In the desktop app, **Present in browser…** is in **Search** and the **View** menu.
 An item that can't work right now says why.
 
 ### Keyboard shortcuts
@@ -1102,7 +1128,7 @@ An item that can't work right now says why.
 
 ### Search commands
 
-Press <kbd>Ctrl</kbd>+<kbd>K</kbd>, or click the search box in the header,
+Press <kbd>Ctrl</kbd>+<kbd>K</kbd>, or click the magnifier at the right of the header,
 and type part of what you want: *pdf*, *gear*, *history*, *teleprompter*.
 <kbd>↑</kbd> / <kbd>↓</kbd> choose, <kbd>Enter</kbd> runs, <kbd>Esc</kbd>
 closes. With nothing typed, your recent commands come first, then the
@@ -1155,7 +1181,7 @@ Double-clicking a `.splitpage` file opens it here.
   - **Privacy & security ▸ Microphone**: desktop apps may use it.
   - **Time & language ▸ Speech**: a recogniser for your language is
     installed.
-- **Present in browser…** (the menu beside Present,
+- **Present in browser…** (desktop **View** menu or
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) opens a read-only
   teleprompter in your default browser, any browser, with the desktop app
   doing the listening. Save the script first. The desktop relay's microphone

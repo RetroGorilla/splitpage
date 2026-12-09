@@ -96,7 +96,7 @@ expect document.querySelectorAll('#rows .audio-cell .audio-cue').length === 2
 expect rd(0).textContent == 0:04
 expect rd(1).textContent == 0:01
 
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 sleep 300
 expect document.querySelectorAll('#prompter-content .audio-cue').length === 0
@@ -107,7 +107,7 @@ shot 219-cue-prompter
 jsclick #pp-close
 wait document.getElementById('prompter').hidden
 
-click #btn-production
+eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 wait !document.getElementById('production-panel').hidden
 sleep 400
 jsclick #production-panel .prep-requirements-toggle

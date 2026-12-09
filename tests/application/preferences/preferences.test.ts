@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WRITER_SIZE_MAX, WRITER_SIZE_MIN, createPreferences, settingsAppData } from "../../../src/application/preferences/preferences.ts";
 import type { AppDataPref, PreferenceChange } from "../../../src/application/preferences/preferences.ts";
+import { TABLE_COLUMN_LAYOUTS_KEY, TABLE_COLUMN_WIDTH_MAX } from "../../../src/application/preferences/table-column-layout.ts";
 import type { KeyValueStorage } from "../../../src/application/recovery/conflict-stash.ts";
 
 function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string> } {
@@ -40,6 +41,53 @@ test("app data adds missing panel choices while preserving each local choice", (
   assert.equal(prefs.panelGrouping("gear"), "recent");
 });
 
+test("app data imports only usable table column layout fields and widths", () => {
+  const { prefs, storage } = setup();
+  const tableColumnLayouts = `{
+    "gear": {
+      "order": ["notes", 4, null, {}, "name"],
+      "widths": {"name": 1, "notes": ${TABLE_COLUMN_WIDTH_MAX}, "aboveMax": ${TABLE_COLUMN_WIDTH_MAX + 1},
+        "infinite": 1e999, "negative": -1, "zero": 0, "text": "25", "nullWidth": null},
+      "extra": true
+    },
+    "production": {"order": "name", "widths": {"name": 120.5}},
+    "broll": {"order": ["name"], "widths": [120]},
+    "empty": {"order": [null], "widths": {"name": 0}},
+    "array": [],
+    "scalar": true,
+    "nullEntry": null
+  }`;
+  assert.deepEqual(prefs.appDataImport({ tableColumnLayouts }, settingsAppData()), ["tableColumnLayouts"]);
+  assert.deepEqual(JSON.parse(storage.getItem(TABLE_COLUMN_LAYOUTS_KEY) ?? ""), {
+    gear: { order: ["notes", "name"], widths: { name: 1, notes: TABLE_COLUMN_WIDTH_MAX } },
+    production: { widths: { name: 120.5 } },
+    broll: { order: ["name"] }
+  });
+});
+
+test("app data ignores corrupt or empty table column layout preferences", () => {
+  const { prefs, storage } = setup();
+  for (const tableColumnLayouts of [null, {}, 42, "{", "null", "[]", "true", "{}", '{"gear":{}}']) {
+    assert.deepEqual(prefs.appDataImport({ tableColumnLayouts }, settingsAppData()), []);
+    assert.equal(storage.getItem(TABLE_COLUMN_LAYOUTS_KEY), null);
+  }
+});
+
+test("app data adds missing table layouts without replacing local choices or assigning prototypes", () => {
+  const { prefs, storage } = setup();
+  storage.setItem(TABLE_COLUMN_LAYOUTS_KEY, '{"gear":{"order":["name"]}}');
+  const tableColumnLayouts = '{"gear":{"order":["notes"]},"__proto__":{"widths":{"__proto__":180}}}';
+  assert.deepEqual(prefs.appDataImport({ tableColumnLayouts }, settingsAppData()), ["tableColumnLayouts"]);
+  const saved = JSON.parse(storage.getItem(TABLE_COLUMN_LAYOUTS_KEY) ?? "");
+  assert.deepEqual(saved, {
+    gear: { order: ["name"] },
+    ["__proto__"]: { widths: { ["__proto__"]: 180 } }
+  });
+  assert.equal(Object.getPrototypeOf(saved), Object.prototype);
+  assert.equal(Object.getPrototypeOf(saved["__proto__"].widths), Object.prototype);
+  assert.deepEqual(prefs.appDataImport({ tableColumnLayouts }, settingsAppData()), []);
+});
+
 test("old Comments grouping migrates to the sort preference without changing other panels", () => {
   const { prefs, storage } = setup();
   storage.items.set("splitpage-panel-grouping", '{"broll":"by-scene","comments":"recent"}');
@@ -56,6 +104,18 @@ test("a legacy B-roll grouping moves into the per-panel preference without dupli
   assert.equal(prefs.panelGrouping("broll"), "location");
   assert.deepEqual(JSON.parse(storage.items.get("splitpage-broll-view") || ""), { filter: "shot", pageGroup: "person" });
   assert.deepEqual(JSON.parse(storage.items.get("splitpage-panel-grouping") || ""), { broll: "location" });
+});
+
+test("B-roll panel grouping accepts prop alongside existing modes and migrates legacy prop grouping", () => {
+  const { prefs, storage } = setup();
+  prefs.setPanelGrouping("broll", "prop");
+  assert.equal(prefs.panelGrouping("broll"), "prop");
+  const legacy = setup();
+  legacy.storage.items.set("splitpage-broll-view", '{"filter":"all","group":"prop","pageGroup":"prop"}');
+  assert.equal(legacy.prefs.panelGrouping("broll"), "prop");
+  assert.deepEqual(JSON.parse(legacy.storage.items.get("splitpage-broll-view") || ""), { filter: "all", pageGroup: "prop" });
+  assert.deepEqual(JSON.parse(legacy.storage.items.get("splitpage-panel-grouping") || ""), { broll: "prop" });
+  assert.equal(storage.items.get("splitpage-panel-grouping"), '{"broll":"prop"}');
 });
 
 test("the stored keys keep the 3.x names, and each key maps back to its preference", () => {
@@ -265,7 +325,8 @@ test("the settings carried by Export app data keep their names, keys, order and 
     ["rundownMin", "splitpage-rundown-min"],
     ["videoThumbs", "splitpage-video-thumbs"],
     ["tagIcons", "splitpage-tag-icons"],
-    ["scriptScale", "splitpage-script-scale"]
+    ["scriptScale", "splitpage-script-scale"],
+    ["tableColumnLayouts", TABLE_COLUMN_LAYOUTS_KEY]
   ]);
   const valid = (name: string, value: string): boolean => settingsAppData().filter((p) => p.name === name)[0]?.valid(value) ?? false;
   assert.deepEqual(["system", "light", "dark", "dim"].map((v) => valid("theme", v)), [true, true, true, false]);
@@ -515,7 +576,7 @@ test("comments writes still announce when storage is unavailable", () => {
 
 test("app data owns comments sort validation, announces imports and preserves the export bytes", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null}');
+  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null}');
   for (const commentsSort of ["unknown", "Recent", "", 1, null]) {
     assert.deepEqual(prefs.appDataImport({ commentsSort }, []), []);
   }

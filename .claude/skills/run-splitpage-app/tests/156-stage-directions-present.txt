@@ -31,7 +31,7 @@ expect rd(2).textContent === ''
 expect document.getElementById('runtime-total').textContent == 0:07
 
 # --- the teleprompter: shown in place, never a word to hear -----------------
-click #btn-present
+jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 sleep 300
 expect document.querySelectorAll('#prompter-content .stage-dir').length === 3

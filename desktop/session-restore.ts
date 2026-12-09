@@ -24,8 +24,22 @@ function createSessionRestore({
     return { kind: "blank" };
   }
 
-  function indexDraftPath(tabId: string, filePath: unknown) {
+  function heldElsewhere(filePath: unknown, tabId: string, fileTabPaths: ReadonlySet<string>) {
+    if (typeof filePath !== "string" || !filePath) return false;
+    const key = pathKey(filePath);
+    const owner = pathToTabId.get(key);
+    return fileTabPaths.has(key) || (!!owner && owner !== tabId && tabs.has(owner));
+  }
+
+  function draftSource(source: DesktopMainTab["source"], listing: ReturnType<typeof draftsList>[number], fileTabPaths: ReadonlySet<string>): DesktopMainTab["source"] {
+    const claimed = (source.kind === "file" && heldElsewhere(source.absPath, listing.tabId, fileTabPaths))
+      || heldElsewhere(listing.filePath, listing.tabId, fileTabPaths);
+    return claimed ? { kind: "blank" } : source;
+  }
+
+  function indexDraftPath(tabId: string, filePath: unknown, fileTabPaths: ReadonlySet<string>) {
     if (typeof filePath !== "string" || !filePath || !path.isAbsolute(filePath)) return;
+    if (heldElsewhere(filePath, tabId, fileTabPaths)) return;
     claimRoutingKey(pathToTabId, pathKey(filePath), tabId);
   }
 
@@ -34,6 +48,9 @@ function createSessionRestore({
     const drafts = (draftInit && Array.isArray(draftInit.drafts) ? draftInit.drafts : draftsList())
       .filter((d) => d && d.status !== "unsupported");
     const draftByTab = new Map(drafts.map((d) => [d.tabId, d]));
+    const fileTabPaths = new Set(persisted.windows.flatMap((w) => w.tabs)
+      .filter((t) => t.source.kind === "file" && !draftByTab.has(t.tabId) && !(restoreShared && t.shared))
+      .map((t) => pathKey((t.source as Extract<DesktopMainTab["source"], { kind: "file" }>).absPath)));
     hadPriorSession = persisted.windows.some((w) => w.tabs.some((t) => t.source.kind !== "blank"))
       || drafts.length > 0;
 
@@ -61,7 +78,7 @@ function createSessionRestore({
           }
 
           if (listing) {
-            const source = pt.source.kind === "blank" ? draftSourceFromListing(listing) : pt.source;
+            const source = draftSource(pt.source.kind === "blank" ? draftSourceFromListing(listing) : pt.source, listing, fileTabPaths);
             const tab = createTab(rec.id, {
               tabId: pt.tabId,
               source,
@@ -71,7 +88,7 @@ function createSessionRestore({
             });
             if (!tab) continue;
             if (draftStore()) { try { (draftStore() as NonNullable<ReturnType<typeof draftStore>>).hold(tab.id); } catch { } }
-            indexDraftPath(tab.id, listing.filePath);
+            indexDraftPath(tab.id, listing.filePath, fileTabPaths);
             placed.add(tab.id);
             continue;
           }
@@ -83,10 +100,11 @@ function createSessionRestore({
           }
 
           if (pt.source.kind === "file") {
-            let exists = false;
-            try { exists = fs.statSync(pt.source.absPath).isFile(); } catch { exists = false; }
-            if (!exists) {
-              skipped.push({ name: path.basename(pt.source.absPath), reason: "missing" });
+            let problem: "missing" | "unreadable" | null = null;
+            try { if (!fs.statSync(pt.source.absPath).isFile()) problem = "unreadable"; }
+            catch (err) { problem = (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "missing" : "unreadable"; }
+            if (problem) {
+              skipped.push({ name: path.basename(pt.source.absPath), reason: problem });
               continue;
             }
             const tab = createTab(rec.id, {
@@ -109,7 +127,7 @@ function createSessionRestore({
         if (!target) continue;
         const index = listing.placement && Number.isInteger(listing.placement.index)
           ? listing.placement.index : undefined;
-        const orphanSource = draftSourceFromListing(listing);
+        const orphanSource = draftSource(draftSourceFromListing(listing), listing, fileTabPaths);
         const tab = createTab(target.id, {
           tabId: listing.tabId,
           source: orphanSource,
@@ -119,7 +137,7 @@ function createSessionRestore({
         });
         if (!tab) continue;
         if (draftStore()) { try { (draftStore() as NonNullable<ReturnType<typeof draftStore>>).hold(tab.id); } catch { } }
-        indexDraftPath(tab.id, listing.filePath);
+        indexDraftPath(tab.id, listing.filePath, fileTabPaths);
         placed.add(tab.id);
       }
 

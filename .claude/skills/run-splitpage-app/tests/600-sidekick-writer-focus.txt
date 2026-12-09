@@ -1,0 +1,48 @@
+# The Beat sidekick opened over the writer keeps keyboard focus: the writer's
+# focus trap lets Tab move through the panel, the inspector's Esc backs out
+# without closing the writer, and Esc with nothing to back out of still closes it.
+# The page's own scroll bar stays hidden while the writer is open beside the panel.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; var tag='<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Umbrella" contenteditable="false">umbrella</span>'; F.openFile(new File([JSON.stringify({schema:5,title:'Beat focus',paragraphsDecided:true,productionTags:[{id:'t_umbrella',cat:'prop',name:'Umbrella',notes:'',status:'need',owner:''}],rows:[{id:'r0',visualText:'An '+tag+' in the rain',audioText:'Rain all day.'},{id:'r1',visualText:'Street',audioText:'Then it stops.'}],comments:[]})],'beat-focus.splitpage'))
+wait F.state().title === 'Beat focus'
+eval window.inBeat = function () { return !!document.activeElement && !!document.activeElement.closest('#beat-panel'); }; true
+click #btn-write
+wait W.on()
+sleep 300
+expect W.on() && document.getElementById('beat-panel').hidden && document.getElementById('comments-panel').hidden
+jsclick #wr-close
+wait !W.on()
+caret #rows .cell-editable[data-id="r0"][data-field="visualText"]
+jsclick #btn-sidekick
+wait !document.getElementById('beat-panel').hidden && !!document.querySelector('#beat-panel-body .sk-row')
+click #btn-write
+wait W.on()
+sleep 300
+expect W.on() && !document.getElementById('beat-panel').hidden && document.getElementById('comments-panel').hidden
+expect getComputedStyle(document.documentElement).overflowY === 'hidden' && document.documentElement.clientWidth === innerWidth
+click #beat-panel [data-sidekick-tab="comments"]
+wait !document.getElementById('comments-panel').hidden && document.getElementById('beat-panel').hidden
+click #comments-panel [data-sidekick-tab="beat"]
+wait !document.getElementById('beat-panel').hidden && !!document.querySelector('#beat-panel-body .sk-row')
+expect W.on() && document.getElementById('comments-panel').hidden
+click #beat-panel-body .sk-row
+wait !!document.querySelector('#beat-panel-body [data-inspector="back"]')
+eval document.querySelector('#beat-panel-body [data-inspector="back"]').focus(); true
+sleep 100
+expect inBeat()
+key Tab
+sleep 100
+expect inBeat() && document.activeElement.getAttribute('data-inspector') !== 'back'
+key Escape
+wait !document.querySelector('#beat-panel-body [data-inspector="back"]') && !!document.querySelector('#beat-panel-body .sk-row')
+expect W.on() && !document.getElementById('beat-panel').hidden
+eval document.querySelector('#beat-panel-body .sk-row').focus(); true
+sleep 100
+expect inBeat()
+key Escape
+wait !W.on()
+expect getComputedStyle(document.documentElement).overflowY !== 'hidden'
+quit

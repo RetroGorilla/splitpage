@@ -93,15 +93,14 @@
   font-size: 13px;
   color: var(--text-faint);
 }
+.doc-meta:not(:has(> :not([hidden]))) { display: none; }
 .doc-title:focus ~ .doc-meta { flex-shrink: 1000; }
-.doc-meta > :not([hidden]) ~ :not([hidden])::before {
-  content: "·";
-  color: var(--text-faint);
-  margin: 0 var(--space-8);
-}
-.doc-meta .file-chip,
-.doc-meta .identity-chip,
-.doc-meta .stat-chip {
+.doc-meta .file-chip {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: 0;
   border-radius: 0;
   background: none;
@@ -110,43 +109,25 @@
   font-size: inherit;
   color: inherit;
 }
-.doc-meta .file-chip,
-.doc-meta .stat-chip {
-  display: block;
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@media (min-width: 761px) {
-  .doc-meta {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, max-content)) max-content minmax(40px, max-content) auto;
-    min-width: auto;
-  }
-  .doc-meta #progress-chip { grid-column: 2; }
-  .doc-meta .hide-shot-switch { grid-column: 3; }
-  .doc-meta .identity-chip { grid-column: 4; min-width: 0; overflow: hidden; }
-  .doc-meta #identity-name { min-width: 0; }
-}
 .btn.cmdk-trigger {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
-  height: 32px;
-  padding: 0 5px 0 9px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-faint);
-  font-size: 13px;
-  line-height: 16px;
-  font-weight: 450;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
   cursor: pointer;
 }
-.btn.cmdk-trigger .btn-icon { color: var(--text-dim); }
-.btn.cmdk-trigger .mi-keys { margin-left: 18px; }
-.btn.cmdk-trigger:hover { border-color: var(--border-strong); background: var(--surface); color: var(--text-dim); }
-.btn.cmdk-trigger:hover .mi-keys kbd { color: var(--text); }
+.btn.cmdk-trigger .mi-keys { display: none; }
+.cmdk-trigger .btn-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.btn.cmdk-trigger:hover { background: var(--hover); border-color: var(--border); color: var(--text); }
 .btn.cmdk-trigger:active { transform: none; }
 .btn.cmdk-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .btn-group { display: flex; align-items: center; }
@@ -227,25 +208,6 @@
               color var(--dur-fast) var(--ease-standard),
               padding var(--dur-enter) var(--ease-enter),
               transform var(--dur-press) var(--ease-standard);
-}
-@media (max-width: 1859px) {
-  .cmdk-trigger-more {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
-}
-@media (max-width: 1599px) {
-  .btn.cmdk-trigger {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
-    border-color: transparent;
-    background: transparent;
-  }
-  .btn.cmdk-trigger:hover { background: var(--hover); border-color: transparent; color: var(--text); }
-  .btn.cmdk-trigger .mi-keys { display: none; }
-  .cmdk-trigger .btn-label {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
 }
 @media (max-width: 1299px) {
   .panel-toggle .btn-label {
@@ -1592,7 +1554,43 @@ button.stat-chip { cursor: pointer; }
 button.stat-chip:hover { color: var(--text); border-color: var(--text-dim); }
 .stat-chip[hidden] { display: none; }
 .stat-chip .stat-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
-.doc-meta > #progress-chip:not([hidden]) ~ .hide-shot-switch::before { content: none; }
+:where(#rundown):not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+#rundown > .rundown-ruler { grid-column: 1; grid-row: 1; }
+#rundown > .rundown-sections { grid-column: 1; grid-row: 2; }
+#rundown > .rundown-track { grid-column: 1; grid-row: 3; }
+#rundown > #progress-chip {
+  grid-column: 2;
+  grid-row: 3;
+  align-self: start;
+  height: 9px;
+  margin: 0 0 0 var(--space-10);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 9.5px;
+  line-height: 9px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+#rundown.is-min > #progress-chip .stat-dot { width: 5px; height: 5px; }
+/* why: the corner above the toggle is empty in the ruler's band, so the count costs the beats none of the track */
+#rundown:not(.is-min) > #progress-chip {
+  position: absolute;
+  grid-area: auto;
+  top: var(--space-6);
+  right: var(--space-8);
+  z-index: 2;
+  height: 14px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 14px;
+  pointer-events: none;
+}
+@media (min-width: 761px) {
+  .topbar.is-condensed:not(.is-condensing) #rundown:not(.is-min) > #progress-chip { display: none; }
+}
 .hide-shot-switch[hidden] { display: none; }
 .hide-shot-switch {
   position: relative;
@@ -1882,15 +1880,13 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
     padding: 1px var(--space-4);
     font-size: 16px;
   }
-  .doc-meta { grid-column: 4; grid-row: 3; font-size: 12px; line-height: 16px; }
+  .doc-meta { grid-column: 4; grid-row: 3; margin-left: var(--space-6); font-size: 12px; line-height: 16px; }
   .doc-meta { overflow: hidden; }
   .topbar-row:has(#hide-shot-toggle:not([hidden])) { height: 72px; }
   .topbar-left:has(#hide-shot-toggle:not([hidden])) { grid-template-rows: minmax(0, 1fr) 24px 16px 16px minmax(0, 1fr); }
   .topbar-left:has(#hide-shot-toggle:not([hidden])) .doc-meta { grid-column: 2 / -1; grid-row: 4; padding-left: 5px; }
   .topbar-left:has(#hide-shot-toggle:not([hidden])) .doc-meta::before { content: none; }
   .topbar-left:has(#hide-shot-toggle:not([hidden])) .save-btn { margin-bottom: 0; padding-bottom: 0; }
-  .doc-meta #progress-chip { flex-shrink: 0; }
-  .doc-meta .identity-chip { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .btn-group, #btn-write { display: none; }
   .btn.cmdk-trigger { width: 44px; height: 44px; }
   .btn.cmdk-trigger .btn-icon { width: 20px; height: 20px; }
@@ -1906,6 +1902,20 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
   .rundown .rundown-drop { top: 11px; height: 30px; }
   .rundown .rd-target-hatch { top: 15px; height: 22px; }
   #rundown { --rundown-toggle-w: 84px; padding-right: calc(var(--rundown-toggle-w) + var(--space-10)); }
+  #rundown:not(.is-min) > #progress-chip {
+    position: relative;
+    z-index: 2;
+    top: auto;
+    right: auto;
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: end;
+    height: 14px;
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 14px;
+    pointer-events: none;
+  }
   #rundown.is-min { --rundown-toggle-w: 124px; }
   .rundown .rundown-toggle { right: var(--space-4); font-size: 11.5px; }
   .rundown .rundown-playhead,

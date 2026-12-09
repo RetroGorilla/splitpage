@@ -2,7 +2,7 @@
 
 Written 2026-08-28, condensed 2026-09-15. For whoever (or whatever) picks this up next.
 
-**Current status:** Splitpage [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0) is dated 2026-11-30. Start with [ROADMAP.md](ROADMAP.md) and the issue's latest owner decisions. Historical checks below apply to their named commits.
+**Current status:** Splitpage [0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0) is dated 2026-12-02. Start with [ROADMAP.md](ROADMAP.md) and the issue's latest owner decisions. Historical checks below apply to their named commits.
 
 `docs/help.md` is the **user-facing** doc — what the features are and how to
 use them, and the file `build.mjs` renders into the in-app Help page. Read it
@@ -341,8 +341,9 @@ what it successfully wrote, nothing else. Since #72 the
 merge paths do not write it themselves: `applyMerge()` (`src/bootstrap/wiring/document-merge.ts`) is the
 one orchestration — snapshot, undo point, `baseState`, autosave, chips,
 toast — and the only writer of `baseState` on a merge; since #96 that
-includes the boot stash and the crash-draft file merge, the latter through
-`awaitUndoPoint` (the undo point is on disk before the merge is on screen).
+includes the boot stash and the crash-draft file merge, the latter storing
+its undo point before it opens the file and passing it as `undoPointKept`
+(the undo point is on disk before the merge is on screen).
 Every other write is "adopt what the other side just confirmed" after a
 successful write or open (or `null`: no ancestor), and goes through
 `setBaseState(next, why)` next to it, each call with its reason — so
@@ -506,12 +507,15 @@ tabs**.
   only `(docId, snapshot id)`. Per-tab holds (`historyHolds`, dropped in
   `forgetTab`) join every eviction. **Channels** (six since #83 step 4,
   all `invoke`, app origin, table in `desktop/ipc-channels.ts`):
-  `history-put(docId|null, meta, stateJson, {protect?, older?})` →
+  `history-put(docId|null, meta, stateJson, {protect?, older?, imported?})` →
   `{ok, sizeBytes, duplicate, evicted, overCap}` or `{ok:false, code,
   evicted?}` — `{older:true}` (literally `true`) with a **null** docId
   writes into Older, put-if-absent with no stamp (what
   `history-import-older` was; the renderer's `importOlder` is one such put
-  per entry); `history-list(docId|null)` → `{entries, older,
+  per entry); `{imported:true}` with a docId is an app-data import's put:
+  it keeps the snapshot's own `atMs` and is not protected from the trim
+  it causes; its quota retry plans the room with the import present and
+  evicts nothing when that plan drops the import; `history-list(docId|null)` → `{entries, older,
   olderExpiresAt, usage}`, `usage` = `{totalBytes, capBytes, overCap,
   docCount, readOnly}` or null (what `history-usage` was; the panel always
   asked for both);
@@ -1074,7 +1078,8 @@ per-document history, drafts, duplicate-tab detection. Invariants #35–#37.
 
 **Per-document version history**, capped 50 snapshots/document, keyed by
 `docId`. ONE store since #83, `shared/history-store.ts` (put-if-absent by
-snapshot id, the stamp after the bucket's newest, the trim to 50, cap
+snapshot id, the stamp after the bucket's newest (an imported put keeps
+its own), the trim to 50, cap
 eviction, the quota retry, Older's creation and expiry, holds, index-only
 copy, which bodies may go), run over a backend per place: in the browser
 over `03c-history-idb.ts`'s IndexedDB (`splitpage-history` v3: an `index`

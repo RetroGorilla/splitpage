@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, MessageType } from "@hocuspocus/provider";
-import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
-import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate, writeSyncStep1, writeSyncStep2 } from "y-protocols/sync";
+import { createEncoder, toUint8Array, writeVarInt, writeVarString, writeVarUint } from "lib0/encoding";
+import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate, writeSyncStep1, writeSyncStep2, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { nativeMarkName } from "../../../../src/adapters/collab/native/inline.ts";
 import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
@@ -319,6 +319,45 @@ test("an interrupted reply releases its temporary write buffer", t => {
   assert.throws(() => provider.onMessage(new MessageEvent("message", { data: toUint8Array(encoder).buffer })), failure);
   assert.equal(Reflect.get(provider, "duringReply"), null);
 });
+
+for (const applied of [true, false]) {
+  test(`a reconnect reply the relay ${applied ? "applies" : "refuses"} releases the held download and later peer edits`, async t => {
+    const server = new Y.Doc();
+    server.getText("t").insert(0, "theirs");
+    const local = new Y.Doc();
+    local.getText("mine").insert(0, "offline edit");
+    const statuses: boolean[] = [];
+    const firstReply = t.mock.fn();
+    const socket = new HocuspocusProviderWebsocket({ url: "ws://127.0.0.1", autoConnect: false });
+    const provider = new StateFirstProvider({ name: "script", document: local, websocketProvider: socket }, firstReply, () => undefined, () => true, {
+      onReset() {}, onSyncReplySent() {}, onConnectedUpdateSent() {}, onLocalUpdate() {},
+      onSyncStatus(value) { statuses.push(value); }
+    });
+    t.after(() => { provider.destroy(); socket.destroy(); server.destroy(); local.destroy(); });
+    provider.attach();
+    t.mock.method(provider, "socketOpen", () => true);
+    t.mock.method(socket, "send", () => undefined);
+    function frame(type: MessageType, write: (encoder: ReturnType<typeof createEncoder>) => void) {
+      const encoder = createEncoder();
+      writeVarString(encoder, "script");
+      writeVarUint(encoder, type);
+      write(encoder);
+      return new MessageEvent("message", { data: toUint8Array(encoder).buffer });
+    }
+    await provider.onOpen(new Event("open"));
+    provider.onMessage(frame(MessageType.Sync, encoder => writeSyncStep2(encoder, server, Y.encodeStateVector(local))));
+    provider.onMessage(frame(MessageType.Sync, encoder => writeSyncStep1(encoder, server)));
+    assert.equal(local.getText("t").toString(), "");
+    provider.onMessage(frame(MessageType.SyncStatus, encoder => writeVarInt(encoder, applied ? 1 : 0)));
+    const before = Y.encodeStateVector(server);
+    server.getText("t").insert(6, " and more");
+    provider.onMessage(frame(MessageType.Sync, encoder => writeUpdate(encoder, Y.encodeStateAsUpdate(server, before))));
+    assert.deepEqual(statuses, [applied]);
+    assert.equal(local.getText("t").toString(), "theirs and more");
+    assert.equal(local.getText("mine").toString(), "offline edit");
+    assert.equal(firstReply.mock.callCount(), 1);
+  });
+}
 
 test("only the opening request gates writes, only the first download is reported, and steady frames take the stock path", async t => {
   const document = new Y.Doc();

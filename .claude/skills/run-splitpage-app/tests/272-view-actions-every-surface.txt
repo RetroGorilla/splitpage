@@ -9,18 +9,23 @@ eval (function(){ window.__shown = function (id) { var e = document.getElementBy
 
 # --- each panel: its button opens and closes it; the command menu toggles it -
 jsclick #btn-production
-wait __shown('production-panel') && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
+wait __shown('workspace') && document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
 expect document.getElementById('btn-production').getAttribute('aria-pressed') == true
+expect !__shown('production-panel')
 jsclick #btn-production
-wait !__shown('production-panel')
+sleep 200
+expect __shown('workspace')
+jsclick #btn-split
+wait !__shown('workspace') && document.getElementById('btn-split').getAttribute('aria-pressed') === 'true'
 key ctrl KeyK
 wait document.getElementById('cmdk').contains(document.activeElement)
-type production panel
-wait __item('panel-production')
-eval __run('panel-production')
-wait __shown('production-panel')
-jsclick #production-close
-wait !__shown('production-panel')
+type production
+wait __item('workspace-production')
+expect !__item('panel-production')
+eval __run('workspace-production')
+wait __shown('workspace') && !__shown('production-panel')
+jsclick #btn-split
+wait !__shown('workspace')
 
 jsclick #btn-gear
 wait __shown('gear-panel')

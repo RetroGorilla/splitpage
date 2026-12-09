@@ -1,5 +1,5 @@
 open
-click #btn-comments
+jsclick #btn-comments
 sleep 500
 eval document.documentElement.setAttribute('data-theme', 'dark')
 sleep 300

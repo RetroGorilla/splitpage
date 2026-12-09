@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rundownLensIndex, rundownRestLayout } from "../features/rundown/rundown.ts";
 import {
+  lensFocusFit,
   lensIndexAt,
   lensIndexFit,
   lensIndexMap,
@@ -130,6 +131,25 @@ test("index fit keeps an anchor from another layout fixed without exposing eithe
       assert.ok(Math.abs(lensIndexAt(T, x) - q) < 1e-9, "the fractional beat is fixed at " + x);
       assert.ok(ordered(T));
       assert.ok(T[0] <= 1e-9 && T[base.n + 1] >= base.W - 1e-9, "both ends stay covered");
+    }
+  }
+});
+
+test("focus fit draws the focused beat inside the track wherever its anchor was, and leaves an inside beat where it was", () => {
+  for (const name of Object.keys(SCRIPTS)) {
+    for (const width of [400, 1058, 1300]) {
+      const base = rest(SCRIPTS[name], width);
+      const layout = (index, anchor) => rundownLensIndex(base.U, index, anchor);
+      for (let i = 0; i < base.n; i++) {
+        for (const anchor of [-60, 0, 13, width / 2, width - 13, width, width + 60]) {
+          const T = lensFocusFit(i + 0.5, anchor, layout, base.n, base.W);
+          assert.ok(ordered(T), name + " " + width + ": ordered for beat " + i);
+          assert.ok(T[i] >= -1e-9 && T[i + 1] <= width + 1e-9, name + " " + width + ": beat " + i + " at [" + T[i] + ", " + T[i + 1] + "] from anchor " + anchor);
+          assert.ok(T[0] <= 1e-9 && T[base.n + 1] >= width - 1e-9, name + " " + width + ": both ends stay covered");
+          const plain = layout(i + 0.5, anchor);
+          if (plain[i] >= 0 && plain[i + 1] <= width) assert.deepEqual(T, plain, name + " " + width + ": an inside beat is not moved");
+        }
+      }
     }
   }
 });

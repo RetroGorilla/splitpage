@@ -1276,7 +1276,7 @@
     "case": "21 links",
     "input": 21,
     "output": {
-      "videoLinks": 20
+      "videoLinks": 21
     }
   },
   {
@@ -1661,7 +1661,7 @@
     "output": {
       "gallery": {
         "first": "270f",
-        "more": 60
+        "more": 61
       }
     }
   },
@@ -1674,7 +1674,7 @@
     "output": {
       "gallery": {
         "first": "1",
-        "more": 59
+        "more": 61
       }
     }
   }

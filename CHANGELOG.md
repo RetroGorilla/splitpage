@@ -4,6 +4,114 @@ What changed for a person using Splitpage, newest first. The same entries
 appear in the app under **Help**. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## 0.7.0 — 2026-12-02
+
+This release adds a full-width Production and Post workspace beside Write and
+Split, a Beat sidekick, file paths and links on production items, and rich
+editing in shared scripts. It also fixes many import, export, title and
+gallery bugs. The relay is unchanged from 0.6.0.
+
+### Added
+- The top bar has four views in its centre: **Write**, **Split**,
+  **Production** and **Post**. Switching between them slides in the
+  direction you're going, unless your system asks for reduced motion.
+- **Production** fills the window with sheets for **Items**, **B-roll**,
+  **Prep**, **Shoot**, **People** and **Packing**. **Post** has **All
+  post**, **VFX & graphics**, **Music & SFX** and **Assets & paths**. Click a
+  row to open it in the inspector beside the sheet. **CSV** exports the
+  breakdown or the B-roll shot list, and the breakdown prints by category.
+- Drag a table's column headers to move columns, and drag their edges to
+  resize them. Column layouts are kept on this device and included in
+  **Export app data**.
+- Click a beat or scene in the rundown while in Production or Post to show
+  only what that beat or scene needs. The filter stays when you switch tabs;
+  click it again or press **Clear** to show everything.
+- The **B-roll** sheet groups shots **By beat**, **By location** or **By prop**,
+  and you can type a shot's notes straight into the table. The Shot
+  Inspector edits the rest.
+- A post item can hold a file path or a link. In the desktop
+  app, **Browse…** picks a file and **Open** shows it in its folder; a link opens in
+  your browser. The CSV and Excel breakdowns add a **File path /
+  link** column when a VFX or sound item has one.
+- **Beat** in the top bar opens a sidekick with the current beat's on-set
+  items, B-roll, post items and comments, with **Comments** as its second
+  tab. Click a row to open it, then step through or go back.
+- Shared scripts support rich cut, copy and paste, bold and other inline
+  formatting, links and Find replacement in Split and Writer. In Writer a
+  selection can span beats and scene headings. **Tag all as…** in Split's
+  find bar works in shared scripts too, as one undo step.
+
+### Changed
+- The save status in the top bar is now a symbol. Point at it, or use a
+  screen reader, for the full text. In a shared script it stays calm while
+  you type instead of flickering between states.
+- The **X / Y filmed** count moved from the top bar into the rundown.
+  **Hide filmed** shows only in Split.
+- Search commands is the magnifier at the right of the top bar. Present runs
+  from Search or the desktop View menu; on a phone it is the header's play button.
+- Gear and B-roll are in **Production**, and **Comments** is a tab in the
+  Beat sidekick. Search commands can also open each panel.
+- Opening Writer leaves the Beat and Comments sidekick as it was, open or
+  closed.
+- The top bar no longer shifts when you switch views or the save status
+  changes, Writer no longer shows a second scroll bar, and Split's scroll bar
+  starts below the top bar.
+- Workspace tables fill the window's width.
+- Resizing the window, dragging a side panel's edge and zooming the script
+  respond faster on long scripts.
+
+### Fixed
+- `|` and `^` now make a Music/SFX or Cast tag only when the symbols touch
+  the words, so `INT | KITCHEN | DAY` and `a^2 + b^2` stay as typed.
+- Typing `((wave))((nod))` keeps two separate stage directions.
+- Find stays on the occurrence you selected while you edit, and Replace moves
+  on to the next match instead of reselecting its own text.
+- Ctrl+Z and Ctrl+Y work while a button inside the script has focus, such as
+  the gallery tile after closing a beat's gallery.
+- Clicking outside the comment composer no longer throws away the comment
+  you were typing.
+- On a phone, **Write** no longer opens the Comments panel over the Writer.
+- Finishing the welcome wizard with **Take the 5-step tour** closes the New Tab page
+  first, so the tour isn't hidden behind it.
+- Present's beat counter counts every beat, so it reads **Beat A.30 of 30**
+  even with **Skip filmed** on.
+- When every beat reads 0:00, the rundown gives each beat an equal slot so
+  each one can be clicked.
+- An invalid reading speed or target length now says why instead of being
+  ignored or clearing the target.
+- Renaming a Production item onto another keeps both items' notes. A file
+  merge keeps a one-sided edit to an item's notes, or a B-roll shot's notes,
+  audio or location.
+- B-roll **Delete from list** is offered only for shots with no line left in
+  the script; before, it quietly reset the shot.
+- Renaming a sound tag and other tag actions no longer mistake a cell that
+  mentions `<img` or a video card's name for one that holds a picture.
+- A beat's gallery refuses a 62nd picture or video instead of showing it and
+  then losing it on save. Opening, pasting, restoring a draft or reloading an
+  import warns when a beat's gallery is over the limit, and a file whose
+  gallery is already past it keeps all of its content.
+- Two videos with the same thumbnail at different timestamps stay separate
+  gallery items when a script is opened or joined.
+- Title fields stop at the 300 characters a saved file keeps, without
+  getting in the way of undo or typing in other languages. Angle brackets
+  such as `<div>` in a typed title, an empty title and spaces at either end
+  of a title now survive a Markdown save.
+- A title containing `|` no longer turns into a beat when a Markdown project
+  is reopened.
+- A stacked Markdown export reopens with typed `*stars*`, `~~x~~` and
+  backslashes as text, and stage directions as stage directions.
+- Saved and exported file names keep the letters of every language, so a
+  Japanese or Greek title, or **Café review**, names the file.
+- A SplitShare page opens even when the title contains `<!--<script`.
+- CSV exports start cells that begin with `=`, `+`, `-` or `@` with an
+  apostrophe so spreadsheets don't run them as formulas; Splitpage removes
+  it again when you import its own CSV.
+- Pasting tab-separated text with an index or Notes column maps the columns
+  by their headers.
+- Word imports keep tracked insertions and text inside smart tags, content
+  controls and fields, and recognise headers such as **Visuals**,
+  **Narration** and **Voiceover** after an index column.
+
 ## 0.6.0 — 2026-11-30
 
 This release adds relay accounts with Owner, Editor and Viewer roles, sharing

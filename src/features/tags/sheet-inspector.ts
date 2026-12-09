@@ -1,0 +1,372 @@
+import { escapeHtml } from "../../core/document/text-policy.ts";
+import type { PresentedProductionEntry } from "../../core/production/index.ts";
+import { TAG_STATUSES, tagStatus } from "../../core/production/looks.ts";
+import { personById } from "../../core/production/records.ts";
+import { cssAttr } from "../common/dom.ts";
+import { tagStatusLampHtml } from "../common/tag-status.ts";
+import { createViewLifetime } from "../common/view-lifetime.ts";
+import type { TagSheetPorts } from "./ports.ts";
+import { POST_CATEGORIES, isUrlPath, openSheetPath, pathCellHtml, sheetEntries, sheetIconHtml } from "./sheet-table.ts";
+
+export interface TagSheetNavigation {
+  readonly rerender: () => void;
+  readonly reopen: (key: string) => void;
+  readonly close: () => void;
+}
+
+export interface TagSheetInspector {
+  readonly inspectItem: (host: HTMLElement, key: string) => void;
+  readonly refresh: (host: HTMLElement, key: string) => void;
+  readonly dispose: () => void;
+}
+
+type TextField = HTMLInputElement | HTMLTextAreaElement;
+
+const URL_PATTERN = /https?:\/\/[^\s<>"')\]]+/gi;
+const MENTION_LIMIT = 12;
+
+let nextInspectorId = 0;
+
+export function notesUrls(notes: string): string[] {
+  return [...new Set(notes.match(URL_PATTERN) ?? [])];
+}
+
+function shortUrl(url: string): string {
+  return url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+}
+
+function urlListHtml(notes: string): string {
+  const urls = notesUrls(notes);
+  if (!urls.length) return "";
+  return urls.map(url => '<button type="button" class="url-link" data-act="open-url" data-url="' + escapeHtml(url) + '" title="' +
+    escapeHtml("Open " + url) + '">' + sheetIconHtml("i-link") + '<span>' + escapeHtml(shortUrl(url)) + '</span></button>').join("");
+}
+
+function isTextField(el: Element | null): el is TextField {
+  return !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
+}
+
+export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation): TagSheetInspector {
+  const uid = "tag-insp-" + ++nextInspectorId;
+  let root: HTMLElement | null = null;
+  let lifetime: ReturnType<typeof createViewLifetime> | null = null;
+  let renaming: string | null = null;
+  let armed: string | null = null;
+
+  function find(key: string): PresentedProductionEntry | null {
+    return sheetEntries(ports).find(item => item.key === key) ?? null;
+  }
+
+  function currentKey(): string {
+    return root?.dataset["key"] ?? "";
+  }
+
+  function unmergedHtml(item: PresentedProductionEntry): string {
+    const doc = ports.document.current();
+    const current: Record<string, string> = { notes: item.notes, owner: item.owner, path: item.path ?? "", status: item.status };
+    return (item.unmergedEdits ?? []).filter(({ field, value }) => current[field] !== value).map(({ field, value }) => {
+      const label = field === "notes" ? "Notes" : field === "owner" ? "Owner" : field === "path" ? "File path / link" : "Status";
+      const text = field === "owner" ? personById(doc, value)?.name ?? value : field === "status" ? tagStatus(value)?.label ?? value : value;
+      return '<div class="notice-box is-warn" role="group" aria-label="Unmerged edit"><div><strong>Unmerged edit</strong> · ' +
+        escapeHtml(label) + ': “' + escapeHtml(text) + '”</div><div class="notice-acts">' +
+        '<button type="button" class="btn-outline is-small" data-act="theirs" data-field="' + escapeHtml(field) + '" data-value="' +
+        escapeHtml(value) + '">Use this</button></div></div>';
+    }).join("");
+  }
+
+  function bodyHtml(item: PresentedProductionEntry): string {
+    const doc = ports.document.current();
+    const k = escapeHtml(item.key);
+    const st = tagStatus(item.status) ?? TAG_STATUSES[0];
+    const post = POST_CATEGORIES.includes(item.cat.id);
+    const path = item.path ?? "";
+    const hasPath = !!path.trim();
+    const url = isUrlPath(path);
+    const people = doc?.people ?? [];
+    const beats = ports.document.numbering().beats;
+    const rows = new Map<string, { rowId: string; rowIndex: number; fields: Set<string> }>();
+    for (const mention of item.mentions) {
+      const row = rows.get(mention.rowId) ?? { rowId: mention.rowId, rowIndex: mention.rowIndex, fields: new Set<string>() };
+      row.fields.add(mention.field === "visualText" ? "Visual" : "Audio");
+      rows.set(mention.rowId, row);
+    }
+    const mentions = [...rows.values()].sort((a, b) => a.rowIndex - b.rowIndex);
+    const untagged = ports.writers.untagged(item.key);
+    const isArmed = armed === item.key;
+    return '<div class="insp-body">' +
+      '<div class="insp-title-block"><div class="insp-cat-line"><span class="tag-cat-dot" data-tag-cat="' + escapeHtml(item.cat.id) +
+        '" style="--dot:' + escapeHtml(item.cat.color) + '" aria-hidden="true"></span><span>' + escapeHtml(item.cat.label) + '</span></div>' +
+        (renaming === item.key
+          ? '<form class="insp-rename" data-form="rename"><input type="text" class="sheet-rename-input ev-field" data-field="rename" maxlength="80" aria-label="Item name" value="' +
+            escapeHtml(item.name) + '"><button type="submit" class="btn-outline is-small">Save</button>' +
+            '<button type="button" class="tag-quiet-btn" data-act="rename-cancel">Cancel</button></form>'
+          : '<h3 class="insp-title">' + escapeHtml(item.name) + '</h3>') +
+      '</div>' +
+      unmergedHtml(item) +
+      '<div class="fld"><span class="fld-lbl" id="' + uid + '-status">Status</span><div class="st-seg" role="group" aria-labelledby="' + uid + '-status">' +
+        TAG_STATUSES.map(s => '<button type="button" data-act="status" data-status="' + escapeHtml(s.id) + '" aria-pressed="' +
+          (s.id === st?.id) + '">' + tagStatusLampHtml(s.id) + escapeHtml(s.label) + '</button>').join("") +
+      '</div></div>' +
+      '<div class="fld"><label class="fld-lbl" for="' + uid + '-owner">Owner</label>' +
+        '<select id="' + uid + '-owner" class="ev-field" data-field="owner"><option value=""' + (item.owner ? "" : " selected") + '>Unassigned</option>' +
+        people.map(p => '<option value="' + escapeHtml(p.id) + '"' + (p.id === item.owner ? " selected" : "") + '>' + escapeHtml(p.name) + '</option>').join("") +
+        '</select></div>' +
+      (post || hasPath
+        ? '<div class="fld"><label class="fld-lbl" for="' + uid + '-path">File path / link</label><div class="path-row">' +
+            '<input type="text" class="sheet-path-input path-in ev-field" id="' + uid + '-path" data-field="path" data-key="' + k +
+              '" placeholder="e.g. edit/gfx/title-card.mogrt or https://…" value="' + escapeHtml(path) + '">' +
+            '<button type="button" class="btn-outline is-small" data-act="open-path" title="' +
+              (url ? "Open link in browser" : "Open in File Explorer / Finder") + '"' + (hasPath ? "" : " disabled") + '>' +
+              sheetIconHtml(url ? "i-link" : "i-folder") + 'Open</button>' +
+            (ports.files.canPick() ? '<button type="button" class="btn-outline is-small" data-act="browse">Browse…</button>' : "") +
+          '</div></div>'
+        : "") +
+      '<div class="fld"><label class="fld-lbl" for="' + uid + '-notes">' + (post ? "Edit notes &amp; links" : "Notes &amp; links") + '</label>' +
+        '<textarea class="sheet-notes-input ev-field" id="' + uid + '-notes" data-field="notes" data-key="' + k + '" rows="3" placeholder="Add notes, timing cues, or paste a link…">\n' +
+          escapeHtml(item.notes) + '</textarea>' +
+        '<div class="url-list">' + urlListHtml(item.notes) + '</div></div>' +
+      '<div class="fld"><span class="fld-lbl">Mentions in script (' + mentions.length + ')</span>' +
+        (mentions.length
+          ? '<div class="mentions-list">' + mentions.slice(0, MENTION_LIMIT).map(row => {
+              const num = beats[row.rowId]?.full ?? "";
+              return '<button type="button" class="mention-btn" data-act="jump" data-row="' + escapeHtml(row.rowId) + '" title="' +
+                escapeHtml("Go to beat " + num) + '"><span class="mention-id">' + escapeHtml(num) + '</span><span class="mention-ctx">' +
+                escapeHtml([...row.fields].join(" and ")) + '</span></button>';
+            }).join("") +
+            (mentions.length > MENTION_LIMIT ? '<div class="mention-more">+ ' + (mentions.length - MENTION_LIMIT) + ' more beats</div>' : "") + '</div>'
+          : '<div class="mention-none">Not tagged in script.</div>') +
+      '</div>' +
+      (untagged > 0
+        ? '<div class="notice-box"><span>' + untagged + ' untagged mention' + (untagged === 1 ? "" : "s") + ' in script</span>' +
+          '<button type="button" class="btn-outline is-small" data-act="tag-all">Tag all ' + untagged + '</button></div>'
+        : "") +
+      '<div class="insp-foot"><button type="button" class="tag-quiet-btn" data-act="rename">Rename</button>' +
+        '<button type="button" class="btn-outline is-small danger' + (isArmed ? " armed" : "") + '" data-act="remove">' +
+          (isArmed ? "Confirm remove" : item.orphaned ? "Delete from list" : "Remove label") + '</button></div>' +
+    '</div>';
+  }
+
+  function fillDrafts(item: PresentedProductionEntry): void {
+    if (!root) return;
+    for (const field of ["notes", "path"] as const) {
+      const box = root.querySelector<TextField>('[data-field="' + field + '"]');
+      const draft = ports.writers.draft(field, item.key);
+      if (box && draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); }
+    }
+  }
+
+  function draw(): void {
+    if (!root) return;
+    const key = currentKey();
+    const item = find(key);
+    const doc = root.ownerDocument;
+    const active = doc.activeElement && root.contains(doc.activeElement) ? doc.activeElement : null;
+    const kept = active ? {
+      field: active.getAttribute("data-field"), act: active.getAttribute("data-act"), status: active.getAttribute("data-status"),
+      text: isTextField(active) ? { value: active.value, start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null
+    } : null;
+    if (!item) {
+      root.innerHTML = '<div class="insp-body"><p class="insp-empty">This item is no longer in the list.</p></div>';
+      return;
+    }
+    root.innerHTML = bodyHtml(item);
+    fillDrafts(item);
+    if (!kept) return;
+    const selector = kept.field ? '[data-field="' + cssAttr(kept.field) + '"]'
+      : kept.act ? '[data-act="' + cssAttr(kept.act) + '"]' + (kept.status ? '[data-status="' + cssAttr(kept.status) + '"]' : "") : null;
+    const again = selector ? root.querySelector<HTMLElement>(selector) : null;
+    if (!again) return;
+    if (kept.text && isTextField(again)) {
+      again.value = kept.text.value;
+      again.focus({ preventScroll: true });
+      if (kept.text.start !== null && kept.text.end !== null) again.setSelectionRange(kept.text.start, kept.text.end, kept.text.direction ?? undefined);
+      return;
+    }
+    again.focus({ preventScroll: true });
+  }
+
+  function syncNoteCells(key: string, notes: string): void {
+    if (!root) return;
+    for (const cell of root.ownerDocument.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr(key) + '"]')) cell.textContent = notes;
+    const list = root.querySelector(".url-list");
+    if (list) list.innerHTML = urlListHtml(notes);
+  }
+
+  function syncPath(key: string, path: string): void {
+    if (!root) return;
+    for (const cell of root.ownerDocument.querySelectorAll<HTMLElement>('[data-path-cell="' + cssAttr(key) + '"]')) cell.innerHTML = pathCellHtml(path);
+    const open = root.querySelector<HTMLButtonElement>('[data-act="open-path"]');
+    if (!open) return;
+    const url = isUrlPath(path);
+    open.disabled = !path.trim();
+    open.title = url ? "Open link in browser" : "Open in File Explorer / Finder";
+    open.innerHTML = sheetIconHtml(url ? "i-link" : "i-folder") + "Open";
+  }
+
+  function changed(): void {
+    draw();
+    nav.rerender();
+  }
+
+  function applyTheirs(key: string, field: string, value: string): void {
+    if (field === "notes") ports.writers.setNotes(key, value, true);
+    else if (field === "path") ports.writers.setPath(key, value, true);
+    else if (field === "owner") ports.writers.setOwner(key, value);
+    else if (field === "status") ports.writers.setStatus(key, value);
+    changed();
+  }
+
+  function onClick(event: Event): void {
+    if (!root) return;
+    const button = (event.target as Element).closest<HTMLElement>("[data-act]");
+    if (!button || !root.contains(button)) return;
+    const key = currentKey();
+    const act = button.dataset["act"];
+    if (act !== "remove" && armed !== null) armed = null;
+    switch (act) {
+      case "status": ports.writers.setStatus(key, button.dataset["status"] ?? null); changed(); return;
+      case "open-path": openSheetPath(ports, root.querySelector<HTMLInputElement>('[data-field="path"]')?.value ?? ""); return;
+      case "browse": browse(key); return;
+      case "open-url": ports.links.open(button.dataset["url"] ?? ""); return;
+      case "jump": ports.beats.reveal(button.dataset["row"] ?? ""); return;
+      case "tag-all": ports.writers.tagAll(key); changed(); return;
+      case "theirs": applyTheirs(key, button.dataset["field"] ?? "", button.dataset["value"] ?? ""); return;
+      case "rename":
+        renaming = key;
+        draw();
+        root.querySelector<HTMLInputElement>('[data-field="rename"]')?.select();
+        root.querySelector<HTMLInputElement>('[data-field="rename"]')?.focus();
+        return;
+      case "rename-cancel": renaming = null; draw(); return;
+      case "remove": remove(key); return;
+      default: return;
+    }
+  }
+
+  function remove(key: string): void {
+    if (armed !== key) {
+      armed = key;
+      draw();
+      root?.querySelector<HTMLElement>('[data-act="remove"]')?.focus();
+      return;
+    }
+    armed = null;
+    const item = find(key);
+    if (!item) return;
+    if (item.orphaned) ports.writers.deleteFromList(key);
+    else ports.writers.removeLabel(key);
+    nav.close();
+    nav.rerender();
+  }
+
+  function browse(key: string): void {
+    const owner = root;
+    void ports.files.pick().then(path => {
+      if (path === null || root !== owner || currentKey() !== key) return;
+      ports.writers.setPath(key, path, true);
+      const box = root?.querySelector<HTMLInputElement>('[data-field="path"]');
+      if (box) box.value = path;
+      syncPath(key, path);
+      changed();
+    }, () => {});
+  }
+
+  function onInput(event: Event): void {
+    const box = event.target as Element;
+    if (!isTextField(box)) return;
+    const key = currentKey();
+    const field = box.getAttribute("data-field");
+    if (field === "notes") { ports.writers.setNotes(key, box.value); syncNoteCells(key, box.value); }
+    else if (field === "path") { ports.writers.setPath(key, box.value); syncPath(key, box.value); }
+  }
+
+  function onFocusOut(event: Event): void {
+    const box = event.target as Element;
+    if (!isTextField(box)) return;
+    const key = currentKey();
+    const item = find(key);
+    if (!item) return;
+    const field = box.getAttribute("data-field");
+    if (field === "notes" && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
+    else if (field === "path" && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
+  }
+
+  function onChange(event: Event): void {
+    const select = event.target as Element;
+    if (select.tagName !== "SELECT" || select.getAttribute("data-field") !== "owner") return;
+    ports.writers.setOwner(currentKey(), (select as HTMLSelectElement).value);
+    changed();
+  }
+
+  function onSubmit(event: Event): void {
+    const form = event.target as HTMLFormElement;
+    if (form.getAttribute("data-form") !== "rename") return;
+    event.preventDefault();
+    const key = currentKey();
+    const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
+    const next = ports.writers.rename(key, value);
+    renaming = null;
+    if (next && next !== key && root) {
+      root.dataset["key"] = next;
+      draw();
+      nav.reopen(next);
+      return;
+    }
+    changed();
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || (event.target as Element).getAttribute("data-field") !== "rename") return;
+    event.preventDefault();
+    event.stopPropagation();
+    renaming = null;
+    draw();
+    root?.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
+  }
+
+  function release(): void {
+    lifetime?.dispose();
+    lifetime = null;
+    root = null;
+  }
+
+  function reset(): void {
+    release();
+    renaming = null;
+    armed = null;
+  }
+
+  const stopReplaced = ports.document.onReplaced(reset);
+
+  function inspect(host: HTMLElement, key: string): void {
+    release();
+    const win = host.ownerDocument.defaultView;
+    if (!win) return;
+    if (renaming !== key) renaming = null;
+    if (armed !== key) armed = null;
+    const next = host.ownerDocument.createElement("div");
+    next.className = "tag-insp";
+    next.dataset["key"] = key;
+    host.replaceChildren(next);
+    root = next;
+    lifetime = createViewLifetime(win, () => true);
+    lifetime.listen(next, "click", onClick);
+    lifetime.listen(next, "input", onInput);
+    lifetime.listen(next, "focusout", onFocusOut);
+    lifetime.listen(next, "change", onChange);
+    lifetime.listen(next, "submit", onSubmit);
+    lifetime.listen(next, "keydown", onKeydown);
+    draw();
+  }
+
+  function refresh(host: HTMLElement, key: string): void {
+    if (!root || !host.contains(root) || currentKey() !== key) { inspect(host, key); return; }
+    draw();
+  }
+
+  return Object.freeze({
+    inspectItem: inspect,
+    refresh,
+    dispose: () => { stopReplaced(); reset(); }
+  });
+}

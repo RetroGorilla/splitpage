@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { gunzipSync } from "node:zlib";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, MessageType } from "@hocuspocus/provider";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { readSyncMessage, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
+import { readNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
 import { NativeScriptReader } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import type { NativeSessionChange, NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";
 import { scenesInOrder } from "../../../../src/core/document/scenes.ts";
+import { cellLength } from "../../../../src/core/text/runs.ts";
 import { arrangePackets, cells } from "./helpers.ts";
 import { AT, beatField, commentInput, replyInput } from "./record-harness.ts";
 import { structureScript } from "./structure-harness.ts";
@@ -35,6 +39,73 @@ function open(source: NativeSessionSource, actor = "Alice", Parser = DOMParser):
 function fromDocument(rows: Record<string, string> = { A: "a", B: "b", C: "c" }, Parser = DOMParser): Session {
   return open({ kind: "document", document: structureScript(rows), conversion }, "Alice", Parser);
 }
+
+test("a gallery written on main reopens both thumbnails and all 21 links in a stored session", () => {
+  const bytes = Buffer.from(readFileSync(new URL("./gallery-main-0322ae67.b64", import.meta.url), "utf8"), "base64");
+  const session = open({ kind: "stored-script", state: bytes });
+  try {
+    assert.equal(session.isStoredScript(), true);
+    const row = session.document().rows[0];
+    const image = (c: string) => ({ sha256: c.repeat(64), width: 1, height: 1, mime: "image/png" });
+    assert.deepEqual(row?.imageRef, image("a"));
+    assert.deepEqual(row?.moreImages, [{ imageRef: image("b") }]);
+    assert.deepEqual(row?.imageLinks, [{ href: "https://example.test/watch?t=10", poster: true },
+      ...Array.from({ length: 20 }, (_, i) => ({ href: "https://example.test/" + i }))]);
+  } finally { session.close(); }
+});
+
+test("a gallery written by the add-limit release preserves 210 links and both annotations through shared replay", t => {
+  const bytes = gunzipSync(Buffer.from(readFileSync(new URL("./gallery-limits-b5d4be750.b64", import.meta.url), "utf8"), "base64"));
+  const session = open({ kind: "stored-script", state: bytes });
+  const peer = open({ kind: "state", state: bytes }, "Bob");
+  t.after(session.close);
+  t.after(peer.close);
+  const image = (c: string) => ({ sha256: c.repeat(64), width: 1, height: 1, mime: "image/png" });
+  const annotation = (c: string, text: string) => ({ imageRef: image(c),
+    marks: [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text }] });
+  const poster = { href: "https://x.test/watch?t=10", poster: true };
+  const links = [poster, ...Array.from({ length: 209 }, (_, i) => ({ href: "https://x.test/" + i }))];
+  const second = { imageRef: image("b"), annotation: annotation("d", "Second") };
+  const assertGallery = (copy: Session) => {
+    const row = copy.document().rows[0];
+    assert.equal(row?.id, "A");
+    assert.deepEqual(row?.imageRef, image("a"));
+    assert.deepEqual(row?.imageAnnotation, annotation("c", "First"));
+    assert.deepEqual(row?.imageLinks, links);
+    assert.deepEqual(row?.moreImages, [second]);
+  };
+  assert.equal(session.isStoredScript(), true);
+  assertGallery(session);
+  assertGallery(peer);
+
+  unchanged(session, () => session.commands.setField(beatField("A", "imageLinks"), [...links, { href: "https://x.test/extra" }]),
+    { kind: "refused", reason: "value" });
+  const before = session.encodeState();
+  assert.equal(session.commands.joinRow("B", "A", " ").kind, "refused");
+  assert.deepEqual(session.encodeState(), before);
+
+  assert.deepEqual(session.commands.setField(status, "ready"), WRITTEN);
+  Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(session.ydoc, Y.encodeStateVector(peer.ydoc)), "peer");
+  assert.equal(peer.document().rows[0]?.status, "ready");
+  assertGallery(peer);
+  const reopened = open({ kind: "stored-script", state: peer.encodeState() }, "Bob");
+  t.after(reopened.close);
+  assertGallery(reopened);
+
+  const stored = session.ydoc.getMap<Y.Map<unknown>>("beats").get("A")?.get("gallery");
+  assert.equal(typeof stored, "string");
+  const legacy = JSON.parse(String(stored));
+  assert.ok(legacy && typeof legacy === "object" && !Array.isArray(legacy));
+  const tile = { ...second, links: [poster] };
+  for (const malformed of [
+    { ...tile, imageRef: { ...tile.imageRef, width: -1 } },
+    { ...tile, annotation: { ...tile.annotation, marks: [{ kind: "invalid" }] } },
+    { ...tile, imageRef: image("a") },
+    { ...tile, links: [poster, { size: 1, name: "notes.pdf" }] }
+  ]) {
+    assert.equal(readNativeGallery(JSON.stringify({ ...legacy, moreImages: [malformed] })), null);
+  }
+});
 
 function anchor(session: Session, from: number, to = from, target: Parameters<Session["commands"]["anchorText"]>[0] = narration) {
   const result = session.commands.anchorText(target, from, to);
@@ -463,6 +534,18 @@ test("finalizing a Markdown heading publishes once and replays its before and af
   assert.equal(redo.kind, "written");
   assert.deepEqual(redo.selection?.head, { target: body, offset: 0 });
   assert.deepEqual(session.document().rows.map(row => [row.id, row.audioText]), [["B", "Body"]]);
+});
+
+test("a shared Markdown heading holding a mention or a link stays narration with the mention and the link", t => {
+  for (const line of ['Kitchen with <span class="who-anchor" data-who="Ann" contenteditable="false">@Ann</span>', 'Visit <a href="https://example.com" target="_blank" rel="noopener">the site</a>']) {
+    const session = fromDocument({ A: "# " + line, B: "Body" });
+    t.after(session.close);
+    const step = session.commands.finalizeHeading("A", cellLength(cells("# " + line)), true);
+    assert.equal(step.kind, "written", line);
+    assert.equal(step.kind === "written" && step.notice, "A scene header can't hold mentions, links or B-roll.", line);
+    assert.equal(scenesInOrder(session.document())?.length ?? 0, 0, line);
+    assert.deepEqual(cells(session.document().rows[0]?.audioText ?? ""), cells(line), line);
+  }
 });
 
 for (const tail of ["", "Body"]) test("two peers finalizing the same Markdown heading converge with " + (tail ? "a tail" : "a new blank beat"), t => {

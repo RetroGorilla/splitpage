@@ -753,7 +753,7 @@ for (const [name, elapsed, typing, edited, undos] of [
   check("Hello");
 });
 
-test("native Writer refuses one deletion range from Hello to World", async t => {
+test("native Writer deletes a range from Hello to World in either direction and restores it with undo", async t => {
   const standalone = inventory();
   await enterHook(t, script, true);
   const active = hook(), before = snapshot(currentDocument());
@@ -765,16 +765,24 @@ test("native Writer refuses one deletion range from Hello to World", async t => 
   root().focus();
   writerControls().writerFlowControl().place(selection);
   document.dispatchEvent(new window.Event("selectionchange"));
-  const range = document.getSelection().getRangeAt(0).cloneRange();
   for (const direction of ["Backward", "Forward"]) {
+    const range = document.getSelection().getRangeAt(0).cloneRange();
     assert.equal(input(root(), `deleteContent${direction}`, null, range), true);
+    await tick();
+    assert.deepEqual(currentDocument().rows.map(row => [row.id, row.audioText, row.visualText]), [["r1", "Hel", "Look"], ["r2", "rld", ""]]);
+    assert.deepEqual(snapshot(active.read().peer), snapshot(currentDocument()));
+    currentDocument().rows.forEach(({ updatedAt, updatedBy }, index) => {
+      assert.ok(Number.isFinite(Date.parse(updatedAt)));
+      assert.equal(updatedBy, "Anonymous");
+      Object.assign(before.rows[index], { updatedAt, updatedBy });
+    });
+    sharedUndoRoute().replay("undo");
     await tick();
     assert.deepEqual(snapshot(currentDocument()), before);
     assert.deepEqual(snapshot(active.read().peer), before);
     assert.deepEqual(writerControls().writerFlowControl().selection(), selection);
   }
-  const warning = ["This is not available in a shared session yet.", "warn"];
-  assert.deepEqual(shown.mock.calls.map(call => call.arguments), [warning, warning]);
+  assert.deepEqual(shown.mock.calls.map(call => call.arguments), []);
   assert.equal(active.nativePeer.step("undo").kind, "unchanged");
   assert.deepEqual(active.leave(), { ok: true });
   assert.notEqual(currentDocument().docId, before.docId);

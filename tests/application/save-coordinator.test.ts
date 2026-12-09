@@ -291,6 +291,22 @@ test("a save that moves the document to the place it picked owns that place, and
   assert.equal(w.coordinator.confirmed(place("file-a")).generation, NEVER_CONFIRMED, "the place it left is not acknowledged");
 });
 
+test("a save job can distinguish a new destination from a new document", async () => {
+  const w = world();
+  w.coordinator.noteChange();
+  const saving = w.coordinator.request({ kind: "saveAs" });
+  const { job, answer } = nth(w, 0);
+  w.destination = place("picked");
+  assert.equal(job.owns(), false);
+  assert.equal(job.sameDocument(), true);
+  job.moved();
+  assert.equal(job.owns(), true);
+  w.epoch = 2;
+  assert.equal(job.sameDocument(), false, "even a replacement at the same destination ends the save's document lifetime");
+  answer({ kind: "cancelled" });
+  assert.deepEqual(await saving, { kind: "cancelled" });
+});
+
 test("one queue per destination: saves for different places do not wait on each other", async () => {
   const w = world();
   void w.coordinator.request({ kind: "save" });

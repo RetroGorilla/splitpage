@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { gallerySize } from "../../../core/document/gallery.ts";
+import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import { sceneBeforeBeat } from "../../../core/document/scenes.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -9,6 +10,8 @@ import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts"
 import { nativeCellView, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
+import { NATIVE_JOIN, nativeJoinOf } from "./join-separators.ts";
+import type { NativeJoinValue } from "./join-separators.ts";
 import { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -16,7 +19,7 @@ import { deleteNativePieces, nativeAvailability, nativeLiveRange, nativeRangeSna
 import type { NativeLiveRange, NativeRefusal, NativeTextRange } from "./text-commands.ts";
 import { mintNativeId, nativeWellFormed } from "./values.ts";
 
-export type NativeRowRefusal = NativeRefusal | "taken" | "above" | "stored";
+export type NativeRowRefusal = NativeRefusal | GalleryJoinRefusal | "taken" | "above" | "stored";
 
 export type NativeSplitOutcome =
   | { readonly kind: "written"; readonly created: string }
@@ -26,11 +29,6 @@ export type NativeRowOutcome =
   | { readonly kind: "written" }
   | { readonly kind: "unchanged" }
   | { readonly kind: "refused"; readonly reason: NativeRowRefusal };
-
-export interface NativeJoinValue {
-  readonly into: string;
-  readonly glue: string;
-}
 
 interface ShownRow {
   readonly record: Y.Map<unknown>;
@@ -42,7 +40,6 @@ interface Cut { readonly text: Y.Text; readonly from: number; readonly to: numbe
 
 const WRITTEN: NativeRowOutcome = Object.freeze({ kind: "written" });
 const UNCHANGED = Object.freeze({ kind: "unchanged" } as const);
-const JOINED = "joined";
 
 function refused(reason: NativeRowRefusal): { readonly kind: "refused"; readonly reason: NativeRowRefusal } {
   return Object.freeze({ kind: "refused", reason });
@@ -74,7 +71,7 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
 
 // why: design section 2 and decision 15: a row is found with its record, visual cell, own boundary and every span the
 // reader shows for it, before any write; beat boundaries among them go with their text, a heading's boundary stays
-function shownRow(script: NativeScript, beat: string): ShownRow | null {
+export function nativeRowRemoval(script: NativeScript, beat: string): ShownRow | null {
   const roots = script.roots, record = roots.beats.get(beat), own = script.reader.beatBoundary(beat), places = script.reader.narrationSpans(beat);
   if (!(record instanceof Y.Map) || !(roots.visuals.get(beat) instanceof Y.Text) || !own || !places.includes(own)) return null;
   const cuts: Cut[] = [], heads: Y.Map<unknown>[] = [], parsed = new Map<string, ParsedPlace>(), taken = new Set<string>();
@@ -173,10 +170,8 @@ export function deleteAndSplitNativeRow(script: NativeScript, selection: NativeT
     }, refused, () => true, true);
 }
 
-function sameJoin(stored: unknown, value: NativeJoinValue): boolean {
-  if (!stored || typeof stored !== "object") return false;
-  const join = stored as Readonly<Record<string, unknown>>;
-  return Object.keys(join).length === 2 && join.into === value.into && join.glue === value.glue;
+function sameJoin(stored: NativeJoinValue | null, value: NativeJoinValue): boolean {
+  return stored?.into === value.into && stored.glue === value.glue;
 }
 
 // why: the beat directly above in reading order is the last member of the row above, as the reader reads a join
@@ -204,11 +199,13 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
   if (!checked) return refused("text");
   let outcome: NativeRowOutcome = refused("missing");
   transactNativeCommand(script, () => {
-    const lower = shownRow(script, checked.beat);
-    if (!lower || !shownRow(script, checked.value.into)) return;
+    const lower = nativeRowRemoval(script, checked.beat);
+    if (!lower || !nativeRowRemoval(script, checked.value.into)) return;
     if (rowAbove(script, checked.beat) !== checked.value.into) { outcome = refused("above"); return; }
-    if (sameJoin(lower.record.get(JOINED), checked.value)) { outcome = UNCHANGED; return; }
-    lower.record.set(JOINED, checked.value);
+    if (sameJoin(nativeJoinOf(lower.record), checked.value)) { outcome = UNCHANGED; return; }
+    const galleryRefusal = script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
+    if (galleryRefusal) { outcome = refused(galleryRefusal); return; }
+    lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence: mintNativeId(script.doc, "j") });
     outcome = WRITTEN;
   });
   return outcome;
@@ -220,10 +217,10 @@ export function unjoinNativeRow(script: NativeScript, beat: string): NativeRowOu
   if (!id) return refused("missing");
   let outcome: NativeRowOutcome = refused("missing");
   transactNativeCommand(script, () => {
-    const row = shownRow(script, id);
+    const row = nativeRowRemoval(script, id);
     if (!row) return;
-    if (!row.record.has(JOINED)) { outcome = UNCHANGED; return; }
-    row.record.delete(JOINED);
+    if (!row.record.has(NATIVE_JOIN)) { outcome = UNCHANGED; return; }
+    row.record.delete(NATIVE_JOIN);
     outcome = WRITTEN;
   });
   return outcome;
@@ -320,7 +317,7 @@ export function finalizeNativeHeading(script: NativeScript, beat: string, offset
       return { kind: "written", beat, offset: Math.max(0, offset - count), consumed: count, ...(notice && { notice }) };
     }
     const remove = restStart === length && !cellLength(shown.visual) && !gallerySize(shown.fields);
-    const removed = remove ? shownRow(script, beat) : null;
+    const removed = remove ? nativeRowRemoval(script, beat) : null;
     if (remove && !removed) return refused("missing");
     const existing = sceneBeforeBeat(snapshot, beat);
     const next = follower && !sceneBeforeBeat(snapshot, follower.id) ? follower.id : null;
@@ -363,7 +360,7 @@ export function removeNativeRows(script: NativeScript, beats: readonly string[])
   transactNativeCommand(script, () => {
     const rows: ShownRow[] = [];
     for (const id of ids) {
-      const row = shownRow(script, id);
+      const row = nativeRowRemoval(script, id);
       if (!row) return;
       rows.push(row);
     }

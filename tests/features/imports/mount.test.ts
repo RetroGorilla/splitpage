@@ -196,3 +196,24 @@ test("imports: Markdown and Google Docs keyboard, backdrop and buttons keep thei
   owners.forEach((owner) => owner.dispose());
   h.window.close();
 });
+
+test("imports: Escape that closes an import dialog is taken, so the Writer behind it stays open", () => {
+  const h = setup();
+  const owners = h.mount();
+  try {
+    const escape = (): boolean => {
+      const event = new h.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      h.window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    for (const id of ["md-rows-modal", "import-modal", "gdoc-modal"]) {
+      h.el(id).hidden = false;
+      assert.equal(escape(), true, id);
+      h.el(id).hidden = true;
+    }
+    assert.equal(escape(), false);
+  } finally {
+    owners.forEach((owner) => owner.dispose());
+    h.window.close();
+  }
+});

@@ -91,6 +91,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
     from: { document: newState },
     reason: "adoptProjectState: the project file as it was just read",
     keep: opts.skipSnapshot ? undefined : "Before opening " + (file as LocalFileData).name,
+    ...(opts.reload && handle && fileHome()?.handle === handle ? { reload: true } : {}),
     destination: { kind: "file", fields: { handle: handle || null, format: kind, lastModified: (file as LocalFileData).lastModified || null,
                                            name: (file as LocalFileData).name, diskBase: cloneState(newState) } },
     writtenOut: true
@@ -126,7 +127,11 @@ async function resumeLastProject() {
     return;
   }
   if (perm === "granted") {
-    await readResume(handle, ports.lastFile.permitted);
+    try {
+      await readResume(handle, ports.lastFile.permitted);
+    } catch (e) {
+      if (active && ports.lastFile.permitted()) showToast("Could not reopen " + (handle.name || "your last project") + ".", "warn");
+    }
   } else if (perm === "prompt") {
     showResumeBanner(handle);
   }
@@ -138,9 +143,18 @@ function resumeFromHandle(handle: LocalFileReference | null | undefined, permitt
 }
 
 async function readResume(handle: LocalFileReference | null | undefined, permitted: () => boolean) {
+  let file: LocalFileData;
   try {
-    const file = await ports.files.read(handle);
+    file = await ports.files.read(handle);
+  } catch (e) {
     if (!active || !permitted()) return;
+    // why: only a vanished file is forgotten; a locked file or an unmounted drive may be back next launch
+    if (handle && e && (e as Error).name === "NotFoundError") await ports.lastFile.forget(handle);
+    if (!active || !permitted()) return;
+    throw e;
+  }
+  if (!active || !permitted()) return;
+  try {
     await openProjectFile(file, handle, { skipSnapshot: !unsavedChanges(), resumed: true }, permitted);
   } catch (e) {
   }
@@ -253,14 +267,17 @@ async function chooseLocalFile() {
     const r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id });
     if (!active || !r || r.where !== "this-tab") return;
     const desktopHandle = makeDesktopHandle(entry);
-    const desktopFile = await ports.files.read(desktopHandle);
+    let desktopFile;
+    try { desktopFile = await ports.files.read(desktopHandle); }
+    catch (e) { desktopPort().openFailed(); throw e; }
     if (!active) return;
     await openProjectFile(desktopFile, desktopHandle);
     return;
   }
   if (ports.files.openPicker) {
+    let handles: LocalFileHandle[];
     try {
-      const handles = await ports.files.openPicker({
+      handles = await ports.files.openPicker({
         multiple: false,
         types: [{
           description: "Scripts and documents",
@@ -274,16 +291,22 @@ async function chooseLocalFile() {
           }
         }]
       });
-      if (!active) return;
-      const handle = handles[0];
-      const pickedFile = await ports.files.read(handle);
-      if (!active) return;
-      await openProjectFile(pickedFile, handle);
-      return;
     } catch (err) {
       if (!active) return;
       if (err && (err as Error).name === "AbortError") return;
+      ports.chooseFallback();
+      return;
     }
+    if (!active) return;
+    const handle = handles[0];
+    try {
+      const pickedFile = await ports.files.read(handle);
+      if (!active) return;
+      await openProjectFile(pickedFile, handle);
+    } catch (err) {
+      if (active) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
+    }
+    return;
   }
   if (active) ports.chooseFallback();
 }
@@ -313,7 +336,7 @@ async function reloadProjectFromDisk() {
     const projectFile = await ports.files.read(file.handle);
     if (!active) return;
     if (!reloadPermitted()) return;
-    await openProjectFile(projectFile, file.handle, null, reloadPermitted);
+    await openProjectFile(projectFile, file.handle, { reload: true }, reloadPermitted);
   } catch (e) {
     if (active) showToast("Could not re-read that file.", "error");
   }

@@ -18,7 +18,9 @@ const PAGE_ROOTS: Record<string, Feature> = {
 const INVENTORY: Record<Feature, Record<string, string>> = {
   broll: {
     "broll-notes-input": HELPER, "broll-ref-input": HELPER, "broll-loc-input": HELPER, "broll-rename-input": HELPER,
-    "broll-prop-input": HELPER, "broll-person-input": HELPER, "broll-bulk-input": HELPER, "broll-add-input": HELPER
+    "broll-prop-input": HELPER, "broll-person-input": HELPER, "broll-bulk-input": HELPER, "broll-add-input": HELPER,
+    "broll-insp-notes": HELPER, "broll-insp-rename-input": HELPER, "broll-insp-prop-input": HELPER, "broll-sheet-add-input": HELPER,
+    "broll-sheet-notes-input": HELPER
   },
   comments: {
     "comment-body-editable": HELPER,
@@ -35,11 +37,18 @@ const INVENTORY: Record<Feature, Record<string, string>> = {
   tags: {
     "tag-notes-input": HELPER, "tag-person-input": HELPER, "tag-rename-input": HELPER, "bulk-person-input": HELPER,
     "gear-quickadd-input": HELPER,
-    "tag-name": "writes nothing in a shared session: Apply refuses before reading it and the composer stays open"
+    "sheet-notes-input": HELPER, "sheet-path-input": HELPER, "sheet-rename-input": HELPER, "sheet-person-name": HELPER,
+    "sheet-add-name": "writes nothing until Add: a refused add keeps the form and its text open",
+    "sheet-add-path": "writes nothing until Add: a refused add keeps the form and its text open",
+    "tag-name":"writes nothing in a shared session: Apply refuses before reading it and the composer stays open"
   }
 };
 
-const HELPER_BOX: Record<string, string> = { editableCellHtml: "reply-composer" };
+const HELPER_BOX: Record<string, string> = {
+  editableCellHtml: "reply-composer",
+  "sheet-notes-input": "tag-notes-input", "sheet-path-input": "tag-path-input",
+  "sheet-rename-input": "tag-rename-input", "sheet-person-name": "tag-person-input"
+};
 const NOT_TEXT = new Set(["checkbox", "radio", "file", "hidden", "range", "color", "button", "submit", "reset", "image"]);
 
 function sources(feature: Feature): { name: string; text: string }[] {

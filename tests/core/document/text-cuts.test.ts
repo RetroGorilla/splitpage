@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeMarks } from "../../../src/core/document/gallery.ts";
 import type { Mark } from "../../../src/core/document/gallery.ts";
-import { cappedLongText, unitSafePrefix, withoutLoneSurrogates } from "../../../src/core/document/text-policy.ts";
+import { cappedLongText, graphemeSafePrefix, unitSafePrefix, withoutLoneSurrogates } from "../../../src/core/document/text-policy.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { brollInCell, brollSeedRef } from "../../../src/core/production/broll.ts";
 import type { ProductionRow } from "../../../src/core/production/ports.ts";
@@ -48,6 +48,37 @@ test("unitSafePrefix cuts at max UTF-16 units and never inside a pair (#434)", (
   assert.equal(unitSafePrefix(x(89) + HIGH + "y", 90), x(89) + HIGH, "a half already lone is not this cut's to drop");
   assert.equal(unitSafePrefix(GRIN, 1), "");
   assert.equal(unitSafePrefix(GRIN, 0), "");
+});
+
+test("graphemeSafePrefix cuts at most max UTF-16 units and only between whole characters as a reader sees them (#1894)", () => {
+  const FAMILY = "\u{1F468}‍\u{1F469}‍\u{1F467}";
+  const FLAG = "\u{1F1F3}\u{1F1F4}";
+  const ACUTE = "é";
+  assert.equal(graphemeSafePrefix(x(85) + FAMILY + "y", 90), x(85));
+  assert.equal(graphemeSafePrefix(x(82) + FAMILY + "y", 90), x(82) + FAMILY);
+  assert.equal(graphemeSafePrefix(x(86) + FLAG + "y", 90), x(86) + FLAG);
+  assert.equal(graphemeSafePrefix(x(88) + FLAG + "y", 90), x(88));
+  assert.equal(graphemeSafePrefix(x(89) + ACUTE + "y", 90), x(89));
+  assert.equal(graphemeSafePrefix(x(89) + GRIN + "y", 90), x(89));
+  assert.equal(graphemeSafePrefix(x(95), 90), x(90));
+  assert.equal(graphemeSafePrefix(x(5) + FAMILY, 90), x(5) + FAMILY);
+  assert.equal(graphemeSafePrefix(FAMILY, 4), "");
+  assert.equal(graphemeSafePrefix(x(89) + HIGH + "y", 90), x(89) + HIGH, "a half already lone is not this cut's to drop");
+});
+
+test("a seeded fuzz: graphemeSafePrefix is a prefix ending on a grapheme boundary, and as long as one can be", () => {
+  const parts = ["a", " ", GRIN, HIGH, LOW, "é", "́", "‍", "\u{1F469}", "\u{1F1F3}", "\u{1F3FD}"];
+  const next = seeded(1894);
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  for (let round = 0; round < 3000; round++) {
+    let s = "";
+    for (let k = next(14); k > 0; k--) s += parts[next(parts.length)];
+    const max = next(12);
+    const where = JSON.stringify([s, max]);
+    const ends = [0, ...[...segmenter.segment(s)].map((g) => g.index + g.segment.length)];
+    const want = Math.max(...ends.filter((end) => end <= max));
+    assert.equal(graphemeSafePrefix(s, max), s.slice(0, want), where);
+  }
 });
 
 test("a seeded fuzz over emoji and lone halves: cappedLongText and unitSafePrefix never leave half an emoji (#434)", () => {

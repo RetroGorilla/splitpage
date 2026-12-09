@@ -3,6 +3,7 @@ import { idMap } from "../document/id-map.ts";
 import { cappedName, cappedText, unitCutName } from "../document/text-policy.ts";
 import {
   TAG_STATUS_IDS,
+  isRuledTagCategory,
   mintTagId,
   normalizeTagName,
   registryKey,
@@ -13,11 +14,11 @@ import {
 import type { TagCategoryId, TagName, TagStatusId } from "../document/tags.ts";
 import type { UnmergedTagEdit, ValidatedDocument } from "../document/validated.ts";
 import { cuesInCell, editCues } from "../text/cues.ts";
-import { retag, setMark } from "../text/edits.ts";
+import { replaceWithTag, retag, setMark } from "../text/edits.ts";
 import type { TextSpan } from "../text/edits.ts";
 import { toHtml } from "../text/html.ts";
 import type { CellDecoder } from "../text/ports.ts";
-import { OBJ, holdsMedia, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
+import { OBJ, holdsMedia, isMediaRun, namedTagId, projection, tagIds, tagNameOf } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import type { FieldHtml, FieldTag, ProductionReaders, ProductionRow } from "./ports.ts";
 
@@ -31,6 +32,7 @@ export type RegistryTag = {
   name: string;
   owner?: string | undefined;
   notes?: string | undefined;
+  path?: string | undefined;
   status?: string | undefined;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
 };
@@ -56,6 +58,7 @@ export type ProductionEntry = {
   orphaned: boolean;
   owner: string;
   notes: string;
+  path?: string | undefined;
   status: TagStatusId;
   unmergedEdits?: readonly UnmergedTagEdit[] | undefined;
 };
@@ -139,6 +142,11 @@ export function collectTagsFromRows(rows: readonly ProductionRow[] | null | unde
   return order.map(function (k) { return groups[k] as TagGroup; });
 }
 
+export function missingRegistryTag(cat: TagCategoryId, label: string): MissingRegistryTag | null {
+  const name = cappedText(label, 80);
+  return name ? { cat, name, owner: "", notes: "", status: TAG_STATUS_IDS[0] } : null;
+}
+
 export function missingRegistryTags(
   rows: readonly ProductionRow[] | null | undefined,
   registry: RegistryList | null | undefined,
@@ -148,12 +156,12 @@ export function missingRegistryTags(
   (registry || []).forEach(function (t) { if (t && t.name) have[registryKey(t.cat, t.name)] = true; });
   const out: MissingRegistryTag[] = [];
   collectTagsFromRows(rows, readers).forEach(function (t) {
-    const name = cappedText(t.name, 80);
-    if (!name) return;
-    const key = registryKey(t.catId, name);
+    const tag = missingRegistryTag(t.catId, t.name);
+    if (!tag) return;
+    const key = registryKey(tag.cat, tag.name);
     if (have[key]) return;
     have[key] = true;
-    out.push({ cat: t.catId, name: name, owner: "", notes: "", status: TAG_STATUS_IDS[0] });
+    out.push(tag);
   });
   (rows || []).forEach(function (row) {
     TAG_FIELDS.forEach(function (field) {
@@ -161,10 +169,12 @@ export function missingRegistryTags(
         const tag = tagNameOf(id);
         const cat = tag && tagCategoryId(tag.cat);
         if (!tag || !cat) return;
-        const name = cappedText(tag.name, 80), key = registryKey(tag.cat, name);
-        if (!name || have[key]) return;
+        const record = missingRegistryTag(cat, tag.name);
+        if (!record) return;
+        const key = registryKey(record.cat, record.name);
+        if (have[key]) return;
         have[key] = true;
-        out.push({ cat: cat, name: name, owner: "", notes: "", status: TAG_STATUS_IDS[0] });
+        out.push(record);
       });
     });
   });
@@ -195,8 +205,8 @@ export function cueCutRenames(rows: readonly ProductionRow[] | null | undefined,
 export function registrySignature(tags: RegistryList): unknown[] {
   const sig: unknown[] = [];
   tags.forEach(function (t) {
-    if (!t) { sig.push(null, null, null, null, null, null, null); return; }
-    sig.push(t.cat, t.name, t.owner, t.notes, t.status, t.id, t.unmergedEdits && JSON.stringify(t.unmergedEdits));
+    if (!t) { sig.push(null, null, null, null, null, null, null, null); return; }
+    sig.push(t.cat, t.name, t.owner, t.notes, t.status, t.id, t.unmergedEdits && JSON.stringify(t.unmergedEdits), t.path);
   });
   return sig;
 }
@@ -212,7 +222,7 @@ function sameFieldTags(a: readonly FieldTag[], b: readonly FieldTag[]): boolean 
 }
 
 const ROW_SIG_SLOTS = 5;
-const TAG_SIG_SLOTS = 7;
+const TAG_SIG_SLOTS = 8;
 
 export function refreshedProductionIndex(ix: ProductionIndex, state: TagState, readers: ProductionReaders): ProductionIndex | null {
   const rows = state.rows, tags = state.productionTags;
@@ -243,7 +253,7 @@ export function refreshedProductionIndex(ix: ProductionIndex, state: TagState, r
     if (!t) { if (ts[j] !== null) return null; continue; }
     if (ts[j] !== t.cat || ts[j + 1] !== t.name || ts[j + 2] !== t.owner ||
         ts[j + 3] !== t.notes || ts[j + 4] !== t.status || ts[j + 5] !== t.id ||
-        ts[j + 6] !== (t.unmergedEdits && JSON.stringify(t.unmergedEdits))) return null;
+        ts[j + 6] !== (t.unmergedEdits && JSON.stringify(t.unmergedEdits)) || ts[j + 7] !== t.path) return null;
   }
   if (!rs) return ix;
   return { entries: ix.entries, unregistered: ix.unregistered, rowCount: ix.rowCount, rowSig: rs, tagSig: ix.tagSig };
@@ -273,6 +283,7 @@ export function deriveProductionIndex(state: Frozen<ValidatedDocument>, readers:
       orphaned: !liveMatch,
       owner: t.owner || "",
       notes: t.notes || "",
+      ...(t.path ? { path: t.path } : {}),
       status: tagStatusId(t.status) || TAG_STATUS_IDS[0],
       ...(t.unmergedEdits?.length ? { unmergedEdits: t.unmergedEdits } : {})
     });
@@ -430,23 +441,34 @@ export function planQuickAdd(state: ValidatedDocument, readers: ProductionReader
 }
 
 const TAG_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const FINAL_SIGMA = String.fromCharCode(0x3c2);
+const SIGMA = String.fromCharCode(0x3c3);
 
-function foldCaseKeepLength(s: string): string {
+export function isTagWordChar(ch: string): boolean {
+  return TAG_WORD_CHAR_RE.test(ch);
+}
+
+export function foldCaseKeepLength(s: string): string {
   const lower = s.toLowerCase();
-  if (lower.length === s.length) return lower;
+  if (lower.length === s.length) return oneSigma(lower);
   let out = "";
   for (let i = 0; i < s.length; i++) {
     const c = s.charAt(i).toLowerCase();
     out += c.length === 1 ? c : s.charAt(i);
   }
-  return out;
+  return oneSigma(out);
+}
+
+// why: whole-string lowering gives a word-final capital sigma its final form, per-character lowering does not
+function oneSigma(s: string): string {
+  return s.indexOf(FINAL_SIGMA) === -1 ? s : s.split(FINAL_SIGMA).join(SIGMA);
 }
 
 function sameCmt(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   return (a || []).join("\u0000") === (b || []).join("\u0000");
 }
 
-export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: unknown): TextSpan[] {
+export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: unknown, exact?: string): TextSpan[] {
   const needle = foldCaseKeepLength(String(phrase == null ? "" : phrase));
   const out: TextSpan[] = [];
   if (!needle) return out;
@@ -466,13 +488,48 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
       const m = marks[i];
       ok = !!m && !m.tag && !m.href && text.charAt(i) !== "\n" && sameCmt(m.cmt, (marks[at] as Marks).cmt);
     }
-    if (!ok) { at = hay.indexOf(needle, at + 1); continue; }
-    if (!TAG_WORD_CHAR_RE.test(text.charAt(at - 1)) && !TAG_WORD_CHAR_RE.test(text.charAt(end))) {
-      out.push({ from: at, to: end });
-    }
-    at = hay.indexOf(needle, end);
+    if (!ok || (exact !== undefined && text.slice(at, end) !== exact)) { at = hay.indexOf(needle, at + 1); continue; }
+    const whole = !TAG_WORD_CHAR_RE.test(text.charAt(at - 1)) && !TAG_WORD_CHAR_RE.test(text.charAt(end));
+    if (whole) out.push({ from: at, to: end });
+    at = hay.indexOf(needle, whole ? end : at + 1);
   }
   return out;
+}
+
+function foldedName(s: string): string {
+  return foldCaseKeepLength(s.trim().replace(/\s+/g, " "));
+}
+
+function scriptPositions(script: readonly Run[]): number[] {
+  const out: number[] = [];
+  let at = 0;
+  script.forEach(function (r) {
+    const size = r.atom ? 1 : r.text.length;
+    if (!isMediaRun(r)) for (let i = 0; i < size; i++) out.push(at + i);
+    at += size;
+  });
+  return out;
+}
+
+function rewriteTags(
+  html: FieldHtml,
+  found: readonly TextSpan[],
+  differs: (m: TextSpan) => boolean,
+  id: string,
+  name: string,
+  readers: TagCellReader
+): TagWrite {
+  const script = readers.scriptCellOf(html == null ? "" : html);
+  const at = scriptPositions(script);
+  let next: readonly Run[] = script;
+  for (let i = found.length - 1; i >= 0; i--) {
+    const m = found[i] as TextSpan;
+    const from = at[m.from], last = at[m.to - 1];
+    // why: a picture or video card between the words would be erased by the rewrite, so the cell is left as it was
+    if (from === undefined || last === undefined || last - from !== m.to - 1 - m.from) return { hits: 0, html: html };
+    next = differs(m) ? replaceWithTag(next, from, last + 1, name, id).cell : setMark(next, from, last + 1, "tag", id);
+  }
+  return { hits: found.length, html: toHtml(next) };
 }
 
 function writeTags(
@@ -486,6 +543,9 @@ function writeTags(
 ): TagWrite {
   if (!found.length) return { hits: 0, html: html };
   const clean = cappedText(name, 80);
+  const text = projection(cell), key = foldedName(clean);
+  const differs = function (m: TextSpan) { return foldedName(text.slice(m.from, m.to)) !== key; };
+  if (isRuledTagCategory(cat) && found.some(differs)) return rewriteTags(html, found, differs, namedTagId(cat, clean), clean, readers);
   if (holdsMedia(readers.scriptCellOf(html == null ? "" : html))) {
     const wrapped = writeMedia(html as string, cell, found, cat, clean);
     return wrapped === null ? { hits: 0, html: html } : { hits: found.length, html: wrapped };
@@ -500,20 +560,35 @@ function decodeField(readers: CellReader, html: FieldHtml): readonly Run[] {
   return readers.cellOf(html == null ? "" : html);
 }
 
+function spanWithoutMedia(script: readonly Run[], span: TextSpan): TextSpan {
+  let at = 0, fromShift = 0, toShift = 0;
+  script.forEach(function (r) {
+    if (isMediaRun(r)) {
+      if (at < span.from) fromShift++;
+      if (at < span.to) toShift++;
+    }
+    at += r.atom ? 1 : r.text.length;
+  });
+  return { from: span.from - fromShift, to: span.to - toShift };
+}
+
 export function tagFieldOccurrences(
   html: FieldHtml,
   phrase: unknown,
   cat: string,
   name: unknown,
   countOnly: unknown,
-  onlyOccurrence: number | undefined,
+  onlyWithin: TextSpan | undefined,
   readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   const cell = decodeField(readers, html);
   let found = tagOccurrences(cell, phrase);
   if (countOnly) return { hits: found.length, html: html };
-  if (onlyOccurrence !== undefined) found = found[onlyOccurrence] ? [found[onlyOccurrence] as TextSpan] : [];
+  if (onlyWithin) {
+    const within = spanWithoutMedia(readers.scriptCellOf(html == null ? "" : html), onlyWithin);
+    found = found.filter(function (m) { return m.from >= within.from && m.to <= within.to; }).slice(0, 1);
+  }
   return writeTags(html, cell, found, cat, name, readers, writeMedia);
 }
 
@@ -535,6 +610,26 @@ function wholeWordHits(text: string, needle: string, matchCase: unknown): TextSp
   return out;
 }
 
+export function bulkTagOccurrences(cell: readonly Run[], needle: string, matchCase: unknown) {
+  let text = "";
+  const tagged: boolean[] = [];
+  cell.forEach(function (r) {
+    if (r.atom) { text += OBJ; tagged.push(false); return; }
+    text += r.text;
+    for (let i = 0; i < r.text.length; i++) tagged.push(!!r.marks.tag);
+  });
+  const found = tagOccurrences(cell, needle, matchCase ? needle : undefined);
+  const taking: Record<number, boolean> = {};
+  found.forEach(function (m) { taking[m.from] = true; });
+  let inTags = 0, skipped = 0;
+  wholeWordHits(text, needle, matchCase).forEach(function (h) {
+    if (taking[h.from]) return;
+    if (tagged.slice(h.from, h.to).indexOf(true) !== -1) inTags++;
+    else skipped++;
+  });
+  return { found, inTags, skipped };
+}
+
 export function bulkTagCell(
   html: FieldHtml,
   phrase: unknown,
@@ -546,27 +641,9 @@ export function bulkTagCell(
   writeMedia: MediaTagWriter
 ): BulkTagResult {
   const needle = String(phrase == null ? "" : phrase).trim();
-  const none = { hits: 0, inTags: 0, skipped: 0, html: html };
-  if (!needle) return none;
+  if (!needle) return { hits: 0, inTags: 0, skipped: 0, html: html };
   const cell = decodeField(readers, html);
-  let text = "";
-  const tagged: boolean[] = [];
-  cell.forEach(function (r) {
-    if (r.atom) { text += OBJ; tagged.push(false); return; }
-    text += r.text;
-    for (let i = 0; i < r.text.length; i++) tagged.push(!!r.marks.tag);
-  });
-  const found = tagOccurrences(cell, needle).filter(function (m) {
-    return !matchCase || text.slice(m.from, m.to) === needle;
-  });
-  const taking: Record<number, boolean> = {};
-  found.forEach(function (m) { taking[m.from] = true; });
-  let inTags = 0, skipped = 0;
-  wholeWordHits(text, needle, matchCase).forEach(function (h) {
-    if (taking[h.from]) return;
-    if (tagged.slice(h.from, h.to).indexOf(true) !== -1) inTags++;
-    else skipped++;
-  });
+  const { found, inTags, skipped } = bulkTagOccurrences(cell, needle, matchCase);
   if (countOnly || !found.length) {
     return { hits: found.length, inTags: inTags, skipped: skipped, html: html };
   }

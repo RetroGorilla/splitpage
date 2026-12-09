@@ -83,6 +83,8 @@ const CHANNELS = [
   { name: "splitpage:video-file-grant", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:video-file-open", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:video-path-open", direction: "invoke", argsSchema: ["string", "integer?"], allowedOrigins: APP },
+  { name: "splitpage:reveal-path", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
+  { name: "splitpage:pick-asset-path", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:bundle-file", direction: "invoke", argsSchema: ["string", "string"], allowedOrigins: APP },
   { name: "splitpage:bundle-move", direction: "invoke", argsSchema: ["string", "string"], allowedOrigins: APP },
   { name: "splitpage:bundle-create-plan", direction: "invoke", argsSchema: ["array"], allowedOrigins: APP },
@@ -126,7 +128,9 @@ const CHANNELS = [
 
   { name: "splitpage:print-to-pdf", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
 
-  { name: "splitpage:open-file", direction: "receive", argsSchema: ["object"], allowedOrigins: APP },
+  { name: "splitpage:open-file-started", direction: "receive", argsSchema: ["number"], allowedOrigins: APP },
+  { name: "splitpage:open-file", direction: "receive", argsSchema: ["object", "number"], allowedOrigins: APP },
+  { name: "splitpage:open-file-failed", direction: "receive", argsSchema: ["object"], allowedOrigins: APP },
   { name: "splitpage:menu-command", direction: "receive", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:restore-notice", direction: "receive", argsSchema: ["object"], allowedOrigins: APP },
   { name: "splitpage:update-status", direction: "receive", argsSchema: ["object"], allowedOrigins: APP },

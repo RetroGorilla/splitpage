@@ -45,9 +45,9 @@ expect document.querySelector('#length-status .rd-length-delta').textContent == 
 expect inView(document.getElementById('length-status'))
 expect document.documentElement.scrollWidth <= innerWidth
 expect document.getElementById('length-status').getBoundingClientRect().right <= document.getElementById('btn-command').getBoundingClientRect().left + 1
-# on the status line, right of the facts, under the title
-expect Math.abs(document.querySelector('#length-status .rd-length-total').getBoundingClientRect().top - document.querySelector('.doc-meta').getBoundingClientRect().top) < 3
-expect document.querySelector('.doc-meta').getBoundingClientRect().right <= document.getElementById('length-status').getBoundingClientRect().left + 0.5
+# on the status line, right of the save symbol, under the title
+expect Math.abs(document.querySelector('#length-status .rd-length-total').getBoundingClientRect().top - document.querySelector('.save-state').getBoundingClientRect().top) < 3
+expect document.querySelector('.save-state').getBoundingClientRect().right <= document.getElementById('length-status').getBoundingClientRect().left + 0.5
 expect document.querySelector('#length-status .rd-length-total').getBoundingClientRect().top >= document.querySelector('.doc-title').getBoundingClientRect().bottom - 1
 # "1:35 · 0:25 left": the target itself is the strip's "Target 2:00" label
 expect getComputedStyle(document.querySelector('#length-status .rd-length-slot .rd-length-of')).display == none
@@ -81,8 +81,8 @@ wait document.getElementById('wpm-editor')
 expect inView(document.getElementById('wpm-editor'))
 shot 141-phone-popover-dark
 key Escape
-# the facts stop short of the length: your name there is cut short with
-# "…" rather than drawn under it
-expect document.querySelector('.doc-meta').getBoundingClientRect().right <= document.getElementById('length-status').getBoundingClientRect().left + 0.5
-expect (function(){var c=document.getElementById('identity-chip').getBoundingClientRect(),m=document.querySelector('.doc-meta').getBoundingClientRect();return c.width===0||c.right<=m.right+0.5;})()
+# the save symbol stops short of the length, and your name, now a dot in
+# the toolbar, stays clear of the title
+expect document.querySelector('.save-state').getBoundingClientRect().right <= document.getElementById('length-status').getBoundingClientRect().left + 0.5
+expect (function(){var e=document.getElementById('identity-chip'),c=e.getBoundingClientRect(),t=document.querySelector('.doc-title').getBoundingClientRect();return c.width>0&&!!e.closest('.toolbar')&&c.left>=t.right-0.5;})()
 eval document.documentElement.removeAttribute('data-theme')

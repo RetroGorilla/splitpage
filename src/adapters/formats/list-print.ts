@@ -65,8 +65,8 @@ export function buildPackingListPrintPage(input: ListPrintInput, catId: string):
   return buildPrintPage((input.doc.title || "Untitled Script") + " — " + section.title, [section]);
 }
 
-export function productionBreakdownPrintSection(input: ListPrintInput): PrintSection | null {
-  const groups = breakdownGroups(input.doc);
+export function productionBreakdownPrintSection(input: ListPrintInput, categories?: readonly string[]): PrintSection | null {
+  const groups = breakdownGroups(input.doc).filter((group) => !categories || categories.includes(group.catId));
   if (!groups.length) return null;
   const html = `<h2>Production breakdown</h2><p class="print-meta">${escapeHtml(itemSummary(groups.flatMap((group) => group.items), TAG_STATUSES.map((status) => status.id)))}</p>
 <table class="breakdown-table"><colgroup><col style="width:38%"><col style="width:18%"><col style="width:22%"><col style="width:22%"></colgroup>
@@ -75,6 +75,12 @@ export function productionBreakdownPrintSection(input: ListPrintInput): PrintSec
       `<tr><td>${escapeHtml(item.name)}${itemDetails(item)}</td><td><span class="status-mark ${item.status}" aria-hidden="true"></span>${escapeHtml(item.statusLabel)}</td>
 <td>${escapeHtml(item.beats.join(", "))}</td><td>${escapeHtml(item.owner || "—")}</td></tr>`).join("")}</tbody>`).join("")}</table>`;
   return { id: "production-breakdown", title: "Production breakdown", html };
+}
+
+export function buildBreakdownPrintPage(input: ListPrintInput, categories?: readonly string[]): string {
+  const section = productionBreakdownPrintSection(input, categories) ??
+    { id: "production-breakdown", title: "Production breakdown", html: "<h2>Production breakdown</h2><p>Nothing tagged yet.</p>" };
+  return buildPrintPage((input.doc.title || "Untitled Script") + " — " + section.title, [section]);
 }
 
 export function shotListPrintSection(input: ListPrintInput, options?: unknown, appendix = false): PrintSection {

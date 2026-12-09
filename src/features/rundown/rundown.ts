@@ -1,7 +1,7 @@
 import { ROW_STATUSES, rowStatus } from "../../core/production/looks.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { contentMemo } from "../../core/document/memo.ts";
-import { escapeHtml, unitSafePrefix } from "../../core/document/text-policy.ts";
+import { escapeHtml, graphemeSafePrefix } from "../../core/document/text-policy.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { toPlainText } from "../../core/text/projections.ts";
 import { brollCountIn } from "../../core/production/broll.ts";
@@ -9,7 +9,7 @@ import { cssAttr } from "../common/dom.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { RundownControls } from "./actions.ts";
-import { lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
+import { lensFocusFit, lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
 import type { IndexRef } from "./lens-index.ts";
 import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
@@ -224,20 +224,28 @@ export function rundownRestLayout(
   };
 }
 
-const TICK_STEPS: readonly TickStep[] = [[5, 15], [10, 30], [15, 60], [30, 120], [60, 300], [120, 600], [300, 1800], [600, 3600]];
+const TICK_STEPS: readonly TickStep[] = [
+  [5, 15], [10, 30], [15, 60], [30, 120], [60, 300], [120, 600], [300, 1800], [600, 3600],
+  [1800, 7200], [3600, 21600], [10800, 43200], [21600, 86400]
+];
 const LABEL_MIN_GAP_PX = 56;
 const TICK_MIN_GAP_PX = 6;
 const LABEL_ROOM_PX = 34;
 
+function tickStepFits(step: TickStep, pxPerSecond: number): boolean {
+  return step[1] * pxPerSecond >= LABEL_MIN_GAP_PX && step[0] * pxPerSecond >= TICK_MIN_GAP_PX;
+}
+
+function tickStep(pxPerSecond: number): TickStep {
+  for (const step of TICK_STEPS) if (tickStepFits(step, pxPerSecond)) return step;
+  let step = TICK_STEPS[TICK_STEPS.length - 1] as TickStep;
+  while (!tickStepFits(step, pxPerSecond)) step = [step[0] * 2, step[1] * 2];
+  return step;
+}
+
 export function rundownTicks(spanSeconds: number, pxPerSecond: number, widthPx: number, timeX?: TimeMap | null): Tick[] {
   if (!(pxPerSecond > 0)) return [];
-  let step = TICK_STEPS[TICK_STEPS.length - 1] as TickStep;
-  for (let i = 0; i < TICK_STEPS.length; i++) {
-    if ((TICK_STEPS[i] as TickStep)[1] * pxPerSecond >= LABEL_MIN_GAP_PX && (TICK_STEPS[i] as TickStep)[0] * pxPerSecond >= TICK_MIN_GAP_PX) {
-      step = TICK_STEPS[i] as TickStep;
-      break;
-    }
-  }
+  const step = tickStep(pxPerSecond);
   const out: Tick[] = [];
   let lastLabel = -Infinity;
   for (let s = 0; s <= spanSeconds; s += step[0]) {
@@ -468,7 +476,7 @@ function beatSnippet(row: BeatRow): string {
   if (!state.snippetOf) {
     state.snippetOf = contentMemo(function (html) {
       const text = toPlainText(ports.text.cellOf(html)).replace(/\s+/g, " ").trim();
-      return unitSafePrefix(text, 90);
+      return graphemeSafePrefix(text, 90);
     }, ports.text.cacheSeal);
   }
   return state.snippetOf(row.audioText || "") || state.snippetOf(row.visualText || "");
@@ -595,6 +603,7 @@ export function renderRundown(): void {
           state.sceneLabels = Array.from(scenesEl.querySelectorAll<HTMLElement>(".rd-section"), el => ({
             el, start: Number(el.dataset.start), end: Number(el.dataset.end)
           }));
+          paintScope();
         }
         state.lastScenesHtml = labels;
       }
@@ -602,7 +611,8 @@ export function renderRundown(): void {
   }
 
   const current = state.currentRowId && rows.some(function (r) { return r.id === state.currentRowId; }) ? state.currentRowId : null;
-  const tabRow = current || (rows[0] as BeatRow).id;
+  const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
+  const tabRow = (keyed && rows.some(function (r) { return r.id === keyed; }) ? keyed : null) || current || (rows[0] as BeatRow).id;
   let html = "";
   blocks.forEach(function (b, i) {
     html += state.minimized
@@ -625,6 +635,7 @@ export function renderRundown(): void {
       blocksEl.innerHTML = html;
       state.lastBlocksShape = shape;
       rewritten = true;
+      paintScope();
       if (hadFocus) {
         const again = blocksEl.querySelector<HTMLElement>('.rd-block[data-row="' + cssAttr(hadFocus) + '"]');
         if (again) again.focus({ preventScroll: true });
@@ -738,6 +749,38 @@ function prefersReducedMotion(): boolean {
 
 function stripEl(): HTMLElement | null { return document.getElementById("rundown"); }
 
+function paintScope(): void {
+  const strip = stripEl();
+  if (!strip || !ports?.scope) return;
+  const open = ports.scope.open();
+  const scope = open ? ports.scope.selected() : null;
+  for (const el of strip.querySelectorAll<HTMLElement>(".rd-block")) {
+    const on = !!scope && scope.rowIds.has(el.getAttribute("data-row") ?? "");
+    el.classList.toggle("is-filter", on);
+    if (open) el.setAttribute("aria-pressed", String(on));
+    else el.removeAttribute("aria-pressed");
+  }
+  const rows = ports.document.current()?.rows ?? [];
+  for (const el of strip.querySelectorAll<HTMLElement>(".rd-section")) {
+    const on = scope?.kind === "scene" && scope.id === rows[Number(el.dataset.start)]?.id;
+    el.classList.toggle("is-filter", on);
+    if (open) {
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.setAttribute("aria-pressed", String(on));
+    } else {
+      el.removeAttribute("role");
+      el.removeAttribute("tabindex");
+      el.removeAttribute("aria-pressed");
+    }
+  }
+}
+
+function selectScene(section: Element): boolean {
+  const row = ports.document.current()?.rows[Number(section.getAttribute("data-start"))];
+  return !!row && !!ports.scope?.selectScene(row.id);
+}
+
 function lensAllowed(): boolean {
   const strip = stripEl();
   return !state.minimized && !!strip && !strip.hidden && state.base.n > 0 && state.base.W > 0 && !!state.base.X;
@@ -747,10 +790,10 @@ function slots(): number[] {
   return state.base.X as number[];
 }
 
-function lensTarget(): number[] {
+function lensTarget(): readonly number[] {
   if (!state.lens.on) return slots();
   const layout = (index: number, anchor: number): number[] => rundownLensIndex(slots(), index, anchor, lensOpts());
-  return state.lens.src === "focus" ? layout(state.lens.p, state.lens.a) :
+  return state.lens.src === "focus" ? lensFocusFit(state.lens.p, state.lens.a, layout, state.base.n, state.base.W) :
     lensIndexFit(state.lens.p, state.lens.a, layout, state.base.n, state.base.W);
 }
 
@@ -1197,9 +1240,16 @@ export function startRundown(given: RundownPorts): RundownOwner {
   listen(document, "selectionchange", function () { noteCurrentRow(document.activeElement); });
   listen(strip, "click", function (e) {
     const b = (e.target as Element).closest ? (e.target as Element).closest(".rd-block") : null;
-    if (b) goToBeat(b.getAttribute("data-row"), e.detail > 0);
+    const rowId = b ? b.getAttribute("data-row") : null;
+    if (b && rowId !== null && ports.scope?.selectBeat(rowId)) return;
+    if (b) { goToBeat(rowId, e.detail > 0); return; }
+    const section = (e.target as Element).closest ? (e.target as Element).closest(".rd-section") : null;
+    if (section) selectScene(section);
   });
+  if (ports.scope) offs.push(ports.scope.onChange(paintScope));
   listen(strip, "keydown", function (e) {
+    const section = (e.target as Element).closest ? (e.target as Element).closest(".rd-section") : null;
+    if (section && (e.key === "Enter" || e.key === " ") && selectScene(section)) { e.preventDefault(); return; }
     const b = (e.target as Element).closest ? (e.target as Element).closest<HTMLElement>(".rd-block") : null;
     if (!b) return;
     let next: HTMLElement | null | undefined;
@@ -1254,6 +1304,7 @@ export function startRundown(given: RundownPorts): RundownOwner {
   if (typeof ResizeObserver === "function") {
     const resized = new ResizeObserver(function () { renderRundown(); });
     resized.observe(strip);
+    if (track) resized.observe(track);
     offs.push(function () { resized.disconnect(); });
   }
   exposeTestHook("__rundownTest", (): RundownTestHooks => ({ lens: lensDebug, setMinimized: setRundownMinimized, x: rundownX }), (withdraw) => { offs.push(withdraw); });

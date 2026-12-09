@@ -23,23 +23,28 @@
   .wr-flow-beat-menu button:disabled { opacity: .45; cursor: default; }
 
   .writer-flow-bar { --writer-topbar-bottom: 52px; }
-  .writer-flow-bar .topbar-row { grid-template-columns: minmax(0, 1fr) max-content; }
   .writer-flow-bar #btn-write { flex: 0 0 100px; justify-content: center; }
   .writer-flow-bar #btn-write .btn-label { display: inline; }
   .writer-flow-bar #wr-close { display: none; flex: 0 0 100px; justify-content: center; align-items: center; height: 32px; padding: 0 10px; line-height: 20px; }
   .writer-flow-bar #writer-title { display: none; }
   .writer-flow-bar .length-status { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--text-dim); background: none; border: 0; padding: 6px; font: inherit; }
-  .writer-flow-bar .save-btn { width: auto; padding: 0 6px; }
-  .writer-flow-bar .save-btn::before { content: attr(data-status); width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; }
-  .writer-flow-bar .save-btn[data-actionable="true"] { color: var(--audio); text-decoration: underline; text-underline-offset: 3px; }
-  .writer-flow-bar .save-btn[data-state="warn"] { color: var(--danger); }
+  /* why: only the writer's own scroller shows a bar; the page behind it keeps its offset for Split */
+  html:has(> body.writer-flow-open) { overflow: hidden; }
   .writer-flow-open .topbar { z-index: 146; }
-  .writer-flow-open .topbar .toolbar, .writer-flow-open .topbar .rundown,
-  .writer-flow-open #doc-title { display: none; }
+  .writer-flow-open .topbar .rundown, .writer-flow-open #doc-title { display: none; }
   .writer-flow-open #writer-title { display: block; }
+  .topbar #writer-title {
+    flex: 0 100 auto; min-width: 8ch; max-width: 36ch; field-sizing: content;
+    margin: 0 -6px; padding: 5px var(--space-6); line-height: 20px; text-overflow: ellipsis;
+  }
+  .topbar #writer-title:focus { border-color: var(--visual); background: var(--surface); }
   .writer-flow-open #btn-write { display: none; }
   .writer-flow-open #wr-close { display: inline-flex; }
   .writer-flow-open .writer { top: var(--writer-topbar-bottom, 52px); }
+  /* why: the flow bar slides the writer's text in, so the opaque writer must cover Split on the first frame */
+  .flow-seg-bar .writer, .flow-seg-bar .writer[hidden] { transition: none; }
+  /* why: the writer's right edge makes room at once, so a sliding side panel would show Split through the gap */
+  .flow-seg-bar.writer-flow-open .comments-panel, .flow-seg-bar.writer-flow-open .comments-panel[hidden] { transition: none; }
   .writer-flow-open.panel-open .writer { right: min(var(--open-panel-width, 488px), 45vw); }
   .writer-flow-open.panel-open .findbar.is-writer { right: calc(min(var(--open-panel-width, 488px), 45vw) + 12px); }
   .writer-flow-open #comments-panel { top: var(--writer-topbar-bottom, 52px); z-index: 145; width: min(var(--panel-width, 488px), 45vw); }
@@ -66,7 +71,7 @@
   @media (min-width: 761px) and (max-width: 999px) {
     .writer-flow-bar .topbar-left { gap: 6px; }
     .writer-flow-bar .doc-title { min-width: 0; }
-    .writer-flow-bar .doc-meta #identity-name { max-width: 8ch; }
+    .writer-flow-bar .toolbar #identity-name { max-width: 8ch; }
   }
   @media (max-width: 850px) {
     #writer-doc.is-flow { max-width: calc(100% - 120px); margin-left: 0; }

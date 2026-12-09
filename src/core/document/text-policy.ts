@@ -1,6 +1,8 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import type { IdSource, ImageRef } from "./ports.ts";
 
+export const PATH_MAX = 1024;
+
 export function safeImageSrc(src: unknown): string | null {
   if (typeof src !== "string") return null;
   return /^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]*$/.test(src) ? src : null;
@@ -51,6 +53,17 @@ export function unitSafePrefix(s: string, max: number): string {
   let end = max;
   const last = s.charCodeAt(end - 1), next = s.charCodeAt(end);
   if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--;
+  return s.slice(0, end);
+}
+
+export function graphemeSafePrefix(s: string, max: number): string {
+  if (s.length <= max) return s;
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return unitSafePrefix(s, max);
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) {
+    if (index + segment.length > max) break;
+    end = index + segment.length;
+  }
   return s.slice(0, end);
 }
 

@@ -116,6 +116,31 @@ test("automatic onboarding respects the seed, saved file, shared scripts, docume
   }
 });
 
+test("closing the setup wizard gives the keyboard back without scrolling the page to it", async () => {
+  page();
+  const h = fakeOnboardingPorts();
+  h.ports.preferences.recordOnboarding(false, "earlier");
+  const mounted = startOnboarding(h.ports);
+  try {
+    await settled();
+    assert.equal(modal().hidden, true);
+    const outside = win.document.getElementById("outside") as HTMLElement;
+    const seen: unknown[] = [];
+    const focus = outside.focus.bind(outside);
+    outside.focus = (options?: FocusOptions) => { seen.push(options); focus(options); };
+    outside.focus();
+    seen.length = 0;
+    mounted.openOnboarding();
+    assert.equal(modal().hidden, false);
+    win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    assert.equal(modal().hidden, true);
+    assert.deepEqual(seen, [{ preventScroll: true }]);
+    assert.equal(win.document.activeElement, outside);
+  } finally {
+    mounted.dispose();
+  }
+});
+
 test("disposal removes listeners and the file choice subscription and permits a fresh mount", async () => {
   page();
   const h = fakeOnboardingPorts();

@@ -11,21 +11,19 @@ wait S.read().peer !== null
 expect !window.__writerFlowTest.on() && Q('r1','audioText').textContent === 'abcdef' && same()
 eval clear();true
 wait noToast()
-eval at('r1','audioText',3);window.before=snap();window.prevented=clip('paste',Q('r1','audioText'),'pasted','<b>pasted</b>');true
-expect window.prevented && one(NOT) && snap() === window.before && Q('r1','audioText').textContent === 'abcdef'
-expect document.activeElement === Q('r1','audioText') && C('r1','audioText') === 3
-eval clear();true
-wait noToast()
-eval window.before=snap();window.prevented=clip('paste',Q('r1','audioText'),'line1\nline2');true
-expect window.prevented && one(NOT) && snap() === window.before && Q('r1','audioText').textContent === 'abcdef'
-expect document.activeElement === Q('r1','audioText') && C('r1','audioText') === 3
-eval clear();true
-wait noToast()
+eval at('r1','audioText',3);window.prevented=clip('paste',Q('r1','audioText'),'pasted','<b>pasted</b>');true
+wait A('r1','audioText') === 'abc<strong>pasted</strong>def' && same()
+expect window.prevented && noToast() && C('r1','audioText') === 9
+eval window.c=Q('r1','audioText');getSelection().setBaseAndExtent(c.querySelector('strong').firstChild,6,c.querySelector('strong').firstChild,0);window.d=new DataTransfer();window.e=new ClipboardEvent('cut',{clipboardData:d,bubbles:true,cancelable:true});c.dispatchEvent(e);true
+wait A('r1','audioText') === 'abcdef' && same()
+expect e.defaultPrevented && d.getData('text/plain') === 'pasted' && d.getData('text/html') === '<strong>pasted</strong>' && noToast() && C('r1','audioText') === 3
+eval window.prevented=clip('paste',Q('r1','audioText'),'line1\nline2');true
+wait A('r1','audioText') === 'abcline1<br>line2def' && same()
+expect window.prevented && noToast() && document.activeElement === Q('r1','audioText')
+key ctrl KeyZ
+wait A('r1','audioText') === 'abcdef' && same()
 eval window.before=snap();window.prevented=clip('cut',Q('r1','audioText'));true
-expect window.prevented && one(NOT) && snap() === window.before && Q('r1','audioText').textContent === 'abcdef'
-expect document.activeElement === Q('r1','audioText') && C('r1','audioText') === 3
-eval clear();true
-wait noToast()
+expect window.prevented && noToast() && snap() === window.before && C('r1','audioText') === 3
 press q
 wait A('r1','audioText') === 'abcqdef' && same()
 expect noToast() && Q('r1','audioText').textContent === 'abcqdef' && document.activeElement === Q('r1','audioText') && C('r1','audioText') === 4
@@ -38,10 +36,10 @@ expect noToast() && document.activeElement === Q('r1','audioText') && C('r1','au
 eval at('r1','visualText',3);clear();true
 wait noToast()
 eval window.before=snap();window.prevented=input('formatBold',Q('r1','visualText'));true
-expect window.prevented && one(NOT) && snap() === window.before && Q('r1','visualText').textContent === 'abcdef'
+expect window.prevented && noToast() && snap() === window.before && Q('r1','visualText').textContent === 'abcdef'
 expect document.activeElement === Q('r1','visualText') && C('r1','visualText') === 3
 press q
-wait A('r1','visualText') === 'abcqdef' && same()
+wait A('r1','visualText') === 'abc<strong>q</strong>def' && same()
 expect Q('r1','visualText').textContent === 'abcqdef' && document.activeElement === Q('r1','visualText') && C('r1','visualText') === 4
 eval clear();true
 wait noToast()
@@ -70,10 +68,10 @@ eval at('r1','visualText',7);clear();true
 wait noToast()
 eval window.before=snap();true
 key ctrl KeyB
-expect one(NOT) && snap() === window.before && !Q('r1','visualText').querySelector('strong,b')
+expect noToast() && snap() === window.before && Q('r1','visualText').querySelector('strong').textContent === 'q'
 expect document.activeElement === Q('r1','visualText') && C('r1','visualText') === 7
 press A
-wait A('r1','visualText') === 'abcqdefA' && same()
+wait A('r1','visualText') === 'abc<strong>q</strong>def<strong>A</strong>' && same()
 expect Q('r1','visualText').textContent === 'abcqdefA' && document.activeElement === Q('r1','visualText') && C('r1','visualText') === 8
 eval clear();at('r1','audioText',5);true
 wait noToast()
@@ -95,7 +93,7 @@ press v
 wait A('r3','audioText') === 'ovne' && same()
 expect S.read().app.rows.map(function(r){return r.id}).join() === 'r1,r3,r2,r4,r5' && Array.from(document.querySelectorAll('#writer-doc .wr-beat'),function(el){return el.dataset.id}).join() === 'r1,r3,r2,r4,r5'
 expect document.querySelector('#writer-doc .wr-beat[data-id="r3"]').textContent.replace(/\u200b/g,'') === 'ovne' && window.__writerFlowTest.selection().head.rowId === 'r3' && window.__writerFlowTest.selection().head.offset === 2
-click #wr-close
+jsclick #wr-close
 wait !window.__writerFlowTest.on()
 key ctrl KeyF
 wait !document.querySelector('.findbar').hidden

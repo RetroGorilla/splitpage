@@ -27,6 +27,21 @@ export async function rememberLastFileHandle(handle: LocalFileReference | null |
   } catch (e) { }
 }
 
+export async function forgetLastFileHandle(handle: LocalFileReference) {
+  try {
+    const stored = await loadLastFileHandle() as (LocalFileReference & { isSameEntry?: (other: unknown) => Promise<boolean> }) | null;
+    // why: a newer project may have replaced the stored handle since this one was offered
+    if (!stored || typeof stored.isSameEntry !== "function" || !(await stored.isSameEntry(handle))) return;
+    const db = await openHandleDb();
+    await new Promise<void>(function (resolve, reject) {
+      const tx = db.transaction(LAST_FILE_STORE, "readwrite");
+      tx.objectStore(LAST_FILE_STORE).delete(LAST_FILE_KEY);
+      tx.oncomplete = function () { resolve(); };
+      tx.onerror = function () { reject(tx.error); };
+    });
+  } catch (e) { }
+}
+
 export async function loadLastFileHandle() {
   try {
     const db = await openHandleDb();

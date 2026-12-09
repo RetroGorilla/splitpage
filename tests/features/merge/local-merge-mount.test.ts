@@ -8,12 +8,16 @@ import type { ValidatedDocument } from "../../../src/core/document/validated.ts"
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
 import { jsonCopy, migratedThenSet } from "../../core/migrate-ports.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
-import type { TagSide } from "../../../src/core/merge/text-field.ts";
+import type { MergeDecoder, TagSide } from "../../../src/core/merge/text-field.ts";
+import { fakeDecoder } from "../../core/merge/fakes.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import { mergeStates } from "../../../src/core/merge-states.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeCapabilities, fakeNotices } from "../fakes.ts";
+import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
+import { newBrollShot } from "../../../src/core/document/broll.ts";
+import { canonicalSourceJson } from "../../../src/core/document/load-ids.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -23,7 +27,7 @@ realm.document = win.document;
 const DOC_ID = "d" + "1".repeat(32);
 
 interface Row { id: string; audioText: string; visualText: string; status: string; imageRef?: unknown; paragraphStart?: true; lengthSeconds?: number }
-interface Doc { schema: number; title: string; docId: string; rows: Row[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[] }
+interface Doc { schema: number; title: string; docId: string; rows: Row[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[]; targetSeconds?: number }
 
 function row(id: string, audioText: string, extra: Partial<Row> = {}): Row {
   return { id, audioText, visualText: "", status: "todo", ...extra };
@@ -57,6 +61,7 @@ interface Setup {
   parsed: () => ReturnType<MergeReviewPorts["files"]["parse"]>;
   mergeBase?: (Doc & ValidatedDocument) | null;
   fileHome?: Home | null;
+  decode?: MergeDecoder;
 }
 
 function setup(opts: Setup) {
@@ -105,10 +110,21 @@ function setup(opts: Setup) {
     },
     textMergeContext: (base, m, t) => {
       calls.contexts.push({ base, mine: m, theirs: t });
-      return textMergeContext(decode, base as TagSide | null, m as TagSide, t as TagSide);
-    }
+      return textMergeContext(opts.decode ?? decode, base as TagSide | null, m as TagSide, t as TagSide);
+    },
+    merge: { preview: (input) => realMerge(validatedOrNull(input.base), validated(input.mine as Doc), validated(input.theirs as Doc), opts.decode ?? decode) }
   };
   return { ports, calls };
+}
+
+function validatedOrNull(raw: unknown): ValidatedDocument | null {
+  return raw ? validated(raw as Doc) : null;
+}
+
+function realMerge(base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument, using: MergeDecoder = decode) {
+  const migration = fakeMigration();
+  return mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: using,
+    clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
 }
 
 function file(name = "disk.splitpage", lastModified = 1234): { name: string; lastModified: number } {
@@ -134,11 +150,17 @@ for (const field of ["paragraphStart", "lengthSeconds"] as const) {
           merge.open();
           assert.deepEqual(heads(), ["Beat A.1"]);
           const entries = Array.from(win.document.querySelectorAll(".merge-entry"));
-          assert.equal(entries.length, 1);
-          assert.equal(entries[0]?.getAttribute("data-outcome"), editedSide);
-          assert.equal(entries[0]?.querySelector(".merge-entry-outcome")?.textContent,
-            editedSide === "mine" ? "Your version is kept" : "The file's version is taken");
-          assert.match(el("merge-review-detail").textContent ?? "", /^One field differs/);
+          assert.deepEqual(entries.map((e) => e.querySelector(".merge-entry-head")?.firstChild?.textContent),
+            ["Audio", field === "paragraphStart" ? "Paragraph" : "Beat length"]);
+          for (const entry of entries) {
+            assert.equal(entry.getAttribute("data-outcome"), editedSide);
+            assert.equal(entry.querySelector(".merge-entry-outcome")?.textContent,
+              editedSide === "mine" ? "Your version is kept" : "The file's version is taken");
+          }
+          const kept = field === "paragraphStart" ? "Starts a paragraph" : "0:12";
+          assert.deepEqual(Array.from(entries[1]?.querySelectorAll(".merge-side-body") ?? [], (s) => s.textContent),
+            editedSide === "mine" ? [kept, "(empty)"] : ["(empty)", kept]);
+          assert.match(el("merge-review-detail").textContent ?? "", /^2 fields differ/);
           assert.match(el("merge-review-list").textContent ?? "", editedSide === "mine" ? /your version stays/ : /it comes back/);
           const migration = fakeMigration();
           const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode,
@@ -151,6 +173,156 @@ for (const field of ["paragraphStart", "lengthSeconds"] as const) {
     }
   }
 }
+
+test("merge review: a beat deleted on one side while the other only renamed a tag in it is shown going, as the merge does", async () => {
+  const tagged = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>';
+  const said = (name: string, rest = "") => ({ html: "Pour the " + tagged(name) + rest,
+    cell: [{ text: "Pour the ", marks: {} }, { text: "mug", marks: { tag: "t:prop:" + name } }].concat(rest ? [{ text: rest, marks: {} }] : []) });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], said("Mug"), said("Cup"), said("Cup", " slowly")]);
+  const withTag = (audio: string, name: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r0", "Intro"), row("r1", audio)],
+    productionTags: [{ id: "t_m", cat: "prop", name, owner: "", notes: "", status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withTag(said("Mug").html, "Mug");
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  for (const [renamed, goes] of [[withTag(said("Cup").html, "Cup"), true], [withTag(said("Cup", " slowly").html, "Cup"), false]] as const) {
+    for (const deletedSide of ["mine", "theirs"] as const) {
+      const mine = deletedSide === "mine" ? deleted : renamed, theirs = deletedSide === "mine" ? renamed : deleted;
+      const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+      const merge = startLocalMerge(ports);
+      try {
+        await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+        merge.open();
+        const note = win.document.querySelector(".merge-group-note")?.textContent;
+        assert.equal(note, deletedSide === "mine"
+          ? (goes ? "You deleted this beat — it stays deleted." : "You deleted this beat, but it changed on disk — it comes back.")
+          : (goes ? "Deleted in the file on disk — it goes." : "Deleted in the file on disk, but you changed it — your version stays."));
+        const migration = fakeMigration();
+        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        assert.deepEqual(merged.merged.rows.map((r) => r.id), goes ? ["r0"] : ["r0", "r1"]);
+      } finally {
+        merge.dispose();
+      }
+    }
+  }
+});
+
+test("merge review: a deleted beat whose other copy renamed a tag beside another change is shown coming back, as the merge does", { timeout: 10000 }, async () => {
+  const tagged = (name: string) => ({ html: "Pour the " + '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
+    cell: [{ text: "Pour the ", marks: {} }, { text: "mug", marks: { tag: "t:prop:" + name } }] });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], tagged("Mug"), tagged("Cup")]);
+  const second = { imageRef: { sha256: "b".repeat(64), width: 10, height: 10, mime: "image/png" }, name: "second.png" };
+  const withTag = (name: string) => validated({ schema: 2, title: "T", docId: DOC_ID,
+    rows: [row("r0", "Intro"), { ...row("r1", tagged(name).html), moreImages: [second] } as Row],
+    sections: [{ id: "s1", name: "Opening", firstSceneId: "r0" }],
+    productionTags: [{ id: "t_m", cat: "prop", name, owner: "", notes: "", status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withTag("Mug");
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  const edits: Record<string, (d: Doc & ValidatedDocument) => void> = {
+    "a second picture's file name": (d) => { d.rows[1] = { ...d.rows[1], moreImages: [{ ...second, name: "kitchen.png" }] } as (typeof d.rows)[number]; },
+    "a beat note": (d) => { d.comments.push({ id: "n1", rowId: "r1", field: "visualImage", anchorId: null, quotedText: "", body: "Reshoot this",
+      author: "Sam", resolved: false, assignee: "", kind: "anchor", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] }); },
+    "a scene starting at the beat": (d) => { d.sections = [...(d.sections ?? []), { id: "s2", name: "Kitchen", firstSceneId: "r1" }]; },
+    "a beat field the merge has never heard of": (d) => { (d.rows[1] as Row & { fieldFromALaterVersion?: string }).fieldFromALaterVersion = "kept"; }
+  };
+  for (const [what, edit] of Object.entries(edits)) {
+    const renamed = withTag("Cup");
+    edit(renamed);
+    for (const deletedSide of ["mine", "theirs"] as const) {
+      const mine = deletedSide === "mine" ? deleted : renamed, theirs = deletedSide === "mine" ? renamed : deleted;
+      const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+      const merge = startLocalMerge(ports);
+      try {
+        await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+        merge.open();
+        assert.equal(win.document.querySelector(".merge-group-note")?.textContent, deletedSide === "mine"
+          ? "You deleted this beat, but it changed on disk — it comes back."
+          : "Deleted in the file on disk, but you changed it — your version stays.", what + ", deleted in " + deletedSide);
+        const migration = fakeMigration();
+        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"], what + ", deleted in " + deletedSide);
+      } finally {
+        merge.dispose();
+      }
+    }
+  }
+});
+
+test("merge review lists a beat length, a comment and a target length the merge brings in", async () => {
+  const note = { id: "c1", rowId: "a", field: "audioText", body: "Re-record this", resolved: false, kind: "anchor", author: "Sam",
+    assignee: "", anchorId: null, quotedText: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] };
+  const base = doc([row("a", "Hello", { lengthSeconds: 30 })]);
+  const with_ = (over: Partial<Doc>) => validated({ ...copy(base), ...over } as Doc);
+  const cases = [
+    { theirs: with_({ rows: [row("a", "Hello", { lengthSeconds: 45 })] }), group: "Beat A.1", label: "Beat length", outcome: "theirs", mine: "0:30", disk: "0:45" },
+    { theirs: with_({ rows: [row("a", "Hello")] }), group: "Beat A.1", label: "Beat length", outcome: "theirs", mine: "0:30", disk: "(empty)" },
+    { theirs: with_({ comments: [note] }), group: "Comments", label: "Comment: Sam", outcome: "both", mine: "(empty)", disk: "Re-record this" },
+    { theirs: with_({ comments: [{ ...note, resolved: true, replies: [{ id: "r1", author: "Bo", body: "Done", createdAt: "2026-01-02T00:00:00.000Z" }] }] }),
+      mine: "(empty)", group: "Comments", label: "Comment: Sam", outcome: "both", disk: "Re-record this · Resolved · Done" },
+    { theirs: with_({ targetSeconds: 120 }), group: "Target length", label: "Target length", outcome: "theirs", mine: "(empty)", disk: "2:00" }
+  ];
+  for (const c of cases) {
+    const mine = copy(base);
+    const { ports } = setup({ mine, parsed: () => Promise.resolve({ state: copy(c.theirs) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      assert.match(el("merge-review-detail").textContent ?? "", /^One field differs/, c.label);
+      assert.deepEqual(heads(), [c.group]);
+      const entry = win.document.querySelector(".merge-entry") as HTMLElement;
+      assert.equal((entry.querySelector(".merge-entry-head")?.firstChild as Text).textContent, c.label);
+      assert.equal(entry.getAttribute("data-outcome"), c.outcome);
+      const sides = Array.from(entry.querySelectorAll(".merge-side-body"), (s) => s.textContent);
+      assert.deepEqual(sides, [c.mine, c.disk], c.label);
+      const migration = fakeMigration();
+      const merged = mergeStates(base, mine, c.theirs, { migrate: migration.ports, ids: migration.ids, decode,
+        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" }).merged as unknown as Doc;
+      const shown = (d: Doc) => [d.rows[0]?.lengthSeconds, d.targetSeconds,
+        (d.comments as { id: string; body: string; resolved: boolean; replies: unknown[] }[]).map((k) => [k.id, k.body, k.resolved, k.replies])];
+      assert.deepEqual(shown(merged), shown(c.theirs), "the merge takes what the review says: " + c.label);
+    } finally {
+      merge.dispose();
+    }
+  }
+});
+
+test("merge review shows a folded beat coming back, as the merge does", { timeout: 10000 }, async () => {
+  const tagged = (name: string) => ({
+    html: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
+    cell: [{ text: "mug", marks: { tag: "t:prop:" + name } }]
+  });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], tagged("Mug"), tagged("Cup")]);
+  const mug = { id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" };
+  const cup = { ...mug, id: "t_c", name: "Cup" };
+  const base = validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r0", "Intro"), row("r1", tagged("Mug").html)],
+    productionTags: [mug, cup], people: [], brollShots: [], comments: [] });
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  const folded = copy(base);
+  const foldedBeat = folded.rows[1];
+  assert.ok(foldedBeat);
+  foldedBeat.audioText = tagged("Cup").html;
+  folded.productionTags.splice(0, 1);
+  for (const [mine, theirs, expected] of [[deleted, folded, "You deleted this beat, but it changed on disk — it comes back."],
+    [folded, deleted, "Deleted in the file on disk, but you changed it — your version stays."]] as const) {
+    const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      assert.equal(win.document.querySelector(".merge-group-note")?.textContent, expected);
+      const migration = fakeMigration();
+      const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+      assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"]);
+    } finally {
+      merge.dispose();
+    }
+  }
+});
 
 test("merge review gives every text and media entry the whole beat's retained or deleted fate", async () => {
   const imageRef = { sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" };
@@ -169,7 +341,7 @@ test("merge review gives every text and media entry the whole beat's retained or
         merge.open();
         const outcomes = Array.from(win.document.querySelectorAll(".merge-entry"), entry => entry.getAttribute("data-outcome"));
         const expected = retained ? presentSide : presentSide === "mine" ? "theirs" : "mine";
-        assert.deepEqual(outcomes, Array(5).fill(expected));
+        assert.deepEqual(outcomes, Array(retained ? 6 : 5).fill(expected));
       } finally {
         merge.dispose();
       }
@@ -219,7 +391,7 @@ test("merge review numbers a locally inserted beat from its actual scene", async
   try {
     await merge.offer(file(), null);
     merge.open();
-    assert.deepEqual(heads(), ["Beat B.1"]);
+    assert.deepEqual(heads(), ["Beat B.1", "Scenes"]);
     assert.match(el("merge-review-list").textContent ?? "", /Inserted/);
     assert.equal(calls.applied.length, 0);
     assert.deepEqual(mine.rows.map(r => r.id), ["a", "b", "c"]);
@@ -238,9 +410,9 @@ test("merge review identifies both actual references when only the local header 
   try {
     await merge.offer(file(), null);
     merge.open();
-    assert.deepEqual(heads(), ["Beat B.1 (Open here) / A.2 (On disk)"]);
+    assert.deepEqual(heads(), ["Beat B.1 (Open here) / A.2 (On disk)", "Scenes"]);
     assert.deepEqual(Array.from(win.document.querySelectorAll(".merge-side-body"), side => side.textContent),
-      ["Local words", "Disk words"]);
+      ["Local words", "Disk words", "Local scene · starts at “Local words”", "(empty)"]);
   } finally {
     merge.dispose();
   }
@@ -255,7 +427,7 @@ test("merge review numbers a disk-only beat from the complete disk layout", asyn
   try {
     await merge.offer(file(), null);
     merge.open();
-    assert.deepEqual(heads(), ["Beat B.1"]);
+    assert.deepEqual(heads(), ["Beat B.1", "Scenes"]);
   } finally {
     merge.dispose();
   }
@@ -270,7 +442,8 @@ test("merge review keeps side references when a common beat has moved", async ()
   try {
     await merge.offer(file(), null);
     merge.open();
-    assert.deepEqual(heads(), ["Beat A.1 (Open here) / A.2 (On disk)"]);
+    assert.deepEqual(heads(), ["Beat A.1 (Open here) / A.2 (On disk)", "Other changes"]);
+    assert.deepEqual(realMerge(null, mine, theirs).merged.rows.map((r) => r.id), ["a", "b"], "with no earlier version the file's beat order is taken");
   } finally {
     merge.dispose();
   }
@@ -418,4 +591,207 @@ test("merge review: cancel brings the conflict back while an offer stands, and d
   next.confirm();
   assert.equal(calls.applied.length + again.calls.applied.length, 0, "a fresh mount has no offer from the last one");
   next.dispose();
+});
+
+function entriesOf(group: string): { label: string; outcome: string | null; sides: (string | null)[] }[] {
+  const g = Array.from(win.document.querySelectorAll("#merge-review-list .merge-group"))
+    .find((el) => (el.querySelector(".merge-group-head")?.firstChild as Text | null)?.textContent === group);
+  return Array.from(g?.querySelectorAll(".merge-entry") ?? [], (entry) => ({
+    label: (entry.querySelector(".merge-entry-head")?.firstChild as Text).textContent ?? "",
+    outcome: entry.getAttribute("data-outcome"),
+    sides: Array.from(entry.querySelectorAll(".merge-side-body"), (s) => s.textContent)
+  }));
+}
+
+async function reviewed(base: Doc & ValidatedDocument, mine: Doc & ValidatedDocument, theirs: Doc & ValidatedDocument) {
+  const { ports } = setup({ mine, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    merge.open();
+    return { detail: el("merge-review-detail").textContent ?? "", heads: heads(), text: el("merge-review-list").textContent ?? "",
+      note: (group: string) => Array.from(win.document.querySelectorAll(".merge-group-head"))
+        .find((h) => (h.firstChild as Text).textContent === group)?.querySelector(".merge-group-note")?.textContent ?? null,
+      entries: entriesOf };
+  } finally {
+    merge.dispose();
+  }
+}
+
+test("merge review lists the reading speed, scenes and paragraph starts the file on disk changed, as the merge applies them", { timeout: 10000 }, async () => {
+  const rows = [row("a", "Hello"), row("b", "There"), row("c", "Again")];
+  const plain = validated({ schema: 2, title: "T", docId: DOC_ID, rows, productionTags: [], people: [], brollShots: [], comments: [] });
+  const kitchen = (firstSceneId: string, name = "Kitchen"): DocumentScene[] => [{ id: "s1", name, firstSceneId }];
+  const withScene = validated({ ...copy(plain), sections: kitchen("b") });
+  const cases = [
+    { what: "reading speed", base: plain, theirs: validated({ ...copy(plain), wordsPerMinute: 190 } as Doc),
+      group: "Reading speed", label: "Reading speed", sides: ["150 words a minute", "190 words a minute"] },
+    { what: "a scene added", base: plain, theirs: withScene,
+      group: "Scenes", label: "Scene: Kitchen", sides: ["(empty)", "Kitchen · starts at “There”"] },
+    { what: "a scene renamed", base: withScene, theirs: validated({ ...copy(plain), sections: kitchen("b", "Garden") }),
+      group: "Scenes", label: "Scene: Garden", sides: ["Kitchen · starts at “There”", "Garden · starts at “There”"] },
+    { what: "a scene removed", base: withScene, theirs: plain,
+      group: "Scenes", label: "Scene: Kitchen", sides: ["Kitchen · starts at “There”", "(empty)"] },
+    { what: "a scene moved", base: withScene, theirs: validated({ ...copy(plain), sections: kitchen("c") }),
+      group: "Scenes", label: "Scene: Kitchen", sides: ["Kitchen · starts at “There”", "Kitchen · starts at “Again”"] },
+    { what: "a paragraph start", base: plain,
+      theirs: validated({ ...copy(plain), rows: [row("a", "Hello"), row("b", "There", { paragraphStart: true }), row("c", "Again")], paragraphsDecided: true } as Doc),
+      group: "Beat A.2", label: "Paragraph", sides: ["Runs on from the beat before", "Starts a paragraph"] }
+  ];
+  for (const c of cases) {
+    const mine = copy(c.base);
+    const r = await reviewed(c.base, mine, c.theirs);
+    assert.match(r.detail, /^One field differs/, c.what);
+    assert.deepEqual(r.heads, [c.group], c.what);
+    assert.deepEqual(r.entries(c.group), [{ label: c.label, outcome: "theirs", sides: c.sides }], c.what);
+    const merged = realMerge(c.base, mine, c.theirs).merged as unknown as Doc & { wordsPerMinute?: number; paragraphsDecided?: true };
+    const shown = (d: Doc & { wordsPerMinute?: number }) => canonicalSourceJson([d.wordsPerMinute ?? 150, d.sections ?? null, d.rows.map((x) => x.paragraphStart ?? null)]);
+    assert.equal(shown(merged), shown(c.theirs), "the merge takes what the review says: " + c.what);
+  }
+});
+
+test("merge review shows the length of a beat that comes back after it was deleted here", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello"), row("b", "There", { lengthSeconds: 10 })]);
+  const mine = doc([row("a", "Hello")]);
+  const theirs = doc([row("a", "Hello"), row("b", "There", { lengthSeconds: 45 })]);
+  const r = await reviewed(base, mine, theirs);
+  assert.deepEqual(r.heads, ["Beat A.2"]);
+  assert.equal(r.note("Beat A.2"), "You deleted this beat, but it changed on disk — it comes back.");
+  assert.deepEqual(r.entries("Beat A.2"), [
+    { label: "Audio", outcome: "theirs", sides: ["(empty)", "There"] },
+    { label: "Beat length", outcome: "theirs", sides: ["(empty)", "0:45"] }
+  ]);
+  const merged = realMerge(base, mine, theirs).merged;
+  assert.equal(merged.rows.find((x) => x.id === "b")?.lengthSeconds, 45);
+});
+
+const BOOKKEEPING = new Set(["docId", "rev", "lastEditedBy", "lastEditedAt", "schema"]);
+
+function openDocumentChanged(merged: ValidatedDocument, mine: ValidatedDocument): boolean {
+  const strip = (d: ValidatedDocument) => canonicalSourceJson(JSON.parse(JSON.stringify({
+    ...Object.fromEntries(Object.entries(d).filter(([key]) => !BOOKKEEPING.has(key))),
+    rows: d.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([key]) => key !== "updatedAt" && key !== "updatedBy")))
+  }, (_k, v: unknown) => (v === null ? undefined : v))));
+  return strip(merged) !== strip(mine);
+}
+
+const picture = { sha256: "a".repeat(64), width: 10, height: 10, mime: "image/png" };
+const walkNote = { id: "c1", rowId: "a", field: "audioText", body: "Re-record this", resolved: false, kind: "anchor", author: "Sam",
+  assignee: "", anchorId: null, quotedText: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] };
+const DOCUMENT_CHANGES: Record<string, (d: Record<string, unknown> & Doc) => void> = {
+  title: (d) => { d.title = "Retitled"; },
+  titleOrigin: (d) => { d.titleOrigin = "user"; },
+  titleVersion: (d) => { d.titleVersion = "v2"; },
+  docId: (d) => { d.docId = "d" + "2".repeat(32); },
+  rows: (d) => { d.rows.push(row("c", "Added")); },
+  comments: (d) => { d.comments.push(walkNote); },
+  people: (d) => { d.people.push({ id: "p1", name: "Sam" }); },
+  productionTags: (d) => { d.productionTags.push({ id: "t1", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" }); },
+  brollShots: (d) => { d.brollShots.push(newBrollShot("bs1", { name: "Wide" })); },
+  wordsPerMinute: (d) => { d.wordsPerMinute = 190; },
+  rev: (d) => { d.rev = 9; },
+  lastEditedBy: (d) => { d.lastEditedBy = "Sam"; },
+  lastEditedAt: (d) => { d.lastEditedAt = "2029-01-01T00:00:00.000Z"; },
+  personColors: (d) => { d.personColors = { Sam: "#80BDFB" }; },
+  targetSeconds: (d) => { d.targetSeconds = 120; },
+  sections: (d) => { d.sections = [{ id: "s1", name: "Kitchen", firstSceneId: "b" }]; },
+  paragraphsDecided: (d) => { d.paragraphsDecided = true; },
+  schema: (d) => { d.schema = 3; }
+};
+const BEAT_CHANGES: Record<string, (r: Record<string, unknown>) => void> = {
+  visualText: (r) => { r.visualText = "A wide shot"; },
+  audioText: (r) => { r.audioText = "There again"; },
+  imageRef: (r) => { r.imageRef = picture; },
+  imageLinks: (r) => { r.imageLinks = [{ href: "https://example.com/video", name: "Clip" }]; },
+  moreImages: (r) => { r.moreImages = [{ imageRef: picture, name: "Extra" }]; },
+  status: (r) => { r.status = "shot"; },
+  lengthSeconds: (r) => { r.lengthSeconds = 12; },
+  paragraphStart: (r) => { r.paragraphStart = true; },
+  imageName: (r) => { r.imageName = "kitchen.png"; },
+  fieldFromALaterVersion: (r) => { r.fieldFromALaterVersion = "kept"; }
+};
+const DETAIL_CHANGES: Record<string, (d: Record<string, unknown> & Doc) => void> = {
+  "a comment's quoted text": (d) => { Object.assign(d.comments[0] as Record<string, unknown>, { quotedText: "Hello", updatedAt: "2026-02-01T00:00:00.000Z" }); },
+  "a reply's author": (d) => { ((d.comments[0] as { replies: Record<string, unknown>[] }).replies[0] as Record<string, unknown>).author = "Cy"; },
+  "a tag's category": (d) => { (d.productionTags[0] as Record<string, unknown>).cat = "location"; },
+  "a B-roll shot field from a later version": (d) => { (d.brollShots[0] as Record<string, unknown>).fieldFromALaterVersion = "kept"; }
+};
+
+test("merge review walks every document field: one change on disk is listed exactly when the merge changes the open script", { timeout: 30000 }, async () => {
+  assert.deepEqual(Object.keys(DOCUMENT_CHANGES).sort(), STATE_FIELDS.map((f) => f.key).sort(),
+    "every document field has a change here, so a new field is walked too");
+  const base = validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("a", "Hello"), row("b", "There", { imageRef: { ...picture, sha256: "b".repeat(64) } } as Partial<Row>)],
+    productionTags: [{ id: "t_cup", cat: "prop", name: "Cup", owner: "", notes: "", status: "needed" }], people: [],
+    brollShots: [newBrollShot("bs0", { name: "Close" })],
+    comments: [{ ...walkNote, id: "c0", anchorId: "c0", replies: [{ id: "r0", author: "Bo", body: "Done", createdAt: "2026-01-02T00:00:00.000Z" }] }] });
+  const changes: [string, (d: Record<string, unknown> & Doc) => void][] = [
+    ["nothing (control)", () => {}],
+    ["reading speed set to what it was (control)", (d) => { d.wordsPerMinute = 150; }],
+    ...Object.entries(DOCUMENT_CHANGES),
+    ...Object.entries(BEAT_CHANGES).map(([key, change]): [string, (d: Record<string, unknown> & Doc) => void] =>
+      ["beat " + key, (d) => { change(d.rows[1] as unknown as Record<string, unknown>); }]),
+    ...Object.entries(DETAIL_CHANGES)
+  ];
+  const silentWhen = new Set(["nothing (control)", "reading speed set to what it was (control)", ...BOOKKEEPING]);
+  const wrong: string[] = [];
+  for (const [what, change] of changes) {
+    const raw = copy(base) as Record<string, unknown> & Doc;
+    change(raw);
+    const theirs = validated(raw);
+    const mine = copy(base);
+    const r = await reviewed(base, mine, theirs);
+    const changed = openDocumentChanged(realMerge(base, mine, theirs).merged, mine);
+    if (changed === silentWhen.has(what)) wrong.push(what + ": the merge " + (changed ? "changes" : "does not change") + " the open script");
+    if (/^Nothing differs/.test(r.detail) === changed) wrong.push(what + ": " + r.detail);
+    if (what in DETAIL_CHANGES && r.heads.join("|") !== "Other changes") wrong.push(what + ": shown as " + r.heads.join("|"));
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("merge review shows a scene renamed on one side and moved on the other as combined, as the merge does", { timeout: 10000 }, async () => {
+  const rows = [row("a", "Hello"), row("b", "There"), row("c", "Again")];
+  const at = (firstSceneId: string, name: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows,
+    sections: [{ id: "s1", name, firstSceneId }], productionTags: [], people: [], brollShots: [], comments: [] });
+  const base = at("b", "Kitchen");
+  for (const [mine, theirs] of [[at("b", "Den"), at("c", "Kitchen")], [at("c", "Kitchen"), at("b", "Den")]] as const) {
+    const merged = realMerge(base, copy(mine), copy(theirs)).merged as unknown as Doc;
+    assert.deepEqual(merged.sections, [{ id: "s1", name: "Den", firstSceneId: "c" }], "the merge takes the new name and the new start");
+    const r = await reviewed(base, mine, theirs);
+    assert.deepEqual(r.heads, ["Scenes"]);
+    const side = (d: Doc) => (d.sections?.[0]?.name === "Den" ? "Den · starts at “There”" : "Kitchen · starts at “Again”");
+    assert.deepEqual(r.entries("Scenes"), [{ label: "Scene: Den", outcome: "merged", sides: [side(mine), side(theirs)] }]);
+    const outcome = win.document.querySelector(".merge-entry-outcome")?.textContent;
+    assert.equal(outcome, "Changed on both sides — both sets of changes are combined: Den · starts at “Again”");
+  }
+});
+
+test("merge review counts the beat reorder a scene move brings, beside the scene's own row", { timeout: 10000 }, async () => {
+  const rows = [row("a", "Hello"), row("b", "There"), row("c", "Again")];
+  const at = (firstSceneId: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows,
+    sections: [{ id: "s1", name: "Kitchen", firstSceneId }], productionTags: [], people: [], brollShots: [], comments: [] });
+  const base = at("b"), mine = at("a"), theirs = at("c");
+  assert.deepEqual(realMerge(base, copy(mine), copy(theirs)).merged.rows.map((x) => x.id), ["b", "a", "c"]);
+  const r = await reviewed(base, mine, theirs);
+  assert.deepEqual(r.heads, ["Scenes", "Other changes"]);
+  assert.equal(r.note("Other changes"), "One more change that this list has no row for — the merge applies it.");
+});
+
+test("merge review counts a change it has no row for instead of saying nothing differs", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello")]);
+  const theirs = validated({ ...copy(base), titleOrigin: "user", personColors: { Sam: "#80BDFB" } } as Doc);
+  const r = await reviewed(base, copy(base), theirs);
+  assert.match(r.detail, /^2 fields differ/);
+  assert.deepEqual(r.heads, ["Other changes"]);
+  assert.equal(r.note("Other changes"), "2 more changes that this list has no row for — the merge applies them.");
+  const one = await reviewed(base, copy(base), validated({ ...copy(base), titleOrigin: "user" } as Doc));
+  assert.match(one.detail, /^One field differs/);
+  assert.equal(one.note("Other changes"), "One more change that this list has no row for — the merge applies it.");
+});
+
+test("merge review counts a beat moved on disk, which no row shows", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "A"), row("b", "B"), row("c", "C")]);
+  const theirs = doc([row("a", "A"), row("c", "C"), row("b", "B")]);
+  const r = await reviewed(base, copy(base), theirs);
+  assert.deepEqual(r.heads, ["Other changes"]);
+  assert.deepEqual(realMerge(base, copy(base), theirs).merged.rows.map((x) => x.id), ["a", "c", "b"]);
 });
