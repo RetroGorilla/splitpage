@@ -134,6 +134,10 @@ test("a comment box paste puts headings, list items and table rows on their own 
   assert.equal(pastedDraftHtml(html, ""), "One<br>Two<br>A\tB");
 });
 
+test("a numbered list pasted into a comment box keeps its item numbers", { timeout: 5000 }, () => {
+  assert.equal(pastedDraftHtml("<ol><li>Open</li><li>Close</li></ol>", "Open\nClose"), "1. Open<br>2. Close");
+});
+
 const DRAFT_ENDING_IN_A_LINE = [
   ["a list", "<ul><li>a</li><li>b</li></ul>", "a<br>b"],
   ["a list item that ends in its own break", "<ul><li>First<br></li><li>Second</li></ul>", "First<br>Second"],

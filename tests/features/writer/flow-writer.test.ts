@@ -231,6 +231,23 @@ test("the Writer Visual box keeps pasted emphasis without a page background", { 
   } finally { h.writer.dispose(); }
 });
 
+test("a numbered list pasted into the Writer Visual box keeps its item numbers", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = "<ol><li>Open</li><li>Close</li></ol>";
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "Open\nClose"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "1. Open<br>2. Close");
+  } finally { h.writer.dispose(); }
+});
+
 test("pasting into the Writer Visual box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
   const h = harness();
   try {

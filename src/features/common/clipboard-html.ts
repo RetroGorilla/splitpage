@@ -63,7 +63,29 @@ function isWordComment(element: Element): boolean {
   return (element.getAttribute("style") ?? "").split(";").some(part => WORD_COMMENT_DECLARATION.test(part.replace(/\s+/g, "").toLowerCase()));
 }
 
+function numberHolder(item: Element): Element {
+  const first = Array.from(item.childNodes).find(node => node.nodeType === 1 || (node.nodeType === 3 && /[^\t\n\f\r ]/.test(node.nodeValue ?? "")));
+  return first?.nodeType === 1 && /^(P|DIV)$/.test((first as Element).tagName) ? numberHolder(first as Element) : item;
+}
+
+function numberOrderedLists(body: Element): void {
+  body.querySelectorAll("ol").forEach(list => {
+    const items = Array.from(list.children).filter(item => item.tagName === "LI");
+    const step = list.hasAttribute("reversed") ? -1 : 1;
+    const start = Number.parseInt(list.getAttribute("start") ?? "", 10);
+    let next = Number.isFinite(start) ? start : step < 0 ? items.length : 1;
+    items.forEach(item => {
+      const value = Number.parseInt(item.getAttribute("value") ?? "", 10);
+      if (Number.isFinite(value)) next = value;
+      const holder = numberHolder(item);
+      if (!/^\s*\d+[.)]\s/.test(holder.textContent ?? "")) holder.prepend(next + ". ");
+      next += step;
+    });
+  });
+}
+
 export function tidyClipboardHtml(body: Element): void {
+  numberOrderedLists(body);
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
   if (body.querySelector(WORD_MARKS)) body.querySelectorAll("[style], [href]").forEach(el => { if (isWordComment(el)) el.remove(); });
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
