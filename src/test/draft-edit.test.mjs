@@ -12,6 +12,7 @@ import {
   markThroughoutText,
   mediaTable,
   newHistory,
+  pasteIntoDraft,
   stripMediaMarks
 } from "../features/editing/draft-edit.ts";
 import { cellLength, projection } from "../core/text/runs.ts";
@@ -57,6 +58,70 @@ test("a paste's own characters are reserved too", () => {
   const t = mediaTable(["x " + img(SHA), "pasted \uE000"]);
   t.cell("x " + img(SHA));
   assert.ok(!t.isMedia("\uE000"));
+});
+
+const OFFICE_CLIPBOARD_HTML = {
+  sheets: '<meta charset="utf-8"><google-sheets-html-origin>' +
+    '<style type="text/css"><!--td {border: 1px solid #cccccc;}--></style>' +
+    '<table><tr><td>Shot list item</td></tr></table></google-sheets-html-origin>',
+  word: '<html><head><title>Script draft</title><style>p.MsoNormal {margin:0in;}</style>' +
+    '<script>void 0</script></head><body><b>Read this line</b></body></html>'
+};
+
+function pastedDraftHtml(html, text) {
+  const box = document.createElement("div");
+  box.className = "cell-editable";
+  box.setAttribute("contenteditable", "true");
+  document.body.appendChild(box);
+  try {
+    box.focus();
+    pasteIntoDraft(box, html, text);
+    return box.innerHTML;
+  } finally {
+    box.remove();
+  }
+}
+
+test("a Sheets paste into a comment box inserts cell text without its stylesheet", { timeout: 5000 }, () => {
+  assert.equal(pastedDraftHtml(OFFICE_CLIPBOARD_HTML.sheets, "Shot list item"), "Shot list item");
+});
+
+test("a Word paste into a comment box inserts formatted content without document metadata", { timeout: 5000 }, () => {
+  assert.equal(pastedDraftHtml(OFFICE_CLIPBOARD_HTML.word, "Read this line"), "<strong>Read this line</strong>");
+});
+
+test("a page background does not highlight text pasted into a comment box", { timeout: 5000 }, () => {
+  const html = '<span style="color: rgb(32, 33, 36); font-weight: 400; ' +
+    'background-color: rgb(255, 255, 255); display: inline !important;">Plain words</span>';
+  assert.equal(pastedDraftHtml(html, "Plain words"), "Plain words");
+});
+
+test("pasting into a comment box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
+  const html = '<div style="background:#202124"><span style="background:#202124">plain</span> ' +
+    '<span style="background-color:#ffff00">Docs</span> <span style="background:white;mso-highlight:yellow">Word</span> ' +
+    '<mark>Splitpage</mark></div>';
+  assert.equal(pastedDraftHtml(html, ""), "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark><br>");
+});
+
+const DARK_OFFICE_HIGHLIGHT_HTML = [
+  ["Google Docs dark blue sentence", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#003366">A whole sentence.</span></b>', "<mark>A whole sentence.</mark>"],
+  ["Google Docs dark green word", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#006600">Word</span></b>', "<mark>Word</mark>"],
+  ["Word dark blue sentence", '<p class="MsoNormal"><span style="background:#003366">A whole sentence.</span></p>',
+    "<mark>A whole sentence.</mark><br>"]
+];
+
+for (const [source, html, expected] of DARK_OFFICE_HIGHLIGHT_HTML) {
+  test(`a whole-selection ${source} highlight survives pasting into a comment box`, { timeout: 5000 }, () => {
+    assert.equal(pastedDraftHtml(html, ""), expected);
+  });
+}
+
+test("a dark-mode web page paste into a comment box still loses its page colour", { timeout: 5000 }, () => {
+  const html = '<span style="color: rgb(232, 234, 237); background-color: rgb(0, 51, 102); ' +
+    'display: inline !important;">Dark page words</span>';
+  assert.equal(pastedDraftHtml(html, "Dark page words"), "Dark page words");
 });
 
 test("formatting over a picture leaves the picture out of it", () => {

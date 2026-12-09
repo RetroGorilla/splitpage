@@ -32,6 +32,7 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { cellLength, commentIds, normalizeCell } from "../../core/text/runs.ts";
 import { sliceCell } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock } from "../common/clipboard-blocks.ts";
+import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -163,9 +164,7 @@ function prepareHtml(html: string, opts?: ClipboardOptions) {
   Array.prototype.forEach.call(body.querySelectorAll("picture"), function (el: HTMLPictureElement) {
     if (el.parentNode) el.parentNode.removeChild(el);
   });
-  Array.prototype.forEach.call(body.querySelectorAll("style, script, template, noscript, title, meta, link"), function (el: Element) {
-    if (el.parentNode) el.parentNode.removeChild(el);
-  });
+  tidyClipboardHtml(body);
   const endsInBlock = clipboardEndsInBlock(body);
   return { html: body.innerHTML, media: media, lost: lost, attach: attach, endsInBlock: endsInBlock };
 }
