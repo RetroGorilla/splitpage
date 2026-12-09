@@ -42,7 +42,7 @@ import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../commo
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
 import { renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
-import type { TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
+import type { TagRenameOccurrence, TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
 import { removeTag, renameTag } from "../../application/commands/production-actions.ts";
@@ -1547,9 +1547,9 @@ export function saveTagRename(key: string | null, renamed: string): string | nul
   return result;
 }
 
-export function renameEditedOccurrence(key: string, name: string, retainLabels: (plan: TagRenamePlan) => TagRenamePlan): boolean {
+export function renameEditedOccurrence(key: string, name: string, occurrence: TagRenameOccurrence): boolean {
   const item = findTagByKey(key);
-  return !!item && runTagRename(item, name, name, false, retainLabels).changed;
+  return !!item && runTagRename(item, name, name, false, occurrence).changed;
 }
 
 function renameBlockedNotice(block: TagRenameBlock): string {
@@ -1602,7 +1602,7 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
 
 function runTagRename(
   item: PresentedProductionEntry, clean: string, renamed: string, quiet: boolean,
-  retainLabels?: (plan: TagRenamePlan) => TagRenamePlan
+  occurrence?: TagRenameOccurrence
 ): { readonly changed: boolean; readonly wrote: TypedWrite } {
   const p = ports as TagPanelPorts;
   p.undo.breakCoalescing();
@@ -1618,11 +1618,8 @@ function runTagRename(
   const edit = tagEditPorts as RemoveTagPorts & RenameTagPorts;
   const changed = native ? recordRename(native.renameTag(item.id, clean))
     : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
-      const plan = edit.renames(tag, toName);
-      return doc => {
-        const next = plan(doc);
-        return (planned = !next.blocked && retainLabels ? retainLabels(next) : next);
-      };
+      const plan = renameRewrites(p.text, tag, toName, occurrence);
+      return doc => (planned = plan(doc));
     } });
   const blocked = changed ? null : (planned as TagRenamePlan | null)?.blocked ?? null;
   if (blocked) {

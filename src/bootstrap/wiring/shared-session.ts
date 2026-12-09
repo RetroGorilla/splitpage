@@ -253,6 +253,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: { dirty: () => {}, draft: () => {}, save: () => {}, refresh: jobs => { if (alive) owner.refresh(jobs); } },
         capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
+        prepareCommand: owner.prepareCommand,
         ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
         get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }
       });

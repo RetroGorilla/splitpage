@@ -584,6 +584,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
       if (finished) given.undo.breakCoalescing();
       return finished;
     },
+    finishOccurrenceDraft: () => { occurrence?.finishDraft(); },
     draftingOccurrence: cell => occurrence?.drafting(cell) ?? false,
     noteInput: notePlainTagInput,
     cancel: cancelPlainTag,

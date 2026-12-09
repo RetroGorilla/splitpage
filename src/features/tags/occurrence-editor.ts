@@ -1,9 +1,11 @@
 import { domToPos } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { ensureTrailingCaretSpot } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
+import type { openOccurrenceDraft } from "./occurrence-draft.ts";
 
-type CommitOccurrence = (tag: HTMLElement | null, html: string) => void;
+type OccurrenceDraft = NonNullable<ReturnType<typeof openOccurrenceDraft>>;
 type DraftClipboard = (cell: HTMLElement, data: DataTransfer, cut: boolean) => void;
 
 const OCCURRENCE_CELLS = "#rows .cell-editable, .wr-flow-visual-text";
@@ -12,7 +14,7 @@ export function createTagOccurrenceEditor(ports: {
   readonly choose: (cell: HTMLElement) => void;
   readonly settle: (cell?: Element) => void;
   readonly prepare?: () => void;
-  readonly draft?: (cell: HTMLElement, tag: HTMLElement) => CommitOccurrence | null;
+  readonly draft?: (cell: HTMLElement, tag: HTMLElement) => OccurrenceDraft | null;
   readonly clipboard?: DraftClipboard;
 }) {
   const life = createViewLifetime(window);
@@ -24,7 +26,7 @@ export function createTagOccurrenceEditor(ports: {
   button.hidden = true;
   document.body.append(button);
   let selected: HTMLElement | null = null;
-  let editing: { cell: HTMLElement; tag: HTMLElement; draft: CommitOccurrence | null; initial: string; removed: boolean } | null = null;
+  let editing: { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean } | null = null;
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
 
   function cellOf(tag: Element): HTMLElement | null {
@@ -58,12 +60,7 @@ export function createTagOccurrenceEditor(ports: {
     if (button.style.top !== top) button.style.top = top;
   }
 
-  function finish(cancel = false): boolean {
-    if (!editing) return false;
-    const current = editing;
-    const returnFocus = document.activeElement === button || (!!current.draft && document.activeElement === current.cell);
-    if (!cancel && (current.cell.isConnected || !current.draft)) ports.settle(current.draft ? current.cell : undefined);
-    if (editing !== current) return true;
+  function close(current: NonNullable<typeof editing>): void {
     editing = null;
     draftLife?.dispose();
     draftLife = null;
@@ -71,6 +68,30 @@ export function createTagOccurrenceEditor(ports: {
     current.tag.setAttribute("contenteditable", "false");
     selected = null;
     button.hidden = true;
+  }
+
+  function discardChanged(): boolean {
+    const current = editing;
+    if (!current?.draft) return false;
+    const latest = current.draft.changedHtml();
+    if (latest === undefined) return false;
+    close(current);
+    if (current.cell.isConnected && current.cell.contains(current.tag)) {
+      current.cell.innerHTML = latest ?? "";
+      ensureTrailingCaretSpot(current.cell);
+    }
+    current.draft.noticeChanged();
+    return true;
+  }
+
+  function finish(cancel = false): boolean {
+    if (!editing) return false;
+    if (discardChanged()) return true;
+    const current = editing;
+    const returnFocus = document.activeElement === button || (!!current.draft && document.activeElement === current.cell);
+    if (!cancel && (current.cell.isConnected || !current.draft)) ports.settle(current.draft ? current.cell : undefined);
+    if (editing !== current || discardChanged()) return true;
+    close(current);
     const after = current.tag.isConnected && !cancel
       ? domToPos(current.cell, current.tag, current.tag.childNodes.length)
       : cellSelection(current.cell)?.from;
@@ -78,8 +99,9 @@ export function createTagOccurrenceEditor(ports: {
       const html = current.cell.innerHTML;
       if (html !== current.initial) {
         const tag = !current.removed && current.cell.contains(current.tag) ? current.tag : null;
+        const commit = cancel ? null : current.draft.prepare(tag, html);
         if (current.cell.isConnected) current.cell.innerHTML = current.initial;
-        if (!cancel) current.draft(tag, html);
+        commit?.();
       }
     }
     const active = document.activeElement;
@@ -100,11 +122,14 @@ export function createTagOccurrenceEditor(ports: {
     const cell = tag && cellOf(tag);
     if (!tag?.isConnected || !cell) return;
     const ruled = isRuledTagCategory(tag.dataset.tagCat);
-    const commit = ruled ? ports.draft?.(cell, tag) ?? null : null;
-    if (ruled && ports.draft && !commit) return;
+    const draft = ruled ? ports.draft?.(cell, tag) ?? null : null;
+    if (ruled && ports.draft && !draft) return;
     ports.prepare?.();
-    editing = { cell, tag, draft: commit, initial: commit ? cell.innerHTML : "", removed: false };
-    if (commit) listenWhileDrafting();
+    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false };
+    if (draft) {
+      listenWhileDrafting();
+      draftLife?.release(draft.onChange(discardChanged));
+    }
     tag.setAttribute("data-tag-editing", "");
     tag.setAttribute("contenteditable", "true");
     cell.focus({ preventScroll: true });
@@ -210,11 +235,13 @@ export function createTagOccurrenceEditor(ports: {
 
   return {
     finish,
+    finishDraft: () => { if (editing?.draft) finish(); },
     refresh,
     drafting: (cell: Element) => editing?.cell === cell && !!editing.draft,
     beforeWrite(cell: Element): (() => void) | null {
       const saved = editing;
       if (!saved || saved.cell !== cell || !saved.tag.isConnected) return null;
+      if (discardChanged()) return null;
       const from = domToPos(cell, saved.tag, 0);
       const cat = saved.tag.getAttribute("data-tag-cat"), name = saved.tag.getAttribute("data-tag-name");
       return () => {
@@ -239,14 +266,12 @@ export function createTagOccurrenceEditor(ports: {
       };
     },
     dispose(): void {
-      draftLife?.dispose();
-      draftLife = null;
+      discardChanged();
       if (editing) {
-        editing.tag.removeAttribute("data-tag-editing");
-        editing.tag.setAttribute("contenteditable", "false");
-        if (editing.draft && editing.cell.isConnected) editing.cell.innerHTML = editing.initial;
+        const current = editing;
+        close(current);
+        if (current.draft && current.cell.isConnected) current.cell.innerHTML = current.initial;
       }
-      editing = null;
       selected = null;
       life.dispose();
       button.remove();

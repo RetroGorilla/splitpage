@@ -40,7 +40,11 @@ function fixture(html: string, model: string | Run[]) {
       open: () => ({ rowId: "r1", field: "visualText", html: "", sel: null })
     },
     text: text.text,
-    occurrence: { rename: () => false, commit: () => ({ kind: "noop" }), repaint: () => {}, notices: fakeNotices().notices }
+    occurrence: {
+      rename: () => false, commit: () => ({ kind: "noop" }),
+      session: { epoch: () => 0, subscribe: () => () => {} },
+      repaint: () => {}, notices: fakeNotices().notices
+    }
   };
   return { cell, ports, changes, calls: text.calls };
 }

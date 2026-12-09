@@ -1,5 +1,5 @@
 import { tagKey } from "../../core/document/tags.ts";
-import { keepEditedInnerLabels, occurrenceNameEdit } from "../../core/production/tag-rename.ts";
+import { occurrenceNameEdit } from "../../core/production/tag-rename.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { deleteRange, insertCell, sliceCell } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -10,6 +10,19 @@ import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import type { PlainTagPorts } from "./ports.ts";
 
 const MEDIA = "img, .video-embed-card";
+
+function editedHtml(tag: HTMLElement, cell: HTMLElement): string {
+  const fragment = tag.ownerDocument.createDocumentFragment();
+  fragment.append(...tag.cloneNode(true).childNodes);
+  let element: Node = fragment;
+  for (let parent = tag.parentElement; parent && parent !== cell; parent = parent.parentElement) {
+    if (parent.matches(".tag-anchor")) continue;
+    const wrapper = parent.cloneNode(false) as HTMLElement;
+    wrapper.append(element);
+    element = wrapper;
+  }
+  return element === fragment ? tag.innerHTML : (element as HTMLElement).outerHTML;
+}
 
 export function editOccurrenceClipboard(ports: PlainTagPorts, cell: HTMLElement, data: DataTransfer, cut: boolean): void {
   ports.cells.edit(cell, (runs, sel) => {
@@ -40,7 +53,8 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   };
   const doc = ports.document.current();
   if (!doc || !rowId || (field !== "visualText" && field !== "audioText") || !cat || !name) return null;
-  const row = doc.rows.find(row => row.id === rowId);
+  const index = doc.rows.findIndex(row => row.id === rowId);
+  const row = doc.rows[index];
   if (!row) return null;
   const original = row[field];
   const before = ports.text.fromHtml(tag.innerHTML);
@@ -48,44 +62,28 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   const ordinal = [...cell.querySelectorAll<HTMLElement>(".tag-anchor")]
     .filter(t => t.dataset.tagCat && tagKey(t.dataset.tagCat, t.dataset.tagName) === key).indexOf(tag);
   const hadMedia = !!tag.querySelector(MEDIA);
-  const { rename, commit, repaint, notices } = ports.occurrence;
+  const { rename, commit, repaint, notices, session } = ports.occurrence;
+  const epoch = session.epoch();
 
-  return (edited: HTMLElement | null, html: string): void => {
-    const current = ports.document.current();
-    if (current !== doc || current.rows.find(row => row.id === rowId)?.[field] !== original) return;
-    const inner = edited ? ports.text.fromHtml(edited.innerHTML) : [];
+  const apply = (current: NonNullable<typeof doc>, inner: ReturnType<typeof ports.text.fromHtml>, crossedMedia: boolean, html: string): void => {
     const words = projection(inner);
-    if (hadMedia || edited?.querySelector(MEDIA)) {
+    if (crossedMedia) {
       notices.show("A tag's name cannot cross a picture or video.", "warn");
       return;
     }
-    const entry = registryEntryOf(doc, cat, name);
+    const entry = registryEntryOf(current, cat, name);
     const edit = occurrenceNameEdit(projection(before), words, entry?.name ?? name);
     if ("refused" in edit) {
       notices.show(edit.refused === "long" ? "That is too long to be a tag's name." : "Give the label a name first.", "warn");
       return;
     }
     if (edit.name) {
-      const taken = registryEntryOf(doc, cat, edit.name);
+      const taken = registryEntryOf(current, cat, edit.name);
       if (taken && taken !== entry) {
         notices.show("Not renamed: " + taken.name + " is already a tag in this category.", "warn");
         return;
       }
-      const next = edit.name;
-      if (rename(key, next, plan => {
-        const at = plan.rewrites.findIndex(rewrite => rewrite.rowId === rowId && rewrite.field === field);
-        const rewrite = plan.rewrites[at];
-        if (!rewrite) return plan;
-        const cell = ports.text.fromHtml(rewrite.html, { media: true });
-        const retained = keepEditedInnerLabels(cell, cat, next, ordinal, before, inner);
-        if ("blocked" in retained) {
-          return { ...plan, blocked: { why: "inner", label: retained.blocked, other: { cat, name }, to: next } };
-        }
-        if (retained.cell === cell) return plan;
-        const rewrites = plan.rewrites.slice();
-        rewrites[at] = { ...rewrite, html: toHtml(retained.cell) };
-        return { ...plan, rewrites };
-      })) repaint();
+      if (rename(key, edit.name, { rowId, field, ordinal, before, edited: inner })) repaint();
       return;
     }
     const runs = ports.text.fromHtml(ports.text.storedHtmlFromDom(html), { media: true });
@@ -94,6 +92,25 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
     if (outcome.kind === "applied" || outcome.kind === "committed") {
       ports.undo.breakCoalescing();
       repaint();
+    }
+  };
+
+  return {
+    onChange: session.subscribe,
+    changedHtml(): string | null | undefined {
+      const current = ports.document.current();
+      if (!current || session.epoch() !== epoch || current.docId !== doc.docId) return null;
+      const latest = current.rows[index]?.id === rowId ? current.rows[index] : current.rows.find(row => row.id === rowId);
+      return latest ? latest[field] === original ? undefined : latest[field] ?? "" : null;
+    },
+    noticeChanged: () => { notices.show("Tag edit wasn't applied because the text changed.", "warn"); },
+    prepare(edited: HTMLElement | null, html: string): () => void {
+      const inner = edited ? ports.text.fromHtml(editedHtml(edited, cell)) : [];
+      const crossedMedia = hadMedia || !!edited?.querySelector(MEDIA);
+      return () => {
+        const current = ports.document.current();
+        if (current) apply(current, inner, crossedMedia, html);
+      };
     }
   };
 }

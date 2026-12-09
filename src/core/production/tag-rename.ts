@@ -117,7 +117,7 @@ function refusalOf(id: string): TagRenameRefusal {
   return { blocked: { cat: t.cat, name: t.name.trim() } };
 }
 
-export function keepEditedInnerLabels(
+export function keepEditedOccurrence(
   cell: readonly Run[], cat: string, name: string, ordinal: number, before: readonly Run[], edited: readonly Run[]
 ): { cell: readonly Run[] } | { blocked: TagName } {
   const target = normalizeTagName(name);
@@ -128,14 +128,14 @@ export function keepEditedInnerLabels(
     const labels = mentionsOf(draft, same), count = labels.length - mentionsOf(original, same).length;
     return count > 0 ? [{ id, labels, count }] : [];
   });
-  if (!added.length) return { cell };
   const chars = explode(cell);
   const mention = mentionsOf(chars, id => sameItem(id, cat, target))[ordinal];
-  if (!mention) return { blocked: tagNameOf(added[0]?.id) as TagName };
+  if (!mention) return added.length ? { blocked: tagNameOf(added[0]?.id) as TagName } : { cell };
   const held = chars.slice(mention.from, mention.to) as TextChar[];
   const depth = mention.depth + 1;
   const words = projection(edited);
   const leading = words.length - words.trimStart().length;
+  const aligned = words.trim() === wordsOf(held, 0, held.length);
   let inner = implode(held.map(c => ({ ch: c.ch, marks: withTagStack(c.marks, tagStack(c.marks).slice(depth)) })));
   for (const { id, labels, count } of added) {
     const isLabel = (current: string) => current === id;
@@ -149,7 +149,9 @@ export function keepEditedInnerLabels(
   }
   const next = explode(inner).map((c, i) => {
     const old = held[i] as TextChar;
-    return { ch: old.ch, marks: withTagStack(old.marks, [...tagStack(old.marks).slice(0, depth), ...stackOf(c)]) };
+    const own = aligned ? draft[leading + i] : undefined;
+    return { ch: old.ch, marks: withTagStack(!own || own.atom ? old.marks : own.marks,
+      [...tagStack(old.marks).slice(0, depth), ...stackOf(c)]) };
   });
   return { cell: implode([...chars.slice(0, mention.from), ...next, ...chars.slice(mention.to)]) };
 }

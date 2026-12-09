@@ -56,6 +56,7 @@ import { routeUndoReplays, startUndo, undoOwner, undoPorts, undoSessionPort } fr
 import { blurFocusedBrollNote } from "../features/broll/sheet.ts";
 import { exposeTestHook } from "../features/common/test-hooks.ts";
 import { capabilities, entryCapabilities } from "./wiring/ports/capabilities.ts";
+import { finishRuledTagEdit } from "./wiring/plain-tags.ts";
 
 export interface WiringDeps {
   readonly entry: SessionBridgePorts["entry"];
@@ -359,7 +360,8 @@ export function legacySessionPorts(deps: SessionPortDeps): SessionBridgePorts {
     }),
     attribution: Object.freeze({ attribute: function (doc: DocumentView) { return effects.attribute(doc); } }),
     report: deps.report ?? reportError,
-    timers: deps.timers ?? SYSTEM_TIMERS
+    timers: deps.timers ?? SYSTEM_TIMERS,
+    prepareCommand: finishRuledTagEdit
   });
 }
 

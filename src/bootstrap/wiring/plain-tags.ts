@@ -8,6 +8,7 @@ import { panelControl } from "./ports/panels.ts";
 import { notices } from "./ports/effects.ts";
 import { renameEditedOccurrence } from "../../features/tags/panels.ts";
 import { currentRowsRender } from "./render.ts";
+import { liveSession } from "./session-owner.ts";
 
 const plainTags = owned<PlainTagMount>();
 
@@ -18,6 +19,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
       occurrence: {
         rename: renameEditedOccurrence,
         commit: wholeFieldText.commit,
+        session: { epoch: () => liveSession().epoch(), subscribe: listener => liveSession().subscribe(listener) },
         repaint: () => { currentRowsRender()?.render(); },
         notices
       }
@@ -29,3 +31,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
 export const stopPlainTagsFeature = plainTags.stop;
 
 export const currentPlainTags: () => PlainTagControl | null = plainTags.owner;
+
+export function finishRuledTagEdit(): void {
+  currentPlainTags()?.finishOccurrenceDraft();
+}

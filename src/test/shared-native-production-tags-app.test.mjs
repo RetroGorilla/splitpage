@@ -107,6 +107,24 @@ test("a shared script refuses a ruled mention rename through Production and rest
   assert.deepEqual(show.mock.calls.at(-1).arguments, ["This is not available in a shared session yet.", "warn"]);
 });
 
+test("a peer's same-cell edit keeps the peer text and reports the discarded tag draft", { timeout: 10000 }, async t => {
+  const { native, peer } = await start(t, 'Bring <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Hat">Hat</span>');
+  const show = t.mock.method(notices, "show", () => {});
+  const tag = visual().querySelector(".tag-anchor");
+  tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  document.getElementById("tag-edit-action").click();
+  assert.equal(tag.getAttribute("contenteditable"), "true");
+  tag.textContent = "Cap";
+  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Cap" }));
+  const at = peer.commands.anchorText(target, 0, 0);
+  assert.equal(at.kind, "anchored");
+  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  await exchange(native, peer);
+  assert.equal(visual().textContent.replace(/\u200b/g, ""), "Now Bring Hat");
+  assert.equal(visual().querySelector("[data-tag-editing]"), null);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Tag edit wasn't applied because the text changed.", "warn"]]);
+});
+
 test("shared Gear Quick Add undo keeps a peer's label and edited entry through reload", async t => {
   const { native, peer } = await start(t, "Lamp");
   quickAddLamp();

@@ -182,7 +182,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (target?.head.kind === "beat" && !rowOf(target.head.rowId)) close(false);
     if (target?.head.kind === "beat" && !first && !composing && !dirty && !saving) {
       const row = rowOf(target.head.rowId);
-      if (row && (restore || (row.visualText ?? "") !== shownHtml)) {
+      if (row && ((row.visualText ?? "") !== shownHtml || (restore && !ports.drafting?.(cell)))) {
         shownHtml = row.visualText ?? "";
         const kept = doc.activeElement === cell ? cellSelection(cell) : null;
         const restore = ports.beforeWrite?.(cell);

@@ -3,7 +3,7 @@ import type { DocumentView } from "../session/document-session.ts";
 import type { TextServices } from "../text/services.ts";
 import { isRuledTagCategory, normalizeTagName } from "../../core/document/tags.ts";
 import type { TagName } from "../../core/document/tags.ts";
-import { renameTagCascade } from "../../core/production/tag-rename.ts";
+import { keepEditedOccurrence, renameTagCascade } from "../../core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 import { registryEntry, retagCell } from "../../core/production/tags.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -75,12 +75,20 @@ export interface TagRenamePlan {
 
 export type TagRenamePlanner = (doc: DocumentView) => TagRenamePlan;
 
+export interface TagRenameOccurrence {
+  readonly rowId: string;
+  readonly field: (typeof TAGGED_FIELDS)[number];
+  readonly ordinal: number;
+  readonly before: readonly Run[];
+  readonly edited: readonly Run[];
+}
+
 function renamedName(doc: DocumentView, tag: TagName, toName: string): string {
   const from = registryEntry(doc.productionTags, tag.cat, tag.name), into = registryEntry(doc.productionTags, tag.cat, toName);
   return into && into !== from ? into.name : toName;
 }
 
-function renameRuled<Body>(text: RetagText<Body>, doc: DocumentView, tag: TagName, toName: string): TagRenamePlan {
+function renameRuled<Body>(text: RetagText<Body>, doc: DocumentView, tag: TagName, toName: string, occurrence?: TagRenameOccurrence): TagRenamePlan {
   const places: { rowId: string; field: string; cell: readonly Run[] }[] = [];
   for (const row of doc.rows) {
     for (const field of TAGGED_FIELDS) {
@@ -92,16 +100,23 @@ function renameRuled<Body>(text: RetagText<Body>, doc: DocumentView, tag: TagNam
   const done = renameTagCascade(places.map(function (p) { return p.cell; }), doc.productionTags, tag.cat, tag.name, renamedName(doc, tag, toName));
   if ("blocked" in done) return { rewrites: [], updated: 0, blocked: done.blocked, cascade: [] };
   const rewrites: CellRewrite[] = [];
-  done.cells.forEach(function (cell, i) {
+  for (let i = 0; i < done.cells.length; i++) {
+    let cell = done.cells[i] as readonly Run[];
     const place = places[i] as (typeof places)[number];
-    if (cell !== place.cell) rewrites.push({ rowId: place.rowId, field: place.field, html: toHtml(cell) });
-  });
+    if (cell === place.cell) continue;
+    if (occurrence && occurrence.rowId === place.rowId && occurrence.field === place.field) {
+      const kept = keepEditedOccurrence(cell, tag.cat, toName, occurrence.ordinal, occurrence.before, occurrence.edited);
+      if ("blocked" in kept) return { rewrites: [], updated: 0, blocked: { why: "inner", label: kept.blocked, other: tag, to: toName }, cascade: [] };
+      cell = kept.cell;
+    }
+    rewrites.push({ rowId: place.rowId, field: place.field, html: toHtml(cell) });
+  }
   return { rewrites: rewrites, updated: done.updated, blocked: null, cascade: done.steps };
 }
 
-export function renameRewrites<Body>(text: RetagText<Body>, tag: TagName, toName: string): TagRenamePlanner {
+export function renameRewrites<Body>(text: RetagText<Body>, tag: TagName, toName: string, occurrence?: TagRenameOccurrence): TagRenamePlanner {
   return function (doc) {
-    if (isRuledTagCategory(tag.cat)) return renameRuled(text, doc, tag, toName);
+    if (isRuledTagCategory(tag.cat)) return renameRuled(text, doc, tag, toName, occurrence);
     return { rewrites: retagAll(text, doc, [tag], toName).rewrites, updated: 0, blocked: null, cascade: [] };
   };
 }

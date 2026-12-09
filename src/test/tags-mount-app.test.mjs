@@ -7,7 +7,7 @@ window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 const { mountTagsFeature } = await import("../bootstrap/wiring/production.ts");
-const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
+const { documentTransitions, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
 const { openProductionPanel, saveTagRename } = await import("../features/tags/panels.ts");
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
@@ -20,6 +20,11 @@ const { renameRewrites } = await import("../application/commands/tag-rewrites.ts
 const { edits } = await import("../bootstrap/wiring/ports/editing.ts");
 const { text } = await import("../bootstrap/wiring/ports/text.ts");
 const { writerControls } = await import("../bootstrap/wiring/writer.ts");
+const { rewriteCellsCommand } = await import("../application/commands/document-edit.ts");
+const { replaceAll } = await import("../features/find/find.ts");
+const { historyOwner } = await import("../bootstrap/wiring/history.ts");
+const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
+const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 after(closeApp);
 
 function open() {
@@ -49,11 +54,11 @@ const hat = (words) => tagSpan("prop", "Hat", words);
 const items = [{ id: "t_hat", cat: "prop", name: "Hat" }];
 const rows = [[hat(), hat("HAT")], ["Bring " + hat("hat"), ""]];
 
-function openMentions(fields = rows, productionTags = items) {
+function openMentions(fields = rows, productionTags = items, docId) {
   document.activeElement?.blur();
   documentTransitions().open({
     from: { raw: {
-      schema: 5, title: "Edit a mention",
+      schema: 5, title: "Edit a mention", docId,
       rows: fields.map(([visualText, audioText], i) => ({ id: "r" + (i + 1), visualText, audioText })),
       productionTags: structuredClone(productionTags)
     } },
@@ -91,7 +96,13 @@ function key(target, key, mods = {}) {
 }
 
 test("finishing a prop mention edit renames the item and every mention", { timeout: 5000 }, () => {
-  openMentions();
+  const free = ["sound", "vfx"];
+  const brollHtml = '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> Shot';
+  openMentions([
+    [hat() + " with " + free.map(cat => tagSpan(cat, "Rain")).join(" and "), hat("HAT")],
+    ["Bring " + hat("hat"), free.map(cat => tagSpan(cat, "Rain", "rain")).join(" and ")],
+    [brollHtml, ""]
+  ], [...items, ...free.map(cat => ({ cat, name: "Rain" }))]);
   const before = content();
   const generation = liveSession().generation();
   const size = undoOwner().sizes().undo;
@@ -111,10 +122,29 @@ test("finishing a prop mention edit renames the item and every mention", { timeo
   assert.equal(liveSession().generation(), generation + 1);
   assert.equal(undoOwner().sizes().undo, size + 1);
   const after = content();
+  assert.equal(after.rows[0][0], tagSpan("prop", "Cap") + before.rows[0][0].slice(hat().length));
+  assert.equal(after.rows[1][1], before.rows[1][1]);
+  assert.deepEqual(after.rows[2], before.rows[2]);
+  assert.deepEqual(after.tags.filter(item => free.includes(item.cat)), before.tags.filter(item => free.includes(item.cat)));
   key(document.activeElement, "z", { ctrlKey: true });
   assert.deepEqual(content(), before);
   key(document.activeElement, "y", { ctrlKey: true });
   assert.deepEqual(content(), after);
+
+  for (const cat of free) {
+    const edit = editMention('#rows .visual-cell [data-tag-cat="' + cat + '"]');
+    edit.input("Storm");
+    assert.ok(currentDocument().rows[0].visualText.includes(tagSpan(cat, "Rain", "Storm")));
+    key(edit.cell, "Escape");
+    assert.equal(edit.tag.getAttribute("contenteditable"), "false");
+    assert.equal(currentDocument().productionTags.find(item => item.cat === cat).name, "Rain");
+    assert.ok(currentDocument().rows[1].audioText.includes(tagSpan(cat, "Rain", "rain")));
+  }
+  const broll = document.querySelector("#rows .broll-key");
+  assert.ok(broll);
+  fire(broll, "mousedown");
+  assert.equal(document.getElementById("tag-edit-action").hidden, true);
+  assert.equal(broll.getAttribute("contenteditable"), "false");
 });
 
 const mug = (words, name = "Blue mug") => tagSpan("prop", name, words);
@@ -280,24 +310,104 @@ test("closing the Writer Visual box finishes its ruled mention edit", { timeout:
   }
 });
 
-test("Music/SFX and VFX keep typing in the occurrence and B-roll stays protected", { timeout: 5000 }, () => {
-  for (const cat of ["sound", "vfx"]) {
-    openMentions([[tagSpan(cat, "Rain"), tagSpan(cat, "Rain", "rain")]], [{ cat, name: "Rain" }]);
-    const edit = editMention();
-    edit.input("Storm");
-    assert.match(currentDocument().rows[0].visualText, />Storm</);
-    key(edit.cell, "Escape");
-    assert.equal(edit.tag.getAttribute("contenteditable"), "false");
-    assert.equal(currentDocument().productionTags[0].name, "Rain");
-    assert.equal(currentDocument().rows[0].audioText, tagSpan(cat, "Rain", "rain"));
+test("a Writer Visual draft and a same-cell command both survive the next input", { timeout: 5000 }, () => {
+  openMentions();
+  const writer = writerControls();
+  writer.openWriter();
+  try {
+    writer.writerFlowControl().openVisual("r2");
+    const edit = editMention(".wr-flow-visual-text .tag-anchor");
+    edit.input("Cap");
+    assert.equal(edits.edit(rewriteCellsCommand("change surroundings", doc => [{
+      rowId: "r2", field: "visualText", html: doc.rows[1].visualText.replace("Bring", "Carry")
+    }], edits.stamps, { needs: "edit", stamped: true })), true);
+    if (document.querySelector(".wr-flow-visual-text [data-tag-editing]")) edit.done();
+    const cell = document.querySelector(".wr-flow-visual-text");
+    assert.match(cell.textContent, /^Carry /);
+    cell.append(" today");
+    cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: " today" }));
+    assert.equal(currentDocument().rows[1].visualText, "Carry " + tagSpan("prop", "Cap") + " today");
+  } finally {
+    writer.closeWriter();
   }
-  openMentions([['<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> Shot', ""]], []);
-  const broll = document.querySelector("#rows .broll-key");
-  assert.ok(broll);
-  fire(broll, "mousedown");
-  assert.equal(document.getElementById("tag-edit-action").hidden, true);
-  assert.equal(broll.getAttribute("contenteditable"), "false");
 });
+
+function replaceBring() {
+  const find = document.getElementById("find-input");
+  const replace = document.getElementById("replace-input");
+  find.value = "Bring";
+  replace.value = "Carry";
+  try {
+    replaceAll();
+  } finally {
+    find.value = replace.value = "";
+  }
+}
+
+test("Split Replace All keeps both the draft and the replacement", { timeout: 5000 }, () => {
+  openMentions();
+  editMention('#rows [data-id="r2"][data-field="visualText"] .tag-anchor').input("Cap");
+  replaceBring();
+  assert.equal(currentDocument().rows[1].visualText, "Carry " + tagSpan("prop", "Cap"));
+  assert.equal(currentDocument().rows[0].audioText, tagSpan("prop", "Cap"));
+});
+
+test("Split Replace All still shows existing tag rename refusals", { timeout: 5000 }, t => {
+  const seen = t.mock.method(notices, "show", () => {});
+  for (const [words, warning] of [
+    ["Blue mug", "Not renamed: Blue mug is already a tag in this category."],
+    ["x".repeat(81), "That is too long to be a tag's name."]
+  ]) {
+    openMentions([[hat(), mug()], rows[1]], [...items, { cat: "prop", name: "Blue mug" }]);
+    seen.mock.resetCalls();
+    editMention('#rows [data-id="r2"][data-field="visualText"] .tag-anchor').input(words);
+    replaceBring();
+    assert.equal(currentDocument().rows[1].visualText, "Carry " + hat("hat"));
+    assert.deepEqual(seen.mock.calls[0].arguments, [warning, "warn"]);
+  }
+});
+
+test("opening a script keeps the finished Split draft in the outgoing history snapshot", { timeout: 5000 }, async () => {
+  const docId = "dcccccccccccccccccccccccccccccccc";
+  openMentions(rows, items, docId);
+  assert.equal(edits.edit(rewriteCellsCommand("write narration", () => [{
+    rowId: "r2", field: "audioText", html: "Narration"
+  }], edits.stamps, { needs: "edit", stamped: true })), true);
+  const edit = editMention();
+  edit.input("Cap");
+  const name = "other.splitpage";
+  const file = new File([buildSplitpageFile(exportDocumentOf({
+    ...currentDocument(), docId: "dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", title: "Other script"
+  }))], name);
+  await openDocument({ kind: "file", file, handle: null, options: { silent: true } });
+  assert.equal(currentDocument().title, "Other script");
+  await window.__historyTest.idle();
+  const { entries } = await historyOwner().listDocHistory(docId);
+  const entry = entries.find(entry => entry.label === "Before opening " + name);
+  assert.ok(entry);
+  const stored = await historyOwner().getHistorySnapshot({ docId, id: entry.id });
+  assert.equal(JSON.parse(stored.stateJson).rows[0].visualText, tagSpan("prop", "Cap"));
+});
+
+for (const words of ["Blue <strong>mug</strong>", "<strong>Blue</strong> mug"]) {
+  test("renaming " + words + " keeps the edited formatting through undo and redo", { timeout: 5000 }, () => {
+    openMentions([[mug(words), mug()]], [{ cat: "prop", name: "Blue mug" }]);
+    const before = content();
+    const edit = editMention();
+    const bold = edit.tag.querySelector("strong");
+    const blue = bold?.textContent === "Blue" ? bold.firstChild : edit.tag.firstChild;
+    blue.data = blue.data.replace("Blue", "Pink");
+    edit.tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Pink" }));
+    edit.done();
+    assert.equal(currentDocument().rows[0].visualText, mug(words.replace("Blue", "Pink"), "Pink mug"));
+    assert.equal(currentDocument().rows[0].audioText, mug("Pink mug", "Pink mug"));
+    const after = content();
+    assert.equal(undoOwner().undo().ok, true);
+    assert.deepEqual(content(), before);
+    assert.equal(undoOwner().redo().ok, true);
+    assert.deepEqual(content(), after);
+  });
+}
 
 test("generated edits match the Production rename command and opening without an edit is a no-op", { timeout: 10000 }, () => {
   let seed = 7919;
