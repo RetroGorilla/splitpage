@@ -1,12 +1,12 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
 import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
-import { PERSON_NAME_MAX } from "../../../core/production/records.ts";
+import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
-import { brollInCell, brollMarkerLines, brollNameJoins, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
+import { brollInCell, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
@@ -434,13 +434,40 @@ function planRuledRename(script: NativeScript, id: string, fields: Fields, docum
       if (!planFields(writes, record, { name: step.to })) return refuseRecord("stored");
     }
   }
-  if (merged) for (const member of group) {
-    const record = target(script.roots.tags, member);
-    if (!(record instanceof Y.Map)) return record;
-    writes.push(() => { record.set("removed", true); });
+  if (merged && into) {
+    for (const member of group) {
+      const record = target(script.roots.tags, member);
+      if (!(record instanceof Y.Map)) return record;
+      writes.push(() => { record.set("removed", true); });
+    }
+    const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes);
+    if (refusal) return refusal;
   }
   writes.push(...text.writes);
   return { merged, renamed: Object.freeze({ updated: text.updated, steps: text.steps }) };
+}
+
+function planMergedFields(script: NativeScript, from: DocumentTag | undefined, into: DocumentTag, group: readonly string[],
+  document: DocumentShape, writes: Write[]): Refused | null {
+  if (!from || !into.id) return null;
+  const fields: Record<string, unknown> = {}, notes = mergedTagNotes(into.notes ?? "", from.notes ?? "").notes;
+  if (!into.owner && from.owner) fields.owner = from.owner;
+  if (notes !== (into.notes ?? "")) fields.notes = notes;
+  if (tagStatusRank(from.status) > tagStatusRank(into.status)) fields.status = from.status;
+  const refusal = Object.keys(fields).length ? planTagFields(script, into.id, fields, false, document, writes) : null;
+  if (refusal) return refusal;
+  const kept = document.productionTags.filter(tag => !tag?.id || !group.includes(tag.id));
+  for (const change of brollPropsRenamed({ brollShots: document.brollShots, productionTags: kept }, from.id, from.cat === "prop" ? from.name : "", into.id, into.name)) {
+    const shot = document.brollShots[change.at];
+    for (const id of shot ? shotTargets(script, [shot.id]) : []) {
+      const map = target(script.roots.shots, id);
+      if (!(map instanceof Y.Map)) return map;
+      const list = prepareNativeShotProps(map, document.productionTags, ref => script.reader.tagGroup(ref));
+      if (list) list.replace(writes, change.props);
+      else writes.push(() => { map.set(NATIVE_SHOT_PROPS, newNativeShotProps(change.props)); });
+    }
+  }
+  return null;
 }
 
 function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: boolean, document: DocumentShape, writes: Write[]): Refused | null {

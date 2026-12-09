@@ -11,6 +11,8 @@ import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-comm
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import { text } from "../../../../src/bootstrap/wiring/ports/text.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import { renameRegistryTag } from "../../../../src/core/production/records.ts";
+import type { LiveRecords } from "../../../../src/core/production/records.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
@@ -379,6 +381,73 @@ test("Find's Tag all as in a shared script rewrites matches that differ from the
       }
     }, undefined, scriptSource([{ id: "M1", audioText: "Mugs", visualText: visual }]));
   }
+});
+
+function mergeSource(): ValidatedDocument {
+  const base = scriptSource(ROPE_ROWS);
+  return registrySource({ ...base,
+    productionTags: base.productionTags.map(tag => tag?.id === "t_rope" ? { ...tag, owner: "p2", notes: "Red one", status: "have" }
+      : tag?.id === "t_case" ? { ...tag, notes: "Spare", status: "sourcing" } : tag),
+    brollShots: [
+      { id: "bs1", name: "Wide", origin: "list", props: [{ id: "t_rope", name: "Rope" }, { id: "t_lamp", name: "Lamp" }] },
+      { id: "bs2", name: "Close", origin: "list", props: [{ id: "t_case", name: "Case" }, { id: "t_rope", name: "Rope" }] },
+      { id: "bs3", name: "Medium", origin: "list" }
+    ] });
+}
+
+function merged(document: ValidatedDocument | ReturnType<NativeScript["reader"]["document"]>) {
+  const kept = document.productionTags.find(tag => tag?.id === "t_case");
+  return { owner: kept?.owner, notes: kept?.notes, status: kept?.status, shots: document.brollShots.map(shot => [shot.id, shot.props ?? []]) };
+}
+
+test("a merge gives the kept item the other's owner, notes and higher status and moves shot props to it, as the single-user merge does", TIMEOUT, () => {
+  const source = mergeSource();
+  const single = structuredClone(source) as unknown as LiveRecords;
+  assert.equal(renameRegistryTag(single, "prop", "Rope", "Case"), true);
+  const expected = merged(single as unknown as ValidatedDocument);
+  assert.deepEqual([expected.owner, expected.notes, expected.status], ["p2", "Spare\nRed one", "have"]);
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = merged(left.reader.document());
+      written(rename(left, "t_rope", "Case"));
+      settle();
+      for (const copy of [left, right]) {
+        assert.deepEqual(merged(copy.reader.document()), expected);
+        assert.equal(stored(copy, "t_rope"), undefined);
+      }
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.deepEqual(merged(copy.reader.document()), before);
+        assert.equal(stored(copy, "t_rope")?.notes, "Red one");
+      }
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      assert.deepEqual(merged(right.reader.document()), expected);
+    } finally { undo.destroy(); }
+  }, undefined, source, true);
+});
+
+test("a co-writer's concurrent note on the kept item and the merged notes settle on one value on every copy, and the note survives the author's Undo", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      written(changeNativeRegistry(right, { kind: "set", collection: "tags", ids: ["t_case"], fields: { notes: "Pack it" } }));
+      written(rename(left, "t_rope", "Case"));
+      settle();
+      const kept = left.reader.document().productionTags.find(tag => tag?.id === "t_case");
+      assert.deepEqual(right.reader.document().productionTags.find(tag => tag?.id === "t_case"), kept);
+      assert.ok(kept?.notes === "Pack it" || kept?.notes === "Spare\nRed one", String(kept?.notes));
+      assert.deepEqual([kept?.owner, kept?.status], ["p2", "have"]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(stored(copy, "t_case")?.notes, "Pack it");
+        assert.equal(stored(copy, "t_rope")?.notes, "Red one");
+      }
+    } finally { undo.destroy(); }
+  }, undefined, mergeSource(), true);
 });
 
 test("a merge's own Undo never deletes a Production item even after a peer edits the kept item", TIMEOUT, () => {
