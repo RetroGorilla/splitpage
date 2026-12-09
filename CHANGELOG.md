@@ -4,6 +4,167 @@ What changed for a person using Splitpage, newest first. The same entries
 appear in the app under **Help**. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## Unreleased
+
+Cast, Prop, Gear and Location tags now keep the script's words equal to the
+item's name, and renaming or merging an item rewrites every mention in one
+undo step. Pasting from Google Docs, Word, spreadsheets and web pages keeps
+lists, headings and tables in shape. Many saving, desktop, shared-script,
+export, Writer and teleprompter bugs are fixed. The relay is unchanged from
+0.7.0.
+
+### Changed
+- For **Cast**, **Prop**, **Gear** and **Location**, the tagged words in the
+  script are the item's name; only letter case may differ. Select `mugs` in
+  the Audio column, tag it as the Prop **blue mug**, and the script reads
+  `blue mug`. The same rule holds wherever a mention is made or changed, and
+  each change is one undo step:
+  - Renaming an item in Production rewrites every mention to the new name, in
+    both columns and in Writer. Renaming it to another item's name merges the
+    two.
+  - When one tag sits inside another, the outer item follows. Renaming the
+    Cast **Maya** to **Maya Lopez** renames the Location **Maya's kitchen** to
+    **Maya Lopez's kitchen**. If the outer item can't follow, the rename is
+    refused and the notice names it.
+  - Changing a mention's words with **Edit tag** renames the item and its
+    other mentions when you finish with **Done**, Enter or a click elsewhere.
+    If you delete all its words, the mention stays open for a new name.
+  - A pasted mention takes the item's name.
+  - In shared scripts, items the script uses can now be renamed and merged
+    the same way, and **Tag all as…** writes the item's name over matches
+    that read differently.
+  - **Music/SFX** and **VFX** tags keep the words you wrote. Mentions in older
+    scripts keep their words until their item is renamed.
+- While the New Tab page is open, commands that act on the script behind it,
+  such as Save, Export, Find and **Hide filmed**, no longer run. They say
+  **Close the New Tab page first**, and Search commands shows them greyed
+  out. Opening a file, a new script, the tour, Help and Settings still work.
+- Pasted lists keep their markers as text: numbered lists keep their numbers,
+  lettered and Roman lists keep their letters and numerals, and bulleted
+  lists get a `•` before each item. A pasted heading, list or table goes on
+  lines of its own, even in the middle of a line.
+- Beats copied in Split and pasted into a comment or Writer's Visual box
+  arrive as rows: one line per beat, with Visual and Audio separated by a
+  tab.
+- In Split, the Find bar is part of the top bar, so it stays in view while you
+  step through matches.
+- In **Select** mode, the Production, Post and B-roll sheets say how many
+  picked rows the search or a filter is hiding, such as **2 selected, 1 not
+  shown**, and so does the notice after a bulk change. Hidden picks are still
+  changed.
+- In Writer, typing `# ` before a line that holds an @mention, a link or a
+  B-roll key leaves it as narration and a notice says why. Before, it made a
+  scene header with a broken name.
+- Picture annotation stops at 500 marks and says to erase a mark to add
+  another. Before, the extra marks were lost on **Done**.
+- Desktop: when several recovered drafts belong to one file, one tab reopens
+  on the file and the others open as unsaved copies, so saving one can't
+  overwrite another.
+
+### Fixed
+- Saving no longer goes to the wrong place when something else happens
+  mid-save. If you open another script while a first Save is still choosing a
+  file or writing, it saves the script it started from to the file you pick,
+  and **Save a copy…** stops instead. An older first Save no longer
+  overwrites a newer save of the same file. Restoring a history version while
+  a save is writing no longer makes the next Save report that the file
+  changed on disk, and **Merge them** no longer brings back text the restore
+  removed. In the desktop app, bundled files are copied from the right
+  folder, and a video stays linked when its move finishes just as you cancel.
+- On Windows, saving no longer fails when a virus scanner, the search indexer
+  or a sync program holds the file for a moment.
+- Desktop: resuming unsaved work over a file that changed on disk waits until
+  its undo backup is stored, so typing in the meantime is kept, and a
+  recovered draft no longer takes over a file its save never reached.
+- Desktop: a script you double-click while Splitpage is starting opens once
+  startup finishes, and opening a file from a new tab opens it once, without
+  an extra **Before opening** version in its history. A file that can't be
+  read is reported as unreadable instead of missing, leaves no blank tab, and
+  opens normally the next time. Edits made while it was loading stay in an
+  untitled script, and closing that tab asks first.
+- Desktop: an update check or download that stops getting data fails after a
+  while instead of hanging, and you can try again.
+- **Continue where you left off?** says when the last project can no longer
+  be read and stops offering a file that was moved or deleted. **Open…** says
+  when a picked file can't be read.
+- Pasting from Google Docs, Word, spreadsheets and web pages no longer adds
+  blank lines, stray spaces or tabs after a row's last filled cell, and table
+  cells are separated by tabs. Word review comments, page backgrounds and
+  Office clipboard data are left out; real highlights are kept.
+- Tagging selected words in the Audio column labels exactly those words, even
+  when the same words appear elsewhere in the cell. Tagging and untagged
+  mentions also find a name that follows a partial match, as `mug mug` in
+  `amug mug mug`, and Greek names that end in Σ in every cell.
+- The review before **Merge them** lists every change the merge makes,
+  including beat lengths, comments, target length, reading speed, scenes and
+  paragraph starts, instead of saying **Nothing differs**. A tag renamed in
+  one copy reaches beats that only the other copy has, and a beat deleted in
+  one copy stays deleted when the other only renamed a tag in it.
+- Writer: beat labels continue with **AA1**, **AB1** and on after scene Z,
+  opening Writer from a Visual cell puts the caret at the start of that
+  beat's narration, the beat menu opens under the clicked beat while Writer
+  glides in, and the browser tab follows the title as you type it.
+- The teleprompter keeps your place when you change the text size or resize
+  the window, and **Beat mode** still pauses at the end of the beat. An open
+  teleprompter shows a co-writer's narration and **Filmed** changes.
+- Closing Find or **Paste a script…** gives the keyboard back to where you
+  were. Closing a dialog no longer scrolls back to the last Find match, and
+  Esc in a dialog over Writer closes only the dialog.
+- Shortcuts such as Find work on non-Latin keyboard layouts in the browser.
+- With the title box focused, opening another script, reloading, restoring a
+  draft or restoring a version shows the new title, and the next keystroke no
+  longer writes the old title into the new script.
+- Markdown exports reopen as written: a two-column export keeps typed `**`,
+  `<u>`, `<br>` and other Markdown look-alikes as text, and a stacked export
+  keeps blank lines in a Visual. Reopening a hand-edited Markdown project
+  table no longer moves **Filmed**, paragraph breaks and comments onto
+  neighbouring beats when lines were added or removed.
+- Reopening a narration exported to Word keeps every beat in Audio, and a
+  stage direction over a line break comes back as one direction. PDF and Word
+  print a comment's number once when the comment spans several lines.
+- The export dialog counts only the pictures the export can include, says how
+  many are left out, names a Markdown export `.zip` when pictures follow a
+  video in a gallery, and `.md` when no picture can be read.
+- Pasting a video, picture or file a beat already has says **Beat A.1 already
+  has this video** and changes nothing, instead of claiming it was added.
+- In the gallery, after **Undo** on a notice, the restored tile is selected and
+  the arrow keys work again. In the videos-only view, Shift+← and Shift+→
+  reorder videos, and deleting one selects the video before it, or the next
+  one when it was the first.
+- The picture annotator's drawing no longer changes while it shows
+  **Saving…**, so the saved picture matches the screen.
+- Opening another script clears the previous one's workspace selections,
+  inspectors and add forms, and a B-roll note you were typing is saved to the
+  script it belongs to. **Assets & paths** keeps an item open while you edit
+  its path. **People** and **Packing** keep the add box focused. The first
+  click after editing a B-roll panel note reaches what you clicked.
+- Settings shows your latest name and reading speed, forgets an unsaved relay
+  address, device name or enrolment code when closed, and the **Script zoom**
+  slider sits on the zoom its label shows.
+- The Comments and Beat panels stay within their width limits while you drag
+  them in a narrow window. On a phone, **Script** closes the Beat panel.
+- The rundown keeps a block chosen with the keyboard inside the strip, keeps
+  one Tab stop, keeps joined emoji whole in its snippets, and draws a
+  readable ruler on very long scripts.
+- Importing app data keeps each history snapshot's original date, so old
+  versions no longer list above newer ones or push them out.
+- Shared scripts: co-writers' changes keep arriving after the relay refuses
+  your offline edits on reconnect. The offline-clash notice survives
+  reopening the script, and **Put it back** works on a saved offline edit
+  with a damaged formatting mark. If the browser's local copy stops, your
+  writing is kept in an editable standalone copy. Retrying a join right after
+  cancelling it works.
+- Shared scripts with **Approval**: a guest the owner approved can ask again
+  after the link password changes, and reopens with the access granted.
+  Copying the link no longer turns off **Editors can name versions**.
+- Shared scripts: a co-writer typing no longer closes a new scene's name box
+  or cancels a pending Delete confirmation. Spelling suggestions work in
+  cells. In the title, Backspace and Delete remove whole emoji, and
+  Ctrl+Backspace removes whole words with accents and apostrophes. A scene
+  header can be added above a beat just split off, Enter on **Cancel** in the
+  link box adds no link, a tag label whose item a co-writer renamed gets a
+  Production entry at once, and the **Autosave** switch stays off.
+
 ## 0.7.0 — 2026-12-02
 
 This release adds a full-width Production and Post workspace beside Write and
