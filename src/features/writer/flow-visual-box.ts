@@ -22,6 +22,7 @@ export interface FlowVisualBoxPorts {
   readonly captureSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
   readonly input: (event: InputEvent, cell: HTMLElement) => void;
   readonly beforeWrite?: (cell: Element) => ((selection?: CellRange | null) => void) | null;
+  readonly drafting?: (cell: Element) => boolean;
   readonly leave: (cell: HTMLElement) => void;
   readonly keydown: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly notice: (text: string) => void;
@@ -75,6 +76,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   function save(): void {
     if (!target || !dirty || !ports.current() || composing || ports.blocked()) return;
     dirty = false;
+    if (ports.drafting?.(cell)) return;
     let next: FlowRange | null;
     saving = true;
     try { next = first && saveSelection ? saveSelection(cell.innerHTML) : ports.save(target, cell.innerHTML, first); }
@@ -180,7 +182,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (target?.head.kind === "beat" && !rowOf(target.head.rowId)) close(false);
     if (target?.head.kind === "beat" && !first && !composing && !dirty && !saving) {
       const row = rowOf(target.head.rowId);
-      if (row && (restore || (row.visualText ?? "") !== shownHtml)) {
+      if (row && ((row.visualText ?? "") !== shownHtml || (restore && !ports.drafting?.(cell)))) {
         shownHtml = row.visualText ?? "";
         const kept = doc.activeElement === cell ? cellSelection(cell) : null;
         const restore = ports.beforeWrite?.(cell);

@@ -40,6 +40,7 @@ import { narrationAt, narrationSurfaceOf, shownNarrationSurface, visualTextSurfa
 import { rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { documentReader } from "./ports/document.ts";
+import { currentPlainTags } from "./plain-tags.ts";
 import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
@@ -2101,6 +2102,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (event.type === "drop" && target?.closest("#rows .row") && rowDrag().dragging()) return;
     const button = event.type === "click" ? target?.closest("#rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]") ?? null : null;
     const cell = target?.closest(EDITABLE) ?? button?.closest(".field-wrap")?.querySelector(".cell-editable") ?? null;
+    if (cell && currentPlainTags()?.draftingOccurrence(cell)) return;
     const narration = button?.closest("#writer") ? shownNarrationSurface().cellAt(document.querySelector("#writer-doc") ?? button)
       : target && cell ? narrationAt(target, cell) : null;
     const visual = cell && visualTextSurface.cellAt(cell);

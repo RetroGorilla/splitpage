@@ -13,6 +13,7 @@ import { confirmedGeneration } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
+import { finishRuledTagEdit } from "./plain-tags.ts";
 
 export interface LegacyTransitionPorts {
   readonly live: LiveDocumentPort;
@@ -83,6 +84,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
     const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
+    if (!leaveFirst) finishRuledTagEdit();
     if (!shared) return run();
     const release = holdSessionCommands("document-entry");
     try { return run(); } finally { release(); }

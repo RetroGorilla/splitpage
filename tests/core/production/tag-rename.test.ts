@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RULED_TAG_CATEGORY_IDS, TAG_CATEGORY_IDS, isRuledTagCategory } from "../../../src/core/document/tags.ts";
-import { renameTagCascade, renameTagWords } from "../../../src/core/production/tag-rename.ts";
+import { occurrenceNameEdit, renameTagCascade, renameTagWords } from "../../../src/core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameCascade, TagRenameCell } from "../../../src/core/production/tag-rename.ts";
 import { retagCell } from "../../../src/core/production/tags.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
@@ -34,6 +34,16 @@ test("the ruled categories are Prop, Location, Cast and Gear; Music/SFX and VFX 
   assert.equal(isRuledTagCategory("sound"), false);
   assert.equal(isRuledTagCategory("vfx"), false);
   assert.equal(isRuledTagCategory("Prop"), false);
+});
+
+test("an edited mention proposes a name only when its words change beyond the matcher fold", { timeout: 1000 }, () => {
+  assert.deepEqual(occurrenceNameEdit("the mug", "the mug", "Mug"), { name: null });
+  assert.deepEqual(occurrenceNameEdit("Blue mug", "BLUE  MUG", "Blue mug"), { name: null });
+  assert.deepEqual(occurrenceNameEdit("Istanbul", "İstanbul", "Istanbul"), { name: "İstanbul" });
+  assert.deepEqual(occurrenceNameEdit("Mug", "", "Mug"), { name: null });
+  assert.deepEqual(occurrenceNameEdit("Mug", " ", "Mug"), { refused: "blank" });
+  assert.deepEqual(occurrenceNameEdit("Mug", "🧢".repeat(80), "Mug"), { name: "🧢".repeat(80) });
+  assert.deepEqual(occurrenceNameEdit("Mug", "🧢".repeat(81), "Mug"), { refused: "long" });
 });
 
 test("a rename rewrites every mention's words to the new name and counts them", () => {

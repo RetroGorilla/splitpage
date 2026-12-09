@@ -17,7 +17,7 @@ function fixture() {
   const cell = document.querySelector<HTMLElement>(".cell-editable") as HTMLElement;
   const tags = Array.from(cell.querySelectorAll<HTMLElement>(".tag-anchor"));
   let settled = 0;
-  const editor = createTagOccurrenceEditor(() => {}, () => { settled++; });
+  const editor = createTagOccurrenceEditor({ choose: () => {}, settle: () => { settled++; } });
   const select = (tag: HTMLElement) => tag.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   const activate = () => (document.getElementById("tag-edit-action") as HTMLButtonElement).click();
   return { cell, tags, editor, select, activate, settled: () => settled };

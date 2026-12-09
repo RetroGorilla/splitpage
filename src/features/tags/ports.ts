@@ -9,6 +9,7 @@ import type { DeleteConfirm } from "../../application/editing/delete-confirm.ts"
 import type { ProductionSelection } from "../../application/editing/production-selection.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
+import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
 import type { DocumentEdits, SharedCommandGuard } from "../../application/session/document-edits.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { ShotHiding } from "../../application/shot-hiding.ts";
@@ -18,6 +19,7 @@ import type { IdSource } from "../../core/document/ports.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import type { TagPanelState } from "../../application/tag-panel-state.ts";
 import type { TagPanelCommands } from "../../application/tag-panel-commands.ts";
+import type { TagRenameOccurrence } from "../../application/commands/tag-rewrites.ts";
 import type { BulkTagRows } from "../../application/commands/bulk-tags.ts";
 import type { Marks } from "../../core/text/runs.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
@@ -75,7 +77,14 @@ export interface PlainTagPorts {
   readonly document: Pick<DocumentReader, "current">;
   readonly cells: Pick<CellEditing<Element>, "edit" | "open">;
   readonly undo: Pick<UndoControl, "breakCoalescing">;
-  readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom">;
+  readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom" | "inertBody" | "cleanPastedCell">;
+  readonly occurrence: {
+    readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
+    readonly commit: WholeFieldTextCommit["commit"];
+    readonly session: Pick<CommonDocumentSession, "epoch" | "subscribe">;
+    readonly repaint: () => void;
+    readonly notices: Pick<NoticePort, "show">;
+  };
 }
 
 export interface TagDraftPorts<T> {
@@ -114,7 +123,9 @@ export interface PlainTagControl {
   readonly maybeOpen: (e: { inputType?: string; data?: string | null }, cellEl: Element) => void;
   readonly refresh: () => void;
   readonly beforeWrite: (cellEl: Element) => ((selection?: CellRange | null) => void) | null;
-  readonly finishEditing: () => boolean;
+  readonly finishEditing: (cell?: Element, cancel?: boolean) => boolean;
+  readonly finishOccurrenceDraft: () => void;
+  readonly draftingOccurrence: (cell: Element) => boolean;
   readonly noteInput: (cellEl: Element) => void;
   readonly cancel: () => void;
   readonly close: () => boolean;

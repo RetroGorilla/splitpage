@@ -58,6 +58,7 @@ export interface CellEditingPorts<E, Html = never> {
   readonly shown: <T>(edit: () => T) => T;
   readonly announce: (message: string, before: unknown) => void;
   readonly gallery: SharedGalleryCommands;
+  readonly drafting?: (cell: E) => boolean;
 }
 
 export interface OpenCell {
@@ -106,6 +107,8 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
   }
 
   function syncShown(cell: E, leaving = false): void {
+    // why: an occurrence draft and its rename must reach the document in one undoable edit
+    if (ports.drafting?.(cell)) return;
     if (!page.attached(cell) || ports.undo.applying() || ports.stale()) return;
     const at = page.address(cell);
     const idx = rowIndexOf(ports.document(), at.rowId);
@@ -150,6 +153,13 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
   }
 
   function editShown(cell: E, change: CellEdit): E | null {
+    if (ports.drafting?.(cell)) {
+      const next = change(ports.decode.withMedia(page.html(cell)), page.selection(cell));
+      if (!next) return null;
+      page.write(cell, toHtml(next.cell));
+      page.focus(cell, next.sel);
+      return cell;
+    }
     const opened = open(cell, false);
     if (!opened) return null;
     const out = change(ports.decode.text(opened.html), opened.sel);
