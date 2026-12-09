@@ -344,6 +344,10 @@ function mdRichTableCell(md: string): string {
   return String(md || "").replace(/\|/g, "\\|").replace(/\r\n|\r|\n/g, "<br>");
 }
 
+function mdExportTableCell(html: unknown, services: ExportServices): string {
+  return mdRichTableCell(toCommonMark(escapeCommonMark(services.cellOf(html))));
+}
+
 function capturedRowDataUrl(assets: ExportAssets, row: Row): string | null {
   const img = rowImage(row);
   if (!img) return null;
@@ -378,9 +382,11 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
   const limit = exporting ? opts?.beats : undefined;
   const assets = (opts && opts.assets) || null;
   const lines: string[] = [];
+  let metaAt = -1;
   lines.push(markdownTitleLine(s.title));
   lines.push("");
   if (exporting && s.rows.length) {
+    metaAt = lines.length;
     lines.push("_" + exportMetaLine(exportFacts(doc, services)) + "_");
     lines.push("");
   }
@@ -395,10 +401,11 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
       if (i === 0 || heading) lines.push("| # | Start | Status | Visual | Audio | Read |", "| --- | --- | --- | --- | --- | --- |");
       const f = beats[i];
       if (!f) throw new Error("Missing scene facts");
-      const cell = mdBeatCellSource(row, i, false, assets, services, f.number);
+      const image = assets ? capturedRowDataUrl(assets, row) : rowImageDataUrl(row);
+      const visual = mdExportTableCell(row.visualText, services);
       lines.push("| " + [f.number, f.start, f.status.label].join(" | ") + " | " +
-                 mdRichTableCell(cell.visual) + " | " + mdRichTableCell(cell.audio) + " | " +
-                 mdReadCell(f) + " |");
+                 (image ? "![visual for beat " + f.number + "](" + image + ")" + (visual ? "<br>" + visual : "") : visual) + " | " +
+                 mdExportTableCell(row.audioText, services) + " | " + mdReadCell(f) + " |");
     });
   } else {
     lines.push("| # | Visual | Audio | Status |");
@@ -411,7 +418,7 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
   }
   lines.push("");
   if (!limit) appendMarkdownTail(lines, doc, { export: exporting }, services);
-  return lines.join("\n");
+  return metaAt < 0 ? lines.join("\n") : signStackedMarkdown(lines, metaAt);
 }
 
 export function htmlToPlainScript(doc: ExportDocument, services: ExportServices = exportServices()): string {

@@ -21,6 +21,7 @@ const TOKEN_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({
 const HTML_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({ strong: "b", em: "i", s: "s", u: "u", mark: "hl" });
 
 const HTML_TAG_RE = /^<(\/?)(strong|em|s|u|mark)>$/i;
+const BR_TAG_RE = /^<br\s*\/?>$/i;
 
 function lineBreakKeepingSpaces(state: StateInline, silent: boolean): boolean {
   if (state.src.charCodeAt(state.pos) !== 0x0a) return false;
@@ -69,7 +70,7 @@ function splitDirections(text: string, pieces: Piece[], state: { inDir: boolean 
   if (rest) pieces.push({ kind: "text", text: rest });
 }
 
-function tokenPieces(tokens: readonly Token[], directions: boolean): Piece[] {
+function tokenPieces(tokens: readonly Token[], directions: boolean, brTags: boolean): Piece[] {
   const pieces: Piece[] = [];
   const state = { inDir: false };
   tokens.forEach(function (t) {
@@ -80,7 +81,10 @@ function tokenPieces(tokens: readonly Token[], directions: boolean): Piece[] {
       else pieces.push({ kind: "text", text: t.content });
       return;
     }
-    if (t.type === "softbreak" || t.type === "hardbreak") { pieces.push({ kind: "text", text: "\n" }); return; }
+    if (t.type === "softbreak" || t.type === "hardbreak" || (brTags && t.type === "html_inline" && BR_TAG_RE.test(t.content))) {
+      pieces.push({ kind: "text", text: "\n" });
+      return;
+    }
     if (t.type === "link_open") { pieces.push({ kind: "link", href: safeHref(t.attrGet("href")), on: true }); return; }
     if (t.type === "link_close") { pieces.push({ kind: "link", href: null, on: false }); return; }
     const tag = t.type === "html_inline" ? HTML_TAG_RE.exec(t.content) : null;
@@ -111,8 +115,8 @@ function unpairedAsText(pieces: Piece[]): void {
   });
 }
 
-export function stackedAudioCell(md: string): Run[] {
-  return importCues(stackedMarkdownCell(md, true), true);
+export function stackedAudioCell(md: string, brTags = false): Run[] {
+  return importCues(stackedMarkdownCell(md, true, brTags), true);
 }
 
 export const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
@@ -146,8 +150,8 @@ export function signedAsStackedCommonMark(text: string): boolean {
   return !!sig && sig.digest === sig.hex;
 }
 
-export function stackedMarkdownCell(md: string, directions: boolean): Run[] {
-  const pieces = tokenPieces(inlineTokens(md), directions);
+export function stackedMarkdownCell(md: string, directions: boolean, brTags = false): Run[] {
+  const pieces = tokenPieces(inlineTokens(md), directions, brTags);
   unpairedAsText(pieces);
   const counts: Record<CountedMark, number> = { b: 0, i: 0, s: 0, u: 0, hl: 0 };
   let href: string | null = null, dir = 0;

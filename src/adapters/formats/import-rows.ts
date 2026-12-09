@@ -11,6 +11,7 @@ interface ImportRow {
   visualText?: unknown;
   audioText?: unknown;
   commonMark?: boolean;
+  brTags?: boolean;
 }
 
 interface ImportedRow {
@@ -37,10 +38,10 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
     }
     return {
       id: makeId(),
-      visualText: sanitizeHtml(r.commonMark ? toHtml(stackedMarkdownCell(visual, false)) : legacyMdToHtml(visual)),
+      visualText: sanitizeHtml(r.commonMark ? toHtml(stackedMarkdownCell(visual, false, !!r.brTags)) : legacyMdToHtml(visual)),
       imageRef: importedImageRef(image),
       audioText: r.commonMark
-        ? sanitizeHtml(toHtml(stackedAudioCell(String(r.audioText || ""))))
+        ? sanitizeHtml(toHtml(stackedAudioCell(String(r.audioText || ""), !!r.brTags)))
         : audioDirectionsHtml(sanitizeHtml(legacyMdToHtml(r.audioText || "")))
     };
   });

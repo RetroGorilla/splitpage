@@ -792,7 +792,10 @@ test("the two-column export: the meta line and the gutter's columns, reopened as
   const s = demo();
   const md = toMarkdownTableDoc(exportDocumentOf(currentDocument()), { export: true });
   const lines = md.split("\n");
-  assert.equal(lines[2], "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument()))) + "_");
+  assert.match(lines[2], /^_.*<!-- CommonMark sha256:[0-9a-f]{64} -->_$/);
+  assert.equal(lines[2].replace(/<!-- CommonMark sha256:[0-9a-f]{64} -->_$/, "_"), "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument()))) + "_");
+  assert.equal(signedAsStackedCommonMark(md), true, "the export is signed as CommonMark like the stacked one");
+  assert.equal(signedAsStackedCommonMark(md.replace("| A.1 |", "| A.1  |")), false, "an edited export is not");
   assert.equal(lines[7], "| # | Start | Status | Visual | Audio | Read |");
   assert.ok(lines[9].startsWith("| A.1 | 00:00 | Filmed | Cold open, macro:"));
   assert.ok(lines[9].endsWith(" | 0:10 |"));
