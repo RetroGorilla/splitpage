@@ -55,7 +55,7 @@ function harness() {
     },
     capture: () => captured,
     pictures: {
-      held: () => pictures.assets(pictures.held),
+      now: () => pictures.assets(pictures.held),
       load: () => { pictures.loads++; return pictures.loaded.then(pictures.assets); }
     },
     preview: {

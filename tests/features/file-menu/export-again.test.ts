@@ -42,7 +42,7 @@ function mount(t: TestContext, options: { loaded?: boolean; reasons?: Reasons } 
   const ports = {
     document: fakeDocument(options.loaded === false ? null : scriptDoc()).document,
     capture: () => buildExportDocument(scriptDoc(), "2026-01-01T00:00:00Z", { production: [], commentNumbers: {}, broll: [] }),
-    pictures: { held: unused, load: unused },
+    pictures: { now: unused, load: unused },
     fileName: () => { throw new Error("fileName is unused here"); },
     notices: fakeNotices().notices,
     exports: registry,

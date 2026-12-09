@@ -28,7 +28,7 @@ export function mountFileMenuExportFeature(capture: FileMenuExportPorts["capture
       menuItems: portMenuItems,
       exports: portExports,
       capture,
-      pictures: { held: exportAssetsNow, load: (doc) => loadExportAssets(exportAssetsRequest(doc)) },
+      pictures: { now: exportAssetsNow, load: (doc) => loadExportAssets(exportAssetsRequest(doc)) },
       preview: {
         facts: exportFacts,
         beats: beatFacts,

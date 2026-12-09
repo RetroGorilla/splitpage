@@ -58,7 +58,7 @@ export interface FileMenuExportPorts {
   readonly exports: Pick<ExportRegistry, "cards" | "card" | "byAction" | "isAction" | "exporters" | "onChange">;
   readonly capture: (options?: ExportCaptureOptions) => ExportDocument;
   readonly pictures: {
-    readonly held: (doc: ExportDocument) => ExportAssets;
+    readonly now: (doc: ExportDocument) => ExportAssets;
     readonly load: (doc: ExportDocument) => Promise<ExportAssets>;
   };
   readonly preview: ExportPreviewPort;

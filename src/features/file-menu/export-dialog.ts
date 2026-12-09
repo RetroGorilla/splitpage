@@ -438,7 +438,7 @@ function loadPictures() {
   const asked = ++picturesAsked;
   const doc = captureExportDocument();
   const pictures = (ports as FileMenuExportPorts).pictures;
-  openedPictures = pictures.held(doc);
+  openedPictures = pictures.now(doc);
   pictures.load(doc).then(function (assets) {
     if (asked !== picturesAsked || !exportDialogOpen()) return;
     openedPictures = assets;
@@ -453,7 +453,7 @@ function forgetPictures() {
 
 function pictureCount(exporter: ReturnType<typeof exportFormats.byAction>, doc: ExportDocument) {
   const refs = exporter?.pictureRefs?.(doc) ?? [];
-  const assets = openedPictures || (ports as FileMenuExportPorts).pictures.held(doc);
+  const assets = openedPictures || (ports as FileMenuExportPorts).pictures.now(doc);
   const held = refs.filter(function (sha) { return !!assets.picture(sha); }).length;
   return { held: held, missing: refs.length - held };
 }
