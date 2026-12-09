@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import fsp, { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +68,28 @@ test("writes are checked, reserve the source path, and remember a fingerprint ac
   assert.deepEqual(await readFile(h.absPath), changedAgain);
   assert.equal((await service.write(key, body, 0, "overwrite", docId, h.neverPick)).kind, "file-copy-written");
   assert.deepEqual(await readFile(h.absPath), body);
+});
+
+test("a write whose rename meets a lock while another program changes the file reports the change and keeps that program's bytes", async t => {
+  const h = await setup(t);
+  const service = h.reopen();
+  const external = h.body("Written by the program holding the file");
+  const rename = fsp.rename;
+  let tries = 0;
+  fsp.rename = async (from, to) => {
+    if (to === h.absPath && tries++ === 0) {
+      await writeFile(h.absPath, external);
+      throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+    }
+    return rename(from, to);
+  };
+  let result;
+  try { result = await service.write(key, h.body("Edited by a peer"), 0, "check", docId, h.neverPick); }
+  finally { fsp.rename = rename; }
+  assert.deepEqual(result, { kind: "file-copy-problem", problem: "changed" });
+  assert.equal(tries, 1);
+  assert.deepEqual(await readFile(h.absPath), external);
+  assert.deepEqual((await readdir(h.root)).filter(name => name.includes(".tmp-")), []);
 });
 
 test("failed writes and cancelled or reserved destinations leave the association intact", async t => {

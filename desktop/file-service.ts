@@ -79,13 +79,27 @@ function toBuffer(data: unknown) {
   throw new Error("writeFile: unsupported data type");
 }
 
-async function renameRetry(io: Pick<typeof fsp, "rename">, from: string, to: unknown) {
+async function targetStamp(absPath: unknown) {
+  try {
+    const stat = await fsp.stat(absPath);
+    return stat.size + ":" + stat.mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+async function renameRetry(io: Pick<typeof fsp, "rename">, from: string, to: unknown, beforeTry?: () => void | Promise<void>) {
+  const stamp = await targetStamp(to);
+  let failed: unknown;
   for (let attempt = 1; ; attempt++) {
+    if (beforeTry) await beforeTry();
+    if (attempt > 1 && await targetStamp(to) !== stamp) throw failed;
     try {
       await io.rename(from, to);
       return;
     } catch (err) {
       if (attempt >= RENAME_ATTEMPTS || !err || !RENAME_RETRY_CODES.has((err as NodeJS.ErrnoException).code)) throw err;
+      failed = err;
       await new Promise((r) => setTimeout(r, RENAME_RETRY_MS));
     }
   }
@@ -103,8 +117,7 @@ async function atomicWrite(absPath: unknown, buffer: Buffer, io: Pick<typeof fsp
     } finally {
       await fh.close();
     }
-    if (beforeRename) await beforeRename();
-    await renameRetry(io, tmp, absPath);
+    await renameRetry(io, tmp, absPath, beforeRename);
   } catch (err) {
     await io.unlink(tmp).catch(() => {});
     throw err;
