@@ -11,16 +11,19 @@ import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
-import { hasSetLength, targetLengthOf } from "../../core/document/timing.ts";
+import { hasSetLength, normalizeWordsPerMinute, targetLengthOf } from "../../core/document/timing.ts";
+import { normalizeScenes } from "../../core/document/scenes.ts";
+import type { DocumentScene } from "../../core/document/scenes.ts";
+import { canonicalSourceJson } from "../../core/document/load-ids.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { mergeTargetLength } from "../../core/merge/scalars.ts";
 import type { GallerySide } from "../../core/document/gallery.ts";
 import type { MergeReviewControl, MergeReviewPorts } from "./ports.ts";
 import type { Home } from "../../application/location/document-location.ts";
-import type { DocumentShape, DocumentRow, DocumentShot, ValidatedDocument } from "../../core/document/validated.ts";
+import type { DocumentComment, DocumentShape, DocumentRow, DocumentShot, DocumentTag, ValidatedDocument } from "../../core/document/validated.ts";
 import type { Frozen } from "../../core/document/freeze.ts";
 
-type MergeReviewDocument = Frozen<Pick<DocumentShape, "docId" | "title" | "rows" | "productionTags" | "brollShots" | "people" | "comments" | "targetSeconds">> & { readonly sections?: unknown };
+type MergeReviewDocument = Frozen<Pick<DocumentShape, "docId" | "title" | "rows" | "productionTags" | "brollShots" | "people" | "comments" | "targetSeconds">> & { readonly sections?: unknown; readonly wordsPerMinute?: unknown };
 type MergeCandidate = { theirs: ValidatedDocument; base: ReturnType<typeof fileMergeBase>; home: Home | null; fileName: string; lastModified: number | null };
 import {
   mergeDiffPairHtml,
@@ -35,7 +38,9 @@ import type { RowUnchanged } from "../../core/merge/review.ts";
 
 type MergeReviewDecision = { outcome: ReturnType<typeof mergeTextField>["outcome"] | ReturnType<typeof mergeFieldOutcome>; marks?: ReturnType<typeof mergeTextField>["marks"] };
 type MergeReviewEntry = Omit<ReturnType<typeof mergeListEntries>[number], "outcome"> & { outcome: ReturnType<typeof mergeListEntries>[number]["outcome"] | ReturnType<typeof mergeFieldOutcome>; text?: ReturnType<typeof mergeDiffPairHtml>["mine"] | undefined };
-type MergeReviewGroup = Pick<MergeReviewEntry, "label"> & { entries: MergeReviewEntry[]; note?: ReturnType<typeof mergeRowFate> };
+type MergeReviewGroup = Pick<MergeReviewEntry, "label"> & { entries: MergeReviewEntry[]; note?: ReturnType<typeof mergeRowFate>; unlisted?: number };
+type LooseRecord = Readonly<Record<string, unknown>>;
+type MergedSide = "mine" | "theirs" | "merged";
 
 let ports: MergeReviewPorts | null = null;
 let mergeCandidate: MergeCandidate | null = null;
@@ -144,12 +149,182 @@ function mergeStatusLabel(id: unknown) {
   return s ? s.label : "To do";
 }
 
-function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: MergeReviewDocument | null, theirs: MergeReviewDocument) {
+const NOT_REVIEWED: ReadonlySet<string> = new Set(["docId", "rev", "lastEditedBy", "lastEditedAt", "schema"]);
+const BEAT_FIELDS_REVIEWED_ELSEWHERE: ReadonlySet<string> = new Set(["id", "updatedAt", "updatedBy", ...ROW_FIELDS]);
+const SCENE_WORDS = 8;
+
+function withoutBlanks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutBlanks);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => [k, withoutBlanks(v)]));
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return canonicalSourceJson(withoutBlanks(a ?? null)) === canonicalSourceJson(withoutBlanks(b ?? null));
+}
+
+function mergedSide(merged: unknown, mine: unknown, theirs: unknown): MergedSide {
+  return sameValue(merged, theirs) ? "theirs" : sameValue(merged, mine) ? "mine" : "merged";
+}
+
+function paragraphText(row: DocumentRow | null) {
+  if (!row) return "";
+  return row.paragraphStart === true ? "Starts a paragraph" : "Runs on from the beat before";
+}
+
+function scenesOf(doc: { readonly sections?: unknown }): DocumentScene[] {
+  return normalizeScenes(doc.sections) ?? [];
+}
+
+function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+  const first = doc.rows.find(function (r) { return r.id === scene.firstSceneId; });
+  const words = htmlToPlainText((first && (first.audioText || first.visualText)) || "").split(/\s+/).filter(Boolean);
+  const start = words.length
+    ? "starts at “" + words.slice(0, SCENE_WORDS).join(" ") + (words.length > SCENE_WORDS ? "…" : "") + "”"
+    : "starts at an empty beat";
+  return mergeItemSummary([scene.name, start]);
+}
+
+function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) {
+  const ms = new Map(scenesOf(mine).map(function (s) { return [s.id, s] as const; }));
+  const ts = new Map(scenesOf(theirs).map(function (s) { return [s.id, s] as const; }));
+  const gs = new Map(scenesOf(merged).map(function (s) { return [s.id, s] as const; }));
+  const entries: MergeReviewEntry[] = [];
+  new Set([...ts.keys(), ...ms.keys()]).forEach(function (id) {
+    const m = ms.get(id), t = ts.get(id), g = gs.get(id);
+    if (m && t && m.name === t.name && m.firstSceneId === t.firstSceneId) return;
+    const outcome: MergedSide = m && t
+      ? (m.name !== t.name ? mergedSide(g?.name, m.name, t.name) : mergedSide(g?.firstSceneId, m.firstSceneId, t.firstSceneId))
+      : m ? (g ? "mine" : "theirs") : (g ? "theirs" : "mine");
+    const pair = mergeDiffPairHtml(m ? sceneSummary(mine, m) : "", t ? sceneSummary(theirs, t) : "");
+    entries.push({ label: "Scene: " + (t || m as DocumentScene).name, outcome, mineHtml: pair.mine, theirsHtml: pair.theirs });
+  });
+  return entries;
+}
+
+type ReviewedList = "productionTags" | "people" | "brollShots" | "comments";
+
+interface ListReview {
+  readonly key: ReviewedList;
+  readonly group: string;
+  readonly entries: (mine: MergeReviewDocument, theirs: MergeReviewDocument) => MergeReviewEntry[];
+  readonly shown: (mine: MergeReviewDocument, theirs: MergeReviewDocument) => ReadonlySet<string>;
+  readonly keyOf: (item: unknown) => string;
+}
+
+function listReview<T>(key: ReviewedList, group: string, label: string,
+  keyOf: (it: T) => string, nameOf: (it: T) => string, summaryOf: (it: T) => string): ListReview {
+  const items = function (doc: MergeReviewDocument) { return doc[key] as unknown as readonly (T | null | undefined)[]; };
+  const summaries = function (doc: MergeReviewDocument) {
+    const out = new Map<string, string>();
+    items(doc).forEach(function (it) { if (it) out.set(keyOf(it), summaryOf(it)); });
+    return out;
+  };
+  return {
+    key, group,
+    entries: function (mine, theirs) { return mergeListEntries(label, items(mine), items(theirs), keyOf, nameOf, summaryOf); },
+    shown: function (mine, theirs) {
+      const m = summaries(mine), t = summaries(theirs);
+      return new Set([...m.keys(), ...t.keys()].filter(function (k) { return (m.get(k) ?? "") !== (t.get(k) ?? ""); }));
+    },
+    keyOf: function (it) { return keyOf(it as T); }
+  };
+}
+
+const REVIEWED_LISTS: readonly ListReview[] = [
+  listReview<DocumentTag>("productionTags", "Production breakdown", "Breakdown",
+    function (t) { return t.id || registryKey(t.cat, t.name); },
+    function (t) { const c = tagCategory(t.cat); return (c ? c.label + " " : "") + t.name; },
+    function (t) {
+      const st = tagStatus(t.status);
+      return mergeItemSummary([t.name, st ? st.label : "Needed", t.owner, t.notes, t.path]);
+    }),
+  listReview<DocumentShape["people"][number]>("people", "Crew", "Crew",
+    function (p) { return normalizeTagName(p.name); },
+    function (p) { return p.name; },
+    function (p) { return p.name; }),
+  listReview<DocumentShot>("brollShots", "B-roll", "B-roll",
+    function (s) { return s.id; },
+    function (s) { return s.name || "Filmed"; },
+    function (s) {
+      return mergeItemSummary([s.name, s.desc, s.location, s.owner, s.audioRef, s.notes,
+        s.status === "shot" ? "Filmed" : "To film", s.reshoot ? "Flagged" : "",
+        (Array.isArray(s.props) ? s.props : []).map(function (p: NonNullable<DocumentShot["props"]>[number]) { return p && p.name; }).filter(Boolean).join(", ")]);
+    }),
+  listReview<DocumentComment>("comments", "Comments", "Comment",
+    function (c) { return c.id; },
+    function (c) { return typeof c.author === "string" && c.author ? c.author : htmlToPlainText(c.body || ""); },
+    function (c) {
+      return mergeItemSummary([htmlToPlainText(c.body || ""), c.resolved ? "Resolved" : "", c.assignee,
+        (c.replies || []).map(function (r) { return htmlToPlainText(r.body || ""); }).filter(Boolean).join(", ")]);
+    })
+];
+
+interface ShownChanges {
+  readonly fields: ReadonlySet<string>;
+  readonly beats: ReadonlySet<string>;
+  readonly items: ReadonlyMap<ReviewedList, ReadonlySet<string>>;
+}
+
+function beatResidue(row: LooseRecord | undefined) {
+  return row ? Object.fromEntries(Object.entries(row).filter(function ([k]) { return !BEAT_FIELDS_REVIEWED_ELSEWHERE.has(k); })) : null;
+}
+
+function unlistedBeats(mineRows: readonly LooseRecord[], mergedRows: readonly LooseRecord[], shown: ShownChanges) {
+  const m = new Map(mineRows.map(function (r) { return [r.id as string, r] as const; }));
+  const g = new Map(mergedRows.map(function (r) { return [r.id as string, r] as const; }));
+  let count = 0;
+  new Set([...m.keys(), ...g.keys()]).forEach(function (id) {
+    if (!shown.beats.has(id) && !sameValue(beatResidue(m.get(id)), beatResidue(g.get(id)))) count++;
+  });
+  const common = function (rows: readonly LooseRecord[]) {
+    return rows.filter(function (r) { return m.has(r.id as string) && g.has(r.id as string); }).map(function (r) { return r.id; }).join("\n");
+  };
+  if (common(mineRows) !== common(mergedRows) && !shown.fields.has("sections")) count++;
+  return count;
+}
+
+function isConflictCard(item: unknown) {
+  return !!item && typeof item === "object" && (item as LooseRecord).kind === "conflict";
+}
+
+function unlistedItems(list: ListReview, mineList: unknown, mergedList: unknown, shown: ReadonlySet<string>) {
+  const index = function (v: unknown) {
+    return new Map((Array.isArray(v) ? v as unknown[] : []).filter(Boolean).map(function (it) { return [list.keyOf(it), it] as const; }));
+  };
+  const m = index(mineList), g = index(mergedList);
+  let count = 0;
+  new Set([...m.keys(), ...g.keys()]).forEach(function (key) {
+    const a = m.get(key), b = g.get(key);
+    if (shown.has(key) || (!a && isConflictCard(b))) return;
+    if (!sameValue(a, b)) count++;
+  });
+  return count;
+}
+
+function unlistedChanges(mine: MergeReviewDocument, merged: MergeReviewDocument, shown: ShownChanges) {
+  const m = mine as unknown as LooseRecord, g = merged as unknown as LooseRecord;
+  let count = 0;
+  new Set([...Object.keys(m), ...Object.keys(g)]).forEach(function (key) {
+    if (NOT_REVIEWED.has(key) || sameValue(m[key], g[key])) return;
+    const list = REVIEWED_LISTS.find(function (l) { return l.key === key; });
+    if (key === "rows") count += unlistedBeats(mine.rows as readonly LooseRecord[], merged.rows as readonly LooseRecord[], shown);
+    else if (list) count += unlistedItems(list, m[key], g[key], shown.items.get(list.key) ?? new Set());
+    else if (!shown.fields.has(key)) count++;
+  });
+  return count;
+}
+
+function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: MergeReviewDocument | null, theirs: MergeReviewDocument, merged: MergeReviewDocument) {
   const groups: MergeReviewGroup[] = [];
   const b = base || null;
+  const shownFields = new Set<string>(), shownBeats = new Set<string>();
 
   const mineTitle = (mine as MergeReviewDocument).title || "", theirTitle = theirs.title || "";
   if (mineTitle !== theirTitle) {
+    shownFields.add("title");
     const titlePair = mergeDiffPairHtml(mineTitle, theirTitle);
     groups.push({ label: "Title", entries: [{
       label: "Script title",
@@ -161,6 +336,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
 
   const mineTarget = targetLengthOf(mine), theirTarget = targetLengthOf(theirs);
   if (mineTarget !== theirTarget) {
+    shownFields.add("targetSeconds");
     const targetPair = mergeDiffPairHtml(lengthText(mineTarget), lengthText(theirTarget));
     groups.push({ label: "Target length", entries: [{
       label: "Target length",
@@ -170,7 +346,20 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     }] });
   }
 
+  const mineWpm = normalizeWordsPerMinute((mine as MergeReviewDocument).wordsPerMinute), theirWpm = normalizeWordsPerMinute(theirs.wordsPerMinute);
+  if (mineWpm !== theirWpm) {
+    shownFields.add("wordsPerMinute");
+    const wpmPair = mergeDiffPairHtml(mineWpm + " words a minute", theirWpm + " words a minute");
+    groups.push({ label: "Reading speed", entries: [{
+      label: "Reading speed",
+      outcome: mergedSide(normalizeWordsPerMinute(merged.wordsPerMinute), mineWpm, theirWpm),
+      mineHtml: wpmPair.mine,
+      theirsHtml: wpmPair.theirs
+    }] });
+  }
+
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
+  const mergedRows = byId(merged.rows);
   const textCtx = textMergeContext(b, mine, theirs);
   const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx, { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs });
   const order: string[] = [], seen = idMap<boolean>();
@@ -229,55 +418,49 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
       });
     });
     const ml = setLengthOf(m), tl = setLengthOf(t);
-    if (m && t && ml !== tl) {
+    if (ml !== tl) {
       const useMine = bb ? tl === setLengthOf(bb) : tl === null;
       const lengthPair = mergeDiffPairHtml(lengthText(ml), lengthText(tl));
-      entries.push({ label: "Beat length", outcome: useMine ? "mine" : "theirs", mineHtml: lengthPair.mine, theirsHtml: lengthPair.theirs });
+      entries.push({ label: "Beat length", outcome: rowOutcome ?? (useMine ? "mine" : "theirs"), mineHtml: lengthPair.mine, theirsHtml: lengthPair.theirs });
     }
     if (m && t && m.status !== t.status) {
       const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status));
       entries.push({ label: "Status", outcome: "status", mineHtml: statusPair.mine, theirsHtml: statusPair.theirs });
     }
+    const mp = m?.paragraphStart === true, tp = t?.paragraphStart === true;
+    if (mp !== tp) {
+      shownFields.add("paragraphsDecided");
+      const paragraphPair = mergeDiffPairHtml(paragraphText(m), paragraphText(t));
+      entries.push({ label: "Paragraph", outcome: rowOutcome ?? mergedSide(mergedRows[id]?.paragraphStart === true, mp, tp),
+        mineHtml: paragraphPair.mine, theirsHtml: paragraphPair.theirs });
+    }
     if (!entries.length) return;
+    shownBeats.add(id);
     const here = mineNumbers.beats[id]?.full, disk = theirNumbers.beats[id]?.full;
     const label = here && disk && here !== disk
       ? "Beat " + here + " (Open here) / " + disk + " (On disk)" : "Beat " + (here ?? disk ?? "");
     groups.push({ label, note: mergeRowFate(bb, m, t, unchanged), entries: entries });
   });
 
-  const tagEntries = mergeListEntries("Breakdown", (mine as MergeReviewDocument).productionTags, theirs.productionTags,
-    function (t) { return t.id || registryKey(t.cat, t.name); },
-    function (t) { const c = tagCategory(t.cat); return (c ? c.label + " " : "") + t.name; },
-    function (t) {
-      const st = tagStatus(t.status);
-      return mergeItemSummary([t.name, st ? st.label : "Needed", t.owner, t.notes, t.path]);
-    });
-  if (tagEntries.length) groups.push({ label: "Production breakdown", entries: tagEntries });
+  const scenes = sceneEntries(mine as MergeReviewDocument, theirs, merged);
+  if (scenes.length) {
+    shownFields.add("sections");
+    groups.push({ label: "Scenes", entries: scenes });
+  }
 
-  const peopleEntries = mergeListEntries("Crew", (mine as MergeReviewDocument).people, theirs.people,
-    function (p) { return normalizeTagName(p.name); },
-    function (p) { return p.name; },
-    function (p) { return p.name; });
-  if (peopleEntries.length) groups.push({ label: "Crew", entries: peopleEntries });
+  const shownItems = new Map<ReviewedList, ReadonlySet<string>>();
+  REVIEWED_LISTS.forEach(function (list) {
+    const entries = list.entries(mine as MergeReviewDocument, theirs);
+    shownItems.set(list.key, list.shown(mine as MergeReviewDocument, theirs));
+    if (entries.length) groups.push({ label: list.group, entries: entries });
+  });
 
-  const brollEntries = mergeListEntries("B-roll", (mine as MergeReviewDocument).brollShots, theirs.brollShots,
-    function (s) { return s.id; },
-    function (s) { return s.name || "Filmed"; },
-    function (s) {
-      return mergeItemSummary([s.name, s.desc, s.location, s.owner, s.audioRef, s.notes,
-        s.status === "shot" ? "Filmed" : "To film", s.reshoot ? "Flagged" : "",
-        (Array.isArray(s.props) ? s.props : []).map(function (p: NonNullable<DocumentShot["props"]>[number]) { return p && p.name; }).filter(Boolean).join(", ")]);
-    });
-  if (brollEntries.length) groups.push({ label: "B-roll", entries: brollEntries });
-
-  const commentEntries = mergeListEntries("Comment", (mine as MergeReviewDocument).comments, theirs.comments,
-    function (c) { return c.id; },
-    function (c) { return typeof c.author === "string" && c.author ? c.author : htmlToPlainText(c.body || ""); },
-    function (c) {
-      return mergeItemSummary([htmlToPlainText(c.body || ""), c.resolved ? "Resolved" : "", c.assignee,
-        (c.replies || []).map(function (r) { return htmlToPlainText(r.body || ""); }).filter(Boolean).join(", ")]);
-    });
-  if (commentEntries.length) groups.push({ label: "Comments", entries: commentEntries });
+  const unlisted = unlistedChanges(mine as MergeReviewDocument, merged, { fields: shownFields, beats: shownBeats, items: shownItems });
+  if (unlisted) {
+    groups.push({ label: "Other changes", entries: [], unlisted: unlisted,
+      note: unlisted === 1 ? "One more change that this list has no row for — the merge applies it."
+        : unlisted + " more changes that this list has no row for — the merge applies them." });
+  }
 
   return groups;
 }
@@ -312,9 +495,12 @@ function mergeGroupHtml(g: ReturnType<typeof mergeDiffModel>[number]) {
 
 function openMergeReview() {
   if (!mergePermitted()) return;
-  if (!mergeCandidate || !currentDocument()) return;
-  const groups = mergeDiffModel(mergeCandidate.base, currentDocument(), mergeCandidate.theirs);
-  const count = groups.reduce(function (n, g) { return n + g.entries.length; }, 0);
+  if (!mergeCandidate) return;
+  const mine = currentDocument();
+  if (!mine) return;
+  const merged = (ports as MergeReviewPorts).merge.preview({ base: mergeCandidate.base, mine: mine, theirs: mergeCandidate.theirs }).merged;
+  const groups = mergeDiffModel(mergeCandidate.base, mine, mergeCandidate.theirs, merged);
+  const count = groups.reduce(function (n, g) { return n + g.entries.length + (g.unlisted ?? 0); }, 0);
   (document.getElementById("merge-review-detail") as HTMLElement).textContent = count
     ? (count === 1 ? "One field differs" : count + " fields differ") +
       " between " + (mergeCandidate.fileName || "the file on disk") + " and what you have open" +
