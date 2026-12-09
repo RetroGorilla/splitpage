@@ -98,7 +98,7 @@ const CM_ALNUM = /[\p{L}\p{N}]/u;
 const CM_ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 const CM_TAG_START = /[A-Za-z/!?]/;
 
-function mdChars(cell: CellInput, cm: boolean): MdChar[] {
+function mdChars(cell: CellInput, cm: boolean, keepEdgeSpaces: boolean): MdChar[] {
   const chars: MdChar[] = [];
   const runs = withoutWho(cell);
   runs.forEach(function (r, ri) {
@@ -122,6 +122,7 @@ function mdChars(cell: CellInput, cm: boolean): MdChar[] {
       for (let k = i; k <= j; k++) (chars[k] as MdChar).m = (chars[k] as MdChar).m.dir ? { dir: true } : {};
     }
   }
+  const edge = keepEdgeSpaces ? /\n/ : MD_WS;
   MD_MARKS.forEach(function (key) {
     if (key === "dir") return;
     for (i = 0; i < n;) {
@@ -129,8 +130,8 @@ function mdChars(cell: CellInput, cm: boolean): MdChar[] {
       j = i;
       while (j < n && (chars[j] as MdChar).m[key]) j++;
       let a = i, z = j - 1;
-      while (a <= z && MD_WS.test((chars[a] as MdChar).ch)) Reflect.deleteProperty((chars[a++] as MdChar).m, key);
-      while (z >= a && MD_WS.test((chars[z] as MdChar).ch)) Reflect.deleteProperty((chars[z--] as MdChar).m, key);
+      while (a <= z && edge.test((chars[a] as MdChar).ch)) Reflect.deleteProperty((chars[a++] as MdChar).m, key);
+      while (z >= a && edge.test((chars[z] as MdChar).ch)) Reflect.deleteProperty((chars[z--] as MdChar).m, key);
       i = j;
     }
   });
@@ -145,9 +146,9 @@ function sameMdMarks(a: MdMarks, b: MdMarks): boolean {
   return true;
 }
 
-function mdTokens(cell: CellInput, cm: boolean): MdToken[] {
+function mdTokens(cell: CellInput, cm: boolean, keepEdgeSpaces = false): MdToken[] {
   const pieces: MdPiece[] = [];
-  mdChars(cell, cm).forEach(function (c) {
+  mdChars(cell, cm, keepEdgeSpaces).forEach(function (c) {
     const last = pieces[pieces.length - 1];
     if (last && sameMdMarks(last.m, c.m)) last.text += c.ch;
     else pieces.push({ text: c.ch, m: c.m });
@@ -316,8 +317,8 @@ export function escapeCommonMark(cell: CellInput): CommonMarkRuns {
   };
 }
 
-export function toCommonMark(escaped: CommonMarkRuns): string {
-  return mdSettle(mdTokens(escaped.runs, true), true).replace(/\n{3,}/g, "\n\n").trim();
+export function toCommonMark(escaped: CommonMarkRuns, options: { readonly keepEdgeSpaces?: boolean } = {}): string {
+  return mdSettle(mdTokens(escaped.runs, true, !!options.keepEdgeSpaces), true).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function toDocxRuns(cell: CellInput, opts?: DocxOptions | null): DocxRun[] {

@@ -21,6 +21,7 @@ const TOKEN_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({
 const HTML_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({ strong: "b", em: "i", s: "s", u: "u", mark: "hl" });
 
 const HTML_TAG_RE = /^<(\/?)(strong|em|s|u|mark)>$/i;
+const BR_TAG_RE = /^<br\s*\/?>$/i;
 
 function lineBreakKeepingSpaces(state: StateInline, silent: boolean): boolean {
   if (state.src.charCodeAt(state.pos) !== 0x0a) return false;
@@ -69,7 +70,7 @@ function splitDirections(text: string, pieces: Piece[], state: { inDir: boolean 
   if (rest) pieces.push({ kind: "text", text: rest });
 }
 
-function tokenPieces(tokens: readonly Token[], directions: boolean): Piece[] {
+function tokenPieces(tokens: readonly Token[], directions: boolean, brTags: boolean): Piece[] {
   const pieces: Piece[] = [];
   const state = { inDir: false };
   tokens.forEach(function (t) {
@@ -80,7 +81,10 @@ function tokenPieces(tokens: readonly Token[], directions: boolean): Piece[] {
       else pieces.push({ kind: "text", text: t.content });
       return;
     }
-    if (t.type === "softbreak" || t.type === "hardbreak") { pieces.push({ kind: "text", text: "\n" }); return; }
+    if (t.type === "softbreak" || t.type === "hardbreak" || (brTags && t.type === "html_inline" && BR_TAG_RE.test(t.content))) {
+      pieces.push({ kind: "text", text: "\n" });
+      return;
+    }
     if (t.type === "link_open") { pieces.push({ kind: "link", href: safeHref(t.attrGet("href")), on: true }); return; }
     if (t.type === "link_close") { pieces.push({ kind: "link", href: null, on: false }); return; }
     const tag = t.type === "html_inline" ? HTML_TAG_RE.exec(t.content) : null;
@@ -111,43 +115,74 @@ function unpairedAsText(pieces: Piece[]): void {
   });
 }
 
-export function stackedAudioCell(md: string): Run[] {
-  return importCues(stackedMarkdownCell(md, true), true);
+export function stackedAudioCell(md: string, brTags = false): Run[] {
+  return importCues(stackedMarkdownCell(md, true, brTags), true);
 }
 
 export const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
 
-const UNSIGNED_MARKER = "<!-- CommonMark -->";
-const SIGNED_META_RE = /^(_.*)<!-- CommonMark sha256:([0-9a-f]{64}) -->_$/;
+interface SignatureKind { readonly tag: string; readonly signed: RegExp; readonly hashed: (line: string) => string }
+
+const STACKED_SIGNATURE: SignatureKind = {
+  tag: "CommonMark",
+  signed: /^(_.*)<!-- CommonMark sha256:([0-9a-f]{64}) -->_$/,
+  hashed: (line) => line
+};
+
+const TABLE_PICTURE_RE = /(!\[visual for beat [^\]\\]*\]\(data:[^;,()\s]*;base64,)[A-Za-z0-9+/=]*\)/g;
+
+const TABLE_SIGNATURE: SignatureKind = {
+  tag: "CommonMark table",
+  signed: /^(_.*)<!-- CommonMark table sha256:([0-9a-f]{64}) -->_$/,
+  // why: base64 payload characters mean the same to every reader, so hashing them only costs time on big pictures.
+  hashed: (line) => line.replace(TABLE_PICTURE_RE, "$1)")
+};
 
 interface StackedSignature { lines: string[]; at: number; meta: string; digest: string; hex: string }
 
-function stackedSignature(text: string): StackedSignature | null {
+function stackedSignature(text: string, kind: SignatureKind): StackedSignature | null {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const at = lines.findIndex((l) => SIGNED_META_RE.test(l));
-  const signed = SIGNED_META_RE.exec(lines[at] ?? "");
+  const at = lines.findIndex((l) => kind.signed.test(l));
+  const signed = kind.signed.exec(lines[at] ?? "");
   if (!signed) return null;
   const meta = signed[1] as string;
-  const digest = sha256Hex(lines.map((l, i) => (i === at ? meta + UNSIGNED_MARKER + "_" : l)).join("\n").trim());
+  const digest = sha256Hex(lines.map((l, i) => (i === at ? meta + "<!-- " + kind.tag + " -->_" : kind.hashed(l))).join("\n").trim());
   return { lines, at, meta, digest, hex: signed[2] as string };
 }
 
-export function signStackedMarkdown(lines: readonly string[], metaAt: number): string {
-  const unsigned = lines.map((l, i) => (i === metaAt ? l.replace(/_$/, "") + "<!-- CommonMark sha256:" + "0".repeat(64) + " -->_" : l));
+function signMarkdown(lines: readonly string[], metaAt: number, kind: SignatureKind): string {
+  const marker = (hex: string) => "<!-- " + kind.tag + " sha256:" + hex + " -->_";
+  const unsigned = lines.map((l, i) => (i === metaAt ? l.replace(/_$/, "") + marker("0".repeat(64)) : l));
   // why: the writer signs and writes the very lines the verifier hashes, so a CR in a field cannot break the checksum.
-  const sig = stackedSignature(unsigned.join("\n"));
+  const sig = stackedSignature(unsigned.join("\n"), kind);
   if (!sig) return lines.join("\n").replace(/\r\n?/g, "\n");
-  return sig.lines.map((l, i) => (i === sig.at ? sig.meta + "<!-- CommonMark sha256:" + sig.digest + " -->_" : l)).join("\n");
+  return sig.lines.map((l, i) => (i === sig.at ? sig.meta + marker(sig.digest) : l)).join("\n");
 }
 
-export function signedAsStackedCommonMark(text: string): boolean {
-  if (text.indexOf("<!-- CommonMark sha256:") < 0) return false;
-  const sig = stackedSignature(text);
+function signedAs(text: string, kind: SignatureKind): boolean {
+  if (text.indexOf("<!-- " + kind.tag + " sha256:") < 0) return false;
+  const sig = stackedSignature(text, kind);
   return !!sig && sig.digest === sig.hex;
 }
 
-export function stackedMarkdownCell(md: string, directions: boolean): Run[] {
-  const pieces = tokenPieces(inlineTokens(md), directions);
+export function signStackedMarkdown(lines: readonly string[], metaAt: number): string {
+  return signMarkdown(lines, metaAt, STACKED_SIGNATURE);
+}
+
+export function signedAsStackedCommonMark(text: string): boolean {
+  return signedAs(text, STACKED_SIGNATURE);
+}
+
+export function signTableMarkdown(lines: readonly string[], metaAt: number): string {
+  return signMarkdown(lines, metaAt, TABLE_SIGNATURE);
+}
+
+export function signedAsTableCommonMark(text: string): boolean {
+  return signedAs(text, TABLE_SIGNATURE);
+}
+
+export function stackedMarkdownCell(md: string, directions: boolean, brTags = false): Run[] {
+  const pieces = tokenPieces(inlineTokens(md), directions, brTags);
   unpairedAsText(pieces);
   const counts: Record<CountedMark, number> = { b: 0, i: 0, s: 0, u: 0, hl: 0 };
   let href: string | null = null, dir = 0;

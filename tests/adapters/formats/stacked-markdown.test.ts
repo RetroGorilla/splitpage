@@ -24,6 +24,11 @@ test("the stacked reader turns the export's own HTML tags into marks and leaves 
   ]));
 });
 
+test("a table cell's <br> tags are its line breaks, and an escaped one stays text", () => {
+  assert.deepEqual(stackedMarkdownCell("a<br>b \\<br> c<BR/>d\\\\<br />e", false, true), normalizeCell([T("a\nb <br> c\nd\\\ne")]));
+  assert.deepEqual(stackedMarkdownCell("a<br>b", false), normalizeCell([T("a<br>b")]), "a stacked cell keeps the tag as text");
+});
+
 test("the stacked reader keeps backticks, entities, pictures and bare addresses as typed", () => {
   assert.deepEqual(read("`a` &amp; ![p](https://e.x/p.png) <https://e.x/> https://e.x/"),
     normalizeCell([T("`a` &amp; !"), T("p", { href: "https://e.x/p.png" }), T(" <https://e.x/> https://e.x/")]));
