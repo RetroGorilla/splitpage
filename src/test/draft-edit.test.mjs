@@ -1,8 +1,13 @@
 import { domToPos, posToDom } from "../features/common/cell-dom.ts";
 import "./_dom.mjs";
+import "./_copy-paste-mounted.mjs";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import { cellFromClipboard, clipboardOfCell } from "../features/clipboard/cell-clipboard.ts";
+import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
+import { toHtml } from "../core/text/html.ts";
 import {
+  draftUndo,
   historyCommit,
   historyNoteSelection,
   historyPush,
@@ -100,7 +105,7 @@ test("pasting into a comment box keeps highlights from Google Docs, Word and Spl
   const html = '<div style="background:#202124"><span style="background:#202124">plain</span> ' +
     '<span style="background-color:#ffff00">Docs</span> <span style="background:white;mso-highlight:yellow">Word</span> ' +
     '<mark>Splitpage</mark></div>';
-  assert.equal(pastedDraftHtml(html, ""), "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark><br>");
+  assert.equal(pastedDraftHtml(html, ""), "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark>");
 });
 
 const DARK_OFFICE_HIGHLIGHT_HTML = [
@@ -109,7 +114,7 @@ const DARK_OFFICE_HIGHLIGHT_HTML = [
   ["Google Docs dark green word", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
     '<span style="background-color:#006600">Word</span></b>', "<mark>Word</mark>"],
   ["Word dark blue sentence", '<p class="MsoNormal"><span style="background:#003366">A whole sentence.</span></p>',
-    "<mark>A whole sentence.</mark><br>"]
+    "<mark>A whole sentence.</mark>"]
 ];
 
 for (const [source, html, expected] of DARK_OFFICE_HIGHLIGHT_HTML) {
@@ -140,6 +145,69 @@ for (const [ending, html, expected] of DRAFT_ENDING_IN_A_LINE) {
     assert.equal(pastedDraftHtml(html, ""), expected);
   });
 }
+
+const SAME_AS_SCRIPT_CELL = [
+  ["two Google Docs paragraphs", '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
+    '<p dir="ltr"><span>One</span></p><p dir="ltr"><span>Two</span></p></b><br class="Apple-interchange-newline">'],
+  ["a Word paragraph", '<p class="MsoNormal">One<o:p></o:p></p>'],
+  ["nested divs", "<div><div>One</div><div>Two</div></div>"],
+  ["a quote and code", "<blockquote><p>Quoted line</p></blockquote>\n   <pre>function x() {\n  return 1;\n}</pre>"]
+];
+
+for (const [source, html] of SAME_AS_SCRIPT_CELL) {
+  test(`${source} paste into a comment box as into a script cell`, { timeout: 5000 }, () => {
+    assert.equal(pastedDraftHtml(html, ""), toHtml(cellFromClipboard(html, "").cell));
+  });
+}
+
+function pastedIntoText(html, existing, at) {
+  const box = document.createElement("div");
+  box.className = "cell-editable";
+  box.setAttribute("contenteditable", "true");
+  box.innerHTML = existing;
+  document.body.appendChild(box);
+  try {
+    box.focus();
+    setCellSelection(box, at, at);
+    pasteIntoDraft(box, html, "");
+    const pasted = { html: box.innerHTML, caret: cellSelection(box) };
+    draftUndo(box);
+    return { ...pasted, undone: box.innerHTML };
+  } finally {
+    box.remove();
+  }
+}
+
+const BLOCKS_IN_A_LINE = [
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
+  ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11],
+  ["a list between lines", "<ul><li>a</li></ul>", 6, "Hello<br>a<br>there", 7]
+];
+
+for (const [block, html, at, expected, caret] of BLOCKS_IN_A_LINE) {
+  test(`${block} pasted into a comment box sits on its own line, and one undo restores the box`, { timeout: 5000 }, () => {
+    const existing = at === 6 ? "Hello<br>there" : "Hello there";
+    const got = pastedIntoText(html, existing, at);
+    assert.equal(got.html, expected);
+    assert.deepEqual(got.caret, { from: caret, to: caret });
+    assert.equal(got.undone, existing);
+  });
+}
+
+const OWN_CELL = 'Say <strong>hi</strong> to <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" ' +
+  'contenteditable="false">mug</span> <span class="cmt-anchor" data-cmt="c1">here</span><br>' +
+  'see <a href="https://example.com/" target="_blank" rel="noopener">site</a> <mark>now</mark>';
+
+test("a copied or cut Splitpage cell pastes into the middle of a comment box as before", { timeout: 5000 }, () => {
+  const copied = clipboardOfCell(fromHtml(OWN_CELL));
+  const cut = clipboardOfCell(fromHtml(OWN_CELL), { keepComments: true, nonce: "n1" });
+  const caret = { from: 37, to: 37 };
+  assert.deepEqual([pastedIntoText(copied.html, "Hello there", 6), pastedIntoText(cut.html, "Hello there", 6)], [
+    { html: "Hello " + OWN_CELL.replace('<span class="cmt-anchor" data-cmt="c1">here</span>', "here") + "there", caret, undone: "Hello there" },
+    { html: "Hello " + OWN_CELL + "there", caret, undone: "Hello there" }
+  ]);
+});
 
 test("copied scenes pasted into a comment box keep their rows and columns apart", { timeout: 5000 }, () => {
   const html = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +

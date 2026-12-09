@@ -920,3 +920,56 @@ test("a paste that ends in a tag leaves the caret spot after it, so typing can g
   assert.equal(last.nodeType, 3);
   assert.equal(last.data, String.fromCharCode(0x200b));
 });
+
+const BLOCKS_IN_A_LINE = [
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
+  ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11]
+];
+
+for (const [block, html, at, expected, caret] of BLOCKS_IN_A_LINE) {
+  test(`${block} pasted into a script cell sits on its own line, and one undo restores the cell`, async () => {
+    await open();
+    const el = cellOf("r1", "audioText");
+    el.focus();
+    selectText(el, at, at);
+    const got = record(() => clip("paste", el, { "text/html": html, "text/plain": "" }));
+    assert.equal(row("r1").audioText, expected);
+    assert.deepEqual(cellSelection(cellOf("r1", "audioText")), { from: caret, to: caret });
+    assert.equal(got.undo, 1);
+    assert.equal(undo().ok, true);
+    assert.equal(row("r1").audioText, "Hello there");
+  });
+}
+
+const OWN_CELL = 'Say <strong>hi</strong> to <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" ' +
+  'contenteditable="false">mug</span> ' + cmt("c1", "here") + "<br>" +
+  'see <a href="https://example.com/" target="_blank" rel="noopener">site</a> <mark>now</mark>';
+
+test("a copied or cut Splitpage cell pastes into the middle of a script cell exactly as before", async () => {
+  const doc = fixture();
+  doc.rows[1].audioText = OWN_CELL;
+  await open(doc);
+  const results = [];
+  for (const kind of ["copy", "cut"]) {
+    const source = cellOf("r2", "audioText");
+    source.focus();
+    selectAll(source);
+    const copied = clip(kind, source);
+    const target = cellOf("r1", "audioText");
+    target.focus();
+    selectText(target, 6, 6);
+    const got = record(() => clip("paste", target, copied.store));
+    results.push({ kind, html: copied.store["text/html"].replace(/data-splitpage-cut="[0-9a-f]{32}"/, 'data-splitpage-cut="n"'), stored: row("r1").audioText,
+      caret: cellSelection(cellOf("r1", "audioText")), undo: got.undo });
+    assert.equal(undo().ok, true);
+    assert.equal(row("r1").audioText, "Hello there");
+    if (kind === "cut") assert.equal(undo().ok, true);
+  }
+  const copiedCell = OWN_CELL.replace(cmt("c1", "here"), "here");
+  const caret = { from: 37, to: 37 };
+  assert.deepEqual(results, [
+    { kind: "copy", html: copiedCell, stored: "Hello " + copiedCell + "there", caret, undo: 1 },
+    { kind: "cut", html: '<span data-splitpage-cut="n">' + OWN_CELL + "</span>", stored: "Hello " + OWN_CELL + "there", caret, undo: 1 }
+  ]);
+});
