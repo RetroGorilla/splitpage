@@ -214,7 +214,7 @@ function renderSettings(changedKey?: string | null) {
   const typed: Record<string, string> = {};
   const fields = typedFields();
   Object.keys(fields).forEach(function (fid) {
-    if (m.hidden && (fid === "settings-name" || fid === "settings-default-wpm")) return;
+    if (m.hidden) return;
     const el = document.getElementById(fid);
     if (el && !(fields[fid] as (key: string | null | undefined) => boolean)(changedKey)) typed[fid] = (el as HTMLInputElement).value;
   });
