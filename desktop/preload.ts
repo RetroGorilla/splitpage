@@ -169,6 +169,10 @@ if (location.origin === "splitpage://app") {
       return invoke("splitpage:stat-file", id);
     },
 
+    sameFile(a, b) {
+      return invoke("splitpage:same-file", a, b);
+    },
+
     routeOpen(payload) {
       return invoke("splitpage:route-open", payload);
     },

@@ -130,7 +130,7 @@ function job(kind: string, calls: string[]): SaveJob<{ kind: string }> {
     operation: () => { calls.push("operation"); assert.fail("unexpected operation"); },
     owns: () => { calls.push("owns"); return true; }, alive: () => { calls.push("alive"); return true; },
     sameDocument: () => { calls.push("sameDocument"); return true; },
-    moved: () => { calls.push("moved"); }, landed: () => { calls.push("landed"); }
+    moved: () => { calls.push("moved"); }, writesTo: () => { calls.push("writesTo"); }, landed: () => { calls.push("landed"); }
   };
 }
 
@@ -140,6 +140,7 @@ function guardedFilePorts(capability: FileSavingPorts["capability"], calls: stri
     capability,
     get edits() { return unexpected("edits"); },
     get history() { return unexpected("history"); },
+    get snapshots() { return unexpected("snapshots"); },
     get deferred() { return unexpected("deferred"); },
     get ids() { return unexpected("ids"); },
     get clock() { return unexpected("clock"); },

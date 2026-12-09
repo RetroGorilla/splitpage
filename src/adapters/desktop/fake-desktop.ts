@@ -151,6 +151,9 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       if (!f) return Promise.reject(new Error("ENOENT: unknown file id"));
       return Promise.resolve(f.onDisk ? { lastModified: f.lastModified, size: f.bytes.length } : null);
     },
+    sameFile: function (a: string, b: string) {
+      return Promise.resolve(!!files[a] && files[a] === files[b]);
+    },
     routeOpen: function (p: Partial<Parameters<DesktopPort["routeOpen"]>[0]> | null) {
       if (!p || p.kind !== "file") return Promise.reject(new Error("route-open: unknown kind"));
       const held = files[p.fileId as string];
@@ -292,6 +295,11 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       const id = newId();
       files[id] = { name: name, bytes: strBytes(text), lastModified: Date.now() + nextId, onDisk: true };
       return id;
+    },
+    _reopen: function (id: string) {
+      const again = newId();
+      files[again] = files[id] as FakeFile;
+      return again;
     },
     _text: function (id: string) { return new TextDecoder().decode((files[id] as FakeFile).bytes); },
     _touch: function (id: string) { if (files[id]) files[id].lastModified = Date.now() + (nextId++); },

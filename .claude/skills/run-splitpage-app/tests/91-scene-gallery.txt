@@ -203,4 +203,29 @@ eval grid()[63].click()
 expect M().querySelector('.scene-gallery-position').textContent === '64 / 64' && M().querySelectorAll('.scene-gallery-preview-caption .scene-gallery-link').length === 25
 expect M().querySelector('.scene-gallery-preview-caption .scene-gallery-link[title="https://example.test/link/24"]') !== null
 expect JSON.parse(F.buildSplitpage()).rows[0].moreImages[62].links.length === 25
+key Escape
+wait M().hidden
+eval (function(){ var doc = { schema: 2, title: 'Videos only', comments: [], rows: [ { id: 'vo', visualText: 'videos', audioText: 'V', status: 'todo', visualImage: P[0], moreImages: [ { visualImage: P[1] }, { links: [{ href: 'https://vimeo.com/2', poster: true }] }, { visualImage: P[2] }, { links: [{ href: 'https://vimeo.com/4', poster: true }] }, { visualImage: P[3] }, { links: [{ href: 'https://vimeo.com/6', poster: true }] }, { visualImage: P[4] }, { links: [{ href: 'https://vimeo.com/8', poster: true }] } ] } ] }; window.vids = function(){ return (row('vo').moreImages || []).filter(function(m){ return m.links; }).map(function(m){ return m.links[0].href.slice(-1); }).join(); }; window.picked = function(){ var t = M().querySelector('.scene-gallery-grid-tile.is-selected'); return t ? t.querySelector('.scene-gallery-num').textContent : ''; }; return F.openFile(new File([JSON.stringify(doc)], 'videos.splitpage')).then(function(){ return true; }); })()
+wait F.state().title === 'Videos only' && gal('vo')
+eval document.querySelector('#rows .row[data-id="vo"] .scene-gallery-more-videos').click()
+wait !M().hidden
+expect grid().map(function(t){ return t.querySelector('.scene-gallery-num').textContent; }).join() === '3,5,7,9'
+eval U.flush(); window.__vu = U.sizes().undo; grid()[1].click(); grid()[1].focus()
+key shift ArrowRight
+wait vids() === '2,6,4,8'
+expect picked() === '7' && document.activeElement === M().querySelector('.scene-gallery-grid-tile.is-selected')
+eval U.flush()
+expect U.sizes().undo === __vu + 1
+key shift ArrowLeft
+wait vids() === '2,4,6,8'
+expect picked() === '6'
+eval U.flush()
+expect U.sizes().undo === __vu + 2
+key Delete
+wait vids() === '2,6,8'
+expect picked() === '3'
+eval grid()[0].click(); grid()[0].focus()
+key Delete
+wait vids() === '6,8'
+expect picked() === '5' && M().querySelector('.scene-gallery-grid-tile.is-selected .scene-gallery-num') !== null
 logs

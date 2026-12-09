@@ -19,6 +19,8 @@ import { createOperations } from "../../src/application/session/operation.ts";
 import type { Operations } from "../../src/application/session/operation.ts";
 import type { Stamp } from "../../src/application/session/document-session.ts";
 import { joinSaves } from "../../src/bootstrap/wiring/save-owners.ts";
+import { writeToHandle } from "../../src/adapters/files/file-target.ts";
+import type { FileHandle, FileWritable } from "../../src/adapters/files/file-target.ts";
 import { cloneState } from "../../src/core/document/clone.ts";
 import { buildExportDocument } from "../../src/core/document/export-document.ts";
 import type { ExportReadModels } from "../../src/core/document/export-document.ts";
@@ -41,6 +43,7 @@ interface Disk extends FileSaveHandle {
   unstamped: boolean;
   outsideAfterWrite: string | null;
   held: { readonly arrived: () => void; readonly released: Promise<void> } | null;
+  adapter?: FileHandle;
 }
 
 function disk(name: string, text = ""): Disk {
@@ -143,6 +146,7 @@ function world(): World {
       hold: undo.hold,
       reset: undo.reset
     },
+    snapshots: { keep: () => { throw new Error("unexpected snapshot"); } },
     deferred: {
       copyHistory: (fromId, toId) => {
         w.history.push(fromId + ">" + toId);
@@ -166,7 +170,6 @@ function world(): World {
       fileHome: () => location.fileHome(),
       setHome: (kind, fields) => location.setHome(kind, fields),
       amendHome: (record, fields) => location.amendHome(record, fields),
-      restoreHome: (record) => location.restoreHome(record),
       writtenOut: () => location.writtenOut(),
       markWrittenOut: (on) => { location.markWrittenOut(on); }
     },
@@ -189,8 +192,9 @@ function world(): World {
         const target = handle as Disk;
         return Promise.resolve(target.changedOnDisk ? { ok: false, current: { lastModified: target.lastModified } } : { ok: true });
       },
-      write: async (handle, body) => {
+      write: async (handle, body, stillSaving, settle) => {
         const target = handle as Disk;
+        if (target.adapter) return writeToHandle(target.adapter, body, stillSaving, settle);
         const held = target.held;
         target.held = null;
         if (held) { held.arrived(); await held.released; }
@@ -205,6 +209,8 @@ function world(): World {
         const target = handle as Disk;
         return Promise.resolve(target.text === body && target.lastModified === lastModified);
       },
+      same: (a, b) => Promise.resolve(a === b),
+      version: () => Promise.resolve("1:0"),
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename) => { w.downloads.push(filename); return Promise.resolve(true); } },
@@ -492,7 +498,8 @@ test("same-id adoption and recovery release the old lifetime's hold and reject i
       assert.equal(w.undo.redo().ok, true);
       const beforeLanding = snapshot(w);
       held.release();
-      assert.deepEqual(await saving, { kind: "obsolete", here: true });
+      assert.deepEqual(await saving, { kind: "obsolete", here: false }, route + " keeps the original file, so the copy landed elsewhere");
+      assert.equal(beforeLanding.home, "a.splitpage", "the picked copy never became the recovered document's home");
       assert.deepEqual(snapshot(w), beforeLanding);
       assert.equal(w.undo.undo().ok, true, "the obsolete landing leaves recovery's history intact");
     } finally {
@@ -705,6 +712,29 @@ test("disposal during a write: the stopped coordinator's save settles obsolete a
   assert.deepEqual(snapshot(w), before);
   assert.deepEqual(w.confirms, []);
   assert.deepEqual(w.toasts, ["Saved to a.splitpage"]);
+});
+
+test("stopping while a first Save's createWritable is pending ends it cancelled and aborts the writable once it arrives", async () => {
+  const w = world();
+  const b = disk("b.splitpage");
+  const log: string[] = [];
+  let hand: (writable: FileWritable) => void = () => {};
+  b.adapter = {
+    name: "b.splitpage",
+    createWritable: () => { log.push("createWritable"); return new Promise<FileWritable>((resolve) => { hand = resolve; }); },
+    getFile: async () => ({ lastModified: 1000 })
+  };
+  edit(w, "Typed.");
+  w.picks.push({ kind: "handle", handle: b, picked: true });
+  const saving = request(w, "save");
+  await turns();
+  assert.deepEqual(log, ["createWritable"], "setup: the write waits for its writable");
+  w.coordinator.stop();
+  w.mounted.dispose();
+  hand({ write: async () => { log.push("write"); }, close: async () => { log.push("close"); }, abort: async () => { log.push("abort"); } });
+  assert.deepEqual(await saving, { kind: "cancelled" });
+  assert.deepEqual(log, ["createWritable", "abort"], "the acquired writable is aborted and nothing is written");
+  assert.deepEqual(w.history, []);
 });
 
 test("a Save As that moved to its picked file and then failed leaves later saves of the original file in one queue", async () => {
