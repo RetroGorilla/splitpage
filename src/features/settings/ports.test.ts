@@ -146,6 +146,36 @@ test("reopened Settings shows the saved name and reading speed before Enter comm
   }
 });
 
+test("reopened Settings shows the saved relay account fields, not unsaved typing from before Escape", { timeout: 5000 }, async () => {
+  Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true, HTMLInputElement: win.HTMLInputElement });
+  const plain = setup();
+  plain.mounted.dispose();
+  const mounted = mountSettings({ ...plain.ports, relayAccount: {
+    takeInitialLink: () => null,
+    invoke: async () => ({ kind: "signed-out" }),
+    remembered: () => ({ address: "https://saved.example", deployment: "d1" }),
+    remember: () => {},
+    deviceLabel: "This computer"
+  } });
+  try {
+    mounted.openSettings({ focus: "settings-account-address" });
+    await nextTurn();
+    assert.equal(input("settings-account-address").value, "https://saved.example");
+    input("settings-account-address").value = "https://typed.example";
+    input("settings-account-label").value = "Typed device";
+    input("settings-account-code").value = "ae_" + "x".repeat(43);
+    input("settings-account-address").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(win.document.getElementById("settings-modal")?.hidden, true);
+    mounted.openSettings();
+    await nextTurn();
+    assert.deepEqual(["address", "label", "code"].map(id => input("settings-account-" + id).value), ["https://saved.example", "", ""]);
+  } finally {
+    mounted.dispose();
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
+    Reflect.deleteProperty(globalThis, "HTMLInputElement");
+  }
+});
+
 test("settings ports preserve field edits and focus across local and external preference changes", () => {
   const h = setup();
   try {
