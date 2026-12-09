@@ -88,13 +88,13 @@ interface RetainedSharingControls {
 export function retainedSharingControls() {
   return sharingControls?.() ?? null;
 }
-const closingCopies = new Map<string, RetainedReplica["closed"]>();
+const closingCopies = new Map<string, Promise<unknown>>();
 let activeSessionToken = 0;
 
-function trackClosing(name: string, replica: RetainedReplica): void {
-  closingCopies.set(name, replica.closed);
-  void replica.closed.then(() => {
-    if (closingCopies.get(name) === replica.closed) closingCopies.delete(name);
+function trackClosing(name: string, closed: Promise<unknown>): void {
+  closingCopies.set(name, closed);
+  void closed.then(() => {
+    if (closingCopies.get(name) === closed) closingCopies.delete(name);
   });
 }
 
@@ -254,6 +254,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
   const prepared: { replica?: RetainedReplica; membership?: NativeMembershipRecord } = {};
   let staged: NativeInvitationStage | undefined;
   let preparation: Promise<string | null> | undefined;
+  let opening: ReturnType<typeof store.open> | undefined;
   let active = false;
   let discardNewCopy = false;
   let discarded: Promise<boolean> | undefined;
@@ -300,7 +301,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
     signal?.throwIfAborted();
     await closingCopies.get(name);
     signal?.throwIfAborted();
-    const replica = await store.open(name, { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true });
+    const replica = await (opening = store.open(name, { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true }));
     if (replica.kind === "opened") prepared.replica = replica;
     signal?.throwIfAborted();
     if (replica.kind === "failed") {
@@ -384,7 +385,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
   async function closePrepared() {
     const replica = prepared.replica;
     if (!replica) return;
-    trackClosing(name, replica);
+    trackClosing(name, replica.closed);
     discardPreparedCopy(replica);
     try { await staged?.rollback(); }
     finally {
@@ -930,7 +931,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             localCopy = null;
             setSharedMediaIdentity(null);
           }
-          trackClosing(name, replica);
+          trackClosing(name, replica.closed);
           attempt(() => { if (sessionToken === activeSessionToken) setSharedRetryLocalWrite(null); });
           attempt(() => pictureBinding?.detach());
           attempt(() => stopUnload?.());
@@ -972,7 +973,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
   } finally {
     if (!active) {
       if (signal?.aborted && preparation) {
-        if (prepared.replica) trackClosing(name, prepared.replica);
+        // why: a copy still opening already holds the writer lock, so a retry waits until that copy has closed
+        if (opening) trackClosing(name, opening.then(replica => replica.kind === "opened" ? replica.closed : undefined));
         void preparation.then(closePrepared, closePrepared).catch(() => { ports.report(new Error("Could not close the refused shared copy.")); });
       } else await closePrepared();
     }
