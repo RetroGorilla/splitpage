@@ -112,12 +112,18 @@ assert.equal(step.env.CHECKS, "${{ needs.checks.result }}");
 assert.equal(step.env.CHANGES, "${{ needs.changes.result }}");
 assert.equal(step.env.CODE, "${{ needs.changes.outputs.code }}");
 assert.equal(step.env.ROOT_DUE, "${{ needs.changes.outputs.root_due }}");
-assert.equal(changes.outputs.root_due, "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (steps.classify.outputs.code == 'true' && steps.tested.outputs.tested != 'true') }}");
+assert.equal(changes.outputs.root_due, "${{ steps.tested.outputs.root_tested != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.classify.outputs.code == 'true') }}");
 assert.equal(step.env.TESTED, "${{ needs.changes.outputs.tested }}");
 assert.equal(checks.if, "needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.tested, "${{ steps.tested.outputs.tested }}");
 assert.equal(changes.outputs.tree, "${{ steps.tested.outputs.tree }}");
 assert.equal(changes.permissions.actions, "read");
+assert.equal(changes.permissions["pull-requests"], "read");
+for (const job of [changes, tests]) {
+  const checkout = job.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+  assert.ok(checkout);
+  assert.equal(checkout.with?.ref, undefined);
+}
 const lookup = changes.steps.find((s) => s.id === "tested");
 assert.equal(lookup.run, "node tools/ci-tested-tree.mjs ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--lookup' || '' }}");
 const ran = "needs.checks.result == 'success' && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''";
@@ -177,6 +183,12 @@ for (const code of bash ? ["true", "false"] : []) {
   }
 }
 if (gateCases.length > 0) {
+  const reused = { CHANGES: "success", CODE: "true", ROOT_DUE: "false", TESTED: "true", DESKTOP: "true", RELAY: "true",
+    CHECKS: "skipped", TESTS: "skipped", SMOKE: "skipped", RELAY_SMOKE: "skipped" };
+  gateCase(reused, true, "verified merge reuses the matrix and reports a passing gate");
+  gateCase({ ...reused, ROOT_DUE: "true", TESTS: "success" }, true, "a direct push may reuse the other jobs but still needs the matrix");
+  gateCase({ ...reused, ROOT_DUE: "true" }, false, "a direct push fails the gate if the matrix was skipped");
+  gateCase({ ...reused, CODE: "false", ROOT_DUE: "true", TESTED: "false", TESTS: "success" }, true, "a prose-only push runs the matrix");
   const names = Object.keys(gateCases[0].env);
   for (const { env } of gateCases) {
     assert.deepEqual(Object.keys(env), names);

@@ -430,6 +430,32 @@ function tailSummary(doc: ExportDocument) {
   return parts.length ? listed(parts) + " at the end" : "";
 }
 
+let picturesLoading: Promise<void> | null = null;
+let picturesAsked = 0;
+
+function loadPictures() {
+  const asked = ++picturesAsked;
+  const docId = (currentDocument() as DocumentView).docId;
+  function settled() {
+    if (asked !== picturesAsked) return;
+    picturesLoading = null;
+    if (exportDialogOpen() && currentDocument()?.docId === docId) renderSide();
+  }
+  picturesLoading = Promise.resolve((ports as FileMenuExportPorts).pictures.load(captureExportDocument())).then(settled, settled);
+}
+
+function forgetPictures() {
+  picturesAsked++;
+  picturesLoading = null;
+}
+
+function pictureCount(exporter: ReturnType<typeof exportFormats.byAction>, doc: ExportDocument) {
+  const refs = exporter?.pictureRefs?.(doc) ?? [];
+  const readable = (ports as FileMenuExportPorts).pictures.readable;
+  const held = refs.filter(function (sha) { return readable(sha); }).length;
+  return { held: held, missing: refs.length - held };
+}
+
 function exportSummary(action: string | null | undefined) {
   const f = formatForAction(action);
   if (!f || !currentDocument()) return "";
@@ -454,9 +480,12 @@ function exportSummary(action: string | null | undefined) {
       bits.push(plural(rows.length, "beat") + (rows.length ? " with timecodes, status and read times" : ""));
     }
     const exporter = exportFormats.byAction(action);
-    const pics = exporter?.pictureRefs?.(doc).length;
+    const pics = pictureCount(exporter, doc);
     if (!f.format.pictures) bits.push("pictures not included");
-    else if (pics) bits.push(plural(pics, "picture") + (exporter?.bundlesPictures ? " in a zip beside it" : " included"));
+    else {
+      if (pics.held) bits.push(plural(pics.held, "picture") + (exporter?.bundlesPictures ? " in a zip beside it" : " included"));
+      if (pics.missing) bits.push(plural(pics.missing, "picture") + " left out — not available on this computer");
+    }
     if (f.format.extras) {
       const tail = tailSummary(doc);
       if (tail) bits.push(tail);
@@ -492,7 +521,7 @@ function exportSummary(action: string | null | undefined) {
 function exportFileNameFor(action: string | null | undefined) {
   const exporter = exportFormats.byAction(action);
   if (!exporter || !currentDocument()) return "";
-  const bundle = !!exporter.bundlesPictures && !!exporter.pictureRefs?.(captureExportDocument()).length;
+  const bundle = !!exporter.bundlesPictures && pictureCount(exporter, captureExportDocument()).held > 0;
   return (ports as FileMenuExportPorts).fileName(exporter.id, { imageBundle: bundle });
 }
 
@@ -568,6 +597,7 @@ export function openExportDialog(opts?: Parameters<FileMenuExportMount["openExpo
   const pick = formatForAction(opts.action || lastExportAction() || "export-pdf");
   if (pick && pick.choice) chosenChoice[pick.format.id] = pick.choice.value;
   modal.hidden = false;
+  loadPictures();
   choose(pick ? pick.format.id : "pdf", true);
   return true;
 }
@@ -576,6 +606,7 @@ function closeExportDialog() {
   const modal = el("export-modal");
   if (!modal || modal.hidden) return;
   modal.hidden = true;
+  forgetPictures();
   const back = returnFocusTo;
   returnFocusTo = null;
   if (back && document.contains(back) && typeof (back as HTMLElement).focus === "function") (back as HTMLElement).focus({ preventScroll: true });
@@ -584,6 +615,10 @@ function closeExportDialog() {
 function exportChosen() {
   const action = chosenAction();
   if (!action || exportActionReason(action)) return;
+  if (picturesLoading && pictureCount(exportFormats.byAction(action), captureExportDocument()).missing) {
+    picturesLoading.then(function () { if (exportDialogOpen()) exportChosen(); }, function () { });
+    return;
+  }
   closeExportDialog();
   runExportAction(action);
 }
@@ -648,6 +683,7 @@ function refreshExportDialog() {
 
 export function startExportDialog(given: FileMenuExportPorts): FileMenuExportMount {
   ports = given;
+  forgetPictures();
   chosenFormat = null;
   chosenChoice = {};
   returnFocusTo = null;

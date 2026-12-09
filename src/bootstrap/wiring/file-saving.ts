@@ -1,6 +1,6 @@
 import { mountFileSaving } from "../../application/save/file-saving.ts";
 import type { FileSavingDeferredPorts, FileSavingMount, FileSavingPorts } from "../../application/save/file-saving-ports.ts";
-import { checkFileConflict, existingTarget, holdsWrite, isAbort, pickTarget, writeToHandle } from "../../adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, fileVersion, holdsWrite, isAbort, pickTarget, sameFile, writeToHandle } from "../../adapters/files/file-target.ts";
 import type { FileHandle, SaveDialogs } from "../../adapters/files/file-target.ts";
 import { rememberLastFileHandle } from "../../adapters/files/last-file.ts";
 import { saveDialogs } from "../../adapters/files/save-dialogs.ts";
@@ -12,6 +12,7 @@ import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./l
 import { getEditorName, preferences } from "./preferences-owner.ts";
 import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedChanges } from "./save-owners.ts";
 import { runDocumentEdit } from "./session-owner.ts";
+import { keepSnapshot } from "./transition-owners.ts";
 import { documentReader, stamping } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { fileDelivery } from "./ports/files.ts";
@@ -33,6 +34,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       hold: () => undoOwner().hold(),
       reset: () => { undoOwner().reset(); }
     },
+    snapshots: { keep: (label, doc) => keepSnapshot(label, doc) },
     ids,
     clock,
     document: { current: documentReader.current, stamp: stamping.stamp },
@@ -41,7 +43,6 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       fileHome: () => fileHome(),
       setHome: (kind, fields) => setHome(kind, fields),
       amendHome: (record, fields) => amendHome(record, fields),
-      restoreHome: (record) => documentLocation().restoreHome(record),
       writtenOut: () => documentLocation().writtenOut(),
       markWrittenOut: (writtenOut) => { documentLocation().markWrittenOut(writtenOut); }
     },
@@ -58,8 +59,10 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
       checkConflict: (handle, lastModified) => checkFileConflict(handle as FileHandle, lastModified),
-      write: (handle, body, stillSaving, closing) => writeToHandle(handle as FileHandle, body, stillSaving, closing),
+      write: (handle, body, stillSaving, settle) => writeToHandle(handle as FileHandle, body, stillSaving, settle),
       holds: (handle, body, lastModified) => holdsWrite(handle as FileHandle, body, lastModified),
+      same: (a, b) => sameFile(a, b),
+      version: (handle) => fileVersion(handle),
       isAbort
     },
     delivery: fileDelivery,
@@ -87,10 +90,6 @@ export function wireFileSaving(deferred: FileSavingDeferredPorts): FileSavingMou
 
 export function updateAutoSaveMenu(): void {
   started?.updateAutoSaveMenu();
-}
-
-export function restorePreviousSaveHome(): void {
-  started?.restorePreviousHome();
 }
 
 const pageListeners = owned<{ readonly dispose: () => void }>();

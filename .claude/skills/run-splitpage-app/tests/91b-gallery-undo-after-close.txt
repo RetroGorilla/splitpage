@@ -18,3 +18,20 @@ wait shas('r4').join() === __b
 expect document.activeElement.classList.contains('scene-gallery-tile')
 key ctrl KeyY
 wait shas('r4')[0] === __b.split(',')[2]
+eval clearToasts()
+click #rows .row[data-id="r4"] .scene-gallery-tile
+wait !M().hidden
+eval grid()[2].click()
+eval window.__c = shas('r4').join()
+click [data-gact="remove"]
+wait shas('r4').length === 3
+wait document.querySelector('#toast-host .toast:not(.is-leaving) .toast-action')
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait shas('r4').join() === __c
+expect M().contains(document.activeElement) && document.activeElement.getAttribute('data-slot') === '2'
+key ArrowRight
+expect M().querySelector('.scene-gallery-grid-tile.is-selected').getAttribute('data-slot') === '3' && document.activeElement.getAttribute('data-slot') === '3'
+sleep 400
+expect M().contains(document.activeElement)
+key Escape
+expect M().hidden

@@ -23,6 +23,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       code: ${{ steps.classify.outputs.code }}
       tree: ${{ steps.tested.outputs.tree }}
@@ -30,7 +31,7 @@ jobs:
       app: ${{ steps.classify.outputs.app }}
       desktop: ${{ steps.classify.outputs.desktop }}
       relay: ${{ steps.classify.outputs.relay }}
-      root_due: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (steps.classify.outputs.code == 'true' && steps.tested.outputs.tested != 'true') }}
+      root_due: ${{ steps.tested.outputs.root_tested != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.classify.outputs.code == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:

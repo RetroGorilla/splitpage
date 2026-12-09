@@ -10,6 +10,7 @@ import type { ShotHiding } from "../../application/shot-hiding.ts";
 import type { TextServices } from "../../application/text/services.ts";
 import type { PrompterState } from "../../application/prompter-state.ts";
 import type { WriterFindAccess, WriterSearchMatch } from "../common/writer-find.ts";
+import type { HeldFocusSelection } from "../common/held-focus.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 
 export type FindNativeReplace = (index: number | null, text: string) => number | null;
@@ -35,6 +36,7 @@ export interface FindPorts {
   readonly flags: Pick<ViewFlags, "setFindOpen">;
   readonly options: Pick<FindOptions, "matchesCase">;
   readonly bulkTag: BulkTagRows;
+  readonly selection: HeldFocusSelection;
   readonly present: Pick<PrompterState, "isOpen"> & {
     readonly setSearching: (value: boolean, dismiss?: () => void) => void;
     readonly jump: (range: Range) => void;

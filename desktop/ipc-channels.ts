@@ -66,6 +66,7 @@ const CHANNELS = [
   { name: "splitpage:bundle-export-plan", direction: "invoke", argsSchema: ["string", "string", "bytes", "string"], allowedOrigins: APP },
   { name: "splitpage:bundle-export", direction: "invoke", argsSchema: ["string", "string"], allowedOrigins: APP },
   { name: "splitpage:stat-file", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
+  { name: "splitpage:same-file", direction: "invoke", argsSchema: ["string", "string"], allowedOrigins: APP },
 
   { name: "splitpage:recents-list", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:recents-remove", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },

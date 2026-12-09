@@ -219,7 +219,7 @@ test("tagging cells relabels and registers in one step; registering alone still 
 });
 
 test("renaming a tag renames its entry and the shot props that point at it; renaming onto another merges", () => {
-  const unplanned = function () { return { rewrites: [], updated: 0, blocked: null }; };
+  const unplanned = function () { return { rewrites: [], updated: 0, blocked: null, cascade: [] }; };
   let h = opened();
   applied(h, renameTagCommand({ cat: "prop", name: "Net" }, "Trawl", unplanned, stamps()));
   assert.equal(tagOf(h, "prop", "Trawl")?.id, netId(h));

@@ -242,7 +242,7 @@ for (const cancelAt of ["file picker", "bundle choice"]) {
       await pickerOpened.promise;
       if (choosingBundle) {
         assert.ok(await until(() => !document.getElementById("bundle-save-modal").hidden));
-        assert.notEqual(homeModule.currentHome().handle, before);
+        assert.equal(homeModule.currentHome().handle, before, "setup: the picked file becomes the home only when the Save As lands");
       }
       moveReply.resolve({ ok: true, name: "take one (2).mp4", outcome: "moved" });
       await new Promise((resolve) => setImmediate(resolve));
