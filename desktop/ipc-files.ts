@@ -79,7 +79,9 @@ function createFileIpc({
 
     ipcHandle("splitpage:save-file-dialog", async (event, options) => {
       const opts = options || {};
-      const exportPlan = opts.bundleExport === true ? bundleJobs.exportPlanToken(event.sender, tabOf(event), opts.exportJob) : null;
+      const opening = tabOf(event);
+      const openedFrom = opening ? opening.source : null;
+      const exportPlan = opts.bundleExport === true ? bundleJobs.exportPlanToken(event.sender, opening, opts.exportJob) : null;
       const answer = consumeTestDialogAnswer();
       let chosen;
       if (answer !== undefined) {
@@ -114,7 +116,8 @@ function createFileIpc({
         return null;
       }
       const id = fileIds.register(chosen);
-      if (opts.script === true) bundleJobs.noteSaveTarget(id, me);
+      // why: a save carries the clips of the script it captured, not of one opened while the dialog was up
+      if (opts.script === true) bundleJobs.noteSaveTarget(id, me && me === opening && openedFrom ? { id: me.id, source: openedFrom } : null);
       // why: the dialog returns a name that exists only after its Replace prompt, so that answer is the user's consent
       if (exportPlan && ZIP_NAME.test(path.basename(chosen))) bundleJobs.noteExportTarget(id, exportPlan, await regularFileAt(chosen));
       if (/\.splitpage$/i.test(path.basename(chosen))) pendingScriptSaves.add(id);
@@ -176,9 +179,16 @@ function createFileIpc({
       try {
         const stat = await fsp.stat(absPath);
         return { lastModified: Math.floor(stat.mtimeMs), size: stat.size };
-      } catch {
-        return null;
+      } catch (error) {
+        if ((error as { readonly code?: unknown } | null)?.code === "ENOENT") return null;
+        throw error;
       }
+    });
+
+    ipcHandle("splitpage:same-file", async (event, a, b) => {
+      const first = fileIds.pathOf(a);
+      const second = fileIds.pathOf(b);
+      return typeof first === "string" && typeof second === "string" && pathKey(first) === pathKey(second);
     });
 
     ipcHandle("splitpage:recents-list", async () => {

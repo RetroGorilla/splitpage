@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFileConflict, existingTarget, holdsWrite, isAbort, pickTarget, writeToHandle } from "../../../src/adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, fileVersion, holdsWrite, isAbort, pickTarget, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
 import type { FileHandle, FileWritable } from "../../../src/adapters/files/file-target.ts";
 
 interface Fake extends FileHandle {
@@ -128,4 +128,51 @@ test("a write's stamp is tied to its bytes only when a fresh read finds that sta
   assert.equal(await holdsWrite(onDisk(7, "body"), "body", null), false, "an unknown stamp");
   assert.equal(await holdsWrite(fakeHandle("a.md", { stat: 7 }), "body", 7), false, "a read with no text");
   assert.equal(await holdsWrite(fakeHandle("a.md", { stat: new Error("gone") }), "body", 7), false, "a read that fails");
+});
+
+test("a write settles before each check, and stops before the next step when the save no longer owns it", async () => {
+  const h = fakeHandle("a.md");
+  let owned = true;
+  const settled: string[] = [];
+  const written = await writeToHandle(h, "body", () => owned, async () => {
+    settled.push(h.log.at(-1) ?? "");
+    if (h.log.at(-1) === "write:body") owned = false;
+  });
+  assert.equal(written, null);
+  assert.deepEqual(settled, ["createWritable", "write:body"]);
+  assert.equal(h.log.includes("close"), false, "a write that stopped never closes");
+});
+
+test("a settle that throws once the writable is acquired aborts it and rejects, before anything is written", async () => {
+  const log: string[] = [];
+  const handle = Object.assign(fakeHandle("a.md"), {
+    createWritable: async () => ({
+      write: async () => { log.push("write"); },
+      close: async () => { log.push("close"); },
+      abort: async () => { log.push("abort"); }
+    })
+  });
+  await assert.rejects(writeToHandle(handle, "body", () => true, async () => { throw new Error("owner stopped"); }), /owner stopped/);
+  assert.deepEqual(log, ["abort"]);
+});
+
+test("two handles name the same file when they are one object or the handle says so; a check that throws counts as the same", async () => {
+  const a = fakeHandle("a.md");
+  const b = fakeHandle("a.md");
+  assert.equal(await sameFile(a, a), true);
+  assert.equal(await sameFile(a, b), false, "a handle with no check is only itself");
+  const asks = (answer: unknown) => Object.assign(fakeHandle("a.md"), { isSameEntry: async (other: unknown) => answer instanceof Error ? Promise.reject(answer) : other === b && answer });
+  assert.equal(await sameFile(asks(true), b), true);
+  assert.equal(await sameFile(asks(false), b), false);
+  assert.equal(await sameFile(asks(new Error("gone")), b), true, "an unknown answer keeps the write off the file");
+});
+
+test("a file's version is its time and size, from stat where the handle has one; a missing file is none and an unreadable one unknown", async () => {
+  assert.equal(await fileVersion(fakeHandle("a.md", { stat: 7 })), "7:0");
+  const stats = (answer: unknown) => Object.assign(fakeHandle("a.md"), { stat: async () => answer instanceof Error ? Promise.reject(answer) : answer });
+  assert.equal(await fileVersion(stats({ lastModified: 9, size: 4 })), "9:4");
+  assert.equal(await fileVersion(stats(null)), "none", "a desktop file that does not exist yet");
+  assert.equal(await fileVersion(fakeHandle("a.md", { stat: Object.assign(new Error("gone"), { name: "NotFoundError" }) })), "none");
+  assert.equal(await fileVersion(fakeHandle("a.md", { stat: new Error("denied") })), "unknown");
+  assert.equal(await fileVersion(stats(new Error("denied"))), "unknown");
 });
