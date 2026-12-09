@@ -54,7 +54,27 @@ function fromOfficeEditor(body: Element): boolean {
   return body.querySelector('[id^="docs-internal-guid"], [class^="Mso"], [class*=" Mso"], [style*="mso-"], o\\:p') !== null;
 }
 
+function numberHolder(item: Element): Element {
+  const first = Array.from(item.childNodes).find(node => node.nodeType === 1 || (node.nodeType === 3 && /[^\t\n\f\r ]/.test(node.nodeValue ?? "")));
+  return first?.nodeType === 1 && /^(P|DIV)$/.test((first as Element).tagName) ? numberHolder(first as Element) : item;
+}
+
+function numberOrderedLists(body: Element): void {
+  body.querySelectorAll("ol").forEach(list => {
+    const start = Number.parseInt(list.getAttribute("start") ?? "", 10);
+    let next = Number.isFinite(start) ? start : 1;
+    Array.from(list.children).forEach(item => {
+      if (item.tagName !== "LI") return;
+      const value = Number.parseInt(item.getAttribute("value") ?? "", 10);
+      if (Number.isFinite(value)) next = value;
+      numberHolder(item).prepend(next + ". ");
+      next++;
+    });
+  });
+}
+
 export function tidyClipboardHtml(body: Element): void {
+  numberOrderedLists(body);
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
   if (!spans.length) return;
