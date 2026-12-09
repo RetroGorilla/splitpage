@@ -12,7 +12,7 @@ type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">
 type TagGhostState = { cellEl: Element; node: Text; openAt: number; offset: number; phrase: string; entry: TagCompletion };
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
 type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion>; boundedInPattern: boolean };
-type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; from?: number; to?: number };
+type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; from?: number; to?: number; cellHtml?: string };
 type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
@@ -626,6 +626,22 @@ function countPhraseMatches(phrase: unknown) {
 }
 
 let pendingTag: TagComposerContext | null = null;
+
+function composerCell(ctx: TagComposerContext): Element | null {
+  const flow = document.getElementById("writer")?.hidden === false;
+  return flow ? document.querySelector('#writer-doc .wr-beat[data-id="' + safeId(ctx.rowId, "r") + '"]')
+    : document.querySelector('#rows .row[data-id="' + safeId(ctx.rowId, "r") +
+      '"] .' + (ctx.field === "visualText" ? "visual" : "audio") + '-cell .cell-editable');
+}
+
+function composerFieldHtml(doc: DocumentView | null, ctx: TagComposerContext): string | undefined {
+  const row = doc && ctx.rowId && ctx.field ? doc.rows[rowIndexOf(doc, ctx.rowId)] : undefined;
+  return row ? String(row[ctx.field as string] ?? "") : undefined;
+}
+
+function composerCellHtml(ctx: TagComposerContext): string | undefined {
+  return (readSession as NonNullable<typeof readSession>)(function (doc) { return composerFieldHtml(doc, ctx); });
+}
 const composerFocusTimers = new Set<ReturnType<typeof setTimeout>>();
 export function renderTagCategories(selected: string | null) {
   (document.getElementById("tag-cats") as HTMLElement).innerHTML = TAG_CATEGORIES.map(function (c) {
@@ -673,7 +689,9 @@ export function openTagComposer(ctx: TagComposerContext) {
       return;
     }
   }
-  pendingTag = ctx;
+  const openedCell = ctx.rowId && ctx.field ? composerCell(ctx) : null;
+  if (openedCell) (cellEditing as NonNullable<typeof cellEditing>)().sync(openedCell);
+  pendingTag = Object.assign({}, ctx, { cellHtml: composerCellHtml(ctx) });
   (document.getElementById("tag-quote") as HTMLElement).textContent = ctx.quotedText;
   const nameInput = (document.getElementById("tag-name") as HTMLInputElement);
   nameInput.value = codePointPrefix(ctx.quotedText, 80);
@@ -722,10 +740,7 @@ export function applyTag() {
     return;
   }
 
-  const flow = document.getElementById("writer")?.hidden === false;
-  const cellEl = flow ? document.querySelector('#writer-doc .wr-beat[data-id="' + safeId(ctx.rowId, "r") + '"]')
-    : document.querySelector('#rows .row[data-id="' + safeId(ctx.rowId, "r") +
-      '"] .' + (ctx.field === "visualText" ? "visual" : "audio") + '-cell .cell-editable');
+  const cellEl = composerCell(ctx);
   if (!cellEl) { (showToast as NonNullable<typeof showToast>)("That beat is no longer here.", "warn"); return; }
 
   const idx = (readSession as NonNullable<typeof readSession>)(function (doc) { return rowIndexOf(doc, (ctx.rowId as NonNullable<typeof ctx.rowId>)); });
@@ -733,9 +748,10 @@ export function applyTag() {
   (cellEditing as NonNullable<typeof cellEditing>)().sync(cellEl);
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   function tagged(doc: DocumentView | null): CellRewrite[] {
-    const row = doc ? doc.rows[rowIndexOf(doc, (ctx.rowId as NonNullable<typeof ctx.rowId>))] : null;
-    const res = row ? tagFieldOccurrences(row[(ctx.field as NonNullable<typeof ctx.field>)] as FieldHtml, phrase, cat, name, false, { from: ctx.from ?? 0, to: ctx.to ?? 0 }) : null;
-    return res && res.hits ? [{ rowId: (ctx.rowId as NonNullable<typeof ctx.rowId>), field: (ctx.field as NonNullable<typeof ctx.field>), html: res.html as string }] : [];
+    const html = composerFieldHtml(doc, ctx);
+    if (html === undefined || html !== ctx.cellHtml) return [];
+    const res = tagFieldOccurrences(html, phrase, cat, name, false, { from: ctx.from ?? 0, to: ctx.to ?? 0 });
+    return res.hits ? [{ rowId: (ctx.rowId as NonNullable<typeof ctx.rowId>), field: (ctx.field as NonNullable<typeof ctx.field>), html: res.html as string }] : [];
   }
   if (!(readSession as NonNullable<typeof readSession>)(tagged).length) { (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn"); return; }
   (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-occurrence", tagged, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));

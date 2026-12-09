@@ -194,6 +194,22 @@ test("a cell whose text or link address only names a picture or video card is ta
     { hits: 1, html: toHtml([T("kettle, video-embed-card <img x> and "), cell[1] as Run, T(" "), tag("prop", "Kettle", "kettle")]) });
 });
 
+test("a selected range counts each picture or video as one position, as the editor does (#2010)", () => {
+  const picture: Run = { atom: "image", ref: { sha256: "c".repeat(64) }, text: "", marks: {} };
+  const video: Run = { atom: "video", href: "https://youtu.be/y", host: "youtu.be", text: "", marks: {} };
+  const text = [T("mug  mug  mug mug")];
+  const media = cells.put(toHtml(text) + "<!-- media -->", text);
+  scripted.set(media, normalizeCell([T("mug "), video, video, T(" mug "), picture, T(" mug mug")]));
+  const found: unknown[] = [];
+  const writer: MediaTagWriter = function (_html, _decoded, spans) { found.push(spans.map((m) => [m.from, m.to])); return "wrapped"; };
+  for (const [from, to, expected] of [[0, 3, [0, 3]], [7, 10, [5, 8]], [6, 11, [5, 8]], [13, 16, [10, 13]], [17, 20, [14, 17]]] as const) {
+    found.length = 0;
+    assert.deepEqual(tagFieldOccurrences(media, "mug", "prop", "Mug", false, { from, to }, tagReaders, writer), { hits: 1, html: "wrapped" });
+    assert.deepEqual(found, [[expected]], from + ":" + to);
+  }
+  assert.deepEqual(tagFieldOccurrences(media, "mug", "prop", "Mug", false, { from: 4, to: 6 }, tagReaders, writer), { hits: 0, html: media });
+});
+
 test("tagFieldOccurrences tags one occurrence, all of them, or counts them", () => {
   const mugs = cells.html([T("mug, mug and mug")]);
   assert.deepEqual(tagFieldOccurrences(mugs, "mug", "prop", "Mug", false, { from: 5, to: 8 }, tagReaders, NO_MEDIA),

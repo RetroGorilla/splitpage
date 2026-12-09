@@ -719,3 +719,189 @@ test("Audio: the selected mention is the one labelled, in one undoable edit", ()
   undoOwner().undo();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
 });
+
+const ZWSP = String.fromCharCode(0x200b);
+const MEDIA_SHA = "ab".repeat(32);
+const PICTURE = `<img class="comment-img" data-blob="${MEDIA_SHA}">`;
+const CARD = '<a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>';
+
+function audioRows(rows) {
+  closeWriter();
+  currentPlainTags().cancelCategory();
+  currentPlainTags().cancel();
+  const media = (html) => /<img|video-embed-card/.test(html);
+  loadTestDocument(migrateRows({ schema: 2, title: "Tag button", rows: rows.map(([id, audioText, visualText = ""]) => ({ id, visualText, audioText: media(audioText) ? "" : audioText, status: "todo" })) }));
+  for (const [id, audioText] of rows) {
+    if (!media(audioText)) continue;
+    const cell = audioCell(id);
+    cell.focus();
+    cell.innerHTML = audioText;
+    cell.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "" }));
+  }
+  undoOwner().flush();
+  document.querySelectorAll("#toasts .toast, .toast").forEach((el) => el.remove());
+}
+
+function audioCell(id = "r1") { return document.querySelector(`#rows .row[data-id="${id}"] .audio-cell .cell-editable`); }
+
+function textNodes(root) {
+  const out = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement.closest(".video-embed-card")) out.push(n);
+  return out;
+}
+
+function wordSpans(root, word) {
+  const spans = [];
+  let at = 0;
+  for (const node of textNodes(root)) {
+    const text = node.nodeValue.split(ZWSP).join("");
+    const re = /\S+/g;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      if (m[0] === word) spans.push({ node, start: m.index, end: m.index + word.length, from: at + m.index, to: at + m.index + word.length });
+    }
+    at += text.length;
+  }
+  return spans;
+}
+
+function labelled(html) {
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  const out = [];
+  let at = 0;
+  for (const node of textNodes(box)) {
+    const length = node.nodeValue.split(ZWSP).join("").length;
+    const tagEl = node.parentElement.closest(".tag-anchor");
+    if (tagEl) {
+      const last = out[out.length - 1];
+      if (last && last.el === tagEl) last.to = at + length;
+      else out.push({ el: tagEl, from: at, to: at + length });
+    }
+    at += length;
+  }
+  return out.map(({ from, to }) => [from, to]);
+}
+
+function selectSpan(cell, span) {
+  caret(cell, span.node, span.start);
+  window.getSelection().getRangeAt(0).setEnd(span.node, span.end);
+}
+
+function openTagOn(cell, span) {
+  selectSpan(cell, span);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  assert.equal(document.getElementById("tag-modal").hidden, false);
+}
+
+test("Audio: undoing an edit while the tag box is open labels nothing", () => {
+  audioRows([["r1", "mug mug mug"]]);
+  const cell = audioCell();
+  caret(cell, cell.firstChild, 0);
+  type(cell, "mug ");
+  undoOwner().flush();
+  assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
+  openTagOn(cell, wordSpans(cell, "mug")[2]);
+  const apply = document.getElementById("tag-apply");
+  apply.focus();
+  while (currentDocument().rows[0].audioText !== "mug mug mug" && undoOwner().sizes().undo) {
+    apply.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "z", ctrlKey: true }));
+  }
+  assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
+  assert.equal(document.getElementById("tag-modal").hidden, false);
+  const steps = undoOwner().sizes().undo;
+  apply.click();
+  assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
+  assert.equal(undoOwner().sizes().undo, steps);
+  assert.match(notice(), /Could not find that text any more\./);
+});
+
+test("Audio: typing in the cell while the tag box is open labels nothing", () => {
+  audioRows([["r1", "mug mug mug"]]);
+  const cell = audioCell();
+  openTagOn(cell, wordSpans(cell, "mug")[1]);
+  caret(cell, cell.firstChild, 0);
+  type(cell, "mug ");
+  assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
+  document.getElementById("tag-apply").click();
+  assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
+  assert.match(notice(), /Could not find that text any more\./);
+});
+
+for (const where of ["another beat's Audio", "the same beat's Visual"]) {
+  test(`Audio: typing in ${where} while the tag box is open still labels the selection`, () => {
+    audioRows([["r1", "mug mug mug"], ["r2", "cup"]]);
+    const cell = audioCell();
+    openTagOn(cell, wordSpans(cell, "mug")[1]);
+    const other = where === "the same beat's Visual" ? document.querySelector('#rows .row[data-id="r1"] .visual-cell .cell-editable') : audioCell("r2");
+    caret(other, other.firstChild || other, other.firstChild ? other.firstChild.nodeValue.length : 0);
+    type(other, " x");
+    document.getElementById("tag-apply").click();
+    assert.deepEqual(labelled(currentDocument().rows[0].audioText), [[4, 7]]);
+    assert.doesNotMatch(notice(), /Could not find/);
+  });
+}
+
+for (const [name, audio, pick] of [
+  ["four video cards before it", `mug ${CARD}${CARD}${CARD}${CARD} mug mug`, 1],
+  ["a picture before it", `mug ${PICTURE} mug mug`, 1],
+  ["a video card before it", `${CARD} mug mug`, 0],
+  ["media after it", `mug mug ${PICTURE} ${CARD} mug`, 1]
+]) {
+  test(`Audio: the selected word is the one labelled with ${name}`, () => {
+    audioRows([["r1", audio]]);
+    const cell = audioCell();
+    const spans = wordSpans(cell, "mug");
+    openTagOn(cell, spans[pick]);
+    const steps = undoOwner().sizes().undo;
+    document.getElementById("tag-apply").click();
+    const html = currentDocument().rows[0].audioText;
+    assert.deepEqual(labelled(html), [[spans[pick].from, spans[pick].to]]);
+    assert.equal(undoOwner().sizes().undo, steps + 1);
+    assert.equal((html.match(/video-embed-card/g) || []).length, (audio.match(/video-embed-card/g) || []).length);
+    assert.equal((html.match(/<img/g) || []).length, (audio.match(/<img/g) || []).length);
+  });
+}
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("Audio: a generated whole-word selection is labelled exactly where it is, or nowhere", () => {
+  const random = seeded(2010);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const words = ["mug", "Mug", "café", "Café", "naïve", "😀", "mugs", "x"];
+  for (let round = 0; round < 40; round++) {
+    const target = pick(["mug", "café", "😀"]);
+    const parts = [];
+    const count = 4 + Math.floor(random() * 8);
+    for (let i = 0; i < count; i++) {
+      const word = random() < 0.4 ? target : pick(words);
+      const shape = pick(["plain", "plain", "plain", "bold", "link", "picture", "card"]);
+      if (shape === "bold") parts.push(`<strong>${word}</strong>`);
+      else if (shape === "link") parts.push(`<a href="https://e.x/">${word}</a>`);
+      else if (shape === "picture") parts.push(PICTURE);
+      else if (shape === "card") parts.push(CARD);
+      else parts.push(word);
+    }
+    parts.push(target);
+    const audio = parts.join(" ");
+    audioRows([["r1", audio]]);
+    const cell = audioCell();
+    const spans = wordSpans(cell, target);
+    const span = pick(spans);
+    const linked = !!span.node.parentElement.closest("a");
+    openTagOn(cell, span);
+    const steps = undoOwner().sizes().undo;
+    document.getElementById("tag-apply").click();
+    assert.deepEqual(labelled(currentDocument().rows[0].audioText), linked ? [] : [[span.from, span.to]], `round ${round}: ${audio}`);
+    assert.equal(undoOwner().sizes().undo, steps + (linked ? 0 : 1), `round ${round}: ${audio}`);
+  }
+});
