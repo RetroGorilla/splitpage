@@ -13,6 +13,13 @@ const { openProductionPanel, saveTagRename } = await import("../features/tags/pa
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
 const { tagKey } = await import("../core/document/tags.ts");
 const { selectedKeys, clearProductionSelection } = await import("../bootstrap/wiring/production-editing-owners.ts");
+const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");
+const { renameTag } = await import("../application/commands/production-actions.ts");
+const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
+const { edits } = await import("../bootstrap/wiring/ports/editing.ts");
+const { text } = await import("../bootstrap/wiring/ports/text.ts");
+const { writerControls } = await import("../bootstrap/wiring/writer.ts");
 after(closeApp);
 
 function open() {
@@ -35,6 +42,292 @@ function fire(target, type, props = {}) {
   target.dispatchEvent(event);
   return event;
 }
+
+const tagSpan = (cat, name, words = name) =>
+  '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + words + '</span>';
+const hat = (words) => tagSpan("prop", "Hat", words);
+const items = [{ id: "t_hat", cat: "prop", name: "Hat" }];
+const rows = [[hat(), hat("HAT")], ["Bring " + hat("hat"), ""]];
+
+function openMentions(fields = rows, productionTags = items) {
+  document.activeElement?.blur();
+  documentTransitions().open({
+    from: { raw: {
+      schema: 5, title: "Edit a mention",
+      rows: fields.map(([visualText, audioText], i) => ({ id: "r" + (i + 1), visualText, audioText })),
+      productionTags: structuredClone(productionTags)
+    } },
+    reason: "tag-edit"
+  });
+  render();
+  undoOwner().flush();
+}
+
+function editMention(selector = "#rows .visual-cell .tag-anchor") {
+  const tag = document.querySelector(selector);
+  fire(tag, "mousedown");
+  const edit = document.getElementById("tag-edit-action");
+  edit.click();
+  assert.equal(tag.getAttribute("contenteditable"), "true");
+  const cell = tag.closest(".cell-editable");
+  return {
+    cell, tag,
+    input(words, type = "insertText") {
+      tag.textContent = words;
+      tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: type, data: words }));
+    },
+    done: () => edit.click()
+  };
+}
+
+const bytes = () => JSON.stringify(currentDocument());
+const content = () => ({
+  rows: currentDocument().rows.map(row => [row.visualText, row.audioText]),
+  tags: currentDocument().productionTags.map(tag => ({ ...tag }))
+});
+
+function key(target, key, mods = {}) {
+  target.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods }));
+}
+
+test("finishing a prop mention edit renames the item and every mention", { timeout: 5000 }, () => {
+  openMentions();
+  const before = content();
+  const generation = liveSession().generation();
+  const size = undoOwner().sizes().undo;
+  const edit = editMention();
+  edit.input("Ca");
+  edit.input("Cap");
+  assert.deepEqual(content(), before);
+  assert.equal(liveSession().generation(), generation);
+  assert.equal(currentDocument().productionTags[0].name, "Hat");
+  assert.match(currentDocument().rows[0].audioText, />HAT</);
+  edit.done();
+  assert.equal(currentDocument().productionTags[0].name, "Cap");
+  assert.match(currentDocument().rows[0].visualText, />Cap</);
+  assert.match(currentDocument().rows[0].audioText, />Cap</);
+  assert.match(currentDocument().rows[1].visualText, /Bring .*?>Cap</);
+  undoOwner().flush();
+  assert.equal(liveSession().generation(), generation + 1);
+  assert.equal(undoOwner().sizes().undo, size + 1);
+  const after = content();
+  key(document.activeElement, "z", { ctrlKey: true });
+  assert.deepEqual(content(), before);
+  key(document.activeElement, "y", { ctrlKey: true });
+  assert.deepEqual(content(), after);
+});
+
+const mug = (words, name = "Blue mug") => tagSpan("prop", name, words);
+const maya = tagSpan("cast", "Maya");
+const kitchen = (words) => tagSpan("location", "Maya's kitchen", words);
+const peopleAndPlaces = [{ cat: "cast", name: "Maya" }, { cat: "location", name: "Maya's kitchen" }];
+const kitchenRows = [[kitchen(maya + "'s kitchen"), ""], [kitchen(maya + "'s kitchen"), ""]];
+const refusals = [
+  { what: "a name taken in the same category", fields: [[hat(), mug()]], tags: [...items, { cat: "prop", name: "Blue mug" }],
+    words: "bLUE mUG", notice: /already a tag/ },
+  { what: "blank spaces", words: "   ", notice: /Give the label a name first/ },
+  { what: "more than 80 characters", words: "🧢".repeat(81), notice: /too long to be a tag's name/ },
+  { what: "words that leave out an inner tag", fields: kitchenRows, tags: peopleAndPlaces, words: "Small room",
+    notice: /Not renamed: the new name must include Maya, the Cast tag inside Maya's kitchen/ },
+  { what: "a name taken by the enclosing tag's proposed rename", fields: kitchenRows,
+    tags: [...peopleAndPlaces, { cat: "location", name: "Sam's kitchen" }],
+    selector: '#rows [data-tag-cat="cast"]', words: "Sam",
+    notice: /would become Sam's kitchen, which is already a Location name/ }
+];
+
+for (const { what, fields, tags, selector, words, notice } of refusals) {
+  test("Edit tag refuses " + what + " without a document or undo change", { timeout: 5000 }, (t) => {
+    openMentions(fields, tags);
+    const seen = t.mock.method(notices, "show", () => {});
+    const before = bytes();
+    const sizes = undoOwner().sizes();
+    const edit = editMention(selector);
+    edit.input(words);
+    edit.done();
+    undoOwner().flush();
+    assert.equal(bytes(), before);
+    assert.deepEqual(undoOwner().sizes(), sizes);
+    assert.match(seen.mock.calls.at(-1).arguments[0], notice);
+    assert.match(edit.cell.innerHTML, /contenteditable="false"/);
+  });
+}
+
+test("a picture or video inside the edited words refuses the whole draft", { timeout: 5000 }, (t) => {
+  for (const media of ['<img alt="Hat">', '<a class="video-embed-card" href="https://youtu.be/abc">Watch</a>']) {
+    openMentions();
+    const seen = t.mock.method(notices, "show", () => {});
+    const before = bytes();
+    const sizes = undoOwner().sizes();
+    const edit = editMention();
+    edit.tag.innerHTML = "Ca" + media + "p";
+    edit.done();
+    assert.equal(bytes(), before);
+    assert.deepEqual(undoOwner().sizes(), sizes);
+    assert.deepEqual(seen.mock.calls.at(-1).arguments, ["A tag's name cannot cross a picture or video.", "warn"]);
+    seen.mock.restore();
+  }
+});
+
+test("case-only, partial deletion, removing all words and Escape use the occurrence editor", { timeout: 5000 }, () => {
+  openMentions();
+  let edit = editMention();
+  edit.input("hAT");
+  fire(document.body, "mousedown");
+  assert.equal(currentDocument().productionTags[0].name, "Hat");
+  assert.match(currentDocument().rows[0].visualText, />hAT</);
+  assert.match(currentDocument().rows[0].audioText, />HAT</);
+  const before = bytes();
+  undoOwner().flush();
+  const sizes = undoOwner().sizes();
+  edit = editMention();
+  edit.input("Cap");
+  key(edit.cell, "Escape");
+  assert.equal(bytes(), before);
+  assert.match(edit.cell.innerHTML, />hAT</);
+  assert.deepEqual(undoOwner().sizes(), sizes);
+  edit = editMention();
+  edit.input("AT", "deleteContentBackward");
+  key(edit.cell, "Enter");
+  assert.equal(currentDocument().productionTags[0].name, "AT");
+  assert.match(currentDocument().rows[0].audioText, />AT</);
+  edit = editMention();
+  edit.input("", "deleteContentBackward");
+  edit.done();
+  assert.equal(currentDocument().rows[0].visualText, "");
+  assert.equal(currentDocument().productionTags[0].name, "AT");
+  assert.match(currentDocument().rows[0].audioText, />AT</);
+});
+
+test("Edit tag uses Production's inner-label placement and also renames the enclosing ruled item", { timeout: 5000 }, () => {
+  openMentions(kitchenRows, peopleAndPlaces);
+  let edit = editMention();
+  edit.input("Hall of Maya");
+  edit.done();
+  for (const row of currentDocument().rows) {
+    assert.equal(row.visualText, tagSpan("location", "Hall of Maya", "Hall of " + maya));
+  }
+  const before = content();
+  edit = editMention('#rows [data-tag-cat="cast"]');
+  edit.input("Sam");
+  edit.done();
+  assert.deepEqual(currentDocument().productionTags.map(tag => tag.name), ["Sam", "Hall of Sam"]);
+  for (const row of currentDocument().rows) {
+    assert.equal(row.visualText, tagSpan("location", "Hall of Sam", "Hall of " + tagSpan("cast", "Sam")));
+  }
+  const after = content();
+  assert.equal(undoOwner().undo().ok, true);
+  assert.deepEqual(content(), before);
+  assert.equal(undoOwner().redo().ok, true);
+  assert.deepEqual(content(), after);
+});
+
+test("an inner label added during a rename stays in the edited mention in the same undo step", { timeout: 5000 }, () => {
+  openMentions();
+  const before = content();
+  const edit = editMention();
+  edit.tag.innerHTML = "Hat of " + tagSpan("gear", "Silk");
+  edit.done();
+  assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Hat of Silk", "Hat of " + tagSpan("gear", "Silk")));
+  assert.equal(currentDocument().rows[0].audioText, tagSpan("prop", "Hat of Silk"));
+  assert.ok(currentDocument().productionTags.some(tag => tag.cat === "gear" && tag.name === "Silk"));
+  assert.equal(undoOwner().undo().ok, true);
+  assert.deepEqual(content(), before);
+});
+
+test("paste and cut stay in the draft until the edited mention is finished", { timeout: 5000 }, () => {
+  openMentions();
+  const before = bytes();
+  const edit = editMention();
+  const transfer = new Map([["text/plain", "Caps"]]);
+  function clipboard(type) {
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: format => transfer.get(format), setData: (format, text) => transfer.set(format, text) }
+    });
+    assert.equal(edit.cell.dispatchEvent(event), false);
+  }
+  clipboard("paste");
+  const opened = edit.cell.querySelector("[data-tag-editing]");
+  assert.equal(opened.textContent, "Caps");
+  document.getSelection().setBaseAndExtent(opened.firstChild, 3, opened.firstChild, 4);
+  clipboard("cut");
+  assert.equal(transfer.get("text/plain"), "s");
+  assert.equal(edit.cell.querySelector("[data-tag-editing]").textContent, "Cap");
+  assert.equal(bytes(), before);
+  edit.done();
+  assert.equal(currentDocument().productionTags[0].name, "Cap");
+  assert.match(currentDocument().rows[0].audioText, />Cap</);
+});
+
+test("closing the Writer Visual box finishes its ruled mention edit", { timeout: 5000 }, () => {
+  openMentions();
+  const writer = writerControls();
+  writer.openWriter();
+  try {
+    writer.writerFlowControl().openVisual("r2");
+    const before = content();
+    const edit = editMention(".wr-flow-visual-text .tag-anchor");
+    edit.input("Beanie");
+    assert.deepEqual(content(), before);
+    document.querySelector(".wr-flow-visual-close").click();
+    assert.equal(currentDocument().productionTags[0].name, "Beanie");
+    assert.match(currentDocument().rows[0].audioText, />Beanie</);
+    assert.match(currentDocument().rows[1].visualText, />Beanie</);
+    key(document.activeElement, "z", { ctrlKey: true });
+    assert.deepEqual(content(), before);
+  } finally {
+    writer.closeWriter();
+  }
+});
+
+test("Music/SFX and VFX keep typing in the occurrence and B-roll stays protected", { timeout: 5000 }, () => {
+  for (const cat of ["sound", "vfx"]) {
+    openMentions([[tagSpan(cat, "Rain"), tagSpan(cat, "Rain", "rain")]], [{ cat, name: "Rain" }]);
+    const edit = editMention();
+    edit.input("Storm");
+    assert.match(currentDocument().rows[0].visualText, />Storm</);
+    key(edit.cell, "Escape");
+    assert.equal(edit.tag.getAttribute("contenteditable"), "false");
+    assert.equal(currentDocument().productionTags[0].name, "Rain");
+    assert.equal(currentDocument().rows[0].audioText, tagSpan(cat, "Rain", "rain"));
+  }
+  openMentions([['<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> Shot', ""]], []);
+  const broll = document.querySelector("#rows .broll-key");
+  assert.ok(broll);
+  fire(broll, "mousedown");
+  assert.equal(document.getElementById("tag-edit-action").hidden, true);
+  assert.equal(broll.getAttribute("contenteditable"), "false");
+});
+
+test("generated edits match the Production rename command and opening without an edit is a no-op", { timeout: 10000 }, () => {
+  let seed = 7919;
+  const pick = n => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n;
+  for (const cat of ["prop", "cast", "gear", "location"]) {
+    for (let i = 0; i < 6; i++) {
+      const names = ["Hat", "Bike", "Maya", "Pier", "Bea", "Rig"];
+      const name = names[i];
+      const next = ["New ", "Old ", "Blue "][pick(3)] + name;
+      const variant = () => [name.toLowerCase(), name.toUpperCase(), name][pick(3)];
+      const fields = Array.from({ length: 2 + pick(4) }, () => [
+        tagSpan(cat, name, variant()) + " here", "Bring " + tagSpan(cat, name, variant())
+      ]);
+      const tags = [{ cat, name }];
+      openMentions(fields, tags);
+      const before = bytes();
+      const size = undoOwner().sizes();
+      editMention().done();
+      assert.equal(bytes(), before);
+      assert.deepEqual(undoOwner().sizes(), size);
+      assert.equal(renameTag(cat, name, next, { run: edits.edit, stamps: edits.stamps, renames: (tag, to) => renameRewrites(text, tag, to) }), true);
+      const expected = content();
+      openMentions(fields, tags);
+      const edit = editMention();
+      edit.input(next);
+      edit.done();
+      assert.deepEqual(content(), expected, cat + " " + name + " to " + next);
+    }
+  }
+});
 
 for (const layout of ["beside", "overlay"]) {
   test("Edit tag keeps the script available in the " + layout + " layout", () => {

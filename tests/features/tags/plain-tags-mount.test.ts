@@ -6,7 +6,7 @@ import type { PlainTagPorts } from "../../../src/features/tags/ports.ts";
 import type { CellEditResult, CellEdit } from "../../../src/application/editing/cell-editing.ts";
 import { namedTagId, projection } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
-import { fakeDocument, fakeSidePanels, fakeTextServices } from "../fakes.ts";
+import { fakeDocument, fakeNotices, fakeSidePanels, fakeTextServices } from "../fakes.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
@@ -39,7 +39,8 @@ function fixture(html: string, model: string | Run[]) {
       },
       open: () => ({ rowId: "r1", field: "visualText", html: "", sel: null })
     },
-    text: text.text
+    text: text.text,
+    occurrence: { rename: () => false, commit: () => ({ kind: "noop" }), repaint: () => {}, notices: fakeNotices().notices }
   };
   return { cell, ports, changes, calls: text.calls };
 }
@@ -171,7 +172,7 @@ for (const [html, words] of [
   test("immediate Tab tags existing words up to the line boundary: " + html, () => {
     const rich = createRichText({ DOMParser: win.DOMParser, images: { known: () => null, fromDataUrl: () => null }, ids: { id: () => "unused", docId: () => "unused" } });
     const h = fixture(html, rich.decode(html));
-    const control = startPlainTags({ ...h.ports, text: { fromHtml: rich.decode, storedHtmlFromDom: rich.storedHtmlFromDom } });
+    const control = startPlainTags({ ...h.ports, text: { ...h.ports.text, fromHtml: rich.decode, storedHtmlFromDom: rich.storedHtmlFromDom } });
     try {
       h.cell.focus();
       caretAt(h.cell.firstChild as Node, 4);

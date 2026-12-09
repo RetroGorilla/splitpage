@@ -1547,6 +1547,11 @@ export function saveTagRename(key: string | null, renamed: string): string | nul
   return result;
 }
 
+export function renameEditedOccurrence(key: string, name: string, retainLabels: (plan: TagRenamePlan) => TagRenamePlan): boolean {
+  const item = findTagByKey(key);
+  return !!item && runTagRename(item, name, name, false, retainLabels).changed;
+}
+
 function renameBlockedNotice(block: TagRenameBlock): string {
   const cat = TAG_CATEGORIES.find(c => c.id === block.label.cat);
   const label = cat ? cat.label + " " : "";
@@ -1583,7 +1588,24 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   const renaming = (ports as TagPanelPorts).view.tagRenamingKey();
   const shared = sharedRegistryLife() !== null;
   if (!shared) (ports as TagPanelPorts).view.setTagRenaming(null);
-  (ports as TagPanelPorts).undo.breakCoalescing();
+  const { wrote, changed } = runTagRename(item, clean, renamed, quiet);
+  const held = isHeld(wrote);
+  if (held) p.view.setTagRenaming(quiet ? renaming : key);
+  else if (shared) p.view.setTagRenaming(null);
+  if (!changed) {
+    p.view.setTagExpanded(previousExpanded);
+    if (notes !== null && movedNotes !== null) prep.renameNotes(movedNotes, notes);
+    if (!held && !quiet) renderProduction();
+  }
+  return { key: changed ? nextKey : key, wrote };
+}
+
+function runTagRename(
+  item: PresentedProductionEntry, clean: string, renamed: string, quiet: boolean,
+  retainLabels?: (plan: TagRenamePlan) => TagRenamePlan
+): { readonly changed: boolean; readonly wrote: TypedWrite } {
+  const p = ports as TagPanelPorts;
+  p.undo.breakCoalescing();
   let wrote: TypedWrite = "saved";
   const native = p.shared.native?.();
   const from = native ? null : registryEntry(item.cat.id, item.name), into = from && clean ? registryEntry(item.cat.id, clean) : null;
@@ -1597,7 +1619,10 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   const changed = native ? recordRename(native.renameTag(item.id, clean))
     : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
       const plan = edit.renames(tag, toName);
-      return doc => (planned = plan(doc));
+      return doc => {
+        const next = plan(doc);
+        return (planned = !next.blocked && retainLabels ? retainLabels(next) : next);
+      };
     } });
   const blocked = changed ? null : (planned as TagRenamePlan | null)?.blocked ?? null;
   if (blocked) {
@@ -1606,20 +1631,13 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   }
   const updated = changed ? (planned as TagRenamePlan | null)?.updated ?? 0 : 0;
   const cascade = changed ? (planned as TagRenamePlan | null)?.cascade ?? [] : [];
-  const held = isHeld(wrote);
-  if (held) (ports as TagPanelPorts).view.setTagRenaming(quiet ? renaming : key);
-  else if (shared) (ports as TagPanelPorts).view.setTagRenaming(null);
   if (changed) {
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    (ports as TagPanelPorts).notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
+    p.undo.breakCoalescing();
+    p.notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
       (updated ? " and updated " + updated + " mention" + (updated === 1 ? "" : "s") : "") + cascadeNotice(cascade) +
       (shortened ? " — the merged notes were shortened." : ""), shortened ? "warn" : "ok");
-  } else {
-    p.view.setTagExpanded(previousExpanded);
-    if (notes !== null && movedNotes !== null) prep.renameNotes(movedNotes, notes);
-    if (!held && !quiet) renderProduction();
   }
-  return { key: changed ? nextKey : key, wrote };
+  return { changed, wrote };
 }
 
 let openTagMenu: HTMLElement | null = null;

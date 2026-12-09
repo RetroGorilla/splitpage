@@ -496,7 +496,7 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
   return out;
 }
 
-function foldedName(s: string): string {
+export function foldedName(s: string): string {
   return foldCaseKeepLength(s.trim().replace(/\s+/g, " "));
 }
 

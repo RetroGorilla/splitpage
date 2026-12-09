@@ -66,6 +66,7 @@ export interface FlowWriterPorts {
   readonly pictures?: Pick<PictureStore, "imgHtml">;
   readonly visualInput?: (event: InputEvent, cell: HTMLElement) => void;
   readonly visualBeforeWrite?: (cell: Element) => ((selection?: CellRange | null) => void) | null;
+  readonly visualDrafting?: (cell: Element) => boolean;
   readonly visualLeave?: (cell: HTMLElement) => void;
   readonly visualKeydown?: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly clipboard?: SurfacePorts["clipboard"];

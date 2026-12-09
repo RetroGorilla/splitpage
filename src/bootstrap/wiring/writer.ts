@@ -130,15 +130,23 @@ export function mountWriterRuntimeFeature() {
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,
             visualBeforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null,
+            visualDrafting: cell => currentPlainTags()?.draftingOccurrence(cell) ?? false,
             visualInput: (event, cell) => {
+              const plain = currentPlainTags();
               maybeAutoTagShortcut(event, cell);
+              if (plain?.draftingOccurrence(cell)) {
+                plain.maybeOpen(event, cell);
+                plain.refresh();
+                return;
+              }
               maybeCaptureBroll(event, cell);
-              currentPlainTags()?.maybeOpen(event, cell);
-              currentPlainTags()?.refresh();
+              plain?.maybeOpen(event, cell);
+              plain?.refresh();
               currentWhoList()?.maybeOpen(event, cell);
               updateTagGhost(cell);
             },
             visualLeave: cell => {
+              if (currentPlainTags()?.finishEditing(cell)) return;
               if (nativeEditorActive()) return;
               currentWhoList()?.cancel();
               if (currentPlainTags()?.isOpen(cell)) currentPlainTags()?.close();
@@ -156,7 +164,8 @@ export function mountWriterRuntimeFeature() {
               }
               if (acceptGhostOnTab(event, tagGhost?.cellEl === cell, acceptTagGhost)) return true;
               if (plain?.isOpen(cell) && plainTagKeydown(event, plain, () => {})) return true;
-              if (event.key === "Escape" && plain?.finishEditing()) { event.preventDefault(); event.stopPropagation(); return true; }
+              if (((event.key === "Escape" && (plain?.finishEditing(cell, true) || plain?.finishEditing())) ||
+                (event.key === "Enter" && plain?.finishEditing(cell)))) { event.preventDefault(); event.stopPropagation(); return true; }
               if (acceptGhostOnTab(event, tagGhost?.cellEl === cell, acceptTagGhost)) return true;
               return false;
             },

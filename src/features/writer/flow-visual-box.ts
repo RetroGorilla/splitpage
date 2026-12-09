@@ -22,6 +22,7 @@ export interface FlowVisualBoxPorts {
   readonly captureSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
   readonly input: (event: InputEvent, cell: HTMLElement) => void;
   readonly beforeWrite?: (cell: Element) => ((selection?: CellRange | null) => void) | null;
+  readonly drafting?: (cell: Element) => boolean;
   readonly leave: (cell: HTMLElement) => void;
   readonly keydown: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly notice: (text: string) => void;
@@ -75,6 +76,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   function save(): void {
     if (!target || !dirty || !ports.current() || composing || ports.blocked()) return;
     dirty = false;
+    if (ports.drafting?.(cell)) return;
     let next: FlowRange | null;
     saving = true;
     try { next = first && saveSelection ? saveSelection(cell.innerHTML) : ports.save(target, cell.innerHTML, first); }

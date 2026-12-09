@@ -86,6 +86,27 @@ function quickAddLamp() {
   document.getElementById("gear-close").click();
 }
 
+test("a shared script refuses a ruled mention rename through Production and restores the mention", { timeout: 10000 }, async t => {
+  const { native } = await start(t, '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>');
+  const show = t.mock.method(notices, "show", () => {});
+  const before = JSON.stringify(native.document());
+  const revision = native.revision();
+  const tag = visual().querySelector(".tag-anchor");
+  tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  const edit = document.getElementById("tag-edit-action");
+  edit.click();
+  assert.equal(tag.getAttribute("contenteditable"), "true");
+  tag.textContent = "Torch";
+  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Torch" }));
+  assert.equal(native.revision(), revision);
+  edit.click();
+  assert.equal(native.revision(), revision);
+  assert.equal(JSON.stringify(native.document()), before);
+  assert.equal(visual().querySelector(".tag-anchor").textContent, "Lamp");
+  assert.equal(native.commands.undo().kind, "unchanged");
+  assert.deepEqual(show.mock.calls.at(-1).arguments, ["This is not available in a shared session yet.", "warn"]);
+});
+
 test("shared Gear Quick Add undo keeps a peer's label and edited entry through reload", async t => {
   const { native, peer } = await start(t, "Lamp");
   quickAddLamp();

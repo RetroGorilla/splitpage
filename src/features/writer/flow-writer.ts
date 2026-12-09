@@ -147,6 +147,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     },
     input: (event, cell) => { if (isCurrent()) ports.visualInput?.(event, cell); },
     beforeWrite: cell => ports.visualBeforeWrite?.(cell) ?? null,
+    drafting: cell => ports.visualDrafting?.(cell) ?? false,
     leave: cell => { if (isCurrent()) { ports.visualLeave?.(cell); if (cell.dataset.id) surface.refreshBeat(cell.dataset.id); } },
     keydown: (event, cell) => isCurrent() && !!ports.visualKeydown?.(event, cell),
     notice: message => { ports.notice(message, "warn"); },

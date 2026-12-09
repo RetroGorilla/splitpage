@@ -8,6 +8,8 @@ import { domToPos } from "../common/cell-dom.ts";
 import { isInsideProtectedTagOrLink } from "../common/dom.ts";
 import type { PlainTagPorts } from "./ports.ts";
 
+type KeywordText = () => Pick<PlainTagPorts["text"], "fromHtml" | "storedHtmlFromDom">;
+
 export const PLAIN_TAG_KEYWORDS: Record<string, TagCategoryId> = {
   prop: "prop",
   location: "location",
@@ -68,7 +70,7 @@ export function applyPlainTag(cell: readonly Run[], from: number, to: number, ca
   return { cell: out, caret: at + p.trail, name: tagName, cat: cat };
 }
 
-export function plainTagKeywordAtCaret(cellEl: Element, text: () => PlainTagPorts["text"]) {
+export function plainTagKeywordAtCaret(cellEl: Element, text: KeywordText) {
   const sel = window.getSelection() as Selection;
   if (!sel.rangeCount || !sel.isCollapsed) return null;
   const range = sel.getRangeAt(0);
@@ -87,7 +89,7 @@ export function plainTagKeywordAtCaret(cellEl: Element, text: () => PlainTagPort
   return kw ? { node, offset, kwStart, kw } : null;
 }
 
-function charBeforeNode(cellEl: Element, node: Node, text: () => PlainTagPorts["text"]) {
+function charBeforeNode(cellEl: Element, node: Node, text: KeywordText) {
   const pos = domToPos(cellEl, node, 0);
   if (!pos) return "";
   const services = text();

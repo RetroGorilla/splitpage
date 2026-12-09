@@ -1,0 +1,53 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; window.mention=(name,words=name)=>'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="'+name+'">'+words+'</span>'; F.openFile(new File([JSON.stringify({schema:5,title:'Ruled occurrence editor',paragraphsDecided:true,productionTags:[{cat:'prop',name:'Hat'}],rows:[{id:'r1',visualText:mention('Hat'),audioText:mention('Hat','HAT')},{id:'r2',visualText:'Bring '+mention('Hat','hat'),audioText:'Second'}]})],'ruled-editor.splitpage'))
+wait F.state().title === 'Ruled occurrence editor'
+click #rows .row:nth-of-type(1) .visual-cell .tag-anchor
+wait !document.getElementById('root').getAnimations().some(a=>a.transitionProperty==='padding-right')
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+press Cap
+expect F.state().productionTags[0].name === 'Hat' && F.state().rows[0].audioText.includes('>HAT<')
+expect document.querySelector('#rows .visual-cell .tag-anchor').textContent === 'Cap'
+click #tag-edit-action
+expect F.state().productionTags[0].name === 'Cap' && [...document.querySelectorAll('#rows .tag-anchor')].every(t=>t.textContent==='Cap')
+key ctrl KeyZ
+expect F.state().productionTags[0].name === 'Hat' && F.state().rows[0].audioText.includes('>HAT<')
+key ctrl KeyY
+expect F.state().productionTags[0].name === 'Cap'
+wait !document.querySelector('#rows .row').getAnimations().length
+click #rows .row:nth-of-type(1) .audio-cell .tag-anchor
+wait !document.getElementById('tag-edit-action').hidden
+eval document.getElementById('tag-edit-action').focus()
+key Enter
+press HAT
+key Escape
+expect F.state().productionTags[0].name === 'Cap' && F.state().rows[0].audioText.includes('>Cap<')
+click #rows .row:nth-of-type(1) .audio-cell .tag-anchor
+click #tag-edit-action
+press Hat
+key Enter
+expect F.state().productionTags[0].name === 'Hat'
+click #rows .row:nth-of-type(1) .visual-cell .tag-anchor
+click #tag-edit-action
+press Scarf
+click #rows .row:nth-of-type(1) .audio-cell .tag-anchor
+expect F.state().productionTags[0].name === 'Scarf'
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+key Backspace
+eval document.getElementById('tag-edit-action').click()
+expect F.state().rows[0].audioText === '' && F.state().productionTags[0].name === 'Scarf'
+jsclick #btn-write
+wait W.on()
+wait !document.querySelector('#writer .writer-scroll').getAnimations().some(a=>a.id==='flow-stage')
+eval W.openVisual('r2')
+wait document.querySelector('.wr-flow-visual-text .tag-anchor') !== null
+click .wr-flow-visual-text .tag-anchor
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+press Beanie
+expect F.state().productionTags[0].name === 'Scarf'
+click .wr-flow-visual-close
+expect F.state().productionTags[0].name === 'Beanie' && F.state().rows[0].visualText.includes('>Beanie<') && F.state().rows[1].visualText.includes('>Beanie<')
+quit

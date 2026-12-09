@@ -814,10 +814,16 @@ and the note for the open tag instead.
 To label words inside a finished tag, click or tap it and choose **Edit tag**.
 Only that occurrence opens for editing. Select its inner words and use **Tag**
 and a category, or place the caret inside and type a bracket or keyword tag.
-**Done** protects the occurrence again. <kbd>Esc</kbd> first dismisses any
-suggestion, then cancels an unfinished tag, then acts like Done. Clicking
-outside the cell also finishes editing. Edits are undoable; opening an occurrence
-does not rename its production item or open its other occurrences.
+**Done** protects the occurrence again. Clicking outside the cell also
+finishes editing. For Cast, Prop, Gear and Location, <kbd>Enter</kbd> finishes
+the edit too. Changing the words renames the production item and updates its
+other occurrences. One Undo takes back the edit and the rename together.
+Changing only the letter case keeps the item's name, and deleting all the
+words removes just that occurrence. Music/SFX and VFX keep their separate names.
+
+<kbd>Esc</kbd> first dismisses any suggestion, then cancels an unfinished tag.
+It then cancels a Cast, Prop, Gear or Location occurrence edit, or closes a
+Music/SFX or VFX occurrence editor and keeps the edit.
 
 Each label keeps its own category colour; an enclosing tag has an outline
 around its children. Each also has its own status, owner and notes in the

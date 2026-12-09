@@ -11,6 +11,7 @@ import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { PlainTagMount, PlainTagPorts, TagCaretRefusal } from "./ports.ts";
 import { showToolbarTagPicker } from "./toolbar-picker.ts";
 import { createTagOccurrenceEditor } from "./occurrence-editor.ts";
+import { editOccurrenceClipboard, openOccurrenceDraft } from "./occurrence-draft.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { hintEl, hintPlaceAt, writeHint } from "./plain-tag-hint.ts";
 import { applyPlainTag, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
@@ -209,7 +210,7 @@ function chooseCategory(cat: string | null): boolean {
       };
     });
     tagPorts().undo.breakCoalescing();
-    if (done) plainTaggedListeners.slice().forEach(listener => { listener(); });
+    if (done && !occurrence?.drafting(saved.cellEl)) plainTaggedListeners.slice().forEach(listener => { listener(); });
     return true;
   }
   const keyword = (cat === "sound" ? "sfx" : cat) + ":";
@@ -281,7 +282,7 @@ function notePlainTagInput(cellEl: Element): void {
   const html = tagPorts().text.storedHtmlFromDom(cellEl.innerHTML.replace(ZWSP_RE, ""));
   if (toHtml(tagPorts().text.fromHtml(html)) === o.silent.initialHtml) return;
   o.silent.pending = false;
-  tagPorts().undo.breakCoalescing();
+  if (!occurrence?.drafting(cellEl)) tagPorts().undo.breakCoalescing();
 }
 
 function restorePlainTag(cellEl: Element): (() => void) | null {
@@ -318,9 +319,10 @@ function beforePlainTagWrite(cellEl: Element): ((selection?: CellRange | null) =
   const restoreOccurrence = occurrence?.beforeWrite(cellEl);
   const restoreDraft = restorePlainTag(cellEl);
   if (!restoreOccurrence && !restoreDraft) return null;
+  const drafting = occurrence?.drafting(cellEl);
   return selection => {
     restoreOccurrence?.();
-    if (selection) setCellSelection(cellEl, selection.from, selection.to);
+    if (selection && !drafting) setCellSelection(cellEl, selection.from, selection.to);
     restoreDraft?.();
   };
 }
@@ -538,6 +540,7 @@ function commitPlainTag(o: OpenPlainTag, to: number | null, typed: string, lead:
     return { cell: res.cell, sel: { from: res.caret, to: res.caret }, records: { tags: [{ cat: o.cat, name: res.name }] } };
   });
   if (!done) { unwrap(o); return; }
+  if (occurrence?.drafting(o.cellEl)) return;
   plainTaggedListeners.slice().forEach(function (listener) { listener(); });
 }
 
@@ -547,13 +550,19 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
   return {
     mountEditing: () => {
       occurrence?.dispose();
-      const editor = createTagOccurrenceEditor(cell => {
-        const selection = cellSelection(cell);
-        const model = given.text.fromHtml(given.text.storedHtmlFromDom(cell.innerHTML));
-        openCategoryAtCaret(cell, selection ? marksAt(model, selection.from) : {});
-      }, () => { if (plainTagOpen()) closePlainTag(); given.undo.breakCoalescing(); }, () => {
-        given.undo.breakCoalescing();
-        given.panels.closeIfOverlayingScript("production-panel");
+      const editor = createTagOccurrenceEditor({
+        choose: cell => {
+          const selection = cellSelection(cell);
+          const model = given.text.fromHtml(given.text.storedHtmlFromDom(cell.innerHTML));
+          openCategoryAtCaret(cell, selection ? marksAt(model, selection.from) : {});
+        },
+        settle: cell => { if (plainTagOpen(cell)) closePlainTag(); given.undo.breakCoalescing(); },
+        prepare: () => {
+          given.undo.breakCoalescing();
+          given.panels.closeIfOverlayingScript("production-panel");
+        },
+        draft: (cell, tag) => openOccurrenceDraft(given, cell, tag),
+        clipboard: (cell, data, cut) => editOccurrenceClipboard(given, cell, data, cut)
       });
       occurrence = editor;
       return () => {
@@ -569,7 +578,13 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
     maybeOpen: maybeOpenPlainTag,
     refresh: refreshPlainTag,
     beforeWrite: beforePlainTagWrite,
-    finishEditing: () => occurrence?.finish() ?? false,
+    finishEditing: (cell, cancel) => {
+      if (cell && !occurrence?.drafting(cell)) return false;
+      const finished = occurrence?.finish(cancel) ?? false;
+      if (finished) given.undo.breakCoalescing();
+      return finished;
+    },
+    draftingOccurrence: cell => occurrence?.drafting(cell) ?? false,
     noteInput: notePlainTagInput,
     cancel: cancelPlainTag,
     close: closePlainTag,
