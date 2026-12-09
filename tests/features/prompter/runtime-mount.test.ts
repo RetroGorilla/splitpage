@@ -285,8 +285,14 @@ for (const filter of ["no filter", "Skip filmed", "Hide filmed"] as const) {
       runtime.onViewChange(rebuilt);
       const before = frame.mock.callCount();
       h.reader.replace(rows([{ id: "a", audioText: "One." }, { id: "b", audioText: "Two.", status: "shot" }]));
-      hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, cells: [{ rowId: "b", field: "status" }] } });
-      for (const call of frame.mock.calls.slice(before)) call.arguments[0](0);
+      const listener = hear as SessionListener | null;
+      assert.ok(listener);
+      listener({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, cells: [{ rowId: "b", field: "status" }] } });
+      for (const call of frame.mock.calls.slice(before)) {
+        const rebuild = call.arguments[0];
+        assert.ok(rebuild);
+        rebuild(0);
+      }
       assert.equal(rebuilt.mock.callCount(), filter === "no filter" ? 0 : 1);
       assert.equal(/Two\./.test(content()), filter === "no filter");
     } finally { runtime.dispose(); }
@@ -346,7 +352,9 @@ for (const mode of ["paused", "playing", "mirrored"] as const) {
       assert.deepEqual(r.readingLine(), ["w28", "w29", "w30", "w31"]);
       if (mode === "playing") {
         r.runtime.setPrompterPlaying(true);
-        r.frame.mock.calls.at(-1)?.arguments[0](0);
+        const tick = r.frame.mock.calls.at(-1)?.arguments[0];
+        assert.ok(tick);
+        tick(0);
       }
 
       r.click("pp-size-up");
