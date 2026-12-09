@@ -169,6 +169,16 @@ test("bulkTagCell tags every free occurrence and counts those already tagged", (
   assert.deepEqual([counted.hits, counted.inTags, counted.skipped], [1, 0, 1], "a whole word inside a link is skipped");
 });
 
+test("with Match case, a folded candidate of the wrong case never consumes the words an exact match needs (#2011)", () => {
+  for (const [before, needle] of [["κωστασ ", "κωστας κωστας"], ["mug ", "Mug Mug"]] as const) {
+    const html = cells.html([T(before + needle)]);
+    assert.deepEqual(bulkTagCell(html, needle, "cast", needle, true, false, tagReaders, NO_MEDIA), {
+      hits: 1, inTags: 0, skipped: 0, html: toHtml([T(before), tag("cast", needle, needle)])
+    }, needle);
+    assert.deepEqual(bulkTagCell(html, needle, "cast", needle, true, true, tagReaders, NO_MEDIA), { hits: 1, inTags: 0, skipped: 0, html }, needle);
+  }
+});
+
 test("a cell holding media is tagged through the media writer, which can refuse", () => {
   const cell = [T("kettle and kettle")];
   const picture: Run = { atom: "image", ref: { sha256: "a".repeat(64) }, text: "", marks: {} };
