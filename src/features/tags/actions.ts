@@ -83,6 +83,6 @@ export function tagComposerActions(current: () => PlainTagControl | null, notice
       if (refusal) notices.show(CARET_REFUSAL_NOTICE[refusal], "warn");
       return;
     }
-    openTagComposer(fields("tag-selection", input, ["rowId", "field", "quotedText"], ["occurrenceIndex"]) as Parameters<typeof openTagComposer>[0]);
+    openTagComposer(fields("tag-selection", input, ["rowId", "field", "quotedText", "cellText"], ["from", "to"]) as Parameters<typeof openTagComposer>[0]);
   })];
 }

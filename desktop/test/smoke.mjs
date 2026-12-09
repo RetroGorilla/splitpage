@@ -3139,7 +3139,8 @@ async function caseShareScript(target, fixturesDir) {
     await waitForRows(cdp);
     await poll(cdp, "window.__splitpageFormats.state().title === 'Sharing fixture'");
     const sourceId = await evalPage(cdp, "window.__splitpageFormats.state().docId");
-    const standaloneToolbar = await evalPage(cdp, "Array.from(document.querySelector('.topbar .toolbar').children, node => node.id)");
+    const toolbarChildren = "Array.from(document.querySelector('.topbar .toolbar').children, node => node.id || '.' + node.classList[0])";
+    const standaloneToolbar = await evalPage(cdp, toolbarChildren);
     record(tag + ": the standalone toolbar has no collaboration controls", !standaloneToolbar.includes("shared-pill"));
     await evalPage(cdp, "document.querySelector('#btn-file').click()");
     const available = await evalPage(cdp, "!!document.querySelector('#file-menu [data-file-action=share-script]:not([hidden])')");
@@ -3203,9 +3204,12 @@ async function caseShareScript(target, fixturesDir) {
     await evalPage(cdp, "document.querySelector('[data-share=close]').click(); document.querySelector('#btn-file').click()");
     record(tag + ": the File menu hides sharing once the tab is shared",
       await evalPage(cdp, "document.querySelector('[data-file-action=share-script]') === null"));
-    record(tag + ": the Shared pill is the only toolbar addition",
-      JSON.stringify((await evalPage(cdp, "Array.from(document.querySelector('.topbar .toolbar').children, node => node.id)"))
-        .filter(id => id !== "shared-pill")) === JSON.stringify(standaloneToolbar));
+    const sharedToolbar = await evalPage(cdp, toolbarChildren);
+    const pillAt = sharedToolbar.indexOf("shared-pill");
+    const sharedAdditionsOk = pillAt >= 0 && sharedToolbar[pillAt + 1] === ".shared-avatars" &&
+      JSON.stringify(sharedToolbar.toSpliced(pillAt, 2)) === JSON.stringify(standaloneToolbar);
+    record(tag + ": the Shared pill and its people icons are the only toolbar additions", sharedAdditionsOk,
+      sharedAdditionsOk ? "" : "standalone " + JSON.stringify(standaloneToolbar) + ", shared " + JSON.stringify(sharedToolbar));
     record(tag + ": the shared File menu offers the requested actions and hides standalone saving controls", await evalPage(cdp,
       `(() => {
         const item = id => document.querySelector('#file-menu [data-file-action="' + id + '"]');

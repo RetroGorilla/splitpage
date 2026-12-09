@@ -16,7 +16,6 @@ import type { SceneView } from "../../application/editing/scene-view.ts";
 import type { TagPanelState } from "../../application/tag-panel-state.ts";
 import type { TextServices } from "../../application/text/services.ts";
 import type { IdSource } from "../../core/document/ports.ts";
-import type { TagWrite } from "../../core/production/tags.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import type { Run } from "../../core/text/runs.ts";
 
@@ -65,6 +64,5 @@ export interface RowsRenderPorts {
     readonly stats: () => { derived: number; flushes: number };
     readonly resetStats: () => void;
     readonly scan: () => void;
-    readonly occurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean) => TagWrite;
   };
 }

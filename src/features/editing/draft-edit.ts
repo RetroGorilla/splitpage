@@ -1,4 +1,5 @@
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
+import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { isDraftBox } from "./cell-page.ts";
 import { clamp, clampRange, deleteRange, insertCell, insertText, markThroughout, setMark } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -320,7 +321,13 @@ export function noteDraftFocus(box: Element) {
 
 export function pasteIntoDraft(box: Element, html: string, text: string, fromPaste = true) {
   const textPort = (ports as DraftEditPorts).text;
-  const clean = html ? textPort.sanitizeHtml(html) : "";
+  let source = html;
+  if (html && fromPaste) {
+    const body = textPort.inertBody(html);
+    tidyClipboardHtml(body);
+    source = body.innerHTML;
+  }
+  const clean = source ? textPort.sanitizeHtml(source) : "";
   if (!clean && !text) return null;
   return editDraft(box, function (cell, sel, media) {
     const r = sel ? clampRange(cell, sel.from, sel.to) : { from: cellLength(cell), to: cellLength(cell) };

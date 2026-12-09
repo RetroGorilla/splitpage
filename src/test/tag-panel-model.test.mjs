@@ -223,8 +223,11 @@ test("tagging: the rules, one by one", () => {
   assert.deepEqual(tagged("red <strong>mug</strong>", "red mug"), ["0:7"]);
   assert.deepEqual(tagged('red <span class="cmt-anchor" data-cmt="c1">mug</span>', "red mug"), []);
   assert.deepEqual(tagged('<span class="cmt-anchor" data-cmt="c1">a red mug</span>', "red mug"), ["2:9"]);
-  assert.deepEqual(tagged("mug, mug, mug", "mug", 1), ["5:8"]);
-  assert.deepEqual(tagged("mug, mug, mug", "mug", 3), []);
+  assert.deepEqual(tagged("mug, mug, mug", "mug", { from: 5, to: 8 }), ["5:8"]);
+  assert.deepEqual(tagged("mug, mug, mug", "mug", { from: 4, to: 9 }), ["5:8"]);
+  assert.deepEqual(tagged("mug, mug, mug", "mug", { from: 6, to: 13 }), ["10:13"]);
+  assert.deepEqual(tagged("mug, mugs, mug", "mug", { from: 5, to: 8 }), []);
+  assert.deepEqual(tagged('mug, <a href="https://e.x/">mug</a>, mug', "mug", { from: 5, to: 8 }), []);
   assert.deepEqual(tagFieldOccurrences("mug, mug", "mug", "prop", "Zz", true), { hits: 2, html: "mug, mug" });
 });
 
