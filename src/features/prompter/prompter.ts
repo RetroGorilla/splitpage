@@ -37,6 +37,7 @@ type PrompterDoc = Pick<DocumentView, "rows"> & {
 };
 type PromptWord = { el: HTMLElement; norm: string };
 type BeatEnd = { readonly wordTop: number; readonly guideTop: number };
+type ReadingAnchor = { readonly pos: number; readonly edge: "start" | "end" | null };
 type BeatFindMatch = { readonly word: number; readonly range: Range | null };
 type BeatView = { html: string; words: number };
 type BeatEntry = { id: string; cell: Run[]; view: BeatView | null };
@@ -74,6 +75,7 @@ interface PrompterState {
   rundownBlockIndex: number[];
   paintedBeat: number;
   promptLinePx: number;
+  readingAnchor: ReadingAnchor | null;
   prompterWakeLock: WakeLockSentinel | null;
   beatRowIds: string[];
   beatScenes: string[];
@@ -113,6 +115,7 @@ function freshState(): PrompterState {
     rundownBlockIndex: [],
     paintedBeat: -2,
     promptLinePx: 60 * 1.42,
+    readingAnchor: null,
     prompterWakeLock: null,
     beatRowIds: [],
     beatScenes: [],
@@ -170,9 +173,13 @@ export function trimPrompterCell(cell: CellInput): Run[] {
 }
 
 
+function filtersShot(): boolean {
+  return ports.state.skipsShot() || ports.viewFlags.hideShot();
+}
+
 export function buildPrompterContent(): void {
   cancelBeatRebuild();
-  const skippingShot = ports.state.skipsShot() || ports.viewFlags.hideShot();
+  const skippingShot = filtersShot();
   const doc = ports.document.current() as PrompterDoc;
   const membership = new Map<string, number>();
   flowOf({ ...doc, comments: [] }).forEach((block, index) => {
@@ -218,6 +225,7 @@ export function buildPrompterContent(): void {
   });
   state.wordCursor = -1;
   state.speakCursor = -1;
+  state.readingAnchor = null;
 
   state.beatRowIds = [];
   state.beatScenes = [];
@@ -302,6 +310,39 @@ function readingPosition(scroller: HTMLElement): number {
   return lo + frac * (next - lo);
 }
 
+function guideAtPosition(pos: number): number {
+  const words = state.promptWords;
+  const n = words.length;
+  const at = Math.min(Math.max(0, Math.floor(pos)), n - 1);
+  const top = (words[at] as PromptWord).el.offsetTop;
+  let lo = 0, hi = at, mid: number;
+  while (lo < hi) {
+    mid = (lo + hi) >> 1;
+    if ((words[mid] as PromptWord).el.offsetTop >= top - state.promptLinePx / 2) hi = mid; else lo = mid + 1;
+  }
+  let next = at + 1, end = n;
+  while (next < end) {
+    mid = (next + end) >> 1;
+    if ((words[mid] as PromptWord).el.offsetTop > top + 0.5) end = mid; else next = mid + 1;
+  }
+  const nextTop = next < n ? (words[next] as PromptWord).el.offsetTop : top + state.promptLinePx;
+  const frac = Math.min(1, Math.max(0, (pos - lo) / (next - lo)));
+  return top + frac * (nextTop - top);
+}
+
+function readingAnchor(scroller: HTMLElement, pos: number): ReadingAnchor {
+  const top = scroller.scrollTop;
+  const edge = top <= 0 ? "start" : top + scroller.clientHeight >= scroller.scrollHeight - 2 ? "end" : null;
+  return { pos, edge };
+}
+
+function returnToReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor | null): void {
+  if (!anchor || !state.promptWords.length) return;
+  if (anchor.edge === "start") scroller.scrollTop = 0;
+  else if (anchor.edge === "end") scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+  else scroller.scrollTop = Math.max(0, guideAtPosition(anchor.pos) - scroller.clientHeight / 2);
+}
+
 function beatAtWord(pos: number): number {
   const w = Math.min(Math.floor(pos), state.promptWords.length - 1);
   let lo = 0, hi = state.beatWordEnd.length - 1;
@@ -320,8 +361,10 @@ export function updatePrompterStatus(): void {
   if (!ports.state.isOpen()) return;
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
   let beat = -1, elapsed = 0;
+  state.readingAnchor = null;
   if (state.promptWords.length && state.beatRowIds.length) {
     const pos = readingPosition(scroller);
+    state.readingAnchor = readingAnchor(scroller, pos);
     beat = beatAtWord(pos);
     const span = (state.beatWordEnd[beat] as number) - (state.beatWordStart[beat] as number);
     const into = span > 0 ? Math.min(1, Math.max(0, (pos - (state.beatWordStart[beat] as number)) / span)) : 0;
@@ -452,6 +495,11 @@ function refreshBeatEnd(scroller?: HTMLElement): void {
 }
 
 function updatePrompterLayout(): void {
+  keepReadingPlace(state.readingAnchor);
+}
+
+function keepReadingPlace(anchor: ReadingAnchor | null): void {
+  if (ports.state.isOpen()) returnToReadingAnchor(document.getElementById("prompter-scroll") as HTMLElement, anchor);
   updatePrompterStatus();
   refreshBeatEnd();
 }
@@ -610,7 +658,7 @@ function cancelBeatRebuild(): void {
 function hearBeatChange(change: ChangeSet): void {
   if (change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0) {
     rebuildForBeatChange();
-  } else if (beatRebuildFrame === null && change.cells.some((cell) => cell.field === "audioText" || cell.field === "status")) {
+  } else if (beatRebuildFrame === null && change.cells.some((cell) => cell.field === "audioText" || (cell.field === "status" && filtersShot()))) {
     beatRebuildFrame = requestAnimationFrame(() => {
       beatRebuildFrame = null;
       rebuildForBeatChange();
@@ -741,10 +789,12 @@ function prompterTick(ts: number): void {
 
 export function applyPrompterSize(): void {
   const size = Number((document.getElementById("pp-size") as HTMLInputElement).value);
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  const anchor = ports.state.isOpen() && state.promptWords.length ? readingAnchor(scroller, readingPosition(scroller)) : null;
   (document.getElementById("prompter") as HTMLElement).style.setProperty("--pp-size", size + "px");
   state.promptLinePx = size * 1.42;
   setText(document.getElementById("pp-size-value"), String(size));
-  updatePrompterLayout();
+  keepReadingPlace(anchor);
 }
 
 const PROMPTER_SIZE_DEFAULT = 60;

@@ -1,0 +1,66 @@
+# Teleprompter keeps the reader's place when the text size or the window changes:
+# the line being read stays on the reading line after A+ / A- and a resize,
+# paused, playing and mirrored, and the very start and end of the script stay put.
+# window.__onLine() is true while the word "zebra" sits on the line at the reading line.
+
+open
+viewport 1280 800
+sleep 800
+
+caret #rows .row:nth-of-type(1) .audio-cell .cell-editable
+press The opening lines of this script run on for a good while so that the teleprompter has plenty to scroll through. Each sentence adds a few more words and pushes the ending further down the page. We keep going with more plain words about cameras and lights and the crew waiting by the door. Somewhere in the middle the reader reaches the zebra and keeps reading past it without stopping. After that the script carries on with more lines about the weather and the road and the long drive home. A few more sentences make sure the text wraps across many lines at every size the prompter offers. The final words close things out.
+sleep 500
+
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+sleep 300
+eval (function(){ window.__zebra = function () { return Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra'; }); }; window.__onLine = function () { var s = document.getElementById('prompter-scroll'); var guide = s.scrollTop + s.clientHeight / 2; var w = window.__zebra(); var line = parseFloat(document.getElementById('prompter').style.getPropertyValue('--pp-size')) * 1.42; return w.offsetTop <= guide + 1 && guide < w.offsetTop + line; }; return true; })()
+
+# --- the very start stays at the start ------------------------------------------
+expect document.getElementById('prompter-scroll').scrollTop == 0
+jsclick #pp-size-up
+sleep 200
+expect document.getElementById('prompter-scroll').scrollTop == 0
+
+# --- paused: A+ and A- keep the zebra's line on the reading line ----------------
+eval (function(){ var s = document.getElementById('prompter-scroll'); s.scrollTop = window.__zebra().offsetTop - s.clientHeight / 2 + 10; return s.scrollTop; })()
+sleep 200
+expect window.__onLine() == true
+expect (function(){ var b = document.getElementById('pp-size-up'); b.click(); b.click(); b.click(); return window.__onLine(); })() == true
+sleep 200
+expect (function(){ var b = document.getElementById('pp-size-down'); for (var i = 0; i < 6; i++) b.click(); return window.__onLine(); })() == true
+sleep 200
+
+# --- mirrored and flipped: a narrower window keeps the place --------------------
+jsclick #pp-mirror
+jsclick #pp-flip
+sleep 200
+viewport 900 800
+sleep 400
+expect window.__onLine() == true
+viewport 1280 700
+sleep 400
+expect window.__onLine() == true
+
+# --- playing: A+ keeps the place and playback goes on ---------------------------
+eval (function(){ var s = document.getElementById('prompter-scroll'); s.scrollTop = window.__zebra().offsetTop - s.clientHeight / 2 + 10; return s.scrollTop; })()
+sleep 200
+jsclick #pp-play
+sleep 200
+expect (function(){ var b = document.getElementById('pp-size-up'); b.click(); b.click(); return window.__onLine(); })() == true
+expect document.getElementById('pp-play').classList.contains('is-active') == true
+jsclick #pp-play
+sleep 200
+
+# --- the very end stays at the end ----------------------------------------------
+eval (function(){ var s = document.getElementById('prompter-scroll'); s.scrollTop = s.scrollHeight; return s.scrollTop; })()
+sleep 200
+expect (function(){ document.getElementById('pp-size-up').click(); var s = document.getElementById('prompter-scroll'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 2; })() == true
+viewport 1000 700
+sleep 400
+expect (function(){ var s = document.getElementById('prompter-scroll'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 2; })() == true
+
+jsclick #pp-mirror
+jsclick #pp-flip
+jsclick #pp-close
+quit

@@ -268,6 +268,128 @@ test("Skip filmed drops a beat a peer marks Filmed while Present is open, and th
   } finally { runtime.dispose(); }
 });
 
+for (const filter of ["no filter", "Skip filmed", "Hide filmed"] as const) {
+  test("A beat marked Filmed rebuilds Present only while a filter reads the mark (" + filter + ")", { timeout: 5000 }, (t) => {
+    harness();
+    const rows = (list: { id: string; audioText: string; status?: string }[]) => migrateRows({ rows: list }, fakeMigration().ports);
+    const h = fakePrompterPorts(rows([{ id: "a", audioText: "One." }, { id: "b", audioText: "Two." }]));
+    let hear: SessionListener | null = null;
+    const runtime = startPrompter({ ...h.ports, viewFlags: { hideShot: () => filter === "Hide filmed" },
+      document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } } });
+    const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    const content = () => document.getElementById("prompter-content")?.textContent ?? "";
+    try {
+      runtime.setSkipShot(filter === "Skip filmed");
+      runtime.openPrompter();
+      const rebuilt = t.mock.fn();
+      runtime.onViewChange(rebuilt);
+      const before = frame.mock.callCount();
+      h.reader.replace(rows([{ id: "a", audioText: "One." }, { id: "b", audioText: "Two.", status: "shot" }]));
+      hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, cells: [{ rowId: "b", field: "status" }] } });
+      for (const call of frame.mock.calls.slice(before)) call.arguments[0](0);
+      assert.equal(rebuilt.mock.callCount(), filter === "no filter" ? 0 : 1);
+      assert.equal(/Two\./.test(content()), filter === "no filter");
+    } finally { runtime.dispose(); }
+  });
+}
+
+function reflowHarness(t: TestContext) {
+  const h = harness();
+  const words = Array.from({ length: 60 }, (_, i) => "w" + i);
+  h.reader.replace(migrateRows({ rows: [{ id: "a", audioText: words.join(" ") }] }, fakeMigration().ports));
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  const prompter = document.getElementById("prompter") as HTMLElement;
+  const rendered = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  const layout = { width: 1200, height: 400 };
+  const size = () => parseFloat(prompter.style.getPropertyValue("--pp-size")) || 60;
+  const line = () => size() * 1.42;
+  const perLine = () => Math.max(1, Math.floor(layout.width / (size() * 5)));
+  const lineOf = (index: number) => Math.floor(index / perLine());
+  const lineTop = (row: number) => layout.height / 2 + Math.round(row * line());
+  const topOf = (index: number) => lineTop(lineOf(index));
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+    return topOf(rendered().indexOf(this));
+  });
+  const scrollHeight = () => layout.height + Math.round((lineOf(words.length - 1) + 1) * line()) - 1;
+  let scrollTop = 0;
+  Object.defineProperties(scroller, {
+    clientHeight: { get: () => layout.height },
+    scrollHeight: { get: scrollHeight },
+    scrollTop: {
+      get: () => scrollTop,
+      set: (value: number) => { scrollTop = Math.max(0, Math.min(scrollHeight() - layout.height, value)); }
+    }
+  });
+  const readingLine = () => {
+    const guide = scrollTop + layout.height / 2;
+    return rendered().filter((_, i) => topOf(i) <= guide && guide < lineTop(lineOf(i) + 1)).map((word) => word.textContent);
+  };
+  const scrollTo = (top: number) => {
+    scroller.scrollTop = top;
+    scroller.dispatchEvent(new win.Event("scroll") as Event);
+  };
+  const click = (id: string) => (document.getElementById(id) as HTMLElement).click();
+  const dispose = () => { mounted.dispose(); runtime.dispose(); };
+  return { runtime, frame, scroller, layout, topOf, readingLine, scrollTo, click, dispose, end: () => scrollHeight() - layout.height };
+}
+
+for (const mode of ["paused", "playing", "mirrored"] as const) {
+  test("Present keeps the line being read at the reading line when the text size or window changes (" + mode + ")", { timeout: 5000 }, (t) => {
+    const r = reflowHarness(t);
+    try {
+      r.runtime.openPrompter();
+      if (mode === "mirrored") { r.runtime.setPrompterMirror(true); r.runtime.setPrompterFlip(true); }
+      r.scrollTo(r.topOf(28) + 43 - 200);
+      assert.deepEqual(r.readingLine(), ["w28", "w29", "w30", "w31"]);
+      if (mode === "playing") {
+        r.runtime.setPrompterPlaying(true);
+        r.frame.mock.calls.at(-1)?.arguments[0](0);
+      }
+
+      r.click("pp-size-up");
+      r.click("pp-size-up");
+      assert.deepEqual(r.readingLine(), ["w30", "w31", "w32"]);
+
+      r.layout.width = 700;
+      win.dispatchEvent(new win.Event("resize"));
+      assert.deepEqual(r.readingLine(), ["w30", "w31"]);
+
+      for (let i = 0; i < 4; i++) r.click("pp-size-down");
+      assert.ok(r.readingLine().includes("w30"), "reading line after A-: " + r.readingLine().join(" "));
+      assert.equal(r.runtime.playing(), mode === "playing");
+    } finally {
+      r.runtime.setPrompterMirror(false);
+      r.runtime.setPrompterFlip(false);
+      r.dispose();
+    }
+  });
+}
+
+test("Present stays at the very start and the very end of the script when the text size or window changes", { timeout: 5000 }, (t) => {
+  const r = reflowHarness(t);
+  try {
+    r.runtime.openPrompter();
+    assert.equal(r.scroller.scrollTop, 0);
+    r.click("pp-size-up");
+    r.layout.width = 700;
+    win.dispatchEvent(new win.Event("resize"));
+    assert.equal(r.scroller.scrollTop, 0);
+    assert.deepEqual(r.readingLine(), ["w0", "w1"]);
+
+    r.scrollTo(r.end());
+    r.click("pp-size-up");
+    assert.equal(r.scroller.scrollTop, r.end());
+    r.layout.width = 1200;
+    win.dispatchEvent(new win.Event("resize"));
+    assert.equal(r.scroller.scrollTop, r.end());
+    r.click("pp-size-down");
+    assert.equal(r.scroller.scrollTop, r.end());
+  } finally { r.dispose(); }
+});
+
 test("A peer edit in the cued beat keeps the word on the reading line", { timeout: 5000 }, (t) => {
   const first = { id: "a", audioText: "First." };
   const beat = { id: "b", audioText: "Once we reach this point we stop." };
