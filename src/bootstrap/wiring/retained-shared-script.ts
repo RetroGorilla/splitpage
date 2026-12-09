@@ -93,9 +93,10 @@ let activeSessionToken = 0;
 
 function trackClosing(name: string, closed: Promise<unknown>): void {
   closingCopies.set(name, closed);
-  void closed.then(() => {
+  const clear = () => {
     if (closingCopies.get(name) === closed) closingCopies.delete(name);
-  });
+  };
+  void closed.then(clear, clear);
 }
 
 export interface RetainedSharedScript {
@@ -299,7 +300,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
     const refusal = await ports.prepare?.();
     if (refusal) return refusal;
     signal?.throwIfAborted();
-    await closingCopies.get(name);
+    await closingCopies.get(name)?.catch(() => {});
     signal?.throwIfAborted();
     const replica = await (opening = store.open(name, { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true }));
     if (replica.kind === "opened") prepared.replica = replica;
