@@ -44,7 +44,7 @@ async function settle(): Promise<void> {
   await new Promise<void>((resolve) => { setImmediate(resolve); });
 }
 
-function setup(t: TestContext) {
+function setup(t: TestContext, existingMarks = 0) {
   const parsed = new win.DOMParser().parseFromString(page, "text/html");
   const modal = parsed.getElementById("annotate-modal");
   assert.ok(modal);
@@ -64,7 +64,19 @@ function setup(t: TestContext) {
   const store = fakePictures();
   const ref = store.pictures.intern(new Uint8Array([1]));
   assert.ok(ref);
-  const reader = fakeDocument(migrateRows({ schema: 2, rows: [{ id: "r1", imageRef: ref }] }, fakeMigration({ [ref.sha256]: ref }).ports));
+  const row: Record<string, unknown> = { id: "r1", imageRef: ref };
+  const refs = { [ref.sha256]: ref };
+  if (existingMarks) {
+    const flattened = store.pictures.intern(new Uint8Array([3]));
+    assert.ok(flattened);
+    refs[flattened.sha256] = flattened;
+    row.imageRef = flattened;
+    row.imageAnnotation = { imageRef: ref, marks: [
+      { kind: "text", color: "#e5383b", size: 0.045, x: 0, y: 0, text: "Existing label" },
+      ...Array.from({ length: existingMarks - 1 }, () => ({ kind: "pen", color: "#e5383b", width: 0.008, points: [0.8, 0.8] }))
+    ] };
+  }
+  const reader = fakeDocument(migrateRows({ schema: 2, rows: [row] }, fakeMigration(refs).ports));
   const notices = fakeNotices();
   const ownership = fakeOwnership();
   const edits: { rowId: string; message: string; row: DocumentRow }[] = [];
@@ -145,6 +157,50 @@ test("drawing, local undo and redo save through picture storage and cell editing
   } finally {
     h.dispose();
   }
+});
+
+test("the annotator saves all 500 visible marks and refuses another stroke", { timeout: 5000 }, async (t) => {
+  const h = setup(t, 499);
+  t.after(h.dispose);
+  h.mount();
+  await h.loaded();
+  pointer("pointerdown", 40);
+  pointer("pointerup", 40);
+  assert.equal(win.__annotateTest?.state()?.marks.length, 500);
+  pointer("pointerdown", 50);
+  pointer("pointerup", 50);
+  const visible = win.__annotateTest?.state()?.marks;
+  assert.equal(visible?.length, 500);
+  click("annotate-done");
+  await settle();
+  const saved = h.edits[0];
+  assert.ok(saved);
+  assert.deepEqual(rowSlots(saved.row)[0]?.annotation?.marks, visible);
+});
+
+test("a full annotation shows the limit and allows edits to existing labels", { timeout: 5000 }, async (t) => {
+  const h = setup(t, 500);
+  t.after(h.dispose);
+  h.mount();
+  await h.loaded();
+  const full = win.__annotateTest?.state()?.marks;
+  win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "h", cancelable: true }));
+  pointer("pointerdown", 50);
+  pointer("pointerup", 50);
+  assert.match(element("annotate-status").textContent ?? "", /500 marks/);
+  assert.equal(win.__annotateTest?.state()?.marks.length, full?.length);
+  win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "t", cancelable: true }));
+  pointer("pointerdown", 50);
+  pointer("pointerup", 50);
+  assert.equal(win.document.querySelector(".annotate-textbox"), null);
+  pointer("pointerdown", 1);
+  pointer("pointerup", 1);
+  const box = win.document.querySelector<HTMLTextAreaElement>(".annotate-textbox");
+  assert.ok(box);
+  box.value = "Edited label";
+  click("annotate-cancel");
+  assert.equal(element("annotate-cancel").textContent, "Discard changes?");
+  win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "p", cancelable: true }));
 });
 
 test("late encoding loses document ownership and never edits the replacement", async (t) => {

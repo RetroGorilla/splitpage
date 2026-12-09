@@ -330,6 +330,14 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     root = null;
   }
 
+  function reset(): void {
+    release();
+    renaming = null;
+    armed = null;
+  }
+
+  const stopReplaced = ports.document.onReplaced(reset);
+
   function inspect(host: HTMLElement, key: string): void {
     release();
     const win = host.ownerDocument.defaultView;
@@ -359,6 +367,6 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   return Object.freeze({
     inspectItem: inspect,
     refresh,
-    dispose: () => { release(); renaming = null; armed = null; }
+    dispose: () => { stopReplaced(); reset(); }
   });
 }

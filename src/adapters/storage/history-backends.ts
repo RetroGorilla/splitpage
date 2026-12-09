@@ -131,9 +131,9 @@ function historyStoreAdapter(store: HistoryStore): HistoryBackendAdapter & { sto
     name: store.name,
     persistent: store.persistent,
     store: store,
-    put: function (docId, meta, stateJson) {
+    put: function (docId, meta, stateJson, options) {
       return Promise.resolve(probe?.write()).then(function () {
-        return store.put(docId, meta, stateJson);
+        return options?.imported ? store.put(docId, meta, stateJson, { imported: true }) : store.put(docId, meta, stateJson);
       });
     },
     list: function (docId) {
@@ -263,13 +263,15 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
   name: "desktop",
   persistent: true,
 
-  put: function (docId, meta, stateJson) {
+  put: function (docId, meta, stateJson, options) {
     const clean = sanitizeHistoryMeta(meta);
     if (!normalizeDocId(docId) || !clean || typeof stateJson !== "string") {
       return Promise.resolve({ stored: false, code: "invalid" });
     }
     return historyDesktopCall(function () {
-      return desktopPort().historyPut(docId, clean, stateJson, { protect: historyProtectedList() });
+      return desktopPort().historyPut(docId, clean, stateJson, options?.imported
+        ? { protect: historyProtectedList(), imported: true }
+        : { protect: historyProtectedList() });
     }, { stored: false, code: "timeout" }, { stored: false, code: "invalid" }).then(function (r) {
       if (!r || typeof r !== "object") return { stored: false, code: "io" };
       if (r.stored === false) return r;

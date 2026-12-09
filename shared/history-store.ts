@@ -39,7 +39,7 @@ type HistoryStoreOptions<B extends SharedHistoryBackend> = {
   backend?: B | null; now?: (() => number) | null; hashText?: ((text: string) => unknown) | null;
   capBytes?: number | null | ((total: number | null) => unknown); maxBodyBytes?: unknown; holds?: (() => unknown) | null;
 };
-type HistoryStoreOperationOptions = { older?: unknown; protect?: unknown };
+type HistoryStoreOperationOptions = { older?: unknown; protect?: unknown; imported?: unknown };
 type HistoryStorePutSuccess = { stored: true; duplicate?: boolean; evicted: number; overCap: boolean };
 type HistoryStorePutResult = HistoryStorePutSuccess | { stored: false; code: string; evicted?: number; overCap?: boolean };
 type HistoryStorePutOnceResult = { duplicate: true; evicted?: undefined; overCap?: undefined } |
@@ -378,6 +378,43 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
     });
   }
 
+  function roomForImport(bucket: string, clean: HistoryStoreMeta, sha: string, size: number, cap: number, protect: unknown): Promise<{ evicted: number; refused?: true }> {
+    const held = allHolds(protect);
+    return run(true, function (tx) {
+      return listIndex(tx).then(function (index) {
+        const rec = index[bucket] || null;
+        const entry = entryOf(clean, sha) as HistoryStoreEntry;
+        entry.sizeBytes = size;
+        const t = now();
+        const next: HistoryStoreMutableBucket = rec ? cloneRecord(rec) : { title: "", lastOpenedAt: t, snapshots: [] };
+        if (!findEntry(rec, entry.id)) next.snapshots.push(entry);
+        sortReadableSnapshots(next);
+        next.lastOpenedAt = t;
+        const trial: HistoryStoreChanges = {};
+        trial[bucket] = next;
+        // why: Plan with the import present, so making room only takes what the trim would take with it there.
+        const plan = planChanges(index, trial, Math.min(cap, totalOf(index)), t, held, []);
+        const planned = plan.changes[bucket];
+        if (!findEntry(planned, entry.id)) return { evicted: 0, refused: true as const };
+        if (!plan.evicted) return { evicted: 0 };
+        const changes: HistoryStoreChanges = {};
+        Object.keys(plan.changes).forEach(function (b) { if (b !== bucket) changes[b] = plan.changes[b]; });
+        if (rec) {
+          const keep: HistoryStoreFlags = Object.create(null);
+          projectHistoryBucket(planned).entries.forEach(function (e) { keep[e.meta.id] = true; });
+          const kept = cloneRecord(rec);
+          const count = kept.snapshots.length;
+          kept.snapshots = kept.snapshots.filter(function (raw) { const e = storedEntry(raw); return !e || !!keep[e.id]; });
+          if (kept.snapshots.length !== count) changes[bucket] = hasHistoryData(kept) ? kept : null;
+        }
+        const before = namedShas(index, null);
+        const after = namedShas(index, changes);
+        const dropped = Object.keys(before).filter(function (s) { return !after[s]; });
+        return commitAndNote(tx, index, changes, dropped).then(function () { return { evicted: plan.evicted }; });
+      });
+    });
+  }
+
   function evict(cap?: unknown, o?: HistoryStoreOperationOptions | null) {
     const protect = o && o.protect;
     const capP = cap == null ? readCap(lastTotal) : Promise.resolve(typeof cap === "number" && cap >= 0 ? cap : Infinity);
@@ -388,12 +425,13 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
     });
   }
 
-  function putOnce(bucket: string, clean: HistoryStoreMeta, stateJson: string, sha: string, size: number, cap: number, held: HistoryStoreHold[]): Promise<HistoryStorePutOnceResult> {
+  function putOnce(bucket: string, clean: HistoryStoreMeta, stateJson: string, sha: string, size: number, cap: number, held: HistoryStoreHold[], imported: boolean): Promise<HistoryStorePutOnceResult> {
     return run(true, function (tx) {
       return listIndex(tx).then(function (index) {
         const rec = index[bucket] || null;
         if (findEntry(rec, clean.id)) return { duplicate: true };
-        const m: HistoryStoreEntry = historyStampAfter(entryOf(clean, sha) as HistoryStoreEntry, newestAtMs(rec));
+        const entry = entryOf(clean, sha) as HistoryStoreEntry;
+        const m: HistoryStoreEntry = imported ? entry : historyStampAfter(entry, newestAtMs(rec));
         m.sizeBytes = size;
         if (!storedEntry(m)) throw new Error("history: the backup timestamp is invalid");
         return tx.put(sha, stateJson).then(function () {
@@ -405,7 +443,8 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
           next.lastOpenedAt = t;
           const changes: HistoryStoreChanges = {};
           changes[bucket] = next;
-          const plan = planChanges(index, changes, cap, t, held.concat([{ docId: bucket, id: m.id }]), [sha]);
+          // why: An import can be older than the newest; protecting it would trim a newer snapshot instead.
+          const plan = planChanges(index, changes, cap, t, imported ? held : held.concat([{ docId: bucket, id: m.id }]), [sha]);
           const retained = findEntry(Object.prototype.hasOwnProperty.call(plan.changes, bucket) ? plan.changes[bucket] : index[bucket], m.id);
           if (!retained || retained.sha !== sha) throw new Error("history: the backup was not retained");
           return commitAndNote(tx, index, plan.changes, plan.dropped).then(function () {
@@ -439,10 +478,11 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
     const size = historyUtf8Length(stateJson);
     if (size > maxBodyBytes) return Promise.resolve({ stored: false, code: "too-large" });
     const held = allHolds(o.protect);
+    const imported = o.imported === true;
 
     return Promise.all([hash(stateJson), readCap(lastTotal)]).then(function (pre) {
       const sha = pre[0], cap = pre[1];
-      function attempt() { return putOnce(docId as string, clean as HistoryStoreMeta, stateJson as string, sha, size, cap, held); }
+      function attempt() { return putOnce(docId as string, clean as HistoryStoreMeta, stateJson as string, sha, size, cap, held, imported); }
       function stored(r: HistoryStorePutOnceResult, evictedBefore: number) {
         const out: HistoryStorePutSuccess = { stored: true, evicted: evictedBefore, overCap: false };
         if (r.duplicate) { out.duplicate = true; return out; }
@@ -455,9 +495,13 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
         const code = errorCode(e);
         if (!isNoRoom(code)) return { stored: false, code: code === "read-only" ? code : "io" };
         if (quotaStuck) return { stored: false, code: code, evicted: 0, overCap: true };
-        return evictWith(function (total) { return Math.min(cap, Math.max(0, total - size)); }, o.protect)
-          .then(null, function () { return { evicted: 0 }; })
+        const room: Promise<{ evicted: number; refused?: true }> = imported
+          ? roomForImport(docId as string, clean as HistoryStoreMeta, sha, size, cap, o.protect)
+          : evictWith(function (total) { return Math.min(cap, Math.max(0, total - size)); }, o.protect);
+        return room
+          .then(null, function (): { evicted: number; refused?: true } { return { evicted: 0 }; })
           .then(function (ev): HistoryStorePutResult | Promise<HistoryStorePutResult> {
+            if (ev.refused) return { stored: false, code: "io" };
             const evicted = ev.evicted || 0;
             if (!evicted) {
               quotaStuck = true;

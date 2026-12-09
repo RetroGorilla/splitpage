@@ -20,6 +20,7 @@ export interface ApplyMergeOptions<T = unknown, B = unknown> {
   readonly mergeOnly?: boolean;
   readonly recovery?: boolean;
   readonly undoPoint?: unknown;
+  readonly undoPointKept?: UndoPointTicket | null;
   readonly keepLabel?: string | null;
   readonly historyFrom?: string | null;
   readonly newBase?: B | null | (() => B | null) | undefined;
@@ -88,7 +89,8 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
   let result: MergedStates | null = null;
   let snap: UndoPointTicket | null = null;
   if (!opts.unchanged) {
-    if (opts.undoPoint) snap = ports.snapshot(UNDO_LABELS[opts.source ?? ""], opts.undoPoint);
+    if (opts.undoPointKept !== undefined) snap = opts.undoPointKept;
+    else if (opts.undoPoint) snap = ports.snapshot(UNDO_LABELS[opts.source ?? ""], opts.undoPoint);
     if (opts.keepLabel) ports.snapshot(opts.keepLabel, opts.mine);
     result = ports.merge({ base: opts.base, mine: opts.mine, theirs: opts.theirs });
   }

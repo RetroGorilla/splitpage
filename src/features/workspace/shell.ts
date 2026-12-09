@@ -25,7 +25,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   const document = host.ownerDocument;
   const window = document.defaultView;
   if (!window) throw new Error("Workspace host needs a window");
-  const ownerWindow: Window = window;
+  const ownerWindow = window;
 
   function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = ""): HTMLElementTagNameMap[K] {
     const node = document.createElement(tag);
@@ -216,7 +216,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     }
     if (kind !== nextKind) search.value = "";
     const scope = nextKind === null ? null : ports.getScope?.() ?? null;
-    if (!sameView || !nextView?.inspectItem || (inspection !== null && nextView.hasItem?.(inspection, scope) === false)) inspection = null;
+    const hasItem = renderedInspection === inspection ? nextView?.canKeepInspector ?? nextView?.hasItem : nextView?.hasItem;
+    if (!sameView || !nextView?.inspectItem || (inspection !== null && hasItem?.(inspection, scope) === false)) inspection = null;
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
@@ -242,8 +243,11 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     const top = sameView ? list.scrollTop : 0;
     const left = sameView ? list.scrollLeft : 0;
     const tableLeft = sameView ? (list.querySelector(".stbl-wrap")?.scrollLeft ?? 0) : 0;
+    const active = document.activeElement;
+    const listFocus = sameView && active instanceof ownerWindow.HTMLElement && list.contains(active) ? active : null;
     list.replaceChildren();
     view?.render(list, { query, scope, selectMode: exitSelect !== null, inspectedId: inspection, openInspector, closeInspector, render });
+    if (listFocus && list.contains(listFocus) && document.activeElement === document.body) listFocus.focus({ preventScroll: true });
 
     if (tabShift !== null) glideIn(ownerWindow, list, tabGlide(tabShift));
     renderInspector(sameView);

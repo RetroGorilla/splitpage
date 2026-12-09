@@ -6,6 +6,7 @@ import { createHistoryOwnerInstrumentation } from "../adapters/storage/history-o
 import { createHistoryOwner } from "../application/recovery/history.ts";
 import { createHistoryBackends } from "../adapters/storage/history-backends.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 
 const COMMON = { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) };
 const MODES = { standalone: createSessionCapabilities("standalone", COMMON), shared: createSessionCapabilities("shared", COMMON) };
@@ -28,8 +29,8 @@ async function harness(options = {}) {
   const messages = [];
   let holds = () => [];
   let mode = "standalone";
-  const storage = createHistoryBackends({ now: () => 1000, holds: () => holds(), desktop: () => null, runningOnDesktop: () => false }, options.release ? undefined : createHistoryBackendProbe());
-  if (!options.release) await storage.controls.forceBackend("memory");
+  const storage = createHistoryBackends({ now: () => 1000, holds: () => holds(), desktop: () => options.desktop ?? null, runningOnDesktop: () => !!options.desktop }, options.release ? undefined : createHistoryBackendProbe());
+  if (!options.release && !options.desktop) await storage.controls.forceBackend("memory");
   const backend = await storage.resolveHistoryBackend();
   if (options.persistent) backend.name = "idb";
   const owner = createHistoryOwner(options.release ? undefined : createHistoryOwnerInstrumentation);
@@ -166,6 +167,29 @@ test("an accepted multi-batch import finishes after stop and never touches a rep
   await source.stop();
   await replacement.stop();
 });
+
+for (const kind of ["memory", "desktop"]) {
+  test(`imported snapshots keep their dates: newer ones list first and survive the trim (${kind})`, async () => {
+    const h = await harness(kind === "desktop" ? { desktop: makeFakeDesktopBackend({ history: true }) } : {});
+    const snap = (id, atMs) => ({ id, atMs, at: new Date(atMs).toISOString(), label: "L " + id, title: "T", rows: 0 });
+    const dec = Date.UTC(2026, 11, 1);
+    const decIds = Array.from({ length: 45 }, (_, i) => "dec" + String(i).padStart(2, "0"));
+    for (let i = 0; i < 45; i++) assert.equal((await h.backend.put(docId, snap(decIds[i], dec + i * 60_000), JSON.stringify({ rows: [], v: i }))).stored, true);
+    const nov = Date.UTC(2026, 10, 1);
+    const novSnaps = Array.from({ length: 5 }, (_, i) => ({ meta: snap("nov" + i, nov + i * 60_000), stateJson: JSON.stringify({ rows: [], nov: i }) }));
+    const imported = await h.owner.importHistoryBundle({ docs: [{ docId, title: "T", snapshots: novSnaps }], older: [] });
+    assert.equal(imported.added, 5);
+    assert.equal(imported.failed, 0);
+    const listed = (await h.owner.listDocHistory(docId)).entries;
+    assert.equal(listed[0].id, "dec44");
+    assert.deepEqual(listed.slice(45).map((m) => [m.id, m.atMs]), novSnaps.map((s) => [s.meta.id, s.meta.atMs]).reverse());
+    for (let i = 0; i < 5; i++) assert.equal((await h.backend.put(docId, snap("new" + i, dec - 1), JSON.stringify({ rows: [], fresh: i }))).stored, true);
+    const after = (await h.owner.listDocHistory(docId)).entries;
+    assert.deepEqual(after.slice(0, 5).map((m) => m.id), ["new4", "new3", "new2", "new1", "new0"], "a new capture is still stamped as the newest");
+    assert.deepEqual(after.slice(5).map((m) => m.id), decIds.slice().reverse(), "the trim took the November imports, not December snapshots");
+    await h.stop();
+  });
+}
 
 test("migration confirms durable Older entries before removing its captured legacy store across stop and restart", async () => {
   const raw = JSON.stringify([{ id: "old", label: "Legacy", at: "2026-01-01T00:00:00Z", state: document() }]);

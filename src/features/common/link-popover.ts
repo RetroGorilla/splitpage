@@ -13,8 +13,8 @@ export function openLinkPopover(popover: HTMLElement, finish: (href: string | nu
     popover.removeEventListener("click", handle);
   }
   function handle(event: Event): void {
-    const action = event instanceof KeyboardEvent ? event.key
-      : event.target instanceof Element ? event.target.closest("button")?.dataset.action : null;
+    const buttonAction = event.target instanceof Element ? event.target.closest("button")?.dataset.action : undefined;
+    const action = event instanceof KeyboardEvent && (event.key !== "Enter" || !buttonAction) ? event.key : buttonAction;
     if (!action || !["Enter", "Escape", "link-confirm", "link-cancel"].includes(action)) return;
     event.preventDefault();
     event.stopImmediatePropagation();

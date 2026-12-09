@@ -983,7 +983,7 @@ move and then the creating command deleted the restored name or rank on every co
 | Join, unjoin | Set or delete `joined` on the lower beat |
 | Edit text across a joined seam | Edit the addressed `Y.Text` ranges in place and update any selected separator on its join occurrence |
 | Remove beats | The observed text with its boundary (or `head`); the records, visual cells and segment stay |
-| Create, rename, remove heading | Boundary or segment, record, rank, name cell; rename edits the name cell; remove sets `removed` |
+| Create, rename, remove heading | Boundary or segment, record, rank, name cell; a tie above the row re-ranks the right side, as an insert does; rename edits the name cell; remove sets `removed` |
 | Move | A new rank per moved block, and the shown rank of a rankless neighbour (rule (e)); a tie at the drop re-ranks the right side |
 | Fields, status, resolve, body | `Y.Map.set`, only if the value differs (appendix B) |
 | Create person, production tag or shot | One record map keyed by minted ID, its field keys and its rank. Tag IDs encode the writer and clock in the core's tag ID form |

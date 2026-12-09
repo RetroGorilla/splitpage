@@ -1,0 +1,15 @@
+open
+wait document.querySelector('#rows .row')
+eval window.sendFindKey=(key,code)=>document.body.dispatchEvent(new KeyboardEvent('keydown',{key,code,ctrlKey:true,bubbles:true,cancelable:true}));true
+expect document.getElementById('findbar').hidden
+expect sendFindKey('u','KeyF')
+expect document.getElementById('findbar').hidden
+expect !sendFindKey('f','KeyU')
+wait !document.getElementById('findbar').hidden
+key Escape
+wait document.getElementById('findbar').hidden
+expect !sendFindKey('\u0430','KeyF')
+wait !document.getElementById('findbar').hidden
+key Escape
+wait document.getElementById('findbar').hidden
+quit

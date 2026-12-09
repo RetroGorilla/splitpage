@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
+import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 import { POST_SHEET_COLUMNS, createPostSheetViews } from "../../../src/features/tags/post-sheet.ts";
 import { beatScope, click, rowKeys, settle, sheetFixture } from "./sheet-support.ts";
 
@@ -106,6 +107,45 @@ test("the inspector path field writes live, syncs the table cell and routes Open
   assert.deepEqual([again?.selectionStart, again?.selectionEnd], [2, 6]);
   input.dispatchEvent(new W.FocusEvent("focusout", { bubbles: true }));
   set.dispose();
+});
+
+test("clearing an asset path keeps the row and inspector available while editing", { timeout: 5000 }, (t) => {
+  const h = sheetFixture();
+  let doc = h.doc;
+  const post = createPostSheetViews({
+    ...h.ports,
+    document: { ...h.ports.document, current: () => doc },
+    writers: {
+      ...h.writers,
+      setPath: (key, path) => {
+        assert.equal(key, "sound boom");
+        doc = { ...doc, productionTags: doc.productionTags.map(tag => tag?.name === "Boom" ? { ...tag, path } : tag) };
+        shell.render();
+      }
+    }
+  });
+  const host = h.win.document.createElement("section");
+  h.win.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "post", getViewId: () => "assets", setViewId() {}, getViews: () => post.views });
+  t.after(() => { shell.dispose(); post.dispose(); h.win.close(); });
+  const pathBox = () => host.querySelector<HTMLInputElement>('.tag-insp [data-field="path"]');
+  const writePath = (value: string) => {
+    const box = pathBox();
+    assert.ok(box);
+    box.value = value;
+    box.dispatchEvent(new h.win.Event("input", { bubbles: true }));
+  };
+  shell.openInspector("sound boom");
+  pathBox()?.focus();
+  writePath("");
+  assert.equal(shell.inspectedId(), "sound boom");
+  assert.equal(h.win.document.activeElement, pathBox());
+  assert.ok(rowKeys(host).includes("sound boom"));
+  writePath("edit/sfx/new-boom.wav");
+  assert.equal(host.querySelector('[data-path-cell="sound boom"] .path-link')?.getAttribute("data-path"), "edit/sfx/new-boom.wav");
+  writePath("");
+  shell.closeInspector();
+  assert.deepEqual(rowKeys(host), ["vfx explosion"]);
 });
 
 test("a held path draft refills the path field", () => {

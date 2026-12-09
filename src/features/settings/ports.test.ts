@@ -29,6 +29,7 @@ function setup(microphones: SettingsPorts["microphones"] = { support: () => "bro
   const calls: unknown[][] = [];
   const ports: SettingsPorts = {
     relayOwner,
+    capability: { autosave: () => ({ allowed: true }) },
     preferences,
     changes: { onChange: (listener) => { hearing.add(listener); return () => { hearing.delete(listener); }; } },
     elsewhere: (listener) => { stored.add(listener); return () => { stored.delete(listener); }; },
@@ -119,6 +120,31 @@ function change(id: string, value: string | boolean) {
   else element.value = value;
   element.dispatchEvent(new win.Event("change", { bubbles: true }));
 }
+
+test("reopened Settings shows the saved name and reading speed before Enter commits either field", { timeout: 5000 }, () => {
+  const h = setup();
+  try {
+    h.preferences.setCommentAuthor("Ada");
+    h.preferences.setDefaultWpm(150);
+    h.mounted.openSettings({ focus: "settings-name" });
+    assert.equal(input("settings-name").value, "Ada");
+    assert.equal(input("settings-default-wpm").value, "150");
+    input("settings-name").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(win.document.getElementById("settings-modal")?.hidden, true);
+
+    h.preferences.setCommentAuthor("Bo Park");
+    h.preferences.setDefaultWpm(180);
+    h.mounted.openSettings({ focus: "settings-name" });
+    const shown = [input("settings-name").value, input("settings-default-wpm").value];
+    for (const id of ["settings-name", "settings-default-wpm"]) {
+      input(id).dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    }
+    assert.deepEqual({ shown, name: h.preferences.commentAuthor(), wpm: h.preferences.defaultWpm() },
+      { shown: ["Bo Park", "180"], name: "Bo Park", wpm: 180 });
+  } finally {
+    h.mounted.dispose();
+  }
+});
 
 test("settings ports preserve field edits and focus across local and external preference changes", () => {
   const h = setup();

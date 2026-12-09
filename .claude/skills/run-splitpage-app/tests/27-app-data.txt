@@ -131,8 +131,8 @@ eval (function(){ localStorage.removeItem('splitpage-snapshots'); return true; }
 # =============================================================================
 # 9. cap and ordering: a document with 48 local snapshots receiving 5 OLDER
 # imports (importBundle, the history-store layer directly) keeps every local
-# snapshot, re-stamps the 2 that fit after the newest local one, and counts
-# the other 3 as capped.
+# snapshot, keeps the 2 newest imports at their own older dates, below every
+# local one, and counts the other 3 as capped.
 # =============================================================================
 eval (async function(){ await H.resetForTest(); window.__c9Id = await openFixture(did('a5'), 'Cap Test'); for (var i = 0; i < 48; i++) { await pushForeign('cap-local-' + i + '.txt'); } await H.idle(); window.__c9Before = await H.listRaw(__c9Id); return window.__c9Before.length; })()
 expect window.__c9Before.length === 48
@@ -143,9 +143,9 @@ expect window.__c9Result.capped === 3
 expect window.__c9After.length === 50
 eval (function(){ window.__c9LocalIds = window.__c9Before.map(function(m){return m.id;}); window.__c9LocalStillThere = window.__c9LocalIds.every(function(id){ return window.__c9After.some(function(m){return m.id === id;}); }); return window.__c9LocalStillThere; })()
 expect window.__c9LocalStillThere === true
-eval (function(){ window.__c9Newest = window.__c9After.slice().sort(function(a,b){return b.atMs-a.atMs;}).slice(0,2); window.__c9NewestAreImports = window.__c9Newest.every(function(m){ return m.id.indexOf('scapimp') === 0; }); window.__c9LocalMax = Math.max.apply(null, window.__c9Before.map(function(m){return m.atMs;})); window.__c9ImportsAfterLocal = window.__c9Newest.every(function(m){ return m.atMs > window.__c9LocalMax; }); return [window.__c9NewestAreImports, window.__c9ImportsAfterLocal]; })()
-expect window.__c9NewestAreImports === true
-expect window.__c9ImportsAfterLocal === true
+eval (function(){ window.__c9Oldest = window.__c9After.slice().sort(function(a,b){return a.atMs-b.atMs;}).slice(0,2); window.__c9OldestAreImports = window.__c9Oldest.map(function(m){ return m.id + '@' + m.atMs; }).join(',') === 'scapimp3@1003,scapimp4@1004'; window.__c9LocalMin = Math.min.apply(null, window.__c9Before.map(function(m){return m.atMs;})); window.__c9ImportsBeforeLocal = window.__c9Oldest.every(function(m){ return m.atMs < window.__c9LocalMin; }); return [window.__c9OldestAreImports, window.__c9ImportsBeforeLocal]; })()
+expect window.__c9OldestAreImports === true
+expect window.__c9ImportsBeforeLocal === true
 
 # =============================================================================
 # 10. bad docIds (_older, a traversal-shaped string, an uppercase id) are all
