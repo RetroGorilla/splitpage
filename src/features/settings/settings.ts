@@ -115,6 +115,7 @@ function bodyHtml() {
   const scale = (ports as SettingsPorts).preferences.scriptScale();
   const wsize = currentWriterSize();
   const name = getSavedAuthorName((ports as SettingsPorts).preferences);
+  const autosave = (ports as SettingsPorts).capability.autosave().allowed && (ports as SettingsPorts).preferences.autosave();
   return section("Appearance",
       segHtml("theme", "Theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], (ports as SettingsPorts).preferences.theme()) +
       segHtml("clock", "Clock", [["system", "System"], ["12", "12-hour"], ["24", "24-hour"]], clock) +
@@ -124,7 +125,7 @@ function bodyHtml() {
         "Put a small icon for its category before each tag, as well as its colour.", (ports as SettingsPorts).preferences.tagIcons())) +
     section("Editor",
       switchHtml("settings-hide-shot", "Hide filmed beats", "Collapse beats marked Filmed into a thin strip.", (ports as SettingsPorts).preferences.hideShot()) +
-      switchHtml("settings-autosave", "Autosave", "Write each change to the file you saved to, a moment after you stop typing.", (ports as SettingsPorts).preferences.autosave()) +
+      switchHtml("settings-autosave", "Autosave", "Write each change to the file you saved to, a moment after you stop typing.", autosave) +
       switchHtml("settings-video-thumbs", "Fetch video thumbnails",
         "When you paste a YouTube or Vimeo link, ask the site for its picture once and keep it with the script.", (ports as SettingsPorts).preferences.videoThumbs()) +
       '<div class="settings-field settings-inline">' +
@@ -213,6 +214,7 @@ function renderSettings(changedKey?: string | null) {
   const typed: Record<string, string> = {};
   const fields = typedFields();
   Object.keys(fields).forEach(function (fid) {
+    if (m.hidden && (fid === "settings-name" || fid === "settings-default-wpm")) return;
     const el = document.getElementById(fid);
     if (el && !(fields[fid] as (key: string | null | undefined) => boolean)(changedKey)) typed[fid] = (el as HTMLInputElement).value;
   });
@@ -288,7 +290,12 @@ function applyChange(target: HTMLInputElement) {
   if (id === "settings-tag-icons") { (ports as SettingsPorts).preferences.setTagIcons(target.checked); return; }
   if (id === "settings-video-thumbs") { (ports as SettingsPorts).preferences.setVideoThumbs(target.checked); return; }
   if (id === "settings-hide-shot") { (ports as SettingsPorts).editor.hideShot(target.checked); return; }
-  if (id === "settings-autosave") { (ports as SettingsPorts).editor.autoSave(target.checked); return; }
+  if (id === "settings-autosave") {
+    const given = ports as SettingsPorts;
+    given.editor.autoSave(target.checked);
+    if (!given.capability.autosave().allowed) target.checked = false;
+    return;
+  }
   if (id === "settings-prompter-mirror") { (ports as SettingsPorts).prompter.mirror(target.checked); return; }
   if (id === "settings-prompter-flip") { (ports as SettingsPorts).prompter.flip(target.checked); return; }
   if (id === "settings-prompter-scene") { (ports as SettingsPorts).prompter.beatMode(target.checked); return; }

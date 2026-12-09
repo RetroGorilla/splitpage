@@ -27,6 +27,7 @@ export function exportRuns(html: unknown, nums: Readonly<Record<string, number>>
     for (let k = i + 1; k < runs.length; k++) {
       const candidate = runs[k];
       if (!candidate) throw new Error("Missing export run");
+      if (candidate.text === "\n") continue;
       if (candidate.dir && (candidate.text === "(" || candidate.text === ")") && !candidate.cmt) continue;
       next = candidate;
       break;

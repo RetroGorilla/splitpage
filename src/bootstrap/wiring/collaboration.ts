@@ -90,7 +90,7 @@ function openPasswordRecovery(): void {
   if (!controls || controls.recoveryPasswordRequired === null) return;
   recoveryDialog = mountPasswordDialog({
     title: "Re-enter password", submit: "Reconnect",
-    recovery: controls.recoveryPasswordRequired ? {} : { check: signal => controls.reenter(null, signal) },
+    recovery: controls.recoveryPasswordRequired ? {} : { check: (signal, waiting) => controls.reenter(null, signal, waiting) },
     save: controls.reenter
   });
 }

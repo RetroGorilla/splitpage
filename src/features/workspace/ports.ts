@@ -18,6 +18,7 @@ export interface WorkspaceView {
   count?: () => number;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
   hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
+  canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;
   inspectItem?: (host: HTMLElement, id: string) => void;
   refreshInspector?: (host: HTMLElement, id: string) => void;
   isColsCustom?: () => boolean;
@@ -44,6 +45,7 @@ export interface WorkspaceShellPorts {
 
 export interface WorkspaceShellHandle {
   render: () => void;
+  resetDocumentState: () => void;
   openInspector: (id: string) => void;
   closeInspector: () => void;
   inspectedId: () => string | null;

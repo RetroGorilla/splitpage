@@ -19,6 +19,7 @@ import {
   onSessionChange, runCommand, saveDocumentLifetime, sharedRecoverySession, sharedSession, standaloneSession, startSessionBridge
 } from "../../../src/bootstrap/wiring/session-owner.ts";
 import type { OwnerSwap, SharedOwnerPorts } from "../../../src/bootstrap/wiring/session-owner.ts";
+import { fileDocumentReader } from "../../../src/bootstrap/wiring/ports/document.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeClock } from "../session-fakes.ts";
 import { fakeReplica, sharedCommand } from "./shared-session-support.ts";
@@ -316,6 +317,26 @@ test("a refused standalone landing puts the shared document back with its own sa
     assert.deepEqual([sharedSession(), currentDocument()?.title], [true, "Shared"]);
     assert.equal(saveDocumentLifetime(), shared, "a save that was running for the shared document still belongs to it");
   } finally { made.stop(); }
+});
+
+test("the file document reader hears a document replacement but not a shared enter, restore or leave of the same script", { timeout: 5000 }, () => {
+  const made = start();
+  let heard = 0;
+  const off = fileDocumentReader.onReplaced(() => { heard++; });
+  try {
+    hydrated(made).swap.restore();
+    assert.deepEqual([sharedSession(), made.replaced(), heard], [false, 2, 0]);
+    const entered = hydrated(made);
+    entered.swap.commit();
+    const landed = landStandalone(migrateRows(projection("Landed"), made.migration.ports), capabilities("standalone"));
+    landed.commit();
+    assert.deepEqual([sharedSession(), currentDocument()?.title, made.replaced(), heard], [false, "Landed", 4, 0]);
+    hydrated(made);
+    adoptReplacement(migrateRows(projection("Opened"), made.migration.ports), capabilities("standalone"));
+    assert.deepEqual([sharedSession(), made.replaced(), heard], [false, 6, 1]);
+    adoptReplacement(migrateRows(projection("Opened again"), made.migration.ports));
+    assert.equal(heard, 2);
+  } finally { off(); made.stop(); }
 });
 
 test("assumed rule 4: entering is refused by name once the session has ended, and nothing is built", () => {

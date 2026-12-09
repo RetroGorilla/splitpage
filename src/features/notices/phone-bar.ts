@@ -5,6 +5,7 @@ const PANEL_CLOSERS: [string, string][] = [
   ["gear-panel", "gear-close"],
   ["broll-panel", "broll-close"],
   ["comments-panel", "comments-panel-close"],
+  ["beat-panel", "beat-panel-close"],
   ["history-panel", "history-close"],
   ["workspace", "btn-split"]
 ];

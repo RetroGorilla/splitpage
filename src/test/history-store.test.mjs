@@ -97,6 +97,29 @@ test("a put stamps strictly after the newest snapshot in its bucket; `at` keeps 
   assert.equal((await store.list(DOC_B)).entries[0].atMs, 10);
 });
 
+test("an imported put keeps its own stamp; the next ordinary put still stamps after the newest", async () => {
+  const { store } = fixture();
+  await store.put(DOC_A, meta("s01", 5000), body("a"));
+  assert.deepEqual(await store.put(DOC_A, meta("s02", 1000), body("b"), { imported: true }), { stored: true, evicted: 0, overCap: false });
+  assert.deepEqual((await store.list(DOC_A)).entries.map((m) => [m.id, m.atMs]), [["s01", 5000], ["s02", 1000]]);
+  await store.put(DOC_A, meta("s03", 10), body("c"));
+  assert.deepEqual((await store.list(DOC_A)).entries.map((m) => [m.id, m.atMs]), [["s03", 5001], ["s01", 5000], ["s02", 1000]]);
+  const again = await store.put(DOC_A, meta("s02", 9000), body("other"), { imported: true });
+  assert.equal(again.duplicate, true, "an import is put-if-absent like any put");
+  assert.equal((await store.get(DOC_A, "s02")).meta.atMs, 1000);
+});
+
+test("an imported put older than a full bucket is trimmed itself and never evicts a newer snapshot", async () => {
+  const { store } = fixture();
+  for (let i = 1; i <= 50; i++) await store.put(DOC_A, meta("s" + String(i).padStart(3, "0"), 1000 + i), body("n" + i));
+  const r = await store.put(DOC_A, meta("old", 5), body("old"), { imported: true });
+  assert.equal(r.stored, false);
+  const list = await ids(store, DOC_A);
+  assert.equal(list.length, 50);
+  assert.equal(list.includes("old"), false);
+  assert.equal(list.includes("s001"), true, "the oldest real snapshot stays");
+});
+
 test("a document keeps its 50 newest; the trimmed bodies go in the same commit", async () => {
   const { store, backend } = fixture();
   let last;

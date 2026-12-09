@@ -146,6 +146,7 @@ export function setup() {
     stepPrompterSpeed: h.log("stepPrompterSpeed"),
     stepPrompterSize: h.log("stepPrompterSize"),
     updatePrompterStatus: h.log("updatePrompterStatus"),
+    updatePrompterLayout: h.log("updatePrompterLayout"),
     buildPrompterContent: h.log("buildPrompterContent"),
     updateVoiceAvailability: h.log("updateVoiceAvailability"),
     cueBeatForCurrentPosition: h.log("cueSceneForCurrentPosition"),

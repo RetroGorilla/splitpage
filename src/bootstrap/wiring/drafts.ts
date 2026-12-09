@@ -21,7 +21,7 @@ import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { place as portPlace } from "./ports/location.ts";
-import { transitions as portTransitions } from "./ports/transitions.ts";
+import { history as portHistory, transitions as portTransitions } from "./ports/transitions.ts";
 import { capabilities as portCapabilities, entryCapabilities } from "./ports/capabilities.ts";
 
 const drafts = owned<DraftsMount>();
@@ -45,6 +45,7 @@ function draftsPorts(): DraftsPorts {
     notices: portNotices,
     entry: { migrate: (raw) => migrateRows(raw), cell: cellOf },
     identity: { copyHistory: (fromId, toId) => { documentIdentity.copyDocHistorySafe(fromId, toId); }, sync: () => { documentIdentity.syncDocIdentity(); } },
+    history: portHistory,
     transitions: portTransitions,
     documents: { open: (opening) => openDocument(opening as Parameters<typeof openDocument>[0]) },
     resetProductionPanel: () => { resetProductionPanelState(); },

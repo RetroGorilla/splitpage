@@ -264,6 +264,40 @@ test("store: a full disk on the body answers 'enospc', the index is untouched", 
   f.clear();
 });
 
+async function fillBucket(store) {
+  for (let i = 1; i <= 50; i++) await store.put(DOC_A, meta("s" + String(i).padStart(3, "0"), 1000 + i * 10), body("n" + String(i).padStart(3, "0"), 50));
+  return ids(store, DOC_A);
+}
+
+test("store: one full-disk error never evicts a newer snapshot to admit an older import", async () => {
+  const dir = freshDir();
+  const f = faultyFsp();
+  const { store, backend } = launch(dir, { backend: { fsp: f.fsp } });
+  const before = await fillBucket(store);
+  f.fault("open", (p) => p.includes(path.join("bodies", "sha256")), "ENOSPC", 1);
+  const r = await store.put(DOC_A, meta("old", 5), body("old", 50), { imported: true });
+  f.clear();
+  assert.equal(r.stored, false);
+  assert.deepEqual(await ids(store, DOC_A), before);
+  assert.ok(hasBody(backend, body("n001", 50)), "the oldest real snapshot's body stays");
+  assert.ok(!hasBody(backend, body("old", 50)));
+});
+
+test("store: one full-disk error for an import inside the kept set takes only the oldest", async () => {
+  const dir = freshDir();
+  const f = faultyFsp();
+  const { store, backend } = launch(dir, { backend: { fsp: f.fsp } });
+  const before = await fillBucket(store);
+  f.fault("open", (p) => p.includes(path.join("bodies", "sha256")), "ENOSPC", 1);
+  const r = await store.put(DOC_A, meta("m025", 1255), body("m025", 50), { imported: true });
+  f.clear();
+  assert.deepEqual([r.stored, r.evicted], [true, 1]);
+  const after = await ids(store, DOC_A);
+  assert.deepEqual(after.filter((id) => id !== "m025"), before.filter((id) => id !== "s001"));
+  assert.equal(after.length, 50);
+  assert.ok(!hasBody(backend, body("n001", 50)));
+});
+
 test("store: FORMAT 3 → read-only: reads work, every write answers 'read-only', nothing is written", async () => {
   const dir = freshDir();
   const a = launch(dir);

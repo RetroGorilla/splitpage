@@ -114,7 +114,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
   life.listen(element("pp-size-down"), "click", function () { ports.stepPrompterSize(-1); });
   life.listen(element("pp-size-up"), "click", function () { ports.stepPrompterSize(1); });
   life.listen(element("prompter-scroll"), "scroll", ports.updatePrompterStatus, { passive: true });
-  life.listen(window, "resize", ports.updatePrompterStatus);
+  life.listen(window, "resize", ports.updatePrompterLayout);
   life.listen(element("pp-skip-shot"), "click", function (e) {
     ports.setSkipShot(!ports.skipShot());
     e.currentTarget.classList.toggle("is-active", ports.skipShot());

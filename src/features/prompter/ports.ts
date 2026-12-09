@@ -27,6 +27,7 @@ export interface PrompterPorts {
   readonly stepPrompterSpeed: (value: number) => void;
   readonly stepPrompterSize: (value: number) => void;
   readonly updatePrompterStatus: () => void;
+  readonly updatePrompterLayout: () => void;
   readonly buildPrompterContent: () => void;
   readonly updateVoiceAvailability: () => void;
   readonly cueBeatForCurrentPosition: () => void;
