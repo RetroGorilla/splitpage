@@ -73,10 +73,10 @@ function haltAutoSave(reason: string): void { return mountedPorts().saves.halt(r
 function resumeAutoSave(): void { return mountedPorts().saves.resume(); }
 function saveChanges(): number { return mountedPorts().saves.changes(); }
 function showToast(message: string, kind?: NoticeKind, sticky?: boolean): unknown { return mountedPorts().notices.show(message, kind, sticky); }
-function currentSavePermitted(): boolean {
+function currentSavePermitted(report = true): boolean {
   const can = mountedPorts().capability.saveDestinations();
   if (can.allowed) return true;
-  showToast(can.reason, "warn");
+  if (report) showToast(can.reason, "warn");
   return false;
 }
 function warnImagesLeftOut(count: number, name: string): void { return mountedPorts().notices.imagesLeftOut(count, name); }
@@ -149,7 +149,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const homeAtSave = currentHome();
   const preserveCapture = picking && !auto && !fileHome() && mountedPorts().saves.unsaved();
   const stillSaving = () => job.sameDocument() ||
-    (preserveCapture && job.alive() && mountedPorts().capability.saveDestinations().allowed);
+    (preserveCapture && job.alive() && currentSavePermitted(false));
   let captured = captureExportDocument({
     docId: forkDocId,
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
