@@ -12,7 +12,7 @@ type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">
 type TagGhostState = { cellEl: Element; node: Text; openAt: number; offset: number; phrase: string; entry: TagCompletion };
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
 type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion>; boundedInPattern: boolean };
-type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; from?: number; to?: number; cellHtml?: string };
+type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; from?: number; to?: number; cellText?: string };
 type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
@@ -639,9 +639,6 @@ function composerFieldHtml(doc: DocumentView | null, ctx: TagComposerContext): s
   return row ? String(row[ctx.field as string] ?? "") : undefined;
 }
 
-function composerCellHtml(ctx: TagComposerContext): string | undefined {
-  return (readSession as NonNullable<typeof readSession>)(function (doc) { return composerFieldHtml(doc, ctx); });
-}
 const composerFocusTimers = new Set<ReturnType<typeof setTimeout>>();
 export function renderTagCategories(selected: string | null) {
   (document.getElementById("tag-cats") as HTMLElement).innerHTML = TAG_CATEGORIES.map(function (c) {
@@ -689,9 +686,7 @@ export function openTagComposer(ctx: TagComposerContext) {
       return;
     }
   }
-  const openedCell = ctx.rowId && ctx.field ? composerCell(ctx) : null;
-  if (openedCell) (cellEditing as NonNullable<typeof cellEditing>)().sync(openedCell);
-  pendingTag = Object.assign({}, ctx, { cellHtml: composerCellHtml(ctx) });
+  pendingTag = ctx;
   (document.getElementById("tag-quote") as HTMLElement).textContent = ctx.quotedText;
   const nameInput = (document.getElementById("tag-name") as HTMLInputElement);
   nameInput.value = codePointPrefix(ctx.quotedText, 80);
@@ -749,7 +744,7 @@ export function applyTag() {
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   function tagged(doc: DocumentView | null): CellRewrite[] {
     const html = composerFieldHtml(doc, ctx);
-    if (html === undefined || html !== ctx.cellHtml) return [];
+    if (html === undefined || projection((tagReaders as NonNullable<typeof tagReaders>).scriptCellOf(html)) !== ctx.cellText) return [];
     const res = tagFieldOccurrences(html, phrase, cat, name, false, { from: ctx.from ?? 0, to: ctx.to ?? 0 });
     return res.hits ? [{ rowId: (ctx.rowId as NonNullable<typeof ctx.rowId>), field: (ctx.field as NonNullable<typeof ctx.field>), html: res.html as string }] : [];
   }

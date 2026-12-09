@@ -765,13 +765,18 @@ function wordSpans(root, word) {
   return spans;
 }
 
+function storedText(raw) {
+  const kept = (c) => c.charCodeAt(0) > 31 || c === "\t" || c === "\n";
+  return [...raw.split(ZWSP).join("").replace(/[\r\n]+/g, " ")].filter(kept).join("");
+}
+
 function labelled(html) {
   const box = document.createElement("div");
   box.innerHTML = html;
   const out = [];
   let at = 0;
   for (const node of textNodes(box)) {
-    const length = node.nodeValue.split(ZWSP).join("").length;
+    const length = storedText(node.nodeValue).length;
     const tagEl = node.parentElement.closest(".tag-anchor");
     if (tagEl) {
       const last = out[out.length - 1];
@@ -781,6 +786,21 @@ function labelled(html) {
     at += length;
   }
   return out.map(({ from, to }) => [from, to]);
+}
+
+function storedWordSpans(root, word) {
+  const spans = [];
+  const re = new RegExp(`(?<![^\\s\\u0000-\\u001f\\u00a0])${word}(?![^\\s\\u0000-\\u001f\\u00a0])`, "gu");
+  let at = 0;
+  for (const node of textNodes(root)) {
+    const raw = node.nodeValue;
+    for (let m = re.exec(raw); m; m = re.exec(raw)) {
+      const from = at + storedText(raw.slice(0, m.index)).length;
+      spans.push({ node, start: m.index, end: m.index + word.length, from, to: from + word.length });
+    }
+    at += storedText(raw).length;
+  }
+  return spans;
 }
 
 function selectSpan(cell, span) {
@@ -878,7 +898,10 @@ test("Audio: a generated whole-word selection is labelled exactly where it is, o
   const random = seeded(2010);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const words = ["mug", "Mug", "café", "Café", "naïve", "😀", "mugs", "x"];
-  for (let round = 0; round < 40; round++) {
+  const nbsp = String.fromCharCode(0xa0);
+  const gaps = [" ", "\n\n\n\n\n", "\t", nbsp, "  ", " \u0001\u0002\u0003\u0004", "\u0005 \u0006", `\n \t${nbsp}`, "\n\n\t\n"];
+  const edges = ["", "   ", "\n\n", " \u0001", `${nbsp}\t`];
+  for (let round = 0; round < 80; round++) {
     const target = pick(["mug", "café", "😀"]);
     const parts = [];
     const count = 4 + Math.floor(random() * 8);
@@ -892,10 +915,11 @@ test("Audio: a generated whole-word selection is labelled exactly where it is, o
       else parts.push(word);
     }
     parts.push(target);
-    const audio = parts.join(" ");
+    const audio = round < 40 ? parts.join(" ")
+      : pick(edges) + parts.reduce((text, part) => text + pick(gaps) + part) + pick(edges);
     audioRows([["r1", audio]]);
     const cell = audioCell();
-    const spans = wordSpans(cell, target);
+    const spans = round < 40 ? wordSpans(cell, target) : storedWordSpans(cell, target);
     const span = pick(spans);
     const linked = !!span.node.parentElement.closest("a");
     openTagOn(cell, span);
@@ -904,4 +928,78 @@ test("Audio: a generated whole-word selection is labelled exactly where it is, o
     assert.deepEqual(labelled(currentDocument().rows[0].audioText), linked ? [] : [[span.from, span.to]], `round ${round}: ${audio}`);
     assert.equal(undoOwner().sizes().undo, steps + (linked ? 0 : 1), `round ${round}: ${audio}`);
   }
+});
+
+for (const [what, audio] of [["five newlines", "mug\n\n\n\n\nmug mug"], ["four control characters", "mug\u0001\u0002\u0003\u0004 mug mug"]]) {
+  test(`Audio: with ${what} before it, the selected second word is the one labelled`, () => {
+    audioRows([["r1", audio]]);
+    assert.equal(currentDocument().rows[0].audioText, audio);
+    const cell = audioCell();
+    assert.equal(cell.firstChild.nodeValue.slice(8, 11), "mug");
+    openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
+    const steps = undoOwner().sizes().undo;
+    document.getElementById("tag-apply").click();
+    assert.match(currentDocument().rows[0].audioText, /^mug[^<a-z]+<span class="tag-anchor"[^>]*>mug<\/span> mug$/);
+    assert.equal(undoOwner().sizes().undo, steps + 1);
+    assert.doesNotMatch(notice(), /Could not find/);
+  });
+
+  test(`Audio: with ${what} before the selection, Tag then Cancel leaves the saved cell as it was`, () => {
+    audioRows([["r1", audio]]);
+    const cell = audioCell();
+    const sizes = undoOwner().sizes();
+    openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
+    document.getElementById("tag-cancel").click();
+    assert.equal(document.getElementById("tag-modal").hidden, true);
+    assert.equal(currentDocument().rows[0].audioText, audio);
+    assert.deepEqual(undoOwner().sizes(), sizes);
+  });
+}
+
+function boldFirstWord(cell) {
+  caret(cell, cell.firstChild, 0);
+  window.getSelection().getRangeAt(0).setEnd(cell.firstChild, 3);
+  cell.closest(".field-wrap").querySelector('[data-cmd="bold"]').click();
+  undoOwner().flush();
+  assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> mug mug$/);
+}
+
+for (const route of ["directly", "through redo"]) {
+  test(`Audio: bolding another word ${route} while the tag box is open still labels the selection`, () => {
+    audioRows([["r1", "mug mug mug"]]);
+    if (route === "through redo") {
+      boldFirstWord(audioCell());
+      undoOwner().undo();
+      assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
+    }
+    const cell = audioCell();
+    openTagOn(cell, wordSpans(cell, "mug")[1]);
+    if (route === "directly") boldFirstWord(cell);
+    else {
+      undoOwner().redo();
+      assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> mug mug$/);
+    }
+    const steps = undoOwner().sizes().undo;
+    document.getElementById("tag-apply").click();
+    assert.deepEqual(labelled(currentDocument().rows[0].audioText), [[4, 7]]);
+    assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> /);
+    assert.equal(undoOwner().sizes().undo, steps + 1);
+    assert.doesNotMatch(notice(), /Could not find/);
+  });
+}
+
+test("Audio: typing after the selection while the tag box is open labels nothing", () => {
+  audioRows([["r1", "mug mug mug"]]);
+  const cell = audioCell();
+  openTagOn(cell, wordSpans(cell, "mug")[1]);
+  caret(cell, cell.firstChild, cell.firstChild.nodeValue.length);
+  type(cell, " x");
+  undoOwner().flush();
+  const typed = currentDocument().rows[0].audioText;
+  assert.equal(typed, "mug mug mug x");
+  const steps = undoOwner().sizes().undo;
+  document.getElementById("tag-apply").click();
+  assert.equal(currentDocument().rows[0].audioText, typed);
+  assert.equal(undoOwner().sizes().undo, steps);
+  assert.match(notice(), /Could not find that text any more\./);
 });
