@@ -19,12 +19,12 @@ test("pasted headings and paragraphs occupy separate lines", { timeout: 5000 }, 
 });
 
 test("pasted list items occupy separate lines", { timeout: 5000 }, () => {
-  assert.equal(projection(cellFromClipboard(LIST, "Buy milk\nFilm intro").cell), "Buy milk\nFilm intro");
+  assert.equal(projection(cellFromClipboard(LIST, "Buy milk\nFilm intro").cell), "• Buy milk\n• Film intro");
   const docsList = '<ol><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
     '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ol>';
   assert.equal(projection(cellFromClipboard(docsList, "One\nTwo").cell), "1. One\n2. Two");
   const nested = "<ul><li>Buy milk<ul><li>Get oat milk</li></ul></li><li>Film intro</li></ul>";
-  assert.equal(projection(cellFromClipboard(nested, "").cell), "Buy milk\nGet oat milk\nFilm intro");
+  assert.equal(projection(cellFromClipboard(nested, "").cell), "• Buy milk\n• Get oat milk\n• Film intro");
   assert.equal(projection(cellFromClipboard("one<br><ul></ul>", "").cell), "one\n");
 });
 
@@ -34,7 +34,7 @@ const NUMBERED_LISTS = [
   ["an item with its own number", '<ol><li>Open</li><li value="7">Close</li><li>Lock</li></ol>', "1. Open\n7. Close\n8. Lock"],
   ["a list nested in a numbered item", "<ol><li>Open<ol><li>Door</li><li>Window</li></ol></li><li>Close</li></ol>",
     "1. Open\n1. Door\n2. Window\n2. Close"],
-  ["a bulleted list inside a numbered one", "<ol><li>Open<ul><li>Door</li></ul></li></ol>", "1. Open\nDoor"],
+  ["a bulleted list inside a numbered one", "<ol><li>Open<ul><li>Door</li></ul></li></ol>", "1. Open\n• Door"],
   ["a reversed list", "<ol reversed><li>Three</li><li>Two</li><li>One</li></ol>", "3. Three\n2. Two\n1. One"],
   ["a reversed list starting at 10", '<ol reversed start="10"><li>Ten</li><li>Nine</li></ol>', "10. Ten\n9. Nine"],
   ["a reversed list with an item of its own number", '<ol reversed><li>Open</li><li value="7">Close</li><li>Lock</li></ol>',
@@ -217,15 +217,15 @@ const TABLE_BOUNDARIES = [
   ["before a paragraph", TWO_CELL_TABLE + "<p>after</p>", "a\tb\nafter"],
   ["between plain text", "before" + ONE_CELL_TABLE + "after", "before\na\nafter"],
   ["before a heading", ONE_CELL_TABLE + "<h2>after</h2>", "a\nafter"],
-  ["before a list", ONE_CELL_TABLE + "<ul><li>after</li></ul>", "a\nafter"],
+  ["before a list", ONE_CELL_TABLE + "<ul><li>after</li></ul>", "a\n• after"],
   ["before a blockquote", ONE_CELL_TABLE + "<blockquote>after</blockquote>", "a\nafter"],
   ["before plain text", ONE_CELL_TABLE + "after", "a\nafter"],
   ["at the end", "before" + ONE_CELL_TABLE, "before\na"],
   ["alone at the end", ONE_CELL_TABLE + "<!-- EndFragment -->\n", "a"],
   ["before empty formatting at the end", ONE_CELL_TABLE + "<em></em>", "a"],
   ["before another table", ONE_CELL_TABLE + TABLE, "a\nA\tB\nC\tD"],
-  ["inside a list item", "<ul><li>before" + ONE_CELL_TABLE + "after</li><li>next</li></ul>", "before\na\nafter\nnext"],
-  ["at the end of a list item", "<ul><li>" + ONE_CELL_TABLE + "</li><li>next</li></ul>", "a\nnext"],
+  ["inside a list item", "<ul><li>before" + ONE_CELL_TABLE + "after</li><li>next</li></ul>", "• before\na\nafter\n• next"],
+  ["at the end of a list item", "<ul><li>" + ONE_CELL_TABLE + "</li><li>next</li></ul>", "•\na\n• next"],
   ["between existing breaks", "<strong>before<br></strong>" + ONE_CELL_TABLE + "<br>after", "before\na\nafter"],
   ["around a nested table", "before<table><tr><td>" + ONE_CELL_TABLE + "</td></tr></table>after", "before\na\nafter"],
   ["after a nested table", "<table><tr><td>" + TWO_CELL_TABLE + "</td></tr></table><p>after</p>", "a\tb\nafter"],
@@ -272,7 +272,7 @@ const WEB_BLOCKS = [
   ["a quote before plain text", "<blockquote>Quote</blockquote>after", "Quote<br>after"],
   ["code before a paragraph", "<pre>  a\n    b  </pre><p>c</p>", "  a     b  <br>c"],
   ["code alone", "<pre>  a\n    b  </pre>", "  a     b  "],
-  ["a list item with a nested list after spaces", "<ul><li>One       <ul><li>One-a</li></ul></li></ul>", "One<br>One-a"],
+  ["a list item with a nested list after spaces", "<ul><li>One       <ul><li>One-a</li></ul></li></ul>", "• One<br>• One-a"],
   ["text indented after a paragraph", "<p>One</p>\n  Two", "One<br>Two"]
 ];
 
@@ -289,7 +289,7 @@ const KEPT_AS_ON_MAIN = [
   ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
     "One<br>  Two<br>    "],
   ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
-    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "• One<br>• Two<br>"],
   ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
 ];
 
@@ -303,10 +303,10 @@ const NESTED_BLOCKS = [
   ["nested divs", "<div><div>One</div><div>Two</div></div>", "One<br>Two"],
   ["a nested div before a div", "<div><div>A</div></div><div>B</div>", "A<br>B"],
   ["paragraphs inside divs", "<div><p>One</p></div><div><p>Two</p></div>", "One<br>Two"],
-  ["a list inside a div before a paragraph", "<div><ul><li>a</li><li>b</li></ul></div><p>c</p>", "a<br>b<br>c"],
+  ["a list inside a div before a paragraph", "<div><ul><li>a</li><li>b</li></ul></div><p>c</p>", "• a<br>• b<br>c"],
   ["a Google Docs selection ending in a list", '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
     '<p dir="ltr"><span>Intro</span></p><ul><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
-    '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>', "Intro<br>One<br>Two"]
+    '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>', "Intro<br>• One<br>• Two"]
 ];
 
 for (const [source, html, expected] of NESTED_BLOCKS) {
@@ -317,7 +317,7 @@ for (const [source, html, expected] of NESTED_BLOCKS) {
 
 test("a heading or list item that ends in a line break does not add a blank line", { timeout: 5000 }, () => {
   assert.equal(toHtml(cellFromClipboard("<h1>First<br></h1><p>Second</p>", "").cell), "First<br>Second");
-  assert.equal(toHtml(cellFromClipboard("<ul><li>First<br></li><li>Second</li></ul>", "").cell), "First<br>Second");
+  assert.equal(toHtml(cellFromClipboard("<ul><li>First<br></li><li>Second</li></ul>", "").cell), "• First<br>• Second");
 });
 
 const DOCS_CELL = '<td style="border-left:solid #000000 1pt;border-right:solid #000000 1pt;border-bottom:solid #000000 1pt;' +

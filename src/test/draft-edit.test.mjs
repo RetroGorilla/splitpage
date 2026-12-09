@@ -131,7 +131,7 @@ test("a dark-mode web page paste into a comment box still loses its page colour"
 
 test("a comment box paste puts headings, list items and table rows on their own lines", { timeout: 5000 }, () => {
   const html = "<h2>One</h2><ul><li>Two</li></ul><table><tr><td><p>A</p></td><td><p>B</p></td></tr></table>";
-  assert.equal(pastedDraftHtml(html, ""), "One<br>Two<br>A\tB");
+  assert.equal(pastedDraftHtml(html, ""), "One<br>• Two<br>A\tB");
 });
 
 test("a numbered list pasted into a comment box keeps its item numbers", { timeout: 5000 }, () => {
@@ -144,8 +144,8 @@ test("bulleted and lettered lists pasted into a comment box keep their markers",
 });
 
 const DRAFT_ENDING_IN_A_LINE = [
-  ["a list", "<ul><li>a</li><li>b</li></ul>", "a<br>b"],
-  ["a list item that ends in its own break", "<ul><li>First<br></li><li>Second</li></ul>", "First<br>Second"],
+  ["a list", "<ul><li>a</li><li>b</li></ul>", "• a<br>• b"],
+  ["a list item that ends in its own break", "<ul><li>First<br></li><li>Second</li></ul>", "• First<br>• Second"],
   ["a heading", "<p>Intro</p><h2>Head</h2>", "Intro<br>Head"]
 ];
 
@@ -179,7 +179,7 @@ const KEPT_AS_ON_MAIN = [
   ["text before a quote ends its line", "First <blockquote>Second</blockquote>", "First<br>Second"],
   ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
     "One<br>  Two<br>    "],
-  ["a Google Docs list item keeps its own last break", DOCS_LIST_ITEM_BREAK, "One<br>Two<br>"],
+  ["a Google Docs list item keeps its own last break", DOCS_LIST_ITEM_BREAK, "• One<br>• Two<br>"],
   ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
 ];
 
@@ -208,10 +208,10 @@ function pastedIntoText(html, existing, at) {
 }
 
 const BLOCKS_IN_A_LINE = [
-  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "• a<br>• b<br>Hello there", 7],
   ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
   ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11],
-  ["a list between lines", "<ul><li>a</li></ul>", 6, "Hello<br>a<br>there", 7]
+  ["a list between lines", "<ul><li>a</li></ul>", 6, "Hello<br>• a<br>there", 9]
 ];
 
 for (const [block, html, at, expected, caret] of BLOCKS_IN_A_LINE) {

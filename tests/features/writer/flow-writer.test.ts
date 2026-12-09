@@ -343,7 +343,7 @@ test("the Writer Visual box puts pasted headings, list items and table rows on t
       getData: (type: string) => type === "text/html" ? html : "One\nTwo\nA\tB"
     } });
     cell.dispatchEvent(event);
-    assert.equal(h.doc().rows[0]?.visualText, "One<br>Two<br>A\tB");
+    assert.equal(h.doc().rows[0]?.visualText, "One<br>• Two<br>A\tB");
   } finally { h.writer.dispose(); }
 });
 
@@ -364,7 +364,7 @@ function pasteVisualAt(h: ReturnType<typeof harness>, existing: string, at: numb
 }
 
 const VISUAL_BLOCKS_IN_A_LINE: readonly (readonly [string, string, number, string, number])[] = [
-  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "• a<br>• b<br>Hello there", 7],
   ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
   ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11]
 ];
@@ -383,7 +383,7 @@ test("a Google Docs selection ending in a list pastes into the Writer Visual box
   try {
     const html = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span>Intro</span></p>' +
       '<ul><li dir="ltr"><p dir="ltr"><span>One</span></p></li><li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>';
-    assert.equal(pasteVisualAt(h, "", 0, html, "").stored, "Intro<br>One<br>Two");
+    assert.equal(pasteVisualAt(h, "", 0, html, "").stored, "Intro<br>• One<br>• Two");
   } finally { h.writer.dispose(); }
 });
 
@@ -393,7 +393,7 @@ const VISUAL_KEPT_AS_ON_MAIN: readonly (readonly [string, string, string])[] = [
   ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
     "One<br>  Two<br>    "],
   ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
-    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "• One<br>• Two<br>"],
   ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
 ];
 
