@@ -21,11 +21,26 @@ test("pasted list items occupy separate lines", { timeout: 5000 }, () => {
   assert.equal(projection(cellFromClipboard(LIST, "Buy milk\nFilm intro").cell), "Buy milk\nFilm intro");
   const docsList = '<ol><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
     '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ol>';
-  assert.equal(projection(cellFromClipboard(docsList, "One\nTwo").cell), "One\nTwo");
+  assert.equal(projection(cellFromClipboard(docsList, "One\nTwo").cell), "1. One\n2. Two");
   const nested = "<ul><li>Buy milk<ul><li>Get oat milk</li></ul></li><li>Film intro</li></ul>";
   assert.equal(projection(cellFromClipboard(nested, "").cell), "Buy milk\nGet oat milk\nFilm intro");
   assert.equal(projection(cellFromClipboard("one<br><ul></ul>", "").cell), "one\n");
 });
+
+const NUMBERED_LISTS = [
+  ["a numbered list", "<ol><li>Open</li><li>Close</li></ol>", "1. Open\n2. Close"],
+  ["a list starting at 3", '<ol start="3"><li>Open</li><li>Close</li></ol>', "3. Open\n4. Close"],
+  ["an item with its own number", '<ol><li>Open</li><li value="7">Close</li><li>Lock</li></ol>', "1. Open\n7. Close\n8. Lock"],
+  ["a list nested in a numbered item", "<ol><li>Open<ol><li>Door</li><li>Window</li></ol></li><li>Close</li></ol>",
+    "1. Open\n1. Door\n2. Window\n2. Close"],
+  ["a bulleted list inside a numbered one", "<ol><li>Open<ul><li>Door</li></ul></li></ol>", "1. Open\nDoor"]
+];
+
+for (const [source, html, expected] of NUMBERED_LISTS) {
+  test(`${source} pastes with its item numbers`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
 
 test("pasted table cells are tab-separated and rows occupy separate lines", { timeout: 5000 }, () => {
   assert.equal(projection(cellFromClipboard(TABLE, "A\tB\nC\tD").cell), "A\tB\nC\tD");
