@@ -61,14 +61,16 @@ function numberHolder(item: Element): Element {
 
 function numberOrderedLists(body: Element): void {
   body.querySelectorAll("ol").forEach(list => {
+    const items = Array.from(list.children).filter(item => item.tagName === "LI");
+    const step = list.hasAttribute("reversed") ? -1 : 1;
     const start = Number.parseInt(list.getAttribute("start") ?? "", 10);
-    let next = Number.isFinite(start) ? start : 1;
-    Array.from(list.children).forEach(item => {
-      if (item.tagName !== "LI") return;
+    let next = Number.isFinite(start) ? start : step < 0 ? items.length : 1;
+    items.forEach(item => {
       const value = Number.parseInt(item.getAttribute("value") ?? "", 10);
       if (Number.isFinite(value)) next = value;
-      numberHolder(item).prepend(next + ". ");
-      next++;
+      const holder = numberHolder(item);
+      if (!/^\s*\d+[.)]\s/.test(holder.textContent ?? "")) holder.prepend(next + ". ");
+      next += step;
     });
   });
 }
