@@ -80,9 +80,60 @@ test("spacing between inline runs and nonbreaking spaces next to a block are kep
 
 test("spaces between blocks are kept where the source preserves white space", { timeout: 5000 }, () => {
   assert.equal(toHtml(cellFromClipboard('<div style="white-space:pre-wrap"><div>One</div>  <div>Two</div></div>', "").cell),
-    "One<br>  Two<br>");
-  assert.equal(toHtml(cellFromClipboard("<pre><p>One</p>  <p>Two</p></pre>", "").cell), "One<br>  Two<br>");
+    "One<br>  Two");
+  assert.equal(toHtml(cellFromClipboard("<pre><p>One</p>  <p>Two</p></pre>", "").cell), "One<br>  Two");
 });
+
+const WEB_BLOCKS = [
+  ["a quote before indented code", "<blockquote><p>Quoted line</p></blockquote>\n   <pre>function x() {\n  return 1;\n}</pre>",
+    "Quoted line<br>function x() {   return 1; }"],
+  ["an article with a section", "<article>\n  <section>\n    <h2>Head</h2>\n    <p>Body</p>\n  </section>\n</article>",
+    "Head<br>Body"],
+  ["a quote before plain text", "<blockquote>Quote</blockquote>after", "Quote<br>after"],
+  ["code before a paragraph", "<pre>  a\n    b  </pre><p>c</p>", "  a     b  <br>c"],
+  ["code alone", "<pre>  a\n    b  </pre>", "  a     b  "],
+  ["a list item with a nested list after spaces", "<ul><li>One       <ul><li>One-a</li></ul></li></ul>", "One<br>One-a"],
+  ["text indented after a paragraph", "<p>One</p>\n  Two", "One<br>Two"]
+];
+
+for (const [source, html, expected] of WEB_BLOCKS) {
+  test(`${source} pastes on separate lines without markup indentation`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const KEPT_AS_ON_MAIN = [
+  ["text before a paragraph keeps its space", "First <div>Second</div>", "First Second"],
+  ["a word before a paragraph keeps the space after it", "<span>First</span> <div>Second</div>", "First Second"],
+  ["text before a quote ends its line", "First <blockquote>Second</blockquote>", "First<br>Second"],
+  ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
+    "One<br>  Two<br>    "],
+  ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+  ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
+];
+
+for (const [source, html, expected] of KEPT_AS_ON_MAIN) {
+  test(`pasting into a script cell: ${source}`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const NESTED_BLOCKS = [
+  ["nested divs", "<div><div>One</div><div>Two</div></div>", "One<br>Two"],
+  ["a nested div before a div", "<div><div>A</div></div><div>B</div>", "A<br>B"],
+  ["paragraphs inside divs", "<div><p>One</p></div><div><p>Two</p></div>", "One<br>Two"],
+  ["a list inside a div before a paragraph", "<div><ul><li>a</li><li>b</li></ul></div><p>c</p>", "a<br>b<br>c"],
+  ["a Google Docs selection ending in a list", '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
+    '<p dir="ltr"><span>Intro</span></p><ul><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
+    '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>', "Intro<br>One<br>Two"]
+];
+
+for (const [source, html, expected] of NESTED_BLOCKS) {
+  test(`${source} paste without an empty line`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
 
 test("a heading or list item that ends in a line break does not add a blank line", { timeout: 5000 }, () => {
   assert.equal(toHtml(cellFromClipboard("<h1>First<br></h1><p>Second</p>", "").cell), "First<br>Second");

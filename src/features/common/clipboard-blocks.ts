@@ -1,4 +1,5 @@
 import { sliceCell } from "../../core/text/edits.ts";
+import type { PasteLines } from "../../core/text/edits.ts";
 import { cellLength, normalizeCell, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 
@@ -19,11 +20,24 @@ function removeTrailingPadding(element: Element): void {
   }
 }
 
+function lastContent(element: Element, preserved: boolean): ChildNode | undefined {
+  return Array.from(element.childNodes).filter(node => node.nodeType !== 8 && (preserved || !isFormattingSpace(node))).pop();
+}
+
+const layoutBreaks = new WeakSet<Node>();
+
+function endsInLine(element: Element): boolean {
+  if (/^(P|DIV)$/.test(element.tagName)) return true;
+  if (!/^(H[1-6]|LI|UL|OL)$/.test(element.tagName)) return false;
+  const last = lastContent(element, false);
+  return !!last && (layoutBreaks.has(last) || (last.nodeType === 1 && endsInLine(last as Element)));
+}
+
 export function clipboardEndsInBlock(body: Element): boolean {
   const wrapper = beforeTrailingBreaks(body.lastChild);
   if (wrapper?.matches('b[id^="docs-internal-guid-"]')) {
     const lastParagraph = beforeTrailingBreaks(wrapper.lastChild);
-    if (lastParagraph?.matches("p, div")) {
+    if (lastParagraph && endsInLine(lastParagraph)) {
       removeTrailingPadding(lastParagraph);
       removeTrailingPadding(wrapper);
       return true;
@@ -34,16 +48,15 @@ export function clipboardEndsInBlock(body: Element): boolean {
     body.removeChild(last);
     last = body.lastChild;
   }
-  if (last?.nodeType !== 1) return false;
-  const element = last as Element;
-  return /^(P|DIV|H[1-6]|LI)$/.test(element.tagName) ||
-    ((element.tagName === "UL" || element.tagName === "OL") && element.lastElementChild?.tagName === "LI");
+  return last?.nodeType === 1 && endsInLine(last as Element);
 }
 
 type LineEdge = "empty" | "break" | "text";
 
-const BLOCKS = "div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, colgroup, thead, tbody, tfoot, tr, td, th";
-const BLOCK_TAG = /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|COLGROUP|THEAD|TBODY|TFOOT|TR|TD|TH)$/;
+const BLOCKS = "div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, colgroup, thead, tbody, tfoot, tr, td, th, " +
+  "blockquote, pre, article, section";
+const BLOCK_TAG = /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|COLGROUP|THEAD|TBODY|TFOOT|TR|TD|TH|BLOCKQUOTE|PRE|ARTICLE|SECTION)$/;
+const PARAGRAPH_TAG = /^(DIV|P)$/;
 const LINE_TAG = /^(DIV|P|H[1-6]|LI)$/;
 const HEADING_OR_ITEM = /^(H[1-6]|LI)$/;
 const CELL_TAG = /^(TD|TH)$/;
@@ -60,6 +73,38 @@ function isBlock(node: Node | undefined): boolean {
 
 function isLaidOutTable(node: Node): node is HTMLTableElement {
   return node.nodeType === 1 && (node as Element).tagName === "TABLE" && !(node as Element).closest("a");
+}
+
+function preservesSpace(node: Node): boolean {
+  for (let element = node.nodeType === 1 ? node as Element : node.parentElement; element; element = element.parentElement) {
+    if (PRESERVED_TAG.test(element.tagName) || PRESERVED_STYLE.test(element.getAttribute("style") ?? "")) return true;
+  }
+  return false;
+}
+
+function leafBeside(node: Node, root: Element, forward: boolean): Node | null {
+  let current = node;
+  for (let sibling = forward ? current.nextSibling : current.previousSibling; !sibling;
+    sibling = forward ? current.nextSibling : current.previousSibling) {
+    const parent = current.parentElement;
+    if (!parent || parent === root || CELL_TAG.test(parent.tagName)) return null;
+    current = parent;
+  }
+  current = (forward ? current.nextSibling : current.previousSibling) as Node;
+  for (let inner = forward ? current.firstChild : current.lastChild; inner && !isBlock(current);
+    inner = forward ? current.firstChild : current.lastChild) current = inner;
+  return current;
+}
+
+function trimSpaceBeside(separator: Node, root: Element, forward: boolean): void {
+  for (let node = leafBeside(separator, root, forward); node && node.nodeType !== 1; node = leafBeside(node, root, forward)) {
+    if (node.nodeType !== 3) continue;
+    if (preservesSpace(node)) return;
+    const text = node as Text;
+    const kept = forward ? text.data.replace(/^[\t\n\f\r ]+/, "") : text.data.replace(/[\t\n\f\r ]+$/, "");
+    if (kept !== text.data) text.data = kept;
+    if (kept) return;
+  }
 }
 
 function dropFormattingSpace(parent: Element, preserved: boolean): void {
@@ -142,13 +187,14 @@ function lineEdges(root: Element) {
     const outer = before(parent);
     return HEADING_OR_ITEM.test(parent.tagName) && outer === "text" ? "break" : outer;
   }
-  function after(node: Node): LineEdge {
+  function after(node: Node): LineEdge | "closed" {
     for (let sibling = node.nextSibling; sibling; sibling = sibling.nextSibling) {
       const edge = startOf(sibling);
       if (edge !== "empty") return edge;
     }
     const parent = node.parentElement;
     if (!parent || parent === root || CELL_TAG.test(parent.tagName)) return "empty";
+    if (PARAGRAPH_TAG.test(parent.tagName)) return "closed";
     return LINE_TAG.test(parent.tagName) ? "break" : after(parent);
   }
   return { before, after, contentEnd, endOf };
@@ -180,24 +226,89 @@ function trimCellEnd(parent: Element): boolean {
   return false;
 }
 
-export function layoutClipboardBlocks(body: Element): void {
-  if (!body.querySelector(BLOCKS)) return;
+function hasContent(node: Node): boolean {
+  if (node.nodeType === 3) return !!node.nodeValue && !isFormattingSpace(node);
+  if (node.nodeType !== 1) return false;
+  const element = node as Element;
+  return /^(BR|IMG)$/.test(element.tagName) || /[^\t\n\f\r ]/.test(element.textContent ?? "") || !!element.querySelector("br, img");
+}
+
+function edgeOnOwnLine(parent: Element, last: boolean): boolean {
+  const kids = Array.from(parent.childNodes).filter(hasContent);
+  const node = last ? kids[kids.length - 1] : kids[0];
+  if (node?.nodeType !== 1) return false;
+  const element = node as Element;
+  if (element.matches("table[data-splitpage-scenes]")) return false;
+  if (HEADING_OR_ITEM.test(element.tagName) || isLaidOutTable(element)) return true;
+  return !/^(BR|IMG)$/.test(element.tagName) && edgeOnOwnLine(element, last);
+}
+
+function renameWrappers(body: Element): Element[] {
+  return Array.from(body.querySelectorAll("blockquote, pre, article, section"), element => {
+    const div = body.ownerDocument.createElement("div");
+    const style = element.getAttribute("style");
+    if (element.tagName === "PRE") div.setAttribute("style", (style ? style + ";" : "") + "white-space: pre");
+    else if (style !== null) div.setAttribute("style", style);
+    div.append(...Array.from(element.childNodes));
+    element.replaceWith(div);
+    return div;
+  });
+}
+
+function unwrapLastParagraphs(body: Element): void {
+  Array.from(body.querySelectorAll("div, p")).reverse().forEach(element => {
+    const last = lastContent(element, preservesSpace(element));
+    if (last?.nodeType === 1 && PARAGRAPH_TAG.test((last as Element).tagName) && !PRESERVED_STYLE.test((last as Element).getAttribute("style") ?? "")) {
+      last.replaceWith(...Array.from(last.childNodes));
+    }
+  });
+}
+
+export function layoutClipboardBlocks(body: Element): PasteLines | null {
+  if (!body.querySelector(BLOCKS)) return null;
   dropFormattingSpace(body, false);
+  const doc = body.ownerDocument;
+  const separators: { node: Node; forward: boolean }[] = [];
+  function lead(element: Element): void {
+    const br = doc.createElement("br");
+    element.prepend(br);
+    separators.push({ node: br, forward: false });
+  }
+  // why: The sanitizer ends only div and p with a break, so these wrappers take that shape to get their own line,
+  // and a paragraph that ends in another paragraph gives its break to the one around it.
+  const wrappers = renameWrappers(body);
+  const wrapperEdges = lineEdges(body);
+  wrappers.filter(wrapper => wrapperEdges.before(wrapper) === "text").forEach(lead);
+  unwrapLastParagraphs(body);
+  const pasted = { startsLine: edgeOnOwnLine(body, false), endsLine: edgeOnOwnLine(body, true) };
   const edges = lineEdges(body);
-  const lines = Array.from(body.querySelectorAll("h1, h2, h3, h4, h5, h6, li"), element => ({
-    element, lead: edges.before(element) === "text", trail: edges.contentEnd(element) !== "break" && edges.after(element) !== "empty"
-  }));
+  const lines = Array.from(body.querySelectorAll("h1, h2, h3, h4, h5, h6, li"), element => {
+    const next = edges.after(element);
+    return { element, lead: edges.before(element) === "text", trail: edges.contentEnd(element) !== "break" && next !== "empty" && next !== "closed" };
+  });
   const tables = Array.from(body.querySelectorAll("table")).filter(isLaidOutTable).map(table => ({
     table, filled: edges.endOf(table) !== "empty", lead: edges.before(table) === "text", trail: edges.after(table) === "text"
   }));
-  const doc = body.ownerDocument;
-  lines.forEach(({ element, lead, trail }) => {
-    if (lead) element.prepend(doc.createElement("br"));
-    if (trail) element.append(doc.createElement("br"));
+  lines.forEach(({ element, lead: leads, trail }) => {
+    if (leads) lead(element);
+    if (trail) {
+      const br = doc.createElement("br");
+      element.append(br);
+      layoutBreaks.add(br);
+      separators.push({ node: br, forward: true });
+    }
   });
-  tables.forEach(({ table, filled, lead, trail }) => {
-    if (lead && filled) table.before(doc.createElement("br"));
-    if (trail && filled) table.after(doc.createElement("br"));
+  tables.forEach(({ table, filled, lead: leads, trail }) => {
+    if (leads && filled) {
+      const br = doc.createElement("br");
+      table.before(br);
+      separators.push({ node: br, forward: false });
+    }
+    if (trail && filled) {
+      const br = doc.createElement("br");
+      table.after(br);
+      separators.push({ node: br, forward: true });
+    }
     Array.from(table.rows).forEach((row, index) => {
       const cells = Array.from(row.cells);
       cells.forEach(cell => trimCellEnd(cell));
@@ -207,10 +318,17 @@ export function layoutClipboardBlocks(body: Element): void {
       });
     });
   });
+  body.querySelectorAll("div, p").forEach(paragraph => separators.push({ node: paragraph, forward: true }));
+  separators.forEach(({ node, forward }) => trimSpaceBeside(node, body, forward));
+  return pasted;
+}
+
+export function withoutBlockEnd(cell: Run[], endsInBlock: boolean): Run[] {
+  return endsInBlock && projection(cell).slice(-1) === "\n" ? sliceCell(cell, 0, cellLength(cell) - 1) : cell;
 }
 
 export function clipboardContent(cell: Run[], endsInBlock: boolean, fallback: () => string): { cell: Run[]; text: string | null } {
-  const trimmed = endsInBlock && projection(cell).slice(-1) === "\n" ? sliceCell(cell, 0, cellLength(cell) - 1) : cell;
+  const trimmed = withoutBlockEnd(cell, endsInBlock);
   if (cellLength(trimmed)) return { cell: trimmed, text: null };
   const text = fallback();
   return { cell: normalizeCell([{ text: text, marks: {} }]), text: text };

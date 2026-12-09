@@ -1,8 +1,9 @@
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
+import { clipboardEndsInBlock, layoutClipboardBlocks, withoutBlockEnd } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { isDraftBox } from "./cell-page.ts";
-import { clamp, clampRange, deleteRange, insertCell, insertText, markThroughout, setMark } from "../../core/text/edits.ts";
+import { clamp, clampRange, deleteRange, insertCell, insertOnOwnLines, insertText, markThroughout, setMark } from "../../core/text/edits.ts";
+import type { PasteLines } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cellLength, normalizeCell, projection } from "../../core/text/runs.ts";
 import type { DraftEditPorts } from "./ports.ts";
@@ -323,10 +324,13 @@ export function noteDraftFocus(box: Element) {
 export function pasteIntoDraft(box: Element, html: string, text: string, fromPaste = true) {
   const textPort = (ports as DraftEditPorts).text;
   let source = html;
+  let endsInBlock = false;
+  let lines: PasteLines | null = null;
   if (html && fromPaste) {
     const body = textPort.inertBody(html);
     tidyClipboardHtml(body);
-    layoutClipboardBlocks(body);
+    lines = layoutClipboardBlocks(body);
+    endsInBlock = !!lines && clipboardEndsInBlock(body);
     source = body.innerHTML;
   }
   const clean = source ? textPort.sanitizeHtml(source) : "";
@@ -336,8 +340,10 @@ export function pasteIntoDraft(box: Element, html: string, text: string, fromPas
     const rest = deleteRange(cell, r.from, r.to);
     const from = clamp(rest, r.from);
     const incoming = clean ? media.cell(clean) : [];
-    const next = clean ? insertCell(rest, from, fromPaste ? textPort.cleanPastedCell(incoming) : incoming).cell : insertText(rest, from, text);
-    const at = from + cellLength(next) - cellLength(rest);
+    const piece = withoutBlockEnd(fromPaste ? textPort.cleanPastedCell(incoming) : incoming, endsInBlock);
+    const placed = clean && lines ? insertOnOwnLines(rest, from, piece, lines) : null;
+    const next = placed ? placed.cell : clean ? insertCell(rest, from, piece).cell : insertText(rest, from, text);
+    const at = placed ? placed.end : from + cellLength(next) - cellLength(rest);
     return { cell: next, sel: { from: at, to: at } };
   }, [clean, text]);
 }

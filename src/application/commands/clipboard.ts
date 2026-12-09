@@ -8,7 +8,8 @@ import { brollInCell } from "../../core/production/broll.ts";
 import type { CellDecoder } from "../../core/text/ports.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
-import { clamp, clampRange, deleteRange, insertCell, insertText } from "../../core/text/edits.ts";
+import { clamp, clampRange, deleteRange, insertCell, insertOnOwnLines, insertText } from "../../core/text/edits.ts";
+import type { PasteLines } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cellLength } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
@@ -63,7 +64,7 @@ export interface AttachedCount {
 }
 
 export type Pasted =
-  | { readonly kind: "cell"; readonly runs: readonly Run[] }
+  | { readonly kind: "cell"; readonly runs: readonly Run[]; readonly lines?: PasteLines | undefined }
   | { readonly kind: "text"; readonly text: string };
 
 export interface PasteRequest {
@@ -279,6 +280,7 @@ export function pasteCommand(request: PasteRequest, ports: ClipboardPorts): Repo
         const from = clamp(rest, range.from);
         let next: Run[];
         let ids: string[] = [];
+        let end: number | null = null;
         if (request.pasted.kind === "text") {
           next = insertText(rest, from, request.pasted.text);
         } else {
@@ -288,10 +290,16 @@ export function pasteCommand(request: PasteRequest, ports: ClipboardPorts): Repo
             piece = freshBrollIds(piece, taken, function () { return ports.ids.id("bs"); }).cell;
           }
           if (field === "visualText") piece = flattenCues(flattenDirections(piece));
-          next = insertCell(rest, from, piece).cell;
+          if (request.pasted.lines) {
+            const placed = insertOnOwnLines(rest, from, piece, request.pasted.lines);
+            next = placed.cell;
+            end = placed.end;
+          } else {
+            next = insertCell(rest, from, piece).cell;
+          }
           ids = brollKeyIds(piece);
         }
-        caret = from + cellLength(next) - cellLength(rest);
+        caret = end ?? from + cellLength(next) - cellLength(rest);
         if (field === "visualText") shots = pastedShots(next, ids, doc.brollShots);
         after = toHtml(next);
       }

@@ -31,6 +31,7 @@ type PasteTarget = Pick<PasteRequest, "rowId" | "field"> & { rest: readonly Run[
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { cellLength, commentIds, normalizeCell } from "../../core/text/runs.ts";
 import { sliceCell } from "../../core/text/edits.ts";
+import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
@@ -165,9 +166,9 @@ function prepareHtml(html: string, opts?: ClipboardOptions) {
     if (el.parentNode) el.parentNode.removeChild(el);
   });
   tidyClipboardHtml(body);
-  layoutClipboardBlocks(body);
+  const lines = layoutClipboardBlocks(body);
   const endsInBlock = clipboardEndsInBlock(body);
-  return { html: body.innerHTML, media: media, lost: lost, attach: attach, endsInBlock: endsInBlock };
+  return { html: body.innerHTML, media: media, lost: lost, attach: attach, endsInBlock: endsInBlock, lines: lines };
 }
 
 export function cellFromClipboard(html: unknown, text: unknown, opts?: ClipboardOptions) {
@@ -176,6 +177,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   let attach: Attachment[] = [];
   let cell: Run[] = [];
   let endsInBlock = false;
+  let lines: PasteLines | null = null;
   let fromCut = false;
   if (html) {
     const raw = String(html);
@@ -188,6 +190,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
     if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
     endsInBlock = prep.endsInBlock;
+    lines = prep.lines;
   }
   const content = clipboardContent(cell, endsInBlock, function () {
     const vt = videoLinksInText(text);
@@ -195,7 +198,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     return vt.text;
   });
   const keptCut = content.text === null && fromCut;
-  return { ...content, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(content.cell) : [] };
+  return { ...content, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(content.cell) : [] };
 }
 
 export function brollIdsTaken(state: BrollScope | null, rowId: PasteRequest["rowId"], field: PasteRequest["field"], rest: readonly Run[] | null, fromCut: boolean) {
@@ -345,7 +348,7 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
     return result;
   }
   const piece = inheritOpenedTags(cellEl, open.sel, got.cell);
-  const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text } : { kind: "cell", runs: piece };
+  const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text } : { kind: "cell", runs: piece, lines: got.lines ?? undefined };
   const paste = pasteCommand(pasteRequest(rowId, field, open.sel, pasted, got, attach), clipboardPorts());
   const outcome = (ports as CellClipboardPorts).edits.run(paste.command);
   if (outcome.kind === "failed") throw outcome.error;
