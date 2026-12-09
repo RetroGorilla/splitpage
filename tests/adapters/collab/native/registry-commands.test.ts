@@ -44,7 +44,7 @@ test("registry commands validate the copied request and every target before writ
     reject({ kind: "set", collection: "people", ids: ["p1"], fields: { status: "needed" } });
     reject({ kind: "set", collection: "people", ids: ["p1"], fields: { notes: "Not a person field" } });
     reject({ kind: "set", collection: "people", ids: ["p1"], fields: {}, ownerName: "New person" });
-    reject({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { name: "Rope" } });
+    reject({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { name: "Rope", notes: "A merge carries only the name" } });
     reject({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { status: "shot" } });
     reject({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes: "x".repeat(2001) } });
     reject({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { owner: "missing" } });
@@ -388,7 +388,12 @@ test("used removals read back like core reload and a kept registry record restor
   try {
     const change = (action: NativeRegistryChange) => assert.equal(changeNativeRegistry(script, action).kind, "written");
     const initial = script.reader.document();
-    unchanged(script, { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { name: "Desk lamp" } }, "value");
+    const renamed = convertedScript(document);
+    try {
+      assert.deepEqual(changeNativeRegistry(renamed, { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { name: "Desk lamp" } }),
+        { kind: "written", renamed: { updated: 1, steps: [] } });
+      assert.match(renamed.reader.document().rows[0]?.audioText ?? "", /data-tag-name="Desk lamp"[^>]*>Desk lamp<\/span>/);
+    } finally { renamed.doc.destroy(); }
     unchanged(script, { kind: "set", collection: "shots", ids: ["bs1"], fields: { name: "Scene" } }, "value");
     unchanged(script, { kind: "set", collection: "shots", ids: ["bs1"], fields: { desc: "New description" } }, "value");
     change({ kind: "remove", collection: "people", ids: ["p1"] });

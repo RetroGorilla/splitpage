@@ -186,14 +186,13 @@ test("a tag derived from cell markup reaches the panel and takes registry edits"
   assert.notEqual(typed, initial);
   const show = t.mock.method(notices, "show", () => {});
   const before = hook.read();
-  assert.equal(saveTagRename("prop mug", "Cup"), "prop mug");
   toggleCardSelection("prop mug");
   bulkDeleteSelected();
   await Promise.resolve();
   assert.deepEqual(hook.read(), before);
   renderProduction();
   assert.equal(tagCard("prop mug").getAttribute("aria-selected"), "true");
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), Array(2).fill(["This is not available in a shared session yet.", "warn"]));
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
   key(narration, "z", true);
   await Promise.resolve();
   copies(doc => [doc.rows[0].audioText, tag(doc, "Mug").notes], [typed, tag(unedited, "Mug").notes]);
