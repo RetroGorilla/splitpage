@@ -7184,6 +7184,7 @@ async function caseTeleprompterOpenInBrowserFile(target, fixturesDir) {
     const status2 = await shell(witness, "prompterShareStatus", {});
     record(tag + ": main holds no share afterwards", !!status2 && status2.listening === false && status2.shares.length === 0, JSON.stringify(status2));
 
+    await leaveNewTabPage(witness);
     const pristineBefore = await dialogsSeen(witness);
     const inPage = await evalPage(witness, "(function(){ var more = document.getElementById('btn-present-more'); if (!more || more.hidden) return false; more.click(); var b = document.getElementById('present-menu-browser'); var shown = !document.getElementById('present-menu').hidden && b.textContent.indexOf('Present in browser…') === 0; if (shown) b.click(); return shown; })()");
     record(tag + ": Present ▸ Present in browser… is offered in the desktop app", inPage === true, String(inPage));
@@ -7260,6 +7261,7 @@ async function caseTeleprompterVoiceDesktop(target, fixturesDir) {
     const tab2Id = await shell(cdp, "createTab", {});
     const tab2 = await connectTab(app, tab2Id);
     await waitForRows(tab2, 20000);
+    await leaveNewTabPage(tab2);
     await evalPage(tab2, "document.getElementById('btn-present').click(); true", { awaitPromise: false });
     await poll(tab2, "!document.getElementById('prompter').hidden", 10000);
     await poll(tab2, "!document.getElementById('pp-voice').disabled", 10000).catch(() => false);
