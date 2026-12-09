@@ -143,6 +143,7 @@ function world(): World {
       hold: undo.hold,
       reset: undo.reset
     },
+    snapshots: { keep: () => { throw new Error("unexpected snapshot"); } },
     deferred: {
       copyHistory: (fromId, toId) => {
         w.history.push(fromId + ">" + toId);
@@ -166,7 +167,6 @@ function world(): World {
       fileHome: () => location.fileHome(),
       setHome: (kind, fields) => location.setHome(kind, fields),
       amendHome: (record, fields) => location.amendHome(record, fields),
-      restoreHome: (record) => location.restoreHome(record),
       writtenOut: () => location.writtenOut(),
       markWrittenOut: (on) => { location.markWrittenOut(on); }
     },
@@ -205,6 +205,7 @@ function world(): World {
         const target = handle as Disk;
         return Promise.resolve(target.text === body && target.lastModified === lastModified);
       },
+      same: (a, b) => Promise.resolve(a === b),
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename) => { w.downloads.push(filename); return Promise.resolve(true); } },
@@ -492,7 +493,8 @@ test("same-id adoption and recovery release the old lifetime's hold and reject i
       assert.equal(w.undo.redo().ok, true);
       const beforeLanding = snapshot(w);
       held.release();
-      assert.deepEqual(await saving, { kind: "obsolete", here: true });
+      assert.deepEqual(await saving, { kind: "obsolete", here: false }, route + " keeps the original file, so the copy landed elsewhere");
+      assert.equal(beforeLanding.home, "a.splitpage", "the picked copy never became the recovered document's home");
       assert.deepEqual(snapshot(w), beforeLanding);
       assert.equal(w.undo.undo().ok, true, "the obsolete landing leaves recovery's history intact");
     } finally {

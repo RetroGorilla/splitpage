@@ -86,7 +86,8 @@ function makeSender(id) {
 
 const SHARE = process.platform === "win32" ? "\\\\nas\\share\\" : "//nas/share/";
 
-function harness({ source = null, grants = [], testMode = false, holdCopy = null, holdCarry = null, copierOptions = {}, shareOf = null, quitGraceMs } = {}) {
+function harness({ source = null, grants = [], testMode = false, holdCopy = null, holdCarry = null, copierOptions = {}, shareOf = null, quitGraceMs,
+  saveDialog = async () => ({ canceled: true }) } = {}) {
   const handlers = new Map();
   const listeners = new Map();
   const openedPaths = [];
@@ -130,7 +131,7 @@ function harness({ source = null, grants = [], testMode = false, holdCopy = null
     resolveBundledFile: bundleFiles.resolveBundledFile, bundleJobs
   });
   const { registerFileIpc } = createFileIpc({
-    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: saveDialog },
     documentsPath: () => os.tmpdir(),
     fileIds, recents, pathToTabId: new Map(), tabs,
     tabOf, dialogParentFor: () => undefined,
@@ -1170,6 +1171,31 @@ test("a Don't copy write that still links a bundled name is refused, so the new 
     assert.deepEqual(refused, { size: 0, bundleRefused: { reason: "missing", folder: "Episode 12 files", name: "a.mp4", copied: 0, count: 1 } });
     assert.equal(fs.existsSync(s.copyScript), false);
     assert.equal(fs.existsSync(s.copyFolder), false);
+  } finally { s.done(); }
+});
+
+test("a first Save carries the clips of the script the tab held when its dialog opened, not one opened while the dialog was up", async () => {
+  const s = scratch();
+  try {
+    fs.mkdirSync(s.folder);
+    fs.writeFileSync(path.join(s.folder, "take one.mp4"), "the recovered script's clip");
+    const otherScript = path.join(s.dir, "other", "Other.splitpage");
+    const otherFolder = path.join(s.dir, "other", "Other files");
+    fs.mkdirSync(otherFolder, { recursive: true });
+    fs.writeFileSync(otherScript, "{}");
+    fs.writeFileSync(path.join(otherFolder, "take one.mp4"), "a different clip with the same name");
+    const answered = gate();
+    const ipc = harness({ source: s.script, saveDialog: async () => { await answered.shut; return { canceled: false, filePath: s.copyScript }; } });
+    const picking = ipc.call("splitpage:save-file-dialog", { suggestedName: path.basename(s.copyScript), script: true });
+    ipc.moveTab(otherScript);
+    answered.open();
+    const picked = await picking;
+    const written = await ipc.call("splitpage:write-file", picked.id, new TextEncoder().encode(project("take one.mp4")));
+    assert.equal(written.bundleRefused, undefined);
+    await ipc.bundleJobs.idle();
+    assert.equal(fs.readFileSync(path.join(s.copyFolder, "take one.mp4"), "utf8"), "the recovered script's clip",
+      "the new folder gets the clip of the script being saved");
+    assert.equal(fs.readFileSync(path.join(otherFolder, "take one.mp4"), "utf8"), "a different clip with the same name");
   } finally { s.done(); }
 });
 

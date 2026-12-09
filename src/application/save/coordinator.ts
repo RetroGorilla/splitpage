@@ -32,6 +32,7 @@ export interface SaveJob<R> {
   readonly sameDocument: () => boolean;
   readonly alive: () => boolean;
   readonly moved: () => void;
+  readonly writesTo: (identity: unknown) => void;
   readonly landed: (steps: SaveLanding) => void;
 }
 
@@ -87,6 +88,7 @@ interface Entry<R> {
 
 interface Queue<R> {
   key: DestinationKey;
+  readonly also: DestinationKey[];
   readonly entries: Entry<R>[];
   active: boolean;
 }
@@ -146,9 +148,18 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     return found || null;
   }
 
+  function answers(queue: Queue<R>, key: DestinationKey): boolean {
+    return sameKey(queue.key, key) || queue.also.some(function (k) { return sameKey(k, key); });
+  }
+
+  function claimed(queue: Queue<R>, key: DestinationKey): boolean {
+    for (const q of queues) if (q !== queue && answers(q, key)) return true;
+    return false;
+  }
+
   function queueFor(key: DestinationKey): Queue<R> {
-    for (const q of queues) if (sameKey(q.key, key)) return q;
-    const made: Queue<R> = { key: key, entries: [], active: false };
+    for (const q of queues) if (answers(q, key)) return q;
+    const made: Queue<R> = { key: key, also: [], entries: [], active: false };
     queues.push(made);
     return made;
   }
@@ -188,8 +199,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
 
   function follow(queue: Queue<R>): void {
     const key = keyNow();
-    if (sameKey(queue.key, key)) return;
-    for (const q of queues) if (q !== queue && sameKey(q.key, key)) return;
+    if (sameKey(queue.key, key) || claimed(queue, key)) return;
     queue.key = key;
   }
 
@@ -213,6 +223,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     const generation = changes;
     let operation = ports.ownership.capture();
     let decided: boolean | null = null;
+    let writing: unknown;
     const sameDocument = () => !stopped && documentLifetime() === documentAtStart;
     const decide = function (steps: SaveLanding | null): boolean {
       if (decided !== null) return decided;
@@ -221,7 +232,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         if (steps) steps.obsolete();
         return false;
       }
-      acknowledge(ports.destination.keyOf(operation.destination), generation);
+      acknowledge(ports.destination.keyOf(writing === undefined ? operation.destination : writing), generation);
       if (steps) steps.current();
       return true;
     };
@@ -237,6 +248,12 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         operation = ports.ownership.capture();
         follow(queue);
       },
+      writesTo: function (identity: unknown) {
+        if (stopped) return;
+        writing = identity;
+        const key = ports.destination.keyOf(identity);
+        if (!answers(queue, key) && !claimed(queue, key)) queue.also.push(key);
+      },
       landed: function (steps: SaveLanding) { decide(steps); }
     });
     let written: Promise<WriterResult>;
@@ -250,6 +267,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         function (error: unknown): SaveOutcome { return { kind: "failed", error: error }; })
       .then(function (outcome) {
         queue.active = false;
+        if (queue.also.splice(0).length && !stopped) follow(queue);
         if (stopped) {
           activeCount -= 1;
         } else {

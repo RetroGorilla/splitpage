@@ -40,8 +40,9 @@ export interface FileSaveTargets {
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, closing?: () => void) => Promise<{ readonly lastModified: number | null } | null>;
+  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>) => Promise<{ readonly lastModified: number | null } | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
+  readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
   readonly isAbort: (error: unknown) => boolean;
 }
 
@@ -60,11 +61,12 @@ export interface FileSavingPorts {
   readonly capability: Pick<CapabilityPort, "saveDestinations" | "autosave">;
   readonly edits: Pick<DocumentEdits, "edit">;
   readonly history: Pick<Undo, "amendRows" | "hold" | "reset">;
+  readonly snapshots: { readonly keep: (label: string, doc: ValidatedDocument) => unknown };
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;
   readonly clock: Clock;
   readonly document: Pick<DocumentReader, "current"> & { readonly stamp: (...args: Parameters<StandaloneDocumentSession["stamp"]>) => unknown };
-  readonly location: Pick<DocumentLocation, "home" | "fileHome" | "setHome" | "amendHome" | "restoreHome" | "writtenOut" | "markWrittenOut">;
+  readonly location: Pick<DocumentLocation, "home" | "fileHome" | "setHome" | "amendHome" | "writtenOut" | "markWrittenOut">;
   readonly lastFile: { readonly remember: (handle: FileSaveHandle) => Promise<void> };
   readonly pictures: Pick<PictureStore, "ensureBytes">;
   readonly exports: Pick<ExportKit, "captureExportDocument">;
@@ -111,6 +113,5 @@ export interface FileSavingMount {
   readonly destination: () => SaveDestination<FileSaveRequest, unknown>;
   readonly savePorts: (ownership: Operations) => FileSavePorts;
   readonly updateAutoSaveMenu: () => void;
-  readonly restorePreviousHome: () => void;
   readonly dispose: () => void;
 }

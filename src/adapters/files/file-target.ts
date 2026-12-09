@@ -61,18 +61,30 @@ async function abandonWrite(writable: FileWritable): Promise<null> {
   return null;
 }
 
-export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, closing?: () => void): Promise<Written | null> {
+export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>): Promise<Written | null> {
   const writable = await handle.createWritable();
+  await settle?.();
   if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
+  await settle?.();
   if (stillSaving?.() === false) return abandonWrite(writable);
-  closing?.();
   const stamped = stampOf(await writable.close());
   if (stamped !== null) return Object.freeze({ lastModified: stamped });
   try {
     return Object.freeze({ lastModified: (await handle.getFile()).lastModified });
   } catch {
     return Object.freeze({ lastModified: null });
+  }
+}
+
+export async function sameFile(a: object, b: object): Promise<boolean> {
+  if (a === b) return true;
+  const check = (a as { readonly isSameEntry?: unknown }).isSameEntry;
+  if (typeof check !== "function") return false;
+  try {
+    return (await check.call(a, b)) === true;
+  } catch {
+    return true;
   }
 }
 

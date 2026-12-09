@@ -67,11 +67,12 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
     capability: capabilities,
     edits: { edit: () => { touch("edit"); return false; } },
     history: { hold: () => { touch("hold"); return undoOwner().hold(); }, amendRows: () => { touch("amend rows"); return "unchanged"; }, reset: () => { touch("reset undo"); } },
+    snapshots: { keep: () => { touch("keep snapshot"); return null; } },
     deferred: { copyHistory: () => {}, syncIdentity: () => { touch("identity"); }, setBaseline: () => { touch("baseline"); } },
     ids: { docId: () => "d33333333333333333333333333333333" }, clock: { nowIso: () => "2026-11-12T00:00:00.000Z" },
     document: { current: () => { touch("current document"); return currentDocument(); }, stamp: (...args) => { touch("stamp"); return stampDocument(...args); } },
     location: {
-      home: location.home, fileHome: location.fileHome, writtenOut: location.writtenOut, restoreHome: record => { touch("restore home"); return location.restoreHome(record); },
+      home: location.home, fileHome: location.fileHome, writtenOut: location.writtenOut,
       setHome: (kind, fields) => { touch("set home"); return location.setHome(kind, fields); },
       amendHome: (record, fields) => { touch("amend home"); return location.amendHome(record, fields); },
       markWrittenOut: value => { touch("written out"); location.markWrittenOut(value); }
@@ -101,7 +102,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
           throw new Error("write failed");
         }
         return { lastModified: 10 };
-      }, holds: async () => true, isAbort: () => false
+      }, holds: async () => true, same: async (a, b) => a === b, isAbort: () => false
     },
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
     saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, changes: saveChanges, unsaved: () => true,

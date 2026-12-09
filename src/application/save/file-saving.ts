@@ -35,7 +35,6 @@ type FileSavingCompletion = SaveCompletion<FileSavingBaseline, ValidatedDocument
 
 let ports: FileSavingPorts | null = null;
 let completion: FileSavingCompletion | null = null;
-let pendingRetarget: { rollback: (() => void) | null } | null = null;
 
 function mountedPorts(): FileSavingPorts {
   if (!ports) throw new Error("The file saving is not started yet");
@@ -66,6 +65,7 @@ function existingTarget(handle: FileSaveHandle): FileSaveTarget { return mounted
 function checkFileConflict(handle: FileSaveHandle, lastModified: number | null | undefined): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(handle, lastModified); }
 function writeToHandle(...args: Parameters<FileSavingPorts["files"]["write"]>): ReturnType<FileSavingPorts["files"]["write"]> { return mountedPorts().files.write(...args); }
 function holdsWrite(handle: FileSaveHandle, body: string, lastModified: number | null): Promise<boolean> { return mountedPorts().files.holds(handle, body, lastModified); }
+function sameFile(a: FileSaveHandle, b: FileSaveHandle): Promise<boolean> { return mountedPorts().files.same(a, b); }
 function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
 function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
 function autoSavePolicy(): ReturnType<FileSavingPorts["saves"]["policy"]> { return mountedPorts().saves.policy(); }
@@ -89,10 +89,31 @@ const FAILED: WriterResult = Object.freeze({ kind: "failed" });
 const FILE_CHANGED = "The file changed on disk since it was opened";
 const CONFLICTED: WriterResult = Object.freeze({ kind: "refused", reason: "The file changed on disk since it was opened" });
 
+interface PickedFile {
+  readonly handle: FileSaveHandle;
+  readonly format: string;
+}
+
+const NOT_SAVED_LABEL = "The previous script, not saved to ";
+
+function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
+  const home = setHome("file", { handle: picked.handle, format: picked.format, name: picked.handle.name });
+  job.moved();
+  return home;
+}
+
+function keepNotSaved(captured: ExportDocument, name: string): void {
+  const open = currentDocument();
+  if (!open) return;
+  mountedPorts().snapshots.keep(NOT_SAVED_LABEL + name, Object.assign(cloneState(captured.document), { docId: open.docId }));
+  showToast("The previous script was not saved to " + name + " because that file is open now. Its text is kept in Version history.", "warn");
+}
+
 function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
-  links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false): SaveLanding {
+  links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false, publish: (() => void) | null = null): SaveLanding {
   return {
     current: function () {
+      publish?.();
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
     },
@@ -148,8 +169,27 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const docIdAtSave = (currentDocument() as { readonly docId: string }).docId;
   const homeAtSave = currentHome();
   const preserveCapture = picking && !auto && !fileHome() && mountedPorts().saves.unsaved();
-  const stillSaving = () => job.sameDocument() ||
-    (preserveCapture && job.alive() && currentSavePermitted(false));
+  let picked: PickedFile | null = null;
+  let openThere: { readonly home: Home; readonly same: boolean } | null = null;
+  let refusedThere = false;
+  const openInPicked = () => {
+    const home = fileHome();
+    return !!picked && !!home && (!openThere || openThere.home !== home || openThere.same);
+  };
+  const stillSaving = () => {
+    if (job.sameDocument()) return true;
+    if (!preserveCapture || !job.alive() || !currentSavePermitted(false)) return false;
+    if (!openInPicked()) return true;
+    refusedThere = true;
+    return false;
+  };
+  const settle = async () => {
+    for (;;) {
+      const home = fileHome();
+      if (!picked || !home || job.sameDocument() || openThere?.home === home) return;
+      openThere = { home, same: await sameFile(picked.handle, home.handle as FileSaveHandle) };
+    }
+  };
   let captured = captureExportDocument({
     docId: forkDocId,
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
@@ -161,39 +201,20 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const slug = slugify(published.title);
   const reusing = !saveAs && fileHome() ? fileHome() : null;
   let kind = saveAs ? "md" : ((reusing && reusing.format as string | null) || "md");
-  let prevHome: Home | null = null;
-  let retarget: Home | null = null;
-  let pickedFor: Home | null = null;
   let wrote = false;
-  let closing = false;
-  const pending = pendingRetarget;
-
-  function retargetTo(handle: FileSaveHandle, k: string): void {
-    if (!job.owns()) return;
-    prevHome = currentHome();
-    retarget = setHome("file", { handle: handle, format: k, name: handle.name });
-    pickedFor = retarget;
-    job.moved();
-    if (pending) pending.rollback = restoreBeforeHistory;
-  }
-  function restoreBeforeHistory(): void {
-    undoRetarget(preserveCapture || closing);
-  }
-  function undoRetarget(keepWriteQueue = false): void {
-    if (retarget && !wrote && (!picking || job.sameDocument()) && currentHome() === retarget && currentSavePermitted()) {
-      documentLocation().restoreHome(prevHome as Home);
-      if (!keepWriteQueue) job.moved();
-    }
-    retarget = null;
-    if (pending?.rollback === restoreBeforeHistory) pending.rollback = null;
-  }
 
   let written: WriterResult;
   try {
     const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(slug));
-    if (target.kind === "cancelled" || (picking && !stillSaving())) return CANCELLED;
+    if (target.kind === "cancelled") return CANCELLED;
     if (target.kind === "handle" && target.picked) {
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
+      picked = { handle: target.handle, format: kind };
+      job.writesTo({ kind: "file", handle: target.handle });
+      await settle();
+    }
+    if (picking && !stillSaving()) return CANCELLED;
+    if (target.kind === "handle" && target.picked) {
       naming = fileTitleChange(captured.document, target.handle.name, firstSave);
       if (naming) {
         const named = Object.assign({}, captured.document, {
@@ -203,7 +224,6 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         captured = deepFreeze({ ...captured, document: named, title: naming.title });
         published = cloneState(captured.document);
       }
-      retargetTo(target.handle, kind);
     }
 
     if (reusing && !opts.force) {
@@ -218,6 +238,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     }
 
     await ensureBytes(refsIn(published));
+    await settle();
     if (picking && !stillSaving()) return CANCELLED;
     const imagesLeftOut = fileImagesMissing(captured).length;
 
@@ -233,6 +254,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (target.kind === "handle") {
       const handle = target.handle;
       const links = bundles && job.sameDocument() ? await bundles.ask(handle, body, job.sameDocument) : [];
+      await settle();
       if ((!links && job.sameDocument()) || (picking && !stillSaving())) return CANCELLED;
       if (links?.length) {
         const linked = cloneState(captured.document);
@@ -241,19 +263,20 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         published = cloneState(captured.document);
         body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
       }
-      const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, () => { closing = true; });
+      const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined);
       if (!landedOn) return CANCELLED;
       wrote = true;
-      const writtenTo: Home | null = retarget || reusing;
-      const retargeted = saveAs && retarget !== null;
+      let writtenTo: Home | null = reusing;
+      const placed = picked;
+      const retargeted = saveAs && placed !== null;
       let tied = false;
       // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
       // to the text this save wrote
       if (reusing && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
         return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
-      }, naming, links?.length ? links : null, retargeted, tied));
-      if (pickedFor && (!picking || job.sameDocument()) && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
+      }, naming, links?.length ? links : null, retargeted, tied, placed ? function () { writtenTo = publishHome(job, placed); } : null));
+      if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
       const previousScript = preserveCapture && !job.sameDocument();
       if (!auto) {
         const message = previousScript ? "Saved the previous script to " : (saveAs ? "Saved a new copy: " : "Saved to ");
@@ -280,7 +303,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = { kind: "failed", error: err };
     }
   } finally {
-    undoRetarget();
+    if (refusedThere && !wrote && picked) keepNotSaved(captured, picked.handle.name);
   }
   return written;
 }
@@ -365,19 +388,13 @@ export function mountFileSaving(given: FileSavingPorts): FileSavingMount {
   const mounted = given;
   const completed = createSaveCompletion(given);
   completion = completed;
-  const pending: { rollback: (() => void) | null } = { rollback: null };
-  pendingRetarget = pending;
   return {
     destination: fileDestination,
     savePorts: savePorts,
     updateAutoSaveMenu: updateAutoSaveMenu,
-    restorePreviousHome: () => {
-      if (pendingRetarget === pending) pending.rollback?.();
-    },
     dispose: function () {
       if (ports === mounted) ports = null;
       if (completion === completed) completion = null;
-      if (pendingRetarget === pending) pendingRetarget = null;
     }
   };
 }
