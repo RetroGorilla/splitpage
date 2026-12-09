@@ -2,9 +2,10 @@ import "./_dom.mjs";
 import "./_copy-paste-mounted.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cellFromClipboard } from "../features/clipboard/cell-clipboard.ts";
+import { cellFromClipboard, clipboardOfCell } from "../features/clipboard/cell-clipboard.ts";
 import { projection } from "../core/text/runs.ts";
 import { toHtml } from "../core/text/html.ts";
+import { fromHtml } from "../bootstrap/richtext.ts";
 
 const HEADINGS = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
   '<h1 dir="ltr"><span>Cold open</span></h1><p dir="ltr"><span>We start here.</span></p></b>';
@@ -18,12 +19,12 @@ test("pasted headings and paragraphs occupy separate lines", { timeout: 5000 }, 
 });
 
 test("pasted list items occupy separate lines", { timeout: 5000 }, () => {
-  assert.equal(projection(cellFromClipboard(LIST, "Buy milk\nFilm intro").cell), "Buy milk\nFilm intro");
+  assert.equal(projection(cellFromClipboard(LIST, "Buy milk\nFilm intro").cell), "• Buy milk\n• Film intro");
   const docsList = '<ol><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
     '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ol>';
   assert.equal(projection(cellFromClipboard(docsList, "One\nTwo").cell), "1. One\n2. Two");
   const nested = "<ul><li>Buy milk<ul><li>Get oat milk</li></ul></li><li>Film intro</li></ul>";
-  assert.equal(projection(cellFromClipboard(nested, "").cell), "Buy milk\nGet oat milk\nFilm intro");
+  assert.equal(projection(cellFromClipboard(nested, "").cell), "• Buy milk\n• Get oat milk\n• Film intro");
   assert.equal(projection(cellFromClipboard("one<br><ul></ul>", "").cell), "one\n");
 });
 
@@ -33,7 +34,7 @@ const NUMBERED_LISTS = [
   ["an item with its own number", '<ol><li>Open</li><li value="7">Close</li><li>Lock</li></ol>', "1. Open\n7. Close\n8. Lock"],
   ["a list nested in a numbered item", "<ol><li>Open<ol><li>Door</li><li>Window</li></ol></li><li>Close</li></ol>",
     "1. Open\n1. Door\n2. Window\n2. Close"],
-  ["a bulleted list inside a numbered one", "<ol><li>Open<ul><li>Door</li></ul></li></ol>", "1. Open\nDoor"],
+  ["a bulleted list inside a numbered one", "<ol><li>Open<ul><li>Door</li></ul></li></ol>", "1. Open\n• Door"],
   ["a reversed list", "<ol reversed><li>Three</li><li>Two</li><li>One</li></ol>", "3. Three\n2. Two\n1. One"],
   ["a reversed list starting at 10", '<ol reversed start="10"><li>Ten</li><li>Nine</li></ol>', "10. Ten\n9. Nine"],
   ["a reversed list with an item of its own number", '<ol reversed><li>Open</li><li value="7">Close</li><li>Lock</li></ol>',
@@ -53,6 +54,159 @@ test("a list item that already starts with its number keeps it once, formatting 
   assert.equal(toHtml(cellFromClipboard(html, "").cell), "<strong>1. </strong>Already<br><em>2</em>) Also<br>3. Plain");
 });
 
+const ITEMS_WITH_NUMBERS_OF_THEIR_OWN = [
+  ["a first item that starts with a year", "<ol><li>1984. Orwell</li><li>Two</li></ol>", "1. 1984. Orwell\n2. Two"],
+  ["a first item that starts with its own number", "<ol><li>1. One</li><li>Two</li></ol>", "1. One\n2. Two"],
+  ["items that all start with their own numbers", "<ol><li>1. One</li><li>2. Two</li></ol>", "1. One\n2. Two"],
+  ["a later item that starts with another number", "<ol><li>Open</li><li>3. Close</li></ol>", "1. Open\n2. 3. Close"],
+  ["an item with another number and a bracket", "<ol><li>2) Two</li></ol>", "1. 2) Two"],
+  ["a list starting at the item's own number", '<ol start="1984"><li>1984. Orwell</li><li>1985. Next</li></ol>',
+    "1984. Orwell\n1985. Next"]
+];
+
+for (const [source, html, expected] of ITEMS_WITH_NUMBERS_OF_THEIR_OWN) {
+  test(`${source} gets the list's number unless it already shows it`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const LETTERED_AND_ROMAN_LISTS = [
+  ["a lettered list", '<ol type="a"><li>Open</li><li>Close</li></ol>', "a. Open\nb. Close"],
+  ["a capital-lettered list starting at 3", '<ol type="A" start="3"><li>Open</li><li>Close</li></ol>', "C. Open\nD. Close"],
+  ["a Roman list with an item of its own number", '<ol type="i"><li>One</li><li>Two</li><li>Three</li><li value="9">Nine</li>' +
+    "<li>Ten</li></ol>", "i. One\nii. Two\niii. Three\nix. Nine\nx. Ten"],
+  ["a capital Roman list starting at 4", '<ol type="I" start="4"><li>Four</li><li>Five</li></ol>', "IV. Four\nV. Five"],
+  ["a lower-alpha style past z", '<ol style="list-style-type: lower-alpha" start="26"><li>Last</li><li>Past</li></ol>',
+    "z. Last\naa. Past"],
+  ["an upper-alpha style", '<ol style="list-style-type: upper-alpha"><li>Open</li><li>Close</li></ol>', "A. Open\nB. Close"],
+  ["a lower-latin style", '<ol style="list-style-type:lower-latin"><li>Open</li><li>Close</li></ol>', "a. Open\nb. Close"],
+  ["an upper-latin style with an item of its own number", '<ol style="list-style-type:upper-latin"><li>Open</li><li value="5">Close</li>' +
+    "<li>Lock</li></ol>", "A. Open\nE. Close\nF. Lock"],
+  ["a lower-roman style", '<ol style="list-style-type: lower-roman"><li>Open</li><li>Close</li></ol>', "i. Open\nii. Close"],
+  ["an upper-roman style starting at 1999", '<ol style="list-style-type: upper-roman" start="1999"><li>Open</li><li>Close</li></ol>',
+    "MCMXCIX. Open\nMM. Close"],
+  ["the list-style shorthand", '<ol style="list-style: lower-roman inside"><li>Open</li><li>Close</li></ol>', "i. Open\nii. Close"],
+  ["a reversed lettered list", '<ol type="a" reversed><li>Three</li><li>Two</li><li>One</li></ol>', "c. Three\nb. Two\na. One"],
+  ["a lettered list starting at 0", '<ol type="a" start="0"><li>Zero</li><li>One</li></ol>', "0. Zero\na. One"],
+  ["an item styled apart from its list", '<ol><li>One</li><li style="list-style-type: lower-alpha">Two</li><li type="i">Three</li></ol>',
+    "1. One\nb. Two\niii. Three"],
+  ["a style that overrides the type attribute", '<ol type="a" style="list-style-type: decimal"><li>Open</li></ol>', "1. Open"],
+  ["a lettered item that already shows its letter", '<ol type="a"><li>a. Apple</li><li>Banana</li><li>d. Date</li></ol>',
+    "a. Apple\nb. Banana\nc. d. Date"],
+  ["a list style without a letter or Roman form", '<ol style="list-style-type: lower-greek"><li>Open</li><li>Close</li></ol>',
+    "1. Open\n2. Close"],
+  ["a decimal list with leading zeros", '<ol style="list-style-type: decimal-leading-zero"><li>Open</li></ol>', "1. Open"]
+];
+
+for (const [source, html, expected] of LETTERED_AND_ROMAN_LISTS) {
+  test(`${source} pastes with the markers its source shows`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const BULLETED_LISTS = [
+  ["a bulleted list", "<ul><li>Open</li><li>Close</li></ul>", "• Open\n• Close"],
+  ["a bulleted list nested in a bulleted item", "<ul><li>Open<ul><li>Door</li><li>Window</li></ul></li><li>Close</li></ul>",
+    "• Open\n• Door\n• Window\n• Close"],
+  ["a numbered list nested in a bulleted item", "<ul><li>Open<ol><li>Door</li><li>Window</li></ol></li><li>Close</li></ul>",
+    "• Open\n1. Door\n2. Window\n• Close"],
+  ["a bulleted list of circles", '<ul type="circle"><li>Open</li></ul>', "• Open"],
+  ["a numbered list styled with squares", '<ol style="list-style-type: square"><li>Open</li><li>Close</li></ol>', "• Open\n• Close"],
+  ["a bulleted list styled with numbers", '<ul style="list-style-type: decimal"><li>Open</li><li>Close</li></ul>', "1. Open\n2. Close"],
+  ["a list with no markers", '<ul style="list-style-type: none"><li>Home</li><li>About</li></ul>', "Home\nAbout"],
+  ["a list with no markers by the shorthand", '<ul style="margin: 0px; list-style: none; padding: 0px;"><li>Home</li><li>About</li></ul>',
+    "Home\nAbout"],
+  ["a numbered list with no markers", '<ol style="list-style:none"><li>Home</li><li>About</li></ol>', "Home\nAbout"],
+  ["an item with no marker in a bulleted list", '<ul><li style="list-style-type:none">Open</li><li>Close</li></ul>', "Open\n• Close"],
+  ["items that start with a bullet or a dash of their own", "<ul><li>• Open</li><li>- Close</li><li>– Lock</li><li>— Leave</li>" +
+    "<li>◦ Door</li><li>▪ Wall</li><li>•Tight</li></ul>",
+    "• Open\n- Close\n– Lock\n— Leave\n◦ Door\n▪ Wall\n•Tight"],
+  ["items that start with a minus sign or a hyphenated word", "<ul><li>-5 degrees</li><li>Well-lit</li></ul>",
+    "• -5 degrees\n• Well-lit"],
+  ["a bulleted item that starts with a number", "<ul><li>1. Open</li></ul>", "• 1. Open"],
+  ["a navigation menu", '<nav><ul style="list-style: none; margin: 0px; padding: 0px;"><li><a href="https://example.com/">Home</a></li>' +
+    '<li><a href="https://example.com/about">About</a></li></ul></nav>', "Home\nAbout"],
+  ["a web article list", '<h2 style="color: rgb(32, 33, 36); font-family: Georgia, serif;">Shot list</h2><ul style="color: rgb(32, 33, 36); ' +
+    'font-family: Georgia, serif; font-size: 18px; margin: 0px 0px 1em; padding: 0px 0px 0px 1.5em;"><li style="margin-bottom: 0.5em;">' +
+    'Wide of the street</li><li style="margin-bottom: 0.5em;">Close on the sign</li></ul>', "Shot list\n• Wide of the street\n• Close on the sign"]
+];
+
+for (const [source, html, expected] of BULLETED_LISTS) {
+  test(`${source} pastes with the markers its source shows`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+test("a bulleted item whose own bullet is formatted keeps it once, formatting and all", { timeout: 5000 }, () => {
+  const html = "<ul><li><strong>•</strong> Bold</li><li><em>-</em> Slanted</li><li><em>Plain</em></li></ul>";
+  assert.equal(toHtml(cellFromClipboard(html, "").cell), "<strong>•</strong> Bold<br><em>-</em> Slanted<br>• <em>Plain</em>");
+});
+
+const DOCS_LIST_RUN = "font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:transparent;font-weight:400;" +
+  "font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;";
+const docsListItem = (type, level, text) => `<li dir="ltr" style="list-style-type:${type};${DOCS_LIST_RUN}" aria-level="${level}">` +
+  '<p dir="ltr" style="line-height:1.38;margin-top:0pt;margin-bottom:0pt;" role="presentation"><span style="' + DOCS_LIST_RUN + '">' +
+  text + "</span></p></li>";
+const docsList = (tag, inner) => `<${tag} style="margin-top:0;margin-bottom:0;padding-inline-start:48px;">${inner}</${tag}>`;
+const docsClipboard = (inner) => '<meta charset="utf-8"><b style="font-weight:normal;" ' +
+  'id="docs-internal-guid-2b7e1c4a-7fff-63d1-0a9e-6f3c2d1b4e5a">' + inner + "</b>";
+
+const DOCS_LISTS = [
+  ["a bulleted list three levels deep", docsClipboard(docsList("ul", docsListItem("disc", 1, "One") +
+    docsList("ul", docsListItem("circle", 2, "Sub") + docsList("ul", docsListItem("square", 3, "Deep"))) + docsListItem("disc", 1, "Two"))),
+    "• One\n• Sub\n• Deep\n• Two"],
+  ["a numbered list three levels deep", docsClipboard(docsList("ol", docsListItem("decimal", 1, "One") +
+    docsList("ol", docsListItem("lower-alpha", 2, "Sub") + docsListItem("lower-alpha", 2, "Next") +
+      docsList("ol", docsListItem("lower-roman", 3, "Deep"))) + docsListItem("decimal", 1, "Two"))),
+    "1. One\na. Sub\nb. Next\ni. Deep\n2. Two"],
+  ["a selection that starts inside a nested level", docsClipboard(docsList("ul", '<li dir="ltr" style="list-style-type:none;' + DOCS_LIST_RUN +
+    '">' + docsList("ul", docsListItem("circle", 2, "Sub")) + "</li>" + docsListItem("disc", 1, "Two"))), "• Sub\n• Two"],
+  ["a paragraph before a bulleted list", docsClipboard('<p dir="ltr" style="line-height:1.38;margin-top:0pt;margin-bottom:0pt;"><span style="' +
+    DOCS_LIST_RUN + '">Intro</span></p>' + docsList("ul", docsListItem("disc", 1, "One"))), "Intro\n• One"]
+];
+
+for (const [source, html, expected] of DOCS_LISTS) {
+  test(`${source} from Google Docs pastes with the markers Docs shows`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const wordListMarker = (font, glyph, padding) => "<!--[if !supportLists]--><span\r\nstyle='font-family:" + font +
+  ";mso-fareast-font-family:" + font + ";mso-bidi-font-family:\r\n" + font + "'><span style='mso-list:Ignore'>" + glyph +
+  "<span style='font:7.0pt \"Times New Roman\"'>" + padding + "\r\n</span></span></span><!--[endif]-->";
+const wordListParagraph = (place, level, marker, text) => `<p class=MsoListParagraphCxSp${place} style='margin-left:${level / 2}in;` +
+  `mso-add-space:auto;text-indent:-.25in;mso-list:l0 level${level} lfo1'>` + marker + "<span lang=EN-US>" + text + "<o:p></o:p></span></p>\r\n\r\n";
+const wordClipboard = (inner) => '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+  'xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head>' +
+  "<meta name=ProgId content=Word.Document><style><!-- p.MsoListParagraph {margin-left:.5in;} --></style></head>" +
+  "<body lang=EN-US style='tab-interval:.5in;word-wrap:break-word'>\r\n<!--StartFragment-->\r\n\r\n" + inner +
+  "<!--EndFragment-->\r\n</body>\r\n</html>";
+const NBSP = "&nbsp;";
+
+test("a Word bulleted list pastes with a bullet in place of its Symbol, Courier and Wingdings glyphs", { timeout: 5000 }, () => {
+  const html = wordClipboard(wordListParagraph("First", 1, wordListMarker("Symbol", "·", NBSP.repeat(7)), "One") +
+    wordListParagraph("Middle", 2, wordListMarker('"Courier New"', "o", NBSP.repeat(2)), "Sub") +
+    wordListParagraph("Middle", 3, wordListMarker("Wingdings", "§", NBSP), "Deep") +
+    wordListParagraph("Last", 1, wordListMarker("Symbol", "·", NBSP.repeat(7)), "Two"));
+  assert.equal(projection(cellFromClipboard(html, "").cell), "• One\n• Sub\n• Deep\n• Two");
+});
+
+test("a Word numbered list pastes with its own numbers as before", { timeout: 5000 }, () => {
+  const html = wordClipboard(wordListParagraph("First", 1, wordListMarker("Calibri", "1.", NBSP.repeat(5)), "One") +
+    wordListParagraph("Middle", 2, wordListMarker("Calibri", "a.", NBSP.repeat(5)), "Sub") +
+    wordListParagraph("Last", 1, wordListMarker("Calibri", "2.", NBSP.repeat(5)), "Two"));
+  assert.equal(toHtml(cellFromClipboard(html, "").cell),
+    "1.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; One<br>a.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Sub<br>2.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Two");
+});
+
+test("Splitpage's own copied lines paste back without a list marker", { timeout: 5000 }, () => {
+  const cell = fromHtml("1. Open<br>• Close<br>- Lock<br>a. Door<br><strong>Plain</strong> line<br>&lt;ul&gt;&lt;li&gt;text<br>");
+  for (const copied of [clipboardOfCell(cell), clipboardOfCell(cell, { keepComments: true, nonce: "n1" })]) {
+    assert.doesNotMatch(copied.html, /<(ul|ol|li)\b/i);
+    assert.equal(toHtml(cellFromClipboard(copied.html, copied.text).cell), toHtml(cell));
+  }
+});
+
 test("pasted table cells are tab-separated and rows occupy separate lines", { timeout: 5000 }, () => {
   assert.equal(projection(cellFromClipboard(TABLE, "A\tB\nC\tD").cell), "A\tB\nC\tD");
 });
@@ -63,15 +217,15 @@ const TABLE_BOUNDARIES = [
   ["before a paragraph", TWO_CELL_TABLE + "<p>after</p>", "a\tb\nafter"],
   ["between plain text", "before" + ONE_CELL_TABLE + "after", "before\na\nafter"],
   ["before a heading", ONE_CELL_TABLE + "<h2>after</h2>", "a\nafter"],
-  ["before a list", ONE_CELL_TABLE + "<ul><li>after</li></ul>", "a\nafter"],
+  ["before a list", ONE_CELL_TABLE + "<ul><li>after</li></ul>", "a\n• after"],
   ["before a blockquote", ONE_CELL_TABLE + "<blockquote>after</blockquote>", "a\nafter"],
   ["before plain text", ONE_CELL_TABLE + "after", "a\nafter"],
   ["at the end", "before" + ONE_CELL_TABLE, "before\na"],
   ["alone at the end", ONE_CELL_TABLE + "<!-- EndFragment -->\n", "a"],
   ["before empty formatting at the end", ONE_CELL_TABLE + "<em></em>", "a"],
   ["before another table", ONE_CELL_TABLE + TABLE, "a\nA\tB\nC\tD"],
-  ["inside a list item", "<ul><li>before" + ONE_CELL_TABLE + "after</li><li>next</li></ul>", "before\na\nafter\nnext"],
-  ["at the end of a list item", "<ul><li>" + ONE_CELL_TABLE + "</li><li>next</li></ul>", "a\nnext"],
+  ["inside a list item", "<ul><li>before" + ONE_CELL_TABLE + "after</li><li>next</li></ul>", "• before\na\nafter\n• next"],
+  ["at the end of a list item", "<ul><li>" + ONE_CELL_TABLE + "</li><li>next</li></ul>", "•\na\n• next"],
   ["between existing breaks", "<strong>before<br></strong>" + ONE_CELL_TABLE + "<br>after", "before\na\nafter"],
   ["around a nested table", "before<table><tr><td>" + ONE_CELL_TABLE + "</td></tr></table>after", "before\na\nafter"],
   ["after a nested table", "<table><tr><td>" + TWO_CELL_TABLE + "</td></tr></table><p>after</p>", "a\tb\nafter"],
@@ -118,7 +272,7 @@ const WEB_BLOCKS = [
   ["a quote before plain text", "<blockquote>Quote</blockquote>after", "Quote<br>after"],
   ["code before a paragraph", "<pre>  a\n    b  </pre><p>c</p>", "  a     b  <br>c"],
   ["code alone", "<pre>  a\n    b  </pre>", "  a     b  "],
-  ["a list item with a nested list after spaces", "<ul><li>One       <ul><li>One-a</li></ul></li></ul>", "One<br>One-a"],
+  ["a list item with a nested list after spaces", "<ul><li>One       <ul><li>One-a</li></ul></li></ul>", "• One<br>• One-a"],
   ["text indented after a paragraph", "<p>One</p>\n  Two", "One<br>Two"]
 ];
 
@@ -135,7 +289,7 @@ const KEPT_AS_ON_MAIN = [
   ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
     "One<br>  Two<br>    "],
   ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
-    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "• One<br>• Two<br>"],
   ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
 ];
 
@@ -149,10 +303,10 @@ const NESTED_BLOCKS = [
   ["nested divs", "<div><div>One</div><div>Two</div></div>", "One<br>Two"],
   ["a nested div before a div", "<div><div>A</div></div><div>B</div>", "A<br>B"],
   ["paragraphs inside divs", "<div><p>One</p></div><div><p>Two</p></div>", "One<br>Two"],
-  ["a list inside a div before a paragraph", "<div><ul><li>a</li><li>b</li></ul></div><p>c</p>", "a<br>b<br>c"],
+  ["a list inside a div before a paragraph", "<div><ul><li>a</li><li>b</li></ul></div><p>c</p>", "• a<br>• b<br>c"],
   ["a Google Docs selection ending in a list", '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
     '<p dir="ltr"><span>Intro</span></p><ul><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
-    '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>', "Intro<br>One<br>Two"]
+    '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>', "Intro<br>• One<br>• Two"]
 ];
 
 for (const [source, html, expected] of NESTED_BLOCKS) {
@@ -163,7 +317,7 @@ for (const [source, html, expected] of NESTED_BLOCKS) {
 
 test("a heading or list item that ends in a line break does not add a blank line", { timeout: 5000 }, () => {
   assert.equal(toHtml(cellFromClipboard("<h1>First<br></h1><p>Second</p>", "").cell), "First<br>Second");
-  assert.equal(toHtml(cellFromClipboard("<ul><li>First<br></li><li>Second</li></ul>", "").cell), "First<br>Second");
+  assert.equal(toHtml(cellFromClipboard("<ul><li>First<br></li><li>Second</li></ul>", "").cell), "• First<br>• Second");
 });
 
 const DOCS_CELL = '<td style="border-left:solid #000000 1pt;border-right:solid #000000 1pt;border-bottom:solid #000000 1pt;' +
