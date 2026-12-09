@@ -68,24 +68,86 @@ function numberHolder(item: Element): Element {
   return first?.nodeType === 1 && /^(P|DIV)$/.test((first as Element).tagName) ? numberHolder(first as Element) : item;
 }
 
-function numberOrderedLists(body: Element): void {
-  body.querySelectorAll("ol").forEach(list => {
+const BULLET = "• ";
+const OWN_BULLET = /^\s*([•‣⁃∙·▪▫■□●○◦]|[-–—]\s)/;
+const TYPE_ATTRIBUTE: Readonly<Record<string, string>> = Object.freeze({ "1": "decimal", a: "lower-alpha", A: "upper-alpha", i: "lower-roman", I: "upper-roman" });
+const ROMAN: readonly (readonly [number, string])[] = Object.freeze([[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"],
+  [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]]);
+
+function declaredListStyle(element: Element): string {
+  let style = "";
+  for (const declaration of (element.getAttribute("style") ?? "").split(";")) {
+    const colon = declaration.indexOf(":");
+    const property = declaration.slice(0, colon).trim().toLowerCase();
+    const value = declaration.slice(colon + 1).trim().toLowerCase();
+    if (colon < 0 || !value) continue;
+    if (property === "list-style-type") style = value;
+    else if (property === "list-style") style = value.split(/\s+/).find(part => !/^(inside|outside|url\(.*)$/.test(part)) ?? style;
+  }
+  return style;
+}
+
+function typeAttribute(element: Element): string {
+  const type = element.getAttribute("type") ?? "";
+  return TYPE_ATTRIBUTE[type] ?? (/^(disc|circle|square)$/i.test(type) ? type.toLowerCase() : "");
+}
+
+function counterText(n: number, style: string): string {
+  const upper = style.startsWith("upper-");
+  let text = "";
+  if (/^(lower|upper)-(alpha|latin)$/.test(style) && n > 0) {
+    for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) text = String.fromCharCode(97 + (rest - 1) % 26) + text;
+  } else if (/^(lower|upper)-roman$/.test(style) && n > 0 && n < 4000) {
+    let rest = n;
+    for (const [worth, numeral] of ROMAN) for (; rest >= worth; rest -= worth) text += numeral;
+  } else {
+    return String(n);
+  }
+  return upper ? text.toUpperCase() : text;
+}
+
+function markListItems(body: Element): void {
+  body.querySelectorAll("ul, ol").forEach(list => {
+    const ordered = list.tagName === "OL";
     const items = Array.from(list.children).filter(item => item.tagName === "LI");
-    const step = list.hasAttribute("reversed") ? -1 : 1;
-    const start = Number.parseInt(list.getAttribute("start") ?? "", 10);
+    const step = ordered && list.hasAttribute("reversed") ? -1 : 1;
+    const start = ordered ? Number.parseInt(list.getAttribute("start") ?? "", 10) : NaN;
+    const listStyle = declaredListStyle(list) || typeAttribute(list) || (ordered ? "decimal" : "disc");
     let next = Number.isFinite(start) ? start : step < 0 ? items.length : 1;
     items.forEach(item => {
-      const value = Number.parseInt(item.getAttribute("value") ?? "", 10);
+      const value = ordered ? Number.parseInt(item.getAttribute("value") ?? "", 10) : NaN;
       if (Number.isFinite(value)) next = value;
+      const style = declaredListStyle(item) || typeAttribute(item) || listStyle;
+      const counted = /^(decimal|(lower|upper)-(alpha|latin|roman))$/.test(style) || ordered && !/^(disc|circle|square)$/.test(style);
       const holder = numberHolder(item);
-      if (!/^\s*\d+[.)]\s/.test(holder.textContent ?? "")) holder.prepend(next + ". ");
+      const text = holder.textContent ?? "";
+      const label = counted ? counterText(next, style) : "";
+      if (style !== "none" && (counted ? /^\s*([0-9A-Za-z]+)[.)]\s/.exec(text)?.[1] !== label : !OWN_BULLET.test(text))) {
+        holder.prepend(counted ? label + ". " : BULLET);
+      }
       next += step;
     });
   });
 }
 
+function fontFamilyOf(element: Element): string {
+  return /(?:^|;)\s*font-family\s*:\s*["']?([^;"']*)/i.exec(element.getAttribute("style") ?? "")?.[1]?.trim().toLowerCase() ?? "";
+}
+
+function bulletWordLists(body: Element): void {
+  body.querySelectorAll('span[style*="mso-list"]').forEach(marker => {
+    if (!/(?:^|;)\s*mso-list\s*:\s*ignore\s*(;|$)/i.test(marker.getAttribute("style") ?? "")) return;
+    const glyph = (marker.textContent ?? "").replace(/\s+/g, "");
+    let font = "";
+    for (let parent = marker.parentElement; parent && !font && parent.tagName === "SPAN"; parent = parent.parentElement) font = fontFamilyOf(parent);
+    // why: Word stores bullets as Symbol or Wingdings codes that only that font draws as bullets.
+    if (/^(symbol|wingdings)$/.test(font) && glyph.length === 1 || font === "courier new" && glyph === "o") marker.textContent = BULLET;
+  });
+}
+
 export function tidyClipboardHtml(body: Element): void {
-  numberOrderedLists(body);
+  markListItems(body);
+  bulletWordLists(body);
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
   if (body.querySelector(WORD_MARKS)) body.querySelectorAll("[style], [href]").forEach(el => { if (isWordComment(el)) el.remove(); });
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
