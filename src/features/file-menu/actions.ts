@@ -1,11 +1,13 @@
 import type { ActionDefinition, Availability } from "../../application/actions.ts";
-import { EVERY_OVERLAY, OPENS_A_DIALOG, availableUnless, firstRefusal } from "../../application/screen.ts";
+import { EVERY_OVERLAY, OPENS_A_DIALOG, availableUnless, everyOverlayBut, firstRefusal } from "../../application/screen.ts";
 import type { Blocker } from "../../application/screen.ts";
 import type { AutosaveActionPorts, FileMenuActionPorts, FileMenuControls, FileMenuExportActionPorts, FileMenuExportControls } from "./ports.ts";
 
 const UNMOUNTED: Availability = { enabled: false };
 
 const OPENS_ONE: readonly Blocker[] = ["loading", ...OPENS_A_DIALOG];
+
+const ON_THE_SCRIPT: readonly Blocker[] = ["loading", "dialog", "launcher", "newtab"];
 
 export function fileMenuActions(current: () => FileMenuControls | null, ports: FileMenuActionPorts): ActionDefinition[] {
   const pageOwnsKeys = (): boolean => !ports.desktop();
@@ -28,7 +30,7 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
         const can = ports.capability.saveDestinations();
         if (!can.allowed) return { enabled: false, reason: can.reason };
         return current() ? firstRefusal(
-          availableUnless(["loading", "dialog", "launcher"], ports.screen()),
+          availableUnless(ON_THE_SCRIPT, ports.screen()),
           ports.saves.busy() ? { enabled: false, reason: "" } : { enabled: true }) : UNMOUNTED;
       },
       run: () => {
@@ -50,10 +52,10 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
       claimKeys: true,
       words: "save as duplicate copy another file",
       availability: () => {
-        if (ports.sharedCopy?.()) return current() ? availableUnless(["loading", "dialog", "launcher"], ports.screen()) : UNMOUNTED;
+        if (ports.sharedCopy?.()) return current() ? availableUnless(ON_THE_SCRIPT, ports.screen()) : UNMOUNTED;
         const can = ports.capability.saveDestinations();
         if (!can.allowed) return { enabled: false, reason: can.reason };
-        return current() ? availableUnless(["loading", "dialog", "launcher"], ports.screen()) : UNMOUNTED;
+        return current() ? availableUnless(ON_THE_SCRIPT, ports.screen()) : UNMOUNTED;
       },
       run: () => {
         const copy = ports.sharedCopy?.();
@@ -80,7 +82,7 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
       bindKeys: pageOwnsKeys,
       claimKeys: true,
       words: "load file document project md splitpage docx",
-      availability: () => current() ? availableUnless(["loading", ...EVERY_OVERLAY], ports.screen()) : UNMOUNTED,
+      availability: () => current() ? availableUnless(["loading", ...everyOverlayBut("newtab")], ports.screen()) : UNMOUNTED,
       run: async () => {
         const owner = current();
         if (!owner) return;
@@ -110,7 +112,7 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
       group: "File",
       icon: "i-clipboard",
       words: "import revised draft text",
-      availability: () => current() ? loaded({ enabled: true }, OPENS_ONE) : UNMOUNTED,
+      availability: () => current() ? loaded({ enabled: true }, [...OPENS_ONE, "newtab"]) : UNMOUNTED,
       run: () => { ports.openImport(); }
     },
     {
@@ -128,7 +130,7 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
       group: "File",
       icon: "i-folder",
       words: "copy move linked files folder",
-      availability: () => ({ ...firstRefusal(availableUnless(OPENS_ONE, ports.screen()),
+      availability: () => ({ ...firstRefusal(availableUnless([...OPENS_ONE, "newtab"], ports.screen()),
         { enabled: !!current() && ports.canCreateBundle() && !ports.saves.busy() }), visible: ports.desktop() }),
       run: () => {
         const owner = current();
@@ -170,7 +172,7 @@ export function fileMenuExportActions(current: () => FileMenuExportControls | nu
         const own = state.disabled
           ? { enabled: false, reason: source === "native-menu" ? "" : state.reason }
           : { enabled: true };
-        return { ...firstRefusal(availableUnless(["loading"], ports.screen()), own), visible: false };
+        return { ...firstRefusal(availableUnless(["loading", "newtab"], ports.screen()), own), visible: false };
       },
       run: () => { current()?.exportAgain(); }
     }

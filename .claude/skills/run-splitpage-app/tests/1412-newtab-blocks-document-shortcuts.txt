@@ -1,0 +1,75 @@
+# The New Tab page is an overlay in the screen model (#1895 item 2): while
+# it covers the script, the commands that act on that hidden script are
+# refused, from their shortcuts and from the command menu, which lists them
+# greyed with "Close the New Tab page first". Ctrl+E used to open Export for
+# the hidden script, Ctrl+F opened Find behind the page and took the
+# keyboard, and Ctrl+Alt+H hid filmed beats with a toast. Opening a file,
+# the command menu and Help still work over the page; Esc still dismisses
+# it, and then the same shortcuts act again.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open /index.html?newtab=1
+wait document.getElementById('newtab-page').hidden == false
+eval (function(){ window.__picked = []; window.showSaveFilePicker = function () { window.__picked.push('save'); return Promise.reject(new DOMException('cancelled', 'AbortError')); }; window.showOpenFilePicker = function () { window.__picked.push('open'); return Promise.reject(new DOMException('cancelled', 'AbortError')); }; window.__shown = function (id) { var e = document.getElementById(id); return !!e && !e.hidden; }; window.__toasts = function () { return Array.prototype.map.call(document.querySelectorAll('#toast-host .toast'), function (x) { return x.textContent; }).join('|'); }; window.__hide = function () { return localStorage.getItem('splitpage-hide-shot') || '0'; }; window.__h0 = __hide(); window.__tidy = function () { if (__shown('export-modal')) document.getElementById('export-close').click(); if (__shown('findbar')) document.getElementById('find-close').click(); document.getElementById('toast-host').innerHTML = ''; window.__picked = []; return true; }; window.__cmd = function (id) { return document.querySelector('#cmdk-list [data-cmd="' + id + '"]'); }; return true; })()
+
+# --- the document shortcuts do nothing behind the page ---------------------
+key ctrl KeyE
+sleep 300
+expect !__shown('export-modal')
+eval __tidy()
+key ctrl KeyF
+sleep 300
+expect !__shown('findbar')
+expect document.activeElement.id !== 'find-input'
+eval __tidy()
+key ctrl+alt KeyH
+sleep 300
+expect __hide() === window.__h0
+expect __toasts() === ''
+eval __tidy()
+key ctrl KeyS
+sleep 300
+key ctrl+shift KeyS
+sleep 300
+expect window.__picked.length === 0
+expect __shown('newtab-page')
+eval __tidy()
+
+# --- Ctrl+O still opens a file from the page -------------------------------
+key ctrl KeyO
+wait window.__picked.length > 0
+expect window.__picked.join(',') === 'open'
+eval window.__picked = []
+
+# --- the command menu opens over the page and refuses them too ------------
+key ctrl KeyK
+wait __shown('cmdk')
+type export
+sleep 300
+expect __cmd('export').getAttribute('aria-disabled') === 'true'
+expect __cmd('export').textContent.indexOf('Close the New Tab page first') !== -1
+expect __cmd('export-pdf').getAttribute('aria-disabled') === 'true'
+expect __cmd('export-pdf').textContent.indexOf('Close the New Tab page first') !== -1
+jsclick #cmdk-list [data-cmd="export"]
+sleep 300
+expect !__shown('export-modal')
+eval (function(){ var i = document.getElementById('cmdk-input'); i.value = 'help'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
+sleep 300
+expect __cmd('help').getAttribute('aria-disabled') === null
+key Escape
+wait !__shown('cmdk')
+expect __shown('newtab-page')
+
+# --- Esc dismisses the page, and the shortcuts act on the script again ----
+key Escape
+wait !__shown('newtab-page')
+key ctrl KeyE
+wait __shown('export-modal')
+key Escape
+wait !__shown('export-modal')
+key ctrl KeyF
+wait __shown('findbar')
+expect document.activeElement.id == find-input
+key Escape
+wait !__shown('findbar')

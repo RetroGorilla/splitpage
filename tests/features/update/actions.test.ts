@@ -5,7 +5,7 @@ import type { Blocker, ScreenState } from "../../../src/application/screen.ts";
 import { updateActions } from "../../../src/features/update/actions.ts";
 
 const NOTHING: ScreenState = {
-  loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false
+  loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false
 };
 
 test("About keeps its Help metadata and calls showAbout through the update action port", () => {

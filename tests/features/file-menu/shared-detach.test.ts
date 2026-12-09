@@ -37,7 +37,7 @@ for (const id of ["save", "save-as", "autosave"]) {
 
 test("shared Save a copy uses the shared export and leaves standalone saving alone", async () => {
   const calls: string[] = [];
-  const screen = { loading: false, dialog: false, tour: false, launcher: false, prompter: false, writer: false, shotlist: false };
+  const screen = { loading: false, dialog: false, tour: false, launcher: false, newtab: false, prompter: false, writer: false, shotlist: false };
   const ports: FileMenuActionPorts = {
     capability: SHARED,
     notices: fakeNotices().notices,

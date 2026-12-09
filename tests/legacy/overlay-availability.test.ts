@@ -38,7 +38,7 @@ import { fileMenuExportActions, mountFileMenuExportFeature, stopFileMenuExportFe
 
 
 const NOTHING: ScreenState = {
-  loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false
+  loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false
 };
 
 function open(...blockers: Blocker[]): ScreenState {
@@ -55,6 +55,8 @@ test("the one in front is named: loading, then a dialog, the command menu, the t
   assert.equal(inFront(all, open("tour", "dialog")), "dialog");
   assert.equal(inFront(all, open("shotlist", "launcher")), "launcher");
   assert.equal(inFront(all, open("writer", "tour")), "tour");
+  assert.equal(inFront(all, open("newtab", "tour")), "tour");
+  assert.equal(inFront(all, open("newtab", "dialog")), "dialog");
   assert.equal(inFront(all, open("writer", "prompter")), "prompter");
   assert.equal(inFront(all, open("shotlist", "writer")), "writer");
   assert.equal(inFront(["writer"], open("dialog", "writer")), "writer");
@@ -71,7 +73,8 @@ test("each blocker refuses with its own reason", () => {
   assert.equal(reason("writer"), "Close the writer first");
   assert.equal(reason("shotlist"), "Close the shot list first");
   assert.deepEqual(availableUnless(EVERY_OVERLAY, NOTHING, true), { enabled: true, checked: true });
-  assert.deepEqual(everyOverlayBut("writer"), ["dialog", "launcher", "tour", "prompter", "shotlist"]);
+  assert.deepEqual(everyOverlayBut("writer"), ["dialog", "launcher", "tour", "newtab", "prompter", "shotlist"]);
+  assert.equal(reason("newtab"), "Close the New Tab page first");
   assert.equal(availableUnless(OPENS_A_DIALOG, open("tour")).reason, "Finish or skip the tour first");
   assert.equal(availableUnless(OPENS_A_DIALOG, open("tour", "dialog")).reason, "Close the open dialog first");
   assert.equal(availableUnless(OPENS_A_DIALOG, open("writer", "prompter", "shotlist", "launcher")).enabled, true);
@@ -228,6 +231,27 @@ test("the open command menu refuses what its shortcut refused, and not Find, Hid
     }
     for (const id of ["find", "toggle-hide-shot", "command-menu"]) assert.equal(refusal(registry, id), null, id);
   } finally {
+    restore();
+  }
+});
+
+const SCRIPT_COMMANDS = ["export", "find", "history", "panel-production", "panel-gear", "panel-comments", "write", "present",
+  "save", "save-as", "toggle-hide-shot", "toggle-rundown-min", "set-target", "paste", ...NO_DIALOG_COMMANDS];
+
+test("over the New Tab page what acts on the script behind it is refused, and opening, starting, Help and the command menu are not", () => {
+  const { registry, restore } = loadedRegistry();
+  const help = registerAll(registry, [...settingsActions(), ...helpActions(), ...fileMenuActions().slice(6), ...onboardingActions(), ...updateActions(), ...commentsHelpActions()]);
+  try {
+    document.body.innerHTML = '<div id="newtab-page"></div>';
+    for (const id of SCRIPT_COMMANDS) assert.equal(refusal(registry, id), "Close the New Tab page first", id);
+    for (const id of ["export", "find", "toggle-hide-shot", "save"]) assert.equal(refusal(registry, id, "shortcut"), "Close the New Tab page first", id);
+    for (const id of ["open", "new", "long-demo", "command-menu", "help", "tour", "settings", "about", "autosave"]) assert.equal(refusal(registry, id), null, id);
+    document.body.innerHTML = '<div id="newtab-page" hidden></div>';
+    for (const id of SCRIPT_COMMANDS) assert.equal(refusal(registry, id), null, id);
+    document.body.innerHTML = '<div id="newtab-page"></div><div class="modal-backdrop"></div>';
+    assert.equal(refusal(registry, "export"), "Close the open dialog first");
+  } finally {
+    help();
     restore();
   }
 });

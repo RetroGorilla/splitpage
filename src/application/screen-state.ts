@@ -8,6 +8,7 @@ export interface ScreenStatePorts {
   readonly page: {
     readonly dialogShown: () => boolean;
     readonly launcherShown: () => boolean;
+    readonly newTabShown: () => boolean;
   };
 }
 
@@ -26,6 +27,7 @@ export function createScreenState(ports: ScreenStatePorts): ScreenStateOwner {
       dialog: ports.page.dialogShown(),
       launcher: launcherOpen(),
       tour: ports.flags().tourOpen(),
+      newtab: ports.page.newTabShown(),
       prompter: ports.prompterOpen(),
       writer: ports.flags().writerOpen(),
       shotlist: ports.flags().brollPageOpen()

@@ -25,7 +25,7 @@ Object.defineProperty(window.HTMLElement.prototype, "isContentEditable", {
 });
 
 const APPLIED = { kind: "applied", generation: 1, changes: { whole: false, cells: [], rowsInserted: [], rowsRemoved: [], rowsMoved: false, runsMoved: false, docFields: [], derive: [], saveNow: false } } as const;
-const CLEAR_SCREEN: ScreenState = { loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false };
+const CLEAR_SCREEN: ScreenState = { loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false };
 
 function rowHtml(id: string, tile = "is-cover"): string {
   return '<div class="row" data-id="' + id + '"><button class="status-btn" type="button">Todo</button>' +
@@ -297,7 +297,7 @@ test("beat selection: Ctrl+A in an input is the input's own", () => {
   owner.dispose();
 });
 
-for (const blocker of ["loading", "dialog", "launcher", "tour", "prompter", "writer", "shotlist"] as const) {
+for (const blocker of ["loading", "dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"] as const) {
   test("beat selection: Ctrl+A leaves the beats behind a " + blocker + " alone", () => {
     const { owner } = beatSelect(paintedRows(), { ...CLEAR_SCREEN, [blocker]: true });
     assert.equal(pressCtrlA(), false);

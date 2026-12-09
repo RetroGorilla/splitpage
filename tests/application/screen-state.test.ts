@@ -8,6 +8,7 @@ interface Fake {
   dialog: boolean;
   launcher: boolean;
   tour: boolean;
+  newtab: boolean;
   prompter: boolean;
   writer: boolean;
   shotlist: boolean;
@@ -18,17 +19,17 @@ function fakePorts(fake: Fake): ScreenStatePorts {
     document: { current: () => fake.doc },
     flags: () => ({ tourOpen: () => fake.tour, writerOpen: () => fake.writer, brollPageOpen: () => fake.shotlist }),
     prompterOpen: () => fake.prompter,
-    page: { dialogShown: () => fake.dialog, launcherShown: () => fake.launcher }
+    page: { dialogShown: () => fake.dialog, launcherShown: () => fake.launcher, newTabShown: () => fake.newtab }
   };
 }
 
 function blank(): Fake {
-  return { doc: {}, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false };
+  return { doc: {}, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false };
 }
 
 test("screen state reports nothing in front when a document is open and no overlay shows", () => {
   const owner = createScreenState(fakePorts(blank()));
-  assert.deepEqual(owner.screenNow(), { loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false });
+  assert.deepEqual(owner.screenNow(), { loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false });
 });
 
 test("screen state reports loading while no document is held", () => {
@@ -38,11 +39,11 @@ test("screen state reports loading while no document is held", () => {
 });
 
 test("screen state reports each overlay from its own port", () => {
-  for (const key of ["dialog", "launcher", "tour", "prompter", "writer", "shotlist"] as const) {
+  for (const key of ["dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"] as const) {
     const fake = blank();
     fake[key] = true;
     const state = createScreenState(fakePorts(fake)).screenNow();
-    for (const other of ["dialog", "launcher", "tour", "prompter", "writer", "shotlist"] as const) {
+    for (const other of ["dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"] as const) {
       assert.equal(state[other], other === key, `${key} set, ${other} read`);
     }
   }
@@ -63,11 +64,12 @@ test("screen state reads every port in blocker order on each call", () => {
     prompterOpen: () => { reads.push("prompter"); return false; },
     page: {
       dialogShown: () => { reads.push("dialog"); return false; },
-      launcherShown: () => { reads.push("launcher"); return false; }
+      launcherShown: () => { reads.push("launcher"); return false; },
+      newTabShown: () => { reads.push("newtab"); return false; }
     }
   });
   owner.screenNow();
-  assert.deepEqual(reads, ["document", "dialog", "launcher", "flags", "tour", "prompter", "flags", "writer", "flags", "shotlist"]);
+  assert.deepEqual(reads, ["document", "dialog", "launcher", "flags", "tour", "newtab", "prompter", "flags", "writer", "flags", "shotlist"]);
 });
 
 test("asking from the launcher hides the launcher only while the read runs", () => {

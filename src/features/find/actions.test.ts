@@ -32,7 +32,7 @@ test("find retains shortcuts, overlay rules, selection and close routing", () =>
   screen.state.prompter = true;
   assert.equal(registry.invoke("find", "menu").kind, "ran", "Present supports search and navigation");
   screen.state.prompter = false;
-  for (const blocker of ["loading", "dialog", "tour", "writer", "shotlist"] as const) {
+  for (const blocker of ["loading", "dialog", "tour", "newtab", "writer", "shotlist"] as const) {
     screen.state[blocker] = true;
     assert.equal(registry.invoke("find", "menu").kind, "unavailable", blocker);
     screen.state[blocker] = false;

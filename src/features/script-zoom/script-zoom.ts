@@ -196,8 +196,7 @@ function hideReadoutSoon(): void {
 }
 
 export function scriptViewActive(): boolean {
-  return !inFront(["loading", "prompter", "writer"], (ports as ScriptZoomPorts).screen()) &&
-    !document.documentElement.classList.contains("is-newtab-open");
+  return !inFront(["loading", "newtab", "prompter", "writer"], (ports as ScriptZoomPorts).screen());
 }
 
 function onWheel(e: WheelEvent): void {

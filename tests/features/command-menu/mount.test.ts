@@ -49,7 +49,7 @@ function key(value: string) {
 test("command menu mounts with fake ports, lists live availability, runs commands and restores focus", () => {
   const h = setup();
   const mounted = startCommandMenu(h.ports);
-  const unregister = registerAll(h.actions, commandMenuActions(() => mounted, () => ({ loading: false, dialog: false, launcher: mounted.commandMenuOpen(), tour: false, prompter: false, writer: false, shotlist: false })));
+  const unregister = registerAll(h.actions, commandMenuActions(() => mounted, () => ({ loading: false, dialog: false, launcher: mounted.commandMenuOpen(), tour: false, newtab: false, prompter: false, writer: false, shotlist: false })));
   try {
     el("outside").focus();
     el("btn-command").click();

@@ -21,7 +21,7 @@ function isFileMenuItem(id: string): boolean {
 function formatRefused(id: string, present: RefusalPresenter): boolean {
   if (!exportFormats.isAction(id)) return false;
   localFileMenuControls().noteFileMenuChoice(id);
-  const a = availableUnless(["dialog", "launcher"], screen());
+  const a = availableUnless(["dialog", "launcher", "newtab"], screen());
   if (a.enabled) return false;
   present({ kind: "unavailable", id, reason: a.reason ?? "" }, "native-menu");
   return true;

@@ -1,14 +1,14 @@
 import type { Availability } from "./actions.ts";
 
-export type Overlay = "dialog" | "launcher" | "tour" | "prompter" | "writer" | "shotlist";
+export type Overlay = "dialog" | "launcher" | "tour" | "newtab" | "prompter" | "writer" | "shotlist";
 
 export type Blocker = "loading" | Overlay;
 
 export type ScreenState = Readonly<Record<Blocker, boolean>>;
 
-const IN_FRONT_FIRST: readonly Blocker[] = Object.freeze(["loading", "dialog", "launcher", "tour", "prompter", "writer", "shotlist"]);
+const IN_FRONT_FIRST: readonly Blocker[] = Object.freeze(["loading", "dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"]);
 
-export const EVERY_OVERLAY: readonly Overlay[] = Object.freeze(["dialog", "launcher", "tour", "prompter", "writer", "shotlist"]);
+export const EVERY_OVERLAY: readonly Overlay[] = Object.freeze(["dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"]);
 
 export const OPENS_A_DIALOG: readonly Overlay[] = Object.freeze(["dialog", "tour"]);
 
@@ -19,11 +19,12 @@ const REASONS: Readonly<Record<Blocker, string>> = Object.freeze({
   shotlist: "Close the shot list first",
   dialog: "Close the open dialog first",
   launcher: "Close the open dialog first",
-  tour: "Finish or skip the tour first"
+  tour: "Finish or skip the tour first",
+  newtab: "Close the New Tab page first"
 });
 
-export function everyOverlayBut(own: Overlay): readonly Overlay[] {
-  return EVERY_OVERLAY.filter((o) => o !== own);
+export function everyOverlayBut(...own: readonly Overlay[]): readonly Overlay[] {
+  return EVERY_OVERLAY.filter((o) => !own.includes(o));
 }
 
 export function inFront(blockers: readonly Blocker[], screen: ScreenState): Blocker | undefined {
