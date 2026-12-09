@@ -83,6 +83,23 @@ test("the length editor keeps its row style through full and row repaints until 
   assert.equal(row.classList.contains("is-setting-length"), false);
 });
 
+test("the new scene-name box keeps its text, caret and focus through a full repaint, and submitting it creates the scene", () => {
+  fresh("Scene name repaint");
+  document.querySelector('#rows .row[data-id="r2"] [data-action="add-section"]').click();
+  const input = document.querySelector("#rows .section-rename input");
+  assert.ok(input, "the scene-name box opened");
+  input.value = "Cold open";
+  input.setSelectionRange(4, 4);
+  assert.equal(renderAbsorbed(), true);
+  assert.equal(document.querySelector("#rows .section-rename input"), input);
+  assert.equal(document.activeElement, input);
+  assert.deepEqual([input.value, input.selectionStart, input.selectionEnd], ["Cold open", 4, 4]);
+  assert.equal(input.form.nextElementSibling.getAttribute("data-id"), "r2");
+  input.form.requestSubmit();
+  assert.deepEqual(currentDocument().sections.map((scene) => scene.name), ["Cold open"]);
+  assert.equal(document.querySelector("#rows .section-rename"), null);
+});
+
 for (const remaining of [["r1", "r2"], ["r2"], []]) {
   test("Redraw focuses the Writer directly with remaining scenes " + JSON.stringify(remaining) + " (#468)", () => {
     fresh("Writer redraw");

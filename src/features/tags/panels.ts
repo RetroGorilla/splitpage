@@ -680,6 +680,7 @@ export function renderProduction() {
     renderProductionPanel();
     renderGearList();
     if ((ports as TagPanelPorts).shared.native?.() && !document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
+    followArmedTag();
   };
   const shared = sharedRegistryLife();
   if (!shared) { typedLife = null; typed().clear(); draw(); return; }
@@ -1144,10 +1145,54 @@ export function armRemoveTag(btn: Element, key: string | null) {
     removeTagLabel(key);
     return;
   }
-  let disarm: () => void;
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
+}
+
+interface ArmedTagLook {
+  readonly btn: Element;
+  readonly undo: () => void;
+  readonly list: string | null;
+  readonly scene: string | null;
+}
+
+let armedTagLook: ArmedTagLook | null = null;
+
+function showArmedTag(btn: Element): void {
+  unarmTagLook();
+  armedTagLook = {
+    btn, undo: armButton(btn), list: btn.closest("#production-list, #gear-list")?.id ?? null,
+    scene: btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null
+  };
+}
+
+function unarmTagLook(): void {
+  const look = armedTagLook;
+  armedTagLook = null;
+  look?.undo();
+}
+
+function drawnTagButton(key: string, look: ArmedTagLook): Element | null {
+  const person = key.indexOf("person:") === 0;
+  const targets = person ? ['[data-action="person-delete"][data-person="' + cssAttr(key.slice(7)) + '"]']
+    : ['[data-action="tag-remove"][data-key="' + cssAttr(key) + '"]', '[data-action="tag-delete"][data-key="' + cssAttr(key) + '"]'];
+  const lists = look.list === "gear-list" ? ["#gear-panel:not([hidden]) #gear-list"]
+    : look.list === "production-list" ? ["#production-panel:not([hidden]) #production-list"]
+    : ["#production-panel:not([hidden]) #production-list", "#gear-panel:not([hidden]) #gear-list"];
+  const copies = Array.from(document.querySelectorAll(lists.map(list => targets.map(target => list + " " + target).join(", ")).join(", ")))
+    .filter(btn => (btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null) === look.scene);
+  return copies.length === 1 ? copies[0] as Element : null;
+}
+
+function followArmedTag(): void {
+  const look = armedTagLook;
+  if (!look) return;
+  const key = (ports as TagPanelPorts).deletion.armedId("tag");
+  if (key === null) { unarmTagLook(); return; }
+  if (look.btn.isConnected) return;
+  const btn = drawnTagButton(key, look);
+  if (btn) { armedTagLook = { ...look, btn, undo: armButton(btn) }; return; }
+  armedTagLook = null;
+  (ports as TagPanelPorts).deletion.disarm("tag");
 }
 
 function armButton(btn: Element) {
@@ -1170,10 +1215,7 @@ export function armDeleteTag(btn: Element, key: string | null) {
     deleteTagFromList(key);
     return;
   }
-  let disarm: () => void;
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 export function toggleCardSelection(key: string | null) {
@@ -1486,10 +1528,7 @@ export function armPersonDelete(btn: Element, personId: string | null) {
       " — their items are now unassigned", "ok");
     return;
   }
-  let disarm: () => void;
-  (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 function renamedNotes(context: string, key: string | null, nextKey: string | null): string | null {

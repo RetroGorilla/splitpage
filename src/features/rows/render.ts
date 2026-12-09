@@ -9,7 +9,7 @@ import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
 import { linkInputHref } from "../common/link-popover.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
-import { disarmDeleteButton } from "./delete-button.ts";
+import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import type { LengthHolder } from "../../core/document/timing.ts";
 import { ROW_STATUSES, rowStatus } from "../../core/production/looks.ts";
@@ -493,10 +493,10 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
 }
 
 export function renderRow(rowId: string | null): boolean {
-  return ports.editing.paint().whilePainting(function () { return paintOneRow(rowId); });
+  return ports.editing.paint().whilePainting(function () { return paintOneRow(rowId, null); });
 }
 
-function paintOneRow(rowId: string | null): boolean {
+function paintOneRow(rowId: string | null, peer: ChangeSet | null): boolean {
   const doc = ports.document.current();
   if (!doc) return false;
   const idx = ports.document.read(function (held) { return rowIndexOf(held, rowId); });
@@ -518,6 +518,7 @@ function paintOneRow(rowId: string | null): boolean {
     state.cellsPainted += 2;
   }
   if (heldCell && !heldCell.isConnected) placeEditorSelection(ports.editing.selection(), rowsEl);
+  if (touched && rowId !== null && ports.deletes().armedId("row") === rowId) followArmedRow(rowsEl, peer);
   if (touched) {
     paintRowTimes();
     announcePainted("row");
@@ -566,11 +567,14 @@ const EMPTY_ROWS_HTML =
 function planRows(rowsEl: Element, doc: DocumentView): RowsPlan {
   if (!doc.rows.length) return { empty: true };
   const existing = new Map<string, SignedRow>();
+  const naming = new Map<string, Element>();
   const drop: Element[] = [];
   Array.prototype.slice.call(rowsEl.children).forEach(function (el: SignedRow) {
     const key: string | null = rowMotionKey(el);
     const reusable = key && !existing.has(key) && (el[ROW_SIG] || key.indexOf("strip:") === 0 || key.indexOf("section:") === 0);
+    const beat = el.classList.contains("section-rename") ? el.nextElementSibling : null;
     if (reusable) existing.set(key as string, el);
+    else if (beat && beat.classList.contains("row")) naming.set(beat.getAttribute("data-id") as string, el);
     else drop.push(el);
   });
 
@@ -589,19 +593,29 @@ function planRows(rowsEl: Element, doc: DocumentView): RowsPlan {
     if (strip) return { node: nodeFromHtml(hiddenShotStripHtml(strip)) };
     return { node: newRowEl(entry.row), added: true };
   }
-  const steps = sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering()).map(function (item): RowsStep {
-    if (!("scene" in item)) return planBeat(item);
+  const steps: RowsStep[] = [];
+  sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering()).forEach(function (item) {
+    if (!("scene" in item)) {
+      const named = "row" in item ? naming.get(item.row.id) : undefined;
+      if (named) {
+        naming.delete((item as ShotRowEntry<Row>).row.id);
+        steps.push({ node: named });
+      }
+      steps.push(planBeat(item));
+      return;
+    }
     const key = "section:" + item.scene.id;
     const html = sceneHeaderHtml(item, !ports.edits.allowed());
     const old = existing.get(key);
     existing.delete(key);
-    if (old?.__splitpageSceneSig === html) return { node: old };
+    if (old?.__splitpageSceneSig === html) { steps.push({ node: old }); return; }
     if (old) drop.push(old);
     const node = nodeFromHtml(html) as SignedRow;
     node.__splitpageSceneSig = html;
-    return { node };
+    steps.push({ node });
   });
   existing.forEach(function (el) { drop.push(el); });
+  naming.forEach(function (el) { drop.push(el); });
   return { steps: steps, drop: drop };
 }
 
@@ -688,12 +702,35 @@ function restoreRenderFocus(rowsEl: Element, f: RenderFocus | null): void {
   placeEditorSelection(ports.editing.selection(), rowsEl);
 }
 
-function resetTransientUiState(): void {
-  ports.deletes().disarm("row");
-  document.querySelectorAll("#rows .gutter-btn.danger.armed").forEach(disarmDeleteButton);
-  ports.deletes().disarm("comment");
-  ports.deletes().disarm("tag");
+function resetTransientUiState(keep: boolean): void {
+  if (!keep) {
+    ports.deletes().disarm("row");
+    document.querySelectorAll("#rows .gutter-btn.danger.armed").forEach(disarmDeleteButton);
+    ports.deletes().disarm("comment");
+    ports.deletes().disarm("tag");
+  }
   ports.tagPanel.setTagAddingPerson(null);
+}
+
+function followArmedRow(rowsEl: Element, peer: ChangeSet | null): void {
+  const deletes = ports.deletes();
+  const armed = deletes.armedId("row");
+  if (armed === null) return;
+  const button = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(armed) + '"] .gutter-btn.danger[data-action="delete-row"]');
+  const textTouched = !!peer && (peer.whole || peer.cells.some(function (cell) { return cell.rowId === armed && TEXT_FIELDS[cell.field as string]; }));
+  if (button && peer && !textTouched) {
+    if (!button.classList.contains("armed")) armDeleteButton(button);
+    return;
+  }
+  deletes.disarm("row");
+  rowsEl.querySelectorAll(".gutter-btn.danger.armed").forEach(disarmDeleteButton);
+}
+
+function disarmGoneConfirmations(rowsEl: Element, doc: DocumentView, peer: ChangeSet): void {
+  followArmedRow(rowsEl, peer);
+  const deletes = ports.deletes();
+  const comment = deletes.armedId("comment");
+  if (comment !== null && !(doc.comments || []).some(function (c) { return c.id === comment; })) deletes.disarm("comment");
 }
 
 export function syncPageTitle(): void {
@@ -702,10 +739,14 @@ export function syncPageTitle(): void {
 }
 
 export function render(): void {
+  paintScreen(null);
+}
+
+function paintScreen(peer: ChangeSet | null): void {
   try {
     ports.editing.paint().whilePainting(function () {
       try {
-        paintAll();
+        paintAll(peer);
       } catch (e) {
         state.paintBroke = true;
         throw e;
@@ -748,7 +789,7 @@ export function paintingScreen(): boolean {
   return ports.editing.paint().painting();
 }
 
-function paintAll(): void {
+function paintAll(peer: ChangeSet | null): void {
   ports.undo.track();
   const doc = ports.document.current();
   if (!doc) return;
@@ -759,13 +800,15 @@ function paintAll(): void {
   const title = doc.title || "";
   state.heldTitle = title;
 
-  resetTransientUiState();
+  resetTransientUiState(peer !== null);
   const focus = captureRenderFocus(rowsEl);
   if (focus && focus.cell) rememberCellSelection(ports.editing.selection(), focus.cell);
+  const naming = document.activeElement?.closest("#rows > .section-rename");
   withRowMotion(rowsEl, function () {
-    commitRows(rowsEl, plan, focus && focus.rowEl);
+    commitRows(rowsEl, plan, focus ? focus.rowEl : naming);
     announcePainted("rows");
   });
+  if (peer) disarmGoneConfirmations(rowsEl, doc, peer);
   ports.editing.selection().notePainted(rowsEl);
   if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus);
 
@@ -921,9 +964,9 @@ function rowsTouched(cells: ChangeSet["cells"], skip: Readonly<Record<string, tr
   return ids;
 }
 
-function paintRows(ids: readonly (string | null)[]): void {
+function paintRows(ids: readonly (string | null)[], peer: ChangeSet | null): void {
   let all = true;
-  ids.forEach(function (id) { if (!renderRow(id)) all = false; });
+  ids.forEach(function (id) { if (!ports.editing.paint().whilePainting(function () { return paintOneRow(id, peer); })) all = false; });
   if (!all) render();
 }
 
@@ -950,20 +993,27 @@ function paintSessionChange(change: ScreenChange): void {
   if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED) && state.heldTitle !== before) showTitle(); return; }
   if (state.screenStale || state.paintBroke) return;
   const c = change.changes;
+  // why: a shared script publishes the user's own commands and undo as remote too;
+  // only the co-writer's changes keep what the user has open
+  const peer = change.kind === "remote" && ports.peer.isPeerProjection() ? c : null;
   if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) showTitle();
   if (ports.editing.paint().shown()) {
     const left = rowsTouched(c.cells, ON_SCREEN_ALREADY);
     if (left.length) {
       const lifetime = activeRender;
-      ports.editing.paint().afterShown(function () { if (activeRender === lifetime) paintRows(left); });
+      ports.editing.paint().afterShown(function () { if (activeRender === lifetime) paintRows(left, peer); });
     }
     return;
   }
   for (const check of paintChecks.slice()) check();
   if (change.kind === "replay") { ports.editing.undo().whileApplying(render); return; }
-  if (paintsWhole(change)) { render(); return; }
+  if (!peer && (c.docFields.includes("productionTags") || c.docFields.includes("people")) && ports.deletes().armedId("tag") !== null) {
+    ports.deletes().disarm("tag");
+    paintProductionViews();
+  }
+  if (paintsWhole(change)) { paintScreen(peer); return; }
   const rows = rowsTouched(c.cells, null);
-  if (rows.length) paintRows(rows);
+  if (rows.length) paintRows(rows, peer);
   if (c.docFields.indexOf("productionTags") !== -1) paintProductionViews();
 }
 

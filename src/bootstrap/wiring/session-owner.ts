@@ -423,6 +423,10 @@ export function sharedSession(): boolean {
   return started !== null && started.current.kind === "shared";
 }
 
+export function sharedPeerProjection(): boolean {
+  return started?.current.kind === "shared" && started.current.session.isPeerProjection();
+}
+
 export function sharedRecoverySession(): Pick<SharedDocumentSession, "recovery" | "subscribe"> | null {
   return started?.current.kind === "shared" ? started.current.session : null;
 }

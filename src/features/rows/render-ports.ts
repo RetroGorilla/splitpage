@@ -11,6 +11,7 @@ import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { ViewFlags } from "../../application/preferences/view-flags.ts";
 import type { DocumentEdits } from "../../application/session/document-edits.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
+import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import type { ShotHiding } from "../../application/shot-hiding.ts";
 import type { SceneView } from "../../application/editing/scene-view.ts";
 import type { TagPanelState } from "../../application/tag-panel-state.ts";
@@ -57,7 +58,8 @@ export interface RowsRenderPorts {
   readonly view: () => Pick<ViewFlags, "writerOpen">;
   readonly notices: NoticePort;
   readonly actions: Pick<ActionRegistry, "invoke">;
-  readonly deletes: () => Pick<DeleteConfirm, "disarm">;
+  readonly deletes: () => Pick<DeleteConfirm, "armedId" | "disarm">;
+  readonly peer: Pick<SharedDocumentSession, "isPeerProjection">;
   readonly tagPanel: Pick<TagPanelState, "setTagAddingPerson">;
   readonly ids: Pick<IdSource, "id">;
   readonly production: {

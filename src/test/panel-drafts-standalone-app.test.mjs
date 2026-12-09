@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
-import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
+import { clearProductionSelection, deleteConfirmation } from "../bootstrap/wiring/production-editing-owners.ts";
 import { openProductionPanel, renderProduction } from "../features/tags/panels.ts";
 import { openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
 
@@ -115,4 +115,20 @@ test("standalone panel drafts as on main: a b-roll prop draft in script A does n
     box.focus(); press(box, "Enter");
     assert.deepEqual(currentDocument().brollShots[0].props, []);
   } finally { tidy(); }
+});
+
+test("a Remove label confirmation armed on a tag's second copy in By scene stays on that copy after a redraw", () => {
+  open("Script armed");
+  try {
+    mode("by-scene");
+    const copy = index => $(`${scene(index)} [data-action="tag-remove"]${MUG}`);
+    copy(1).click();
+    assert.equal(deleteConfirmation().armedId("tag"), "prop mug");
+    renderProduction();
+    assert.equal(copy(1).classList.contains("armed"), true, "the copy the user armed still reads Confirm?");
+    assert.equal(copy(0).classList.contains("armed"), false);
+    copy(1).click();
+    assert.equal(deleteConfirmation().armedId("tag"), null);
+    assert.equal(currentDocument().rows.some(row => row.visualText.includes('data-tag-name="Mug"')), false, "the label was removed");
+  } finally { deleteConfirmation().disarm("tag"); tidy(); }
 });
