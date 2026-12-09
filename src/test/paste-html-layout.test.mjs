@@ -30,6 +30,30 @@ test("pasted table cells are tab-separated and rows occupy separate lines", { ti
   assert.equal(projection(cellFromClipboard(TABLE, "A\tB\nC\tD").cell), "A\tB\nC\tD");
 });
 
+const ONE_CELL_TABLE = "<table><tr><td>a</td></tr></table>";
+const TWO_CELL_TABLE = "<table><tr><td>a</td><td>b</td></tr></table>";
+const TABLE_BOUNDARIES = [
+  ["before a paragraph", TWO_CELL_TABLE + "<p>after</p>", "a\tb\nafter"],
+  ["between plain text", "before" + ONE_CELL_TABLE + "after", "before\na\nafter"],
+  ["before a heading", ONE_CELL_TABLE + "<h2>after</h2>", "a\nafter"],
+  ["before a list", ONE_CELL_TABLE + "<ul><li>after</li></ul>", "a\nafter"],
+  ["before a blockquote", ONE_CELL_TABLE + "<blockquote>after</blockquote>", "a\nafter"],
+  ["before plain text", ONE_CELL_TABLE + "after", "a\nafter"],
+  ["at the end", "before" + ONE_CELL_TABLE, "before\na"],
+  ["alone at the end", ONE_CELL_TABLE + "<!-- EndFragment -->\n", "a"],
+  ["before empty formatting at the end", ONE_CELL_TABLE + "<em></em>", "a"],
+  ["before another table", ONE_CELL_TABLE + TABLE, "a\nA\tB\nC\tD"],
+  ["inside a list item", "<ul><li>before" + ONE_CELL_TABLE + "after</li><li>next</li></ul>", "before\na\nafter\nnext"],
+  ["at the end of a list item", "<ul><li>" + ONE_CELL_TABLE + "</li><li>next</li></ul>", "a\nnext"],
+  ["between existing breaks", "<strong>before<br></strong>" + ONE_CELL_TABLE + "<br>after", "before\na\nafter"]
+];
+
+for (const [context, html, expected] of TABLE_BOUNDARIES) {
+  test("a pasted table separates lines " + context, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
 const WORD_PARAGRAPHS = '<html><body>\r\n<!--StartFragment-->\r\n\r\n<p class="MsoNormal">One<o:p></o:p></p>' +
   '\r\n\r\n<p class="MsoNormal">Two<o:p></o:p></p>\r\n\r\n<!--EndFragment-->\r\n</body></html>';
 
