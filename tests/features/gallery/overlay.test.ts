@@ -285,3 +285,92 @@ test("gallery overlay: Retry thumbnail gives a video a thumbnail that is already
   closeGalleryOverlay();
   owner.dispose();
 });
+
+const STILLS: ImageRef[] = ["1", "2", "3", "4", "5"].map((c) => ({ sha256: c.repeat(64), mime: "image/png", width: 40, height: 30 }));
+const VIDEO = (n: number) => ({ links: [{ href: "https://vimeo.com/" + n, poster: true }] });
+
+function mixedSetup() {
+  document.body.innerHTML = MODAL;
+  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", imageRef: STILLS[0],
+    moreImages: [{ imageRef: STILLS[1] }, VIDEO(2), { imageRef: STILLS[2] }, VIDEO(4), { imageRef: STILLS[3] }, VIDEO(6), { imageRef: STILLS[4] }] }] },
+  fakeMigration(Object.fromEntries(STILLS.map((p) => [p.sha256, p]))).ports);
+  const row = doc.rows[0] as unknown as Record<string, unknown>;
+  const edits: string[] = [];
+  const ports: GalleryOverlayPorts = {
+    document: fakeDocument(doc).document,
+    notices: fakeNotices().notices,
+    ownership: fakeOwnership().ownership,
+    cells: { editGallery: (_rowId, label, edit) => {
+      const changed = !!edit(row as unknown as Parameters<typeof edit>[0]);
+      if (changed) edits.push(label);
+      return { changed, held: false };
+    } },
+    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    actions: fakeActions().actions,
+    changes: fakePreferenceChanges().changes,
+    pickPicture: () => {},
+    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
+    sessionVideos: { has: () => false, url: () => null },
+    sharedMedia: standaloneMedia,
+    desktop: () => false
+  };
+  return { owner: mountOverlay(ports), row, edits };
+}
+
+function videoOrder(row: Record<string, unknown>): string[] {
+  return ((row.moreImages ?? []) as { links?: { href?: string }[] }[]).flatMap((item) => (item.links ?? []).map((link) => link.href?.slice(-1) ?? ""));
+}
+
+function keydown(key: string, shiftKey = false): void {
+  (document.activeElement ?? document.getElementById("gallery-modal"))?.dispatchEvent(new window.KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+}
+
+test("gallery overlay: removing an item selects the one before it in the shown list, or the next when it was the first, in both views (#1894)", () => {
+  const removeThenSelected = (videosOnly: boolean, slot: number): string | undefined => {
+    const { owner } = mixedSetup();
+    openGalleryOverlay("r1", slot, videosOnly);
+    press("remove");
+    const picked = document.querySelector("#gallery-modal .scene-gallery-grid-tile.is-selected")?.getAttribute("aria-label") ?? undefined;
+    closeGalleryOverlay();
+    owner.dispose();
+    return picked;
+  };
+  assert.match(removeThenSelected(false, 3) ?? "", /^Video 3: .*2$/, "all items: the item before");
+  assert.match(removeThenSelected(false, 0) ?? "", /^Picture 1$/, "all items: the new first when the first went");
+  assert.match(removeThenSelected(true, 4) ?? "", /^Video 3: .*2$/, "videos only: the video before");
+  assert.match(removeThenSelected(true, 6) ?? "", /^Video 5: .*4$/, "videos only: the video before the last");
+  assert.match(removeThenSelected(true, 2) ?? "", /^Video 4: .*4$/, "videos only: the next video when the first went");
+});
+
+test("gallery overlay: in the videos-only view Shift+arrow moves a video past its neighbour as a drag onto it does, one edit each (#1894)", () => {
+  const dragged = mixedSetup();
+  openGalleryOverlay("r1", 2, true);
+  const from = document.querySelector('#gallery-modal [data-slot="2"]');
+  const onto = document.querySelector('#gallery-modal [data-slot="4"]');
+  from?.dispatchEvent(new window.Event("dragstart", { bubbles: true }));
+  onto?.dispatchEvent(new window.Event("drop", { bubbles: true, cancelable: true }));
+  const afterDrag = JSON.stringify(dragged.row.moreImages);
+  assert.deepEqual(videoOrder(dragged.row), ["4", "2", "6"]);
+  closeGalleryOverlay();
+  dragged.owner.dispose();
+
+  const { owner, row, edits } = mixedSetup();
+  openGalleryOverlay("r1", 2, true);
+  document.querySelector<HTMLElement>("#gallery-modal .scene-gallery-grid-tile.is-selected")?.focus();
+  keydown("ArrowRight", true);
+  assert.equal(JSON.stringify(row.moreImages), afterDrag, "Shift+Right is the drag onto the next video");
+  assert.equal(edits.length, 1);
+  assert.equal(document.querySelector("#gallery-modal .scene-gallery-grid-tile.is-selected")?.getAttribute("data-slot"), "4", "the moved video stays selected");
+  keydown("ArrowRight", true);
+  assert.deepEqual(videoOrder(row), ["4", "6", "2"]);
+  keydown("ArrowRight", true);
+  assert.deepEqual([videoOrder(row), edits.length], [["4", "6", "2"], 2], "nothing past the last video");
+  keydown("ArrowLeft", true);
+  keydown("ArrowLeft", true);
+  assert.deepEqual([videoOrder(row), edits.length], [["2", "4", "6"], 4]);
+  keydown("ArrowLeft", true);
+  assert.deepEqual([videoOrder(row), edits.length], [["2", "4", "6"], 4], "nothing before the first video");
+  closeGalleryOverlay();
+  owner.dispose();
+});
