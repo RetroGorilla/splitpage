@@ -96,6 +96,13 @@ test("a page background does not highlight text pasted into a comment box", { ti
   assert.equal(pastedDraftHtml(html, "Plain words"), "Plain words");
 });
 
+test("pasting into a comment box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
+  const html = '<div style="background:#202124"><span style="background:#202124">plain</span> ' +
+    '<span style="background-color:#ffff00">Docs</span> <span style="background:white;mso-highlight:yellow">Word</span> ' +
+    '<mark>Splitpage</mark></div>';
+  assert.equal(pastedDraftHtml(html, ""), "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark><br>");
+});
+
 test("formatting over a picture leaves the picture out of it", () => {
   const html = "one " + img(SHA) + " two";
   const bold = roundTrip(html, (cell) => setMark(cell, 0, cellLength(cell), "b", true));

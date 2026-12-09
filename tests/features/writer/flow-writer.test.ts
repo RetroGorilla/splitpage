@@ -229,6 +229,25 @@ test("the Writer Visual box keeps pasted emphasis without a page background", { 
   } finally { h.writer.dispose(); }
 });
 
+test("pasting into the Writer Visual box keeps highlights from Google Docs, Word and Splitpage", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = '<div style="background:#202124"><span style="background:#202124">plain</span> ' +
+      '<span style="background-color:#ffff00">Docs</span> <span style="background:white;mso-highlight:yellow">Word</span> ' +
+      '<mark>Splitpage</mark></div>';
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "plain Docs Word Splitpage"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark>");
+  } finally { h.writer.dispose(); }
+});
+
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {
   const h = harness();
   try {

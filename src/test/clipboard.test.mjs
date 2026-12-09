@@ -86,7 +86,12 @@ const BACKGROUND_CLIPBOARD_HTML = [
     'display: inline !important; float: none;">Plain words from a web page</span>', "Plain words from a web page"],
   ["dark web page", '<span style="color: rgb(230, 230, 230); background-color: rgb(32, 33, 36); ' +
     'font-style: italic;">dark page text</span>', "<em>dark page text</em>"],
-  ["Word", '<p class="MsoNormal"><span style="background:white">Word text</span></p>', "Word text"]
+  ["Word", '<p class="MsoNormal"><span style="background:white">Word text</span></p>', "Word text"],
+  ["dark fragment", '<span style="background:#202124">one</span><span style="background-color:rgb(32,33,36)"><b>two</b></span>',
+    "one<strong>two</strong>"],
+  ["transparent span", '<span style="background-color:rgba(255,0,0,0)">clear</span>', "clear"],
+  ["coloured containers", '<body style="background:red"><div style="background:green">plain ' +
+    '<table><tr><td style="background:blue">cell</td></tr></table></div></body>', "plain cell"]
 ];
 
 for (const [source, html, expected] of BACKGROUND_CLIPBOARD_HTML) {
@@ -95,10 +100,42 @@ for (const [source, html, expected] of BACKGROUND_CLIPBOARD_HTML) {
   });
 }
 
+const HIGHLIGHT_CLIPBOARD_HTML = [
+  ["Google Docs", '<span style="background-color:#ffff00">yellow</span>plain', "<mark>yellow</mark>plain"],
+  ["Word", '<span style="background:yellow;mso-highlight:yellow">wordhl</span> rest', "<mark>wordhl</mark> rest"],
+  ["Word explicit", '<span style="background:white;mso-highlight:yellow">wordhl</span>', "<mark>wordhl</mark>"],
+  ["dark body", '<body style="background:#202124"><span style="background-color:rgb(32,33,36)">plain</span>' +
+    '<span style="background-color:#ffff00">yellow</span></body>', "plain<mark>yellow</mark>"],
+  ["coloured div", '<div style="background:#235"><span style="background:#223355">plain</span>' +
+    '<span style="background:yellow">yellow</span></div>', "plain<mark>yellow</mark>"],
+  ["coloured paragraph", '<p style="background:#ffd"><span style="background:#ffffdd">plain</span>' +
+    '<span style="background:#bbf">blue</span></p>', "plain<mark>blue</mark>"],
+  ["coloured table cell", '<table><tr><td style="background:#fee"><span style="background:#ffeeee">plain</span>' +
+    '<span style="background:yellow">yellow</span></td></tr></table>', "plain<mark>yellow</mark>"],
+  ["explicit mark", "<mark>marked</mark> rest", "<mark>marked</mark> rest"]
+];
+
+for (const [source, html, expected] of HIGHLIGHT_CLIPBOARD_HTML) {
+  test(`a ${source} highlight survives pasting into a script cell`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
 test("copying and pasting a Splitpage cell keeps its highlight and final line break", { timeout: 5000 }, () => {
   const html = "one <mark><strong>two</strong></mark><br>";
   const copied = clipboardOfCell(fromHtml(html));
   assert.equal(toHtml(cellFromClipboard(copied.html, copied.text).cell), html);
+});
+
+test("cutting and pasting a Splitpage cell keeps its highlight and final line break", { timeout: 5000 }, () => {
+  const html = "one <mark><strong>two</strong></mark><br>";
+  const nonce = "cut123";
+  const cut = clipboardOfCell(fromHtml(html), { keepComments: true, nonce });
+  assert.equal(cut.html, `<span data-splitpage-cut="${nonce}">${html}</span>`);
+  assert.equal(cut.text, "one two\n");
+  const pasted = cellFromClipboard(cut.html, cut.text, { nonce });
+  assert.equal(pasted.fromCut, true);
+  assert.equal(toHtml(pasted.cell), html);
 });
 
 test("a Google Docs fragment's font-weight:normal wrapper cancels its own <b>, not its bold spans (#121)", () => {
