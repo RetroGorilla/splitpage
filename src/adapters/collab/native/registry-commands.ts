@@ -1,11 +1,12 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
 import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
-import { PERSON_NAME_MAX } from "../../../core/production/records.ts";
-import { brollInCell, brollMarkerLines, brollNameJoins, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
+import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
+import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
+import { brollInCell, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
@@ -17,6 +18,7 @@ import { nativeRegistryProduction, nativeShotLinePlan, nativeTagNamesInRows } fr
 import { withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { prepareNativeShotProps } from "./shot-prop-commands.ts";
+import { planNativeTagRenameText } from "./tag-rename-text.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
@@ -29,7 +31,19 @@ type Root = Y.Map<Y.Map<unknown>>;
 type RecordMap = Y.Map<unknown>;
 type Write = () => void;
 type Refused = Extract<NativeRecordOutcome, { kind: "refused" }>;
-type Result = NativeRecordOutcome | { readonly kind: "written"; readonly created: string };
+type Result = NativeRecordOutcome | NativeTagRenameRefusal | { readonly kind: "written"; readonly created: string }
+  | { readonly kind: "written"; readonly renamed: NativeTagRenameDone };
+
+export interface NativeTagRenameDone {
+  readonly updated: number;
+  readonly steps: readonly TagRenameStep[];
+}
+
+export interface NativeTagRenameRefusal {
+  readonly kind: "refused";
+  readonly reason: "value";
+  readonly blocked: TagRenameBlock;
+}
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
 const TAG_ENTRY_ORIGIN = Symbol();
@@ -392,8 +406,80 @@ function checkRename(script: NativeScript, collection: Collection, map: RecordMa
     ? refuseRecord("value") : null;
   const cat = stored(map, "cat"), next = namedTag(document, cat, fields.name);
   if (!tagCategoryId(cat)) return refuseRecord("stored");
+  if (isRuledTagCategory(cat)) return null;
   const canonical = script.reader.tagGroup(id)?.[0] ?? id;
   if (next && next.id !== canonical || nativeTagNamesInRows(script.reader.rows()).has(registryKey(String(cat), name))) return refuseRecord("value");
+  return null;
+}
+
+function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[]):
+  Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
+  if (!Object.hasOwn(fields, "name")) return null;
+  const group = script.reader.tagGroup(id) ?? [id], canonical = group[0] ?? id;
+  const map = target(script.roots.tags, canonical);
+  if (!(map instanceof Y.Map)) return map;
+  const cat = stored(map, "cat"), name = stored(map, "name", "");
+  if (!isRuledTagCategory(cat) || typeof name !== "string" || fields.name === name) return null;
+  const into = namedTag(document, cat, fields.name), merged = !!into && into.id !== canonical;
+  if (merged && Object.keys(fields).length > 1) return refuseRecord("value");
+  const shown = document.productionTags.find(tag => tag?.id === canonical)?.name ?? name;
+  const text = planNativeTagRenameText(script, document.productionTags, String(cat), shown, merged && into ? into.name : String(fields.name));
+  if (typeof text === "string") return refuseRecord(text);
+  if ("blocked" in text) return Object.freeze({ kind: "refused", reason: "value", blocked: text.blocked });
+  for (const step of text.steps) {
+    const outer = namedTag(document, step.cat, step.from);
+    for (const member of outer?.id ? script.reader.tagGroup(outer.id) ?? [outer.id] : []) {
+      const record = script.roots.tags.get(member);
+      if (!(record instanceof Y.Map) || record.get("removed") === true) continue;
+      if (!planFields(writes, record, { name: step.to })) return refuseRecord("stored");
+    }
+  }
+  if (merged && into) {
+    for (const member of group) {
+      const record = target(script.roots.tags, member);
+      if (!(record instanceof Y.Map)) return record;
+      writes.push(() => { record.set("removed", true); });
+    }
+    const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes, entries);
+    if (refusal) return refusal;
+  }
+  writes.push(...text.writes);
+  return { merged, renamed: Object.freeze({ updated: text.updated, steps: text.steps }) };
+}
+
+function planMergedFields(script: NativeScript, from: DocumentTag | undefined, into: DocumentTag, group: readonly string[],
+  document: DocumentShape, writes: Write[], entries: Write[]): Refused | null {
+  if (!from || !into.id) return null;
+  const fields: Record<string, unknown> = {}, notes = mergedTagNotes(into.notes ?? "", from.notes ?? "").notes;
+  if (!into.owner && from.owner) fields.owner = from.owner;
+  if (notes !== (into.notes ?? "")) fields.notes = notes;
+  if (tagStatusRank(from.status) > tagStatusRank(into.status)) fields.status = from.status;
+  const kept = document.productionTags.filter(tag => !tag?.id || !group.includes(tag.id));
+  const moved = (toId: string) => brollPropsRenamed({ brollShots: document.brollShots, productionTags: kept }, from.id,
+    from.cat === "prop" ? from.name : "", toId, into.name);
+  const live = script.roots.tags.get(into.id);
+  let shots = moved(into.id);
+  if (live instanceof Y.Map && live.get("removed") !== true) {
+    const refusal = Object.keys(fields).length ? planTagFields(script, into.id, fields, false, document, writes) : null;
+    if (refusal) return refusal;
+  } else if (Object.keys(fields).length || shots.length) {
+    const order = slots(script.roots.tags, true);
+    if (!order) return refuseRecord("stored");
+    const created = tagAppender(script, entries, order.at(-1)?.rank ?? null)({ ...defaults("tags"), cat: into.cat, name: into.name });
+    if (typeof created !== "string") return created;
+    planCreatedTagFields(writes, script.roots.tags, created, fields);
+    shots = moved(created);
+  }
+  for (const change of shots) {
+    const shot = document.brollShots[change.at];
+    for (const id of shot ? shotTargets(script, [shot.id]) : []) {
+      const map = target(script.roots.shots, id);
+      if (!(map instanceof Y.Map)) return map;
+      const list = prepareNativeShotProps(map, document.productionTags, ref => script.reader.tagGroup(ref));
+      if (list) list.replace(writes, change.props);
+      else writes.push(() => { map.set(NATIVE_SHOT_PROPS, newNativeShotProps(change.props)); });
+    }
+  }
   return null;
 }
 
@@ -431,7 +517,7 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
   return null;
 }
 
-function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, ownerName?: unknown, cycle = false): RegistryPlan {
+function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown, cycle = false): RegistryPlan {
   const document = script.reader.document(), writes: Write[] = [];
   if (!allowed(script, collection, request, document, false) || collection === "people" && ownerName !== undefined) return refuseRecord("value");
   if (!ids.length) return RECORD_UNCHANGED;
@@ -445,11 +531,16 @@ function set(script: NativeScript, collection: Collection, ids: readonly string[
   if ("kind" in owned) return owned as Refused;
   if (collection === "tags") {
     const targets = new Set(ids.map(id => script.reader.tagGroup(id)?.[0] ?? id));
+    let renamed: NativeTagRenameDone | null = null;
     for (const id of targets) {
+      const rename = planRuledRename(script, id, owned, document, writes, entries);
+      if (rename && "kind" in rename) return rename;
+      if (rename) renamed = rename.renamed;
+      if (rename?.merged) continue;
       const refusal = planTagFields(script, id, owned, cycle, document, writes);
       if (refusal) return refusal;
     }
-    return planWrites(writes);
+    return renamed && writes.length ? { writes, result: Object.freeze({ kind: "written", renamed }) } : planWrites(writes);
   }
   for (const id of collection === "shots" ? shotTargets(script, ids) : ids) {
     const map = target(script.roots[collection], id);
@@ -667,9 +758,9 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
   }
   const ids = listOf(change.ids, nativeRecordId);
   if (!ids) return refuseRecord("value");
-  if (kind === "cycleTagStatus") return set(script, "tags", ids, {}, undefined, true);
+  if (kind === "cycleTagStatus") return set(script, "tags", ids, {}, entries, undefined, true);
   if (!collection) return refuseRecord("value");
-  if (kind === "set") return recordBag(fields) ? set(script, collection, ids, fields, ownerName) : refuseRecord("value");
+  if (kind === "set") return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName) : refuseRecord("value");
   if (kind === "remove" || kind === "restore") return removeOrRestore(script, collection, ids, kind === "restore");
   return refuseRecord("value");
 }

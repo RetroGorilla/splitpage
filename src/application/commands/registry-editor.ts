@@ -2,6 +2,7 @@ import type { ShotFields } from "./broll-records.ts";
 import type { OwnerChoice, TagChange, TagRef } from "./production-records.ts";
 import type { RecordCommandRun, SharedRecordCommands } from "./shared-records.ts";
 import type { BrollUnmergedEdit } from "../../core/document/broll.ts";
+import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
 export interface RegistryEditor {
   readonly addPerson: (name: string) => RegistryCreation;
@@ -9,7 +10,7 @@ export interface RegistryEditor {
   readonly registerTag: (cat: string, name: unknown) => RecordCommandRun;
   readonly canonicalTagId: (id: string) => string;
   readonly updateTags: (tags: readonly (TagRef & { readonly id: string | null })[], change: TagChange) => RecordCommandRun;
-  readonly renameTag: (id: string | null, name: string) => RecordCommandRun;
+  readonly renameTag: (id: string | null, name: string) => SharedTagRenameRun;
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;
   readonly gear: (raw: string) => RecordCommandRun;
   readonly addShot: (name: string) => RegistryCreation;
@@ -19,6 +20,12 @@ export interface RegistryEditor {
   readonly removeShot: (id: string) => RecordCommandRun;
   readonly addShotProp: (id: string, prop: string) => RecordCommandRun;
   readonly removeShotProp: (id: string, prop: string) => RecordCommandRun;
+}
+
+export interface SharedTagRenameRun extends RecordCommandRun {
+  readonly updated?: number;
+  readonly blocked?: TagRenameBlock;
+  readonly cascade?: readonly TagRenameStep[];
 }
 
 interface RegistryCreation {

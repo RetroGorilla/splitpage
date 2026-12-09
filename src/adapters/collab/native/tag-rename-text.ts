@@ -1,0 +1,225 @@
+import type * as Y from "yjs";
+import { isRuledTagCategory, normalizeTagName } from "../../../core/document/tags.ts";
+import { renameTagCascade } from "../../../core/production/tag-rename.ts";
+import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
+import type { RegistryList } from "../../../core/production/tags.ts";
+import { explode, implode } from "../../../core/text/edits.ts";
+import type { Char } from "../../../core/text/edits.ts";
+import { sameMarks, tagNameOf, tagStack } from "../../../core/text/runs.ts";
+import type { Run } from "../../../core/text/runs.ts";
+import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
+import type { NativeScript } from "./script.ts";
+import { nativeBeatCells } from "./text-commands.ts";
+
+export interface NativeTagRenameText {
+  readonly writes: readonly (() => void)[];
+  readonly updated: number;
+  readonly steps: readonly TagRenameStep[];
+}
+
+interface Place {
+  readonly text: Y.Text;
+  readonly start: number;
+  readonly items: readonly NativeDeltaItem[];
+  readonly view: NativeCellView;
+  readonly offset: number;
+}
+
+interface Field {
+  readonly places: readonly Place[];
+  readonly runs: readonly Run[];
+}
+
+interface Span { readonly from: number; readonly to: number }
+
+interface Planned {
+  readonly text: Y.Text;
+  readonly at: number;
+  readonly write: () => void;
+}
+
+type Refusal = "range" | "text";
+
+function heldTags(runs: readonly Run[]): boolean {
+  return runs.some(run => !run.atom && tagStack(run.marks).some(id => isRuledTagCategory(tagNameOf(id)?.cat)));
+}
+
+function fieldOf(script: NativeScript, beat: string, visual: boolean): Field | null {
+  const places: Place[] = [], runs: Run[] = [];
+  let offset = 0;
+  for (const cell of nativeBeatCells(script, beat, visual)) {
+    const view = nativeCellView(cell.items);
+    places.push({ text: cell.text, start: cell.start, items: cell.items, view, offset });
+    runs.push(...view.runs);
+    offset += view.length;
+  }
+  return heldTags(runs) ? { places, runs } : null;
+}
+
+function sameChar(a: Char | undefined, b: Char | undefined): boolean {
+  if (!a || !b) return false;
+  if (a.atom || b.atom) return !!a.atom && !!b.atom && JSON.stringify(a.atom) === JSON.stringify(b.atom);
+  return a.ch === b.ch && sameMarks(a.marks, b.marks);
+}
+
+function regionsOf(chars: readonly Char[], moved: (id: string) => boolean): Span[] {
+  const out: Span[] = [];
+  const inside = (c: Char | undefined) => !!c && !c.atom && tagStack(c.marks).some(moved);
+  for (let at = 0; at < chars.length; at++) {
+    if (!inside(chars[at])) continue;
+    let end = at + 1;
+    while (inside(chars[end])) end++;
+    out.push({ from: at, to: end });
+    at = end - 1;
+  }
+  return out;
+}
+
+function pairedRegions(before: readonly Char[], after: readonly Char[], moved: (id: string) => boolean): [Span, Span][] | null {
+  const a = regionsOf(before, moved), b = regionsOf(after, moved);
+  if (a.length !== b.length) return null;
+  let left = 0, right = 0;
+  for (let index = 0; index <= a.length; index++) {
+    const leftEnd = a[index]?.from ?? before.length, rightEnd = b[index]?.from ?? after.length;
+    if (leftEnd - left !== rightEnd - right) return null;
+    for (let k = 0; k < leftEnd - left; k++) if (!sameChar(before[left + k], after[right + k])) return null;
+    left = a[index]?.to ?? left;
+    right = b[index]?.to ?? right;
+  }
+  return a.map((span, index) => [span, b[index] as Span]);
+}
+
+function placed(field: Field, span: Span): { place: Place; from: number; until: number } | null {
+  const place = field.places.find(p => p.offset <= span.from && span.to <= p.offset + p.view.length);
+  if (!place) return null;
+  const first = span.from - place.offset, last = span.to - place.offset;
+  const from = (place.view.ends[first] ?? 0) - 1, until = place.view.ends[last - 1] ?? 0;
+  return until - from === last - first ? { place, from: place.start + from, until: place.start + until } : null;
+}
+
+function stretches(count: number, holds: (k: number) => boolean): Span[] {
+  const out: Span[] = [];
+  for (let k = 0; k < count; k++) {
+    if (!holds(k)) continue;
+    const last = out[out.length - 1];
+    if (last && last.to === k) out[out.length - 1] = { from: last.from, to: k + 1 };
+    else out.push({ from: k, to: k + 1 });
+  }
+  return out;
+}
+
+interface KeyExtent { start: number; end: number; readonly parts: Span[] }
+
+function keyExtents(items: readonly NativeDeltaItem[]): Map<string, KeyExtent> {
+  const out = new Map<string, KeyExtent>();
+  let offset = 0;
+  for (const item of items) {
+    const length = nativeItemLength(item);
+    for (const [key, value] of Object.entries(item.attributes ?? {})) {
+      if (value !== true || !key.startsWith("t:")) continue;
+      const known = out.get(key), last = known?.parts.at(-1);
+      if (!known) out.set(key, { start: offset, end: offset + length, parts: [{ from: offset, to: offset + length }] });
+      else {
+        known.end = offset + length;
+        if (last && last.to === offset) known.parts[known.parts.length - 1] = { from: last.from, to: offset + length };
+        else known.parts.push({ from: offset, to: offset + length });
+      }
+    }
+    offset += length;
+  }
+  return out;
+}
+
+interface Keying { readonly depth: number; readonly id: string; readonly parts: readonly Span[]; readonly old: string | null }
+
+function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[], after: readonly Char[]): () => void {
+  const stackOf = (c: Char | undefined) => !c || c.atom ? [] : tagStack(c.marks);
+  const stacks = before.map((c, k) => [stackOf(c), stackOf(after[k])] as const);
+  const dropped = new Set<string>(), added = new Map<string, number>();
+  for (const [old, next] of stacks) {
+    for (const id of old) if (!next.includes(id)) dropped.add(id);
+    next.forEach((id, depth) => { if (!old.includes(id)) added.set(id, Math.max(depth, added.get(id) ?? 0)); });
+  }
+  const local = from - place.start, extents = keyExtents(place.items), keyings: Keying[] = [], rekeyed = new Set<string>();
+  for (const [id, depth] of added) {
+    const parts = stretches(stacks.length, k => stacks[k]?.[1].includes(id) === true && !stacks[k]?.[0].includes(id));
+    const start = local + (parts[0]?.from ?? 0), end = local + (parts.at(-1)?.to ?? 0);
+    keyings.push({ depth, id, parts, old: null });
+    for (const [key, extent] of extents) {
+      const other = nativeMarkName(key).slice(2), at = extent.start - local;
+      if (extent.start !== start || extent.end !== end || rekeyed.has(key) || dropped.has(other) || added.has(other)) continue;
+      rekeyed.add(key);
+      keyings.push({ depth: stacks[at]?.[1].indexOf(other) ?? -1, id: other, parts: extent.parts.map(p => ({ from: p.from - local, to: p.to - local })), old: key });
+    }
+  }
+  return () => {
+    for (const id of dropped) for (const s of stretches(stacks.length, k => stacks[k]?.[0].includes(id) === true && !stacks[k]?.[1].includes(id))) {
+      const keys = [...nativeRangeUnits(place.items, local + s.from, local + s.to, null, {}).keys].filter(key => nativeMarkName(key) === "t:" + id);
+      if (keys.length) place.text.format(from + s.from, s.to - s.from, Object.fromEntries(keys.map(key => [key, null])));
+    }
+    // why: on the same letters a later application reads as the outer, so every label on exactly the new label's
+    // letters is keyed again, innermost first, rather than leaving the order to whose key is older
+    for (const keying of [...keyings].sort((x, y) => y.depth - x.depth)) {
+      const key = nativeTagKey(doc, keying.id), set: Record<string, true | null> = { [key]: true };
+      if (keying.old) set[keying.old] = null;
+      for (const s of keying.parts) place.text.format(from + s.from, s.to - s.from, set);
+    }
+  };
+}
+
+function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (id: string) => boolean, out: Planned[]): Refusal | null {
+  const before = explode(field.runs), after = explode(cell);
+  const pairs = pairedRegions(before, after, moved);
+  if (!pairs) return "range";
+  for (const [old, next] of pairs) {
+    const was = before.slice(old.from, old.to), now = after.slice(next.from, next.to);
+    if (was.length === now.length && was.every((c, k) => sameChar(c, now[k]))) continue;
+    const at = placed(field, old);
+    if (!at) return "range";
+    const { place, from, until } = at;
+    if (was.length === now.length && was.every((c, k) => !c.atom && !now[k]?.atom && c.ch === now[k]?.ch)) {
+      out.push({ text: place.text, at: from, write: relabel(doc, place, from, was, now) });
+      continue;
+    }
+    const runs = prepareNativeRuns(implode(now));
+    if (!runs) return "text";
+    const left = nativeLeftAt(place.view, from - place.start);
+    out.push({ text: place.text, at: from, write: () => {
+      const end = writeNativeRuns(doc, place.text, from, runs, left);
+      place.text.delete(end, until - from);
+    } });
+  }
+  return null;
+}
+
+export function planNativeTagRenameText(script: NativeScript, registry: RegistryList, cat: string, oldName: string, name: string):
+  NativeTagRenameText | { readonly blocked: TagRenameBlock } | Refusal {
+  const fields: Field[] = [];
+  for (const row of script.reader.rows()) {
+    for (const member of script.reader.rowMembers(row.id)) {
+      for (const visual of [true, false]) {
+        const field = fieldOf(script, member.id, visual);
+        if (field) fields.push(field);
+      }
+    }
+  }
+  const done = renameTagCascade(fields.map(field => field.runs), registry, cat, oldName, name);
+  if ("blocked" in done) return done;
+  const steps = [{ cat, from: oldName, to: name }, ...done.steps];
+  const moved = (id: string) => {
+    const tag = tagNameOf(id), at = tag ? normalizeTagName(tag.name) : null;
+    return !!tag && steps.some(step => step.cat === tag.cat && (at === normalizeTagName(step.from) || at === normalizeTagName(step.to)));
+  };
+  const planned: Planned[] = [];
+  for (const [index, field] of fields.entries()) {
+    const cell = done.cells[index] as readonly Run[];
+    if (cell === field.runs) continue;
+    const refused = planField(script.doc, field, cell, moved, planned);
+    if (refused) return refused;
+  }
+  const order = new Map<Y.Text, Planned[]>();
+  for (const plan of planned) order.set(plan.text, [...order.get(plan.text) ?? [], plan]);
+  const writes = [...order.values()].flatMap(list => list.sort((a, b) => b.at - a.at).map(plan => plan.write));
+  return { writes, updated: done.updated, steps: done.steps };
+}

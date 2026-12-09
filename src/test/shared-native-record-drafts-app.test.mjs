@@ -533,23 +533,23 @@ test("tag notes follow the record ID through a peer rename and reuse of the orig
 });
 
 test("an inline-tag rename refusal preserves the draft and selection through redraw", async t => {
-  const visualText = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>';
-  const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText }] });
+  const visualText = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="Rain" contenteditable="false">Rain</span>';
+  const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText }], productionTags: [{ cat: "sound", name: "Rain" }] });
   openTags();
-  expandTag();
-  click(tagAction("rename"));
-  type(tagBox("rename"), "Cup");
-  click(tagAction("rename-save"));
+  expandTag("sound rain");
+  click(tagAction("rename", "sound rain"));
+  type(tagBox("rename", "sound rain"), "Cup");
+  click(tagAction("rename-save", "sound rain"));
   assert.deepEqual(warnings(show), [refused]);
   for (const redraw of [() => {}, renderProduction]) {
     redraw();
-    const current = need(tagBox("rename"));
+    const current = need(tagBox("rename", "sound rain"));
     assert.equal(document.activeElement, current);
     assert.deepEqual([current.value, current.selectionStart, current.selectionEnd], ["Cup", 1, 3]);
   }
-  copies(doc => [tag(doc).name, doc.rows[0].visualText], ["Mug", visualText]);
-  key(need(tagBox("rename")), "Escape");
-  assert.equal(find(tagBox("rename")), null);
+  copies(doc => [tag(doc, "Rain").name, doc.rows[0].visualText], ["Rain", visualText]);
+  key(need(tagBox("rename", "sound rain")), "Escape");
+  assert.equal(find(tagBox("rename", "sound rain")), null);
 });
 
 test("a refused tag rename stays with its card and can be submitted after release", async t => {

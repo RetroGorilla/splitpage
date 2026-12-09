@@ -4,7 +4,7 @@ import type { NativeTextRange } from "../../adapters/collab/native/text-commands
 import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/values.ts";
 import type { GalleryEdit } from "../../application/commands/gallery.ts";
 import type { CommentRecordWriter } from "../../application/commands/comments.ts";
-import type { RegistryEditor } from "../../application/commands/registry-editor.ts";
+import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
@@ -126,7 +126,21 @@ export function createNativeEditorRecords(
         });
       });
     },
-    renameTag: (id, name) => name ? changeRegistry({ kind: "set", collection: "tags", ids: id ? [id] : [], fields: { name } }, () => !!id) : NOTHING_RAN,
+    renameTag: (id, name) => {
+      if (!name) return NOTHING_RAN;
+      let detail: Omit<SharedTagRenameRun, keyof RecordCommandRun> = {};
+      const run = writeRegistry(() => {
+        if (!id) return { kind: "refused", reason: "missing" };
+        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name } });
+        if ("blocked" in outcome) {
+          detail = { blocked: outcome.blocked };
+          return { kind: "unchanged" };
+        }
+        if ("renamed" in outcome) detail = { updated: outcome.renamed.updated, cascade: outcome.renamed.steps };
+        return outcome;
+      });
+      return { ...run, ...detail };
+    },
     removeTags: ids => changeRegistry({ kind: "remove", collection: "tags", ids }),
     gear: raw => {
       const names = new Map<string, string>();

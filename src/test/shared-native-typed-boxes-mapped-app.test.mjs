@@ -29,7 +29,6 @@ const sharedDocId = "d00000000000000000000000000000001";
 const originalThreadId = "thread";
 const selection = { from: 1, to: 2 };
 const refused = "This is not available in a shared session yet.";
-const inlineMug = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>';
 const source = {
   schema: 2,
   paragraphsDecided: true,
@@ -294,13 +293,15 @@ for (const route of routes) for (const order of orders) {
 }
 
 test("inline tag rename via Enter keeps the refused draft, focus and selection", async t => {
-  const visualText = `A ${inlineMug}`;
-  const { native, seed, shown } = await enter(t, { rows: [source.rows[0], { ...source.rows[1], visualText }] });
+  const visualText = 'A <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Rain" contenteditable="false">Rain</span>';
+  const productionTags = [...source.productionTags, { cat: "sound", name: "Rain" }];
+  const { native, seed, shown } = await enter(t, { rows: [source.rows[0], { ...source.rows[1], visualText }], productionTags });
   const originalDocument = referenceDocument(t, seed);
   const peer = clone(t, native.encodeState());
-  openMug();
-  click(tagAction("rename"));
-  const selector = tagBox("rename");
+  openTags();
+  expandTag("sound rain");
+  click(tagAction("rename", "sound rain"));
+  const selector = tagBox("rename", "sound rain");
   const original = need(selector);
   type(original, "Cup");
   enterKey(original);

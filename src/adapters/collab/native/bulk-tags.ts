@@ -1,10 +1,11 @@
 import type { Text } from "yjs";
-import { tagCategoryId } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, tagCategoryId } from "../../../core/document/tags.ts";
 import { cappedText } from "../../../core/document/text-policy.ts";
-import { bulkTagOccurrences, isBlankTagName } from "../../../core/production/tags.ts";
-import { isMediaRun, namedTagId } from "../../../core/text/runs.ts";
+import { bulkTagOccurrences, foldedName, isBlankTagName } from "../../../core/production/tags.ts";
+import { marksAt, sliceCell } from "../../../core/text/edits.ts";
+import { isMediaRun, namedTagId, projection, withTagStack } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { nativeCellView, nativeRangeUnits, nativeShownSpan, nativeTagKey } from "./inline.ts";
+import { nativeCellView, nativeLeftAt, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import { refuseRecord } from "./record-values.ts";
 import { planNativeProductionTag, writeAtomicNativeTagEntry } from "./registry-commands.ts";
@@ -87,8 +88,21 @@ function planMatches(script: NativeScript, { needle, matchCase, targets }: NonNu
     }
     if (matches.get(from.offset) !== to.offset) return [];
     const { stretches } = nativeRangeUnits(live.items, live.from - live.start, live.until - live.start, null, { tag });
-    return [{ row: from.row, text: live.text, start: live.start, stretches }];
+    const selected = sliceCell(view.runs, span[0], span[1]), words = projection(selected.filter(run => !isMediaRun(run)));
+    const whole = live.until - live.from === span[1] - span[0] && !selected.some(run => run.atom);
+    return [{ row: from.row, text: live.text, start: live.start, from: live.from, until: live.until, stretches, words, whole,
+      marks: marksAt(view.runs, span[0] + 1), left: nativeLeftAt(view, live.from - live.start) }];
   });
+}
+
+function rewrittenMatches(matches: ReturnType<typeof planMatches>, cat: string, name: string) {
+  const key = foldedName(name);
+  const differs = (words: string) => isRuledTagCategory(cat) && foldedName(words) !== key;
+  const refused = new Set(matches.filter(match => differs(match.words) && !match.whole).map(match => match.row));
+  // why: as in an unshared script, a picture or video between the words leaves that cell untagged rather than erased
+  const texts = new Map(matches.map((match, index) => [match.text, index]));
+  return matches.filter(match => !refused.has(match.row)).map(match => ({ ...match, rewrite: differs(match.words) }))
+    .sort((a, b) => (texts.get(a.text) ?? 0) - (texts.get(b.text) ?? 0) || b.from - a.from);
 }
 
 export function bulkTagNativeVisual(script: NativeScript, receipt: NativeBulkTagTargets, cat: string, stamp?: NativeEditStamp) {
@@ -100,8 +114,10 @@ export function bulkTagNativeVisual(script: NativeScript, receipt: NativeBulkTag
     const size = script.sizeRefusal?.(true);
     if (size) return refuseRecord(size);
     const name = cappedText(request.needle, 80), id = namedTagId(cat, name);
-    const matches = planMatches(script, request, id);
+    const matches = rewrittenMatches(planMatches(script, request, id), cat, name);
     if (!matches.length) return { kind: "unchanged" } as const;
+    const replacements = matches.map(match => match.rewrite ? prepareNativeRuns([{ text: name, marks: withTagStack(match.marks, [id]) }]) : []);
+    if (replacements.some(runs => !runs)) return refuseRecord("value");
     const record = planNativeProductionTag(script, cat, name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
@@ -109,10 +125,15 @@ export function bulkTagNativeVisual(script: NativeScript, receipt: NativeBulkTag
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
       if (record) writeAtomicNativeTagEntry(script, record);
       const edited = new Set<string>();
-      for (const { row, text, start, stretches } of matches) {
+      for (const [index, { row, text, start, from, until, stretches, rewrite, left }] of matches.entries()) {
+        edited.add(row);
+        if (rewrite) {
+          const end = writeNativeRuns(script.doc, text, from, replacements[index] ?? [], left);
+          text.delete(end, until - from);
+          continue;
+        }
         const mark = { [nativeTagKey(script.doc, id)]: true };
         for (const [from, to] of stretches) text.format(start + from, to - from, mark);
-        edited.add(row);
       }
       if (encoded) for (const row of edited) writeNativeEditStamp(script, row, encoded);
       return { kind: "written", hits: matches.length } as const;
