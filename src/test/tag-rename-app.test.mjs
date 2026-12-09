@@ -190,6 +190,17 @@ test("the cascade goes three levels out in one step, re-pointing the shot props 
   assert.deepEqual(held().brollShots[0].props, [{ id: "t_v", name: "Tom Ray's van" }]);
 });
 
+test("an outer takes a name its own cascade renames away, and each item keeps its id, in one step", { timeout: 10000 }, async () => {
+  const van = (outer, rest) => span("prop", outer, span("cast", "Tom", "Tom") + rest);
+  await open([[van("Tom's van", "'s van"), van("Tom Ray's van", " Ray's van")]],
+    [{ id: "t_v", cat: "prop", name: "Tom's van" }, { id: "t_r", cat: "prop", name: "Tom Ray's van" }, { id: "t_t", cat: "cast", name: "Tom" }]);
+  assert.equal((await renamedOnce("cast", "Tom", "Tom Ray")).changed, true);
+  assert.deepEqual(held().productionTags.map((t) => [t.id, t.name]), [["t_v", "Tom Ray's van"], ["t_r", "Tom Ray Ray's van"], ["t_t", "Tom Ray"]]);
+  assert.deepEqual(productionReaders.tagsInField(held().rows[0].audioText).map((t) => [t.catId, t.name, t.text]),
+    [["prop", "Tom Ray Ray's van", "Tom Ray Ray's van"], ["cast", "Tom Ray", "Tom Ray"]]);
+  assert.deepEqual(mentions("prop", "Tom Ray's van"), ["Tom Ray's van"]);
+});
+
 test("merging an inner cast member into another renames the location around it the same way, in one step", async () => {
   await open([[span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s kitchen"), span("cast", "Maya Lopez", "Maya Lopez")]],
     [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }, { cat: "cast", name: "Maya Lopez" }]);

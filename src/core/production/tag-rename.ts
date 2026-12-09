@@ -59,7 +59,7 @@ function mentionsOf(chars: readonly Char[], isOld: (id: string) => boolean): Men
   return out;
 }
 
-function caseless(text: string): Folded {
+function caseless(text: string, fold: (ch: string) => string = foldCaseKeepLength): Folded {
   let out = "";
   const starts: number[] = [], ends: number[] = [];
   let at = 0, space = false;
@@ -69,7 +69,7 @@ function caseless(text: string): Folded {
       if (out) space = true;
     } else {
       if (space) { out += " "; starts.push(at); ends.push(at); space = false; }
-      for (const unit of foldCaseKeepLength(ch).split("")) { out += unit; starts.push(at); ends.push(next); }
+      for (const unit of fold(ch).split("")) { out += unit; starts.push(at); ends.push(next); }
     }
     at = next;
   }
@@ -286,16 +286,18 @@ function followedName(cells: readonly (readonly Char[])[], step: TagRenameStep, 
   const own = normalizeTagName(name), from = normalizeTagName(step.from);
   const isParent = (id: string) => sameItem(id, parent.cat, own);
   const isInner = (id: string) => sameItem(id, step.cat, from);
-  const folded = caseless(name), fromText = caseless(step.from).text;
+  const lower = (ch: string) => ch.toLowerCase();
+  const folded = caseless(name, lower);
   let out: string | null = null;
   for (const chars of cells) {
     for (const m of mentionsOf(chars, isParent)) {
       const spans = spansOf(chars, m, isInner);
       if (!spans.length) return { why: "unclear" };
-      const words = caseless(wordsOf(chars, m.from, m.to));
-      if (words.text !== folded.text) return { why: "differs" };
-      const spots = spotsInName(words, folded, spans);
-      if (!spots || spots.some(function (s) { return caseless(name.slice(s.from, s.to)).text !== fromText; })) return { why: "unclear" };
+      const read = wordsOf(chars, m.from, m.to);
+      // why: the outer step relabels without rewriting only when renameTagWords finds the same name, so ask as it does
+      if (normalizeTagName(read) !== own) return { why: "differs" };
+      const spots = spotsInName(caseless(read, lower), folded, spans);
+      if (!spots || spots.some(function (s) { return normalizeTagName(name.slice(s.from, s.to)) !== from; })) return { why: "unclear" };
       const next = replaced(name, spots, step.to);
       if (out !== null && next !== out) return { why: "unclear" };
       out = next;
@@ -325,6 +327,7 @@ export function renameTagCascade(cells: readonly (readonly Run[])[], registry: R
   const via = new Map<TagRenameStep, TagName>();
   const byOld = new Map<string, TagRenameStep>([[registryKey(cat, oldName), steps[0] as TagRenameStep]]);
   const kept = registryKey(cat, name) !== registryKey(cat, oldName) ? registryKey(cat, name) : null;
+  const held: { readonly label: TagName; readonly by: TagName; readonly to: string; readonly other: string }[] = [];
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i] as TagRenameStep;
     for (const parent of parentsOf(chars, step)) {
@@ -344,19 +347,30 @@ export function renameTagCascade(cells: readonly (readonly Run[])[], registry: R
         continue;
       }
       if (cappedName(to, NAME_MAX) !== to) return blockOf("long", label, nameOf(step), to);
+      if (toKey !== key && steps.some(function (s) { return registryKey(s.cat, s.to) === toKey; })) return blockOf("taken", label, nameOf(step), to);
       const other = registryEntry(registry, parent.cat, to);
-      const clash = toKey !== key && (other && registryKey(other.cat, other.name) !== key ||
-        steps.some(function (s) { return registryKey(s.cat, s.to) === toKey; }));
-      if (clash) return blockOf("taken", label, nameOf(step), to);
       const next = { cat: parent.cat, from: own, to: to };
+      if (toKey !== key && other && registryKey(other.cat, other.name) !== key) {
+        held.push({ label: label, by: nameOf(step), to: to, other: registryKey(other.cat, other.name) });
+      }
       steps.push(next);
       via.set(next, nameOf(step));
       byOld.set(key, next);
     }
   }
+  for (const wait of held) if (!byOld.has(wait.other)) return blockOf("taken", wait.label, wait.by, wait.to);
+  const rest = steps.slice(1), ordered: TagRenameStep[] = [];
+  while (rest.length) {
+    const at = rest.findIndex(function (s) {
+      return !rest.some(function (t) { return t !== s && registryKey(t.cat, t.from) === registryKey(s.cat, s.to); });
+    });
+    const first = rest[0] as TagRenameStep;
+    if (at === -1) return blockOf("taken", nameOf(first), via.get(first) ?? nameOf(steps[0] as TagRenameStep), first.to);
+    ordered.push(...rest.splice(at, 1));
+  }
   let out: readonly Run[][] = cells.map(function (cell) { return cell as Run[]; });
   let updated = 0;
-  for (const step of steps) {
+  for (const step of [steps[0] as TagRenameStep, ...ordered]) {
     const from = normalizeTagName(step.from);
     const isOld = (id: string) => sameItem(id, step.cat, from);
     const inner = via.get(step);
@@ -373,5 +387,5 @@ export function renameTagCascade(cells: readonly (readonly Run[])[], registry: R
     }
     out = next;
   }
-  return { cells: out, updated: updated, steps: steps.slice(1) };
+  return { cells: out, updated: updated, steps: ordered };
 }

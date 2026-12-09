@@ -287,6 +287,24 @@ test("refused, naming the outer label, when the outer's new name is already anot
     { why: "taken", label: { cat: "location", name: "Maya's kitchen" }, other: { cat: "cast", name: "Maya" }, to: "Maya Lopez's kitchen" });
 });
 
+test("an outer may take a name the same cascade renames away, which is renamed first; a name that stays taken still refuses", { timeout: 1000 }, () => {
+  const van = "t:prop:Tom's van", rays = "t:prop:Tom Ray's van";
+  const a = [nested(van, "t:cast:Tom", "Tom"), T("'s van", { tag: van })];
+  const b = [nested(rays, "t:cast:Tom", "Tom"), T(" Ray's van", { tag: rays })];
+  const items = [{ cat: "prop", name: "Tom's van" }, { cat: "prop", name: "Tom Ray's van" }, { cat: "cast", name: "Tom" }];
+  const freed = "t:prop:Tom Ray's van", longer = "t:prop:Tom Ray Ray's van";
+  for (const order of [[a, b], [b, a]]) {
+    const out = cascaded(order.map(c => normalizeCell(c)), items, "cast", "Tom", "Tom Ray");
+    assert.deepEqual(out.steps, [{ cat: "prop", from: "Tom Ray's van", to: "Tom Ray Ray's van" }, { cat: "prop", from: "Tom's van", to: "Tom Ray's van" }]);
+    const cellOf = (cell: Run[]) => out.cells[order.indexOf(cell)];
+    assert.deepEqual(cellOf(a), normalizeCell([nested(freed, "t:cast:Tom Ray", "Tom Ray"), T("'s van", { tag: freed })]));
+    assert.deepEqual(cellOf(b), normalizeCell([nested(longer, "t:cast:Tom Ray", "Tom Ray"), T(" Ray's van", { tag: longer })]));
+  }
+  const plain = [T("Tom Ray's van", { tag: rays })];
+  assert.deepEqual(refused([a, plain], items, "cast", "Tom", "Tom Ray"),
+    { why: "taken", label: { cat: "prop", name: "Tom's van" }, other: { cat: "cast", name: "Tom" }, to: "Tom Ray's van" });
+});
+
 test("two outers around one inner both follow, and a label spelled another way is the same outer, renamed once", () => {
   const cells = [kitchenOf("Maya"), kitchenOf("Maya", "'s Kitchen", "t:location:MAYA's  Kitchen ")];
   assert.deepEqual(cascaded(cells, KITCHEN_ITEMS, "cast", "Maya", "Mia").steps, [{ cat: "location", from: "Maya's kitchen", to: "Mia's kitchen" }]);
@@ -356,6 +374,20 @@ test("review 4: a case-only rename refuses while an outer mention reads differen
   const spaced = cascaded([kitchenOf("Maya", "'s  kitchen")], KITCHEN_ITEMS, "cast", "Maya", "MAYA");
   assert.deepEqual(spaced.steps, [{ cat: "location", from: "Maya's kitchen", to: "MAYA's kitchen" }]);
   assert.deepEqual(spaced.cells[0], normalizeCell([nested("t:location:MAYA's kitchen", "t:cast:MAYA", "Maya"), T("'s  kitchen", { tag: "t:location:MAYA's kitchen" })]));
+});
+
+test("an outer mention equal to its name only under a length-changing case fold still lets the outer follow", { timeout: 1000 }, () => {
+  const name = "Tom's i̇stanbul flat", outer = "t:location:" + name;
+  const first = [nested(outer, "t:cast:Tom", "Tom"), T("'s İSTANBUL flat", { tag: outer })];
+  const items = [{ cat: "location", name: name }, { cat: "cast", name: "Tom" }];
+  const out = cascaded([first].map(c => normalizeCell(c)), items, "cast", "Tom", "Ray");
+  assert.deepEqual(out.steps, [{ cat: "location", from: name, to: "Ray's i̇stanbul flat" }]);
+  const to = "t:location:Ray's i̇stanbul flat";
+  assert.deepEqual(out.cells[0], normalizeCell([nested(to, "t:cast:Ray", "Ray"), T("'s İSTANBUL flat", { tag: to })]));
+  const later = "i̇stanbul Tom's flat", laterId = "t:location:" + later;
+  const after = [T("İSTANBUL ", { tag: laterId }), nested(laterId, "t:cast:Tom", "Tom"), T("'s flat", { tag: laterId })];
+  const moved = cascaded([after].map(c => normalizeCell(c)), [{ cat: "location", name: later }, { cat: "cast", name: "Tom" }], "cast", "Tom", "Ray");
+  assert.deepEqual(moved.steps, [{ cat: "location", from: later, to: "i̇stanbul Ray's flat" }]);
 });
 
 test("when every mention puts the inner label on the same later or partial word, the outer name changes there", () => {
