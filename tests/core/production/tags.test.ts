@@ -137,6 +137,14 @@ test("tagOccurrences finds whole words outside tags, links and line breaks, fold
   assert.deepEqual(occ([T("kettle")], null), []);
 });
 
+test("tagOccurrences finds a Greek name ending in a capital sigma whether or not the cell also holds a dotted capital I", () => {
+  const name = "ΚΩΣΤΑΣ", lower = "κωστας";
+  assert.deepEqual(occ([T(name + " waves")], name), [[0, 6]]);
+  assert.deepEqual(occ([T("İstanbul: " + name + " waves")], name), [[10, 16]]);
+  assert.deepEqual(occ([T("İstanbul: " + name + " waves")], lower), [[10, 16]]);
+  assert.deepEqual(occ([T("İstanbul: " + lower + " waves")], name), [[10, 16]]);
+});
+
 test("tagOccurrences skips a match whose characters carry different comments", () => {
   assert.deepEqual(occ([T("ket"), T("tle", { cmt: ["c1"] }), T(" "), T("kettle", { cmt: ["c1"] })], "kettle"), [[7, 13]]);
 });
@@ -159,6 +167,16 @@ test("bulkTagCell tags every free occurrence and counts those already tagged", (
   const linked = cells.html([T("kettle", { href: "https://x.example/" }), T(" kettle")]);
   const counted = bulkTagCell(linked, "kettle", "prop", "Kettle", false, true, tagReaders, NO_MEDIA);
   assert.deepEqual([counted.hits, counted.inTags, counted.skipped], [1, 0, 1], "a whole word inside a link is skipped");
+});
+
+test("with Match case, a folded candidate of the wrong case never consumes the words an exact match needs (#2011)", () => {
+  for (const [before, needle] of [["κωστασ ", "κωστας κωστας"], ["mug ", "Mug Mug"]] as const) {
+    const html = cells.html([T(before + needle)]);
+    assert.deepEqual(bulkTagCell(html, needle, "cast", needle, true, false, tagReaders, NO_MEDIA), {
+      hits: 1, inTags: 0, skipped: 0, html: toHtml([T(before), tag("cast", needle, needle)])
+    }, needle);
+    assert.deepEqual(bulkTagCell(html, needle, "cast", needle, true, true, tagReaders, NO_MEDIA), { hits: 1, inTags: 0, skipped: 0, html }, needle);
+  }
 });
 
 test("a cell holding media is tagged through the media writer, which can refuse", () => {

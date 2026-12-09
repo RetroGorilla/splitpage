@@ -263,6 +263,7 @@ if (TEST_MODE) {
 }
 
 const fileIds = createFileRegistry();
+let nextOpenRequestId = 0;
 
 const TITLEBAR_H = 36;
 
@@ -1273,7 +1274,7 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
     fileId: null,
     title: "",
     dirty: false,
-    pristine: true,
+    pristine: o.launchIntent?.type !== "restore-draft",
     docId: null,
     launchIntent: o.launchIntent || { type: "blank" },
     ready: false,
@@ -1399,6 +1400,7 @@ function wireTabView(tab: DesktopMainTab) {
   contents.on("did-navigate", () => {
     if (!tabs.has(tabId)) return;
     sharedRecoveryAttempts.delete(tab);
+    delete tab.openRequestId;
     tab.ready = false;
     tab.sharedAttached = false;
     if (draftStore) { try { draftStore.resetSeq(tabId); } catch { } }
@@ -1523,12 +1525,26 @@ function pushShellState(windowId: string) {
 
 function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
   const id = fileIds.register(absPath);
+  const requestId = ++nextOpenRequestId;
+  tab.openRequestId = requestId;
+  tab.view.webContents.send("splitpage:open-file-started", requestId);
+  const current = () => tab.openRequestId === requestId && !tab.view.webContents.isDestroyed();
   readFileEntry(id, absPath).then((entry) => {
-    if (tab.view.webContents.isDestroyed()) return;
+    if (!current()) return;
     if (fileCopies) fileIds.rememberBytes(id, entry.bytes);
     tab.fileId = id;
-    tab.view.webContents.send("splitpage:open-file", entry);
+    tab.view.webContents.send("splitpage:open-file", entry, requestId);
     noteRecentDocumentAndPersist(absPath, tab.title || "");
+  }, () => {
+    if (!current()) return;
+    if (tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(absPath)) {
+      unindexTabSource(tab);
+      tab.source = { kind: "blank" };
+      indexTabSource(tab);
+      pushShellState(tab.windowId);
+      persistShellState();
+    }
+    tab.view.webContents.send("splitpage:open-file-failed", { name: path.basename(String(absPath)), requestId });
   }).catch(() => { });
 }
 
@@ -1589,6 +1605,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   if (!w) return null;
   const target = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
   if (target && target.source.kind !== "shared" && target.pristine && target.ready) {
+    unindexTabSource(target);
     target.source = { kind: "file", absPath: resolved };
     indexTabSource(target);
     deliverOpenFile(target, resolved);
@@ -2331,7 +2348,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,

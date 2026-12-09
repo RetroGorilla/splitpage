@@ -188,10 +188,12 @@ export function openWriter(keepMark?: number | null) {
   const selection = window.getSelection();
   const node = selection?.focusNode;
   const cell = (node?.nodeType === 3 ? node.parentElement : node as Element | null)?.closest?.('#rows .cell-editable[data-id]');
-  const offset = cell && node ? domToPos(cell, node, selection?.focusOffset ?? 0) : null;
   const remembered = (editorSelection as WriterFeaturePorts["editing"]["selection"])().resolve();
   const rowId = cell?.getAttribute("data-id") ?? remembered?.rowId;
-  const at = rowId ? caretAt(beatPos(rowId, offset ?? remembered?.head ?? 0)) : null;
+  const offset = cell
+    ? (cell.getAttribute("data-field") === "audioText" && node ? domToPos(cell, node, selection?.focusOffset ?? 0) ?? 0 : 0)
+    : (remembered?.field === "audioText" ? remembered.head : 0);
+  const at = rowId ? caretAt(beatPos(rowId, offset)) : null;
   const el = (document.getElementById("writer") as HTMLElement);
   writerUndoMark = keepMark == null ? (undoMark as WriterFeaturePorts["undo"]["mark"])() : keepMark;
   reopenOnRedo = null;

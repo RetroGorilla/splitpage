@@ -13,6 +13,8 @@ import { createSidePanels } from "../../src/features/panels/side-panels.ts";
 import type { WorkspaceKind, WorkspaceShellPorts, WorkspaceView } from "../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../src/features/workspace/shell.ts";
 import { jsdomWindow } from "../features/editing/jsdom.mjs";
+import { createProductionSheetViews } from "../../src/features/tags/sheet.ts";
+import { click, sheetFixture } from "../features/tags/sheet-support.ts";
 
 function scriptOf(ids: readonly string[], sections: readonly object[] = []): ValidatedDocument {
   return migrateRows({ title: "Scoped", rows: ids.map((id) => ({ id, audioText: id })), sections }, fakeMigration().ports);
@@ -326,6 +328,37 @@ test("leaving the workspace or replacing the document drops the filter", (t) => 
   f.replaceDocument(scriptOf(["r2"]));
   assert.equal(f.screen.scope(), null);
   assert.equal(f.badge(), null);
+});
+
+test("replacing an open script clears sheet selection and disarms a same-named item", { timeout: 5000 }, (t) => {
+  const h = sheetFixture();
+  const host = h.win.document.createElement("section");
+  h.win.document.body.append(host);
+  const workspace = createWorkspace({ writerOpen: () => false, onWriterChange: () => () => {}, readView: () => null, saveView: () => {} });
+  const set = createProductionSheetViews(h.ports);
+  const screen = createWorkspaceScreen({
+    host, workspace, document: h.document.document, scopeChanged() {}, views: () => set.views,
+    closeFind() {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
+    exportCsv() {}, print() {}, shell: createWorkspaceShell
+  });
+  t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
+  const button = (label: string) => [...host.querySelectorAll(".sheet-bar button")].find(el => el.textContent === label);
+  const remove = () => host.querySelector('[data-act="remove"]');
+  screen.open("production", "items");
+  screen.inspectItem("gear drone");
+  click(remove());
+  assert.equal(remove()?.textContent, "Confirm remove");
+  click(button("Select"));
+  click(host.querySelector('[data-select-key="gear drone"]'));
+  assert.equal(host.querySelector(".bulk-bar strong")?.textContent, "1 selected");
+
+  h.document.replace({ ...h.doc, title: "Second script", docId: "second-script" });
+  assert.ok(button("Select"));
+  assert.equal(host.querySelector(".bulk-bar, .sheet-insp, .is-picked"), null);
+  screen.inspectItem("gear drone");
+  click(remove());
+  assert.equal(remove()?.textContent, "Confirm remove");
+  assert.deepEqual(h.calls, []);
 });
 
 test("a filter that leaves the inspected item out closes the inspector, and inspecting outside the filter drops it", (t) => {

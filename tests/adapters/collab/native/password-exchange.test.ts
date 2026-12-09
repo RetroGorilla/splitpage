@@ -9,6 +9,7 @@ for (const [status, body, outcome] of [
   [200, { token: linkToken }, { kind: "eligible", passwordRequired: false }],
   [200, { token: "b".repeat(43) }, { kind: "retryable" }], [200, null, { kind: "retryable" }],
   [403, null, { kind: "denied" }], [404, null, { kind: "denied" }],
+  [409, { reason: "awaiting-approval" }, { kind: "approval" }], [409, null, { kind: "retryable" }],
   [405, null, { kind: "retryable" }], [429, null, { kind: "retryable" }], [503, null, { kind: "retryable" }]
 ] as const) {
   test(`recovery check maps HTTP ${status} to ${outcome.kind}`, async t => {

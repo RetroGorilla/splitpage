@@ -90,6 +90,10 @@ test("draft restore: copies say why the draft opened as an unsaved copy and what
     notice: "The file these recovered changes belong to (a.splitpage) couldn't be read — they are open here as an unsaved copy.",
     outcome: "unreadable"
   });
+  assert.deepEqual(missingFileCopy(taken({ fileProblem: "open-elsewhere" }), "a.splitpage"), {
+    notice: "The file these recovered changes belong to (a.splitpage) is already open in another tab — they are open here as an unsaved copy.",
+    outcome: "untitled-copy"
+  });
   assert.deepEqual(missingFileCopy(taken({}), "a.splitpage"), {
     notice: "The file these recovered changes belong to (a.splitpage) isn't where it was — they are open here as an unsaved copy.",
     outcome: "untitled-copy"

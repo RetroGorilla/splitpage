@@ -177,53 +177,161 @@ function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unk
   row.visualText = markdownCellToHtml(s, text, services);
 }
 
-function markdownCellChanged(cellText: unknown, was: string): boolean {
-  return String(cellText == null ? "" : cellText).trim() !== was;
+interface OldRowComparison {
+  readonly row: DocumentRow;
+  readonly index: number;
+  readonly was: CellSource;
+  model: CellSource | null;
 }
 
-function markdownVisualCellChanged(cellText: unknown, was: CellSource): boolean {
-  if (!markdownCellChanged(cellText, was.visual)) return false;
-  const text = String(cellText == null ? "" : cellText).trim();
-  const m = MD_IMAGE_PREFIX_RE.exec(text);
-  if (!m) return true;
-  const rec = internDataUrl(safeImageSrc(m[1]) || "");
-  if (!rec || rec.sha256 !== was.image) return true;
-  return text.slice(m[0].length).trim() !== was.visualText;
+interface TableRowComparison {
+  readonly visual: string;
+  readonly audio: string;
+  readonly imageMatch: RegExpExecArray | null;
+  imageLoaded: boolean;
+  imageSha: string | null;
+  readonly visualAfterImage: string;
 }
 
-function beatCellEdits(row: DocumentRow, i: number, cells: MarkdownTableRow): CellEdits {
-  const was: CellSource = mdBeatCellSource(row, i);
-  let model: CellSource | null = null;
-  function modelWas(): CellSource { return model || (model = mdBeatCellSource(row, i, true)); }
+function tableRowComparison(cells: MarkdownTableRow): TableRowComparison {
+  const visual = String(cells.visualText == null ? "" : cells.visualText).trim();
+  const audio = String(cells.audioText == null ? "" : cells.audioText).trim();
+  const imageMatch = MD_IMAGE_PREFIX_RE.exec(visual);
   return {
-    visual: markdownVisualCellChanged(cells.visualText, was) && markdownVisualCellChanged(cells.visualText, modelWas()),
-    audio: markdownCellChanged(cells.audioText, was.audio) && markdownCellChanged(cells.audioText, modelWas().audio)
+    visual: visual,
+    audio: audio,
+    imageMatch: imageMatch,
+    imageLoaded: false,
+    imageSha: null,
+    visualAfterImage: imageMatch ? visual.slice(imageMatch[0].length).trim() : ""
   };
 }
 
-function reconcileMarkdownRows(s: ValidatedDocument, table: readonly MarkdownTableRow[], services: ProjectFileServices): number {
-  let changed = 0;
-  s.rows.forEach(function (row, i) {
-    const cells = table[i];
-    if (!cells) return;
-    const edits = beatCellEdits(row, i, cells);
-    if (edits.visual) {
-      applyMarkdownVisualCell(s, row, cells.visualText, services);
-      changed++;
+function tableRowImageSha(entry: TableRowComparison): string | null {
+  if (!entry.imageMatch) return null;
+  if (!entry.imageLoaded) {
+    entry.imageLoaded = true;
+    const rec = internDataUrl(safeImageSrc(entry.imageMatch[1]) || "");
+    entry.imageSha = rec ? rec.sha256 : null;
+  }
+  return entry.imageSha;
+}
+
+function oldRowModelSource(entry: OldRowComparison): CellSource {
+  return entry.model || (entry.model = mdBeatCellSource(entry.row, entry.index, true));
+}
+
+function visualSourceChanged(tableEntry: TableRowComparison, was: CellSource): boolean {
+  if (tableEntry.visual === was.visual) return false;
+  if (!tableEntry.imageMatch || !was.image || tableEntry.visualAfterImage !== was.visualText) return true;
+  const sha = tableRowImageSha(tableEntry);
+  return !sha || sha !== was.image;
+}
+
+function comparedCellEdits(oldEntry: OldRowComparison, tableEntry: TableRowComparison): CellEdits {
+  const visual = visualSourceChanged(tableEntry, oldEntry.was) && visualSourceChanged(tableEntry, oldRowModelSource(oldEntry));
+  const audio = tableEntry.audio !== oldEntry.was.audio && tableEntry.audio !== oldRowModelSource(oldEntry).audio;
+  return { visual: visual, audio: audio };
+}
+
+function markdownRowsMatch(oldEntry: OldRowComparison, tableEntry: TableRowComparison): boolean {
+  if (tableEntry.audio !== oldEntry.was.audio && tableEntry.audio !== oldRowModelSource(oldEntry).audio) return false;
+  return !visualSourceChanged(tableEntry, oldEntry.was) || !visualSourceChanged(tableEntry, oldRowModelSource(oldEntry));
+}
+
+function matchMarkdownTableRows(
+  oldEntries: readonly OldRowComparison[],
+  tableEntries: readonly TableRowComparison[]
+): number[] {
+  const n = oldEntries.length;
+  const m = tableEntries.length;
+  const matchedOld = new Array<number>(m).fill(-1);
+  if (!n || !m) return matchedOld;
+
+  let prefix = 0;
+  while (prefix < n && prefix < m && markdownRowsMatch(oldEntries[prefix] as OldRowComparison, tableEntries[prefix] as TableRowComparison)) {
+    matchedOld[prefix] = prefix;
+    prefix++;
+  }
+  if (prefix === m || prefix === n) return matchedOld;
+
+  const remOld = n - prefix;
+  const remTable = m - prefix;
+  const cols = remTable + 1;
+  const dp = new Int32Array((remOld + 1) * cols);
+  const eq = new Uint8Array(remOld * remTable);
+
+  for (let i = remOld - 1; i >= 0; i--) {
+    const oldEntry = oldEntries[prefix + i] as OldRowComparison;
+    const rowOff = i * cols;
+    const nextRowOff = (i + 1) * cols;
+    const eqRowOff = i * remTable;
+    for (let j = remTable - 1; j >= 0; j--) {
+      if (markdownRowsMatch(oldEntry, tableEntries[prefix + j] as TableRowComparison)) {
+        eq[eqRowOff + j] = 1;
+        dp[rowOff + j] = (dp[nextRowOff + j + 1] ?? 0) + 1;
+      } else {
+        const down = dp[nextRowOff + j] ?? 0;
+        const right = dp[rowOff + j + 1] ?? 0;
+        dp[rowOff + j] = down >= right ? down : right;
+      }
     }
-    if (edits.audio) {
-      row.audioText = markdownAudioCellToHtml(s, cells.audioText, services);
-      changed++;
+  }
+
+  const anchors: (readonly [number, number])[] = [];
+  let curO = 0;
+  let curT = 0;
+  let remaining = dp[0] ?? 0;
+  while (remaining > 0) {
+    let foundO = -1;
+    let foundT = -1;
+    for (let t = curT; t < remTable && (dp[curO * cols + t] ?? 0) === remaining; t++) {
+      for (let o = curO; o < remOld && (dp[o * cols + t] ?? 0) === remaining; o++) {
+        if (eq[o * remTable + t] && (dp[(o + 1) * cols + t + 1] ?? 0) + 1 === remaining) {
+          foundO = o;
+          foundT = t;
+          break;
+        }
+      }
+      if (foundO !== -1) break;
     }
-  });
-  return changed;
+    if (foundO === -1) break;
+    anchors.push([prefix + foundO, prefix + foundT]);
+    matchedOld[prefix + foundT] = prefix + foundO;
+    curO = foundO + 1;
+    curT = foundT + 1;
+    remaining--;
+  }
+
+  let prevOld = prefix - 1;
+  let prevTable = prefix - 1;
+  for (let a = 0; a <= anchors.length; a++) {
+    const anchor = anchors[a];
+    const nextOld = anchor ? anchor[0] : n;
+    const nextTable = anchor ? anchor[1] : m;
+    const gapCount = Math.min(nextOld - prevOld - 1, nextTable - prevTable - 1);
+    for (let d = 0; d < gapCount; d++) {
+      matchedOld[prevTable + 1 + d] = prevOld + 1 + d;
+    }
+    prevOld = nextOld;
+    prevTable = nextTable;
+  }
+
+  return matchedOld;
 }
 
 function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTableRow[], services: ProjectFileServices): DocumentRow[] {
+  if (!table.length) return [];
+  const oldEntries: OldRowComparison[] = s.rows.map(function (row, index) {
+    return { row: row, index: index, was: mdBeatCellSource(row, index), model: null };
+  });
+  const tableEntries: TableRowComparison[] = table.map(tableRowComparison);
+  const matchedOld = matchMarkdownTableRows(oldEntries, tableEntries);
   return table.map(function (cells, i) {
-    const old = s.rows[i] || null;
-    const row: DocumentRow = old || { id: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null };
-    const edits: CellEdits = old ? beatCellEdits(old, i, cells) : { visual: true, audio: true };
+    const oldIndex = matchedOld[i] ?? -1;
+    const oldEntry = oldIndex >= 0 ? (oldEntries[oldIndex] ?? null) : null;
+    const row: DocumentRow = oldEntry ? oldEntry.row : { id: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null };
+    const edits: CellEdits = oldEntry ? comparedCellEdits(oldEntry, tableEntries[i] as TableRowComparison) : { visual: true, audio: true };
     if (edits.visual) {
       applyMarkdownVisualCell(s, row, cells.visualText, services);
     }
@@ -239,7 +347,7 @@ export async function applyMarkdownProject(proj: MarkdownProject, opts?: Project
   if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
 
   if (proj.table.length === s.rows.length) {
-    reconcileMarkdownRows(s, proj.table, services);
+    s.rows = rowsFromMarkdownTable(s, proj.table, services);
   } else if (!(opts && opts.noAsk)) {
     const choice = await services.askMarkdownRows(s.rows.length, proj.table.length);
     if (choice === "table") s.rows = rowsFromMarkdownTable(s, proj.table, services);

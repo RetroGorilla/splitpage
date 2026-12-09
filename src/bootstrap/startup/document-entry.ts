@@ -1,5 +1,6 @@
 import { documentLocation } from "../wiring/location-owner.ts";
 import { documentTransitions } from "../wiring/transition-owners.ts";
+import { restorePreviousSaveHome } from "../wiring/file-saving.ts";
 import { withDocumentPorts, migrateRows } from "../document-ports.ts";
 import { migrateDocument as migrateDocumentWith } from "../../core/migrate.ts";
 import type { DocumentOrigin } from "../../core/migrate.ts";
@@ -37,5 +38,6 @@ export async function loadInitialState(pristine: boolean) {
 }
 
 export function adoptRestoredState(snap: unknown) {
+  restorePreviousSaveHome();
   return documentTransitions().restore({ from: { raw: cloneState(snap) } }).document;
 }

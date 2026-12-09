@@ -7,8 +7,11 @@ import { formatNativeText } from "../../../../src/adapters/collab/native/format-
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { NativeScriptReader, readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { finalizeNativeHeading } from "../../../../src/adapters/collab/native/structure-commands.ts";
+import { anchorNativeText, replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
 import { convertedScript, edit, joinedScript, ScriptNet } from "./helpers.ts";
+import { split, structureScript } from "./structure-harness.ts";
 import type { Delivery } from "./helpers.ts";
 import { testNativeUndo } from "./undo-harness.ts";
 
@@ -606,19 +609,63 @@ test("create a heading above the first row and between rows, with names only in 
   } finally { a.doc.destroy(); b.doc.destroy(); }
 });
 
-test("a tie between adjacent rows refuses heading creation before writing on every copy", () => {
-  const a = script("AB"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
+function rankOf(record: Y.Map<unknown> | undefined): string {
+  const rank: unknown = record?.get("rank");
+  assert.equal(typeof rank, "string");
+  return String(rank);
+}
+
+function ascending(ranks: readonly string[]): void {
+  for (let at = 1; at < ranks.length; at++) assert.ok(String(ranks[at - 1]) < String(ranks[at]), ranks.join(" < "));
+}
+
+test("a tie between adjacent rows re-ranks the right side so a new heading lands above the lower row on every copy", () => {
+  const a = script("ABC"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
   try {
-    a.roots.beats.get("B")?.set("rank", a.roots.beats.get("A")?.get("rank"));
-    settle(a, b, net, ["A=a", "B=b"]);
-    const late = joinedScript(a, 901);
-    try {
-      for (const copy of [a, b, late]) {
-        const before = Y.encodeStateAsUpdate(copy.doc);
-        assert.deepEqual(createNativeHeading(copy, caretAt(copy, "B"), "H", "Tied"), { kind: "refused", reason: "rank" });
-        assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), before);
-      }
-    } finally { late.doc.destroy(); }
+    const tied = rankOf(a.roots.beats.get("A"));
+    a.roots.beats.get("B")?.set("rank", tied);
+    settle(a, b, net, ["A=a", "B=b", "C=c"]);
+    assert.deepEqual(createNativeHeading(b, caretAt(b, "B"), "H", "Tied"), { kind: "written" });
+    settle(a, b, net, ["A=a", "#H=Tied", "B=b", "C=c"]);
+    for (const copy of [a, b]) {
+      assert.equal(rankOf(copy.roots.beats.get("A")), tied);
+      ascending([tied, rankOf(copy.roots.headings.get("H")), rankOf(copy.roots.beats.get("B")), rankOf(copy.roots.beats.get("C"))]);
+    }
+  } finally { a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("a heading above the second half of a split row re-ranks the tie, every copy agrees and undo restores the tie", () => {
+  const a = convertedScript(structureScript({ A: "Hello world", B: "next" }), 100), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
+  const undo = testNativeUndo(b);
+  try {
+    const half = split(a, "A", 6), tied = rankOf(a.roots.beats.get("A"));
+    settle(a, b, net, ["A=Hello ", half + "=world", "B=next"]);
+    assert.equal(rankOf(b.roots.beats.get(half)), tied);
+    assert.deepEqual(createNativeHeading(b, caretAt(b, half), "H", "Scene two"), { kind: "written" });
+    settle(a, b, net, ["A=Hello ", "#H=Scene two", half + "=world", "B=next"]);
+    for (const copy of [a, b]) {
+      ascending([tied, rankOf(copy.roots.headings.get("H")), rankOf(copy.roots.beats.get(half)), rankOf(copy.roots.beats.get("B"))]);
+    }
+    assert.ok(undo.undo());
+    settle(a, b, net, ["A=Hello ", half + "=world", "B=next"]);
+    for (const copy of [a, b]) assert.equal(rankOf(copy.roots.beats.get(half)), tied);
+  } finally { a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("typing a Markdown heading at the start of a split half's paragraph makes a heading above it on every copy", () => {
+  const a = convertedScript(structureScript({ A: "Hello world", B: "next" }), 100), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
+  try {
+    const half = split(a, "A", 6);
+    a.doc.transact(() => { a.roots.beats.get(half)?.set("paragraphStart", encodeNativeValue(true)); }, a.origin);
+    settle(a, b, net, ["A=Hello ", half + "=world", "B=next"]);
+    const anchored = anchorNativeText(b, narr(half), 0);
+    assert.equal(anchored.kind, "anchored");
+    if (anchored.kind === "anchored") replaceNativeText(b, anchored.range, run("# Two "));
+    const outcome = finalizeNativeHeading(b, half, 6, true);
+    assert.equal(outcome.kind, "written", JSON.stringify(outcome));
+    const heading = outcome.kind === "written" ? outcome.heading : undefined;
+    assert.ok(heading);
+    settle(a, b, net, ["A=Hello ", "#" + heading + "=Two", half + "=world", "B=next"]);
   } finally { a.doc.destroy(); b.doc.destroy(); }
 });
 
@@ -676,14 +723,10 @@ for (const target of ["A", "B"] as const) {
           a.roots.visuals.set("N", new Y.Text());
         });
         settle(a, b, net, ["A=a", "#H1=First", "N=", "#H2=Second", "B=b", "C=c"]);
-        const late = joinedScript(a, 901);
-        try {
-          for (const copy of [a, b, late]) {
-            const before = Y.encodeStateAsUpdate(copy.doc);
-            assert.deepEqual(createNativeHeading(copy, caretAt(copy, "N"), "H3", "In the tie"), { kind: "refused", reason: "rank" });
-            assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), before);
-          }
-        } finally { late.doc.destroy(); }
+        assert.deepEqual(createNativeHeading(b, caretAt(b, "N"), "H3", "In the tie"), { kind: "written" });
+        settle(a, b, net, ["A=a", "#H1=First", "#H3=In the tie", "N=", "#H2=Second", "B=b", "C=c"]);
+        ascending([String(rank), rankOf(a.roots.headings.get("H3")), rankOf(a.roots.beats.get("N")), rankOf(a.roots.headings.get("H2")),
+          rankOf(a.roots.beats.get("B"))]);
       }
     } finally { a.doc.destroy(); b.doc.destroy(); }
   });

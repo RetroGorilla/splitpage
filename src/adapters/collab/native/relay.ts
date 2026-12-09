@@ -434,7 +434,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     stopSettled?.();
     stopSettled = undefined;
     if (!publicationStopped) provider.destroy();
-    if (closing || change.reason === "requested") {
+    if (closing || change.reason !== "failed") {
       if (publicationStopped) status = Object.freeze({ ...status, connected: false, serverSaved: false });
       else updateStatus({ connected: false, serverSaved: false });
       return;
@@ -473,11 +473,12 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     emit({ kind: "session-replaced", session: current, undoHistory: "fresh" });
   }
 
-  function reconnectWithToken(next: string): void {
+  function reconnectWithToken(next: string, nextReadOnly = readOnly): void {
     if (closing || current.isClosingOrClosed()) throw new Error("The shared session is closing.");
     if (!publicationStopped) provider.destroy();
     credentialGeneration++;
     token = next;
+    readOnly = nextReadOnly;
     publicationStopped = false;
     updateStatus(initialStatus);
     provider = attach(current);

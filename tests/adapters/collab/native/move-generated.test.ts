@@ -436,8 +436,7 @@ function history(seed: number, options: Options = {}): Counts {
         const candidates = rows.filter(entry => entry.head === entry.id && entry.pieces.length === 1);
         const target = candidates.length ? pick(candidates) : row;
         const targetAt = before.indexOf(target), above = before[targetAt - 1];
-        const tied = !!above && above.shownRank === target.shownRank;
-        const canPlace = target.head === target.id && target.pieces.length === 1 && !tied && (above ? target.shownRank !== "" : true);
+        const canPlace = target.head === target.id && target.pieces.length === 1 && (above ? target.shownRank !== "" : true);
         const id = `H${actor.doc.clientID}-${headingSeq++}`;
         while (usedHeadings.has(id)) headingSeq++;
         usedHeadings.add(id);

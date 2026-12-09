@@ -53,7 +53,7 @@ export interface SharedHistorySource {
   readonly restore: (sequence: number, restoredBy: string, signal: AbortSignal) => Promise<
     "restored" | "noop" | "contended" | "too-large" | "restore-limit" | "forbidden" | UnconfirmedSharedRestore>;
   readonly closePreview: () => void;
-  readonly putBack?: (beat: OfflineSavedBeat) => boolean;
+  readonly putBack?: ((beat: OfflineSavedBeat) => boolean) | undefined;
 }
 
 export interface SharedHistoryPanelPort {

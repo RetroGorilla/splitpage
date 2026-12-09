@@ -348,6 +348,7 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       chooseMicrophone: (id) => { prompterControls()?.chooseMicrophone(id); },
       applyPrompterSize: () => { prompterControls()?.applyPrompterSize(); },
       updatePrompterStatus: () => { prompterControls()?.updatePrompterStatus(); },
+      updatePrompterLayout: () => { prompterControls()?.updatePrompterLayout(); },
       buildPrompterContent: () => { prompterControls()?.buildPrompterContent(); },
       updateVoiceAvailability: () => { prompterControls()?.updateVoiceAvailability(); },
       cueBeatForCurrentPosition: () => { prompterControls()?.cueBeatForCurrentPosition(); },

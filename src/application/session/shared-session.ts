@@ -40,7 +40,7 @@ export interface SharedSessionPorts {
   readonly after?: SessionCounters | undefined;
   readonly refused?: ((reason: string) => void) | undefined;
   readonly unsupportedCommands?: string;
-  readonly readOnlyReason?: string;
+  readonly readOnlyReason?: string | undefined;
 }
 
 export type SharedAdmissionRefusal = Extract<CommandOutcome, { readonly kind: "rejected" | "failed" }>;

@@ -11,7 +11,6 @@ import { createProductionReaders } from "../../../core/production/readers.ts";
 import { PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import { missingRegistryTags } from "../../../core/production/tags.ts";
 import { toPlainText } from "../../../core/text/projections.ts";
-import { tagIds } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { NativeRoots } from "./roots.ts";
 import { NATIVE_TAG_FIELDS, nativeTagCounter, nativeTagFields, readNativeTagAlternatives } from "./tag-fields.ts";
@@ -24,12 +23,6 @@ interface RegistryCellRow {
   readonly visualText: string;
   readonly narration: readonly Run[];
   readonly visual: readonly Run[];
-}
-
-export interface NativeRegistryRowInputs {
-  readonly tags: boolean;
-  readonly shots: boolean;
-  readonly seededShots: ReadonlySet<string>;
 }
 
 type KeyedTag = DocumentTag & { id: string };
@@ -158,23 +151,10 @@ export function nativeRegistryProduction(rows: readonly RegistryCellRow[]) {
   return { readers: createProductionReaders(cellOf, noFreeze), plainTextOf: (html: FieldHtml) => toPlainText(cellOf(html)) };
 }
 
-function tagsInCellChanged(previousHtml: string, html: string, previous: readonly Run[], runs: readonly Run[]): boolean {
-  if (previousHtml === html) return false;
-  const hasTags = (cell: readonly Run[]) => cell.some(({ marks }) => marks.tag || marks.innerTags?.length || marks.cue);
-  if (!hasTags(previous) && !hasTags(runs)) return false;
-  const readers = createProductionReaders(value => value === previousHtml ? previous : runs, noFreeze);
-  const names = (value: string) => readers.tagsInField(value).map(({ catId, name }) => [catId, name]);
-  return !sameNativeValue(names(previousHtml), names(html)) || !sameNativeValue(tagIds(previous), tagIds(runs));
-}
-
-export function nativeRegistryRowChanged(inputs: NativeRegistryRowInputs, previous: RegistryCellRow, row: RegistryCellRow,
+export function nativeShotLinesChanged(seeded: ReadonlySet<string>, previous: RegistryCellRow, row: RegistryCellRow,
   claims: ReturnType<typeof nativeBrollClaims>): boolean {
-  if (inputs.shots) {
-    if (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell).some(line => !claims.has(line.id)))) return true;
-    if (previous.audioText !== row.audioText && row.visual.some(run => run.atom === "broll" && inputs.seededShots.has(run.id))) return true;
-  }
-  return inputs.tags && (tagsInCellChanged(previous.audioText, row.audioText, previous.narration, row.narration)
-    || tagsInCellChanged(previous.visualText, row.visualText, previous.visual, row.visual));
+  return previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell).some(line => !claims.has(line.id)))
+    || previous.audioText !== row.audioText && row.visual.some(run => run.atom === "broll" && seeded.has(run.id));
 }
 
 export function nativeTagNamesInRows(rows: readonly RegistryCellRow[]): ReadonlySet<string> {
@@ -254,37 +234,40 @@ export function projectNativeTags(stored: DocumentShape["productionTags"], roots
     published: tags.flatMap(tag => tag?.name ? [{ owner: "", notes: "", status: TAG_STATUS_IDS[0], ...tag }] : []) };
 }
 
+interface RegistryProjections {
+  readonly claims?: ReturnType<typeof nativeBrollClaims>;
+  readonly tags?: (stored: DocumentShape["productionTags"], people: ReadonlySet<string>) => ReturnType<typeof projectNativeTags>;
+  readonly shots?: typeof foldNativeBrollRecords;
+  readonly derivedTags?: (published: readonly DocumentTag[]) => DocumentTag[];
+  readonly shotLines?: (document: DocumentShape) => ReturnType<typeof nativeShotLinePlan>;
+}
+
 export function projectNativeRegistries(document: DocumentShape, roots: NativeRoots, rows: () => readonly RegistryCellRow[],
-  projectTags: (stored: DocumentShape["productionTags"], people: ReadonlySet<string>) => ReturnType<typeof projectNativeTags>
-    = (stored, people) => projectNativeTags(stored, roots, people), claims = nativeBrollClaims(roots.shots),
-  projectShots = foldNativeBrollRecords) {
+  projections: RegistryProjections = {}) {
+  const claims = projections.claims ?? nativeBrollClaims(roots.shots);
+  const projectTags = projections.tags ?? ((stored, people) => projectNativeTags(stored, roots, people));
+  const projectShots = projections.shots ?? foldNativeBrollRecords;
+  let visible: readonly RegistryCellRow[] | undefined;
+  const readRows = () => visible ??= rows();
   const shotsRemoved = [...roots.shots].some(([id, record]) => !claims.has(id) && record instanceof Y.Map && record.get("removed") === true) ||
     document.brollShots.some(shot => !claims.has(shot.id) && !shot.name);
-  const seededShots = new Set<string>();
   document.people = document.people.filter(person => !!person.name);
   const normalized = document.brollShots.flatMap(shot => shot.name ? [{ ...newBrollShot(shot.id, {}), ...shot }] : []);
   if (hasRemoved(roots.people)) document.people = repairNames(document.people, PERSON_NAME_MAX, normalizeTagName);
   const people = new Set(document.people.map(person => person.id));
   const { hidden, alternatives } = projectShots(normalized, document.people, claims);
   document.brollShots = shotsRemoved ? repairNames(normalized, BROLL_NAME_MAX, normalizeTagName) : normalized;
-  const { stored, tags, groups, tagsRemoved, propLookup, published } = projectTags(document.productionTags, people);
-  let derived: DocumentTag[] = [];
-  if (tagsRemoved || shotsRemoved) {
-    const visible = rows();
-    if (tagsRemoved) {
-      const { readers } = nativeRegistryProduction(visible);
-      derived = missingRegistryTags(document.rows, stored, readers);
-      if (derived.length) {
-        ensureTagIds([...stored, ...derived]);
-        for (const tag of derived) hydrateTagAlternatives(tag, roots.tags);
-      }
-    }
-    // why: a surviving keyed line seeds its default shot on core reload; unkeyed lines have their own command path
-    if (shotsRemoved) {
-      const plan = nativeShotLinePlan(document, visible, claims);
-      for (const shot of plan.create) seededShots.add(shot.id);
-      applyBrollRecords(document.brollShots, plan);
-    }
+  const { stored, tags, groups, propLookup, published } = projectTags(document.productionTags, people);
+  const derived: DocumentTag[] = projections.derivedTags?.(published)
+    ?? missingRegistryTags(document.rows, published, nativeRegistryProduction(readRows()).readers);
+  if (derived.length) {
+    ensureTagIds([...stored, ...derived]);
+    for (const tag of derived) hydrateTagAlternatives(tag, roots.tags);
+  }
+  // why: a surviving keyed line seeds its default shot on core reload; unkeyed lines have their own command path
+  if (shotsRemoved) {
+    const plan = projections.shotLines?.(document) ?? nativeShotLinePlan(document, readRows(), claims);
+    applyBrollRecords(document.brollShots, { ...plan, create: plan.create.map(shot => ({ ...shot })) });
   }
   for (const shot of document.brollShots) {
     if (shot.owner && !people.has(shot.owner)) shot.owner = "";
@@ -302,5 +285,5 @@ export function projectNativeRegistries(document: DocumentShape, roots: NativeRo
   }
   if (hidden.size) document.brollShots = document.brollShots.filter(shot => !hidden.has(shot.id));
   document.productionTags = derived.length ? [...published, ...derived] : published;
-  return { inputs: { tags: tagsRemoved, shots: shotsRemoved, seededShots }, groups, shotAlternatives: alternatives };
+  return { groups, shotAlternatives: alternatives };
 }

@@ -35,6 +35,7 @@ type FileSavingCompletion = SaveCompletion<FileSavingBaseline, ValidatedDocument
 
 let ports: FileSavingPorts | null = null;
 let completion: FileSavingCompletion | null = null;
+let pendingRetarget: { rollback: (() => void) | null } | null = null;
 
 function mountedPorts(): FileSavingPorts {
   if (!ports) throw new Error("The file saving is not started yet");
@@ -72,10 +73,10 @@ function haltAutoSave(reason: string): void { return mountedPorts().saves.halt(r
 function resumeAutoSave(): void { return mountedPorts().saves.resume(); }
 function saveChanges(): number { return mountedPorts().saves.changes(); }
 function showToast(message: string, kind?: NoticeKind, sticky?: boolean): unknown { return mountedPorts().notices.show(message, kind, sticky); }
-function currentSavePermitted(): boolean {
+function currentSavePermitted(report = true): boolean {
   const can = mountedPorts().capability.saveDestinations();
   if (can.allowed) return true;
-  showToast(can.reason, "warn");
+  if (report) showToast(can.reason, "warn");
   return false;
 }
 function warnImagesLeftOut(count: number, name: string): void { return mountedPorts().notices.imagesLeftOut(count, name); }
@@ -113,14 +114,15 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   const auto = !!opts.auto;
   const converting = !opts.saveAs && currentHome().kind === "file" && currentHome().format === "html";
   const saveAs = !!opts.saveAs || converting;
-  if (saveAs && !job.sameDocument()) return CANCELLED;
+  const picking = saveAs || !fileHome();
+  if (picking && !job.sameDocument()) return CANCELLED;
   if (!auto) resumeAutoSave();
 
   if (converting) {
     showToast("Older .html projects are saved as Markdown from now on — choose where to keep it.", "ok");
   }
 
-  if (!saveAs || !job.owns()) return writeCaptured(opts, job, saveAs, auto, null, can, canAuto);
+  if (!saveAs || !job.owns()) return writeCaptured(opts, job, saveAs, picking, auto, null, can, canAuto);
   const bundles = mountedPorts().bundles.beginSave();
   try {
     // why: no copy into the old folder may still be running once the bytes that carry the folder along are captured
@@ -130,7 +132,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
     // why: the save clears undo history at its commit, so an undo before then would land in a history about to go
     const release = mountedPorts().history.hold();
     try {
-      return await writeCaptured(opts, job, saveAs, auto, bundles, can, canAuto);
+      return await writeCaptured(opts, job, saveAs, picking, auto, bundles, can, canAuto);
     } finally {
       release();
     }
@@ -139,12 +141,15 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   }
 }
 
-async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
+async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
   if (!can.allowed) return { kind: "refused", reason: can.reason };
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
   const forkDocId = (saveAs && opts.saveAs && documentLocation().writtenOut()) ? mintDocId() : null;
   const docIdAtSave = (currentDocument() as { readonly docId: string }).docId;
   const homeAtSave = currentHome();
+  const preserveCapture = picking && !auto && !fileHome() && mountedPorts().saves.unsaved();
+  const stillSaving = () => job.sameDocument() ||
+    (preserveCapture && job.alive() && currentSavePermitted(false));
   let captured = captureExportDocument({
     docId: forkDocId,
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
@@ -160,6 +165,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   let retarget: Home | null = null;
   let pickedFor: Home | null = null;
   let wrote = false;
+  let closing = false;
+  const pending = pendingRetarget;
 
   function retargetTo(handle: FileSaveHandle, k: string): void {
     if (!job.owns()) return;
@@ -167,19 +174,24 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     retarget = setHome("file", { handle: handle, format: k, name: handle.name });
     pickedFor = retarget;
     job.moved();
+    if (pending) pending.rollback = restoreBeforeHistory;
   }
-  function undoRetarget(): void {
-    if (retarget && !wrote && (!saveAs || job.sameDocument()) && currentHome() === retarget && currentSavePermitted()) {
+  function restoreBeforeHistory(): void {
+    undoRetarget(preserveCapture || closing);
+  }
+  function undoRetarget(keepWriteQueue = false): void {
+    if (retarget && !wrote && (!picking || job.sameDocument()) && currentHome() === retarget && currentSavePermitted()) {
       documentLocation().restoreHome(prevHome as Home);
-      job.moved();
+      if (!keepWriteQueue) job.moved();
     }
     retarget = null;
+    if (pending?.rollback === restoreBeforeHistory) pending.rollback = null;
   }
 
   let written: WriterResult;
   try {
     const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(slug));
-    if (target.kind === "cancelled" || (saveAs && !job.sameDocument())) return CANCELLED;
+    if (target.kind === "cancelled" || (picking && !stillSaving())) return CANCELLED;
     if (target.kind === "handle" && target.picked) {
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       naming = fileTitleChange(captured.document, target.handle.name, firstSave);
@@ -206,7 +218,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     }
 
     await ensureBytes(refsIn(published));
-    if (saveAs && !job.sameDocument()) return CANCELLED;
+    if (picking && !stillSaving()) return CANCELLED;
     const imagesLeftOut = fileImagesMissing(captured).length;
 
     const filename = slug + (kind === "splitpage" ? ".splitpage" : ".md");
@@ -220,16 +232,16 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
 
     if (target.kind === "handle") {
       const handle = target.handle;
-      const links = bundles ? await bundles.ask(handle, body, job.sameDocument) : [];
-      if (!links || (saveAs && !job.sameDocument())) return CANCELLED;
-      if (links.length) {
+      const links = bundles && job.sameDocument() ? await bundles.ask(handle, body, job.sameDocument) : [];
+      if ((!links && job.sameDocument()) || (picking && !stillSaving())) return CANCELLED;
+      if (links?.length) {
         const linked = cloneState(captured.document);
         pathVideoLinks(linked.rows, links);
         captured = deepFreeze({ ...captured, document: linked });
         published = cloneState(captured.document);
         body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
       }
-      const landedOn = await writeToHandle(handle, body, saveAs ? job.sameDocument : undefined);
+      const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, () => { closing = true; });
       if (!landedOn) return CANCELLED;
       wrote = true;
       const writtenTo: Home | null = retarget || reusing;
@@ -237,15 +249,20 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       let tied = false;
       // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
       // to the text this save wrote
-      if (writtenTo && !retargeted && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
+      if (reusing && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
         return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
-      }, naming, links.length ? links : null, retargeted, tied));
-      if (pickedFor && (!saveAs || job.sameDocument()) && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
-      if (!auto) showToast((saveAs ? "Saved a new copy: " : "Saved to ") + handle.name, "ok");
+      }, naming, links?.length ? links : null, retargeted, tied));
+      if (pickedFor && (!picking || job.sameDocument()) && currentHome() === pickedFor && currentSavePermitted()) rememberLastFileHandle(handle);
+      const previousScript = preserveCapture && !job.sameDocument();
+      if (!auto) {
+        const message = previousScript ? "Saved the previous script to " : (saveAs ? "Saved a new copy: " : "Saved to ");
+        showToast(message + handle.name, "ok");
+      }
       warnImagesLeftOut(imagesLeftOut, handle.name);
-      written = SAVED;
+      written = picking && !job.sameDocument() ? { kind: "saved", destination: { kind: "file", handle } } : SAVED;
     } else {
+      if (picking && !job.sameDocument()) return CANCELLED;
       const ok = await deliverFile(filename, body, { savedMsg: "Downloaded " + filename });
       if (!ok) return CANCELLED;
       wrote = true;
@@ -254,7 +271,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = SAVED;
     }
   } catch (err) {
-    if ((saveAs && !wrote && !job.sameDocument()) || isAbort(err)) {
+    if ((picking && !wrote && !stillSaving()) || isAbort(err)) {
       written = CANCELLED;
     } else {
       const why = err && (err as Error).message ? (err as Error).message : "please try again";
@@ -348,13 +365,19 @@ export function mountFileSaving(given: FileSavingPorts): FileSavingMount {
   const mounted = given;
   const completed = createSaveCompletion(given);
   completion = completed;
+  const pending: { rollback: (() => void) | null } = { rollback: null };
+  pendingRetarget = pending;
   return {
     destination: fileDestination,
     savePorts: savePorts,
     updateAutoSaveMenu: updateAutoSaveMenu,
+    restorePreviousHome: () => {
+      if (pendingRetarget === pending) pending.rollback?.();
+    },
     dispose: function () {
       if (ports === mounted) ports = null;
       if (completion === completed) completion = null;
+      if (pendingRetarget === pending) pendingRetarget = null;
     }
   };
 }

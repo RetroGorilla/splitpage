@@ -7,20 +7,34 @@ import type { DesktopWireFailure } from "../shared/desktop-contract.d.ts";
 import type * as NodeFs from "node:fs";
 
 import type { DesktopDocumentIpcDependencies, DesktopRegisterIpcGroup } from "./ipc-boundaries.d.ts";
+import type { DesktopMainTab } from "./main-types.d.ts";
 import type { DesktopFileService } from "./file-service.ts";
 import type { LAST_KNOWN_TITLE_MAX as DesktopTitleLimit } from "./desktop-state.ts";
 
 const fs: typeof NodeFs = require("node:fs");
-const { readFileEntry }: DesktopFileService = require("./file-service.ts");
+const { readFileEntry, pathKey }: DesktopFileService = require("./file-service.ts");
 const { restoreDoneAction }: { restoreDoneAction: typeof RestoreDoneAction } = require("./drafts.ts");
 const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit } = require("./desktop-state.ts");
 
 function createDocumentIpc({
-  tabOf, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile
 }: DesktopDocumentIpcDependencies) {
+  const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
+
+  function releaseDraftPath(tab: DesktopMainTab, key: string) {
+    if (pathToTabId.get(key) !== tab.id) return;
+    pathToTabId.delete(key);
+    if (tab.source.kind !== "file" || pathKey(tab.source.absPath) !== key) return;
+    tab.source = { kind: "blank" };
+    tab.fileId = null;
+    tab.pendingPayload = null;
+    indexTabSource(tab);
+    persistShellState();
+  }
+
   function registerDocumentIpc({ ipcHandle, ipcOn }: Parameters<DesktopRegisterIpcGroup>[0]) {
     ipcHandle("splitpage:native-replica", (event, request) => nativeReplicaForDevice(event.sender, request));
     if (sharedMediaForDevice) ipcHandle("splitpage:shared-media", sharedMediaForDevice);
@@ -28,16 +42,17 @@ function createDocumentIpc({
       const tab = tabOf(event);
       if (!tab) return;
       const s = docState || {};
+      const restoringDraft = tab.launchIntent?.type === "restore-draft" || draftTakes.has(tab);
 
       tab.title = typeof s.title === "string" && s.title ? s.title.slice(0, LAST_KNOWN_TITLE_MAX) : "Untitled";
       tab.dirty = !!s.dirty;
-      if ("pristine" in s) tab.pristine = !!s.pristine;
+      if ("pristine" in s) tab.pristine = !!s.pristine && !restoringDraft;
       if ("docId" in s) tab.docId = typeof s.docId === "string" ? s.docId : null;
 
-      const hasFileId = "fileId" in s;
+      const hasFileId = "fileId" in s && s.openRequestId === tab.openRequestId;
       const candidate = hasFileId && typeof s.fileId === "string" ? fileIds.pathOf(s.fileId) : null;
       const absPath = typeof candidate === "string" && (!canAttachFile || canAttachFile(tab, candidate)) ? candidate : null;
-      if (hasFileId) {
+      if (hasFileId && (absPath || !restoringDraft)) {
         tab.fileId = absPath ? s.fileId : null;
         if (!tab.sharedAttached && (tab.source.kind !== "shared" || absPath)) {
           unindexTabSource(tab);
@@ -46,7 +61,7 @@ function createDocumentIpc({
         }
       }
 
-      if (tab.source.kind === "file") recents.note(tab.source.absPath, tab.title);
+      if (hasFileId && tab.source.kind === "file") recents.note(tab.source.absPath, tab.title);
 
       const w = windowsById.get(tab.windowId);
       if (w) {
@@ -116,36 +131,56 @@ function createDocumentIpc({
 
     ipcHandle("splitpage:draft-take", async (event) => {
       const tab = tabOf(event);
-      if (!tab || tab.source.kind === "shared" || !draftStore()) return null;
-      const taken = await (draftStore() as ReturnType<typeof createDraftStore>).take(tab.id);
-      if (!taken || taken.corrupt || taken.unsupported) return taken || null;
+      const store = draftStore();
+      if (!tab || tab.source.kind === "shared" || !store) return null;
+      const take = { key: draftTakes.get(tab)?.key ?? (tab.source.kind === "file" ? pathKey(tab.source.absPath) : null) };
+      draftTakes.set(tab, take);
+      tab.pristine = false;
+      const current = () => draftTakes.get(tab) === take && tabs.get(tab.id) === tab && tab.source.kind !== "shared";
+      try {
+        const taken = await store.take(tab.id);
+        if (!current()) return null;
+        if (!taken || taken.corrupt || taken.unsupported) return taken || null;
 
-      const origin = (taken.header && taken.header.origin) || null;
-      const filePath = origin && (origin as Record<string, unknown>).kind === "file" && typeof (origin as Record<string, unknown>).filePath === "string" ? (origin as { filePath: string }).filePath : "";
-      taken.file = null;
-      taken.fileProblem = null;
-      if (filePath) {
-        try {
-          const stat = fs.statSync(filePath);
-          if (!stat.isFile()) {
-            taken.fileProblem = "unreadable";
-          } else {
-            const id = fileIds.register(filePath);
-            taken.file = await readFileEntry(id, filePath);
-            if (canAttachFile) fileIds.rememberBytes(id, taken.file.bytes);
-            unindexTabSource(tab);
-            tab.fileId = id;
-            tab.source = { kind: "file", absPath: filePath };
-            indexTabSource(tab);
-            persistShellState();
+        const origin = (taken.header && taken.header.origin) || null;
+        const filePath = origin && (origin as Record<string, unknown>).kind === "file" && typeof (origin as Record<string, unknown>).filePath === "string" ? (origin as { filePath: string }).filePath : "";
+        taken.file = null;
+        taken.fileProblem = null;
+        if (filePath) {
+          const key = pathKey(filePath);
+          take.key = key;
+          try {
+            const owner = pathToTabId.get(key);
+            if (!fs.statSync(filePath).isFile()) {
+              taken.fileProblem = "unreadable";
+            } else if (owner && owner !== tab.id && tabs.has(owner)) {
+              taken.fileProblem = "open-elsewhere";
+            } else {
+              pathToTabId.set(key, tab.id);
+              const id = fileIds.register(filePath);
+              const file = await readFileEntry(id, filePath);
+              if (!current() || pathToTabId.get(key) !== tab.id) return null;
+              if (canAttachFile) fileIds.rememberBytes(id, file.bytes);
+              unindexTabSource(tab);
+              tab.fileId = id;
+              tab.source = { kind: "file", absPath: filePath };
+              indexTabSource(tab);
+              persistShellState();
+              taken.file = file;
+            }
+          } catch (err) {
+            if (!current()) return null;
+            taken.fileProblem = err && (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable";
+          } finally {
+            if (current() && !taken.file) releaseDraftPath(tab, key);
           }
-        } catch (err) {
-          taken.fileProblem = err && (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable";
         }
+        if (typeof taken.previousSession !== "string") taken.previousSession = draftsPreviousSession();
+        if (!("ageMs" in taken)) taken.ageMs = null;
+        return taken;
+      } finally {
+        if (draftTakes.get(tab) === take) draftTakes.delete(tab);
       }
-      if (typeof taken.previousSession !== "string") taken.previousSession = draftsPreviousSession();
-      if (!("ageMs" in taken)) taken.ageMs = null;
-      return taken;
     });
 
     ipcOn("splitpage:draft-restore-done", (event, payload) => {
@@ -154,6 +189,11 @@ function createDocumentIpc({
       if (!tab || !store) return;
       const outcome = payload && typeof payload.outcome === "string" ? payload.outcome : "";
       const action = restoreDoneAction(outcome);
+      const take = draftTakes.get(tab);
+      draftTakes.delete(tab);
+      if (tab.launchIntent?.type === "restore-draft") tab.launchIntent = { type: "blank" };
+      const fallbackKey = action === "open" && tab.pendingPayload ? pathKey(tab.pendingPayload.absPath) : null;
+      if (take?.key && take.key !== fallbackKey) releaseDraftPath(tab, take.key);
       if (action === "open") {
         flushPendingPayload(tab, { force: true });
         return;

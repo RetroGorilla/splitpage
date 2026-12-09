@@ -17,6 +17,24 @@ function escAttr(t: unknown): string {
   return escText(String(t)).replace(/"/g, "&quot;");
 }
 
+function tagAnchorStart(info: TagName): string {
+  return '<span class="tag-anchor" data-tag-cat="' + escAttr(info.cat) + '" data-tag-name="' + escAttr(info.name) +
+    '" contenteditable="false">';
+}
+
+const ATTRIBUTE_ENTITIES: Readonly<Record<string, string>> = Object.freeze({
+  "&amp;": "&", "&quot;": '"', "&lt;": "<", "&gt;": ">", "&nbsp;": "\u00a0"
+});
+
+export function replaceTagAnchorLabels(html: string, label: (cat: string, name: string) => TagName | null): string {
+  return html.replace(/<span class="tag-anchor" data-tag-cat="([a-z]+)" data-tag-name="([^"]*)" contenteditable="false">/g,
+    (opening, cat: string, encodedName: string) => {
+      const name = encodedName.replace(/&(?:amp|quot|lt|gt|nbsp);/g, entity => ATTRIBUTE_ENTITIES[entity] as string);
+      const next = label(cat, name);
+      return next && (next.cat !== cat || next.name !== name) ? tagAnchorStart(next) : opening;
+    });
+}
+
 function mapAttributeValues(html: string, map: (value: string) => string): string {
   return html.replace(/<[a-z][a-z0-9-]*(?: [a-z0-9-]+="[^"]*")+>/g, tag => tag.replace(/"[^"]*"/g, map));
 }
@@ -75,9 +93,7 @@ export function toHtml(cell: CellInput, opts?: HtmlOptions | null): string {
       else if (e.k === "cue") out += '<span class="audio-cue">' + inner + "</span>";
       else if (e.k === "href") out += '<a href="' + escAttr(e.v) + '" target="_blank" rel="noopener">' + inner + "</a>";
       else if (e.k === "tag") {
-        const info = t.tagOf(e.v) as TagName;
-        out += '<span class="tag-anchor" data-tag-cat="' + escAttr(info.cat) + '" data-tag-name="' + escAttr(info.name) +
-          '" contenteditable="false">' + inner + "</span>";
+        out += tagAnchorStart(t.tagOf(e.v) as TagName) + inner + "</span>";
       } else {
         out += "<" + FORMAT_TAG[e.k] + ">" + inner + "</" + FORMAT_TAG[e.k] + ">";
       }

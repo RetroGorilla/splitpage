@@ -3,7 +3,8 @@ export interface DesktopDocumentState {
   readonly dirty: boolean;
   readonly pristine: boolean;
   readonly docId: string | null;
-  readonly fileId: string | null;
+  readonly fileId?: string | null;
+  readonly openRequestId?: number;
 }
 
 export interface DesktopDocumentFacts {
@@ -29,7 +30,7 @@ export interface DesktopDocumentListeners {
 export interface DesktopDocumentStateOwner {
   readonly notify: () => void;
   readonly settled: () => void;
-  readonly awaitHanded: (intent: string | undefined) => void;
+  readonly awaitHanded: (intent: string | undefined, requestId?: number) => void;
   readonly listeners: () => DesktopDocumentListeners;
   readonly dispose: () => void;
 }
@@ -37,24 +38,31 @@ export interface DesktopDocumentStateOwner {
 export function createDesktopDocumentState(ports: DesktopDocumentStatePorts): DesktopDocumentStateOwner {
   const facts = ports.facts;
   let awaitingHandedDocument = false;
+  let reportedWhileWaiting = false;
+  let openRequestId: number | undefined;
   let lastDesktopDocumentState = "";
 
   function current(): DesktopDocumentState | null {
-    if (!facts.running() || !facts.document() || awaitingHandedDocument) return null;
-    const restoring = facts.restoring();
+    if (!facts.running()) return null;
     const doc = facts.document();
+    if (!doc) return null;
+    const restoring = facts.restoring();
+    const dirty = facts.unsaved() || restoring;
+    if (awaitingHandedDocument && !dirty && !reportedWhileWaiting) return null;
     return {
-      title: doc?.title || "Untitled Script",
-      dirty: facts.unsaved() || restoring,
+      title: doc.title || "Untitled Script",
+      dirty,
       pristine: facts.pristine() && !restoring,
-      docId: doc?.docId || null,
-      fileId: facts.fileId()
+      docId: doc.docId || null,
+      ...(awaitingHandedDocument ? {} : { fileId: facts.fileId() }),
+      ...(openRequestId === undefined ? {} : { openRequestId })
     };
   }
 
   function notify(): void {
     const state = current();
     if (!state) return;
+    reportedWhileWaiting = awaitingHandedDocument;
     lastDesktopDocumentState = JSON.stringify(state);
     ports.publish(state);
   }
@@ -71,8 +79,9 @@ export function createDesktopDocumentState(ports: DesktopDocumentStatePorts): De
       awaitingHandedDocument = false;
       notify();
     },
-    awaitHanded: (intent) => {
+    awaitHanded: (intent, requestId) => {
       awaitingHandedDocument = intent === "open-file";
+      openRequestId = requestId;
     },
     listeners: () => ({
       session: changed,
@@ -84,6 +93,8 @@ export function createDesktopDocumentState(ports: DesktopDocumentStatePorts): De
     }),
     dispose: () => {
       awaitingHandedDocument = false;
+      reportedWhileWaiting = false;
+      openRequestId = undefined;
       lastDesktopDocumentState = "";
     }
   };

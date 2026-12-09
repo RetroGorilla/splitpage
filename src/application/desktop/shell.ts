@@ -19,7 +19,9 @@ export interface DesktopDraftFlushRequest {
 
 export interface DesktopShell {
   readonly launchIntent?: { readonly type: string };
-  readonly onOpenFile: (cb: (entry: DesktopOpenedFile) => void) => void;
+  readonly onOpenFileStarted?: (cb: (requestId: number) => void) => void;
+  readonly onOpenFile: (cb: (entry: DesktopOpenedFile, requestId?: number) => void) => void;
+  readonly onOpenFileFailed?: (cb: (failure: DesktopIpcReceiveArgs<"splitpage:open-file-failed">[0]) => void) => void;
   readonly onRestoreNotice: (cb: (notice: DesktopRestoreNotice) => void) => void;
   readonly onReassignDocId?: (cb: (msg: DesktopReassign | null) => void) => void;
   readonly onMenuCommand: (cb: (command: string) => void) => void;

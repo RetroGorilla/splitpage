@@ -171,7 +171,9 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       recents.unshift({ fileId: fileId, name: name, title: title || "", at: at || Date.now() });
       return fileId;
     },
+    onOpenFileStarted: function () { },
     onOpenFile: function (cb: Parameters<DesktopPort["onOpenFile"]>[0]) { openHandler = cb; },
+    onOpenFileFailed: function () { },
     onRestoreNotice: function (cb: Parameters<DesktopPort["onRestoreNotice"]>[0]) { restoreNoticeHandler = cb; },
     onReassignDocId: function (cb: Parameters<DesktopPort["onReassignDocId"]>[0]) { reassignDocIdHandler = cb; },
     onMenuCommand: function (cb: Parameters<DesktopPort["onMenuCommand"]>[0]) { menuHandler = cb; },
@@ -424,7 +426,9 @@ function addFakeDesktopHistory(backend: FakeHistoryBackend) {
     const m = sanitizeHistoryMeta(meta);
     if (!id || !m || typeof stateJson !== "string") return invalid("invalid put");
     if (Array.isArray(o.protect)) held = (o.protect as unknown[]).slice();
-    return (older ? store.put(null, m, stateJson, { older: true }) : store.put(id, m, stateJson)).then(function (r) {
+    const put = older ? store.put(null, m, stateJson, { older: true })
+      : o.imported === true ? store.put(id, m, stateJson, { imported: true }) : store.put(id, m, stateJson);
+    return put.then(function (r) {
       if (!r.stored) return { ok: false, code: r.code };
       return { ok: true, sizeBytes: historyUtf8Length(stateJson), duplicate: !!r.duplicate, evicted: r.evicted || 0, overCap: !!r.overCap };
     });
