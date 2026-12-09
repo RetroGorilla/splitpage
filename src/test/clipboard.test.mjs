@@ -123,6 +123,27 @@ for (const [source, html, expected] of HIGHLIGHT_CLIPBOARD_HTML) {
   });
 }
 
+const DARK_OFFICE_HIGHLIGHT_HTML = [
+  ["Google Docs dark blue sentence", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#003366">A whole sentence.</span></b>', "<mark>A whole sentence.</mark>"],
+  ["Google Docs dark green word", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#006600">Word</span></b>', "<mark>Word</mark>"],
+  ["Word dark blue sentence", '<p class="MsoNormal"><span style="background:#003366">A whole sentence.</span></p>',
+    "<mark>A whole sentence.</mark>"]
+];
+
+for (const [source, html, expected] of DARK_OFFICE_HIGHLIGHT_HTML) {
+  test(`a whole-selection ${source} highlight survives pasting into a script cell`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+test("a dark-mode web page paste still loses its page colour next to Office highlights", { timeout: 5000 }, () => {
+  const html = '<meta charset="utf-8"><span style="color: rgb(232, 234, 237); font-family: arial, sans-serif; ' +
+    'background-color: rgb(0, 51, 102); display: inline !important;">Dark page words</span>';
+  assert.equal(toHtml(cellFromClipboard(html, "").cell), "Dark page words");
+});
+
 test("copying and pasting a Splitpage cell keeps its highlight and final line break", { timeout: 5000 }, () => {
   const html = "one <mark><strong>two</strong></mark><br>";
   const copied = clipboardOfCell(fromHtml(html));

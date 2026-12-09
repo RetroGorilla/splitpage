@@ -103,6 +103,27 @@ test("pasting into a comment box keeps highlights from Google Docs, Word and Spl
   assert.equal(pastedDraftHtml(html, ""), "plain <mark>Docs</mark> <mark>Word</mark> <mark>Splitpage</mark><br>");
 });
 
+const DARK_OFFICE_HIGHLIGHT_HTML = [
+  ["Google Docs dark blue sentence", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#003366">A whole sentence.</span></b>', "<mark>A whole sentence.</mark>"],
+  ["Google Docs dark green word", '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+    '<span style="background-color:#006600">Word</span></b>', "<mark>Word</mark>"],
+  ["Word dark blue sentence", '<p class="MsoNormal"><span style="background:#003366">A whole sentence.</span></p>',
+    "<mark>A whole sentence.</mark><br>"]
+];
+
+for (const [source, html, expected] of DARK_OFFICE_HIGHLIGHT_HTML) {
+  test(`a whole-selection ${source} highlight survives pasting into a comment box`, { timeout: 5000 }, () => {
+    assert.equal(pastedDraftHtml(html, ""), expected);
+  });
+}
+
+test("a dark-mode web page paste into a comment box still loses its page colour", { timeout: 5000 }, () => {
+  const html = '<span style="color: rgb(232, 234, 237); background-color: rgb(0, 51, 102); ' +
+    'display: inline !important;">Dark page words</span>';
+  assert.equal(pastedDraftHtml(html, "Dark page words"), "Dark page words");
+});
+
 test("formatting over a picture leaves the picture out of it", () => {
   const html = "one " + img(SHA) + " two";
   const bold = roundTrip(html, (cell) => setMark(cell, 0, cellLength(cell), "b", true));

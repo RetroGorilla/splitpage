@@ -248,6 +248,24 @@ test("pasting into the Writer Visual box keeps highlights from Google Docs, Word
   } finally { h.writer.dispose(); }
 });
 
+test("the Writer Visual box keeps a whole-selection dark Google Docs highlight", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = '<b style="font-weight:normal" id="docs-internal-guid-x">' +
+      '<span style="background-color:#003366">A whole sentence.</span></b>';
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "A whole sentence."
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "<mark>A whole sentence.</mark>");
+  } finally { h.writer.dispose(); }
+});
+
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {
   const h = harness();
   try {
