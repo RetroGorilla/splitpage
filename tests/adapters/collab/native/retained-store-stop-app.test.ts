@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { forceCloseDatabase } from "fake-indexeddb";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
+import { eventResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, seedReplica, seedSession, STORE_OPTIONS, type OpenReplica } from "./local-store-fixture.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { bindNativeEditor } from "../../../../src/bootstrap/wiring/native-shared-session.ts";
@@ -69,15 +70,15 @@ for (const reason of ["stopped", "failed"] as const) {
     seedReplica(native, { A: "Shared narration" });
     assert.equal((await replica.flush()).kind, "stored");
     const original = currentDocument()?.docId;
-    const started = Promise.withResolvers<void>(), completion = Promise.withResolvers<boolean>();
-    const closed = Promise.withResolvers<string>();
+    const started = eventResult<undefined>(), completion = eventResult<boolean>();
+    const closed = eventResult<string>();
     native.subscribe(change => { if (change.kind === "closed") closed.resolve(change.reason); });
     const entry = sharedEntry();
     assert.ok(entry);
     const entering = entry.enter(undefined, undefined, undefined, ports => (_doc, failedClose) => ({
       ...bindNativeEditor(ports, native, failedClose).backend,
       async finishEntry() {
-        started.resolve();
+        started.resolve(undefined);
         if (!await completion.promise) throw new Error("Could not complete sharing.");
       }
     }));
