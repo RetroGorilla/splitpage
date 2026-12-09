@@ -54,6 +54,25 @@ function isFormattingSpace(node: Node): boolean {
   return node.nodeType === 3 && /^[\t\n\f\r ]+$/.test(node.nodeValue ?? "");
 }
 
+function preservesSpace(node: Node): boolean {
+  for (let element = node.parentElement; element; element = element.parentElement) {
+    if (PRESERVED_TAG.test(element.tagName) || PRESERVED_STYLE.test(element.getAttribute("style") ?? "")) return true;
+  }
+  return false;
+}
+
+function dropTableIndentation(table: HTMLTableElement): void {
+  [table, ...Array.from(table.querySelectorAll("colgroup, thead, tbody, tfoot, tr"))].forEach(part => {
+    Array.from(part.childNodes).forEach(node => { if (isFormattingSpace(node)) node.remove(); });
+  });
+  // why: Splitpage's own scene copy holds spaces the writer typed after a line break, not markup indentation.
+  if (table.hasAttribute("data-splitpage-scenes")) return;
+  table.querySelectorAll("td br, th br").forEach(br => {
+    const next = br.nextSibling;
+    if (next?.nodeType === 3 && !preservesSpace(next)) (next as Text).data = (next as Text).data.replace(/^[\t\n\f\r ]+/, "");
+  });
+}
+
 function isBlock(node: Node | undefined): boolean {
   return node?.nodeType === 1 && BLOCK_TAG.test((node as Element).tagName);
 }
@@ -198,12 +217,13 @@ export function layoutClipboardBlocks(body: Element): void {
   tables.forEach(({ table, filled, lead, trail }) => {
     if (lead && filled) table.before(doc.createElement("br"));
     if (trail && filled) table.after(doc.createElement("br"));
+    dropTableIndentation(table);
     Array.from(table.rows).forEach((row, index) => {
       const cells = Array.from(row.cells);
-      cells.forEach(cell => trimCellEnd(cell));
+      const lastFilled = cells.map(cell => trimCellEnd(cell)).lastIndexOf(true);
       cells.forEach((cell, column) => {
-        if (column > 0) cell.prepend("\t");
-        else if (index > 0) cell.prepend(doc.createElement("br"));
+        if (column > 0 && column <= lastFilled) cell.prepend("\t");
+        else if (column === 0 && index > 0) cell.prepend(doc.createElement("br"));
       });
     });
   });
