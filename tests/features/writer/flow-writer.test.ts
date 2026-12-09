@@ -250,6 +250,26 @@ test("pasting into the Writer Visual box keeps highlights from Google Docs, Word
   } finally { h.writer.dispose(); }
 });
 
+test("a Word paste with review comments brings neither the comment marks nor the comments into the Writer Visual box", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = '<html><body><!--StartFragment--><p class=MsoNormal>Hello<span class=MsoCommentReference>' +
+      '<span style="mso-special-character:comment">&nbsp;<a style="mso-comment-reference:AS_1">[AS1]</a></span></span> world</p>' +
+      '<div style="mso-element:comment-list"><div style="mso-element:comment"><p class=MsoCommentText>Reviewer note</p></div></div>' +
+      "<!--EndFragment--></body></html>";
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "Hello world"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "Hello world");
+  } finally { h.writer.dispose(); }
+});
+
 test("the Writer Visual box keeps a whole-selection dark Google Docs highlight", { timeout: 5000 }, () => {
   const h = harness();
   try {
