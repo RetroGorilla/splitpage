@@ -328,6 +328,19 @@ export function insertCell(cell: CellInput, pos: number, piece: CellInput): Edit
   return { cell: next, end: pos + cellLength(next) - cellLength(cell) };
 }
 
+export type PasteLines = { readonly startsLine: boolean; readonly endsLine: boolean };
+
+export function insertOnOwnLines(cell: CellInput, pos: number, piece: CellInput, lines: PasteLines): EditedCell {
+  pos = clamp(cell, pos);
+  const text = projection(cell), own = projection(piece);
+  const lead = lines.startsLine && pos > 0 && text[pos - 1] !== "\n" && own[0] !== "\n";
+  const trail = lines.endsLine && pos < text.length && text[pos] !== "\n" && own[own.length - 1] !== "\n";
+  if (!lead && !trail) return insertCell(cell, pos, piece);
+  const lineBreak: Run[] = [{ text: "\n", marks: {} }];
+  const edited = insertCell(cell, pos, joinCells(joinCells(lead ? lineBreak : [], piece), trail ? lineBreak : []));
+  return { cell: edited.cell, end: edited.end - (trail ? 1 : 0) };
+}
+
 export function joinCells(a: CellInput, b: CellInput, glue?: string): Run[] {
   const runs = normalizeCell(a).slice();
   const rest = normalizeCell(b);
