@@ -152,13 +152,13 @@ anything while it loads.
 Each feature defines its actions in `src/features/<name>/actions.ts`, and
 `src/bootstrap/actions.ts` registers them in one ordered list.
 `src/application/screen.ts` names what can refuse an action
-(still loading, a dialog, the open command menu, the tour, Present, the
-Writer, the B-roll shot-list page) with the reason a person is shown.
+(still loading, a dialog, the open command menu, the tour, the New Tab page,
+Present, the Writer, the B-roll shot-list page) with the reason a person is shown.
 
 The screen state owner (`src/application/screen-state.ts`) answers
 `screenNow()` from ports built in `src/bootstrap/wiring/screen-state.ts`:
-the document reader, the view flags, the prompter state and the page's dialog
-and launcher backdrops (`src/adapters/page/overlays.ts`). The composition root
+the document reader, the view flags, the prompter state, the page's dialog
+and launcher backdrops and the New Tab page (`src/adapters/page/overlays.ts`). The composition root
 starts it first and the wiring stops it last; the screen port refuses before
 start and after stop.
 
@@ -173,6 +173,7 @@ reads it. It reads state, not what the page last painted:
 | `dialog` | Close the open dialog first | any `.modal-backdrop` not `hidden` (`page.dialogShown()`, `src/adapters/page/overlays.ts`, read in `screen-state.ts`) |
 | `launcher` | Close the open dialog first | the command menu not `hidden`, unless it is the one asking (`launcherOpen()`, `screen-state.ts`) |
 | `tour` | Finish or skip the tour first | `ports.flags().tourOpen()`, `screen-state.ts`, `screenFlags` in `wiring/ports/preferences.ts` (a tour suspended for Help is not showing) |
+| `newtab` | Close the New Tab page first | `#newtab-page` not `hidden` (`page.newTabShown()`, `src/adapters/page/overlays.ts`, read in `screen-state.ts`) |
 | `prompter` | Close Present first | `prompterState.isOpen()` (the prompter state owner, through `wiring/ports/preferences.ts`) |
 | `writer` | Close the writer first | `ports.flags().writerOpen()`, `screen-state.ts`, `screenFlags` in `wiring/ports/preferences.ts` |
 | `shotlist` | Close the shot list first | `ports.flags().brollPageOpen()`, `screen-state.ts`, `screenFlags` in `wiring/ports/preferences.ts` |
@@ -180,20 +181,23 @@ reads it. It reads state, not what the page last painted:
 An action names the blockers it is refused under, and `inFront()` picks the
 one in front, in the order of this table: still loading first, then a dialog,
 the command menu, the tour (which sits above dialogs on screen; a dialog is
-still named first, as everywhere), Present, the writer, the shot list. So a
+still named first, as everywhere), the New Tab page, Present, the writer, the
+shot list. So a
 dialog over the writer is named rather than the writer, whichever order the
-action lists them in. `EVERY_OVERLAY` is the six overlays, and
-`everyOverlayBut(o)` leaves out an action's own (Present is not refused in
+action lists them in. `EVERY_OVERLAY` is the seven overlays, and
+`everyOverlayBut(...o)` leaves out an action's own, or the ones it works over (Present is not refused in
 Present). Before #274 each action's list was its order, and Search commands
 named the writer or Present before the tour; that differs only with the tour
 started over one of them.
 
 | Action | Refused under |
 | --- | --- |
-| `save`, `save-as` | still loading, a dialog, the command menu |
-| `prompter-open-in-browser` | still loading, a dialog, the command menu (then its own state) |
-| `open`, `export` | still loading, every overlay |
-| `command-menu` | still loading, every overlay but itself |
+| `save`, `save-as` | still loading, a dialog, the command menu, the New Tab page |
+| `prompter-open-in-browser` | still loading, a dialog, the command menu, the New Tab page (then its own state) |
+| `open` | still loading, every overlay but the New Tab page |
+| `export` | still loading, every overlay |
+| `export-again` | still loading, the New Tab page (then its own state) |
+| `command-menu` | still loading, every overlay but itself and the New Tab page |
 | `find` | still loading, every overlay but the command menu |
 | `history` | every overlay (it opens while loading, as in 3.1) |
 | `panel-production`, `panel-gear`, `panel-broll`, `panel-comments` | their loading rule (above), then every overlay |
@@ -201,16 +205,26 @@ started over one of them.
 | `write` | still loading, every overlay but the writer |
 | `split`, `workspace-production`, `workspace-post` | still loading, every overlay but the writer (they close the writer first) |
 | `panel-beat` | still loading, then every overlay but the writer |
-| `toggle-hide-shot` | still loading, a dialog |
+| `toggle-hide-shot` | still loading, a dialog, the New Tab page |
+| `toggle-rundown-min`, `set-target` | still loading, the New Tab page (the rundown's own button: nothing) |
 | `about`, `settings`, `setup`, `tagging-help` | a dialog, the tour (`OPENS_A_DIALOG`) |
-| `paste`, `gdoc-import` | still loading, a dialog, the tour |
+| `paste`, `create-bundle` | still loading, a dialog, the tour, the New Tab page |
+| `gdoc-import` | still loading, a dialog, the tour |
+| `share-script`, `sharing-and-people`, `leave-shared-script` | still loading, a dialog, the tour, the New Tab page (`join-script`: not the New Tab page) |
 | `help` | a dialog; during the tour it opens and puts the tour aside until it closes |
-| `tour` | a dialog (#368); it starts over Present, the writer and the shot list as before; the wizard's tour button closes the wizard and then asks this action (#400) |
-| Export formats (export registry, not action registry) | a dialog, the command menu, from the native menu only (`nativeMenuRunner`) |
+| `tour` | a dialog (#368); it starts over the New Tab page (closing it), Present, the writer and the shot list as before; the wizard's tour button closes the wizard and then asks this action (#400) |
+| Export formats (export registry, not action registry) | a dialog, the command menu, the New Tab page, from the native menu (`nativeMenuRunner`); in the command menu they follow `export` |
 
 Save, Save a copy and Hide filmed beats still act in the writer, Present, the
 shot list and the tour, and Find, Hide filmed beats and Search commands behind
 the command menu (no toast: the command menu closes as they run).
+
+The New Tab page (#1895) covers the script, so what acts on that hidden script
+is refused under it: its shortcuts do nothing, and the command menu, which
+opens over the page, lists those commands greyed with the reason. Open, New
+script, the long demo, the tour, Help, Settings and the other commands that
+open a dialog still work over it, and the page's own Esc leaves it out.
+Script zoom reads it from the screen model too.
 
 A command that opens a dialog (#307) is refused over another dialog, so two
 are never open at once, and during the tour, which sits above dialogs and
