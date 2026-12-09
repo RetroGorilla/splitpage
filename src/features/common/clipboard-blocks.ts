@@ -67,6 +67,17 @@ function isFormattingSpace(node: Node): boolean {
   return node.nodeType === 3 && /^[\t\n\f\r ]+$/.test(node.nodeValue ?? "");
 }
 
+function dropTableIndentation(table: HTMLTableElement, scenes: boolean): void {
+  [table, ...Array.from(table.querySelectorAll("colgroup, thead, tbody, tfoot, tr"))].forEach(part => {
+    Array.from(part.childNodes).forEach(node => { if (isFormattingSpace(node)) node.remove(); });
+  });
+  if (scenes) return;
+  table.querySelectorAll("td br, th br").forEach(br => {
+    const next = br.nextSibling;
+    if (next?.nodeType === 3 && !preservesSpace(next)) (next as Text).data = (next as Text).data.replace(/^[\t\n\f\r ]+/, "");
+  });
+}
+
 function isBlock(node: Node | undefined): boolean {
   return node?.nodeType === 1 && BLOCK_TAG.test((node as Element).tagName);
 }
@@ -309,12 +320,17 @@ export function layoutClipboardBlocks(body: Element): PasteLines | null {
       table.after(br);
       separators.push({ node: br, forward: true });
     }
+    // why: Splitpage's own scene copy keeps what the writer typed: spaces after a line break and the tab before an
+    // empty column.
+    const scenes = table.hasAttribute("data-splitpage-scenes");
+    dropTableIndentation(table, scenes);
     Array.from(table.rows).forEach((row, index) => {
       const cells = Array.from(row.cells);
-      cells.forEach(cell => trimCellEnd(cell));
+      const lastFilled = cells.map(cell => trimCellEnd(cell)).lastIndexOf(true);
+      const lastTab = scenes ? cells.length - 1 : lastFilled;
       cells.forEach((cell, column) => {
-        if (column > 0) cell.prepend("\t");
-        else if (index > 0) cell.prepend(doc.createElement("br"));
+        if (column > 0 && column <= lastTab) cell.prepend("\t");
+        else if (column === 0 && index > 0) cell.prepend(doc.createElement("br"));
       });
     });
   });
