@@ -319,6 +319,7 @@ async function readRecent(fileId: string, shared: boolean) {
     entry = await ports.recents.read(fileId);
   } catch (e) {
     if (activeMount !== mounted) return;
+    ports.recents.openFailed();
     ports.notices.show(shared ? "Could not reopen this shared script. Check that its local copy is still on this device." :
       "That file isn't there any more — it may have been moved or deleted. Use × to take it off this list.", "warn");
     refreshRecents();

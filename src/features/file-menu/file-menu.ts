@@ -317,6 +317,7 @@ async function readRecentFile(fileId: string, shared: boolean) {
     file = await handle.getFile();
   } catch (e) {
     if (activeMount !== mounted) return;
+    (ports as FileMenuDropdownPorts).recents.openFailed();
     (ports as FileMenuDropdownPorts).notices.show(shared ? "Could not reopen this shared script. Check that its local copy is still on this device." :
       "That file isn't there any more — it may have been moved or deleted.", "warn");
     return;

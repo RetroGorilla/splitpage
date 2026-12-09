@@ -45,6 +45,17 @@ async function assertOpenedOnce(docId) {
   assert.deepEqual(listed.entries.filter((entry) => /^Before opening/.test(entry.label)), [], "no snapshot of the file in its own history");
 }
 
+test("a blank tab answered this tab whose read fails tells the shell it holds no file", async () => {
+  const { fake, id } = await blankDesktopTab("7");
+  fake.openFileDialog = () => Promise.resolve({ id, name: "scene.splitpage" });
+  fake.readFile = () => Promise.reject(new Error("EBUSY: resource busy or locked"));
+  fake._lastDocState = undefined;
+  await localFilesOwner().openLocalFile().catch(() => {});
+  assert.deepEqual(fake._lastRoute, { kind: "file", fileId: id });
+  assert.equal(fake._lastDocState?.fileId, null);
+  assert.notEqual(heldDocument().title, "Scene");
+});
+
 test("a file the desktop shell sends to a blank tab opens once", async () => {
   const { fake, id, docId } = await blankDesktopTab("5");
   fake._fireOpenFile(id);

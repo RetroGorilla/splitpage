@@ -64,6 +64,7 @@ export interface LocalFilesOwnerPorts {
     readonly running: () => boolean;
     readonly openFileDialog: () => Promise<DesktopIpcResult<"splitpage:open-file-dialog">>;
     readonly routeOpen: (...args: DesktopIpcArgs<"splitpage:route-open">) => Promise<DesktopIpcResult<"splitpage:route-open">>;
+    readonly openFailed: () => void;
   };
   readonly files: LocalFileAccess;
   readonly chooseFallback: () => void;
