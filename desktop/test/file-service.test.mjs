@@ -164,6 +164,80 @@ for (const [stage, reason] of [["write", /disk full/], ["rename", /rename refuse
     assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
   });
 }
+
+function lockedRenameIo(codes) {
+  const io = { ...fsp, renames: 0 };
+  io.rename = async (from, to) => {
+    const code = codes[io.renames++];
+    if (code) throw Object.assign(new Error(code + ": file is locked"), { code });
+    return fsp.rename(from, to);
+  };
+  return io;
+}
+
+for (const code of ["EBUSY", "EPERM", "EACCES"]) {
+  test("a save whose rename meets a brief " + code + " lock retries, lands the new bytes and leaves no temp file", async () => {
+    const dir = fs.mkdtempSync(path.join(root, "brief-" + code + "-"));
+    const file = path.join(dir, "doc.splitpage");
+    fs.writeFileSync(file, "old");
+    const io = lockedRenameIo([code, code]);
+    const answer = await writeFileEntry(file, Buffer.from("newer"), io);
+    assert.equal(io.renames, 3);
+    assert.equal(answer.size, 5);
+    assert.equal(fs.readFileSync(file, "utf8"), "newer");
+    assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
+  });
+}
+
+test("a save whose rename stays locked gives up after a bounded number of tries with the lock error, keeping the old file", async () => {
+  const dir = fs.mkdtempSync(path.join(root, "held-"));
+  const file = path.join(dir, "doc.splitpage");
+  fs.writeFileSync(file, "old");
+  const io = lockedRenameIo(Array(100).fill("EBUSY"));
+  await assert.rejects(writeFileEntry(file, Buffer.from("new"), io), { code: "EBUSY" });
+  assert.equal(io.renames, 5);
+  assert.equal(fs.readFileSync(file, "utf8"), "old");
+  assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
+});
+
+test("a save whose rename fails with another error is not retried", async () => {
+  const dir = fs.mkdtempSync(path.join(root, "other-"));
+  const file = path.join(dir, "doc.splitpage");
+  fs.writeFileSync(file, "old");
+  const io = lockedRenameIo(["ENOSPC", "ENOSPC"]);
+  await assert.rejects(writeFileEntry(file, Buffer.from("new"), io), { code: "ENOSPC" });
+  assert.equal(io.renames, 1);
+  assert.equal(fs.readFileSync(file, "utf8"), "old");
+  assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
+});
+
+test("a save checks the file again before each rename try", async () => {
+  const dir = fs.mkdtempSync(path.join(root, "recheck-"));
+  const file = path.join(dir, "doc.splitpage");
+  fs.writeFileSync(file, "old");
+  let checks = 0;
+  await writeFileEntry(file, Buffer.from("newer"), lockedRenameIo(["EBUSY", "EBUSY"]), () => { checks++; });
+  assert.equal(checks, 3);
+  assert.equal(fs.readFileSync(file, "utf8"), "newer");
+});
+
+test("a save whose rename meets a lock while another program writes the file gives up with the lock error, keeping that program's bytes", async () => {
+  const dir = fs.mkdtempSync(path.join(root, "outside-"));
+  const file = path.join(dir, "doc.splitpage");
+  fs.writeFileSync(file, "old");
+  const io = { ...fsp, renames: 0 };
+  io.rename = async (from, to) => {
+    if (io.renames++ === 0) {
+      fs.writeFileSync(file, "outside edit");
+      throw Object.assign(new Error("EBUSY: file is locked"), { code: "EBUSY" });
+    }
+    return fsp.rename(from, to);
+  };
+  await assert.rejects(writeFileEntry(file, Buffer.from("ours"), io), { code: "EBUSY" });
+  assert.equal(io.renames, 1);
+  assert.equal(fs.readFileSync(file, "utf8"), "outside edit");
+  assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
+});
 let failed = 0;
 for (const c of cases) {
   try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
