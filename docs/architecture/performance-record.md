@@ -537,6 +537,33 @@ The undo rows have one key, so p95 equals p50. The other cases (short and long s
 
 No case is slower than its spread, and every head p50 is well inside its limit (the closest is long undo, 27.6 ms against 70). Typing p50 is flat at both fixtures, and new scene and undo move by 0.3 ms or less. The rises above 5% are all open-tag cases of 3 to 10 ms: long split open tag spaces +15.2% (base runs 3.2 to 8.6 ms, head 3 to 6.3 ms), long split open tag name +14.7% (3.4 to 3.9 ms; base 3 to 4.3 ms, head 3.3 to 5.9 ms), long writer open tag spaces +14.3% (6.3 to 7.2 ms; base 3.1 to 13.4 ms) and short writer open tag spaces +9.3% (8.6 to 9.4 ms; base 7.4 to 11.5 ms). Each head p50 sits inside its base runs, and the short and long writer open tag name cases fell. `Range.getClientRects` calls per run are the same in base and head. With no rise beyond its spread, nothing was rerun or bisected. The watch items from the 2026-11-09 batch stay closed: long undo is flat (27.4 to 27.6 ms) and the long exports stay between 2 and 5.4 ms.
 
+## Bug-fix and tag-rule batch of 2026-12-07 to 2026-12-09, 4613d96bd to 10f8db482
+
+Recorded 2026-12-09 on the Windows PC with Node 24.22.1 and Edge 158 by `node tools/perf-ab.mjs 4613d96bd 10f8db482 --only short,long --rounds 7`, with smoke.lock and perf.lock held by this run. Base `4613d96bd` is main after #1964; head `10f8db482` is main after #2067. The range holds 94 merges. On the typing, editing and undo path it brings the tag text rule (#2028 applying a tag writes the item's name, #2019 and #2046 rename, merge and nested tags as one undo step, #2059 Edit tag, which also runs a prepare step before every command of a single-user script, #2065 pasted mentions, #2067 shared scripts), the paste clean-up for Google Docs, Word, spreadsheets and lists (#2050, #2052, #2053, #2054, #2066), the New Tab page refusing script commands (#2057), the browser tab title following the Writer title as it is typed (#2058) and the tag matcher fixes. Limits are the ones the 2026-11-08 batch used.
+
+The PC was in use during the run, so both builds read slower than in the 2026-12-01 record (long new scene 26.6 ms for that record's head, 35.5 ms for this base). The comparison is between two builds measured under the same load, in alternating order each round. A first run of 5 rounds an hour earlier, under heavier load, is quoted below where it differs.
+
+### Input latency, median of 7 rounds (ms)
+
+| Case | Base p50 | Head p50 | Base p95 | Head p95 | Limit |
+| --- | --- | --- | --- | --- | --- |
+| short typing | 2.6 | 2.7 | 15.7 | 15.9 | 8 |
+| long typing | 3 | 3 | 15.7 | 15 | 8 |
+| short new scene | 19.6 | 21.1 | 32.1 | 29.9 | 65 |
+| long new scene | 35.5 | 36.4 | 38.4 | 43.7 | 65 |
+| short undo the delete | 15.2 | 15.7 | 15.2 | 15.7 | 45 |
+| long undo the delete | 39.7 | 39.1 | 39.7 | 39.1 | 70 |
+
+The undo rows have one key, so p95 equals p50. The other cases (short and long split open tag spaces and name, short and long writer open tag spaces and name, short and long delete every scene, long stamp a scene, long hide shot scenes, long display preference, and the six exports) moved between -31.3% and +37.5% at p50 on base values of 0.4 to 16.4 ms. The largest rise is short `.md` project export, 0.8 to 1.1 ms (+0.3 ms); the largest fall is short writer open tag name, 4.8 to 3.3 ms. Limits apply to the p50.
+
+### Reading it
+
+Every head p50 is well inside its limit (the closest is long undo, 39.1 ms against 70). Typing p50 is flat: short 2.6 to 2.7 ms, long 3 to 3 ms, so the prepare step that #2059 added before every command does not show per keystroke. Undo is flat at both fixtures.
+
+One case reads higher in both runs: short new scene, 19.6 to 21.1 ms here (+1.5 ms) and 19 to 21.1 ms in the 5-round run. Six of the seven base runs are at 19.7 ms or below and six of the seven head runs at 20.3 ms or above, so the rise looks real, about 1.5 to 2 ms on a case with a 65 ms limit. Long new scene does not confirm it: +0.9 ms here (35.5 to 36.4 ms, head inside the base runs of 33.6 to 37.7 ms), after +4 ms in the 5-round run (33.8 to 37.8 ms). It is a watch item for the next batch and was not bisected.
+
+The 5-round run also showed short split open tag spaces at 7.5 to 9.9 ms, with the head median above every base run. It did not repeat: 8.3 to 9 ms here, with base runs from 5.5 to 13 ms and head runs from 3.5 to 9.9 ms, and the long fixture reads 3.6 to 3.7 ms. `Range.getClientRects` calls per run are the same in base and head, apart from a few runs that read 82 instead of 80 on the short open tag spaces cases (four head runs here; one base and one head run in the 5-round run). The watch items from earlier batches stay closed: long undo is flat and the long exports stay between 2.6 and 6.1 ms.
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images`, all by default). Each round runs base then head, one browser at a time. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
