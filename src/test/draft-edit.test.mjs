@@ -256,3 +256,11 @@ test("the history keeps its last 200 entries", () => {
   assert.equal(h.stack[h.index].html, "v250");
   assert.equal(h.stack[0].html, "v51");
 });
+
+test("a Word paste with review comments brings neither the comment marks nor the comments into a comment box", { timeout: 5000 }, () => {
+  const html = '<html><body><!--StartFragment--><p class=MsoNormal>Hello<span class=MsoCommentReference>' +
+    '<span style="mso-special-character:comment">&nbsp;<a style="mso-comment-reference:AS_1">[AS1]</a></span></span> world</p>' +
+    '<div style="mso-element:comment-list"><div style="mso-element:comment"><p class=MsoCommentText>Reviewer note</p></div></div>' +
+    "<!--EndFragment--></body></html>";
+  assert.equal(pastedDraftHtml(html, "Hello world"), pastedDraftHtml("<p class=MsoNormal>Hello world</p>", "Hello world"));
+});

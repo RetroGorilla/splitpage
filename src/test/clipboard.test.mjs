@@ -272,3 +272,32 @@ test("freshBrollIds: a key keeps its id only when nothing has it, and never twic
   assert.equal(got.fromCut, true);
   assert.deepEqual(keyIds(got.cell), ["bsA"]);
 });
+
+const WORD_WITH_COMMENTS = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">' +
+  "<head><meta name=ProgId content=Word.Document></head><body lang=EN-US>\r\n<!--StartFragment-->\r\n" +
+  "<p class=MsoNormal>Hello <span style='mso-comment-continuation:1'>big</span>" +
+  "<a style='mso-comment-reference:AS_1;mso-comment-date:20261208T1012'></a><span class=MsoCommentReference>" +
+  "<span style='font-size:8.0pt'><![if !supportAnnotations]><a class=msocomanchor id=\"_anchor_1\" href=\"#_msocom_1\" " +
+  "name=\"_msoanchor_1\">[AS1]</a><![endif]><span style='mso-special-character:comment'>&nbsp;</span></span></span>" +
+  " world<o:p></o:p></p>\r\n\r\n<div style='mso-element:comment-list'><![if !supportAnnotations]>" +
+  "<hr class=msocomoff align=left size=1 width=\"33%\"><![endif]><div style='mso-element:comment'>" +
+  "<![if !supportAnnotations]><div id=\"_com_1\" class=msocomtxt><![endif]><div><p class=MsoCommentText>" +
+  "<span class=MsoCommentReference><span style='font-size:8.0pt'><span style='mso-special-character:comment'>&nbsp;" +
+  "<a name=\"_msocom_1\"></a></span></span></span>Reviewer note</p></div><![if !supportAnnotations]></div><![endif]>" +
+  "</div></div>\r\n<!--EndFragment-->\r\n</body></html>";
+
+const WORD_COMMENT_SPANS = '<html><body><!--StartFragment--><p class=MsoNormal>Hello<span class=MsoCommentReference>' +
+  '<span style="mso-special-character:comment">&nbsp;<a style="mso-comment-reference:AS_1">[AS1]</a></span></span> world</p>' +
+  '<div style="mso-element:comment-list"><div style="mso-element:comment"><p class=MsoCommentText>Reviewer note</p></div></div>' +
+  "<!--EndFragment--></body></html>";
+
+const WORD_COMMENT_PASTES = [
+  ["with review comments", WORD_WITH_COMMENTS, "Hello big world"],
+  ["with a comment reference span", WORD_COMMENT_SPANS, "Hello world"]
+];
+
+for (const [source, html, expected] of WORD_COMMENT_PASTES) {
+  test(`a Word paste ${source} brings in neither the comment marks nor the comments`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, expected).cell), expected);
+  });
+}
