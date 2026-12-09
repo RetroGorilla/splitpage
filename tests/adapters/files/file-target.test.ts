@@ -143,6 +143,19 @@ test("a write settles before each check, and stops before the next step when the
   assert.equal(h.log.includes("close"), false, "a write that stopped never closes");
 });
 
+test("a settle that throws once the writable is acquired aborts it and rejects, before anything is written", async () => {
+  const log: string[] = [];
+  const handle = Object.assign(fakeHandle("a.md"), {
+    createWritable: async () => ({
+      write: async () => { log.push("write"); },
+      close: async () => { log.push("close"); },
+      abort: async () => { log.push("abort"); }
+    })
+  });
+  await assert.rejects(writeToHandle(handle, "body", () => true, async () => { throw new Error("owner stopped"); }), /owner stopped/);
+  assert.deepEqual(log, ["abort"]);
+});
+
 test("two handles name the same file when they are one object or the handle says so; a check that throws counts as the same", async () => {
   const a = fakeHandle("a.md");
   const b = fakeHandle("a.md");

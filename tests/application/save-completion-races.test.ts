@@ -19,6 +19,8 @@ import { createOperations } from "../../src/application/session/operation.ts";
 import type { Operations } from "../../src/application/session/operation.ts";
 import type { Stamp } from "../../src/application/session/document-session.ts";
 import { joinSaves } from "../../src/bootstrap/wiring/save-owners.ts";
+import { writeToHandle } from "../../src/adapters/files/file-target.ts";
+import type { FileHandle, FileWritable } from "../../src/adapters/files/file-target.ts";
 import { cloneState } from "../../src/core/document/clone.ts";
 import { buildExportDocument } from "../../src/core/document/export-document.ts";
 import type { ExportReadModels } from "../../src/core/document/export-document.ts";
@@ -41,6 +43,7 @@ interface Disk extends FileSaveHandle {
   unstamped: boolean;
   outsideAfterWrite: string | null;
   held: { readonly arrived: () => void; readonly released: Promise<void> } | null;
+  adapter?: FileHandle;
 }
 
 function disk(name: string, text = ""): Disk {
@@ -189,8 +192,9 @@ function world(): World {
         const target = handle as Disk;
         return Promise.resolve(target.changedOnDisk ? { ok: false, current: { lastModified: target.lastModified } } : { ok: true });
       },
-      write: async (handle, body) => {
+      write: async (handle, body, stillSaving, settle) => {
         const target = handle as Disk;
+        if (target.adapter) return writeToHandle(target.adapter, body, stillSaving, settle);
         const held = target.held;
         target.held = null;
         if (held) { held.arrived(); await held.released; }
@@ -708,6 +712,29 @@ test("disposal during a write: the stopped coordinator's save settles obsolete a
   assert.deepEqual(snapshot(w), before);
   assert.deepEqual(w.confirms, []);
   assert.deepEqual(w.toasts, ["Saved to a.splitpage"]);
+});
+
+test("stopping while a first Save's createWritable is pending ends it cancelled and aborts the writable once it arrives", async () => {
+  const w = world();
+  const b = disk("b.splitpage");
+  const log: string[] = [];
+  let hand: (writable: FileWritable) => void = () => {};
+  b.adapter = {
+    name: "b.splitpage",
+    createWritable: () => { log.push("createWritable"); return new Promise<FileWritable>((resolve) => { hand = resolve; }); },
+    getFile: async () => ({ lastModified: 1000 })
+  };
+  edit(w, "Typed.");
+  w.picks.push({ kind: "handle", handle: b, picked: true });
+  const saving = request(w, "save");
+  await turns();
+  assert.deepEqual(log, ["createWritable"], "setup: the write waits for its writable");
+  w.coordinator.stop();
+  w.mounted.dispose();
+  hand({ write: async () => { log.push("write"); }, close: async () => { log.push("close"); }, abort: async () => { log.push("abort"); } });
+  assert.deepEqual(await saving, { kind: "cancelled" });
+  assert.deepEqual(log, ["createWritable", "abort"], "the acquired writable is aborted and nothing is written");
+  assert.deepEqual(w.history, []);
 });
 
 test("a Save As that moved to its picked file and then failed leaves later saves of the original file in one queue", async () => {

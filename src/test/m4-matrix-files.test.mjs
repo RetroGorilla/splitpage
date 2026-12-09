@@ -862,7 +862,7 @@ test("an untitled script's Save control: autosave after the first Save writes th
   assert.equal(unsavedChanges(), false);
 }));
 
-const NOT_SAVED_LABEL = "The previous script, not saved to picked.splitpage";
+const NOT_SAVED_LABEL = "Unsaved text of another script, “Untitled”, not saved to picked.splitpage";
 
 async function reopenPickedDuring(stage, after = "stay") {
   setHome("none");
@@ -991,7 +991,7 @@ test("a displaced first Save whose write fails reports the failure and keeps not
   assert.equal(history.entries.some((entry) => entry.label === NOT_SAVED_LABEL), false, "the other file's history gets nothing");
 }));
 
-async function desktopPickedDuring({ stage, existing, during }) {
+async function desktopPickedDuring({ stage, existing, during, failStats = [] }) {
   const fake = window.__desktopTest.makeFakeBackend({ history: true });
   let pickedId = existing ? fake._addFile("picked.splitpage", buildSplitpageFile(exportDocumentOf(script("Existing file", { docId: ID("d") })))) : null;
   const dialog = fake.saveFileDialog;
@@ -1000,6 +1000,12 @@ async function desktopPickedDuring({ stage, existing, during }) {
     const made = await dialog.call(this, { ...opts, suggestedName: "picked.splitpage" });
     pickedId = made.id;
     return made;
+  };
+  const stat = fake.statFile;
+  let stats = 0;
+  fake.statFile = function (id) {
+    stats++;
+    return failStats.includes(stats) ? Promise.reject(Object.assign(new Error("EIO: i/o error, stat"), { code: "EIO" })) : stat.call(this, id);
   };
   const held = createHeldDesktop(fake);
   window.__desktopTest.setBackend(held.desktop);
@@ -1065,6 +1071,27 @@ for (const existing of [true, false]) {
     assert.deepEqual(outcome, { kind: "obsolete", here: false });
     assert.equal(reopenedText(fake, pickedId), "Text from the replaced script.");
     assert.match(document.getElementById("toast-host").textContent, /Saved the previous script to picked\.splitpage/);
+  }));
+}
+
+for (const [when, failStats] of [["at the pick", [1]], ["at the next check", [2]]]) {
+  test("desktop control: a displaced first Save whose file read fails once " + when + " reads again and writes the untouched file", { timeout: 6000 }, beat(async () => {
+    const { outcome, fake, pickedId } = await desktopPickedDuring({ stage: "assets", existing: true, failStats, during: async () => {
+      assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+    } });
+    assert.deepEqual(outcome, { kind: "obsolete", here: false });
+    assert.equal(reopenedText(fake, pickedId), "Text from the replaced script.");
+  }));
+}
+
+for (const [when, failStats] of [["at the pick", [1, 2]], ["at the next check", [2, 3]]]) {
+  test("desktop: a displaced first Save whose file read fails twice " + when + " keeps its text and leaves the file alone", { timeout: 6000 }, beat(async () => {
+    const { outcome, fake, pickedId } = await desktopPickedDuring({ stage: "assets", existing: true, failStats, during: async () => {
+      assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+    } });
+    assert.deepEqual(outcome, { kind: "cancelled" }, "two failed reads never count as unchanged");
+    assert.equal(JSON.parse(fake._text(pickedId)).rows[0].audioText, "One.", "the file keeps what it held");
+    await assertKeptNotSaved("that file changed after it was chosen");
   }));
 }
 

@@ -179,8 +179,9 @@ function createFileIpc({
       try {
         const stat = await fsp.stat(absPath);
         return { lastModified: Math.floor(stat.mtimeMs), size: stat.size };
-      } catch {
-        return null;
+      } catch (error) {
+        if ((error as { readonly code?: unknown } | null)?.code === "ENOENT") return null;
+        throw error;
       }
     });
 

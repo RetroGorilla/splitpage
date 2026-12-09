@@ -61,12 +61,21 @@ async function abandonWrite(writable: FileWritable): Promise<null> {
   return null;
 }
 
+async function settled(writable: FileWritable, settle: (() => Promise<void>) | undefined): Promise<void> {
+  try {
+    await settle?.();
+  } catch (error) {
+    await abandonWrite(writable);
+    throw error;
+  }
+}
+
 export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>): Promise<Written | null> {
   const writable = await handle.createWritable();
-  await settle?.();
+  await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
-  await settle?.();
+  await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
   const stamped = stampOf(await writable.close());
   if (stamped !== null) return Object.freeze({ lastModified: stamped });
