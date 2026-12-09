@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
-import { mintTagId } from "../../../src/core/document/tags.ts";
+import { mintTagId, normalizeTagName } from "../../../src/core/document/tags.ts";
 import {
   bulkTagCell,
   closeCueNames,
@@ -275,6 +275,96 @@ test("retagCell renames or removes one item's tags, and its cue lines for a soun
     toHtml([cue("SFX: Door bang"), T("\nThen "), tag("sound", "Door bang", "the slam")]));
   assert.equal(retagCell(cued, "sound", "door slam", null, readers), toHtml([T("SFX: door slam\nThen the slam")]));
   assert.equal(retagCell(cued, "prop", "door slam", null, readers), cued, "a cue is only a sound");
+});
+
+const RAIN = "t:sound:Rain on umbrella", UMBRELLA = "t:sound:umbrella";
+const LINK = "https://e.x/rain";
+
+function mentionsOf(html: string, cat: string, name: string): string[] {
+  return readers.tagsInField(html).filter(function (t) { return t.catId === cat && normalizeTagName(t.name) === normalizeTagName(name); })
+    .map(function (t) { return t.text; });
+}
+
+function withoutInner(cell: readonly Run[], inner: string): Run[] {
+  return normalizeCell(cell.map(function (r) {
+    if (r.atom || !r.marks.innerTags) return r;
+    const rest = r.marks.innerTags.filter(function (id) { return id !== inner; });
+    const marks = Object.assign({}, r.marks);
+    if (rest.length) marks.innerTags = rest; else delete marks.innerTags;
+    return { text: r.text, marks: marks };
+  }));
+}
+
+test("merging a free item into the item whose mention holds it leaves the outer label once, keeping words and marks", () => {
+  for (const cat of ["sound", "vfx"]) {
+    const outer = "t:" + cat + ":Rain on umbrella", inner = "t:" + cat + ":umbrella";
+    const shapes: Run[][] = [
+      [T("umbr", { tag: outer, innerTags: [inner], b: true }), T("ella", { tag: outer, innerTags: [inner], href: LINK }),
+        T(" in the ", { tag: outer, i: true }), T("rain", { tag: outer, href: LINK, dir: true })],
+      [T("the ", { tag: outer, b: true }), T("umbrella", { tag: outer, innerTags: [inner], href: LINK }), T(" rain", { tag: outer })],
+      [T("rain on ", { tag: outer, href: LINK }), T("umbrel", { tag: outer, innerTags: [inner], b: true }), T("la", { tag: outer, innerTags: [inner] })]
+    ];
+    for (const shape of shapes) {
+      const cell = [T("Hear "), ...shape, T(" now", { cmt: ["c1"] })];
+      const html = cells.html(cell);
+      assert.equal(mentionsOf(html, cat, "Rain on umbrella").length, 1);
+      assert.equal(mentionsOf(html, cat, "umbrella").length, 1);
+      const want = cells.html(withoutInner(cell, inner));
+      assert.equal(retagCell(html, cat, "umbrella", outer, readers), want, cat + ": " + html);
+      assert.deepEqual(mentionsOf(want, cat, "Rain on umbrella"), [projectionOf(shape)], "Production counts the mention once");
+    }
+  }
+});
+
+function projectionOf(cell: readonly Run[]): string {
+  return cell.map(function (r) { return r.atom ? "" : r.text; }).join("");
+}
+
+test("merging into the containing item collapses the label two and three levels deep, keeping the labels between", () => {
+  const park = "t:location:Park", storm = "t:sound:Storm";
+  const two = [T("at "), T("rain on ", { tag: RAIN }), T("the ", { tag: RAIN, innerTags: [park] }),
+    T("umbrella", { tag: RAIN, innerTags: [park, UMBRELLA], b: true }), T(" end")];
+  const html2 = cells.html(two);
+  const want2 = cells.html(withoutInner(two, UMBRELLA));
+  assert.equal(retagCell(html2, "sound", "umbrella", RAIN, readers), want2);
+  assert.deepEqual(mentionsOf(want2, "sound", "Rain on umbrella"), ["rain on the umbrella"]);
+  assert.deepEqual(mentionsOf(want2, "location", "Park"), ["the umbrella"]);
+  const three = [T("rain ", { tag: RAIN }), T("on ", { tag: RAIN, innerTags: [storm] }), T("the ", { tag: RAIN, innerTags: [storm, park] }),
+    T("umbrella", { tag: RAIN, innerTags: [storm, park, UMBRELLA], href: LINK }), T(" here", { tag: RAIN, innerTags: [storm] })];
+  const html3 = cells.html(three);
+  const want3 = cells.html(withoutInner(three, UMBRELLA));
+  assert.equal(retagCell(html3, "sound", "umbrella", RAIN, readers), want3);
+  assert.deepEqual(mentionsOf(want3, "sound", "Rain on umbrella"), ["rain on the umbrella here"]);
+  assert.deepEqual(mentionsOf(want3, "sound", "Storm"), ["on the umbrella here"]);
+  assert.deepEqual(mentionsOf(want3, "location", "Park"), ["the umbrella"]);
+});
+
+test("merging the outer item into the inner one, or under another spelling, also leaves one label", () => {
+  const cell = [T("rain on ", { tag: RAIN, b: true }), T("umbrella", { tag: RAIN, innerTags: [UMBRELLA] })];
+  const html = cells.html(cell);
+  const reverse = cells.html([T("rain on ", { tag: UMBRELLA, b: true }), T("umbrella", { tag: UMBRELLA })]);
+  assert.equal(retagCell(html, "sound", "rain on umbrella", UMBRELLA, readers), reverse);
+  assert.deepEqual(mentionsOf(reverse, "sound", "umbrella"), ["rain on umbrella"]);
+  const spelled = "t:sound:RAIN ON  umbrella";
+  const other = cells.html([T("rain on ", { tag: spelled }), T("umbrella", { tag: spelled, innerTags: [UMBRELLA] })]);
+  const kept = cells.html([T("rain on umbrella", { tag: spelled })]);
+  assert.equal(retagCell(other, "sound", "umbrella", RAIN, readers), kept);
+  assert.deepEqual(mentionsOf(kept, "sound", "Rain on umbrella"), ["rain on umbrella"]);
+});
+
+test("a merge or rename that nests nothing new rewrites labels exactly as before", () => {
+  const apart = cells.html([tag("sound", "umbrella", "umbrella"), T(" and "), tag("sound", "Rain on umbrella", "rain")]);
+  assert.equal(retagCell(apart, "sound", "umbrella", RAIN, readers),
+    toHtml([tag("sound", "Rain on umbrella", "umbrella"), T(" and "), tag("sound", "Rain on umbrella", "rain")]));
+  const self = cells.html([T("an ", { tag: UMBRELLA }), T("umbrella", { tag: UMBRELLA, innerTags: [UMBRELLA] })]);
+  assert.equal(retagCell(self, "sound", "umbrella", "t:sound:Brolly", readers),
+    toHtml([T("an ", { tag: "t:sound:Brolly" }), T("umbrella", { tag: "t:sound:Brolly", innerTags: ["t:sound:Brolly"] })]),
+    "a repeat that was already there stays");
+  const cased = cells.html([tag("sound", "Rain", "x"), T(" "), T("y", { tag: "t:sound:rain", innerTags: ["t:sound:Rain"] })]);
+  assert.equal(retagCell(cased, "sound", "rain", "t:sound:RAIN", readers),
+    toHtml([tag("sound", "RAIN", "x"), T(" "), T("y", { tag: "t:sound:RAIN", innerTags: ["t:sound:RAIN"] })]), "a rename within one item drops nothing");
+  const unrelated = cells.html([T("rain ", { tag: RAIN }), T("on", { tag: RAIN, innerTags: ["t:sound:Gust"] })]);
+  assert.equal(retagCell(unrelated, "sound", "umbrella", "t:sound:Gust", readers), unrelated, "a cell without the merged item is untouched");
 });
 
 function tagState(): TagState & ValidatedDocument {

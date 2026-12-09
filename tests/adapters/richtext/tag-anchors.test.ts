@@ -33,6 +33,30 @@ test("leaves other categories and elements without the tag-anchor class untouche
   }
 });
 
+test("a merge into the item whose anchor holds the merged one leaves the outer anchor once, keeping every child", () => {
+  const link = '<a href="https://e.x/">umbr</a>';
+  const inner = tag("sound", "umbrella", link + "<strong>ella</strong>");
+  const outer = (content: string, name = "Rain on umbrella") => tag("sound", name, content);
+  const cases: [string, string][] = [
+    [outer("<em>rain</em> on " + inner), outer("<em>rain</em> on " + link + "<strong>ella</strong>")],
+    [outer(inner + " in the rain"), outer(link + "<strong>ella</strong> in the rain")],
+    [outer("the " + tag("location", "Park", "big " + inner) + " now"), outer("the " + tag("location", "Park", "big " + link + "<strong>ella</strong>") + " now")],
+    [outer("x " + inner, "RAIN ON  umbrella"), outer("x " + link + "<strong>ella</strong>", "RAIN ON  umbrella")]
+  ];
+  for (const [html, want] of cases) assert.equal(retagTagAnchors(bodyOf(html), "sound", "umbrella", "Rain on umbrella"), want);
+  assert.equal(retagTagAnchors(bodyOf(outer("rain on " + tag("sound", "Umbrella", "x"))), "sound", "rain on umbrella", "umbrella"),
+    tag("sound", "umbrella", "rain on x"), "merging the outer into the inner keeps one label over all the words");
+});
+
+test("a rename that nests nothing new leaves every anchor in place", () => {
+  const self = tag("sound", "umbrella", "an " + tag("sound", "Umbrella", "umbrella"));
+  assert.equal(retagTagAnchors(bodyOf(self), "sound", "umbrella", "Brolly"), tag("sound", "Brolly", "an " + tag("sound", "Brolly", "umbrella")));
+  const apart = tag("sound", "umbrella", "a") + " " + tag("sound", "Rain", "b");
+  assert.equal(retagTagAnchors(bodyOf(apart), "sound", "umbrella", "Rain"), tag("sound", "Rain", "a") + " " + tag("sound", "Rain", "b"));
+  const other = tag("sound", "Rain", "rain " + tag("sound", "Rain", "drops"));
+  assert.equal(retagTagAnchors(bodyOf(other), "sound", "umbrella", "Rain"), other, "an existing repeat of the kept item is not this merge's");
+});
+
 test("matches names after trimming, case folding and collapsing whitespace", () => {
   for (const toName of ["New Name", null]) {
     const body = bodyOf(tag("prop", "  TEA\t \nCup  ", "cup"));

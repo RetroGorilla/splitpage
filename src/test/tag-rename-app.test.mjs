@@ -18,7 +18,7 @@ const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts"
 const { renameTag } = await import("../application/commands/production-actions.ts");
 const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
 const { isRuledTagCategory, normalizeTagName } = await import("../core/document/tags.ts");
-const { tagNameOf, tagStack } = await import("../core/text/runs.ts");
+const { normalizeCell, tagNameOf, tagStack } = await import("../core/text/runs.ts");
 const { productionReaders } = await import("../bootstrap/document-ports.ts");
 
 after(closeApp);
@@ -140,6 +140,65 @@ test("B11: merging an inner prop into the prop around it leaves one label, count
   await open([[span("prop", "blue mug", "blue " + span("prop", "mug", "mug")) + " here", ""]], [{ cat: "prop", name: "blue mug" }, { cat: "prop", name: "mug" }]);
   await renamedOnce("prop", "mug", "blue mug");
   assert.deepEqual(productionReaders.tagsInField(held().rows[0].visualText), [{ catId: "prop", name: "blue mug", text: "blue mug" }]);
+});
+
+function runsOf(html) {
+  return copy(portText.scriptCellOf(html));
+}
+
+function withoutLabels(html, ids) {
+  return copy(normalizeCell(runsOf(html).map((r) => {
+    if (r.atom || !r.marks.innerTags) return r;
+    const rest = r.marks.innerTags.filter((id) => !ids.includes(id));
+    const marks = { ...r.marks };
+    if (rest.length) marks.innerTags = rest; else delete marks.innerTags;
+    return { text: r.text, marks };
+  })));
+}
+
+test("each ruled category: merging an inner item into the item around it leaves one label, counted once, in one step", async () => {
+  for (const cat of ["prop", "cast", "gear", "location"]) {
+    await open([["<strong>" + span(cat, "Big Al", "Big " + span(cat, "Al", "Al")) + "</strong> here", ""]], [{ cat, name: "Big Al" }, { cat, name: "Al" }]);
+    const { before } = await renamedOnce(cat, "Al", "Big Al");
+    assert.deepEqual(runsOf(held().rows[0].visualText), withoutLabels(before.rows[0][0], ["t:" + cat + ":Al"]), cat);
+    assert.deepEqual(productionReaders.tagsInField(held().rows[0].visualText), [{ catId: cat, name: "Big Al", text: "Big Al" }], cat);
+  }
+});
+
+const LINKED = (inner) => '<a href="https://e.x/rain" target="_blank" rel="noopener">' + inner + "</a>";
+
+test("Music/SFX and VFX: merging an item into the item whose mention holds it leaves one label, counted once, in one undo step", async () => {
+  for (const cat of ["sound", "vfx"]) {
+    await open([
+      ["Hear " + span(cat, "Rain on umbrella", "<strong>rain</strong> on " + LINKED(span(cat, "umbrella", "umbrella"))) + " now", ""],
+      ["", span(cat, "Rain on umbrella", span(cat, "Umbrella", "<em>brolly</em>") + " in the rain") + " and " + span(cat, "umbrella", "a parasol")]
+    ], [{ cat, name: "Rain on umbrella" }, { cat, name: "umbrella" }]);
+    assert.equal(mentions(cat, "Rain on umbrella").length, 2);
+    const { before } = await renamedOnce(cat, "umbrella", "Rain on umbrella");
+    const inner = ["t:" + cat + ":umbrella", "t:" + cat + ":Umbrella"];
+    assert.deepEqual(runsOf(held().rows[0].visualText), withoutLabels(before.rows[0][0], inner), cat);
+    assert.deepEqual(runsOf(held().rows[1].audioText).slice(0, 2), withoutLabels(before.rows[1][1], inner).slice(0, 2), cat);
+    assert.deepEqual(mentions(cat, "Rain on umbrella"), ["rain on umbrella", "brolly in the rain", "a parasol"], cat);
+    assert.deepEqual(held().productionTags.filter((t) => t.cat === cat).map((t) => t.name), ["Rain on umbrella"], cat);
+  }
+});
+
+test("Music/SFX: the merged item two levels down under another label also folds into the label around it", async () => {
+  await open([[span("sound", "Storm", "storm at " + span("location", "Park", "the " + span("sound", "rain", "<strong>rain</strong>"))) + ".", ""]],
+    [{ cat: "sound", name: "Storm" }, { cat: "sound", name: "rain" }, { cat: "location", name: "Park" }]);
+  const { before } = await renamedOnce("sound", "rain", "storm");
+  assert.deepEqual(runsOf(held().rows[0].visualText), withoutLabels(before.rows[0][0], ["t:sound:rain"]));
+  assert.deepEqual(productionReaders.tagsInField(held().rows[0].visualText).map((t) => [t.catId, t.name, t.text]),
+    [["sound", "Storm", "storm at the rain"], ["location", "Park", "the rain"]]);
+});
+
+test("Music/SFX in a cell holding a video card: the merge leaves one label and keeps the card", async () => {
+  await open([[span("sound", "Rain on umbrella", "rain on " + span("sound", "umbrella", "<em>umbrella</em>")) + " " + VIDEO, ""]],
+    [{ cat: "sound", name: "Rain on umbrella" }, { cat: "sound", name: "umbrella" }]);
+  const { before } = await renamedOnce("sound", "umbrella", "Rain on umbrella");
+  assert.match(held().rows[0].visualText, /video-embed-card/);
+  assert.deepEqual(runsOf(held().rows[0].visualText), withoutLabels(before.rows[0][0], ["t:sound:umbrella"]));
+  assert.deepEqual(mentions("sound", "Rain on umbrella"), ["rain on umbrella"]);
 });
 
 test("a case-only rename relabels and keeps every mention's words, even ones far from the name", async () => {

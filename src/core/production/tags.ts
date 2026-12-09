@@ -18,7 +18,7 @@ import { replaceWithTag, retag, setMark } from "../text/edits.ts";
 import type { TextSpan } from "../text/edits.ts";
 import { toHtml } from "../text/html.ts";
 import type { CellDecoder } from "../text/ports.ts";
-import { OBJ, holdsMedia, isMediaRun, namedTagId, projection, tagIds, tagNameOf } from "../text/runs.ts";
+import { OBJ, holdsMedia, isMediaRun, namedTagId, normalizeCell, projection, tagIds, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import type { FieldHtml, FieldTag, ProductionReaders, ProductionRow } from "./ports.ts";
 
@@ -663,12 +663,39 @@ export function retagMarks(html: string, cat: string, renames: Readonly<Record<s
   return changed ? toHtml(cell) : html;
 }
 
+function itemTest(cat: string, key: string): (id: string) => boolean {
+  return function (id) {
+    const t = tagNameOf(id);
+    return !!t && t.cat === cat && normalizeTagName(t.name) === key;
+  };
+}
+
+function mergedStack(stack: readonly string[], isOld: (id: string) => boolean, toId: string, isInto: (id: string) => boolean): string[] {
+  const out: string[] = [], moved: boolean[] = [];
+  for (const id of stack) {
+    const old = isOld(id), next = old ? toId : id;
+    if (isInto(next) && out.some(function (kept, i) { return isInto(kept) && moved[i] !== old; })) continue;
+    out.push(next);
+    moved.push(old);
+  }
+  return out;
+}
+
+function mergeTags(cell: readonly Run[], isOld: (id: string) => boolean, toId: string): Run[] {
+  const into = tagNameOf(toId) as TagName;
+  const isInto = itemTest(into.cat, normalizeTagName(into.name));
+  return normalizeCell(normalizeCell(cell).map(function (r) {
+    if (r.atom || !tagStack(r.marks).some(isOld)) return r;
+    return { text: r.text, marks: withTagStack(r.marks, mergedStack(tagStack(r.marks), isOld, toId, isInto)) };
+  }));
+}
+
 export function retagCell(html: string, cat: string, target: string, toId: string | null, readers: CellReader): string {
   let cell = readers.cellOf(html);
-  tagIds(cell).forEach(function (id) {
-    const t = tagNameOf(id);
-    if (t && t.cat === cat && normalizeTagName(t.name) === target) cell = retag(cell, id, toId);
-  });
+  const isOld = itemTest(cat, target);
+  // why: merging into an item whose mention holds the merged one keeps that outer label once, counted once
+  if (toId !== null) cell = mergeTags(cell, isOld, toId);
+  else tagIds(cell).forEach(function (id) { if (isOld(id)) cell = retag(cell, id, null); });
   if (cat === "sound" && html.indexOf("audio-cue") !== -1) {
     cell = editCues(cell, function (name) { return normalizeTagName(cappedName(name, 80)) === target; },
       toId === null ? null : (tagNameOf(toId) as TagName).name);
