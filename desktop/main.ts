@@ -250,6 +250,7 @@ const queuedHandoffs: SharedScriptIdentity[] = [];
 const startupHandoff = COLLAB_UI && readDesktopHandoff(rawArgv, handoffScheme);
 if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
+const queuedOpenPaths: string[] = [];
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
 
 if (TEST_MODE) {
@@ -1608,7 +1609,9 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
     unindexTabSource(target);
     target.source = { kind: "file", absPath: resolved };
     indexTabSource(target);
-    deliverOpenFile(target, resolved);
+    // why: the tab that asked through route-open opens the file itself on a this-tab answer,
+    // so sending it the file as well opened it twice
+    if (target.id !== o.fromTabId) deliverOpenFile(target, resolved);
     activateTab(target.id);
     focusWindow(target.windowId);
     persistShellState();
@@ -2134,6 +2137,20 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
   return desktopState.read().sharedScripts?.find(entry => sharedScriptKey(entry) === key);
 }
 
+function finishLaunchRestore(): void {
+  launchRestored = true;
+  for (const absPath of queuedOpenPaths.splice(0)) routeHandedPath(absPath);
+  for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+}
+
+function routeHandedPath(absPath: string): void {
+  if (!launchRestored) {
+    queuedOpenPaths.push(absPath);
+    return;
+  }
+  routeOpenPath(absPath, { fromWindowId: lastFocusedWindowId });
+}
+
 function routeDesktopHandoff(identity: SharedScriptIdentity): void {
   if (!launchRestored) {
     queuedHandoffs.push(identity);
@@ -2378,7 +2395,7 @@ const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app
 app.on("second-instance", (_event, argv, cwd) => {
   const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
   const files = launchFilesFrom(args, cwd);
-  for (const f of files) routeOpenPath(f, { fromWindowId: lastFocusedWindowId });
+  for (const f of files) routeHandedPath(f);
   const handoff = COLLAB_UI && readDesktopHandoff(args, handoffScheme);
   if (handoff) routeDesktopHandoff(handoff);
   else focusWindow(lastFocusedWindowId);
@@ -2397,7 +2414,7 @@ app.on("open-file", (event, filePath) => {
     argvFilesToOpen.push(filePath);
     return;
   }
-  routeOpenPath(filePath, { fromWindowId: lastFocusedWindowId });
+  routeHandedPath(filePath);
   focusWindow(lastFocusedWindowId);
 });
 
@@ -2469,8 +2486,7 @@ app.whenReady().then(async () => {
   if (!SKIP_UPDATE_CHECK) checkForUpdate();
 
   restoreSessionAtLaunch(draftInit);
-  launchRestored = true;
-  for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+  finishLaunchRestore();
 
   registerActivate();
 });
