@@ -185,7 +185,7 @@ export function layoutClipboardBlocks(body: Element): void {
   dropFormattingSpace(body, false);
   const edges = lineEdges(body);
   const lines = Array.from(body.querySelectorAll("h1, h2, h3, h4, h5, h6, li"), element => ({
-    element, lead: edges.before(element) === "text", trail: edges.contentEnd(element) !== "break"
+    element, lead: edges.before(element) === "text", trail: edges.contentEnd(element) !== "break" && edges.after(element) !== "empty"
   }));
   const tables = Array.from(body.querySelectorAll("table")).filter(isLaidOutTable).map(table => ({
     table, filled: edges.endOf(table) !== "empty", lead: edges.before(table) === "text", trail: edges.after(table) === "text"
