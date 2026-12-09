@@ -38,6 +38,14 @@ click #tag-edit-action
 key Backspace
 eval document.getElementById('tag-edit-action').click()
 expect F.state().rows[0].audioText === '' && F.state().productionTags[0].name === 'Scarf'
+click #rows .row:nth-of-type(1) .visual-cell .tag-anchor
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+key Backspace
+expect document.querySelector('#rows .row:nth-of-type(1) .visual-cell [data-tag-editing]') !== null && F.state().rows[0].visualText.includes('>Scarf<')
+press SCARF
+eval document.getElementById('tag-edit-action').click()
+expect F.state().rows[0].visualText.includes('data-tag-name="Scarf" contenteditable="false">SCARF<') && F.state().productionTags[0].name === 'Scarf'
 jsclick #btn-write
 wait W.on()
 wait !document.querySelector('#writer .writer-scroll').getAnimations().some(a=>a.id==='flow-stage')
