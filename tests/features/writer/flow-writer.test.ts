@@ -18,6 +18,8 @@ import { createProductionIndex } from "../../../src/application/production/produ
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { acceptTagGhost, maybeAutoTagShortcut, startProductionTags, tagGhost, updateTagGhost } from "../../../src/features/tags/production-tags.ts";
 import { fakeDocument, fakeEdits, fakeNotices } from "../fakes.ts";
+import { cellSelection, setCellSelection } from "../../../src/features/common/cell-selection.ts";
+import { clipboardOfCell } from "../../../src/features/clipboard/cell-clipboard.ts";
 
 function harness(changeBeforePlan = false, refusePaste = false, tagged = false, refusal?: Extract<CommandOutcome, { kind: "rejected" }>) {
   Object.assign(globalThis, { MutationObserver: window.MutationObserver, CSS: { escape: (s: string) => s } });
@@ -298,6 +300,93 @@ test("the Writer Visual box puts pasted headings, list items and table rows on t
     cell.dispatchEvent(event);
     assert.equal(h.doc().rows[0]?.visualText, "One<br>Two<br>A\tB");
   } finally { h.writer.dispose(); }
+});
+
+function pasteVisualAt(h: ReturnType<typeof harness>, existing: string, at: number, html: string, plain: string) {
+  const row = h.doc().rows[0];
+  assert.ok(row);
+  row.visualText = existing;
+  h.writer.repaint();
+  h.writer.openVisual("a");
+  const cell = visualCell();
+  setCellSelection(cell, at, at);
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    getData: (type: string) => type === "text/html" ? html : plain
+  } });
+  cell.dispatchEvent(event);
+  return { stored: h.doc().rows[0]?.visualText, caret: cellSelection(visualCell()) };
+}
+
+const VISUAL_BLOCKS_IN_A_LINE: readonly (readonly [string, string, number, string, number])[] = [
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
+  ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11]
+];
+
+for (const [block, html, at, expected, caret] of VISUAL_BLOCKS_IN_A_LINE) {
+  test(`${block} pasted into the Writer Visual box sits on its own line`, { timeout: 5000 }, () => {
+    const h = harness();
+    try {
+      assert.deepEqual(pasteVisualAt(h, "Hello there", at, html, ""), { stored: expected, caret: { from: caret, to: caret } });
+    } finally { h.writer.dispose(); }
+  });
+}
+
+test("a Google Docs selection ending in a list pastes into the Writer Visual box without an empty last line", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    const html = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span>Intro</span></p>' +
+      '<ul><li dir="ltr"><p dir="ltr"><span>One</span></p></li><li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ul></b>';
+    assert.equal(pasteVisualAt(h, "", 0, html, "").stored, "Intro<br>One<br>Two");
+  } finally { h.writer.dispose(); }
+});
+
+const VISUAL_KEPT_AS_ON_MAIN: readonly (readonly [string, string, string])[] = [
+  ["text before a paragraph keeps its space", "First <div>Second</div>", "First Second"],
+  ["text before a quote ends its line", "First <blockquote>Second</blockquote>", "First<br>Second"],
+  ["preserved spaces after the last paragraph stay", '<div style="white-space:pre-wrap"><p>One</p>  <p>Two</p>    </div>',
+    "One<br>  Two<br>    "],
+  ["a Google Docs list item keeps its own last break", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
+    'id="docs-internal-guid-1"><ul><li dir="ltr">One</li><li dir="ltr">Two<br></li></ul></b>', "One<br>Two<br>"],
+  ["a heading keeps its own last break", "<h2>Title<br></h2>", "Title<br>"]
+];
+
+for (const [source, html, expected] of VISUAL_KEPT_AS_ON_MAIN) {
+  test(`pasting into the Writer Visual box: ${source}`, { timeout: 5000 }, () => {
+    const h = harness();
+    try {
+      assert.equal(pasteVisualAt(h, "", 0, html, "").stored, expected);
+    } finally { h.writer.dispose(); }
+  });
+}
+
+test("copied scenes pasted into the middle of the Writer Visual box go in at the caret as before", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    const html = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +
+      "<tr><td>Wide<br>  shot</td><td></td></tr></table>";
+    assert.deepEqual(pasteVisualAt(h, "Hello there", 6, html, ""),
+      { stored: "Hello Visual\tAudio<br>Wide<br>  shot\tthere", caret: { from: 31, to: 31 } });
+  } finally { h.writer.dispose(); }
+});
+
+const VISUAL_OWN_CELL ='Say <strong>hi</strong> to <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" ' +
+  'contenteditable="false">mug</span> <span class="cmt-anchor" data-cmt="c1">here</span><br>' +
+  'see <a href="https://example.com/" target="_blank" rel="noopener">site</a> <mark>now</mark>';
+
+test("a copied or cut Splitpage cell pastes into the middle of the Writer Visual box as before", { timeout: 5000 }, () => {
+  const copied = clipboardOfCell(fromHtml(VISUAL_OWN_CELL));
+  const cut = clipboardOfCell(fromHtml(VISUAL_OWN_CELL), { keepComments: true, nonce: "n1" });
+  const got = [copied, cut].map(clip => {
+    const h = harness();
+    try { return pasteVisualAt(h, "Hello there", 6, clip.html, clip.text); } finally { h.writer.dispose(); }
+  });
+  const caret = { from: 37, to: 37 };
+  assert.deepEqual(got, [
+    { stored: "Hello " + VISUAL_OWN_CELL.replace('<span class="cmt-anchor" data-cmt="c1">here</span>', "here") + "there", caret },
+    { stored: "Hello " + VISUAL_OWN_CELL + "there", caret }
+  ]);
 });
 
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {

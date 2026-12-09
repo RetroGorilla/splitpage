@@ -4,7 +4,7 @@ import type { Command, CommandOutcome } from "../../application/session/document
 import { beatPos, caretAt, comparePos, isCollapsed, logicalText, orderedRange, withinOneBeat } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import type { FlowDoc, FlowOutcome, FlowRange, FlowRow, FlowSelectionPair } from "../../core/flow/flow.ts";
-import { addComment, breakLine, deleteRange, insertCell } from "../../core/text/edits.ts";
+import { addComment, breakLine, deleteRange, insertCell, insertOnOwnLines } from "../../core/text/edits.ts";
 import type { MarkName, Run } from "../../core/text/runs.ts";
 import { createSurface } from "./flow-surface.ts";
 import type { FlowWriter, FlowWriterPorts, SharedReplay } from "./ports.ts";
@@ -158,18 +158,19 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       holder.innerHTML = data.getData("text/html");
       holder.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
       tidyClipboardHtml(holder);
-      layoutClipboardBlocks(holder);
+      const lines = layoutClipboardBlocks(holder);
       const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, () => data.getData("text/plain"));
       const piece = inheritOpenedTags(cell, selection, pasted.cell);
       const old = ports.decode(ports.storedHtml(cell.innerHTML));
       const line = piece === pasted.cell && !html && data.getData("text/plain") === "\n" ? breakLine(old, selection.from, selection.to) : null;
-      const next = line ?? insertCell(deleteRange(old, selection.from, selection.to), selection.from, piece);
+      const placed = !line && lines && pasted.text === null ? insertOnOwnLines(deleteRange(old, selection.from, selection.to), selection.from, piece, lines) : null;
+      const next = line ?? placed ?? insertCell(deleteRange(old, selection.from, selection.to), selection.from, piece);
       const restore = ports.visualBeforeWrite?.(cell);
       cell.innerHTML = toHtml(next.cell);
       ensureTrailingCaretSpot(cell);
-      const at = line?.pos ?? selection.from + cellLength(pasted.cell);
+      const at = line?.pos ?? placed?.end ?? selection.from + cellLength(pasted.cell);
       setCellSelection(cell, at, at);
       restore?.({ from: at, to: at });
     }

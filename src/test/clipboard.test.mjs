@@ -93,7 +93,7 @@ const BACKGROUND_CLIPBOARD_HTML = [
   ["matching named and numeric colours", '<p style="background:midnightblue">' +
     '<span style="background-color:#191970">plain</span></p>', "plain"],
   ["coloured containers", '<body style="background:red"><div style="background:green">plain ' +
-    '<table><tr><td style="background:blue">cell</td></tr></table></div></body>', "plain <br>cell"]
+    '<table><tr><td style="background:blue">cell</td></tr></table></div></body>', "plain<br>cell"]
 ];
 
 for (const [source, html, expected] of BACKGROUND_CLIPBOARD_HTML) {
