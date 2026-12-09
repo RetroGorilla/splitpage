@@ -836,7 +836,7 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
         hasDraft: hasDraft(tabId),
         held: !!(rec && rec.held),
         lastSeq: rec ? rec.lastSeq : null,
-        tombstoned: validTabId(tabId) && tombstones.has(tabId),
+        tombstoned: validTabId(tabId) && tombstones.has(activeDraftId(tabId)),
         previousSession,
         writes: stats.writes,
         failures: stats.failures,

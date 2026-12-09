@@ -212,6 +212,34 @@ test("the restored file keeps its path when startup reports untitled before the 
   assert.equal(h.reg.pathToTabId.get(pathKey(h.file)), owner.id);
 });
 
+test("a draft taken while another tab's read of the file fails is not told the file is open elsewhere", { timeout: 3000 }, async t => {
+  const h = harness(t);
+  const first = h.tab(T1, { kind: "file", absPath: h.file });
+  const second = h.tab(T2, { kind: "blank" });
+  const readFile = fsp.readFile;
+  const locked = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(fsp, "readFile", async (target, ...args) => {
+    if (target !== h.file || ++reads !== 1) return readFile(target, ...args);
+    reading.resolve();
+    await locked.promise;
+    throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+  });
+  const firstTake = h.take(first);
+  await reading.promise;
+  const secondTake = h.take(second);
+  await nextTurn();
+  locked.resolve();
+  const [firstTaken, secondTaken] = await Promise.all([firstTake, secondTake]);
+  assert.equal(firstTaken.fileProblem, "unreadable");
+  assert.equal(firstTaken.file, null);
+  assert.deepEqual(first.source, { kind: "blank" });
+  assert.equal(secondTaken.fileProblem, null);
+  assert.equal(secondTaken.file?.name, "script.splitpage");
+  assert.equal(h.reg.pathToTabId.get(pathKey(h.file)), T2);
+});
+
 test("both drafts of a deleted file report it missing and leave the file unclaimed", { timeout: 3000 }, async t => {
   const h = harness(t);
   const first = h.tab(T1, { kind: "file", absPath: h.file });

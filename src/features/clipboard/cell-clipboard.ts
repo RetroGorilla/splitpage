@@ -31,7 +31,7 @@ type PasteTarget = Pick<PasteRequest, "rowId" | "field"> & { rest: readonly Run[
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { cellLength, commentIds, normalizeCell } from "../../core/text/runs.ts";
 import { sliceCell } from "../../core/text/edits.ts";
-import { clipboardContent, clipboardEndsInBlock } from "../common/clipboard-blocks.ts";
+import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
@@ -165,6 +165,7 @@ function prepareHtml(html: string, opts?: ClipboardOptions) {
     if (el.parentNode) el.parentNode.removeChild(el);
   });
   tidyClipboardHtml(body);
+  layoutClipboardBlocks(body);
   const endsInBlock = clipboardEndsInBlock(body);
   return { html: body.innerHTML, media: media, lost: lost, attach: attach, endsInBlock: endsInBlock };
 }

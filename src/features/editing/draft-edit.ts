@@ -1,4 +1,5 @@
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
+import { layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { isDraftBox } from "./cell-page.ts";
 import { clamp, clampRange, deleteRange, insertCell, insertText, markThroughout, setMark } from "../../core/text/edits.ts";
@@ -325,6 +326,7 @@ export function pasteIntoDraft(box: Element, html: string, text: string, fromPas
   if (html && fromPaste) {
     const body = textPort.inertBody(html);
     tidyClipboardHtml(body);
+    layoutClipboardBlocks(body);
     source = body.innerHTML;
   }
   const clean = source ? textPort.sanitizeHtml(source) : "";

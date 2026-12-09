@@ -20,6 +20,7 @@ function restoreWith(t, windowTabs, drafts) {
   const reg = createTabRegistry({ pathKey, sharedScriptKey });
   const window = { id: windowId, activeTabId: null, tabIds: [] };
   const held = [];
+  const notices = [];
   const restore = createSessionRestore({
     desktopState: { read: () => ({ windows: [{ windowId, activeTabId: null, tabs: windowTabs(file) }] }) },
     draftsList: () => drafts(file, windowId),
@@ -40,16 +41,52 @@ function restoreWith(t, windowTabs, drafts) {
     payloadForSource: s => s && s.kind === "file" ? { kind: "open-file", absPath: s.absPath } : null,
     routeLaunchFile: () => {},
     argvFilesToOpen: [],
-    restoreNotice: { set() {} },
+    restoreNotice: { set: (tabId, skipped) => notices.push({ tabId, skipped }) },
     persistShellState: () => {}
   });
   restore.restoreSessionAtLaunch();
   const onFile = [...reg.tabs.values()].filter(tab => tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(file));
-  return { reg, window, held, file, onFile };
+  return { reg, window, held, notices, file, onFile };
 }
 
 const T1 = "1".repeat(32);
 const T2 = "2".repeat(32);
+const T3 = "3".repeat(32);
+
+test("a file that is gone is reported missing, and one that cannot be read is reported unreadable", t => {
+  const statSync = fs.statSync;
+  const lockedName = "locked.splitpage";
+  t.mock.method(fs, "statSync", (target, ...args) => {
+    if (path.basename(String(target)) !== lockedName) return statSync(target, ...args);
+    throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  });
+  const r = restoreWith(t,
+    file => [
+      { tabId: T1, source: { kind: "file", absPath: path.join(path.dirname(file), "gone.splitpage") }, lastKnownTitle: "" },
+      { tabId: T2, source: { kind: "file", absPath: path.join(path.dirname(file), lockedName) }, lastKnownTitle: "" }
+    ],
+    () => []);
+  assert.deepEqual(r.notices.map(notice => notice.skipped), [[
+    { name: "gone.splitpage", reason: "missing" },
+    { name: lockedName, reason: "unreadable" }
+  ]]);
+});
+
+test("a kept draft of a file that cannot be read keeps its link to the file", t => {
+  const statSync = fs.statSync;
+  t.mock.method(fs, "statSync", (target, ...args) => {
+    if (path.basename(String(target)) !== "script.splitpage") return statSync(target, ...args);
+    throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  });
+  const r = restoreWith(t,
+    file => [{ tabId: T3, source: { kind: "file", absPath: file }, lastKnownTitle: "" }],
+    file => [{ tabId: T3, status: "ok", filePath: file }]);
+  assert.deepEqual(r.onFile.map(tab => tab.id), [T3]);
+  assert.equal(r.reg.pathToTabId.get(pathKey(r.file)), T3);
+  assert.deepEqual(r.reg.tabs.get(T3).pendingPayload, { kind: "open-file", absPath: r.file });
+  assert.deepEqual(r.held, [T3]);
+  assert.deepEqual(r.notices, []);
+});
 
 for (const draftFirst of [false, true]) {
   test(`a kept draft of a file another tab restores comes back untitled${draftFirst ? ", even placed before that tab" : ""}`, t => {

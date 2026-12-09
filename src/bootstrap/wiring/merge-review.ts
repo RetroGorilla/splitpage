@@ -2,9 +2,11 @@ import { startLocalMerge as mountMergeReview } from "../../features/merge/local-
 import type { MergeReviewControl, MergeReviewMount, MergeReviewPorts } from "../../features/merge/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
-import { textMergeContext } from "./session-merge.ts";
+import { sessionMergePorts, textMergeContext } from "./session-merge.ts";
+import { mergeIncoming } from "../../application/session/merge-incoming.ts";
 import { migrateRows } from "../document-ports.ts";
 import { applyStashedWork } from "./recovery-owners.ts";
+import { mergeStates } from "./document-merge.ts";
 import { mergeBase } from "./session-owner.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
 import { homes as portHomes, place as portPlace } from "./ports/location.ts";
@@ -31,6 +33,12 @@ function mergeReviewPorts(): MergeReviewPorts {
     entry: { migrate: (raw) => migrateRows(raw) },
     files: { parse: (file, opts) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], opts) },
     recovery: { applyStashedWork: applyStashedWork },
+    merge: {
+      preview: (input) => {
+        const session = sessionMergePorts();
+        return mergeIncoming(input, session.isDocument, { entry: session.entry, merge: mergeStates });
+      }
+    },
     textMergeContext: (base, mine, theirs) => textMergeContext(base, mine, theirs)
   };
 }

@@ -1,0 +1,132 @@
+import "./_dom.mjs";
+import "./_copy-paste-mounted.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cellFromClipboard } from "../features/clipboard/cell-clipboard.ts";
+import { projection } from "../core/text/runs.ts";
+import { toHtml } from "../core/text/html.ts";
+
+const HEADINGS = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1">' +
+  '<h1 dir="ltr"><span>Cold open</span></h1><p dir="ltr"><span>We start here.</span></p></b>';
+const LIST = "<ul><li>Buy milk</li><li>Film intro</li></ul>";
+const TABLE = "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>C</td><td>D</td></tr></tbody></table>";
+
+test("pasted headings and paragraphs occupy separate lines", { timeout: 5000 }, () => {
+  assert.deepEqual(projection(cellFromClipboard(HEADINGS, "Cold open\nWe start here.").cell).split("\n").slice(0, 2),
+    ["Cold open", "We start here."]);
+  assert.equal(projection(cellFromClipboard("Intro<h2>Cold open</h2>", "").cell), "Intro\nCold open");
+});
+
+test("pasted list items occupy separate lines", { timeout: 5000 }, () => {
+  assert.equal(projection(cellFromClipboard(LIST, "Buy milk\nFilm intro").cell), "Buy milk\nFilm intro");
+  const docsList = '<ol><li dir="ltr"><p dir="ltr"><span>One</span></p></li>' +
+    '<li dir="ltr"><p dir="ltr"><span>Two</span></p></li></ol>';
+  assert.equal(projection(cellFromClipboard(docsList, "One\nTwo").cell), "One\nTwo");
+  const nested = "<ul><li>Buy milk<ul><li>Get oat milk</li></ul></li><li>Film intro</li></ul>";
+  assert.equal(projection(cellFromClipboard(nested, "").cell), "Buy milk\nGet oat milk\nFilm intro");
+  assert.equal(projection(cellFromClipboard("one<br><ul></ul>", "").cell), "one\n");
+});
+
+test("pasted table cells are tab-separated and rows occupy separate lines", { timeout: 5000 }, () => {
+  assert.equal(projection(cellFromClipboard(TABLE, "A\tB\nC\tD").cell), "A\tB\nC\tD");
+});
+
+const ONE_CELL_TABLE = "<table><tr><td>a</td></tr></table>";
+const TWO_CELL_TABLE = "<table><tr><td>a</td><td>b</td></tr></table>";
+const TABLE_BOUNDARIES = [
+  ["before a paragraph", TWO_CELL_TABLE + "<p>after</p>", "a\tb\nafter"],
+  ["between plain text", "before" + ONE_CELL_TABLE + "after", "before\na\nafter"],
+  ["before a heading", ONE_CELL_TABLE + "<h2>after</h2>", "a\nafter"],
+  ["before a list", ONE_CELL_TABLE + "<ul><li>after</li></ul>", "a\nafter"],
+  ["before a blockquote", ONE_CELL_TABLE + "<blockquote>after</blockquote>", "a\nafter"],
+  ["before plain text", ONE_CELL_TABLE + "after", "a\nafter"],
+  ["at the end", "before" + ONE_CELL_TABLE, "before\na"],
+  ["alone at the end", ONE_CELL_TABLE + "<!-- EndFragment -->\n", "a"],
+  ["before empty formatting at the end", ONE_CELL_TABLE + "<em></em>", "a"],
+  ["before another table", ONE_CELL_TABLE + TABLE, "a\nA\tB\nC\tD"],
+  ["inside a list item", "<ul><li>before" + ONE_CELL_TABLE + "after</li><li>next</li></ul>", "before\na\nafter\nnext"],
+  ["at the end of a list item", "<ul><li>" + ONE_CELL_TABLE + "</li><li>next</li></ul>", "a\nnext"],
+  ["between existing breaks", "<strong>before<br></strong>" + ONE_CELL_TABLE + "<br>after", "before\na\nafter"],
+  ["around a nested table", "before<table><tr><td>" + ONE_CELL_TABLE + "</td></tr></table>after", "before\na\nafter"],
+  ["after a nested table", "<table><tr><td>" + TWO_CELL_TABLE + "</td></tr></table><p>after</p>", "a\tb\nafter"],
+  ["at the end after a nested table", "before<table><tr><td>" + ONE_CELL_TABLE + "</td></tr></table>", "before\na"]
+];
+
+for (const [context, html, expected] of TABLE_BOUNDARIES) {
+  test("a pasted table separates lines " + context, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const WORD_PARAGRAPHS = '<html><body>\r\n<!--StartFragment-->\r\n\r\n<p class="MsoNormal">One<o:p></o:p></p>' +
+  '\r\n\r\n<p class="MsoNormal">Two<o:p></o:p></p>\r\n\r\n<!--EndFragment-->\r\n</body></html>';
+
+test("formatted Word and web paragraph markup does not add line-start spaces", { timeout: 5000 }, () => {
+  const cases = [
+    [WORD_PARAGRAPHS, "One\r\n\r\nTwo"],
+    ["<p>One</p>\n  <p>Two</p>\n", "One\nTwo"],
+    ["<div>\n  <div>One</div>\n  <div>Two</div>\n</div>", "One\nTwo"]
+  ];
+  for (const [html, plain] of cases) {
+    const lines = projection(cellFromClipboard(html, plain).cell).split("\n");
+    assert.deepEqual(lines.slice(0, 2), ["One", "Two"], html);
+  }
+});
+
+test("spacing between inline runs and nonbreaking spaces next to a block are kept", { timeout: 5000 }, () => {
+  assert.equal(projection(cellFromClipboard("<strong>One</strong>\n<em>two</em>", "").cell), "One two");
+  assert.equal(projection(cellFromClipboard("<p>three</p>&nbsp;<p>four</p>", "").cell), "three\n\u00a0four");
+});
+
+test("spaces between blocks are kept where the source preserves white space", { timeout: 5000 }, () => {
+  assert.equal(toHtml(cellFromClipboard('<div style="white-space:pre-wrap"><div>One</div>  <div>Two</div></div>', "").cell),
+    "One<br>  Two<br>");
+  assert.equal(toHtml(cellFromClipboard("<pre><p>One</p>  <p>Two</p></pre>", "").cell), "One<br>  Two<br>");
+});
+
+test("a heading or list item that ends in a line break does not add a blank line", { timeout: 5000 }, () => {
+  assert.equal(toHtml(cellFromClipboard("<h1>First<br></h1><p>Second</p>", "").cell), "First<br>Second");
+  assert.equal(toHtml(cellFromClipboard("<ul><li>First<br></li><li>Second</li></ul>", "").cell), "First<br>Second");
+});
+
+const DOCS_CELL = '<td style="border-left:solid #000000 1pt;border-right:solid #000000 1pt;border-bottom:solid #000000 1pt;' +
+  'border-top:solid #000000 1pt;vertical-align:top;padding:5pt 5pt 5pt 5pt;overflow:hidden;overflow-wrap:break-word;">';
+const docsParagraph = (text) => '<p dir="ltr" style="line-height:1.2;margin-top:0pt;margin-bottom:0pt;">' +
+  '<span style="font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:transparent;font-weight:400;' +
+  'font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;">' +
+  text + "</span></p>";
+const docsTable = (rows) => '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-5c1f2a3b-7fff-4e2d-8a90-1b2c3d4e5f60">' +
+  '<div dir="ltr" style="margin-left:0pt;" align="left"><table style="border:none;border-collapse:collapse;">' +
+  '<colgroup><col width="301" /><col width="301" /></colgroup><tbody>' +
+  rows.map(cells => '<tr style="height:0pt">' + cells.map(texts => DOCS_CELL + texts.map(docsParagraph).join("") + "</td>").join("") +
+    "</tr>").join("") + "</tbody></table></div></b>";
+
+const WORD_CELL = "<td width=312 valign=top style='width:233.75pt;border:solid windowtext 1.0pt;\r\n" +
+  "  mso-border-alt:solid windowtext .5pt;padding:0in 5.4pt 0in 5.4pt'>\r\n";
+const wordParagraph = (text) => "  <p class=MsoNormal style='margin-bottom:0in;line-height:normal'><span\r\n" +
+  "  lang=EN-US>" + text + "<o:p></o:p></span></p>\r\n";
+const wordTable = (rows) => '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+  'xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head>' +
+  '<meta http-equiv=Content-Type content="text/html; charset=utf-8"><meta name=ProgId content=Word.Document>' +
+  "<style><!-- p.MsoNormal {margin:0in;} --></style></head><body lang=EN-US style='tab-interval:.5in;word-wrap:break-word'>\r\n" +
+  "<!--StartFragment-->\r\n\r\n<table class=MsoTableGrid border=1 cellspacing=0 cellpadding=0\r\n" +
+  " style='border-collapse:collapse;border:none;mso-border-alt:solid windowtext .5pt;\r\n" +
+  " mso-yfti-tbllook:1184;mso-padding-alt:0in 5.4pt 0in 5.4pt'>\r\n" +
+  rows.map((cells, r) => ` <tr style='mso-yfti-irow:${r}'>\r\n` +
+    cells.map(texts => "  " + WORD_CELL + texts.map(wordParagraph).join("") + "  </td>\r\n").join("") + " </tr>\r\n").join("") +
+  "</table>\r\n\r\n<!--EndFragment-->\r\n</body>\r\n</html>";
+
+const PARAGRAPH_CELL_TABLES = [
+  ["plain HTML", "<table><tr><td><p>A</p></td><td><p>B</p></td></tr><tr><td><p>C</p></td><td><p>D</p></td></tr></table>",
+    "A\tB<br>C\tD"],
+  ["Google Docs", docsTable([[["A"], ["B"]], [["C"], ["D"]]]), "A\tB<br>C\tD"],
+  ["Word", wordTable([[["A"], ["B"]], [["C"], ["D"]]]), "A\tB<br>C\tD"],
+  ["Google Docs, two paragraphs in a cell", docsTable([[["A1", "A2"], ["B"]], [["C"], ["D"]]]), "A1<br>A2\tB<br>C\tD"],
+  ["Word, two paragraphs in a cell", wordTable([[["A1", "A2"], ["B"]], [["C"], ["D"]]]), "A1<br>A2\tB<br>C\tD"]
+];
+
+for (const [source, html, expected] of PARAGRAPH_CELL_TABLES) {
+  test(`a table with paragraph cells pastes one tab-separated line per row (${source})`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}

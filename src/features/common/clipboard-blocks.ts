@@ -34,7 +34,179 @@ export function clipboardEndsInBlock(body: Element): boolean {
     body.removeChild(last);
     last = body.lastChild;
   }
-  return !!(last && last.nodeType === 1 && ((last as Element).tagName === "P" || (last as Element).tagName === "DIV"));
+  if (last?.nodeType !== 1) return false;
+  const element = last as Element;
+  return /^(P|DIV|H[1-6]|LI)$/.test(element.tagName) ||
+    ((element.tagName === "UL" || element.tagName === "OL") && element.lastElementChild?.tagName === "LI");
+}
+
+type LineEdge = "empty" | "break" | "text";
+
+const BLOCKS = "div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, colgroup, thead, tbody, tfoot, tr, td, th";
+const BLOCK_TAG = /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|COLGROUP|THEAD|TBODY|TFOOT|TR|TD|TH)$/;
+const LINE_TAG = /^(DIV|P|H[1-6]|LI)$/;
+const HEADING_OR_ITEM = /^(H[1-6]|LI)$/;
+const CELL_TAG = /^(TD|TH)$/;
+const PRESERVED_TAG = /^(PRE|TEXTAREA|LISTING|XMP|PLAINTEXT)$/;
+const PRESERVED_STYLE = /white-space(?:-collapse)?\s*:\s*(?:pre|break-spaces|preserve)/i;
+
+function isFormattingSpace(node: Node): boolean {
+  return node.nodeType === 3 && /^[\t\n\f\r ]+$/.test(node.nodeValue ?? "");
+}
+
+function isBlock(node: Node | undefined): boolean {
+  return node?.nodeType === 1 && BLOCK_TAG.test((node as Element).tagName);
+}
+
+function isLaidOutTable(node: Node): node is HTMLTableElement {
+  return node.nodeType === 1 && (node as Element).tagName === "TABLE" && !(node as Element).closest("a");
+}
+
+function dropFormattingSpace(parent: Element, preserved: boolean): void {
+  const kids = Array.from(parent.childNodes);
+  const firstContent = kids.findIndex(node => node.nodeType === 1 || (node.nodeType === 3 && !isFormattingSpace(node)));
+  const startsWithBlock = isBlock(kids[firstContent]);
+  let afterBlock = false;
+  kids.forEach((node, index) => {
+    if (node.nodeType === 3) {
+      if (preserved || !isFormattingSpace(node)) afterBlock = false;
+      else if (afterBlock || (startsWithBlock && index < firstContent)) node.remove();
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const element = node as Element;
+    afterBlock = isBlock(element);
+    dropFormattingSpace(element, preserved || PRESERVED_TAG.test(element.tagName) ||
+      PRESERVED_STYLE.test(element.getAttribute("style") ?? ""));
+  });
+}
+
+function lineEdges(root: Element) {
+  const ends = new Map<Node, LineEdge>();
+  const starts = new Map<Node, LineEdge>();
+  function leaf(node: Node): LineEdge | null {
+    if (node.nodeType === 3) return node.nodeValue && !isFormattingSpace(node) ? "text" : "empty";
+    if (node.nodeType !== 1) return "empty";
+    const tag = (node as Element).tagName;
+    if (tag === "BR") return "break";
+    return tag === "IMG" ? "text" : null;
+  }
+  function contentEnd(parent: Node): LineEdge {
+    for (let node = parent.lastChild; node; node = node.previousSibling) {
+      const edge = endOf(node);
+      if (edge !== "empty") return edge;
+    }
+    return "empty";
+  }
+  function contentStart(parent: Node): LineEdge {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
+      const edge = startOf(node);
+      if (edge !== "empty") return edge;
+    }
+    return "empty";
+  }
+  function elementEnd(element: Element): LineEdge {
+    if (LINE_TAG.test(element.tagName)) return "break";
+    const inner = contentEnd(element);
+    return isLaidOutTable(element) && inner !== "empty" ? "text" : inner;
+  }
+  function elementStart(element: Element): LineEdge {
+    if (HEADING_OR_ITEM.test(element.tagName)) return "break";
+    const inner = contentStart(element);
+    if (isLaidOutTable(element)) return inner === "empty" ? "empty" : "break";
+    return LINE_TAG.test(element.tagName) && inner === "empty" ? "break" : inner;
+  }
+  function endOf(node: Node): LineEdge {
+    let edge = ends.get(node);
+    if (edge === undefined) {
+      edge = leaf(node) ?? elementEnd(node as Element);
+      ends.set(node, edge);
+    }
+    return edge;
+  }
+  function startOf(node: Node): LineEdge {
+    let edge = starts.get(node);
+    if (edge === undefined) {
+      edge = leaf(node) ?? elementStart(node as Element);
+      starts.set(node, edge);
+    }
+    return edge;
+  }
+  function before(node: Node): LineEdge {
+    for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) {
+      const edge = endOf(sibling);
+      if (edge !== "empty") return edge;
+    }
+    const parent = node.parentElement;
+    if (!parent || parent === root || CELL_TAG.test(parent.tagName)) return "empty";
+    const outer = before(parent);
+    return HEADING_OR_ITEM.test(parent.tagName) && outer === "text" ? "break" : outer;
+  }
+  function after(node: Node): LineEdge {
+    for (let sibling = node.nextSibling; sibling; sibling = sibling.nextSibling) {
+      const edge = startOf(sibling);
+      if (edge !== "empty") return edge;
+    }
+    const parent = node.parentElement;
+    if (!parent || parent === root || CELL_TAG.test(parent.tagName)) return "empty";
+    return LINE_TAG.test(parent.tagName) ? "break" : after(parent);
+  }
+  return { before, after, contentEnd, endOf };
+}
+
+function trimCellEnd(parent: Element): boolean {
+  for (let node = parent.lastChild; node;) {
+    const previous: ChildNode | null = node.previousSibling;
+    if (node.nodeType === 3 && !isFormattingSpace(node) && node.nodeValue) return true;
+    if (node.nodeType === 1) {
+      const element = node as Element;
+      const tag = element.tagName;
+      if (tag === "IMG" || tag === "TABLE") return true;
+      if (tag === "BR") {
+        element.remove();
+      } else if (tag === "P" || tag === "DIV") {
+        if (!trimCellEnd(element)) {
+          element.remove();
+        } else {
+          element.replaceWith(...Array.from(element.childNodes));
+          return true;
+        }
+      } else if (trimCellEnd(element)) {
+        return true;
+      }
+    }
+    node = previous;
+  }
+  return false;
+}
+
+export function layoutClipboardBlocks(body: Element): void {
+  if (!body.querySelector(BLOCKS)) return;
+  dropFormattingSpace(body, false);
+  const edges = lineEdges(body);
+  const lines = Array.from(body.querySelectorAll("h1, h2, h3, h4, h5, h6, li"), element => ({
+    element, lead: edges.before(element) === "text", trail: edges.contentEnd(element) !== "break" && edges.after(element) !== "empty"
+  }));
+  const tables = Array.from(body.querySelectorAll("table")).filter(isLaidOutTable).map(table => ({
+    table, filled: edges.endOf(table) !== "empty", lead: edges.before(table) === "text", trail: edges.after(table) === "text"
+  }));
+  const doc = body.ownerDocument;
+  lines.forEach(({ element, lead, trail }) => {
+    if (lead) element.prepend(doc.createElement("br"));
+    if (trail) element.append(doc.createElement("br"));
+  });
+  tables.forEach(({ table, filled, lead, trail }) => {
+    if (lead && filled) table.before(doc.createElement("br"));
+    if (trail && filled) table.after(doc.createElement("br"));
+    Array.from(table.rows).forEach((row, index) => {
+      const cells = Array.from(row.cells);
+      cells.forEach(cell => trimCellEnd(cell));
+      cells.forEach((cell, column) => {
+        if (column > 0) cell.prepend("\t");
+        else if (index > 0) cell.prepend(doc.createElement("br"));
+      });
+    });
+  });
 }
 
 export function clipboardContent(cell: Run[], endsInBlock: boolean, fallback: () => string): { cell: Run[]; text: string | null } {

@@ -95,3 +95,30 @@ test("panels: a window resize and a double click both apply the width as read no
   owner.dispose();
   h.window.close();
 });
+
+test("panels: a window narrowed during a drag gets the capped width applied on release, not only saved", () => {
+  const h = viewHarness();
+  let viewport = 1400;
+  const cap = (width: number) => (viewport <= 1180 ? Math.min(width, 348) : width);
+  const owner = mountPanels({ window: h.window, ports: {
+    ids, readWidth: () => 488, defaultWidth: () => 488,
+    clampWidth: (width) => cap(Math.max(280, Math.min(720, Math.round(width)))),
+    applyWidth: (id, width) => { h.log("apply")(id, width); h.el(id).style.setProperty("--panel-width", String(width)); },
+    saveWidth: h.log("save")
+  } });
+  h.el("comments-panel").hidden = false;
+  h.calls.length = 0;
+  h.fire(h.el("comments-panel-resize-handle"), "mousedown", { clientX: 100 });
+  h.fire(h.document, "mousemove", { clientX: 0 });
+  viewport = 1180;
+  h.fire(h.window, "resize");
+  h.fire(h.document, "mouseup");
+  assert.deepEqual(h.calls, [
+    { name: "apply", args: ["comments-panel", 588] },
+    { name: "save", args: ["comments-panel", 348] },
+    { name: "apply", args: ["comments-panel", 348] }
+  ]);
+  assert.equal(h.el("comments-panel").style.getPropertyValue("--panel-width"), "348");
+  owner.dispose();
+  h.window.close();
+});

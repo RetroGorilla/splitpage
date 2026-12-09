@@ -49,7 +49,9 @@ export function mountPanels(mount: { window: Window; ports: PanelsPorts }): { di
         end();
         if (!panel?.isConnected) return;
         const width = parseFloat(window.getComputedStyle(panel).getPropertyValue("--panel-width")) || ports.defaultWidth(id);
-        ports.saveWidth(id, ports.clampWidth(width, id));
+        const capped = ports.clampWidth(width, id);
+        ports.saveWidth(id, capped);
+        if (capped !== width) ports.applyWidth(id, capped);
       };
       drag.listen(document, "mousemove", move);
       drag.listen(document, "mouseup", up);

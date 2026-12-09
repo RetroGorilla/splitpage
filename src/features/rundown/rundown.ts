@@ -9,7 +9,7 @@ import { cssAttr } from "../common/dom.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { RundownControls } from "./actions.ts";
-import { lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
+import { lensFocusFit, lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
 import type { IndexRef } from "./lens-index.ts";
 import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
@@ -603,7 +603,8 @@ export function renderRundown(): void {
   }
 
   const current = state.currentRowId && rows.some(function (r) { return r.id === state.currentRowId; }) ? state.currentRowId : null;
-  const tabRow = current || (rows[0] as BeatRow).id;
+  const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
+  const tabRow = (keyed && rows.some(function (r) { return r.id === keyed; }) ? keyed : null) || current || (rows[0] as BeatRow).id;
   let html = "";
   blocks.forEach(function (b, i) {
     html += state.minimized
@@ -781,10 +782,10 @@ function slots(): number[] {
   return state.base.X as number[];
 }
 
-function lensTarget(): number[] {
+function lensTarget(): readonly number[] {
   if (!state.lens.on) return slots();
   const layout = (index: number, anchor: number): number[] => rundownLensIndex(slots(), index, anchor, lensOpts());
-  return state.lens.src === "focus" ? layout(state.lens.p, state.lens.a) :
+  return state.lens.src === "focus" ? lensFocusFit(state.lens.p, state.lens.a, layout, state.base.n, state.base.W) :
     lensIndexFit(state.lens.p, state.lens.a, layout, state.base.n, state.base.W);
 }
 

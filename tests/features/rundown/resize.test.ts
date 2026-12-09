@@ -335,6 +335,54 @@ test("Index keeps beat 6 under a stationary pointer after entering at 1297 and s
   assert.equal(beatAt(300), 6, "a repeated pointer event must preserve the anchor");
 });
 
+test("a keyboard-focused block stays inside the track at either end of the strip (#1894 item 7)", (t) => {
+  const doc = migrateRows({ rows: Array.from({ length: 20 }, (_, i) => ({
+    id: "k" + i, audioText: "Beat " + i, lengthSeconds: i % 2 ? 180 : 2
+  })) }, fakeMigration().ports);
+  const { resize, draw } = lensFixture(t, doc);
+  document.querySelector(".rundown-track")?.dispatchEvent(new window.Event("pointerleave"));
+  draw();
+  resize(1058);
+  draw();
+  const focus = (i: number): void => {
+    const block = blocks()[i] as HTMLElement;
+    t.mock.method(block, "matches", (selector: string) => selector === ":focus-visible");
+    block.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true }));
+    draw();
+  };
+  for (const i of [10, 0, 1, 0, 19, 18, 19, 0, 19]) {
+    focus(i);
+    const block = blocks()[i] as HTMLElement;
+    const left = px(block, "left"), right = left + px(block, "width");
+    assert.ok(left >= 0 && right <= 1058, "block " + (i + 1) + " is drawn at [" + left + ", " + right + "] in a 1058px track");
+    assert.ok(px(block, "width") >= 90, "block " + (i + 1) + " is still opened by the lens");
+  }
+});
+
+test("only one block is a Tab stop after a re-render while a block has keyboard focus (#1894 item 8)", (t) => {
+  const make = (shotAt: number): ValidatedDocument => migrateRows({ rows: Array.from({ length: 8 }, (_, i) => ({
+    id: "t" + i, audioText: "Beat " + i, lengthSeconds: 20, status: i === shotAt ? "shot" : "todo"
+  })) }, fakeMigration().ports);
+  const { source, resize } = setup(t, make(-1));
+  resize(800);
+  const key = (key: string): void => {
+    const at = document.activeElement as HTMLElement;
+    at.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+  };
+  (blocks()[0] as HTMLElement).focus();
+  key("ArrowRight");
+  key("ArrowRight");
+  key("ArrowRight");
+  assert.equal(document.activeElement, blocks()[3]);
+  source.replace(make(5));
+  renderRundown();
+  assert.equal(document.activeElement?.getAttribute("data-row"), "t3", "focus comes back to block 4");
+  key("ArrowRight");
+  assert.equal(document.activeElement?.getAttribute("data-row"), "t4");
+  const stops = blocks().filter((b) => b.tabIndex === 0).map((b) => b.getAttribute("data-row"));
+  assert.deepEqual(stops, ["t4"]);
+});
+
 test("Index keeps a held beat open while the pointer moves inside its expanded block", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { move, draw } = lensFixture(t);
