@@ -88,7 +88,7 @@ export async function sameFile(a: object, b: object): Promise<boolean> {
   }
 }
 
-export async function fileStamp(handle: object): Promise<string> {
+export async function fileVersion(handle: object): Promise<string> {
   const stat = (handle as { readonly stat?: unknown }).stat;
   try {
     if (typeof stat === "function") {

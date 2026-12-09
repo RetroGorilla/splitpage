@@ -206,7 +206,7 @@ function world(): World {
         return Promise.resolve(target.text === body && target.lastModified === lastModified);
       },
       same: (a, b) => Promise.resolve(a === b),
-      stamp: () => Promise.resolve("1:0"),
+      version: () => Promise.resolve("1:0"),
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename) => { w.downloads.push(filename); return Promise.resolve(true); } },

@@ -102,7 +102,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
           throw new Error("write failed");
         }
         return { lastModified: 10 };
-      }, holds: async () => true, same: async (a, b) => a === b, stamp: async () => "1:0", isAbort: () => false
+      }, holds: async () => true, same: async (a, b) => a === b, version: async () => "1:0", isAbort: () => false
     },
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
     saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, changes: saveChanges, unsaved: () => true,
