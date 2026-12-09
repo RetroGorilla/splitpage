@@ -1,4 +1,5 @@
 import { validLinkPassword } from "../../../../shared/link-password.ts";
+import type { NativeMembershipRecord } from "../../../../shared/native-replica.d.ts";
 import type { BrowserOwnerSharing } from "./browser-local-store.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
@@ -52,12 +53,15 @@ export function createBrowserOwnerSharing(request: typeof fetch = (...args) => f
         if (response.ok) return membership.linkPasswordRequired ? { ...membership, linkPasswordRequired: false } : membership;
         if (response.status !== 403) throw new Error("Could not check guest invitation.");
       }
+      const kept: { -readonly [K in keyof NativeMembershipRecord]: NativeMembershipRecord[K] } = { ...membership };
+      delete kept.guestLinkToken;
+      delete kept.linkPasswordRequired;
       const response = await send("GET", "/password", membership.token);
-      if (response.status === 404) return { role: membership.role, token: membership.token };
+      if (response.status === 404) return kept;
       if (!response.ok) throw new Error("Could not check link password.");
       const status = await response.json() as { required?: unknown } | null;
       if (typeof status?.required !== "boolean") throw new Error("Invalid link password status.");
-      return { role: membership.role, token: membership.token, linkPasswordRequired: status.required };
+      return { ...kept, linkPasswordRequired: status.required };
     }
     if (operation === "check-naming") {
       let editorsCanName: boolean | undefined;
