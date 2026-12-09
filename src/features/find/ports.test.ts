@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../../../tests/features/editing/jsdom.mjs";
-import { fakeDocument, fakeNotices, fakeFindNative, fakeFindPresent, fakeSharedCommands } from "../../../tests/features/fakes.ts";
+import { fakeDocument, fakeNotices, fakeFindNative, fakeFindPresent, fakeFindSelection, fakeSharedCommands } from "../../../tests/features/fakes.ts";
 import { fakeMigration } from "../../../tests/core/migrate-ports.ts";
 import { migrateRows } from "../../core/migrate.ts";
 import type { FindPorts } from "./ports.ts";
@@ -25,7 +25,7 @@ test("rules 73 and 88: Find bulk tagging and Split replace-all refuse once befor
     edits: { edit: fail, stamps: { clock: { nowIso: () => "now" }, editor: { name: () => "Editor" } } },
     text: { cellOf: () => [], scriptCellOf: () => [], inertBody: () => win.document.body, sanitizeHtml: String },
     shotHiding: () => ({ reveal: fail }), undo: { breakCoalescing: fail }, notices: notices.notices,
-    flags: { setFindOpen: () => {} }, options: { matchesCase: () => false }, bulkTag: fail, present: fakeFindPresent().present
+    flags: { setFindOpen: () => {} }, options: { matchesCase: () => false }, bulkTag: fail, present: fakeFindPresent().present, selection: fakeFindSelection()
   });
   try {
     for (const run of [runBulkTag, replaceAll]) {
@@ -71,7 +71,8 @@ test("find uses owner ports to reveal matches", () => {
     flags: { setFindOpen: (value) => { open = value; } },
     options: { matchesCase: () => false },
     bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 }),
-    present: presentation.present
+    present: presentation.present,
+    selection: fakeFindSelection()
   };
   const mounted = startFind(ports);
   mounted.openFindBar();
