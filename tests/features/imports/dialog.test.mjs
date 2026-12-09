@@ -5,6 +5,7 @@ import { URL } from "node:url";
 import { JSDOM } from "jsdom";
 import { mountImportDialog } from "../../../src/features/imports/imports.ts";
 import { parseImportRows, detectTwoColumnFormat } from "../../../src/adapters/formats/import-text.ts";
+import { createEditorSelection } from "../../../src/application/editing/selection.ts";
 
 function harness(storageDisabled = false) {
   const realm = new JSDOM(readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8"), { url: "https://splitpage.test/" }).window;
@@ -41,7 +42,8 @@ function harness(storageDisabled = false) {
     desktop: { running: () => true, openExternal: (url) => calls.push(url) },
     noteEdit: () => calls.push("noteEdit"),
     stampRow: (row) => { row.updatedBy = "Adam"; calls.push("stamp"); },
-    mode: { touched: () => false, reset: () => {} }
+    mode: { touched: () => false, reset: () => {} },
+    selection: createEditorSelection({ epoch: () => 0, order: () => [], keys: () => [] })
   };
   const controls = mountImportDialog(ports, realm);
   const el = (id) => realm.document.getElementById(id);
@@ -59,6 +61,19 @@ test("import dialog mounts without the app and replaces through one command afte
     assert.deepEqual(h.calls.slice(0, 2), ["Before replacing rows on import", "import-replace-rows"]);
     assert.equal(h.el("import-modal").hidden, true);
     assert.equal(h.doc.rows[0].updatedBy, "Adam");
+  } finally { h.controls.dispose(); h.realm.close(); }
+});
+
+test("closing the paste dialog gives the keyboard back to what opened it", () => {
+  const h = harness();
+  try {
+    const opener = h.el("btn-file");
+    opener.focus();
+    h.controls.openImportModal();
+    assert.equal(h.realm.document.activeElement, h.el("import-textarea"));
+    h.controls.closeImportModal();
+    assert.equal(h.el("import-modal").hidden, true);
+    assert.equal(h.realm.document.activeElement, opener);
   } finally { h.controls.dispose(); h.realm.close(); }
 });
 

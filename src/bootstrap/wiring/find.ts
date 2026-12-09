@@ -1,7 +1,7 @@
 import { closeWorkspace } from "./ports/workspace.ts";
 import type { ActionDefinition } from "../../application/actions.ts";
 import { documentReader as portDocument, refresh } from "./ports/document.ts";
-import { edits as portEdits, undoControl as portUndo } from "./ports/editing.ts";
+import { edits as portEdits, selection as portSelection, undoControl as portUndo } from "./ports/editing.ts";
 import { text as portText } from "./ports/text.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { findOptions, flags as portFlags } from "./ports/preferences.ts";
@@ -37,6 +37,7 @@ export function mountFindFeature(): FindControls {
       flags: portFlags,
       options: findOptions,
       bulkTag: bulkTagRows,
+      selection: portSelection,
       present: {
         isOpen: prompterState.isOpen,
         setSearching: (value, dismiss) => prompterControls()?.setSearching(value, dismiss),

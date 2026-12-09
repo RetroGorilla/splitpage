@@ -6,6 +6,8 @@ import { importRowsCommand } from "../../application/commands/import-rows.ts";
 import { escapeHtml, truncateForPreview } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
+import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
+import type { HeldFocus } from "../common/held-focus.ts";
 
 let ports: ImportDialogPorts | null = null;
 let window: Window | null = null, document: Document | null = null;
@@ -158,8 +160,10 @@ function captureImportPreview() {
 
 let importDecodes = 0;
 let importOperation: ReturnType<ImportDialogPorts["ownership"]["capture"]> | null = null;
+let importReturnFocus: HeldFocus | null = null;
 
 function openImportModal(opts?: ImportDialogOptions) {
+  if (((document as Document).getElementById("import-modal") as HTMLElement).hidden) importReturnFocus = holdFocus(document as Document, (ports as ImportDialogPorts).selection);
   importModalEpoch++;
   importIntoNewDocument = (opts && typeof opts.intoNewDocument === "function") ? opts.intoNewDocument : null;
   importOperation = importIntoNewDocument ? null : captureOperation();
@@ -179,9 +183,14 @@ function openImportModal(opts?: ImportDialogOptions) {
 
 function closeImportModal() {
   importModalEpoch++;
-  ((document as Document).getElementById("import-modal") as HTMLElement).hidden = true;
+  const modal = (document as Document).getElementById("import-modal") as HTMLElement;
+  const shown = !modal.hidden;
+  modal.hidden = true;
   importIntoNewDocument = null;
   importOperation = null;
+  const back = importReturnFocus;
+  importReturnFocus = null;
+  if (shown) returnHeldFocus(document as Document, (ports as ImportDialogPorts).selection, back);
 }
 
 function importAsked() {
@@ -366,6 +375,7 @@ export function mountImportDialog(next: ImportDialogPorts, realm = globalThis.wi
       importDecodes++;
       importIntoNewDocument = null;
       importOperation = null;
+      importReturnFocus = null;
       pendingFileRows = null;
       pendingFileName = "";
       ports = null;

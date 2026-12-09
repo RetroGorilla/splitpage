@@ -11,6 +11,7 @@ import type { DocumentRow } from "../../core/document/validated.ts";
 import type { ImportIntoNewDocument } from "../../application/formats/import-formats.ts";
 import type { LocalFileOpening } from "../../application/transitions/local-files-ports.ts";
 import type { DocumentSource } from "../../application/transitions/sources.ts";
+import type { HeldFocusSelection } from "../common/held-focus.ts";
 
 export interface ImportDialogPorts {
   readonly document: Pick<DocumentReader, "read">;
@@ -24,6 +25,7 @@ export interface ImportDialogPorts {
   readonly noteEdit: StandaloneDocumentSession["noteEdit"];
   readonly stampRow: (row: DocumentRow) => void;
   readonly mode: Pick<ImportMode, "touched" | "reset">;
+  readonly selection: HeldFocusSelection;
 }
 
 export interface ImportDialogOptions {
