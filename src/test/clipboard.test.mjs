@@ -319,3 +319,21 @@ for (const [source, html, expected] of WORD_COMMENT_PASTES) {
     assert.equal(projection(cellFromClipboard(html, expected).cell), expected);
   });
 }
+
+test("a Word comment written in upper case with spaces is still left out", { timeout: 5000 }, () => {
+  const html = '<p class=MsoNormal>Hello world</p><div style="MSO-ELEMENT: Comment-List"><div style="MSO-ELEMENT : COMMENT">' +
+    "<p class=MsoCommentText>Reviewer note</p></div></div>";
+  assert.equal(projection(cellFromClipboard(html, "").cell), "Hello world");
+});
+
+const NOT_WORD_COMMENTS = [
+  ["a web page span named like a Word comment", '<p>Read <span class="msocomtxt">this note</span> now</p>', "Read this note now"],
+  ["a Google Docs link named like a Word comment anchor", '<meta charset="utf-8"><b style="font-weight:normal;" ' +
+    'id="docs-internal-guid-1"><p dir="ltr"><a class="msocomanchor" href="https://example.com/">Example</a></p></b>', "Example"]
+];
+
+for (const [source, html, expected] of NOT_WORD_COMMENTS) {
+  test(`${source} keeps its text`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
