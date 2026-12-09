@@ -34,6 +34,8 @@ wait document.querySelector('#rows .row[data-id="r2"] [data-action="add-section"
 click #rows .row[data-id="r2"] [data-action="add-section"]
 press Invisible creation
 eval window.detached=document.querySelector('.section-rename');window.__renderTest.render();true
+expect detached.isConnected && detached.nextElementSibling.getAttribute('data-id') === 'r2' && document.activeElement === detached.querySelector('input')
+eval detached.remove();true
 expect !detached.isConnected && !document.querySelector('#rows .section-rename')
 click #doc-title
 eval detached.requestSubmit();U.flush();true
