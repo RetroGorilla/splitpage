@@ -228,6 +228,147 @@ test("case-only, partial deletion, removing all words and Escape use the occurre
   assert.match(currentDocument().rows[0].audioText, />AT</);
 });
 
+function retype(words) {
+  const opened = document.querySelector("#rows [data-tag-editing]");
+  assert.ok(opened, "the emptied mention is still open");
+  assert.equal(opened.getAttribute("contenteditable"), "true");
+  assert.equal(opened.textContent.split(String.fromCharCode(0x200b)).join(""), "");
+  opened.textContent = words;
+  opened.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words }));
+}
+
+function cutAll(edit) {
+  const transfer = new Map();
+  const event = new window.Event("cut", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: f => transfer.get(f), setData: (f, text) => transfer.set(f, text) } });
+  document.getSelection().selectAllChildren(edit.tag);
+  assert.equal(edit.cell.dispatchEvent(event), false);
+  return transfer.get("text/plain");
+}
+
+test("cutting or deleting a mention's whole text keeps Edit tag open, so a replacement name can be typed", { timeout: 5000 }, () => {
+  openMentions();
+  const before = bytes(), shown = content();
+  let edit = editMention();
+  assert.equal(cutAll(edit), "Hat");
+  assert.equal(bytes(), before, "nothing is written while the edit is open");
+  retype("Cap");
+  edit.done();
+  assert.equal(currentDocument().productionTags[0].name, "Cap");
+  assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Cap"));
+  assert.match(currentDocument().rows[0].audioText, />Cap</);
+  undoOwner().flush();
+  assert.equal(undoOwner().undo().ok, true);
+  assert.deepEqual(content(), shown, "one undo step puts it all back");
+
+  openMentions();
+  const reopened = bytes();
+  edit = editMention();
+  edit.tag.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" }));
+  edit.tag.remove();
+  edit.cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  assert.equal(bytes(), reopened);
+  retype("Beanie");
+  edit.done();
+  assert.equal(currentDocument().productionTags[0].name, "Beanie");
+  assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Beanie"));
+
+  openMentions();
+  edit = editMention();
+  edit.input("", "deleteContentBackward");
+  assert.equal(edit.cell.querySelector("[data-tag-editing]"), edit.tag, "a mention emptied in place stays open");
+  edit.input("Scarf");
+  edit.done();
+  assert.equal(currentDocument().productionTags[0].name, "Scarf");
+
+  openMentions();
+  edit = editMention();
+  cutAll(edit);
+  const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { getData: f => (f === "text/plain" ? "Cap" : "") } });
+  assert.equal(edit.cell.dispatchEvent(paste), false);
+  edit.done();
+  assert.equal(currentDocument().productionTags[0].name, "Cap", "a name pasted into the emptied mention renames the item");
+  assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Cap"));
+
+  openMentions();
+  edit = editMention();
+  cutAll(edit);
+  edit.done();
+  assert.equal(currentDocument().rows[0].visualText, "", "a mention still empty when the edit finishes is removed");
+  assert.equal(currentDocument().productionTags[0].name, "Hat");
+});
+
+test("emptying one of two touching mentions of one item removes it and leaves the other exactly as stored", { timeout: 5000 }, () => {
+  const bold = hat("<strong>Hat</strong>");
+  for (const pair of [[hat(), hat()], [bold, hat()], [hat(), bold]]) {
+    for (const which of [0, 1]) {
+      for (const how of ["browser", "cut"]) {
+        const about = JSON.stringify({ pair, which, how });
+        openMentions([[pair.join(""), ""]]);
+        const before = content();
+        const sizes = undoOwner().sizes();
+        const edit = editMention("#rows .visual-cell .tag-anchor:nth-of-type(" + (which + 1) + ")");
+        if (how === "cut") cutAll(edit);
+        else {
+          edit.tag.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" }));
+          edit.tag.remove();
+          edit.cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+        }
+        edit.done();
+        undoOwner().flush();
+        assert.equal(document.querySelector("#rows [data-tag-editing]"), null, about);
+        assert.equal(currentDocument().rows[0].visualText, pair[1 - which], about);
+        assert.deepEqual(currentDocument().productionTags.map(item => item.name), ["Hat"], about);
+        assert.equal(undoOwner().sizes().undo, sizes.undo + 1, about);
+        assert.equal(undoOwner().undo().ok, true, about);
+        assert.deepEqual(content(), before, about);
+      }
+    }
+  }
+});
+
+test("emptying a mention inside a ruled mention is refused, leaving both; inside a Music/SFX mention it is removed", { timeout: 5000 }, (t) => {
+  const items = [{ cat: "prop", name: "Tom's van" }, { cat: "cast", name: "Tom" }];
+  openMentions([[tagSpan("prop", "Tom's van", tagSpan("cast", "Tom") + "'s van"), ""]], items);
+  const seen = t.mock.method(notices, "show", () => {});
+  const before = bytes();
+  const sizes = undoOwner().sizes();
+  const edit = editMention('#rows [data-tag-cat="cast"]');
+  edit.input("", "deleteContentBackward");
+  edit.done();
+  undoOwner().flush();
+  assert.equal(bytes(), before);
+  assert.deepEqual(undoOwner().sizes(), sizes);
+  assert.deepEqual(seen.mock.calls.at(-1).arguments, ["Give the label a name first.", "warn"]);
+  openMentions([[tagSpan("sound", "Tom's song", tagSpan("cast", "Tom") + "'s song"), ""]], [{ cat: "sound", name: "Tom's song" }, items[1]]);
+  const free = editMention('#rows [data-tag-cat="cast"]');
+  free.input("", "deleteContentBackward");
+  free.done();
+  assert.equal(currentDocument().rows[0].visualText, tagSpan("sound", "Tom's song", "'s song"));
+});
+
+test("spaces typed into a mention give the name the Production rename box stores, and the mention reads it", { timeout: 5000 }, () => {
+  openMentions();
+  assert.equal(renameTag("prop", "Hat", "Blue  mug", { run: edits.edit, stamps: edits.stamps, renames: (tag, to) => renameRewrites(text, tag, to) }), true);
+  const production = content();
+  openMentions();
+  let edit = editMention();
+  edit.tag.innerHTML = "Blue&nbsp; mug";
+  edit.tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: " " }));
+  edit.done();
+  assert.deepEqual(content(), production);
+  for (const [typed, name] of [["&nbsp;Cap&nbsp;", "Cap"], ["Hat&nbsp;", "Hat"], [" Hat", "Hat"]]) {
+    openMentions();
+    edit = editMention();
+    edit.tag.innerHTML = typed;
+    edit.tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: " " }));
+    edit.done();
+    assert.equal(currentDocument().productionTags[0].name, name, typed);
+    assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", name), typed);
+  }
+});
+
 test("Edit tag uses Production's inner-label placement and also renames the enclosing ruled item", { timeout: 5000 }, () => {
   openMentions(kitchenRows, peopleAndPlaces);
   let edit = editMention();

@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RULED_TAG_CATEGORY_IDS, TAG_CATEGORY_IDS, isRuledTagCategory } from "../../../src/core/document/tags.ts";
+import { RULED_TAG_CATEGORY_IDS, TAG_CATEGORY_IDS, isRuledTagCategory, normalizeTagName } from "../../../src/core/document/tags.ts";
+import { renameRegistryTag } from "../../../src/core/production/records.ts";
 import { occurrenceNameEdit, renameTagCascade, renameTagWords } from "../../../src/core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameCascade, TagRenameCell } from "../../../src/core/production/tag-rename.ts";
-import { retagCell } from "../../../src/core/production/tags.ts";
+import { registryEntry, retagCell } from "../../../src/core/production/tags.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../src/core/text/runs.ts";
@@ -44,6 +45,11 @@ test("an edited mention proposes a name only when its words change beyond the ma
   assert.deepEqual(occurrenceNameEdit("Mug", " ", "Mug"), { refused: "blank" });
   assert.deepEqual(occurrenceNameEdit("Mug", "🧢".repeat(80), "Mug"), { name: "🧢".repeat(80) });
   assert.deepEqual(occurrenceNameEdit("Mug", "🧢".repeat(81), "Mug"), { refused: "long" });
+});
+
+test("an edited mention's no-break spaces name the item with the plain spaces the rename box holds", { timeout: 1000 }, () => {
+  assert.deepEqual(occurrenceNameEdit("Hat", "Blue\xa0 mug", "Hat"), { name: "Blue  mug" });
+  assert.deepEqual(occurrenceNameEdit("Hat", "\xa0Cap\xa0", "Hat"), { name: "Cap" });
 });
 
 test("a rename rewrites every mention's words to the new name and counts them", () => {
@@ -287,6 +293,24 @@ test("refused, naming the outer label, when the outer's new name is already anot
     { why: "taken", label: { cat: "location", name: "Maya's kitchen" }, other: { cat: "cast", name: "Maya" }, to: "Maya Lopez's kitchen" });
 });
 
+test("an outer may take a name the same cascade renames away, which is renamed first; a name that stays taken still refuses", { timeout: 1000 }, () => {
+  const van = "t:prop:Tom's van", rays = "t:prop:Tom Ray's van";
+  const a = [nested(van, "t:cast:Tom", "Tom"), T("'s van", { tag: van })];
+  const b = [nested(rays, "t:cast:Tom", "Tom"), T(" Ray's van", { tag: rays })];
+  const items = [{ cat: "prop", name: "Tom's van" }, { cat: "prop", name: "Tom Ray's van" }, { cat: "cast", name: "Tom" }];
+  const freed = "t:prop:Tom Ray's van", longer = "t:prop:Tom Ray Ray's van";
+  for (const order of [[a, b], [b, a]]) {
+    const out = cascaded(order.map(c => normalizeCell(c)), items, "cast", "Tom", "Tom Ray");
+    assert.deepEqual(out.steps, [{ cat: "prop", from: "Tom Ray's van", to: "Tom Ray Ray's van" }, { cat: "prop", from: "Tom's van", to: "Tom Ray's van" }]);
+    const cellOf = (cell: Run[]) => out.cells[order.indexOf(cell)];
+    assert.deepEqual(cellOf(a), normalizeCell([nested(freed, "t:cast:Tom Ray", "Tom Ray"), T("'s van", { tag: freed })]));
+    assert.deepEqual(cellOf(b), normalizeCell([nested(longer, "t:cast:Tom Ray", "Tom Ray"), T(" Ray's van", { tag: longer })]));
+  }
+  const plain = [T("Tom Ray's van", { tag: rays })];
+  assert.deepEqual(refused([a, plain], items, "cast", "Tom", "Tom Ray"),
+    { why: "taken", label: { cat: "prop", name: "Tom's van" }, other: { cat: "cast", name: "Tom" }, to: "Tom Ray's van" });
+});
+
 test("two outers around one inner both follow, and a label spelled another way is the same outer, renamed once", () => {
   const cells = [kitchenOf("Maya"), kitchenOf("Maya", "'s Kitchen", "t:location:MAYA's  Kitchen ")];
   assert.deepEqual(cascaded(cells, KITCHEN_ITEMS, "cast", "Maya", "Mia").steps, [{ cat: "location", from: "Maya's kitchen", to: "Mia's kitchen" }]);
@@ -358,6 +382,22 @@ test("review 4: a case-only rename refuses while an outer mention reads differen
   assert.deepEqual(spaced.cells[0], normalizeCell([nested("t:location:MAYA's kitchen", "t:cast:MAYA", "Maya"), T("'s  kitchen", { tag: "t:location:MAYA's kitchen" })]));
 });
 
+test("an outer mention equal to its name only under a length-changing case fold still lets the outer follow", { timeout: 1000 }, () => {
+  const dotted = "i" + String.fromCharCode(0x307) + "stanbul", capital = String.fromCharCode(0x130) + "STANBUL";
+  assert.equal(capital.toLowerCase(), dotted, "the fold changes length");
+  const name = "Tom's " + dotted + " flat", outer = "t:location:" + name;
+  const first = [nested(outer, "t:cast:Tom", "Tom"), T("'s " + capital + " flat", { tag: outer })];
+  const items = [{ cat: "location", name: name }, { cat: "cast", name: "Tom" }];
+  const out = cascaded([first].map(c => normalizeCell(c)), items, "cast", "Tom", "Ray");
+  assert.deepEqual(out.steps, [{ cat: "location", from: name, to: "Ray's " + dotted + " flat" }]);
+  const to = "t:location:Ray's " + dotted + " flat";
+  assert.deepEqual(out.cells[0], normalizeCell([nested(to, "t:cast:Ray", "Ray"), T("'s " + capital + " flat", { tag: to })]));
+  const later = dotted + " Tom's flat", laterId = "t:location:" + later;
+  const after = [T(capital + " ", { tag: laterId }), nested(laterId, "t:cast:Tom", "Tom"), T("'s flat", { tag: laterId })];
+  const moved = cascaded([after].map(c => normalizeCell(c)), [{ cat: "location", name: later }, { cat: "cast", name: "Tom" }], "cast", "Tom", "Ray");
+  assert.deepEqual(moved.steps, [{ cat: "location", from: later, to: dotted + " Ray's flat" }]);
+});
+
 test("when every mention puts the inner label on the same later or partial word, the outer name changes there", () => {
   const van = "t:prop:Tom and Tom's van";
   const second = [T("Tom and ", { tag: van }), nested(van, "t:cast:Tom", "Tom"), T("'s van", { tag: van })];
@@ -370,6 +410,68 @@ test("when every mention puts the inner label on the same later or partial word,
   const first = [nested(van, "t:cast:Tom", "Tom"), T(" and Tom's van", { tag: van })];
   assert.equal(refused([first, second], [{ cat: "prop", name: "Tom and Tom's van" }, { cat: "cast", name: "Tom" }], "cast", "Tom", "Ray").why, "unclear",
     "mentions that disagree on the place still refuse");
+});
+
+test("a cascade whose case-only step lands on the name another step takes is refused as taken, in either cell order", { timeout: 1000 }, () => {
+  const cast = "ΝΙΚΟΣ", shouted = "ΝΙΚΟΣ'S BAR", quiet = "νικος's bar";
+  const loud = [nested("t:location:" + shouted, "t:cast:" + cast, cast), T("'S BAR", { tag: "t:location:" + shouted })];
+  const soft = [nested("t:location:" + quiet, "t:cast:" + cast, "νικος"), T("'s bar", { tag: "t:location:" + quiet })];
+  const items = [{ cat: "cast", name: cast }, { cat: "location", name: shouted }, { cat: "location", name: quiet }];
+  assert.equal(normalizeTagName("νικοσ'S BAR"), normalizeTagName("νικοσ's bar"), "both outers would end on one name");
+  for (const order of [[soft, loud], [loud, soft]]) {
+    assert.equal(refused(order, items, "cast", cast, "νικοσ").why, "taken");
+  }
+});
+
+test("an accepted cascade keeps every item and leaves no two items of one category with one name, over generated registries", { timeout: 10000 }, () => {
+  let seed = 2068;
+  const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pick = <V>(list: readonly V[]): V => list[Math.floor(next() * list.length)] as V;
+  const dotted = "i" + String.fromCharCode(0x307) + "stanbul";
+  const leaves = ["ΝΙΚΟΣ", "Νικος", "Tom", "TOM", dotted, String.fromCharCode(0x130) + "STANBUL", "Straße"];
+  const suffixes = ["'S BAR", "'s bar", "'s van", " VAN"];
+  const targets = ["νικοσ", "Νικοσ", "Tom Ray", "tom", "Ray", "istanbul", "STRASSE"];
+  const keyOf = (cat: string, name: string) => cat + " " + normalizeTagName(name);
+  let accepted = 0, refusedCount = 0;
+  for (let n = 0; n < 600; n++) {
+    const leaf = pick(leaves);
+    const spellings = [leaf, leaf.toUpperCase(), leaf.toLowerCase()].filter(s => normalizeTagName(s) === normalizeTagName(leaf));
+    const registry: { id: string; cat: string; name: string }[] = [{ id: "i0", cat: "cast", name: leaf }];
+    const has = (cat: string, name: string) => registry.some(r => keyOf(r.cat, r.name) === keyOf(cat, name));
+    const cellsOut: Run[][] = [];
+    for (let k = 0, count = 1 + Math.floor(next() * 3); k < count; k++) {
+      const cat = pick(["location", "prop"]), spelling = pick(spellings), suffix = pick(suffixes), name = spelling + suffix;
+      if (has(cat, name)) continue;
+      registry.push({ id: "i" + registry.length, cat: cat, name: name });
+      cellsOut.push(normalizeCell([nested("t:" + cat + ":" + name, "t:cast:" + leaf, spelling), T(suffix, { tag: "t:" + cat + ":" + name })]));
+    }
+    if (next() < 0.5) {
+      const cat = pick(["location", "prop"]), name = pick(targets) + pick(suffixes);
+      if (!has(cat, name)) registry.push({ id: "i" + registry.length, cat: cat, name: name });
+    }
+    if (next() < 0.3) {
+      const name = pick(targets);
+      if (!has("cast", name)) registry.push({ id: "i" + registry.length, cat: "cast", name: name });
+    }
+    const cellsIn: Run[][] = [];
+    while (cellsOut.length) cellsIn.push(...cellsOut.splice(Math.floor(next() * cellsOut.length), 1));
+    const target = pick([...targets, leaf.toUpperCase(), leaf.toLowerCase()]);
+    const into = registry.find(r => r.id !== "i0" && keyOf(r.cat, r.name) === keyOf("cast", target));
+    const out = renameTagCascade(cellsIn, registry, "cast", leaf, into ? into.name : target);
+    if ("blocked" in out) { refusedCount++; continue; }
+    accepted++;
+    const live = { productionTags: registry.map(r => ({ ...r, owner: "", notes: "", status: "needed" as const })), brollShots: [] };
+    renameRegistryTag(live, "cast", leaf, into ? into.name : target);
+    for (const step of out.steps) {
+      assert.ok(registryEntry(live.productionTags, step.cat, step.from), JSON.stringify({ registry, step }));
+      renameRegistryTag(live, step.cat, step.from, step.to);
+    }
+    const about = JSON.stringify({ registry, target, steps: out.steps });
+    assert.equal(live.productionTags.length, registry.length - (into ? 1 : 0), about);
+    const keys = live.productionTags.map(r => keyOf(r.cat, r.name));
+    assert.equal(new Set(keys).size, keys.length, about);
+  }
+  assert.ok(accepted > 100 && refusedCount > 10, accepted + " accepted, " + refusedCount + " refused");
 });
 
 test("a cycle of two items each inside the other is refused, not followed forever", () => {
