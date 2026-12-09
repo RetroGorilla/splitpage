@@ -49,12 +49,15 @@ export function createTagOccurrenceEditor(ports: {
   function reopenEmpty(current: Editing, at: number): boolean {
     if (!current.draft || !current.cell.isConnected) return false;
     const cat = current.tag.getAttribute("data-tag-cat"), name = current.tag.getAttribute("data-tag-name");
-    current.cell.innerHTML = current.draft.emptied(current.cell, at);
-    ensureTrailingCaretSpot(current.cell);
-    const tag = Array.from(current.cell.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
+    const holder = current.cell.ownerDocument.createElement("div");
+    holder.innerHTML = current.draft.emptied(current.cell, at);
+    // why: a mention touching another of its item merges with it in stored text; the cell then stays as it is
+    const tag = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
       candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
-      domToPos(current.cell, candidate, 0) === at && !(candidate.textContent ?? "").trim());
+      domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
     if (!tag) return false;
+    current.cell.replaceChildren(...holder.childNodes);
+    ensureTrailingCaretSpot(current.cell);
     current.tag = tag;
     tag.setAttribute("data-tag-editing", "");
     tag.setAttribute("contenteditable", "true");
@@ -262,7 +265,7 @@ export function createTagOccurrenceEditor(ports: {
       const current = editing;
       if (!current?.draft || !current.cell.contains(event.target as Node) || (event as InputEvent).isComposing) return;
       // why: an emptied mention stays open for a replacement name, even where the browser dropped its empty element
-      if (!current.tag.isConnected) { if (current.at !== null && reopenEmpty(current, current.at)) refresh(); }
+      if (!current.tag.isConnected) { if (current.at !== null) reopenEmpty(current, current.at); refresh(); }
       else if (!current.tag.textContent) holdEmpty(current);
     }, true);
 

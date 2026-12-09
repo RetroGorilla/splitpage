@@ -299,6 +299,35 @@ test("cutting or deleting a mention's whole text keeps Edit tag open, so a repla
   assert.equal(currentDocument().productionTags[0].name, "Hat");
 });
 
+test("emptying one of two touching mentions of one item removes it and leaves the other exactly as stored", { timeout: 5000 }, () => {
+  const bold = hat("<strong>Hat</strong>");
+  for (const pair of [[hat(), hat()], [bold, hat()], [hat(), bold]]) {
+    for (const which of [0, 1]) {
+      for (const how of ["browser", "cut"]) {
+        const about = JSON.stringify({ pair, which, how });
+        openMentions([[pair.join(""), ""]]);
+        const before = content();
+        const sizes = undoOwner().sizes();
+        const edit = editMention("#rows .visual-cell .tag-anchor:nth-of-type(" + (which + 1) + ")");
+        if (how === "cut") cutAll(edit);
+        else {
+          edit.tag.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" }));
+          edit.tag.remove();
+          edit.cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+        }
+        edit.done();
+        undoOwner().flush();
+        assert.equal(document.querySelector("#rows [data-tag-editing]"), null, about);
+        assert.equal(currentDocument().rows[0].visualText, pair[1 - which], about);
+        assert.deepEqual(currentDocument().productionTags.map(item => item.name), ["Hat"], about);
+        assert.equal(undoOwner().sizes().undo, sizes.undo + 1, about);
+        assert.equal(undoOwner().undo().ok, true, about);
+        assert.deepEqual(content(), before, about);
+      }
+    }
+  }
+});
+
 test("emptying a mention inside a ruled mention is refused, leaving both; inside a Music/SFX mention it is removed", { timeout: 5000 }, (t) => {
   const items = [{ cat: "prop", name: "Tom's van" }, { cat: "cast", name: "Tom" }];
   openMentions([[tagSpan("prop", "Tom's van", tagSpan("cast", "Tom") + "'s van"), ""]], items);
