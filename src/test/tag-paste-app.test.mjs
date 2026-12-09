@@ -15,6 +15,7 @@ const { BEATS_MIME } = await import("../features/clipboard/beat-clip.ts");
 const { pasteBeatsAt } = await import("../features/clipboard/beat-select.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { writerControls } = await import("../bootstrap/wiring/writer.ts");
 const undo = () => undoOwner().undo();
 const redo = () => undoOwner().redo();
 const undoSizes = () => undoOwner().sizes();
@@ -170,3 +171,63 @@ test("pasted beats from another script read their items' names, and one undo rem
   assert.deepEqual(currentDocument().rows.map((r) => r.id), ["r1", "r2", "r3"]);
   assert.equal(items(), registry);
 });
+
+const LONG = "the battered old enamel mug that sat on the windowsill of the farmhouse kitchen all winter";
+const MUG_ITEM = { id: "t_mug", cat: "prop", name: "mug", owner: "", notes: "", status: "needed" };
+const LAMP_ITEM = { id: "t_lamp", cat: "prop", name: "lamp", owner: "", notes: "", status: "needed" };
+
+function pasteBeats(where, rows) {
+  const payload = { format: "splitpage-scenes", version: 1, rows: rows, productionTags: [MUG_ITEM, LAMP_ITEM] };
+  const text = rows.map((r) => r.audioText).join("\n");
+  const before = undoSizes().undo;
+  if (where === "split") {
+    const data = { [BEATS_MIME]: JSON.stringify(payload), "text/plain": text };
+    assert.equal(pasteBeatsAt({ getData: (t) => data[t] || "" }, cellOf("r3", "audioText")), true);
+  } else {
+    const flow = writerControls().writerFlowControl();
+    document.getElementById("writer-doc").focus();
+    flow.place({ anchor: { kind: "beat", rowId: "r3", offset: 0 }, head: { kind: "beat", rowId: "r3", offset: 0 } });
+    document.dispatchEvent(new window.Event("selectionchange"));
+    const wire = { format: "splitpage-flow", version: 1, text: text, beats: payload, wholeIds: rows.map((r) => r.id), headers: [] };
+    const values = { "application/x-splitpage-flow": JSON.stringify(wire), "text/plain": text };
+    const ev = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: { types: Object.keys(values), getData: (t) => values[t] || "" } });
+    document.getElementById("writer-doc").dispatchEvent(ev);
+  }
+  flushEdits();
+  return undoSizes().undo - before;
+}
+
+for (const where of ["split", "writer"]) {
+  test(`in the ${where} view, a whole pasted beat whose only mention of an item lost its tag does not bring that item in`, { timeout: 20000 }, async (t) => {
+    t.after(() => { if (writerControls().writerFlowControl()) writerControls().closeWriter(); });
+    assert.equal(Array.from(LONG).length, 90);
+    await open([MUG]);
+    if (where === "writer") writerControls().openWriter();
+    flushEdits();
+    const before = JSON.stringify(currentDocument());
+    const entries = pasteBeats(where, [{ id: "x1", visualText: "", audioText: "Grab " + TAG("prop", "mug", LONG) + ".", status: "todo" }]);
+    assert.equal(entries, 1);
+    const pasted = currentDocument().rows.find((r) => !["r1", "r2", "r3"].includes(r.id));
+    assert.equal(pasted.audioText, "Grab " + LONG + ".");
+    assert.deepEqual(currentDocument().productionTags.map((i) => i.name), ["blue mug", "lamp"]);
+    const after = JSON.stringify(currentDocument());
+    assert.equal(undo().ok, true);
+    assert.equal(JSON.stringify(currentDocument()), before);
+    assert.equal(redo().ok, true);
+    assert.equal(JSON.stringify(currentDocument()), after);
+  });
+
+  test(`in the ${where} view, an item that another pasted beat still mentions comes in as before`, { timeout: 20000 }, async (t) => {
+    t.after(() => { if (writerControls().writerFlowControl()) writerControls().closeWriter(); });
+    await open([MUG]);
+    if (where === "writer") writerControls().openWriter();
+    pasteBeats(where, [
+      { id: "x1", visualText: "", audioText: "Grab " + TAG("prop", "mug", LONG) + ".", status: "todo" },
+      { id: "x2", visualText: "", audioText: "Fill the " + TAG("prop", "mug", "cup") + ".", status: "todo" }
+    ]);
+    const added = currentDocument().rows.filter((r) => !["r1", "r2", "r3"].includes(r.id));
+    assert.deepEqual(added.map((r) => r.audioText), ["Grab " + LONG + ".", "Fill the " + TAG("prop", "mug") + "."]);
+    assert.deepEqual(currentDocument().productionTags.map((i) => i.name).sort(), ["blue mug", "lamp", "mug"]);
+  });
+}

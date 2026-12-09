@@ -63,13 +63,21 @@ test("a pasted mention split by a card loses its tag on both sides and keeps eve
   assert.deepEqual(out, normalizeCell([T("old "), B("bs1"), T(" cup then "), tag("prop", "blue mug")]));
 });
 
+test("a mention that already reads as its name pastes as it came, whatever card touches it", { timeout: 5000 }, () => {
+  const maya: Run = { atom: "who", name: "Maya", text: "@Maya", marks: {} };
+  const person = normalizeCell([tag("prop", "blue mug"), maya, tag("prop", "blue mug")]);
+  assert.equal(pastedTagWords(person, MUG), person);
+  const shots = normalizeCell([B("bs1"), tag("prop", "blue mug", "Blue Mug"), B("bs2")]);
+  assert.equal(pastedTagWords(shots, MUG), shots);
+});
+
 test("a ruled mention inside a Music/SFX mention is rewritten and keeps the outer label", { timeout: 5000 }, () => {
   const out = pasted([nested("t:sound:rain on cup", "t:prop:blue mug", "cup")]);
   assert.deepEqual(out, normalizeCell([nested("t:sound:rain on cup", "t:prop:blue mug", "blue mug")]));
 });
 
 test("a ruled mention holding another ruled mention pastes as it came, both of them", { timeout: 5000 }, () => {
-  const cell = normalizeCell([nested("t:location:maya's kitchen", "t:cast:maya", "she"), tag("location", "maya's kitchen", "'s place")]);
+  const cell = normalizeCell([nested("t:location:maya's kitchen", "t:cast:maya", "Maya"), tag("location", "maya's kitchen", "'s place")]);
   assert.equal(pastedTagWords(cell, MUG), cell);
 });
 

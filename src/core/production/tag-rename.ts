@@ -418,15 +418,15 @@ export function pastedTagWords(cell: readonly Run[], registry: RegistryList): re
     done = m.to;
     if (suffixes.some(function (s) { return s.some(isRuledLabel); })) { out.push(...own); continue; }
     const words = wordsOf(chars, m.from, m.to);
+    const t = tagNameOf(stack[m.depth]) as TagName;
+    const name = (registryEntry(registry, t.cat, t.name)?.name ?? t.name).trim();
+    if (!name || foldedName(words) === foldedName(name)) { out.push(...own); continue; }
     if (Array.from(words.trim()).length > NAME_MAX || splitByCard(chars, m, stack)) {
       out.push(...unlabelled(own, m.depth));
       changed = true;
       continue;
     }
-    const t = tagNameOf(stack[m.depth]) as TagName;
-    const name = (registryEntry(registry, t.cat, t.name)?.name ?? t.name).trim();
-    const written = !name || foldedName(words) === foldedName(name) ? null
-      : nameOver(chars, m, [...stack.slice(0, m.depth), namedTagId(t.cat, name)], suffixes, name, caseless(name));
+    const written = nameOver(chars, m, [...stack.slice(0, m.depth), namedTagId(t.cat, name)], suffixes, name, caseless(name));
     if (!Array.isArray(written)) { out.push(...own); continue; }
     out.push(...written);
     changed = true;
