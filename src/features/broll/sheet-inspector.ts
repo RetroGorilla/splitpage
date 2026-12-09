@@ -6,6 +6,7 @@ import type { Person } from "../../core/production/records.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
+import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 import type { BrollShotWriters } from "./sheet-writers.ts";
 
@@ -19,6 +20,7 @@ export interface BrollShotInspector {
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refresh: (host: HTMLElement, id: string) => void;
   readonly liveNote: (id: string) => string | null;
+  readonly reset: () => void;
 }
 
 const NOTES_BOX = "broll-insp-notes";
@@ -55,6 +57,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   const liveNotes = new Map<string, string>();
   let renamingId: string | null = null;
   let confirmingId: string | null = null;
+  let life: ReturnType<typeof createViewLifetime> | null = null;
   const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
 
   function goneDraft(draft: TypedDraft): void {
@@ -334,14 +337,17 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function bind(root: HTMLElement): void {
-    root.addEventListener("click", event => {
+    const win = root.ownerDocument.defaultView;
+    if (!win) return;
+    life = createViewLifetime(win, () => true);
+    life.listen(root, "click", event => {
       const target = (event.target as Element | null)?.closest<HTMLElement>("[data-act]");
       if (!target || !root.contains(target) || target.tagName === "FORM" || target.tagName === "SELECT") return;
       act(root, target.getAttribute("data-act") ?? "", target);
     });
-    root.addEventListener("submit", event => {
+    life.listen(root, "submit", event => {
       event.preventDefault();
-      const form = event.target as HTMLFormElement;
+      const form = event.target as unknown as HTMLFormElement;
       const action = form.getAttribute("data-act");
       if (action === "rename-form") {
         const input = form.querySelector<HTMLInputElement>(".broll-insp-rename-input");
@@ -351,7 +357,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         if (input) submitProp(root, input);
       }
     });
-    root.addEventListener("change", event => {
+    life.listen(root, "change", event => {
       const target = event.target as HTMLElement;
       const id = rootId(root);
       if (isTag(target, "select")) {
@@ -366,7 +372,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         if (commitNotes(target) === "saved") hooks.changed();
       }
     });
-    root.addEventListener("input", event => {
+    life.listen(root, "input", event => {
       const target = event.target as HTMLElement;
       const id = rootId(root);
       if (isTag(target, "textarea") && target.classList.contains("broll-insp-notes")) {
@@ -384,7 +390,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         drafts.revise(PROP_BOX, id, target.value, target.defaultValue);
       }
     });
-    root.addEventListener("keydown", event => {
+    life.listen(root, "keydown", event => {
       const target = event.target as HTMLElement;
       if (event.key === "Escape" && target.classList.contains("broll-insp-rename-input")) {
         event.preventDefault();
@@ -431,6 +437,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function inspect(host: HTMLElement, id: string): void {
+    release();
     const e = writers.entry(id);
     if (renamingId !== id) renamingId = null;
     if (confirmingId !== id) confirmingId = null;
@@ -445,14 +452,26 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     host.replaceChildren(buildRoot(e));
   }
 
+  function release(): void {
+    life?.dispose();
+    life = null;
+  }
+
   return {
     inspectItem: inspect,
     refresh(host, id) {
       const root = host.querySelector<HTMLElement>(":scope > .broll-insp");
       const e = writers.entry(id);
-      if (!root || rootId(root) !== id || !e) { inspect(host, id); return; }
+      if (!life || !root || rootId(root) !== id || !e) { inspect(host, id); return; }
       redraw(root, e);
     },
-    liveNote: id => liveNotes.get(id) ?? null
+    liveNote: id => liveNotes.get(id) ?? null,
+    reset() {
+      release();
+      renamingId = null;
+      confirmingId = null;
+      liveNotes.clear();
+      drafts.clear();
+    }
   };
 }

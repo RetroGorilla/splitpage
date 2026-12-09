@@ -46,7 +46,7 @@ export interface NativeSessionOptions extends NativeSizeOptions {
   readonly noticeJournal?: true | NativePendingEditsData;
 }
 
-type CloseReason = "requested" | "failed";
+type CloseReason = "requested" | "failed" | "stopped";
 
 export type NativeSessionChange =
   | { readonly kind: "changed" }
@@ -660,6 +660,10 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     close(): void {
       if (closing) return;
       requestClose("requested");
+    },
+    closeStopped(): void {
+      if (closing) return;
+      requestClose("stopped");
     }
   });
 }

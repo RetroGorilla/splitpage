@@ -30,8 +30,11 @@ Both fields are optional, retain only literal `true` on load, and are never
 written as `false`. Schema stays at 2. Unflagged project files retain their
 bytes through load and save. Clone and whole-beat clipboard retain row flags;
 both project formats retain the flag and document marker in their data record.
-Project Markdown's table still matches rows by position: accepting externally
-inserted or deleted table rows can attach a stored break to different text.
+Project Markdown's table aligns unchanged rows by text in order using a
+longest-common-subsequence match, then pairs leftover rows inside each gap by
+position. Nothing is ever paired across a gap, so externally inserted or
+deleted rows keep stored breaks on their surviving beats while a row moved
+across an anchor becomes a new beat.
 The human-readable table and narration exports do not display the flag.
 
 The row flag merges like `lengthSeconds`: a change against the base wins,
@@ -787,7 +790,15 @@ until step 4.
      literal Markdown punctuation backslash-escaped per CommonMark and a
      direction as `((beat))`. A cell line starting with `#` is written
      `\#`, so it never reads back as a heading, and the title is one line
-     (`Untitled Script` when blank). Its meta line ends in
+     (`Untitled Script` when blank). A Visual line that is empty or only
+     white space ends in a `\` hard break in place of the two spaces, since
+     the reader ends the Visual at any line that trims to nothing; the
+     reader keeps the spaces after it, as after any line break. A `▶`
+     media line writes each line terminator in a file name as a space, so
+     the reader still skips it. A beat
+     with no Visual whose Audio starts with a line the reader would skip
+     as a picture or `▶` media line gets an empty `*Visual —*` line before
+     the Audio. Its meta line ends in
      `<!-- CommonMark sha256:<hex> -->`, the SHA-256 of the whole export
      (line endings as LF, ends trimmed) with that marker written as
      `<!-- CommonMark -->`. The writer and the check share one function for

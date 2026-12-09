@@ -91,6 +91,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
     from: { document: newState },
     reason: "adoptProjectState: the project file as it was just read",
     keep: opts.skipSnapshot ? undefined : "Before opening " + (file as LocalFileData).name,
+    ...(opts.reload && handle && fileHome()?.handle === handle ? { reload: true } : {}),
     destination: { kind: "file", fields: { handle: handle || null, format: kind, lastModified: (file as LocalFileData).lastModified || null,
                                            name: (file as LocalFileData).name, diskBase: cloneState(newState) } },
     writtenOut: true
@@ -313,7 +314,7 @@ async function reloadProjectFromDisk() {
     const projectFile = await ports.files.read(file.handle);
     if (!active) return;
     if (!reloadPermitted()) return;
-    await openProjectFile(projectFile, file.handle, null, reloadPermitted);
+    await openProjectFile(projectFile, file.handle, { reload: true }, reloadPermitted);
   } catch (e) {
     if (active) showToast("Could not re-read that file.", "error");
   }

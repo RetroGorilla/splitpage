@@ -288,6 +288,14 @@
       "kind": "bookkeeping",
       "count": 1
     },
+    "bootstrap/wiring/shared-session.ts#comment:ports.common.comment": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "bootstrap/wiring/shared-session.ts#edit:ports.common.edit": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
     "bootstrap/wiring/transition-owners.ts#entered:entryCapabilities.documentEntry": {
       "kind": "entry",
       "count": 1
@@ -366,6 +374,14 @@
     },
     "features/merge/local-merge.ts#mergePermitted:current.entryCapability.merge": {
       "kind": "entry",
+      "count": 1
+    },
+    "features/settings/settings.ts#applyChange:given.capability.autosave": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "features/settings/settings.ts#bodyHtml:(ports as SettingsPorts).capability.autosave": {
+      "kind": "bookkeeping",
       "count": 1
     }
   },
@@ -463,6 +479,10 @@
       "count": 1
     },
     "bootstrap/wiring/session-effects.ts#sessionEffects:[capability]capabilities": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "bootstrap/wiring/settings.ts#mountSettingsFeature:[capability]capabilities": {
       "kind": "bookkeeping",
       "count": 1
     },

@@ -1,6 +1,6 @@
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { mergeTextField } from "../../core/merge/text-field.ts";
-import { byId, rowContentEqual, rowFieldKey } from "../../core/merge/rows.ts";
+import { byId, rowFieldKey, rowUnchanged } from "../../core/merge/rows.ts";
 import { GALLERY_FIELDS, ROW_FIELDS } from "../../core/document/fields.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { rowStatus, tagCategory, tagStatus } from "../../core/production/looks.ts";
@@ -31,6 +31,7 @@ import {
   mergeListEntries,
   mergeRowFate
 } from "../../core/merge/review.ts";
+import type { RowUnchanged } from "../../core/merge/review.ts";
 
 type MergeReviewDecision = { outcome: ReturnType<typeof mergeTextField>["outcome"] | ReturnType<typeof mergeFieldOutcome>; marks?: ReturnType<typeof mergeTextField>["marks"] };
 type MergeReviewEntry = Omit<ReturnType<typeof mergeListEntries>[number], "outcome"> & { outcome: ReturnType<typeof mergeListEntries>[number]["outcome"] | ReturnType<typeof mergeFieldOutcome>; text?: ReturnType<typeof mergeDiffPairHtml>["mine"] | undefined };
@@ -171,6 +172,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
 
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
   const textCtx = textMergeContext(b, mine, theirs);
+  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx, { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs });
   const order: string[] = [], seen = idMap<boolean>();
   theirs.rows.forEach(function (r) { order.push(r.id); seen[r.id] = true; });
   (mine as MergeReviewDocument).rows.forEach(function (r) { if (!seen[r.id]) { order.push(r.id); seen[r.id] = true; } });
@@ -179,7 +181,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const theirNumbers = deriveDocumentNumbering(theirs);
   order.forEach(function (id) {
     const m = mineRows[id] || null, t = theirRows[id] || null, bb = baseRows[id] || null;
-    const rowOutcome = m && t ? null : bb && rowContentEqual(bb, m || t)
+    const rowOutcome = m && t ? null : bb && unchanged(bb, (m || t) as DocumentRow, m ? "mine" : "theirs")
       ? (m ? "theirs" : "mine") : (m ? "mine" : "theirs");
     const entries: MergeReviewEntry[] = [];
     ROW_FIELDS.forEach(function (f) {
@@ -240,7 +242,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const here = mineNumbers.beats[id]?.full, disk = theirNumbers.beats[id]?.full;
     const label = here && disk && here !== disk
       ? "Beat " + here + " (Open here) / " + disk + " (On disk)" : "Beat " + (here ?? disk ?? "");
-    groups.push({ label, note: mergeRowFate(bb, m, t), entries: entries });
+    groups.push({ label, note: mergeRowFate(bb, m, t, unchanged), entries: entries });
   });
 
   const tagEntries = mergeListEntries("Breakdown", (mine as MergeReviewDocument).productionTags, theirs.productionTags,

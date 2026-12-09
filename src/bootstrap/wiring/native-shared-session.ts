@@ -96,10 +96,11 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         if (!input?.buffered()) publish();
       } else {
         terminal = event.state;
-        if (event.reason !== "failed") {
+        if (event.reason === "requested") {
           if (input?.buffered()) input.stop();
           return;
         }
+        const stopped = event.reason === "stopped" ? "The shared copy on this device stopped." : "The shared session stopped.";
         if (input?.buffered()) {
           let bytes: Uint8Array | null = null;
           try {
@@ -110,15 +111,15 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
           }
           if (!bytes) {
             input.stop();
-            notices.show("The shared session stopped. Unsent writing is still in the editor.", "warn");
+            notices.show(`${stopped} Unsent writing is still in the editor.`, "warn");
             return;
           }
           terminal = bytes;
         }
         if (failedClose()) {
           notices.show(input
-            ? "The shared session stopped. Leaving again will retry keeping your writing."
-            : "The shared session stopped. Your writing was kept in a standalone copy.", "warn");
+            ? `${stopped} Leaving again will retry keeping your writing.`
+            : `${stopped} Your writing was kept in a standalone copy.`, "warn");
         }
       }
     } catch (error) { ports.report(error); }

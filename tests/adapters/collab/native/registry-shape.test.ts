@@ -4,14 +4,14 @@ import * as Y from "yjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { mintTagId } from "../../../../src/core/document/tags.ts";
 import { addBrollProp, removeBrollProp } from "../../../../src/core/production/records.ts";
-import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import { transactNativeCommand } from "../../../../src/adapters/collab/native/script.ts";
 import { projectNativeRegistries } from "../../../../src/adapters/collab/native/registry-projection.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
-import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import { cells, convertedScript, edit, joinedScript } from "./helpers.ts";
 
@@ -21,17 +21,27 @@ function registries(count: number) {
   return { productionTags, brollShots };
 }
 
+function countRegistryVisits(tags: DocumentShape["productionTags"]) {
+  const visits = { forEach: 0, iterator: 0 };
+  tags.forEach = callback => {
+    for (const [index, tag] of tags.entries()) { visits.forEach++; callback(tag, index, tags); }
+  };
+  tags[Symbol.iterator] = function* () {
+    for (const tag of tags.values()) { visits.iterator++; yield tag; }
+    return undefined;
+  };
+  return visits;
+}
+
 test("snapshot indexes the tag registry once for 2,000 one-prop shots", () => {
   const count = 2000, script = convertedScript(source());
   try {
     const document = { ...source(), ...registries(count) };
-    let visits = 0;
-    const tags = document.productionTags;
-    tags.forEach = callback => {
-      for (const [index, tag] of tags.entries()) { visits++; callback(tag, index, tags); }
-    };
-    projectNativeRegistries(document, script.roots, () => { throw new Error("No removed records"); });
-    assert.equal(visits, count);
+    const visits = countRegistryVisits(document.productionTags);
+    let scans = 0;
+    projectNativeRegistries(document, script.roots, () => { scans++; return script.reader.rows(); });
+    assert.equal(scans, 1);
+    assert.deepEqual(visits, { forEach: count, iterator: 2 * count });
     assert.deepEqual(document.brollShots, migrateRows({ ...source(), ...registries(count) }).brollShots);
   } finally { script.doc.destroy(); }
 });
@@ -46,7 +56,11 @@ test("the snapshot prop lookup resolves aliases and idless references to the low
     const props = [{ id: "t_second", name: "Stale" }, { id: "", name: "Lamp" }, { id: "t_other", name: "Old" }];
     const brollShots = [{ id: "bs1", name: "Wide", props }];
     const document = { ...source(), productionTags, brollShots };
-    projectNativeRegistries(document, script.roots, () => { throw new Error("No removed records"); });
+    const visits = countRegistryVisits(productionTags);
+    let scans = 0;
+    projectNativeRegistries(document, script.roots, () => { scans++; return script.reader.rows(); });
+    assert.equal(scans, 1);
+    assert.deepEqual(visits, { forEach: 0, iterator: 2 * productionTags.length });
     assert.deepEqual(document.brollShots[0]?.props, [{ id: "t_first", name: "Lamp" }, { id: "t_other", name: "Strap" }]);
   } finally { script.doc.destroy(); }
 });
@@ -61,6 +75,49 @@ function source(): ValidatedDocument {
       { id: "t_case", cat: "prop", name: "Case" }
     ],
     brollShots: [{ id: "bs1", name: "Wide", origin: "list", props: [{ id: "t_lamp", name: "Lamp" }] }]
+  });
+}
+
+for (const [label, cell, html, offset, cue, removedShot] of [
+  ["an Audio cue", "narration", '<span class="audio-cue">SFX: Wind</span>', 9, true, false],
+  ["an Audio cue after a shot removal", "narration", '<span class="audio-cue">SFX: Wind</span>', 9, true, true],
+  ["beside a Visual label", "visual", '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span> on a shelf', 15, false, false],
+  ["untagged narration", "narration", "Narration", 9, false, false],
+] as const) {
+  test(`typing ${label} only scans the rows on the first snapshot`, { timeout: 30_000 }, () => {
+    const rows = Array.from({ length: 300 }, (_, index) => ({
+      id: `r${index}`, audioText: cell === "narration" && index === 0 ? html : "Narration",
+      visualText: cell === "visual" && index === 0 ? html
+        : removedShot && index === 1 ? '<span class="broll-key" data-broll-id="bs1">B-roll:</span> Wide'
+          : '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Rope">Rope</span>',
+    }));
+    const script = convertedScript(migrateRows({ ...source(), rows }));
+    try {
+      if (removedShot) {
+        const shot = script.roots.shots.get("bs1");
+        assert.ok(shot);
+        shot.set("removed", true);
+      }
+      let scans = 0;
+      const readRows = script.reader.rows.bind(script.reader);
+      script.reader.rows = () => { scans++; return readRows(); };
+      const initial = script.reader.document();
+      assert.equal(scans, 1);
+      if (cue) assert.ok(initial.productionTags.some(tag => tag?.cat === "sound" && tag.name === "Wind"));
+      if (removedShot) assert.equal(initial.brollShots.find(shot => shot.id === "bs1")?.audioRef, "Narration");
+      for (let index = 0; index < 20; index++) {
+        const caret = offset + index;
+        const at = anchorNativeText(script, { beat: "r0", cell }, caret, caret);
+        assert.equal(at.kind, "anchored");
+        assert.equal(typeNativeText(script, at.range, "x", cue ? { cue: true } : {}).kind, "written");
+        const snapshot = script.reader.document();
+        if (cue) {
+          const latest = "Wind" + "x".repeat(index + 1);
+          assert.ok(snapshot.productionTags.some(tag => tag?.cat === "sound" && tag.name === latest));
+        }
+      }
+      assert.equal(scans, 1);
+    } finally { script.doc.destroy(); }
   });
 }
 

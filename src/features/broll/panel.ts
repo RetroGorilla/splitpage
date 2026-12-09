@@ -782,6 +782,7 @@ export function renderBroll() {
   (ports as PanelPortUse).records.updateBrollBadge();
   const panel = document.getElementById("broll-panel");
   if (!panel || panel.hidden || !(ports as PanelPortUse).document.current()) return;
+  if (brollMount?.deferPanelRender()) return;
   const summary = document.getElementById("broll-summary");
   const controls = (document.getElementById("broll-controls") as HTMLElement);
   const listEl = (document.getElementById("broll-list") as HTMLElement);
@@ -1251,6 +1252,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
 }
 
 function onBrollChange(e: PanelEvent) {
+  if (drawingPanel) return;
   const t = e.target as PanelInput;
   if (t.classList.contains("broll-owner-select")) {
     const id = t.getAttribute("data-id");
@@ -1574,6 +1576,27 @@ function onBrollPageAction(action: string | null, btn: HTMLElement, exportAs: Br
   }
 }
 
+function resetPanelDocumentState(): void {
+  openId = null;
+  renamingId = null;
+  addingPersonFor = null;
+  editingLocFor = null;
+  editingRefFor = null;
+  brollPanelClosed();
+  clearSelection();
+  typed().clear();
+  typedLife = null;
+  const add = document.querySelector<HTMLInputElement>("#broll-add-input");
+  if (add) {
+    add.value = add.defaultValue;
+    add.removeAttribute("data-unsaved");
+  }
+  const active = document.activeElement?.closest<HTMLElement>("#broll-panel :focus, #broll-page :focus");
+  drawingPanel++;
+  try { active?.blur(); } finally { drawingPanel--; }
+  renderBrollViews();
+}
+
 export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   ports = nextPorts;
   drafts = createTypedDrafts(BROLL_BOXES, goneDraft);
@@ -1581,6 +1604,7 @@ export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   (ports as PanelPortUse).view.load();
   const savedGroup = (ports as PanelPortUse).preferences.panelGrouping("broll");
   if (savedGroup) (ports as PanelPortUse).view.setGroup(savedGroup);
+  const stopReplaced = nextPorts.document.onReplaced(resetPanelDocumentState);
   const stopPreferenceChanges = nextPorts.changes.onChange(function (change) {
     if (change.name !== "panelGrouping") return;
     const group = nextPorts.preferences.panelGrouping("broll");
@@ -1607,6 +1631,7 @@ export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   }, openBrollPanel: function () { if (active) openBrollPanel(); }, dispose: function () {
     if (!active) return;
     active = false;
+    stopReplaced();
     stopPreferenceChanges();
     stopBrollFeature();
     ports = null;

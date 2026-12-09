@@ -131,3 +131,27 @@ test("bulk tag: the category picked for a name already registered ignores a lone
   assert.equal(document.querySelector("#find-tag-cats .tag-cat-btn.is-active").getAttribute("data-tag-cat"), "gear");
   closeBulkTag();
 });
+
+for (const [cell, needle] of [["κωστασ κωστας κωστας", "κωστας κωστας"], ["mug Mug Mug", "Mug Mug"]]) {
+  test(`bulk tag with Match case: ${needle} tags the exact words, not an earlier folded match (#2011)`, () => {
+    load(cell);
+    typeIntoFind(needle);
+    const matchCase = document.getElementById("find-case");
+    matchCase.click();
+    try {
+      assert.equal(matchCase.getAttribute("aria-pressed"), "true");
+      openBulkTag();
+      assert.ok(document.getElementById("find-tag-ask").textContent.startsWith("Tag 1 mention of " + needle + " as "));
+      assert.equal(document.getElementById("find-tag-go").disabled, false);
+      closeBulkTag();
+      runBulkTag();
+      const tagged = currentDocument().rows[0].visualText;
+      assert.ok(tagged.startsWith(cell.slice(0, cell.length - needle.length) + '<span class="tag-anchor"'), tagged);
+      assert.ok(tagged.includes('data-tag-name="' + needle + '"'), tagged);
+      assert.ok(tagged.endsWith(">" + needle + "</span>"), tagged);
+    } finally {
+      matchCase.click();
+    }
+    assert.equal(matchCase.getAttribute("aria-pressed"), "false");
+  });
+}

@@ -535,10 +535,15 @@ test("a caller getter that closes the script or runs a nested command is handled
   assert.deepEqual(outlineIds(nested), ["A", "B"]);
 });
 
-test("heading creation above a beat remains unchanged: a tie still refuses with reason rank", () => {
+test("heading creation above a split half re-ranks the tie as a move does, in one transaction", () => {
   const copy = one({ A: "a", B: "bc" });
   const created = split(copy, "B", 1);
-  const before = stateOf(copy);
-  assert.deepEqual(createNativeHeading(copy, caret(copy, created, 0), "H", "Tie"), { kind: "refused", reason: "rank" });
-  assert.deepEqual(stateOf(copy), before);
+  let transactions = 0;
+  copy.doc.on("afterTransaction", () => { transactions++; });
+  assert.deepEqual(createNativeHeading(copy, caret(copy, created, 0), "H", "Tie"), { kind: "written" });
+  assert.equal(transactions, 1);
+  assert.deepEqual(outlineIds(copy), ["A", "B", "#H", created]);
+  const [low = "", mid = "", high = ""] = [copy.roots.beats.get("B"), copy.roots.headings.get("H"), copy.roots.beats.get(created)]
+    .map(record => String(record?.get("rank")));
+  assert.ok(low < mid && mid < high, [low, mid, high].join(" < "));
 });

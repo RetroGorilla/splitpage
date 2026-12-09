@@ -4,7 +4,7 @@ import type { DocumentPlace } from "../location/document-place.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { OperationContext } from "../session/operation.ts";
-import type { DocumentDestination } from "../transitions/ports.ts";
+import type { DocumentDestination, HistoryPort } from "../transitions/ports.ts";
 import type { Transitions } from "../transitions/transitions.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
@@ -74,6 +74,7 @@ export interface DraftsPorts {
   readonly notices: Pick<NoticePort, "show">;
   readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument; readonly cell: CellDecoder };
   readonly identity: { readonly copyHistory: (fromId: string, toId: string) => void; readonly sync: () => void };
+  readonly history: HistoryPort;
   readonly transitions: Pick<Transitions<DocumentDestination>, "recover" | "restore">;
   readonly documents: { readonly open: (opening: DraftOpening) => Promise<unknown> };
   readonly resetProductionPanel: () => void;

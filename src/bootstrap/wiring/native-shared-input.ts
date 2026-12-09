@@ -143,6 +143,9 @@ function readCellSelection(cell: Element): CellRange | null {
   return cell instanceof HTMLInputElement ? titleSelection(cell) : cellSelection(cell);
 }
 
+const titleGraphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
+const titleWords = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+
 function stepCodePoint(value: string, at: number, dir: -1 | 1): number {
   if (dir === -1) {
     if (at <= 0) return 0;
@@ -152,7 +155,17 @@ function stepCodePoint(value: string, at: number, dir: -1 | 1): number {
   return at + 1 < value.length && /[\ud800-\udbff]/.test(value.charAt(at)) && /[\udc00-\udfff]/.test(value.charAt(at + 1)) ? at + 2 : at + 1;
 }
 
-function stepWord(value: string, at: number, dir: -1 | 1): number {
+function titleGraphemeRange(value: string, at: number, dir: -1 | 1): CellRange {
+  const previous = dir === -1 ? stepCodePoint(value, at, -1) : at;
+  // why: the browser's Backspace removes a combining mark alone, but variation selectors and keycaps with their emoji
+  if (dir === -1 && /^\p{M}$/u.test(value.slice(previous, at)) && !/[\u{FE00}-\u{FE0F}\u{20E3}\u{E0100}-\u{E01EF}]/u.test(value.slice(previous, at))) return { from: previous, to: at };
+  const part = titleGraphemes?.segment(value).containing(dir === -1 ? at - 1 : at);
+  if (part) return { from: part.index, to: part.index + part.segment.length };
+  const boundary = stepCodePoint(value, at, dir);
+  return { from: Math.min(at, boundary), to: Math.max(at, boundary) };
+}
+
+function stepAsciiWord(value: string, at: number, dir: -1 | 1): number {
   let index = at;
   if (dir === -1) {
     while (index > 0 && /\s/.test(value.charAt(index - 1))) index--;
@@ -166,13 +179,36 @@ function stepWord(value: string, at: number, dir: -1 | 1): number {
   return index;
 }
 
+function stepWord(value: string, at: number, dir: -1 | 1): number {
+  if (!titleWords) return stepAsciiWord(value, at, dir);
+  const parts = titleWords.segment(value);
+  const adjacent = (index: number) => parts.containing(dir === -1 ? index - 1 : index);
+  const edge = (part: Intl.SegmentData) => dir === -1 ? part.index : part.index + part.segment.length;
+  const isSpace = (part: Intl.SegmentData) => /^\s+$/.test(part.segment);
+  const skipSpace = (index: number) => {
+    for (let part = adjacent(index); part && isSpace(part); part = adjacent(index)) index = edge(part);
+    return index;
+  };
+  const first = adjacent(at);
+  // why: Windows Ctrl+Delete runs to the next word's start, so it keeps the spaces after a word only at the title's end
+  if (dir === 1 && first && isSpace(first)) return skipSpace(at);
+  if (dir === -1) at = skipSpace(at);
+  let part = adjacent(at);
+  if (!part) return at;
+  at = edge(part);
+  if (!part.isWordLike) for (part = adjacent(at); part && !part.isWordLike && !isSpace(part); part = adjacent(at)) at = edge(part);
+  if (dir === -1) return at;
+  const next = skipSpace(at);
+  return next < value.length ? next : at;
+}
+
 function titleInputRange(input: InputEvent, el: HTMLInputElement): CellRange | "boundary" | null {
   const selection = titleSelection(el);
   if (!selection) return null;
   if (selection.from !== selection.to || !input.inputType.startsWith("delete")) return selection;
   const { from } = selection, value = el.value;
-  if (input.inputType === "deleteContentBackward") return from > 0 ? { from: stepCodePoint(value, from, -1), to: from } : "boundary";
-  if (input.inputType === "deleteContentForward") return from < value.length ? { from, to: stepCodePoint(value, from, 1) } : "boundary";
+  if (input.inputType === "deleteContentBackward") return from > 0 ? titleGraphemeRange(value, from, -1) : "boundary";
+  if (input.inputType === "deleteContentForward") return from < value.length ? titleGraphemeRange(value, from, 1) : "boundary";
   if (input.inputType === "deleteWordBackward") return from > 0 ? { from: stepWord(value, from, -1), to: from } : "boundary";
   if (input.inputType === "deleteWordForward") return from < value.length ? { from, to: stepWord(value, from, 1) } : "boundary";
   if (input.inputType === "deleteSoftLineBackward" || input.inputType === "deleteHardLineBackward") return from > 0 ? { from: 0, to: from } : "boundary";
@@ -1852,7 +1888,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
 
   function write(input: InputEvent, cell: Element, remappedTarget?: WriterHeadingTarget | null): void {
     const deletion = /^delete(Content|Word|SoftLine|HardLine)(Backward|Forward)$/.test(input.inputType);
-    let text = input.data ?? "";
+    let text = input.data ?? (input.inputType === "insertReplacementText" ? input.dataTransfer?.getData("text/plain") : "") ?? "";
     const isTitle = cell instanceof HTMLInputElement;
     const insertAllowed = (input.inputType === "insertText" || input.inputType === "insertReplacementText")
       && text && cleanText(text) === text && (!isTitle || !/[\r\n]/.test(text));

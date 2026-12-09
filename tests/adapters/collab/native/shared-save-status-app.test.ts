@@ -14,10 +14,13 @@ import { openNativeSession } from "../../../../src/adapters/collab/native/sessio
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
 import { MERGE_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
+import { openSettings } from "../../../../src/application/settings-actions.ts";
 import { addGalleryPicture } from "../../../../src/core/document/gallery.ts";
 import { collaborationState } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { toggleFileMenu } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
+import { openingStatus } from "../../../../src/bootstrap/wiring/ports/transitions.ts";
+import { autoSavePolicy } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
@@ -285,6 +288,37 @@ test("a real picture quota refusal withholds the server label before and after r
   assert.equal(seen.includes("Saved to server"), false, JSON.stringify(seen));
   toggleFileMenu(false);
   assert.deepEqual(await hook().leave(), { ok: true });
+});
+
+test("the Settings Autosave switch stays off in a shared script and keeps the standalone preference", { timeout: 15_000 }, async t => {
+  const source = seedSession({ A: "Shared script" });
+  const state = source.encodeState();
+  source.close();
+  const old = localStorage.getItem("splitpage-autosave");
+  t.after(async () => {
+    document.getElementById("settings-modal")?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (sharedSession()) await hook().leave();
+    if (old === null) localStorage.removeItem("splitpage-autosave");
+    else localStorage.setItem("splitpage-autosave", old);
+  });
+  await waitUntil(() => !openingStatus.openingPending(), t.signal);
+  assert.deepEqual(await hook().enterRetained({
+    deployment: "settings-autosave",
+    script: "settings-autosave",
+    invitation: { token: randomBytes(32).toString("base64url"), state },
+    connect: capture().connect
+  }), { ok: true });
+
+  for (const saved of ["0", "1"]) {
+    localStorage.setItem("splitpage-autosave", saved);
+    openSettings();
+    const control = el("settings-autosave") as HTMLInputElement;
+    const before = control.checked;
+    control.click();
+    assert.deepEqual({ before, after: control.checked, effective: autoSavePolicy().enabled(), saved: localStorage.getItem("splitpage-autosave") },
+      { before: false, after: false, effective: false, saved });
+    el("settings-modal").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  }
 });
 
 test("local write failure is visible and recoverable by Try again from inside Writer", { timeout: 15_000 }, async t => {

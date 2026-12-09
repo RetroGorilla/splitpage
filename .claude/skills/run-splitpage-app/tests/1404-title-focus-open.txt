@@ -1,0 +1,88 @@
+# Opening another script while the title box has focus shows the new script's
+# title in the box. The next keystroke extends the new title; it used to write
+# the old script's title plus that character into the new script. That holds
+# when the incoming script has the same title as the one typed over, in Split,
+# in the Writer and for a version restored from history. Typing in the title
+# box is still left alone by the redraw each keystroke makes.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.H = window.__historyTest; if (F.autosave.enabled()) F.autosave.toggle(); window.__script = function (title, docId, line) { var doc = { schema: 2, title: title, rows: [{ id: 'r1', status: 'todo', visualText: 'Wide', audioText: line || 'Hello ' + title + '.' }], comments: [] }; if (docId) doc.docId = docId; return new File([JSON.stringify(doc)], title.replace(/ /g, '-') + '.splitpage'); }; return F.openFile(__script('Script A')); })()
+wait F.state().title === 'Script A' && document.getElementById('doc-title').value === 'Script A'
+
+click #doc-title
+expect document.activeElement.id == doc-title
+eval F.openFile(__script('Script B'))
+wait F.state().title === 'Script B'
+expect document.getElementById('doc-title').value === 'Script B'
+
+eval document.getElementById('doc-title').focus(); true
+key End
+press !
+wait F.state().title === 'Script B!'
+expect document.getElementById('doc-title').value === 'Script B!'
+
+key Home
+press >
+wait F.state().title === '>Script B!'
+expect document.getElementById('doc-title').value === '>Script B!'
+press >
+wait F.state().title === '>>Script B!'
+expect document.activeElement.id == doc-title
+
+eval F.openFile(__script('Script A'))
+wait F.state().title === 'Script A' && document.getElementById('doc-title').value === 'Script A'
+click #doc-title
+key End
+type -draft
+wait F.state().title === 'Script A-draft'
+eval F.openFile(__script('Script A', null, 'Another copy.'))
+wait F.state().rows[0].audioText === 'Another copy.'
+expect F.state().title === 'Script A'
+expect document.activeElement.id == doc-title
+expect document.getElementById('doc-title').value === 'Script A'
+key End
+press !
+wait F.state().title === 'Script A!'
+expect document.getElementById('doc-title').value === 'Script A!'
+
+eval F.openFile(__script('Script A'))
+wait F.state().title === 'Script A' && document.getElementById('doc-title').value === 'Script A'
+click #btn-write
+wait !document.getElementById('writer').hidden
+click #writer-title
+key End
+type -draft
+wait F.state().title === 'Script A-draft'
+eval F.openFile(__script('Script A', null, 'A third copy.'))
+wait F.state().rows[0].audioText === 'A third copy.'
+expect F.state().title === 'Script A'
+expect document.activeElement.id == writer-title
+expect document.getElementById('writer-title').value === 'Script A'
+key End
+press !
+wait F.state().title === 'Script A!'
+expect document.getElementById('writer-title').value === 'Script A!'
+jsclick #wr-close
+wait document.getElementById('writer').hidden
+
+eval (async function(){ var id = 'd' + 'a1'.repeat(16); await F.openFile(__script('Script A', id)); await F.openFile(new File(['Just some plain text.'], 'note.txt')); await F.openFile(__script('Script A', id)); await H.idle(); return F.docId(); })()
+wait F.docId() === 'd' + 'a1'.repeat(16) && document.getElementById('doc-title').value === 'Script A'
+click #doc-title
+key End
+type -draft
+wait F.state().title === 'Script A-draft'
+jsclick #btn-file
+jsclick #file-menu [data-file-action="history"]
+wait document.querySelectorAll('#history-list [data-action="restore-snapshot"]').length === 1
+eval document.getElementById('doc-title').focus(); document.activeElement.id
+expect document.activeElement.id == doc-title
+jsclick #history-list [data-action="restore-snapshot"]
+wait document.getElementById('history-panel').hidden
+wait F.state().title === 'Script A'
+expect document.getElementById('doc-title').value === 'Script A'
+eval document.getElementById('doc-title').focus(); true
+key End
+press !
+wait F.state().title === 'Script A!'
+expect document.getElementById('doc-title').value === 'Script A!'

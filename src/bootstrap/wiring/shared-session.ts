@@ -244,14 +244,17 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
     // why: replacement listeners may already see the shared owner, so Ctrl+Z must reach its undo owner first
     made.stopRoute = routeSharedUndo(backend.undo(admission));
     const denyEdit = () => ({ allowed: false as const, reason: VIEWER_READ_ONLY });
-    const common = backend.readOnly ? { edit: denyEdit, comment: denyEdit } : ports.common;
+    const common = {
+      edit: () => backend.readOnly ? denyEdit() : ports.common.edit(),
+      comment: () => backend.readOnly ? denyEdit() : ports.common.comment()
+    };
     made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {
       const shared = createSharedSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: { dirty: () => {}, draft: () => {}, save: () => {}, refresh: jobs => { if (alive) owner.refresh(jobs); } },
         capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
         ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
-        ...(backend.readOnly && { readOnlyReason: VIEWER_READ_ONLY })
+        get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }
       });
       const route = backend.structure;
       const session = route ? { ...shared,
@@ -275,7 +278,10 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       await entrySettled;
       if (failedDuringEntry) throw new Error("The native session closed during entry");
     }
-    if (backend.finishEntry) await backend.finishEntry();
+    if (backend.finishEntry) {
+      await backend.finishEntry();
+      if (failedDuringEntry) throw new Error("The native session closed during entry");
+    }
     // why: the D34 reset belongs to a successful entry, so a failed one keeps the standalone history
     undoOwner().adopt(null);
   } catch (error) {

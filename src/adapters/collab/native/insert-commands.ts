@@ -129,7 +129,7 @@ export function nativeAdjacentPlacement(script: NativeScript, order: readonly Na
     if (!assign(block, cursor)) return null;
   }
   if (script.reader.previewMoveOrder(overrides).some((block, index) => block.id !== order[index]?.id || block.kind !== order[index]?.kind)) return null;
-  return { rank, writes };
+  return { rank, writes, overrides };
 }
 
 export function insertNativeBeatAdjacent(script: NativeScript, beat: string, side: "above" | "below", stamp?: NativeEditStamp,

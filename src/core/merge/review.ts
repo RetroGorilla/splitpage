@@ -36,14 +36,16 @@ export function mergeFieldOutcome(b: unknown, m: unknown, t: unknown): FieldOutc
   return "conflict";
 }
 
-export function mergeRowFate(b: ReviewRow, m: ReviewRow, t: ReviewRow): string | null {
+export type RowUnchanged = (b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs") => boolean;
+
+export function mergeRowFate(b: ReviewRow, m: ReviewRow, t: ReviewRow, unchanged: RowUnchanged = rowContentEqual): string | null {
   if (m && t) return null;
   if (m && !t) {
-    if (b && rowContentEqual(b, m)) return "Deleted in the file on disk — it goes.";
+    if (b && unchanged(b, m, "mine")) return "Deleted in the file on disk — it goes.";
     return b ? "Deleted in the file on disk, but you changed it — your version stays."
              : "A beat you added — it stays.";
   }
-  if (b && rowContentEqual(b, t)) return "You deleted this beat — it stays deleted.";
+  if (b && t && unchanged(b, t, "theirs")) return "You deleted this beat — it stays deleted.";
   return b ? "You deleted this beat, but it changed on disk — it comes back."
            : "A new beat from the file on disk.";
 }

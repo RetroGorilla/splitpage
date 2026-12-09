@@ -141,6 +141,11 @@ export function collectTagsFromRows(rows: readonly ProductionRow[] | null | unde
   return order.map(function (k) { return groups[k] as TagGroup; });
 }
 
+export function missingRegistryTag(cat: TagCategoryId, label: string): MissingRegistryTag | null {
+  const name = cappedText(label, 80);
+  return name ? { cat, name, owner: "", notes: "", status: TAG_STATUS_IDS[0] } : null;
+}
+
 export function missingRegistryTags(
   rows: readonly ProductionRow[] | null | undefined,
   registry: RegistryList | null | undefined,
@@ -150,12 +155,12 @@ export function missingRegistryTags(
   (registry || []).forEach(function (t) { if (t && t.name) have[registryKey(t.cat, t.name)] = true; });
   const out: MissingRegistryTag[] = [];
   collectTagsFromRows(rows, readers).forEach(function (t) {
-    const name = cappedText(t.name, 80);
-    if (!name) return;
-    const key = registryKey(t.catId, name);
+    const tag = missingRegistryTag(t.catId, t.name);
+    if (!tag) return;
+    const key = registryKey(tag.cat, tag.name);
     if (have[key]) return;
     have[key] = true;
-    out.push({ cat: t.catId, name: name, owner: "", notes: "", status: TAG_STATUS_IDS[0] });
+    out.push(tag);
   });
   (rows || []).forEach(function (row) {
     TAG_FIELDS.forEach(function (field) {
@@ -163,10 +168,12 @@ export function missingRegistryTags(
         const tag = tagNameOf(id);
         const cat = tag && tagCategoryId(tag.cat);
         if (!tag || !cat) return;
-        const name = cappedText(tag.name, 80), key = registryKey(tag.cat, name);
-        if (!name || have[key]) return;
+        const record = missingRegistryTag(cat, tag.name);
+        if (!record) return;
+        const key = registryKey(record.cat, record.name);
+        if (have[key]) return;
         have[key] = true;
-        out.push({ cat: cat, name: name, owner: "", notes: "", status: TAG_STATUS_IDS[0] });
+        out.push(record);
       });
     });
   });
@@ -433,23 +440,30 @@ export function planQuickAdd(state: ValidatedDocument, readers: ProductionReader
 }
 
 const TAG_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const FINAL_SIGMA = String.fromCharCode(0x3c2);
+const SIGMA = String.fromCharCode(0x3c3);
 
 function foldCaseKeepLength(s: string): string {
   const lower = s.toLowerCase();
-  if (lower.length === s.length) return lower;
+  if (lower.length === s.length) return oneSigma(lower);
   let out = "";
   for (let i = 0; i < s.length; i++) {
     const c = s.charAt(i).toLowerCase();
     out += c.length === 1 ? c : s.charAt(i);
   }
-  return out;
+  return oneSigma(out);
+}
+
+// why: whole-string lowering gives a word-final capital sigma its final form, per-character lowering does not
+function oneSigma(s: string): string {
+  return s.indexOf(FINAL_SIGMA) === -1 ? s : s.split(FINAL_SIGMA).join(SIGMA);
 }
 
 function sameCmt(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   return (a || []).join("\u0000") === (b || []).join("\u0000");
 }
 
-export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: unknown): TextSpan[] {
+export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: unknown, exact?: string): TextSpan[] {
   const needle = foldCaseKeepLength(String(phrase == null ? "" : phrase));
   const out: TextSpan[] = [];
   if (!needle) return out;
@@ -469,7 +483,7 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
       const m = marks[i];
       ok = !!m && !m.tag && !m.href && text.charAt(i) !== "\n" && sameCmt(m.cmt, (marks[at] as Marks).cmt);
     }
-    if (!ok) { at = hay.indexOf(needle, at + 1); continue; }
+    if (!ok || (exact !== undefined && text.slice(at, end) !== exact)) { at = hay.indexOf(needle, at + 1); continue; }
     if (!TAG_WORD_CHAR_RE.test(text.charAt(at - 1)) && !TAG_WORD_CHAR_RE.test(text.charAt(end))) {
       out.push({ from: at, to: end });
     }
@@ -546,9 +560,7 @@ export function bulkTagOccurrences(cell: readonly Run[], needle: string, matchCa
     text += r.text;
     for (let i = 0; i < r.text.length; i++) tagged.push(!!r.marks.tag);
   });
-  const found = tagOccurrences(cell, needle).filter(function (m) {
-    return !matchCase || text.slice(m.from, m.to) === needle;
-  });
+  const found = tagOccurrences(cell, needle, matchCase ? needle : undefined);
   const taking: Record<number, boolean> = {};
   found.forEach(function (m) { taking[m.from] = true; });
   let inTags = 0, skipped = 0;

@@ -238,6 +238,53 @@ test("a shared composition that does not fit leaves the selected title text inta
   assert.deepEqual(f.notices(), []);
 });
 
+for (const writer of [false, true]) for (const [description, inputType, title, offset, expected, caret] of [
+  ["an accented word", "deleteWordBackward", "My Café", 7, "My ", 3],
+  ["a contraction", "deleteWordBackward", "My don't", 8, "My ", 3],
+  ["a contraction ahead of the caret", "deleteWordForward", "My don’t go", 3, "My go", 3],
+  ["a flag", "deleteContentBackward", "Trip 🇺🇸", 9, "Trip ", 5],
+  ["an emoji with a skin tone ahead of the caret", "deleteContentForward", "Trip 👍🏽 soon", 5, "Trip  soon", 5],
+  ["a combining accent", "deleteContentBackward", "Cafe\u0301", 5, "Cafe", 4]
+]) test(`${writer ? "Writer" : "Split"} title deletion removes ${description} as the browser does`, { timeout: 10000 }, async t => {
+  const f = await enter(t, { title, writer });
+  const input = writer ? writerTitle() : docTitle();
+  input.focus();
+  input.setSelectionRange(offset, offset);
+  assert.equal(beforeInput(input, inputType), true);
+  await wait();
+  assert.deepEqual([input.value, hook.read().app.title, hook.read().peer.title], [expected, expected, expected]);
+  assert.equal(input.selectionStart, caret);
+  assert.deepEqual(f.notices(), []);
+});
+
+const titleDeletions = [
+  ["My Café  don't 42.5 ...!?  go👍🏽👨‍👩‍👧‍👦🇺🇸 end", [[0,0,3,0],[1,0,3,0],[2,0,3,1],[3,0,9,2],[4,3,9,3],[5,3,9,4],[6,3,9,5],[7,3,9,6],[8,3,9,7],[9,3,15,8],[10,9,15,9],[11,9,15,10],[12,9,15,11],[13,9,15,12],[14,9,15,13],[15,9,20,14],[16,15,20,15],[17,15,20,16],[18,15,20,17],[19,15,20,18],[20,15,27,19],[21,20,27,20],[22,20,27,21],[23,20,27,22],[24,20,27,23],[25,20,27,24],[26,20,27,25],[27,20,29,26],[28,27,29,27],[29,27,49,28],[33,29,49,29],[44,29,49,33],[48,29,49,44],[49,29,52,48],[50,49,52,49],[51,49,52,50],[52,49,52,51]]],
+  ["Hello, world. It's 3.14 now!", [[0,0,5,0],[1,0,5,0],[2,0,5,1],[3,0,5,2],[4,0,5,3],[5,0,7,4],[6,5,7,5],[7,5,12,6],[8,7,12,7],[9,7,12,8],[10,7,12,9],[11,7,12,10],[12,7,14,11],[13,12,14,12],[14,12,19,13],[15,14,19,14],[16,14,19,15],[17,14,19,16],[18,14,19,17],[19,14,24,18],[20,19,24,19],[21,19,24,20],[22,19,24,21],[23,19,24,22],[24,19,27,23],[25,24,27,24],[26,24,27,25],[27,24,28,26],[28,27,28,27]]],
+  ["go👍🏽 x (Pilot) — draft #2: v1.5", [[0,0,2,0],[1,0,2,0],[2,0,7,1],[6,2,7,2],[7,2,9,6],[8,7,9,7],[9,7,10,8],[10,9,15,9],[11,10,15,10],[12,10,15,11],[13,10,15,12],[14,10,15,13],[15,10,17,14],[16,15,17,15],[17,15,19,16],[18,17,19,17],[19,17,25,18],[20,19,25,19],[21,19,25,20],[22,19,25,21],[23,19,25,22],[24,19,25,23],[25,19,26,24],[26,25,27,25],[27,26,29,26],[28,27,29,27],[29,27,33,28],[30,29,33,29],[31,29,33,30],[32,29,33,31],[33,29,33,32]]],
+  ["foo_bar baz-qux   naïve résumé", [[0,0,8,0],[1,0,8,0],[2,0,8,1],[3,0,8,2],[4,0,8,3],[5,0,8,4],[6,0,8,5],[7,0,8,6],[8,0,11,7],[9,8,11,8],[10,8,11,9],[11,8,12,10],[12,11,18,11],[13,12,18,12],[14,12,18,13],[15,12,18,14],[16,12,18,15],[17,12,18,16],[18,12,24,17],[19,18,24,18],[20,18,24,19],[21,18,24,20],[22,18,24,21],[23,18,24,22],[24,18,30,23],[25,24,30,24],[26,24,30,25],[27,24,30,26],[28,24,30,27],[29,24,30,28],[30,24,30,29]]],
+  [" lead…trail  ", [[0,0,1,0],[1,0,5,0],[2,1,5,1],[3,1,5,2],[4,1,5,3],[5,1,6,4],[6,5,11,5],[7,6,11,6],[8,6,11,7],[9,6,11,8],[10,6,11,9],[11,6,13,10],[12,6,13,11],[13,6,13,12]]],
+  ["Café don’t 1,000.50", [[0,0,6,0],[1,0,6,0],[2,0,6,1],[3,0,6,2],[5,0,6,4],[6,0,12,5],[7,6,12,6],[8,6,12,7],[9,6,12,8],[10,6,12,9],[11,6,12,10],[12,6,20,11],[13,12,20,12],[14,12,20,13],[15,12,20,14],[16,12,20,15],[17,12,20,16],[18,12,20,17],[19,12,20,18],[20,12,20,19]]]
+];
+
+for (const [title, carets] of titleDeletions) test(`shared title deletion matches the unshared title in ${JSON.stringify(title)}`, { timeout: 30000 }, async t => {
+  const f = await enter(t, { title });
+  const input = docTitle();
+  input.focus();
+  const actual = [], expected = [];
+  for (const [caret, back, forward, previous] of carets) for (const [inputType, from, to] of [["deleteWordBackward", back, caret], ["deleteWordForward", caret, forward], ["deleteContentBackward", previous, caret]]) {
+    if (hook.read().peer.title !== title) peer.titleReplace(0, hook.read().peer.title.length, title);
+    await tick();
+    input.setSelectionRange(caret, caret);
+    beforeInput(input, inputType);
+    await wait();
+    const after = title.slice(0, from) + title.slice(to);
+    actual.push([inputType, caret, input.value, input.selectionStart, hook.read().app.title, hook.read().peer.title]);
+    expected.push([inputType, caret, after, from, after, after]);
+  }
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(f.notices(), []);
+});
+
 test("two copies editing the title at once converge and undo/redo independently", async t => {
   const f = await enter(t, { title: "Pilot" });
   const input = docTitle();

@@ -660,8 +660,57 @@ test("an untouched stacked export whose comment author holds a carriage return i
 
 test("a beat with no Visual and a file name holding a line separator keeps its Audio line that starts with ▶", () => {
   const name = "outline" + String.fromCharCode(0x2028) + "final.pdf";
-  const { md } = exportOf("Media", [{ audioText: "▶ Start recording", imageLinks: [{ name }] }]);
-  assert.ok(readCells(md)[0][1].includes("▶ Start recording"), JSON.stringify(md));
+  const clip = "take" + String.fromCharCode(0x2029) + "two.mov";
+  const { md } = exportOf("Media", [{ audioText: "▶ Start recording", imageLinks: [{ name }] }, { audioText: "▶ Roll", imageLinks: [{ name: clip }] }]);
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), [["", "▶ Start recording"], ["", "▶ Roll"]], JSON.stringify(md));
+});
+
+test("a Visual line holding only spaces, a tab or a no-break space keeps the Visual whole through a stacked export", () => {
+  const tab = String.fromCharCode(9), nbsp = String.fromCharCode(0xa0), wide = String.fromCharCode(0x3000);
+  const rows = [
+    { visualText: "Opening<br>  <br>After", audioText: "Hello" },
+    { visualText: "Opening<br>" + tab + "<br>After", audioText: "Hello" },
+    { visualText: "Opening<br>&nbsp;<br>After", audioText: "Hello" },
+    { visualText: "a<br>" + wide + "<br>b", audioText: "c" },
+    { visualText: "a<br>  <br><br>b", audioText: "c" },
+    { visualText: "a<br><br> " + nbsp + " <br>  b", audioText: "c" }
+  ];
+  const { doc, md } = exportOf("Space lines", rows);
+  assert.ok(md.includes("\n*Visual —* Opening  \n  \\\nAfter\n\nHello\n"), JSON.stringify(md));
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), cells(doc.rows), md);
+});
+
+test("a Visual holding blank lines keeps them, and the Audio after it, through a stacked export", () => {
+  const rows = [
+    { visualText: "Opening<br><br>After a break", audioText: "Hello." },
+    { visualText: "a<br><br>  b<br>c<br><br>&nbsp;d", audioText: "" },
+    { visualText: "a\\<br><br>\\<br><br>#b", audioText: "x<br><br>y" },
+    { visualText: "a<br><br>▶ b", audioText: "▶ c" },
+    { audioText: "Two" }
+  ];
+  const { doc, md } = exportOf("Blank lines", rows);
+  assert.ok(md.includes("\n*Visual —* Opening\n\\\nAfter a break\n\nHello.\n"), JSON.stringify(md));
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), cells(doc.rows), md);
+});
+
+test("a beat with no Visual keeps Audio whose first line looks like a picture or media line", () => {
+  const rows = [
+    { audioText: "▶ Roll it." },
+    { audioText: "▶ Play the clip now.<br>Then talk." },
+    { audioText: "▶ [x](y) _(video file)_" },
+    { audioText: "![visual for beat 1](images/beat-1.png)<br><br>after" },
+    { audioText: '▶ <a href="https://e.x/">Watch</a>' },
+    { audioText: "▶ Start", imageLinks: [{ name: "clip.mov" }, { href: "https://e.x/v" }] },
+    { audioText: "Plain" }
+  ];
+  const { doc, md } = exportOf("Media-like", rows);
+  assert.ok(md.includes("\n▶ clip.mov _(video file)_\n▶ [e.x/v](https://e.x/v)\n\n*Visual —*\n\n▶ Start\n"), JSON.stringify(md));
+  assert.ok(!md.includes("*Visual —*\n\nPlain"), md);
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
+  assert.deepEqual(readCells(md), cells(doc.rows), md);
 });
 
 const ODD_HEX = "ab".repeat(32);
@@ -686,13 +735,12 @@ const oddDocuments = (seed, count) => {
     return s.slice(0, at) + pick(ODD_BREAKS) + s.slice(at);
   };
   const odd = () => (g.next() < 0.7 ? broken(pick(ODD_NAMES)) : pick(ODD_NAMES));
-  const oddLine = (audio) => (audio ? asHtml(pick(ODD_LINES)) : asHtml(pick(ODD_LINES)).replace(/(<br>)+/g, "<br>"));
   const cell = (audio) => {
     const parts = Array.from({ length: 1 + Math.floor(g.next() * 4) }, () =>
-      g.next() < 0.55 ? oddLine(audio) : audio ? g.cell(true) : g.cell(false).replace(/<br>/g, " "));
+      g.next() < 0.55 ? asHtml(pick(ODD_LINES)) : audio ? g.cell(true) : g.cell(false).replace(/<br>/g, " "));
     if (/^\s/.test(parts[0])) parts[0] = "q" + parts[0];
     const breaking = parts.map((p) => (g.next() < 0.3 ? p + pick(ODD_BREAKS) + "w" : p));
-    return breaking.map((p, i) => (i ? (audio && g.next() < 0.5 ? "<br><br>" : "<br>") : "") + p).join("");
+    return breaking.map((p, i) => (i ? (g.next() < 0.5 ? "<br><br>" : "<br>") : "") + p).join("");
   };
   return Array.from({ length: count }, (_, n) => {
     const rows = Array.from({ length: 1 + Math.floor(g.next() * 4) }, (_, i) => ({
@@ -715,7 +763,7 @@ const oddDocuments = (seed, count) => {
 };
 
 test("every stacked export of odd fields, line breaks of every kind in each but media names, and heading-, rule-, table- and marker-like cell lines reopens exactly through the CommonMark reader", () => {
-  const seen = { title: false, section: false, tail: false, author: false, breakdown: false, broll: false, link: false };
+  const seen = { title: false, section: false, tail: false, author: false, breakdown: false, broll: false, link: false, visualBlank: false };
   for (const seed of [1923, 4, 77]) {
     oddDocuments(seed, 60).forEach((d, n) => {
       const { doc, md, preview } = exportOf(d.title, d.rows, d.comments, d.sections, d.more);
@@ -734,9 +782,10 @@ test("every stacked export of odd fields, line breaks of every kind in each but 
       seen.breakdown ||= md.includes("\n## Production breakdown\n\n###");
       seen.broll ||= md.includes("\n## B-roll shot list\n\n_");
       seen.link ||= /\n▶ .*\(video file\)/.test(md);
+      seen.visualBlank ||= /\n\*Visual —\* [^\n]*\n\\\n/.test(md);
     });
   }
-  assert.deepEqual(seen, { title: true, section: true, tail: true, author: true, breakdown: true, broll: true, link: true });
+  assert.deepEqual(seen, { title: true, section: true, tail: true, author: true, breakdown: true, broll: true, link: true, visualBlank: true });
 });
 
 test("the two-column export: the meta line and the gutter's columns, reopened as its scenes", () => {

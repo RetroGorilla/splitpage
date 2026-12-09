@@ -134,6 +134,7 @@ interface RenderState {
   pendingMarks: PendingMarks | null;
   partTemplate: HTMLTemplateElement | null;
   paintBroke: boolean;
+  heldTitle: string | null;
   screen: { drawn: boolean; edit: boolean };
   renderCalls: number;
   rowsPainted: number;
@@ -151,6 +152,7 @@ function freshState(): RenderState {
     pendingMarks: null,
     partTemplate: null,
     paintBroke: false,
+    heldTitle: null,
     screen: { drawn: false, edit: true },
     renderCalls: 0,
     rowsPainted: 0,
@@ -755,6 +757,7 @@ function paintAll(): void {
   state.screen.edit = ports.edits.allowed();
   const plan = planRows(rowsEl, doc);
   const title = doc.title || "";
+  state.heldTitle = title;
 
   resetTransientUiState();
   const focus = captureRenderFocus(rowsEl);
@@ -931,18 +934,23 @@ function paintsWhole(change: ScreenChange): boolean {
   return change.kind !== "amend" && c.cells.some(function (cell) { return !ONE_ROW[cell.field as string]; });
 }
 
+function showTitle(): void {
+  const title = ports.document.current()?.title || "";
+  ["doc-title", "writer-title"].forEach(function (id) {
+    const input = document.getElementById(id) as HTMLInputElement | null;
+    if (input) input.value = title;
+  });
+}
+
 function paintSessionChange(change: ScreenChange): void {
   if (!state.screen.drawn) return;
-  if (ABSORBED[change.kind]) { absorbRender(REDRAW_FAILED); return; }
+  const before = state.heldTitle;
+  state.heldTitle = ports.document.current()?.title || "";
+  // why: entering or leaving a shared session adopts the same script again; only a new title replaces the box
+  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED) && state.heldTitle !== before) showTitle(); return; }
   if (state.screenStale || state.paintBroke) return;
   const c = change.changes;
-  if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) {
-    const title = ports.document.current()?.title || "";
-    ["doc-title", "writer-title"].forEach(function (id) {
-      const input = document.getElementById(id) as HTMLInputElement | null;
-      if (input) input.value = title;
-    });
-  }
+  if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) showTitle();
   if (ports.editing.paint().shown()) {
     const left = rowsTouched(c.cells, ON_SCREEN_ALREADY);
     if (left.length) {

@@ -3,7 +3,7 @@ import { test, type TestContext } from "node:test";
 import { IDBObjectStore } from "fake-indexeddb";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
-import { eventResult, failNextIdbWrite } from "./indexeddb-fixture.ts";
+import { eventResult, failNextIdbWrite, idbResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, fixture, seedReplica, seedSession, STORE_OPTIONS, stored, typeAt } from "./local-store-fixture.ts";
 import { openRelayFixture } from "./relay-harness.ts";
 
@@ -96,6 +96,34 @@ test("the relay replacement keeps the writer lease and writes to the same journa
   assert.equal(contender.kind, "opened");
   try { assert.equal(contender.session.document().rows[0]?.audioText, "replacement kept start"); }
   finally { contender.session.close(); await contender.closed; }
+});
+
+test("a stopped store closes its session as stopped and the relay disconnects without a handover", { timeout: 12000 }, async t => {
+  const { signals, url } = await openRelayFixture(t);
+  const { factory, store } = fixture();
+  const replica = await store.open("relay-script", STORE_OPTIONS);
+  assert.equal(replica.kind, "opened");
+  const original = replica.session;
+  seedReplica(original);
+  assert.deepEqual(await replica.flush(), stored(1));
+  const reasons: string[] = [];
+  original.subscribe(change => { if (change.kind === "closed") reasons.push(change.reason); });
+  const events: NativeRelayEvent[] = [];
+  const relay = openNativeRelay(original, {
+    url, name: "relay-script", token: "test-token", sessionOptions: STORE_OPTIONS,
+    reopen: replica.reopen,
+    onEvent(event) { events.push(event); signals.notify(); }
+  });
+  t.after(() => relay.close());
+  await signals.until(() => relay.status().firstSyncDone || undefined);
+  (await idbResult(factory.open(DB_NAME, 99))).close();
+  const closed = await replica.closed;
+  assert.equal(closed.kind, "failed");
+  assert.equal(closed.reason, "version");
+  assert.deepEqual(reasons, ["stopped"]);
+  assert.equal(relay.session(), original);
+  assert.equal(relay.status().connected, false);
+  assert.equal(events.some(event => event.kind === "session-replaced" || event.kind === "session-reopen-failed"), false);
 });
 
 for (const mode of ["checkpoint fails", "relay closes"] as const) {

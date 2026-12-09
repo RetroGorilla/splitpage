@@ -12,6 +12,11 @@ export const documentReader: DocumentReader = {
   onRefresh: onRefresh
 };
 
+export const fileDocumentReader: DocumentReader = {
+  ...documentReader,
+  onReplaced: listener => onDocumentReplaced(listener, "document")
+};
+
 export const refresh: { readonly request: CommonDocumentSession["refresh"]; readonly cancel: CommonDocumentSession["cancelRefresh"] } = { request: requestRefresh, cancel: cancelRefresh };
 
 export const documentLifetime: Pick<CommonDocumentSession, "epoch"> = { epoch: () => liveSession().epoch() };

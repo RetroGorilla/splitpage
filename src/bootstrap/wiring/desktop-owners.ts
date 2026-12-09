@@ -79,8 +79,8 @@ export function handedDocumentSettled(): void {
   started?.settled();
 }
 
-export function awaitHandedDocument(intent: string | undefined): void {
-  started?.awaitHanded(intent);
+export function awaitHandedDocument(intent: string | undefined, requestId?: number): void {
+  started?.awaitHanded(intent, requestId);
 }
 
 export function desktopDocumentListeners(): DesktopDocumentListeners {

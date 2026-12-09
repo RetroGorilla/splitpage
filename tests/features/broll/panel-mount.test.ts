@@ -7,7 +7,7 @@ import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startBrollPanel, mountBrollPanel } from "../../../src/features/broll/panel.ts";
 import type { BrollPanelPorts } from "../../../src/features/broll/ports.ts";
 import type { BrollEntry } from "../../../src/core/production/broll.ts";
-import { fakeDocument, fakeEdits, fakeNotices, fakeScreen, fakeStandaloneRecords } from "../fakes.ts";
+import { fakeCapabilities, fakeDocument, fakeEdits, fakeNotices, fakeScreen, fakeStandaloneRecords } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -160,6 +160,46 @@ function makePropShot(id: string, name: string, ordinal: number, propNames: stri
     }))
   };
 }
+
+test("saving a B-roll panel note on blur keeps the pressed Filmed button connected", { timeout: 5000 }, (t) => {
+  const h = fixture();
+  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
+  const doc = migrateRows({ rows: [{ id: "r1" }], brollShots: [{ id: "s1", name: "Wide" }, { id: "s2", name: "Close" }] }, fakeMigration().ports);
+  const entries = doc.brollShots.map((shot, ordinal) => makePropShot(shot.id, shot.name ?? "", ordinal, []));
+  const state = startBrollPanel({
+    ...h.ports,
+    document: fakeDocument(doc).document,
+    edits: {
+      ...h.ports.edits,
+      edit: command => {
+        const plan = command.plan(doc, fakeCapabilities());
+        if (!plan || "refused" in plan) return false;
+        plan.apply(doc);
+        return true;
+      }
+    },
+    records: { ...h.ports.records, brollEntries: () => entries }
+  });
+  const mounted = mountBrollPanel({ exportAs: () => {} });
+  t.after(() => { mounted.dispose(); state.dispose(); });
+  state.openBrollPanel();
+  const row = win.document.querySelector<HTMLElement>('.broll-row-main[data-id="s1"]');
+  assert.ok(row);
+  row.click();
+  const note = win.document.querySelector<HTMLTextAreaElement>('.broll-notes-input[data-id="s1"]');
+  const filmed = win.document.querySelector<HTMLElement>('.broll-check[data-id="s2"]');
+  assert.ok(note && filmed);
+  note.focus();
+  note.value = "Bring the long lens";
+  note.dispatchEvent(new win.Event("input", { bubbles: true }));
+  filmed.dispatchEvent(new win.Event("pointerdown", { bubbles: true }));
+  note.blur();
+  assert.equal(doc.brollShots[0]?.notes, "Bring the long lens");
+  assert.ok(filmed.isConnected);
+  filmed.dispatchEvent(new win.Event("pointerup", { bubbles: true }));
+  filmed.click();
+  assert.equal(doc.brollShots[1]?.status, "shot");
+});
 
 test("renaming a multi-prop shot from its second group form saves the edited name", () => {
   const h = fixture();
