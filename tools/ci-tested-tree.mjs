@@ -31,7 +31,7 @@ export async function passedRun({ tree, repository, runId, get, pullHead }) {
   const { artifacts = [] } = await get(`/repos/${repository}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`);
   for (const artifact of artifacts) {
     const id = artifact.workflow_run?.id;
-    if (artifact.name !== name || artifact.expired || !id || String(id) === String(runId)) continue;
+    if (artifact.name !== name || artifact.expired !== false || !id || String(id) === String(runId)) continue;
     const run = await get(`/repos/${repository}/actions/runs/${id}`);
     if (run.conclusion !== "success") continue;
     if (String(run.path ?? "").split("@")[0] !== WORKFLOW) continue;

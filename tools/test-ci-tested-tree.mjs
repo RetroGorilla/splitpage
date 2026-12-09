@@ -1,7 +1,11 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { markerName, treeOf, passedRun, passedPullRun, WORKFLOW } from "./ci-tested-tree.mjs";
 
 let passed = 0;
@@ -100,6 +104,57 @@ eq("a rerun still in progress does not count", await foundPull({ runs: [{ ...pul
 eq("an earlier matching PR run can follow a newer push run in the results", await foundPull({
   runs: [{ ...pullRun, event: "push" }, { ...pullRun, id: 2 }], artifacts: [marker(1), marker(2)]
 }), 2);
+
+console.log("\nCI entry point:\n");
+
+{
+  const pushedTree = treeOf();
+  const entry = fileURLToPath(new URL("./ci-tested-tree.mjs", import.meta.url));
+  const runFile = promisify(execFile);
+  const markerForPush = marker(1, { name: markerName(pushedTree) });
+  const cases = [
+    { name: "qualifying exact-tree merge", tested: true, rootTested: true },
+    { name: "direct push with a matching marker", pulls: [], tested: true },
+    { name: "failed association lookup", pullStatus: 500, tested: true },
+    { name: "failed artifact lookup", artifactStatus: 500 },
+    { name: "rate-limited artifact lookup", artifactStatus: 429 },
+    { name: "marker without a qualifying run", run: { ...pullRun, head_sha: MERGE }, tested: true },
+    { name: "marker without an expiry field", artifacts: [{ ...markerForPush, expired: undefined }] },
+    { name: "marker with non-boolean expiry", artifacts: [{ ...markerForPush, expired: 0 }] }
+  ];
+  const responses = new Map();
+  const server = createServer((request, response) => {
+    const [status, data] = responses.get(request.url) ?? [404, {}];
+    response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(data));
+  });
+  const work = mkdtempSync(join(tmpdir(), "splitpage-ci-entry-"));
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const output = join(work, "output");
+    const env = {
+      ...process.env,
+      GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+      GITHUB_TOKEN: "fixture",
+      GITHUB_REPOSITORY: REPOSITORY,
+      GITHUB_RUN_ID: "99",
+      GITHUB_SHA: MERGE,
+      GITHUB_OUTPUT: output
+    };
+    for (const { name, pulls = [pull], pullStatus = 200, artifacts = [markerForPush], artifactStatus = 200,
+      run = pullRun, tested = false, rootTested = false } of cases) {
+      responses.set(`/repos/${REPOSITORY}/actions/artifacts?name=${markerForPush.name}&per_page=100`, [artifactStatus, { artifacts }]);
+      responses.set(`/repos/${REPOSITORY}/actions/runs/1`, [200, run]);
+      responses.set(`/repos/${REPOSITORY}/commits/${MERGE}/pulls`, [pullStatus, pulls]);
+      writeFileSync(output, "");
+      await runFile(process.execPath, [entry, "--lookup"], { env, timeout: 5000 });
+      eq(name, readFileSync(output, "utf8"), `tree=${pushedTree}\ntested=${tested}\nroot_tested=${rootTested}\n`);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(work, { recursive: true, force: true });
+  }
+}
 
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 if (failures.length) {
