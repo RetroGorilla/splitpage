@@ -124,6 +124,11 @@ test("a dark-mode web page paste into a comment box still loses its page colour"
   assert.equal(pastedDraftHtml(html, "Dark page words"), "Dark page words");
 });
 
+test("a comment box paste puts headings, list items and table rows on their own lines", { timeout: 5000 }, () => {
+  const html = "<h2>One</h2><ul><li>Two</li></ul><table><tr><td><p>A</p></td><td><p>B</p></td></tr></table>";
+  assert.equal(pastedDraftHtml(html, ""), "One<br>Two<br>A\tB");
+});
+
 test("formatting over a picture leaves the picture out of it", () => {
   const html = "one " + img(SHA) + " two";
   const bold = roundTrip(html, (cell) => setMark(cell, 0, cellLength(cell), "b", true));

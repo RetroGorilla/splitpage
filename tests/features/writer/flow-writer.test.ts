@@ -266,6 +266,23 @@ test("the Writer Visual box keeps a whole-selection dark Google Docs highlight",
   } finally { h.writer.dispose(); }
 });
 
+test("the Writer Visual box puts pasted headings, list items and table rows on their own lines", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    openWithOld(h);
+    const cell = visualCell();
+    const old = cell.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(old, 0, old, old.length);
+    const html = "<h2>One</h2><ul><li>Two</li></ul><table><tr><td><p>A</p></td><td><p>B</p></td></tr></table>";
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      getData: (type: string) => type === "text/html" ? html : "One\nTwo\nA\tB"
+    } });
+    cell.dispatchEvent(event);
+    assert.equal(h.doc().rows[0]?.visualText, "One<br>Two<br>A\tB");
+  } finally { h.writer.dispose(); }
+});
+
 test("typing in the Visual box while editing is blocked changes neither the document nor the box", () => {
   const h = harness();
   try {
