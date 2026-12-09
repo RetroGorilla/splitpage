@@ -1,0 +1,26 @@
+# Typing a title in the Writer renames the browser tab as you type, the way
+# the main title box does (#1894 item 9). document.title used to keep the
+# old title until the Writer closed.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+wait document.querySelectorAll('#rows .row').length > 1
+eval (function(){ var t = document.getElementById('doc-title'); t.focus(); t.value = 'Harbour film'; t.dispatchEvent(new Event('input', { bubbles: true })); return document.title; })()
+expect document.title == Harbour film — Splitpage
+
+click #btn-write
+wait !document.getElementById('writer').hidden
+eval (function(){ var t = document.getElementById('writer-title'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return document.activeElement === t; })()
+expect document.activeElement.id == writer-title
+press s
+sleep 200
+expect !document.getElementById('writer').hidden
+expect window.__splitpageFormats.state().title == Harbour films
+expect document.title == Harbour films — Splitpage
+expect document.getElementById('doc-title').value == Harbour films
+
+# --- clearing it in the Writer shows the plain app name, as the main box does
+eval (function(){ var t = document.getElementById('writer-title'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); return document.title; })()
+expect !document.getElementById('writer').hidden
+expect document.title == Splitpage
