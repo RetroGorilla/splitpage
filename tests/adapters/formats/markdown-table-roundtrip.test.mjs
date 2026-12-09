@@ -13,6 +13,8 @@ import { toMarkdownTableDoc } from "../../../src/adapters/formats/export-text.ts
 import { exportDocumentOf } from "../../../src/bootstrap/wiring/export-capture.ts";
 import { escapeHtml } from "../../../src/core/document/text-policy.ts";
 import { loadTestDocument } from "../../../src/test/_document.mjs";
+import { intern } from "../../../src/adapters/storage/02c-blobs.ts";
+import { signedAsTableCommonMark } from "../../../src/adapters/formats/stacked-markdown.ts";
 
 mountProductionTagsFeature();
 
@@ -95,9 +97,54 @@ test("generated typed text over Markdown-special characters round-trips through 
   assertRoundTrip(texts.map((t, i) => (i % 2 ? { audio: typed(t) } : { visual: typed(t), audio: typed(t) })), "generated");
 });
 
+test("formatting that starts or ends on a space keeps the space inside through a table cell", { timeout: 20000 }, () => {
+  const cells = [
+    { audio: "a <u>word </u>next" },
+    { audio: "<mark>word </mark>next" },
+    { audio: "<s>word </s>" },
+    { audio: "<strong>word </strong>" },
+    { audio: "say<u> word</u>" },
+    { visual: 'see <a href="https://example.com/p">word </a>next' },
+    { visual: 'see<a href="https://example.com/p"> word</a>' },
+    { audio: "<em>word </em>next" },
+    { audio: "a<strong> word</strong>" }
+  ];
+  assertRoundTrip(cells, "edge spaces");
+  const { md } = exportTable(cells);
+  assert.ok(md.includes("<u>word </u>next"), "the space stays inside the underline\n" + md);
+});
+
+const JPEG_HEAD = [0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 200, 1, 44, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 7];
+
+function picture(n) {
+  const bytes = new Uint8Array(4096).map((_, i) => (i * 31 + n * 7) & 0xff);
+  bytes.set(JPEG_HEAD);
+  bytes[bytes.length - 2] = 0xFF;
+  bytes[bytes.length - 1] = 0xD9;
+  return intern(bytes);
+}
+
+test("the table checksum leaves picture data out and still covers every cell", { timeout: 20000 }, () => {
+  loadTestDocument(migrateRows({
+    schema: 5, title: "Pictures", docId: "d" + "5".repeat(32), comments: [],
+    rows: [0, 1, 2].map((i) => ({ id: "p" + i, status: "todo", visualText: "Shot <u>" + i + "</u>", audioText: "Words " + i, imageRef: picture(i) }))
+  }));
+  const md = toMarkdownTableDoc(exportDocumentOf(currentDocument()), { export: true });
+  const payload = /\]\(data:image\/jpeg;base64,([A-Za-z0-9+/=]+)\)/.exec(md);
+  assert.ok(payload, "the pictures are inline\n" + md.slice(0, 400));
+  assert.equal(signedAsTableCommonMark(md), true, "a table with pictures verifies");
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), "and is read as CommonMark");
+  assert.equal(signedAsTableCommonMark(md.replace("Words 1", "Words 7")), false, "an edit to cell text does not verify");
+  assert.equal(signedAsTableCommonMark(md.replace("<u>2</u>", "<u>2 </u>")), false, "an edit beside a picture does not verify");
+  assert.equal(signedAsTableCommonMark(md.replace("](data:image/jpeg;base64,", "](data:image/png;base64,")), false, "an edit to the picture's type does not verify");
+  const swapped = payload[1].slice(0, 40) + (payload[1][40] === "A" ? "B" : "A") + payload[1].slice(41);
+  assert.equal(signedAsTableCommonMark(md.replace(payload[1], swapped)), true, "picture data is not part of the checksum");
+});
+
 test("generated text mixed with real formatting keeps both through a table cell", { timeout: 60000 }, () => {
   const pick = generator(7);
-  const wraps = [(t) => "<u>" + t + "</u>", (t) => "<strong>" + t + "</strong>", (t) => '<a href="https://example.com/p">' + t + "</a>"];
+  const wraps = [(t) => "<u>" + t + "</u>", (t) => "<strong>" + t + "</strong>", (t) => '<a href="https://example.com/p">' + t + "</a>",
+    (t) => "<mark>" + t + "</mark>", (t) => "<s>" + t + "</s>", (t) => "<em>" + t + "</em>"];
   const cells = [];
   while (cells.length < 120) {
     let t = "";
@@ -105,7 +152,11 @@ test("generated text mixed with real formatting keeps both through a table cell"
     for (let k = 0; k < n; k++) t += PIECES[pick(PIECES.length)];
     t = t.replace(/ {2,}/g, " ").trim();
     if (!t) continue;
-    cells.push({ audio: "word " + wraps[pick(wraps.length)]("fmt") + " " + typed(t) + " end" });
+    const lead = pick(2) ? " " : "", trail = pick(2) ? " " : "";
+    const inner = pick(2) ? "fmt" : typed(t);
+    cells.push({ audio: "word" + (lead ? "" : " ") + wraps[pick(wraps.length)](lead + inner + trail) + (trail ? "" : " ") + typed(t) + " end" });
   }
+  assert.ok(cells.some((c) => / <\/(u|strong|a|mark|s|em)>/.test(c.audio)), "the sample ends a mark on a space");
+  assert.ok(cells.some((c) => /<(u|strong|mark|s|em)> |<a [^>]*> /.test(c.audio)), "the sample starts a mark on a space");
   assertRoundTrip(cells, "mixed");
 });

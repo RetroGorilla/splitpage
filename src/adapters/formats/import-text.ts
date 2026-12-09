@@ -1,6 +1,6 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
 import { MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
-import { MD_BEAT_MEDIA_RE, signedAsStackedCommonMark } from "./stacked-markdown.ts";
+import { MD_BEAT_MEDIA_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
   const norm = String(text || "").replace(/\r\n/g, "\n").trim();
@@ -164,14 +164,14 @@ function parseAlternatingLines(text: string) {
 
 function parseTwoColumnText(text: string) {
   // why: the checksum covers the whole file, so it is checked before a tail or table is cut away.
-  const commonMark = signedAsStackedCommonMark(String(text || ""));
-  const signed = commonMark ? parseStackedMarkdownExport(text, true) : null;
+  const signed = signedAsStackedCommonMark(String(text || "")) ? parseStackedMarkdownExport(text, true) : null;
   if (signed) return signed;
+  const signedTable = signedAsTableCommonMark(String(text || ""));
   text = markdownExportScript(text);
   const detected = detectTwoColumnFormat(text);
   let rows;
   if (detected === "stacked") return parseStackedMarkdownExport(text, false);
-  if (detected === "table") rows = commonMark ? parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true })) : parseMarkdownTable(text);
+  if (detected === "table") rows = signedTable ? parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true })) : parseMarkdownTable(text);
   else if (detected === "tab") rows = parseTabDelimited(text);
   else if (detected === "labels") rows = parseLabeledLines(text);
   else rows = parseAlternatingLines(text);

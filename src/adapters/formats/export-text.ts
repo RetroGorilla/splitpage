@@ -25,7 +25,7 @@ import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
-import { MD_BEAT_MEDIA_RE, signStackedMarkdown } from "./stacked-markdown.ts";
+import { MD_BEAT_MEDIA_RE, signStackedMarkdown, signTableMarkdown } from "./stacked-markdown.ts";
 
 type Row = Frozen<DocumentRow>;
 interface MarkdownOptions {
@@ -345,7 +345,7 @@ function mdRichTableCell(md: string): string {
 }
 
 function mdExportTableCell(html: unknown, services: ExportServices): string {
-  return mdRichTableCell(toCommonMark(escapeCommonMark(services.cellOf(html))));
+  return mdRichTableCell(toCommonMark(escapeCommonMark(services.cellOf(html)), { keepEdgeSpaces: true }));
 }
 
 function capturedRowDataUrl(assets: ExportAssets, row: Row): string | null {
@@ -418,7 +418,7 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
   }
   lines.push("");
   if (!limit) appendMarkdownTail(lines, doc, { export: exporting }, services);
-  return metaAt < 0 ? lines.join("\n") : signStackedMarkdown(lines, metaAt);
+  return metaAt < 0 ? lines.join("\n") : signTableMarkdown(lines, metaAt);
 }
 
 export function htmlToPlainScript(doc: ExportDocument, services: ExportServices = exportServices()): string {
