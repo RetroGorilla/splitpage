@@ -183,7 +183,7 @@ export interface ProductionTagPorts {
   readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf" | "inertBody" | "sanitizeHtml" | "productionReaders">;
   readonly production: () => Pick<ProductionIndexOwner, "entries" | "current" | "recordsPlan" | "derived" | "resetDerived">;
   readonly editing: {
-    readonly cells: () => Pick<CellEditing<Element>, "edit" | "sync">;
+    readonly cells: () => Pick<CellEditing<Element>, "edit" | "leave">;
     readonly focus: () => Pick<FocusMemory<Element>, "promptMutedFor">;
   };
   readonly undo: Pick<UndoControl, "breakCoalescing">;

@@ -3,6 +3,7 @@ import { idMap } from "../document/id-map.ts";
 import { cappedName, cappedText, unitCutName } from "../document/text-policy.ts";
 import {
   TAG_STATUS_IDS,
+  isRuledTagCategory,
   mintTagId,
   normalizeTagName,
   registryKey,
@@ -13,11 +14,11 @@ import {
 import type { TagCategoryId, TagName, TagStatusId } from "../document/tags.ts";
 import type { UnmergedTagEdit, ValidatedDocument } from "../document/validated.ts";
 import { cuesInCell, editCues } from "../text/cues.ts";
-import { retag, setMark } from "../text/edits.ts";
+import { replaceWithTag, retag, setMark } from "../text/edits.ts";
 import type { TextSpan } from "../text/edits.ts";
 import { toHtml } from "../text/html.ts";
 import type { CellDecoder } from "../text/ports.ts";
-import { OBJ, holdsMedia, isMediaRun, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
+import { OBJ, holdsMedia, isMediaRun, namedTagId, projection, tagIds, tagNameOf } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import type { FieldHtml, FieldTag, ProductionReaders, ProductionRow } from "./ports.ts";
 
@@ -492,6 +493,38 @@ export function tagOccurrences(cell: readonly Run[] | null | undefined, phrase: 
   return out;
 }
 
+function scriptPositions(script: readonly Run[]): number[] {
+  const out: number[] = [];
+  let at = 0;
+  script.forEach(function (r) {
+    const size = r.atom ? 1 : r.text.length;
+    if (!isMediaRun(r)) for (let i = 0; i < size; i++) out.push(at + i);
+    at += size;
+  });
+  return out;
+}
+
+function rewriteTags(
+  html: FieldHtml,
+  found: readonly TextSpan[],
+  differs: (m: TextSpan) => boolean,
+  id: string,
+  name: string,
+  readers: TagCellReader
+): TagWrite {
+  const script = readers.scriptCellOf(html == null ? "" : html);
+  const at = scriptPositions(script);
+  let next: readonly Run[] = script;
+  for (let i = found.length - 1; i >= 0; i--) {
+    const m = found[i] as TextSpan;
+    const from = at[m.from], last = at[m.to - 1];
+    // why: a picture or video card between the words would be erased by the rewrite, so the cell is left as it was
+    if (from === undefined || last === undefined || last - from !== m.to - 1 - m.from) return { hits: 0, html: html };
+    next = differs(m) ? replaceWithTag(next, from, last + 1, name, id).cell : setMark(next, from, last + 1, "tag", id);
+  }
+  return { hits: found.length, html: toHtml(next) };
+}
+
 function writeTags(
   html: FieldHtml,
   cell: readonly Run[],
@@ -503,6 +536,9 @@ function writeTags(
 ): TagWrite {
   if (!found.length) return { hits: 0, html: html };
   const clean = cappedText(name, 80);
+  const text = projection(cell), key = normalizeTagName(clean);
+  const differs = function (m: TextSpan) { return normalizeTagName(text.slice(m.from, m.to)) !== key; };
+  if (isRuledTagCategory(cat) && found.some(differs)) return rewriteTags(html, found, differs, namedTagId(cat, clean), clean, readers);
   if (holdsMedia(readers.scriptCellOf(html == null ? "" : html))) {
     const wrapped = writeMedia(html as string, cell, found, cat, clean);
     return wrapped === null ? { hits: 0, html: html } : { hits: found.length, html: wrapped };

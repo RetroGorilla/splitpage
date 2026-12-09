@@ -26,10 +26,12 @@ import { domRangeFor } from "../common/find-dom.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { cappedText, codePointPrefix, escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
+import { isRuledTagCategory } from "../../core/document/tags.ts";
 import {
   bulkTagCell as bulkTagCellWith,
   collectTagsFromRows as collectTagGroups,
   isBlankTagName,
+  registryEntry,
   tagFieldOccurrences as tagFieldOccurrencesWith,
   tagOccurrences
 } from "../../core/production/tags.ts";
@@ -591,20 +593,25 @@ function wrapTagInHtml(html: string, cell: readonly Run[], found: readonly TextS
 }
 
 export function tagFieldOccurrences(html: FieldHtml, phrase: unknown, cat: string, name: unknown, countOnly: unknown, onlyWithin?: TextSpan) {
-  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyWithin,(tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
+  return tagFieldOccurrencesWith(html, phrase, cat, name, countOnly, onlyWithin, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
 export function bulkTagCell(html: FieldHtml, phrase: unknown, cat: string, name: unknown, matchCase: unknown, countOnly: unknown) {
   return bulkTagCellWith(html, phrase, cat, name, matchCase, countOnly, (tagReaders as NonNullable<typeof tagReaders>), wrapTagInHtml);
 }
 
+function itemSpelling(doc: DocumentView | null, cat: string, name: string): string {
+  return doc && isRuledTagCategory(cat) ? registryEntry(doc.productionTags, cat, name)?.name ?? name : name;
+}
+
 function allOccurrencesTagged(doc: DocumentView | null, phrase: unknown, cat: string, name: string) {
   const needle = String(phrase || "").trim();
   const out: { hits: number; rewrites: CellRewrite[] } = { hits: 0, rewrites: [] };
   if (!needle || !doc) return out;
+  const spelling = itemSpelling(doc, cat, name);
   doc.rows.forEach(function (row) {
     ["visualText", "audioText"].forEach(function (field) {
-      const res = tagFieldOccurrences(row[field] as FieldHtml, needle, cat, name, false);
+      const res = tagFieldOccurrences(row[field] as FieldHtml, needle, cat, spelling, false);
       if (!res.hits) return;
       out.hits += res.hits;
       out.rewrites.push({ rowId: row.id, field: field, html: res.html as string });
@@ -740,12 +747,12 @@ export function applyTag() {
 
   const idx = (readSession as NonNullable<typeof readSession>)(function (doc) { return rowIndexOf(doc, (ctx.rowId as NonNullable<typeof ctx.rowId>)); });
   if (idx === -1) return;
-  (cellEditing as NonNullable<typeof cellEditing>)().sync(cellEl);
+  (cellEditing as NonNullable<typeof cellEditing>)().leave(cellEl);
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   function tagged(doc: DocumentView | null): CellRewrite[] {
     const html = composerFieldHtml(doc, ctx);
     if (html === undefined || projection((tagReaders as NonNullable<typeof tagReaders>).scriptCellOf(html)) !== ctx.cellText) return [];
-    const res = tagFieldOccurrences(html, phrase, cat, name, false, { from: ctx.from ?? 0, to: ctx.to ?? 0 });
+    const res = tagFieldOccurrences(html, phrase, cat, itemSpelling(doc, cat, name), false, { from: ctx.from ?? 0, to: ctx.to ?? 0 });
     return res.hits ? [{ rowId: (ctx.rowId as NonNullable<typeof ctx.rowId>), field: (ctx.field as NonNullable<typeof ctx.field>), html: res.html as string }] : [];
   }
   if (!(readSession as NonNullable<typeof readSession>)(tagged).length) { (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn"); return; }
