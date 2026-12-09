@@ -124,6 +124,29 @@ test("a dark-mode web page paste into a comment box still loses its page colour"
   assert.equal(pastedDraftHtml(html, "Dark page words"), "Dark page words");
 });
 
+test("a comment box paste puts headings, list items and table rows on their own lines", { timeout: 5000 }, () => {
+  const html = "<h2>One</h2><ul><li>Two</li></ul><table><tr><td><p>A</p></td><td><p>B</p></td></tr></table>";
+  assert.equal(pastedDraftHtml(html, ""), "One<br>Two<br>A\tB");
+});
+
+const DRAFT_ENDING_IN_A_LINE = [
+  ["a list", "<ul><li>a</li><li>b</li></ul>", "a<br>b"],
+  ["a list item that ends in its own break", "<ul><li>First<br></li><li>Second</li></ul>", "First<br>Second"],
+  ["a heading", "<p>Intro</p><h2>Head</h2>", "Intro<br>Head"]
+];
+
+for (const [ending, html, expected] of DRAFT_ENDING_IN_A_LINE) {
+  test(`a comment box paste that ends in ${ending} adds no empty last line`, { timeout: 5000 }, () => {
+    assert.equal(pastedDraftHtml(html, ""), expected);
+  });
+}
+
+test("copied scenes pasted into a comment box keep their rows and columns apart", { timeout: 5000 }, () => {
+  const html = '<table data-splitpage-scenes="x"><tr><th>Visual</th><th>Audio</th></tr>' +
+    "<tr><td>Wide<br>shot<br></td><td>Hello <strong>there</strong></td></tr><tr><td></td><td>Line<br>two</td></tr></table>";
+  assert.equal(pastedDraftHtml(html, ""), "Visual\tAudio<br>Wide<br>shot\tHello <strong>there</strong><br>\tLine<br>two");
+});
+
 test("formatting over a picture leaves the picture out of it", () => {
   const html = "one " + img(SHA) + " two";
   const bold = roundTrip(html, (cell) => setMark(cell, 0, cellLength(cell), "b", true));
