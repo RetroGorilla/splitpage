@@ -352,6 +352,43 @@ test("Present rebuilds once with the latest text after 20 peer notices in one fr
   } finally { runtime.dispose(); }
 });
 
+test("Beat mode pauses where the beat's last word is after the text reflows, not where it was when cued", (t) => {
+  const initial = [{ id: "a", audioText: "One two." }, { id: "b", audioText: "Three four." }, { id: "c", audioText: "Five." }];
+  const { runtime, scroller, words } = liveBeatHarness(t, initial, true);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const moveWord = (word: HTMLElement | undefined, top: number): void => {
+    assert.ok(word);
+    Object.defineProperty(word, "offsetTop", { value: top, configurable: true });
+  };
+  const tick = (): void => {
+    const next = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(next);
+    next(0);
+  };
+  try {
+    runtime.openPrompter();
+    assert.equal(readout(), "Beat A.1 of 3");
+    moveWord(words()[1], 500);
+    scroller.scrollTop = 101;
+    runtime.setPrompterPlaying(true);
+    tick();
+    assert.equal(runtime.playing(), true);
+    assert.equal(readout(), "Beat A.1 of 3");
+    scroller.scrollTop = 301;
+    tick();
+    assert.equal(runtime.playing(), false);
+    assert.equal(readout(), "Beat A.2 of 3");
+
+    moveWord(words()[3], 250);
+    scroller.scrollTop = 60;
+    runtime.setPrompterPlaying(true);
+    tick();
+    assert.equal(runtime.playing(), false);
+    assert.equal(readout(), "Beat A.3 of 3");
+  } finally { runtime.dispose(); }
+});
+
 test("Present stays at the end when a peer restores a long beat above it", (t) => {
   const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Last." }];
   const restored = { id: "restored", audioText: "A long restored beat with enough words to move the ending down." };
@@ -451,6 +488,85 @@ test("Find pauses voice and playback, cues the matched scene, and resumes voice 
     runtime.setSearching(false);
     runtime.setPrompterPlaying(true);
     assert.equal(h.state.playing, true);
+  } finally { runtime.dispose(); }
+});
+
+test("After Find, beat mode allows one current reading line past the final word after shrinking and resizing", { timeout: 5000 }, () => {
+  const h = harness();
+  h.flags.prompterSceneMode = true;
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  const size = document.querySelector<HTMLInputElement>("#pp-size");
+  assert.ok(size);
+  let height = 400;
+  Object.defineProperty(scroller, "clientHeight", { get: () => height });
+  const hooks = win as unknown as { __prompterTest: { checkSceneBoundaryNow: () => boolean } };
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  try {
+    runtime.openPrompter();
+    assert.equal(size.value, "60");
+    const lastWord = document.querySelectorAll<HTMLElement>("#prompter-content .w")[1];
+    assert.ok(lastWord);
+    assert.equal(lastWord.textContent, "scene.");
+    Object.defineProperty(lastWord, "offsetTop", { get: () => size.value === "60" ? 600 : 500 });
+    runtime.setSearching(true);
+    const range = document.createRange();
+    range.selectNodeContents(lastWord);
+    range.getClientRects = () => [] as unknown as DOMRectList;
+    runtime.jumpToFind(range);
+    runtime.setSearching(false);
+    assert.equal(scroller.scrollTop, 400);
+    assert.equal(readout(), "Beat A.1 of 2");
+
+    const smaller = document.getElementById("pp-size-down");
+    assert.ok(smaller);
+    for (let i = 0; i < 8; i++) smaller.click();
+    assert.equal(size.value, "28");
+    height = 300;
+    win.dispatchEvent(new win.Event("resize"));
+
+    scroller.scrollTop = 388;
+    assert.equal(hooks.__prompterTest.checkSceneBoundaryNow(), false);
+    scroller.scrollTop = 392;
+    assert.equal(hooks.__prompterTest.checkSceneBoundaryNow(), true);
+    assert.equal(readout(), "Beat A.2 of 2");
+  } finally {
+    mounted.dispose();
+    runtime.dispose();
+  }
+});
+
+test("Continuing beat-mode frames stay within five layout reads each", { timeout: 5000 }, (t) => {
+  const h = harness();
+  h.flags.prompterSceneMode = true;
+  const runtime = startPrompter(h.ports);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  let layoutReads = 0;
+  let scrollTop = 0;
+  Object.defineProperties(scroller, {
+    clientHeight: { get: () => { layoutReads++; return 400; } },
+    scrollHeight: { get: () => { layoutReads++; return 2000; } },
+    scrollTop: {
+      get: () => { layoutReads++; return scrollTop; },
+      set: (position: number) => { scrollTop = position; }
+    }
+  });
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", () => { layoutReads++; return 600; });
+  try {
+    runtime.openPrompter();
+    scroller.scrollTop = 0;
+    runtime.setPrompterPlaying(true);
+    const readsPerFrame = [0, 16].map((time) => {
+      const next = frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(next);
+      layoutReads = 0;
+      next(time);
+      assert.equal(runtime.playing(), true);
+      return layoutReads;
+    });
+    assert.ok(readsPerFrame.every((count) => count <= 5), "Layout reads per frame: " + readsPerFrame.join(", "));
   } finally { runtime.dispose(); }
 });
 

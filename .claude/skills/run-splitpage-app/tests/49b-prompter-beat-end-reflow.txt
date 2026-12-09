@@ -1,0 +1,79 @@
+# Teleprompter beat mode after the text reflows: A+ / A- and a window resize
+# move the cued beat's last word, and the auto-pause must follow it there.
+# As in 49, window.__prompterTest.checkSceneBoundaryNow() runs the boundary
+# check against a scrollTop set in the same evaluation.
+
+open
+viewport 1280 800
+sleep 800
+
+jsclick .add-row-bar [data-action="add-row"]
+sleep 200
+jsclick .add-row-bar [data-action="add-row"]
+sleep 200
+expect document.querySelectorAll('#rows .row').length == 4
+
+caret #rows .row:nth-of-type(3) .audio-cell .cell-editable
+press This third beat runs long enough to wrap across several lines of the teleprompter so that a bigger or smaller font moves its final word a long way up or down the page before zebra.
+sleep 300
+caret #rows .row:nth-of-type(4) .audio-cell .cell-editable
+press The fourth beat closes things out.
+sleep 500
+
+caret #rows .row:nth-of-type(3) .audio-cell .cell-editable
+sleep 200
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+jsclick #pp-scene-mode
+sleep 300
+expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 4
+
+# --- A+: the last word moves down; reaching its old place is not the end ---
+eval (function(){ var w = Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }); window.__beatEndBefore = w.offsetTop; return w.offsetTop; })()
+jsclick #pp-size-up
+jsclick #pp-size-up
+jsclick #pp-size-up
+jsclick #pp-size-up
+sleep 300
+expect Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }).offsetTop > window.__beatEndBefore + 50
+expect (function(){ var scroller = document.getElementById('prompter-scroll'); scroller.scrollTop = window.__beatEndBefore - scroller.clientHeight / 2 + 1; return window.__prompterTest.checkSceneBoundaryNow(); })() == false
+expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 4
+expect (function(){ var scroller = document.getElementById('prompter-scroll'); var w = Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }); scroller.scrollTop = w.offsetTop - scroller.clientHeight / 2 + 1; return window.__prompterTest.checkSceneBoundaryNow(); })() == true
+sleep 200
+expect document.getElementById('pp-scene-readout').textContent == Beat A.4 of 4
+
+# --- A-: the last word moves up; passing its new place is the end ---------
+jsclick #pp-scene-prev
+sleep 250
+expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 4
+eval (function(){ var w = Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }); window.__beatEndBefore = w.offsetTop; return w.offsetTop; })()
+jsclick #pp-size-down
+jsclick #pp-size-down
+jsclick #pp-size-down
+jsclick #pp-size-down
+jsclick #pp-size-down
+jsclick #pp-size-down
+jsclick #pp-size-down
+jsclick #pp-size-down
+sleep 300
+expect Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }).offsetTop < window.__beatEndBefore - 50
+expect (function(){ var scroller = document.getElementById('prompter-scroll'); var w = Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }); scroller.scrollTop = w.offsetTop - scroller.clientHeight / 2 + 1; return window.__prompterTest.checkSceneBoundaryNow(); })() == true
+sleep 200
+expect document.getElementById('pp-scene-readout').textContent == Beat A.4 of 4
+
+# --- a narrower window wraps the beat onto more lines -----------------------
+jsclick #pp-scene-prev
+sleep 250
+expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 4
+eval (function(){ var w = Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }); window.__beatEndBefore = w.offsetTop; return w.offsetTop; })()
+viewport 900 800
+sleep 400
+expect Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }).offsetTop > window.__beatEndBefore + 50
+expect (function(){ var scroller = document.getElementById('prompter-scroll'); scroller.scrollTop = window.__beatEndBefore - scroller.clientHeight / 2 + 1; return window.__prompterTest.checkSceneBoundaryNow(); })() == false
+expect document.getElementById('pp-scene-readout').textContent == Beat A.3 of 4
+expect (function(){ var scroller = document.getElementById('prompter-scroll'); var w = Array.from(document.querySelectorAll('#prompter-content .w')).find(function (w) { return w.textContent === 'zebra.'; }); scroller.scrollTop = w.offsetTop - scroller.clientHeight / 2 + 1; return window.__prompterTest.checkSceneBoundaryNow(); })() == true
+sleep 200
+expect document.getElementById('pp-scene-readout').textContent == Beat A.4 of 4
+
+jsclick #pp-close
+quit
