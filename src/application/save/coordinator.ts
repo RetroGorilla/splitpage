@@ -14,7 +14,7 @@ export type SaveOutcome =
   | { readonly kind: "refused"; readonly reason: string; readonly conflict?: FileConflict };
 
 export type WriterResult =
-  | { readonly kind: "saved" }
+  | { readonly kind: "saved"; readonly destination?: unknown }
   | { readonly kind: "failed"; readonly error?: unknown }
   | { readonly kind: "cancelled" }
   | { readonly kind: "refused"; readonly reason: string; readonly conflict?: FileConflict };
@@ -179,7 +179,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     }
     if (stopped) return { kind: "obsolete", here: false };
     if (!decide(null) || !ports.ownership.stillOwns(operation)) {
-      const here = result.kind === "saved" && sameKey(ports.destination.keyOf(operation.destination), keyNow());
+      const here = result.kind === "saved" && sameKey(ports.destination.keyOf(result.destination ?? operation.destination), keyNow());
       ports.report.obsolete(entry.request, here);
       return { kind: "obsolete", here: here };
     }

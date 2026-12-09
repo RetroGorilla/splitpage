@@ -10,7 +10,7 @@ import { warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
 import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./location-owner.ts";
 import { getEditorName, preferences } from "./preferences-owner.ts";
-import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges } from "./save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedChanges } from "./save-owners.ts";
 import { runDocumentEdit } from "./session-owner.ts";
 import { documentReader, stamping } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
@@ -58,7 +58,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
       checkConflict: (handle, lastModified) => checkFileConflict(handle as FileHandle, lastModified),
-      write: (handle, body, stillSaving) => writeToHandle(handle as FileHandle, body, stillSaving),
+      write: (handle, body, stillSaving, closing) => writeToHandle(handle as FileHandle, body, stillSaving, closing),
       holds: (handle, body, lastModified) => holdsWrite(handle as FileHandle, body, lastModified),
       isAbort
     },
@@ -68,7 +68,8 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       confirmSavedNow: () => { confirmSavedNow(); },
       halt: (reason) => { haltAutoSave(reason); },
       resume: () => { resumeAutoSave(); },
-      changes: () => saveChanges()
+      changes: saveChanges,
+      unsaved: unsavedChanges
     },
     notices: { show: notices.show, imagesLeftOut: (count, name) => { warnImagesLeftOut(count, name); } },
     preferences: { editorName: () => getEditorName(), autosave: () => preferences().autosave() },
@@ -86,6 +87,10 @@ export function wireFileSaving(deferred: FileSavingDeferredPorts): FileSavingMou
 
 export function updateAutoSaveMenu(): void {
   started?.updateAutoSaveMenu();
+}
+
+export function restorePreviousSaveHome(): void {
+  started?.restorePreviousHome();
 }
 
 const pageListeners = owned<{ readonly dispose: () => void }>();

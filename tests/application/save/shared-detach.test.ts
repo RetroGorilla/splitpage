@@ -212,7 +212,8 @@ test("Save As waiting for bundle copies asks the current session before holding 
     policy: () => assert.fail("unexpected policy"),
     confirmSavedNow: () => assert.fail("unexpected confirm"),
     halt: () => assert.fail("unexpected halt"),
-    changes: () => assert.fail("unexpected changes")
+    changes: () => assert.fail("unexpected changes"),
+    unsaved: () => assert.fail("unexpected unsaved check")
   }, { ...notices.notices, imagesLeftOut: () => assert.fail("unexpected image notice") });
   const saving = mountFileSaving(ports);
   t.after(saving.dispose);

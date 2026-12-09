@@ -124,7 +124,8 @@ function harness(setup: Setup = {}) {
       confirmSavedNow: () => { log.push("confirmSavedNow"); if (state.holding) heldAt.push("confirm"); },
       halt: (reason) => { log.push("halt:" + reason); },
       resume: () => { log.push("resume"); },
-      changes: () => state.changes
+      changes: () => state.changes,
+      unsaved: () => false
     },
     notices: {
       show: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },

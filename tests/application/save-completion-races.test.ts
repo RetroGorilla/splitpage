@@ -213,7 +213,8 @@ function world(): World {
       confirmSavedNow: () => { w.confirms.push("confirmSavedNow"); live().confirmClean(); },
       halt: () => {},
       resume: () => {},
-      changes: () => live().changes()
+      changes: () => live().changes(),
+      unsaved: () => live().unsaved()
     },
     notices: {
       show: (message, kind, sticky) => { w.toasts.push(message); w.onToast?.(message); return shown.show(message, kind, sticky); },
