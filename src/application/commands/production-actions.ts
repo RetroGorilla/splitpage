@@ -49,7 +49,7 @@ export function removeTag(cat: string, name: string, ports: RemoveTagPorts): num
   const tag = { cat: cat, name: name };
   const n = ports.read(function (doc) { return ports.mentions(doc, [tag]); });
   if (!n) return 0;
-  return ports.run(retagCommand(tag, null, ports.rewrites([tag], null), ports.stamps)) ? n : 0;
+  return ports.run(retagCommand(ports.rewrites([tag], null), ports.stamps)) ? n : 0;
 }
 
 export function newBrollRecord(fields: ShotFields | null | undefined, ports: NewBrollPorts): DocumentShot | null {

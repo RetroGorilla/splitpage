@@ -18,6 +18,7 @@ const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts"
 const { renameTag } = await import("../application/commands/production-actions.ts");
 const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
 const { isRuledTagCategory, normalizeTagName } = await import("../core/document/tags.ts");
+const { tagNameOf, tagStack } = await import("../core/text/runs.ts");
 const { productionReaders } = await import("../bootstrap/document-ports.ts");
 
 after(closeApp);
@@ -157,6 +158,14 @@ test("renaming an outer location keeps the cast label inside it, or is refused w
     [["location", "Maya's big kitchen", "Maya's big kitchen"], ["cast", "Maya", "Maya"]]);
 });
 
+test("an inner label lands on its whole word in the new name; with only letters inside another word the rename is refused", async () => {
+  await open([[span("location", "Al's hall", span("cast", "Al", "Al") + "'s hall"), ""]], [{ cat: "location", name: "Al's hall" }, { cat: "cast", name: "Al" }]);
+  const refused = await renamedOnce("location", "Al's hall", "Small room");
+  assert.equal(refused.changed, false);
+  await renamedOnce("location", "Al's hall", "Hall of Al");
+  assert.equal(held().rows[0].visualText, span("location", "Hall of Al", "Hall of " + span("cast", "Al", "Al")));
+});
+
 test("a cell holding a video card keeps the card through the rewrite and its undo", async () => {
   await open([["Wide", span("prop", "mug", "the mug") + " " + VIDEO]], [{ cat: "prop", name: "mug" }]);
   assert.match(held().rows[0].audioText, /video-embed-card/);
@@ -200,13 +209,34 @@ function scriptOf(r) {
   }));
 }
 
+function cellsAround(rows, cat, names) {
+  const keys = names.map(normalizeTagName);
+  const renamedId = (id) => { const t = tagNameOf(id); return !!t && t.cat === cat && keys.includes(normalizeTagName(t.name)); };
+  return rows.flatMap((row) => row.map((html) => {
+    const outside = [], inside = [];
+    let open = false;
+    for (const run of portText.scriptCellOf(html)) {
+      const stack = run.atom ? [] : tagStack(run.marks);
+      const chars = run.atom ? "￼" : run.text;
+      if (stack.some(renamedId)) {
+        if (!open) { outside.push(null); inside.push(""); open = true; }
+        inside[inside.length - 1] += chars;
+        continue;
+      }
+      open = false;
+      for (const ch of chars) outside.push([ch, stack]);
+    }
+    return { outside, inside };
+  }));
+}
+
 function freeMentions() {
   return held().rows.flatMap((row) => [row.visualText, row.audioText].map((html) => productionReaders.tagsInField(html)
     .filter((t) => !isRuledTagCategory(t.catId)).map((t) => t.text)));
 }
 
 test("generated: after a random rename or merge every mention of the renamed ruled item reads its name, free mentions keep their words, undo restores all", async () => {
-  const seen = { refused: 0, merged: 0, rewritten: 0, free: 0, media: 0 };
+  const seen = { refused: 0, merged: 0, rewritten: 0, caseOnly: 0, free: 0, media: 0 };
   for (let seed = 1; seed <= 24; seed++) {
     const r = rng(seed * 7919);
     const script = scriptOf(r);
@@ -231,9 +261,14 @@ test("generated: after a random rename or merge every mention of the renamed rul
     assert.ok(kept, where);
     if (result.before.tags.length > held().productionTags.length) seen.merged++;
     const caseOnly = normalizeTagName(from) === normalizeTagName(to);
+    const around = cellsAround(result.before.rows, cat, [from, to]), after = cellsAround(result.done.rows, cat, [from, to]);
+    assert.deepEqual(after.map((c) => c.outside), around.map((c) => c.outside), "the text and other labels outside the mentions stay " + where);
     if (isRuledTagCategory(cat) && !caseOnly) {
       seen.rewritten++;
       for (const words of mentions(cat, kept.name)) assert.equal(normalizeTagName(words), normalizeTagName(kept.name), where);
+    } else {
+      if (caseOnly) seen.caseOnly++;
+      assert.deepEqual(after.map((c) => c.inside), around.map((c) => c.inside), "the mentions keep their words " + where);
     }
     if (!isRuledTagCategory(cat)) seen.free++;
     assert.deepEqual(freeMentions(), freeBefore, where);

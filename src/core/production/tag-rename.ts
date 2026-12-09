@@ -1,5 +1,6 @@
 import { normalizeTagName } from "../document/tags.ts";
 import type { TagName } from "../document/tags.ts";
+import { foldCaseKeepLength, isTagWordChar } from "./tags.ts";
 import { explode, implode } from "../text/edits.ts";
 import type { Char, TextChar } from "../text/edits.ts";
 import { namedTagId, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
@@ -14,6 +15,8 @@ type Mention = { readonly from: number; readonly to: number; readonly depth: num
 type InnerLabels = { readonly from: number; readonly to: number; readonly id: string };
 
 type Folded = { readonly text: string; readonly starts: readonly number[]; readonly ends: readonly number[] };
+
+type Span = { readonly from: number; readonly to: number };
 
 function stackOf(c: Char | undefined): readonly string[] {
   return !c || c.atom ? [] : tagStack(c.marks);
@@ -45,7 +48,7 @@ function mentionsOf(chars: readonly Char[], isOld: (id: string) => boolean): Men
   return out;
 }
 
-function fold(text: string): Folded {
+function caseless(text: string): Folded {
   let out = "";
   const starts: number[] = [], ends: number[] = [];
   let at = 0, space = false;
@@ -55,21 +58,24 @@ function fold(text: string): Folded {
       if (out) space = true;
     } else {
       if (space) { out += " "; starts.push(at); ends.push(at); space = false; }
-      for (const unit of ch.toLowerCase().split("")) { out += unit; starts.push(at); ends.push(next); }
+      for (const unit of foldCaseKeepLength(ch).split("")) { out += unit; starts.push(at); ends.push(next); }
     }
     at = next;
   }
   return { text: out, starts: starts, ends: ends };
 }
 
-function placeIn(name: Folded, words: string, taken: readonly { from: number; to: number }[]): { from: number; to: number } | null {
-  const needle = fold(words).text;
+function placeIn(name: string, folded: Folded, words: string, taken: readonly Span[]): Span | null {
+  const needle = caseless(words).text;
   if (!needle) return null;
-  for (let at = name.text.indexOf(needle); at !== -1; at = name.text.indexOf(needle, at + 1)) {
-    const from = name.starts[at] as number, to = name.ends[at + needle.length - 1] as number;
-    if (!taken.some(function (t) { return from < t.to && t.from < to; })) return { from: from, to: to };
+  let prefix: Span | null = null;
+  for (let at = folded.text.indexOf(needle); at !== -1; at = folded.text.indexOf(needle, at + 1)) {
+    const from = folded.starts[at] as number, to = folded.ends[at + needle.length - 1] as number;
+    if (taken.some(function (t) { return from < t.to && t.from < to; }) || isTagWordChar(name.charAt(from - 1))) continue;
+    if (!isTagWordChar(name.charAt(to))) return { from: from, to: to };
+    prefix = prefix || { from: from, to: to };
   }
-  return null;
+  return prefix;
 }
 
 function innerLabelsOf(suffixes: readonly (readonly string[])[], from: number): InnerLabels[] {
@@ -108,7 +114,7 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
   const isNew = (id: string) => isOld(id) || sameItem(id, cat, item);
   const chars = explode(cell);
   const out: Char[] = [];
-  const folded = fold(name);
+  const folded = caseless(name);
   let updated = 0, done = 0;
   for (const m of mentionsOf(chars, isOld)) {
     out.push(...chars.slice(done, m.from));
@@ -132,11 +138,11 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
       continue;
     }
     const placed: (readonly string[])[] = Array.from({ length: name.length }, function () { return []; });
-    const taken: { from: number; to: number }[] = [];
+    const taken: Span[] = [];
     for (const inner of innerLabelsOf(suffixes, m.from)) {
       const own = suffixes.slice(inner.from - m.from, inner.to - m.from);
       const words = wordsOf(chars, inner.from, inner.to);
-      const spot = placeIn(folded, words, taken);
+      const spot = placeIn(name, folded, words, taken);
       if (!spot) return refusalOf(inner.id);
       if (spot.to - spot.from === own.length) own.forEach(function (s, i) { placed[spot.from + i] = s; });
       else if (sameSuffixes(own)) for (let i = spot.from; i < spot.to; i++) placed[i] = own[0] as string[];

@@ -94,17 +94,14 @@ export function addPersonCommand(name: string, ids: IdSource, shared?: SharedRec
   };
 }
 
-export function retagCommand(tag: TagRef, newName: string | null, planner: RewritePlanner, stamps: StampPorts): Command {
+export function retagCommand(planner: RewritePlanner, stamps: StampPorts): Command {
   return {
-    name: newName === null ? "remove-tag" : "rename-tag",
+    name: "remove-tag",
     needs: "edit",
     plan: function (doc): Plan | null {
       const rewrites = realRewrites(doc, planner(doc));
-      const changes = withFields(rewriteChanges(rewrites, true), newName === null ? [] : ["productionTags", "brollShots"], true);
-      return planByTrial("retag", doc, changes, function (live) {
-        const relabelled = applyRewrites(live, rewrites, stamps);
-        const renamed = newName !== null && renameRegistryTag(live, tag.cat, tag.name, newName);
-        return relabelled || renamed;
+      return planByTrial("retag", doc, withFields(rewriteChanges(rewrites, true), [], true), function (live) {
+        return applyRewrites(live, rewrites, stamps);
       });
     }
   };

@@ -100,6 +100,26 @@ test("renaming an outer item is refused, naming the inner label, when the inner 
   assert.deepEqual(renameTagWords(normalizeCell(cell), "location", "maya's kitchen", "May's kitchen"), { blocked: { cat: "cast", name: "Maya" } });
 });
 
+const hall = [nested("t:location:Al's hall", "t:cast:Al", "Al"), tag("location", "Al's hall", "'s hall")];
+
+test("an inner label goes on its words as a whole word, not on the same letters inside another word", () => {
+  const out = renamed(hall, "location", "Al's hall", "Hall of Al");
+  assert.deepEqual(out.cell, normalizeCell([tag("location", "Hall of Al", "Hall of "), nested("t:location:Hall of Al", "t:cast:Al", "Al")]));
+  const first = renamed(hall, "location", "Al's hall", "Al in the hall");
+  assert.deepEqual(first.cell, normalizeCell([nested("t:location:Al in the hall", "t:cast:Al", "Al"), tag("location", "Al in the hall", " in the hall")]));
+  const before = renamed(hall, "location", "Al's hall", "the al hall of Al");
+  assert.deepEqual(before.cell, normalizeCell([tag("location", "the al hall of Al", "the "), nested("t:location:the al hall of Al", "t:cast:Al", "al"),
+    tag("location", "the al hall of Al", " hall of Al")]));
+});
+
+test("without a whole word an inner label goes on words that start a word; otherwise the rename is refused", () => {
+  const kitchen = [nested("t:location:Maya's kitchen", "t:cast:Maya", "Maya"), tag("location", "Maya's kitchen", "'s kitchen")];
+  const out = renamed(kitchen, "location", "Maya's kitchen", "Mayas kitchen");
+  assert.deepEqual(out.cell, normalizeCell([nested("t:location:Mayas kitchen", "t:cast:Maya", "Maya"), tag("location", "Mayas kitchen", "s kitchen")]));
+  assert.deepEqual(renameTagWords(normalizeCell(hall), "location", "al's hall", "Small room"), { blocked: { cat: "cast", name: "Al" } });
+  assert.deepEqual(renameTagWords(normalizeCell(hall), "location", "al's hall", "Hall"), { blocked: { cat: "cast", name: "Al" } });
+});
+
 test("two inner labels each take their own place in the new name, in any order", () => {
   const outer = "t:location:Tom and Maya's house";
   const cell = [nested(outer, "t:cast:Tom", "Tom"), tag("location", "Tom and Maya's house", " and "), nested(outer, "t:cast:Maya", "Maya"),
