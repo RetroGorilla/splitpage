@@ -8,10 +8,13 @@ import type { NativeRegistryChange } from "../../../../src/adapters/collab/nativ
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
+import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
+import { text } from "../../../../src/bootstrap/wiring/ports/text.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import { toHtml } from "../../../../src/core/text/html.ts";
 import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { convertedScript, edit, joinedScript } from "./helpers.ts";
+import { cells, convertedScript, edit, joinedScript } from "./helpers.ts";
 import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
@@ -285,6 +288,61 @@ test("a ruled tag inside another ruled tag: the outer follows the inner's rename
       assert.equal(stored(copy, "t_kitchen")?.name, "Maya Lopez's kitchen");
     }
   }, undefined, scriptSource(rows));
+});
+
+function singleUserVisual(document: ValidatedDocument, cat: string, name: string, to: string): string {
+  const plan = renameRewrites(text, { cat, name }, to)(document);
+  return toHtml(cells(plan.rewrites.find(rewrite => rewrite.field === "visualText")?.html ?? String(document.rows[0]?.visualText)));
+}
+
+const SAME_LETTERS = [
+  ["a case-only rename of the inner of two ruled tags on the same letters keeps the outer outside",
+    "In " + span("location", "Case", span("cast", "case", "Case")) + " today",
+    [{ id: "t_place", cat: "location", name: "Case" }, { id: "t_who", cat: "cast", name: "case" }], null, "t_who", "case", "Case"],
+  ["after a co-writer relabels the outer, a case-only rename of the inner on the same letters keeps the outer outside",
+    "In " + span("location", "case", span("cast", "case", "Case")) + " today",
+    [{ id: "t_place", cat: "location", name: "case" }, { id: "t_who", cat: "cast", name: "case" }], ["t_place", "Case"], "t_who", "case", "Case"],
+  ["a case-only rename of the outer of two ruled tags on the same letters keeps it outside",
+    "In " + span("location", "case", span("cast", "Case", "Case")) + " today",
+    [{ id: "t_place", cat: "location", name: "case" }, { id: "t_who", cat: "cast", name: "Case" }], null, "t_place", "case", "Case"],
+  ["a case-only rename of the middle of three ruled tags on the same letters keeps their order",
+    "In " + span("location", "Case", span("cast", "case", span("prop", "Case", "Case"))) + " today",
+    [{ id: "t_place", cat: "location", name: "Case" }, { id: "t_who", cat: "cast", name: "case" }], null, "t_who", "case", "Case"]
+] as const;
+
+for (const [title, visualText, tags, first, id, from, to] of SAME_LETTERS) {
+  test(title + ", as the single-user rename does, on every copy and after a reload", TIMEOUT, () => {
+    const base = registrySource();
+    const source = registrySource({ rows: [{ id: "N1", audioText: "Scene", visualText }], productionTags: [...base.productionTags, ...tags] });
+    const cat = tags.find(tag => tag.id === id)?.cat ?? "";
+    const shown = (copy: NativeScript) => toHtml(cells(String(copy.reader.document().rows[0]?.visualText)));
+    registryCopies((left, right, settle) => {
+      if (first) {
+        const before = singleUserVisual(right.reader.document(), "location", "case", first[1]);
+        written(rename(right, first[0], first[1]));
+        settle();
+        assert.equal(shown(left), before);
+      }
+      const expected = singleUserVisual(left.reader.document(), cat, from, to);
+      assert.notEqual(expected, shown(left));
+      written(rename(left, id, to));
+      settle();
+      for (const copy of [left, right]) assert.equal(shown(copy), expected);
+    }, undefined, source);
+  });
+}
+
+test("a blocked nested rename gives the single-user reason when narration and visual would block for different reasons", TIMEOUT, () => {
+  const rows = [{ id: "K1",
+    audioText: "At " + span("location", "Maya's kitchen", "Maya's kitchen"),
+    visualText: "In " + span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s place") }];
+  const script = convertedScript(scriptSource(rows));
+  try {
+    const single = renameRewrites(text, { cat: "cast", name: "Maya" }, "Maya Lopez")(script.reader.document()).blocked;
+    assert.equal(single?.why, "differs");
+    const refused = rename(script, "t_maya", "Maya Lopez");
+    assert.deepEqual("blocked" in refused && refused.blocked, single);
+  } finally { script.doc.destroy(); }
 });
 
 test("Music/SFX and VFX keep today's refusals for a rename in use and for a merge", TIMEOUT, () => {

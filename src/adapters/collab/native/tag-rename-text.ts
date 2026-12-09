@@ -7,7 +7,7 @@ import { explode, implode } from "../../../core/text/edits.ts";
 import type { Char } from "../../../core/text/edits.ts";
 import { sameMarks, tagNameOf, tagStack } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { nativeCellView, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import type { NativeScript } from "./script.ts";
 import { nativeBeatCells } from "./text-commands.ts";
@@ -109,6 +109,30 @@ function stretches(count: number, holds: (k: number) => boolean): Span[] {
   return out;
 }
 
+interface KeyExtent { start: number; end: number; readonly parts: Span[] }
+
+function keyExtents(items: readonly NativeDeltaItem[]): Map<string, KeyExtent> {
+  const out = new Map<string, KeyExtent>();
+  let offset = 0;
+  for (const item of items) {
+    const length = nativeItemLength(item);
+    for (const [key, value] of Object.entries(item.attributes ?? {})) {
+      if (value !== true || !key.startsWith("t:")) continue;
+      const known = out.get(key), last = known?.parts.at(-1);
+      if (!known) out.set(key, { start: offset, end: offset + length, parts: [{ from: offset, to: offset + length }] });
+      else {
+        known.end = offset + length;
+        if (last && last.to === offset) known.parts[known.parts.length - 1] = { from: last.from, to: offset + length };
+        else known.parts.push({ from: offset, to: offset + length });
+      }
+    }
+    offset += length;
+  }
+  return out;
+}
+
+interface Keying { readonly depth: number; readonly id: string; readonly parts: readonly Span[]; readonly old: string | null }
+
 function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[], after: readonly Char[]): () => void {
   const stackOf = (c: Char | undefined) => !c || c.atom ? [] : tagStack(c.marks);
   const stacks = before.map((c, k) => [stackOf(c), stackOf(after[k])] as const);
@@ -117,18 +141,29 @@ function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[]
     for (const id of old) if (!next.includes(id)) dropped.add(id);
     next.forEach((id, depth) => { if (!old.includes(id)) added.set(id, Math.max(depth, added.get(id) ?? 0)); });
   }
-  const local = from - place.start;
+  const local = from - place.start, extents = keyExtents(place.items), keyings: Keying[] = [], rekeyed = new Set<string>();
+  for (const [id, depth] of added) {
+    const parts = stretches(stacks.length, k => stacks[k]?.[1].includes(id) === true && !stacks[k]?.[0].includes(id));
+    const start = local + (parts[0]?.from ?? 0), end = local + (parts.at(-1)?.to ?? 0);
+    keyings.push({ depth, id, parts, old: null });
+    for (const [key, extent] of extents) {
+      const other = nativeMarkName(key).slice(2), at = extent.start - local;
+      if (extent.start !== start || extent.end !== end || rekeyed.has(key) || dropped.has(other) || added.has(other)) continue;
+      rekeyed.add(key);
+      keyings.push({ depth: stacks[at]?.[1].indexOf(other) ?? -1, id: other, parts: extent.parts.map(p => ({ from: p.from - local, to: p.to - local })), old: key });
+    }
+  }
   return () => {
     for (const id of dropped) for (const s of stretches(stacks.length, k => stacks[k]?.[0].includes(id) === true && !stacks[k]?.[1].includes(id))) {
       const keys = [...nativeRangeUnits(place.items, local + s.from, local + s.to, null, {}).keys].filter(key => nativeMarkName(key) === "t:" + id);
       if (keys.length) place.text.format(from + s.from, s.to - s.from, Object.fromEntries(keys.map(key => [key, null])));
     }
-    // why: on the same letters one writer's later application reads as the outer, so the innermost label is keyed first
-    for (const [id] of [...added].sort((x, y) => y[1] - x[1])) {
-      const key = nativeTagKey(doc, id);
-      for (const s of stretches(stacks.length, k => stacks[k]?.[1].includes(id) === true && !stacks[k]?.[0].includes(id))) {
-        place.text.format(from + s.from, s.to - s.from, { [key]: true });
-      }
+    // why: on the same letters a later application reads as the outer, so every label on exactly the new label's
+    // letters is keyed again, innermost first, rather than leaving the order to whose key is older
+    for (const keying of [...keyings].sort((x, y) => y.depth - x.depth)) {
+      const key = nativeTagKey(doc, keying.id), set: Record<string, true | null> = { [key]: true };
+      if (keying.old) set[keying.old] = null;
+      for (const s of keying.parts) place.text.format(from + s.from, s.to - s.from, set);
     }
   };
 }
@@ -163,7 +198,7 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
   const fields: Field[] = [];
   for (const row of script.reader.rows()) {
     for (const member of script.reader.rowMembers(row.id)) {
-      for (const visual of [false, true]) {
+      for (const visual of [true, false]) {
         const field = fieldOf(script, member.id, visual);
         if (field) fields.push(field);
       }
