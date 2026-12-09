@@ -16,8 +16,6 @@ export interface SanitizeContext {
   readonly ids: IdSource;
   readonly split: SplitBudget;
   readonly inLink?: boolean;
-  readonly table?: { hasRow: boolean } | undefined;
-  readonly tableBreaks?: HTMLBRElement[];
 }
 
 const SPLIT_UNITS_PER_INPUT_UNIT = 8;
@@ -292,77 +290,27 @@ function wrapNodes(doc: Document, nodesArr: Node[], tagName: string): Node[] {
   return [w];
 }
 
-function isBlockBoundary(node: Node | undefined): boolean {
-  return node?.nodeType === 1 && /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|COLGROUP|THEAD|TBODY|TFOOT|TR|TD|TH)$/.test((node as Element).tagName);
-}
-
-function isFormattingSpace(node: Node): boolean {
-  return node.nodeType === 3 && /^[\t\n\f\r ]+$/.test((node as Text).data);
-}
-
-function adjacentContent(walker: TreeWalker, at: Node, step: "previousNode" | "nextNode"): Node | null {
-  walker.currentNode = at;
-  for (let node = walker[step](); node; node = walker[step]()) {
-    if (node.nodeType === 3 ? node.nodeValue && !isFormattingSpace(node) : /^(BR|IMG)$/.test((node as Element).tagName)) return node;
-  }
-  return null;
-}
-
 export function walkSanitize(srcParent: Node, destParent: Node, ctx: SanitizeContext): void {
   const doc = ctx.doc;
-  const isRoot = !ctx.tableBreaks;
-  const tableBreaks = ctx.tableBreaks ?? [];
-  if (isRoot) ctx = { ...ctx, tableBreaks };
   const kids = Array.from(srcParent.childNodes);
-  const firstContent = kids.findIndex(node => node.nodeType === 1 || (node.nodeType === 3 && !isFormattingSpace(node)));
-  const startsWithBlock = isBlockBoundary(kids[firstContent]);
-  let previousWasBlock = false;
-  kids.forEach(function (node, index) {
+  kids.forEach(function (node) {
     if (node.nodeType === 3) {
-      if ((previousWasBlock || (startsWithBlock && index < firstContent)) && isFormattingSpace(node)) return;
-      previousWasBlock = false;
       destParent.appendChild(doc.createTextNode((node as Text).data));
       return;
     }
     if (node.nodeType !== 1) return;
     const el = node as Element;
     const tag = el.tagName;
-    previousWasBlock = isBlockBoundary(el);
 
-    const headingOrItem = tag === "LI" || /^H[1-6]$/.test(tag);
-    if (tag === "DIV" || tag === "P" || headingOrItem) {
-      const previous = destParent.lastChild;
-      if (headingOrItem && previous && (previous as Element).tagName !== "BR") destParent.appendChild(doc.createElement("br"));
-      const before = destParent.lastChild;
+    if (tag === "DIV" || tag === "P") {
       const first = el.firstChild;
       const isBlankPara = el.childNodes.length === 1 &&
         !!first && first.nodeType === 1 && (first as Element).tagName === "BR";
       if (!isBlankPara) walkSanitize(el, destParent, ctx);
-      const last = destParent.lastChild;
-      if (tag === "LI" && last !== before && (last as Element | null)?.tagName === "BR" &&
-        /^(DIV|P|UL|OL)$/.test(el.lastElementChild?.tagName ?? "")) return;
       destParent.appendChild(doc.createElement("br"));
       return;
     }
     if (tag === "BR") { destParent.appendChild(doc.createElement("br")); return; }
-    if (tag === "TABLE") {
-      const before = destParent.lastChild;
-      walkSanitize(el, destParent, { ...ctx, table: ctx.inLink ? undefined : { hasRow: false } });
-      const after = destParent.lastChild;
-      if (ctx.inLink || after === before) return;
-      if (before && (before as Element).tagName !== "BR") {
-        tableBreaks.push(destParent.insertBefore(doc.createElement("br"), before.nextSibling));
-      }
-      if ((after as Element).tagName !== "BR") tableBreaks.push(destParent.appendChild(doc.createElement("br")));
-      return;
-    }
-    if (tag === "TR" && ctx.table) {
-      if (ctx.table.hasRow) destParent.appendChild(doc.createElement("br"));
-      ctx.table.hasRow = true;
-    }
-    if (ctx.table && (tag === "TD" || tag === "TH") && el.previousElementSibling?.matches("td, th")) {
-      destParent.appendChild(doc.createTextNode("\t"));
-    }
 
     if (tag === "STRONG" || tag === "B") {
       const bStyle = styleOf(el);
@@ -508,12 +456,4 @@ export function walkSanitize(srcParent: Node, destParent: Node, ctx: SanitizeCon
     }
     walkSanitize(el, destParent, ctx);
   });
-  if (isRoot && tableBreaks.length) {
-    const walker = doc.createTreeWalker(destParent, 0x1 | 0x4);
-    for (const br of tableBreaks) {
-      const before = adjacentContent(walker, br, "previousNode");
-      const after = adjacentContent(walker, br, "nextNode");
-      if (!before || !after || (before as Element).tagName === "BR" || (after as Element).tagName === "BR") br.remove();
-    }
-  }
 }

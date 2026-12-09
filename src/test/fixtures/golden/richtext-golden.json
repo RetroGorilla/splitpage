@@ -559,16 +559,16 @@
     },
     "lists, tables, headings": {
       "input": "<h1>Title</h1><ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table><blockquote>q</blockquote><pre>pre\n  text</pre>",
-      "sanitized": "Title<br>one<br>two<br>a\tb<br>qpre\n  text",
+      "sanitized": "Titleonetwoabqpre\n  text",
       "fromHtml": [
         {
-          "text": "Title\none\ntwo\na\tb\nqpre   text",
+          "text": "Titleonetwoabqpre   text",
           "marks": {}
         }
       ],
       "media": [],
-      "toHtml": "Title<br>one<br>two<br>a\tb<br>qpre   text",
-      "markdown": "Title\none\ntwo\na\tb\nqpre\n  text",
+      "toHtml": "Titleonetwoabqpre   text",
+      "markdown": "Titleonetwoabqpre\n  text",
       "markdownOfInput": "Titleonetwoabqpre\n  text",
       "storedFromDom": "<h1>Title</h1><ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table><blockquote>q</blockquote><pre>pre\n  text</pre>"
     },
