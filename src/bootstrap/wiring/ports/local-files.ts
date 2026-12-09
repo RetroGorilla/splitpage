@@ -3,7 +3,7 @@ import type { LocalFileMenuPorts, LocalFileMenuControls } from "../../../feature
 import type { ImportSavingPorts } from "../../../application/save/import-saving-ports.ts";
 import type { LocalFileAccess } from "../../../application/files/local-file-access.ts";
 import { localFileAccess } from "../../../adapters/files/local-files.ts";
-import { loadLastFileHandle, rememberLastFileHandle } from "../../../adapters/files/last-file.ts";
+import { forgetLastFileHandle, loadLastFileHandle, rememberLastFileHandle } from "../../../adapters/files/last-file.ts";
 import { detectTwoColumnFormat, parseImportRows } from "../../../adapters/formats/import-text.ts";
 import { docxToRows } from "../../../adapters/formats/docx.ts";
 import { csvToRows } from "../../../adapters/formats/csv.ts";
@@ -62,7 +62,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     saves,
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
-    lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle },
+    lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle, forget: forgetLastFileHandle },
     syncIdentity: () => { documentIdentity.syncDocIdentity(); },
     stamps: { stampRow },
     notices,
