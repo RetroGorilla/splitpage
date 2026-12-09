@@ -278,7 +278,10 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       await entrySettled;
       if (failedDuringEntry) throw new Error("The native session closed during entry");
     }
-    if (backend.finishEntry) await backend.finishEntry();
+    if (backend.finishEntry) {
+      await backend.finishEntry();
+      if (failedDuringEntry) throw new Error("The native session closed during entry");
+    }
     // why: the D34 reset belongs to a successful entry, so a failed one keeps the standalone history
     undoOwner().adopt(null);
   } catch (error) {

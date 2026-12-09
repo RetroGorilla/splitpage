@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { forceCloseDatabase } from "fake-indexeddb";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { DB_NAME, seedSession, STORE_OPTIONS, type OpenReplica } from "./local-store-fixture.ts";
+import { DB_NAME, seedReplica, seedSession, STORE_OPTIONS, type OpenReplica } from "./local-store-fixture.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { bindNativeEditor } from "../../../../src/bootstrap/wiring/native-shared-session.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
+import { sharedEntry } from "../../../../src/bootstrap/wiring/shared-entry.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
-import { currentDocument } from "../../../../src/bootstrap/wiring/session-owner.ts";
+import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { collaborationSnapshot, retrySharedLocalWrite } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 
@@ -45,6 +48,79 @@ before(async () => {
   await localFilesOwner().tryResumeLastProject();
 });
 after(closeApp);
+
+for (const reason of ["stopped", "failed"] as const) {
+  test(`a native session closed as ${reason} during Share completion lands standalone and stays editable`, { timeout: 20_000 }, async t => {
+    const connections: IDBDatabase[] = [];
+    const factory = window.indexedDB, open = factory.open.bind(factory);
+    t.mock.method(factory, "open", (name: string, version?: number) => {
+      const request = open(name, version);
+      if (name === DB_NAME) request.addEventListener("success", () => { connections.push(request.result); });
+      return request;
+    });
+    const replica = await createBrowserNativeLocalStore().open("local-fixture/share-completion-" + reason, STORE_OPTIONS);
+    assert.equal(replica.kind, "opened");
+    const native = replica.session;
+    t.after(async () => {
+      if (collaborationSnapshot().active) await hook().leave();
+      native.close();
+      await replica.closed;
+    });
+    seedReplica(native, { A: "Shared narration" });
+    assert.equal((await replica.flush()).kind, "stored");
+    const original = currentDocument()?.docId;
+    const started = Promise.withResolvers<void>(), completion = Promise.withResolvers<boolean>();
+    const closed = Promise.withResolvers<string>();
+    native.subscribe(change => { if (change.kind === "closed") closed.resolve(change.reason); });
+    const entry = sharedEntry();
+    assert.ok(entry);
+    const entering = entry.enter(undefined, undefined, undefined, ports => (_doc, failedClose) => ({
+      ...bindNativeEditor(ports, native, failedClose).backend,
+      async finishEntry() {
+        started.resolve();
+        if (!await completion.promise) throw new Error("Could not complete sharing.");
+      }
+    }));
+    try {
+      await Promise.race([started.promise, entering.then(outcome => assert.fail(`Share finished early: ${JSON.stringify(outcome)}`))]);
+      const anchor = native.commands.anchorText({ beat: "A", cell: "narration" }, 0);
+      assert.equal(anchor.kind, "anchored");
+      const write = () => native.commands.typeText(anchor.range, "Kept ", {});
+      if (reason === "stopped") {
+        assert.deepEqual(write(), { kind: "written" });
+        const database = connections.findLast(connection => typeof connection.onclose === "function");
+        assert.ok(database);
+        forceCloseDatabase(database as unknown as Parameters<typeof forceCloseDatabase>[0]);
+      } else {
+        const failure = new Error("interrupted cleanup");
+        native.ydoc.once("afterTransactionCleanup", () => { throw failure; });
+        assert.throws(write, failure);
+      }
+      assert.equal(await closed.promise, reason);
+    } finally {
+      completion.resolve(true);
+    }
+    assert.deepEqual(await entering, { ok: false, reason: "enter-failed" });
+    assert.equal(collaborationSnapshot().active, false);
+    assert.equal(sharedSession(), false);
+    assert.notEqual(currentDocument()?.docId, original);
+    assert.equal(currentDocument()?.rows[0]?.audioText, "Kept Shared narration");
+
+    const cell = narrationCell();
+    cell.focus();
+    setCellSelection(cell, 0);
+    const selection = window.getSelection();
+    assert.ok(selection);
+    const range = selection.getRangeAt(0).cloneRange();
+    const later = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Z" });
+    assert.equal(cell.dispatchEvent(later), true);
+    const text = document.createTextNode("Z");
+    range.insertNode(text);
+    selection.setBaseAndExtent(text, 1, text, 1);
+    cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Z" }));
+    assert.equal(currentDocument()?.rows[0]?.audioText, "ZKept Shared narration");
+  });
+}
 
 for (const trigger of ["close", "versionchange"] as const) {
   test(`a retained copy whose browser storage stops by ${trigger} lands standalone with a notice and keeps buffered typing`, { timeout: 20_000 }, async t => {
