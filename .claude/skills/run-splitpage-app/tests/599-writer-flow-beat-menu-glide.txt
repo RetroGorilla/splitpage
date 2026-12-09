@@ -1,0 +1,19 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; window.M=function(){return document.querySelector('.wr-flow-beat-menu:not([hidden])')}; window.tick=function(id){var r=document.querySelector('.wr-beat[data-id="'+id+'"]').getClientRects()[0];return {x:r.left+1,y:r.top+2}}; F.openFile(new File([JSON.stringify({schema:2,title:'Beat menu glide',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha',visualText:'First'},{id:'b',audioText:'Bravo',visualText:'Second'},{id:'c',audioText:'Charlie',visualText:''}],comments:[]})],'beat-menu-glide.splitpage'))
+wait F.state().title === 'Beat menu glide'
+eval window.S=document.querySelector('#writer .writer-scroll'); S.animate=function(k,o){var a=Element.prototype.animate.call(this,k,o); a.pause(); a.currentTime=67; window.G=a; return a}
+click #btn-write
+wait W.on() && !!window.G
+eval delete S.animate
+expect G.id === 'flow-stage' && G.playState === 'paused' && getComputedStyle(document.querySelector('#writer .writer-scroll')).transform !== 'none'
+mouse click tick('b')
+expect !!M()
+eval window.beatBottom=document.querySelector('.wr-beat[data-id="b"]').getClientRects()[0].bottom
+expect Math.abs(M().getBoundingClientRect().top - beatBottom) < 1
+eval G.finish()
+wait !document.querySelector('#writer .writer-scroll').getAnimations().some(function(a){return a.id==='flow-stage'})
+expect !!M() && Math.abs(M().getBoundingClientRect().top - document.querySelector('.wr-beat[data-id="b"]').getClientRects()[0].bottom) < 1
+key Escape
+expect !M() && W.on()
+expect W.check().length === 0
