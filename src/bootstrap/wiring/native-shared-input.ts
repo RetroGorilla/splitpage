@@ -181,16 +181,22 @@ function stepWord(value: string, at: number, dir: -1 | 1): number {
   const parts = titleWords.segment(value);
   const adjacent = (index: number) => parts.containing(dir === -1 ? index - 1 : index);
   const edge = (part: Intl.SegmentData) => dir === -1 ? part.index : part.index + part.segment.length;
+  const isSpace = (part: Intl.SegmentData) => /^\s+$/.test(part.segment);
+  const skipSpace = (index: number) => {
+    for (let part = adjacent(index); part && isSpace(part); part = adjacent(index)) index = edge(part);
+    return index;
+  };
+  const first = adjacent(at);
+  // why: Windows Ctrl+Delete runs to the next word's start, so it keeps the spaces after a word only at the title's end
+  if (dir === 1 && first && isSpace(first)) return skipSpace(at);
+  if (dir === -1) at = skipSpace(at);
   let part = adjacent(at);
-  while (part && /^\s+$/.test(part.segment)) {
-    at = edge(part);
-    part = adjacent(at);
-  }
   if (!part) return at;
   at = edge(part);
-  if (part.isWordLike) return at;
-  for (part = adjacent(at); part && !part.isWordLike && !/^\s+$/.test(part.segment); part = adjacent(at)) at = edge(part);
-  return at;
+  if (!part.isWordLike) for (part = adjacent(at); part && !part.isWordLike && !isSpace(part); part = adjacent(at)) at = edge(part);
+  if (dir === -1) return at;
+  const next = skipSpace(at);
+  return next < value.length ? next : at;
 }
 
 function titleInputRange(input: InputEvent, el: HTMLInputElement): CellRange | "boundary" | null {

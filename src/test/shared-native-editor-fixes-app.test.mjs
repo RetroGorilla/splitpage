@@ -241,7 +241,7 @@ test("a shared composition that does not fit leaves the selected title text inta
 for (const writer of [false, true]) for (const [description, inputType, title, offset, expected, caret] of [
   ["an accented word", "deleteWordBackward", "My Café", 7, "My ", 3],
   ["a contraction", "deleteWordBackward", "My don't", 8, "My ", 3],
-  ["a contraction ahead of the caret", "deleteWordForward", "My don’t go", 3, "My  go", 3],
+  ["a contraction ahead of the caret", "deleteWordForward", "My don’t go", 3, "My go", 3],
   ["a flag", "deleteContentBackward", "Trip 🇺🇸", 9, "Trip ", 5],
   ["an emoji with a skin tone ahead of the caret", "deleteContentForward", "Trip 👍🏽 soon", 5, "Trip  soon", 5],
   ["a letter with a combining accent", "deleteContentBackward", "Cafe\u0301", 5, "Caf", 3]
@@ -254,6 +254,34 @@ for (const writer of [false, true]) for (const [description, inputType, title, o
   await wait();
   assert.deepEqual([input.value, hook.read().app.title, hook.read().peer.title], [expected, expected, expected]);
   assert.equal(input.selectionStart, caret);
+  assert.deepEqual(f.notices(), []);
+});
+
+const titleWordDeletions = [
+  ["My Café  don't 42.5 ...!?  go👍🏽👨‍👩‍👧‍👦🇺🇸 end", [[0,0,3],[1,0,3],[2,0,3],[3,0,9],[4,3,9],[5,3,9],[6,3,9],[7,3,9],[8,3,9],[9,3,15],[10,9,15],[11,9,15],[12,9,15],[13,9,15],[14,9,15],[15,9,20],[16,15,20],[17,15,20],[18,15,20],[19,15,20],[20,15,27],[21,20,27],[22,20,27],[23,20,27],[24,20,27],[25,20,27],[26,20,27],[27,20,29],[28,27,29],[29,27,49],[33,29,49],[44,29,49],[48,29,49],[49,29,52],[50,49,52],[51,49,52],[52,49,52]]],
+  ["Hello, world. It's 3.14 now!", [[0,0,5],[1,0,5],[2,0,5],[3,0,5],[4,0,5],[5,0,7],[6,5,7],[7,5,12],[8,7,12],[9,7,12],[10,7,12],[11,7,12],[12,7,14],[13,12,14],[14,12,19],[15,14,19],[16,14,19],[17,14,19],[18,14,19],[19,14,24],[20,19,24],[21,19,24],[22,19,24],[23,19,24],[24,19,27],[25,24,27],[26,24,27],[27,24,28],[28,27,28]]],
+  ["go👍🏽 x (Pilot) — draft #2: v1.5", [[0,0,2],[1,0,2],[2,0,7],[6,2,7],[7,2,9],[8,7,9],[9,7,10],[10,9,15],[11,10,15],[12,10,15],[13,10,15],[14,10,15],[15,10,17],[16,15,17],[17,15,19],[18,17,19],[19,17,25],[20,19,25],[21,19,25],[22,19,25],[23,19,25],[24,19,25],[25,19,26],[26,25,27],[27,26,29],[28,27,29],[29,27,33],[30,29,33],[31,29,33],[32,29,33],[33,29,33]]],
+  ["foo_bar baz-qux   naïve résumé", [[0,0,8],[1,0,8],[2,0,8],[3,0,8],[4,0,8],[5,0,8],[6,0,8],[7,0,8],[8,0,11],[9,8,11],[10,8,11],[11,8,12],[12,11,18],[13,12,18],[14,12,18],[15,12,18],[16,12,18],[17,12,18],[18,12,24],[19,18,24],[20,18,24],[21,18,24],[22,18,24],[23,18,24],[24,18,30],[25,24,30],[26,24,30],[27,24,30],[28,24,30],[29,24,30],[30,24,30]]],
+  [" lead…trail  ", [[0,0,1],[1,0,5],[2,1,5],[3,1,5],[4,1,5],[5,1,6],[6,5,11],[7,6,11],[8,6,11],[9,6,11],[10,6,11],[11,6,13],[12,6,13],[13,6,13]]],
+  ["Café don’t 1,000.50", [[0,0,6],[1,0,6],[2,0,6],[3,0,6],[5,0,6],[6,0,12],[7,6,12],[8,6,12],[9,6,12],[10,6,12],[11,6,12],[12,6,20],[13,12,20],[14,12,20],[15,12,20],[16,12,20],[17,12,20],[18,12,20],[19,12,20],[20,12,20]]]
+];
+
+for (const [title, carets] of titleWordDeletions) test(`shared title word deletion matches the unshared title in ${JSON.stringify(title)}`, { timeout: 30000 }, async t => {
+  const f = await enter(t, { title });
+  const input = docTitle();
+  input.focus();
+  const actual = [], expected = [];
+  for (const [caret, back, forward] of carets) for (const [inputType, from, to] of [["deleteWordBackward", back, caret], ["deleteWordForward", caret, forward]]) {
+    if (hook.read().peer.title !== title) peer.titleReplace(0, hook.read().peer.title.length, title);
+    await tick();
+    input.setSelectionRange(caret, caret);
+    beforeInput(input, inputType);
+    await wait();
+    const after = title.slice(0, from) + title.slice(to);
+    actual.push([inputType, caret, input.value, input.selectionStart, hook.read().app.title, hook.read().peer.title]);
+    expected.push([inputType, caret, after, from, after, after]);
+  }
+  assert.deepEqual(actual, expected);
   assert.deepEqual(f.notices(), []);
 });
 
