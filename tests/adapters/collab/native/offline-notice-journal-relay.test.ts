@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { MessageType } from "@hocuspocus/provider";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
@@ -12,6 +14,13 @@ import { openRelayFixture, relayFrameType } from "./relay-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const JOURNAL_OPTIONS = { ...STORE_OPTIONS, noticeJournal: true as const };
+
+function syncStatusFrame(data: Buffer): boolean {
+  if (data.length <= 1) return false;
+  const decoder = createDecoder(data);
+  readVarString(decoder);
+  return readVarUint(decoder) === MessageType.SyncStatus;
+}
 
 function seedTwoBeats(): Uint8Array {
   const seed = openNativeSession({
@@ -338,6 +347,89 @@ test("a refused reconnect reply keeps its offline entries until a later reply is
   assert.equal(clashes[0]?.mine?.narration.map(run => run.text).join(""), "offline beta");
   assert.equal(writer.pendingEdits?.hasPending(), false);
 });
+
+for (const order of ["ack-first", "removal-first"] as const) {
+  test(`an online edit the relay accepts after a refused reconnect reply is not an offline clash (${order})`,
+    { timeout: 20_000 }, async t => {
+      const state = seedTwoBeats();
+      let refuseReply = false;
+      const refused = new Set<unknown>();
+      const kit = await openRelayFixture(t, {
+        async onLoadDocument() { return state; },
+        async beforeSync({ connection, type, payload }) {
+          if (!refuseReply || type !== messageYjsSyncStep2 || payload.length <= 2) return;
+          refuseReply = false;
+          refused.add(connection);
+          connection.readOnly = true;
+        },
+        async afterHandleMessage({ connection }) {
+          if (refused.delete(connection)) connection.readOnly = false;
+        }
+      });
+      const bridge = kit.bridge();
+      const address = await bridge.listen();
+      const { signals } = kit;
+      let answers = 0;
+      bridge.configure = link => {
+        link.download = (frame, forward) => {
+          if (syncStatusFrame(frame)) answers++;
+          forward();
+        };
+      };
+      const peer = kit.copy();
+      await signals.until(() => peer.relay.status().firstSyncDone || undefined);
+
+      const writer = openNativeSession({ kind: "state", state }, JOURNAL_OPTIONS);
+      writer.subscribe(() => signals.notify());
+      writer.pendingEdits?.subscribe(() => signals.notify());
+      typeAt(writer, 0, "offline ", "B");
+      const notices: ReturnType<typeof writer.offlineNotice>[] = [];
+      refuseReply = true;
+      const relay = openNativeRelay(writer, {
+        url: address, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
+        onEvent(event) {
+          if (event.kind === "synced") {
+            try { notices.push(writer.offlineNotice("returning")); } finally { relay.releaseOfflineGate(); }
+          }
+          signals.notify();
+        }
+      });
+      t.after(() => relay.close());
+      await signals.until(() => notices.length === 1 && relay.status().firstSyncDone || undefined);
+      assert.equal(refuseReply, false);
+      assert.deepEqual(notices[0], []);
+      const refusedAnswers = answers, refusedCount = relay.status().pendingChangeCount;
+      assert.ok(refusedAnswers > 0);
+      const accepted = () => answers > refusedAnswers && relay.status().pendingChangeCount === refusedCount || undefined;
+
+      const link = bridge.links[0];
+      assert.ok(link);
+      const heldUploads: (() => void)[] = [];
+      let holding = order === "removal-first";
+      link.upload = (frame, forward) => {
+        if (holding && relayFrameType(frame) === messageYjsUpdate) heldUploads.push(forward);
+        else forward();
+      };
+      typeAt(writer, 0, "online ", "C");
+      if (order === "removal-first") await signals.until(() => heldUploads.length > 0 || undefined);
+      else await signals.until(accepted);
+
+      assert.equal(peer.session.commands.removeRows(["B", "C"]).kind, "written");
+      await signals.until(() => !writer.document().rows.some(row => row.id === "C") || undefined);
+      holding = false;
+      for (const forward of heldUploads.splice(0)) forward();
+      await signals.until(accepted);
+      assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
+
+      link.cut();
+      await signals.until(() => notices.length === 2 || undefined);
+      assert.deepEqual(notices[1]?.map(clash => clash.id), ["B"]);
+      assert.equal(notices[1]?.[0]?.mine?.narration.map(run => run.text).join(""), "offline beta");
+      const project = (rows: ReturnType<typeof writer.document>["rows"]) => JSON.stringify(rows.map(row => [row.id, row.audioText]));
+      await signals.until(() => project(peer.session.document().rows) === project(writer.document().rows) || undefined);
+      assert.equal(writer.pendingEdits?.hasPending(), false);
+    });
+}
 
 test("a known viewer sends neither retained edits nor new local changes over its socket", { timeout: 20_000 }, async t => {
   const state = seedTwoBeats();

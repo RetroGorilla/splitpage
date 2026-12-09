@@ -397,6 +397,19 @@ export function openNativePendingEdits(reader: NativeScriptReader, saved?: Nativ
       }
       return checkpoint.through;
     },
+    clearAfter(blocked: number, confirmed: number): void {
+      let changed = false;
+      for (const [key, entry] of entries) {
+        if (entry.first <= blocked || entry.last > confirmed) continue;
+        entries.delete(key);
+        held.delete(key);
+        changed = true;
+      }
+      if (!changed) return;
+      if (checkpoint) checkpoint = { through: checkpoint.through, beats: checkpoint.beats.filter(([key]) => entries.has(key)) };
+      journalRevision++;
+      onChange?.();
+    },
     clearThrough(confirmed: number): void {
       let changed = false;
       const confirmedBeats = new Map(checkpoint && confirmed >= checkpoint.through ? checkpoint.beats : []);

@@ -633,7 +633,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     pendingEdits: journal && Object.freeze({
       data: journal.data, confirmationPoint: journal.confirmationPoint, clearThrough: journal.clearThrough,
       revision: journal.revision, through: journal.through, hasPending: journal.hasPending,
-      hasPendingThrough: journal.hasPendingThrough,
+      hasPendingThrough: journal.hasPendingThrough, clearAfter: journal.clearAfter,
       subscribe(listener: () => void): () => void {
         if (closing) return () => undefined;
         journalListeners.add(listener);

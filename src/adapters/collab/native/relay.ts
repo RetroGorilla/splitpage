@@ -291,6 +291,9 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         if (offlineThrough > 0) {
           if (journal.hasPendingThrough(offlineThrough)) {
             maxBlockedConfirmation = Math.max(maxBlockedConfirmation, entry.through);
+            // why: a refused reply keeps the gate shut for this whole connection, so an edit made and accepted
+            // on it is not offline and must not wait for the next return's clash review
+            if (refusedReconnect) journal.clearAfter(offlineThrough, entry.through);
             return;
           }
           offlineThrough = 0;
