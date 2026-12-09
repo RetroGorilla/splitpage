@@ -88,6 +88,20 @@ export async function sameFile(a: object, b: object): Promise<boolean> {
   }
 }
 
+export async function fileStamp(handle: object): Promise<string> {
+  const stat = (handle as { readonly stat?: unknown }).stat;
+  try {
+    if (typeof stat === "function") {
+      const found = await stat.call(handle) as { readonly lastModified: number; readonly size: number } | null;
+      return found ? found.lastModified + ":" + found.size : "none";
+    }
+    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as { readonly lastModified: number; readonly size?: number };
+    return file.lastModified + ":" + (file.size ?? 0);
+  } catch (error) {
+    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+  }
+}
+
 function hasFileTimestamp(lastModified: number | null | undefined): boolean {
   return Boolean(lastModified);
 }

@@ -58,13 +58,23 @@ test("close answers no time when the desktop gives none or an unusable one", asy
   }
 });
 
-test("the handle is granted, and is the same entry as another handle for the same desktop file only", async () => {
+test("the handle is granted, and is the same entry as another handle whose id main maps to the same file", async () => {
+  const asked: string[] = [];
+  useDesktopForTest({ sameFile: (a: string, b: string) => { asked.push(a + " " + b); return Promise.resolve(b === "f6"); } });
   const handle = makeDesktopHandle({ id: "f4", name: "a.md" });
   assert.equal(handle.kind, "file");
   assert.equal(handle._desktopId, "f4");
   assert.equal(await handle.queryPermission(), "granted");
   assert.equal(await handle.requestPermission(), "granted");
-  assert.equal(handle.isSameEntry(makeDesktopHandle({ id: "f4", name: "b.md" })), true);
-  assert.equal(handle.isSameEntry(makeDesktopHandle({ id: "f5", name: "a.md" })), false);
-  assert.equal(handle.isSameEntry(null), false);
+  assert.equal(await handle.isSameEntry(makeDesktopHandle({ id: "f4", name: "b.md" })), true);
+  assert.equal(await handle.isSameEntry(makeDesktopHandle({ id: "f6", name: "a.md" })), true, "a file opened again has a new id for the same path");
+  assert.equal(await handle.isSameEntry(makeDesktopHandle({ id: "f5", name: "a.md" })), false);
+  assert.equal(await handle.isSameEntry(null), false);
+  assert.deepEqual(asked, ["f4 f6", "f4 f5"], "the same id needs no question to main");
+});
+
+test("stat asks main for the file's time and size by its id", async () => {
+  useDesktopForTest({ statFile: (id: string) => Promise.resolve(id === "f7" ? { lastModified: 5, size: 3 } : null) });
+  assert.deepEqual(await makeDesktopHandle({ id: "f7", name: "a.md" }).stat(), { lastModified: 5, size: 3 });
+  assert.equal(await makeDesktopHandle({ id: "f8", name: "b.md" }).stat(), null);
 });

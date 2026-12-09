@@ -43,6 +43,7 @@ export interface FileSaveTargets {
   readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>) => Promise<{ readonly lastModified: number | null } | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
+  readonly stamp: (handle: FileSaveHandle) => Promise<string>;
   readonly isAbort: (error: unknown) => boolean;
 }
 

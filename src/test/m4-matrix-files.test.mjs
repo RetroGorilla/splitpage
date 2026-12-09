@@ -864,7 +864,7 @@ test("an untitled script's Save control: autosave after the first Save writes th
 
 const NOT_SAVED_LABEL = "The previous script, not saved to picked.splitpage";
 
-async function reopenPickedDuring(stage) {
+async function reopenPickedDuring(stage, after = "stay") {
   setHome("none");
   useDocument(script("Untitled", { docId: ID("7") }));
   edit("Text from the replaced script.");
@@ -892,6 +892,7 @@ async function reopenPickedDuring(stage) {
     assert.equal(homeModule.currentHome().handle, reopened, "setup: the picked file is open again");
     edit("Typed in the reopened file.");
     newer = await requestSave({ kind: "save" });
+    if (after === "new") assert.equal(startNewScript(), true, "setup: a new script replaced the reopened file");
   } finally {
     gates.releaseAll("picker");
     gates.releaseAll("blob.get");
@@ -932,6 +933,149 @@ test("an untitled script's Save whose close already started lands, and the reope
   const next = await requestSave({ kind: "save" });
   assert.equal(next.kind, "refused", "the next Save sees the file changed under it");
   assert.equal(next.conflict.fileName, "picked.splitpage");
+}));
+
+async function assertKeptNotSaved(because) {
+  await window.__historyTest.idle();
+  const docId = currentDocument().docId;
+  const kept = (await historyOwner().listDocHistory(docId)).entries.find((entry) => entry.label === NOT_SAVED_LABEL);
+  assert.ok(kept, "Version history of the open script keeps the text the old Save captured");
+  const stored = await historyOwner().getHistorySnapshot({ docId, id: kept.id });
+  assert.equal(JSON.parse(stored.stateJson).rows[0].audioText, "Text from the replaced script.");
+  assert.match(document.getElementById("toast-host").textContent, new RegExp("was not saved to picked\\.splitpage because " + because));
+}
+
+for (const stage of ["assets", "createWritable", "write"]) {
+  test("an untitled script's Save leaves the picked file alone once it was opened, saved and closed again, held at " + stage, { timeout: 6000 }, beat(async () => {
+    const { outcome, newer, picked } = await reopenPickedDuring(stage, "new");
+    assert.deepEqual(newer, { kind: "saved", acknowledged: true }, "setup: the reopened file saved");
+    assert.deepEqual(outcome, { kind: "cancelled" }, "the old write never commits");
+    assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Typed in the reopened file.", "the file keeps the newer Save");
+    assert.equal(homeModule.currentHome().kind, "none", "the new script has no file");
+    await assertKeptNotSaved("that file changed after it was chosen");
+  }));
+}
+
+test("an untitled script's Save writes a file that was saved before its picker answered, as choosing it replaces it", { timeout: 6000 }, beat(async () => {
+  const { outcome, newer, picked } = await reopenPickedDuring("picker", "new");
+  assert.deepEqual(newer, { kind: "saved", acknowledged: true }, "setup: the reopened file saved");
+  assert.deepEqual(outcome, { kind: "obsolete", here: false }, "the change came before the file was chosen");
+  assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Text from the replaced script.");
+}));
+
+test("a displaced first Save whose write fails reports the failure and keeps nothing in the open file's history", { timeout: 6000 }, beat(async () => {
+  setHome("none");
+  useDocument(script("Untitled", { docId: ID("7") }));
+  edit("Text from the replaced script.");
+  const picked = heldFile(script("Existing file", { docId: ID("d") }), "picked.splitpage");
+  const other = heldFile(script("Other script", { docId: ID("9") }), "other.splitpage");
+  window.showSaveFilePicker = async () => picked.handle;
+  picked.holdOp("write");
+  picked.failNext("write", new Error("disk full"));
+  document.getElementById("toast-host").textContent = "";
+  const saving = requestSave({ kind: "save" });
+  try {
+    await picked.arrivedAt("write");
+    await openDocument({ kind: "file", file: await other.handle.getFile(), handle: other.handle, options: { silent: true } });
+  } finally {
+    picked.gates.releaseAll("file.write");
+  }
+  const outcome = await saving;
+  await turns(40);
+  assert.equal(outcome.kind, "failed", "the write failed");
+  assert.equal(picked.commits.length, 0);
+  assert.match(document.getElementById("toast-host").textContent, /Could not save — disk full\./);
+  assert.doesNotMatch(document.getElementById("toast-host").textContent, /was not saved to/);
+  await window.__historyTest.idle();
+  const history = await historyOwner().listDocHistory(currentDocument().docId);
+  assert.equal(history.entries.some((entry) => entry.label === NOT_SAVED_LABEL), false, "the other file's history gets nothing");
+}));
+
+async function desktopPickedDuring({ stage, existing, during }) {
+  const fake = window.__desktopTest.makeFakeBackend({ history: true });
+  let pickedId = existing ? fake._addFile("picked.splitpage", buildSplitpageFile(exportDocumentOf(script("Existing file", { docId: ID("d") })))) : null;
+  const dialog = fake.saveFileDialog;
+  fake.saveFileDialog = async function (opts) {
+    if (pickedId) return { id: pickedId, name: "picked.splitpage" };
+    const made = await dialog.call(this, { ...opts, suggestedName: "picked.splitpage" });
+    pickedId = made.id;
+    return made;
+  };
+  const held = createHeldDesktop(fake);
+  window.__desktopTest.setBackend(held.desktop);
+  setHome("none");
+  useDocument(script("Untitled", { docId: ID("7") }));
+  edit("Text from the replaced script.");
+  const gates = createGates();
+  if (stage === "assets") {
+    currentDocument().rows[0].imageRef = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+    gates.hold("blob.get");
+    setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
+  } else held.holdOp("saveFileDialog");
+  document.getElementById("toast-host").textContent = "";
+  const saving = requestSave({ kind: "save" });
+  try {
+    if (stage === "assets") await gates.arrived("blob.get");
+    else await held.arrivedAt("saveFileDialog");
+    await during(fake, () => pickedId);
+  } finally {
+    gates.releaseAll("blob.get");
+    held.gates.releaseAll("desktop.saveFileDialog");
+  }
+  const outcome = await saving;
+  await turns(40);
+  return { outcome, fake, pickedId };
+}
+
+async function openAgainOnDesktop(fake, id) {
+  const handle = makeDesktopHandle({ id: fake._reopen(id), name: "picked.splitpage" });
+  await openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
+  assert.equal(homeModule.currentHome().handle, handle, "setup: the picked file is open again under a new id");
+  edit("Typed in the reopened file.");
+  assert.deepEqual(await requestSave({ kind: "save" }), { kind: "saved", acknowledged: true }, "setup: the reopened file saved");
+}
+
+const reopenedText = (fake, id) => JSON.parse(fake._text(id)).rows[0].audioText;
+
+for (const stage of ["picker", "assets"]) {
+  test("desktop: an untitled script's Save leaves the picked file alone once it is open again under a new id and saved, held at " + stage, { timeout: 6000 }, beat(async () => {
+    const { outcome, fake, pickedId } = await desktopPickedDuring({ stage, existing: true, during: (fake, id) => openAgainOnDesktop(fake, id()) });
+    assert.deepEqual(outcome, { kind: "cancelled" }, "the old write never commits");
+    assert.equal(reopenedText(fake, pickedId), "Typed in the reopened file.", "the file keeps the newer Save");
+    assert.equal(unsavedChanges(), false, "the reopened file stays clean");
+    await assertKeptNotSaved("that file is open now");
+  }));
+}
+
+test("desktop: an untitled script's Save leaves the picked file alone once it was opened, saved and closed again, held at assets", { timeout: 6000 }, beat(async () => {
+  const { outcome, fake, pickedId } = await desktopPickedDuring({ stage: "assets", existing: true, during: async (fake, id) => {
+    await openAgainOnDesktop(fake, id());
+    assert.equal(startNewScript(), true, "setup: a new script replaced the reopened file");
+  } });
+  assert.deepEqual(outcome, { kind: "cancelled" }, "the old write never commits");
+  assert.equal(reopenedText(fake, pickedId), "Typed in the reopened file.");
+  await assertKeptNotSaved("that file changed after it was chosen");
+}));
+
+for (const existing of [true, false]) {
+  test("desktop control: a displaced first Save writes a picked file " + (existing ? "that nobody changed" : "that still does not exist") + " after the pick", { timeout: 6000 }, beat(async () => {
+    const { outcome, fake, pickedId } = await desktopPickedDuring({ stage: "assets", existing, during: async () => {
+      assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+    } });
+    assert.deepEqual(outcome, { kind: "obsolete", here: false });
+    assert.equal(reopenedText(fake, pickedId), "Text from the replaced script.");
+    assert.match(document.getElementById("toast-host").textContent, /Saved the previous script to picked\.splitpage/);
+  }));
+}
+
+test("desktop: a displaced first Save leaves alone a file someone else created after the pick", { timeout: 6000 }, beat(async () => {
+  const { outcome, fake, pickedId } = await desktopPickedDuring({ stage: "assets", existing: false, during: async (fake, id) => {
+    assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+    await fake.writeFile(id(), new TextEncoder().encode(JSON.stringify({ rows: [{ audioText: "Someone else's file." }] })));
+  } });
+  assert.deepEqual(outcome, { kind: "cancelled" });
+  assert.equal(reopenedText(fake, pickedId), "Someone else's file.");
+  await assertKeptNotSaved("that file changed after it was chosen");
 }));
 
 async function rollbackThenReopen(failure, reopen) {

@@ -184,6 +184,12 @@ function createFileIpc({
       }
     });
 
+    ipcHandle("splitpage:same-file", async (event, a, b) => {
+      const first = fileIds.pathOf(a);
+      const second = fileIds.pathOf(b);
+      return typeof first === "string" && typeof second === "string" && pathKey(first) === pathKey(second);
+    });
+
     ipcHandle("splitpage:recents-list", async () => {
       return recents.forRenderer();
     });

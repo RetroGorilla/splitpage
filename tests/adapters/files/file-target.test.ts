@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFileConflict, existingTarget, holdsWrite, isAbort, pickTarget, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, fileStamp, holdsWrite, isAbort, pickTarget, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
 import type { FileHandle, FileWritable } from "../../../src/adapters/files/file-target.ts";
 
 interface Fake extends FileHandle {
@@ -152,4 +152,14 @@ test("two handles name the same file when they are one object or the handle says
   assert.equal(await sameFile(asks(true), b), true);
   assert.equal(await sameFile(asks(false), b), false);
   assert.equal(await sameFile(asks(new Error("gone")), b), true, "an unknown answer keeps the write off the file");
+});
+
+test("a file's stamp is its time and size, from stat where the handle has one; a missing file is none and an unreadable one unknown", async () => {
+  assert.equal(await fileStamp(fakeHandle("a.md", { stat: 7 })), "7:0");
+  const stats = (answer: unknown) => Object.assign(fakeHandle("a.md"), { stat: async () => answer instanceof Error ? Promise.reject(answer) : answer });
+  assert.equal(await fileStamp(stats({ lastModified: 9, size: 4 })), "9:4");
+  assert.equal(await fileStamp(stats(null)), "none", "a desktop file that does not exist yet");
+  assert.equal(await fileStamp(fakeHandle("a.md", { stat: Object.assign(new Error("gone"), { name: "NotFoundError" }) })), "none");
+  assert.equal(await fileStamp(fakeHandle("a.md", { stat: new Error("denied") })), "unknown");
+  assert.equal(await fileStamp(stats(new Error("denied"))), "unknown");
 });
