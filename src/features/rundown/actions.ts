@@ -21,7 +21,7 @@ export function rundownMinimizeActions(current: () => RundownControls | null, sc
       words: "rundown strip timeline minimize minimise show collapse thin bar more room",
       availability: (source) => {
         const rundown = current();
-        return rundown ? availableUnless(source === "button" ? [] : ["loading"], screen(), rundown.minimized()) : OFF;
+        return rundown ? availableUnless(source === "button" ? [] : ["loading", "newtab"], screen(), rundown.minimized()) : OFF;
       },
       run: () => { current()?.toggleMinimized(); }
     }

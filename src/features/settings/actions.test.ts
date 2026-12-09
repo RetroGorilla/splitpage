@@ -7,7 +7,7 @@ import type { SettingsControls } from "../../application/settings-actions.ts";
 
 test("settings forwards input only while mounted and available, and unregisters", () => {
   const registry = createActionRegistry();
-  const screen: Record<keyof ScreenState, boolean> = { loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false };
+  const screen: Record<keyof ScreenState, boolean> = { loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false };
   let current: SettingsControls | null = null;
   const calls: unknown[] = [];
   const stop = registerAll(registry, settingsActions(() => current, { screen: () => screen }));

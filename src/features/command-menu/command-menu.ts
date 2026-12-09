@@ -37,9 +37,9 @@ function listOrder() {
   return LIST_BEFORE_EXPORTS.concat(ports.exports.exporters().map(function (e) { return e.action as string; }), LIST_AFTER_EXPORTS);
 }
 
-function exportEntry(exporter: Exporter) {
+function exportEntry(exporter: Exporter, refused: string) {
   const action = exporter.action as string;
-  const why = ports.exportActionReason(action);
+  const why = refused || ports.exportActionReason(action);
   return {
     cmd: { id: action, group: "Export", words: "export download " + (exporter.words || ""), aliases: [] as readonly string[], run: function () { ports.runExportAction(action); } },
     view: { label: "Export as " + ports.exportActionName(action), icon: "i-export", keys: "", why: why, disabled: !!why, state: "" }
@@ -67,8 +67,10 @@ function listRank(id: string, order: string[]) {
 
 function listedEntries() {
   const views = ports.screen.askingFromLauncher(function () { return ports.actions.list(); });
+  const exporting = views.find(function (v) { return v.id === "export"; });
+  const refused = exporting && !exporting.enabled ? exporting.reason : "";
   const entries = views.filter(function (v) { return v.visible && v.id !== OWN_ACTION; }).map(actionEntry)
-    .concat(ports.exports.exporters().map(exportEntry));
+    .concat(ports.exports.exporters().map(function (exporter) { return exportEntry(exporter, refused); }));
   const order = listOrder();
   return entries.map(function (entry, i) { return { entry: entry, at: i }; })
     .sort(function (a, b) { return (listRank(a.entry.cmd.id, order) - listRank(b.entry.cmd.id, order)) || (a.at - b.at); })

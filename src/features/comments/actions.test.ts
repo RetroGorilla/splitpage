@@ -5,7 +5,7 @@ import { createActionRegistry, registerAll } from "../../application/actions.ts"
 import type { ScreenState } from "../../application/screen.ts";
 import { commentsHelpActions, commentsOpenActions, commentsPanelActions } from "./actions.ts";
 
-const clear: ScreenState = { loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false };
+const clear: ScreenState = { loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false };
 
 test("comments actions preserve ids, panel visibility, loading refusal and close behavior", () => {
   document.body.innerHTML = '<button id="btn-comments"></button><div id="comments-panel"></div>';

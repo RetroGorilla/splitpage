@@ -10,7 +10,7 @@ test("Write is unavailable before mount and after stop, and each mounted owner r
   let first = 0;
   let second = 0;
   const registry = createActionRegistry();
-  const unregister = registerAll(registry, writerActions(() => owner, { screen: () => ({ loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false }) }));
+  const unregister = registerAll(registry, writerActions(() => owner, { screen: () => ({ loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false }) }));
   try {
     assert.equal(registry.view("write", "command-menu")?.enabled, false);
     assert.equal(registry.invoke("write", "button").kind, "unavailable");

@@ -3,7 +3,7 @@ import { availableUnless, firstRefusal } from "../../application/screen.ts";
 import type { Blocker } from "../../application/screen.ts";
 import type { DesktopActionPorts, DesktopMount } from "./ports.ts";
 
-const NO_DIALOG: readonly Blocker[] = ["loading", "dialog", "launcher"];
+const NO_DIALOG: readonly Blocker[] = ["loading", "dialog", "launcher", "newtab"];
 
 export function desktopActions(current: () => DesktopMount | null, ports: DesktopActionPorts): ActionDefinition[] {
   const shownWhen = (shown: boolean): Availability => (shown ? { enabled: true } : { enabled: true, visible: false });

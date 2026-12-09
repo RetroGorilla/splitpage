@@ -36,7 +36,7 @@ export function hideShotActions(ports: HideShotActionPorts): ActionDefinition[] 
       icon: "i-eye-off",
       keys: ["mod+alt+h", "mod+alt+shift+h"],
       words: "collapse done finished filter filmed beats shot scenes",
-      availability: () => availableUnless(["loading", "dialog"], ports.screen(), ports.hidden()),
+      availability: () => availableUnless(["loading", "dialog", "newtab"], ports.screen(), ports.hidden()),
       run: () => { ports.toggle(); }
     }
   ];

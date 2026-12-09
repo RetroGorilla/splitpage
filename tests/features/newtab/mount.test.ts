@@ -111,6 +111,7 @@ test("new-tab Escape yields to overlays reported by the screen", async () => {
       assert.equal(win.document.getElementById("newtab-page")?.hidden, false, blocker);
       h.view.state[blocker] = false;
     }
+    h.view.state.newtab = true;
     win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     assert.equal(win.document.getElementById("newtab-page")?.hidden, true);
   } finally { mounted.dispose(); }

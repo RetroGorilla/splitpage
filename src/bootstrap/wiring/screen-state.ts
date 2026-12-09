@@ -1,4 +1,4 @@
-import { dialogShown, launcherShown } from "../../adapters/page/overlays.ts";
+import { dialogShown, launcherShown, newTabShown } from "../../adapters/page/overlays.ts";
 import { createScreenState } from "../../application/screen-state.ts";
 import type { ScreenStateOwner, ScreenStatePorts } from "../../application/screen-state.ts";
 import { documentReader } from "./ports/document.ts";
@@ -16,7 +16,7 @@ export function screenStatePorts(): ScreenStatePorts {
     document: documentReader,
     flags: screenFlags,
     prompterOpen: prompterState.isOpen,
-    page: { dialogShown, launcherShown }
+    page: { dialogShown, launcherShown, newTabShown }
   };
 }
 

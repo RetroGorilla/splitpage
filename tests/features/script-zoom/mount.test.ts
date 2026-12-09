@@ -158,9 +158,9 @@ test("zoom action definitions refuse unmounted features and follow the current o
       assert.equal(registry.view("script-zoom-in", "native-menu")?.enabled, true);
       view.state[blocker] = false;
     }
-    win.document.documentElement.classList.add("is-newtab-open");
+    view.state.newtab = true;
     assert.equal(press("=").defaultPrevented, false);
-    win.document.documentElement.classList.remove("is-newtab-open");
+    view.state.newtab = false;
     holder.current?.dispose();
     holder.current = null;
     assert.equal(registry.invoke("script-zoom-reset", "button").kind, "unavailable");

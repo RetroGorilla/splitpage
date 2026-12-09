@@ -414,7 +414,7 @@ export function fakeSidePanels() {
 
 export function fakeScreen(initial: Partial<ScreenState> = {}) {
   const state: Record<Blocker, boolean> = {
-    loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false,
+    loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false,
     ...initial
   };
   const screen = (): ScreenState => ({ ...state });

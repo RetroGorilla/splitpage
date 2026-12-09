@@ -110,6 +110,9 @@ test("tour refuses every screen overlay and loading without starting, while Help
       assert.equal(h.registry.view("help")?.enabled, blocker !== "dialog", blocker);
       h.view.state[blocker] = false;
     }
+    h.view.state.newtab = true;
+    assert.equal(h.registry.view("tour", "menu")?.enabled, true, "the tour starts from over the New Tab page");
+    h.view.state.newtab = false;
     assert.equal(h.registry.invoke("tour", "menu").kind, "ran");
     assert.equal(h.viewFlags.tourOpen(), true);
   } finally { h.dispose(); }

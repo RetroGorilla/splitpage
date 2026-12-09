@@ -16,7 +16,7 @@ export function commandMenuActions(current: () => CommandMenuControls | null, sc
         const mounted = current();
         if (!mounted) return { enabled: false };
         if (mounted.commandMenuOpen()) return { enabled: true };
-        const screen = availableUnless(["loading", ...everyOverlayBut("launcher")], screenNow());
+        const screen = availableUnless(["loading", ...everyOverlayBut("launcher", "newtab")], screenNow());
         return !screen.enabled && source === "button" ? { enabled: false, reason: "" } : screen;
       },
       run: (source) => {

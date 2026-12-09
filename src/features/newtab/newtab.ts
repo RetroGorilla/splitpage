@@ -7,7 +7,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { addListener } from "../common/listeners.ts";
-import { EVERY_OVERLAY, inFront } from "../../application/screen.ts";
+import { everyOverlayBut, inFront } from "../../application/screen.ts";
 import type { DesktopWireRecent } from "../../../shared/desktop-contract.d.ts";
 import { sharedScriptKey } from "../../../shared/shared-script.ts";
 
@@ -70,7 +70,7 @@ function closeNewTabPage() {
 
 function onNewTabKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
-  if (inFront(EVERY_OVERLAY, ports.screen())) return;
+  if (inFront(everyOverlayBut("newtab"), ports.screen())) return;
   e.stopPropagation();
   e.preventDefault();
   closeNewTabPage();

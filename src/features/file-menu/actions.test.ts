@@ -8,7 +8,7 @@ import type { ExportAgainState, FileMenuExportControls } from "./ports.ts";
 test("export actions follow the mounted controls, keep their keys and close the menu before opening", () => {
   const calls: string[] = [];
   const screen: Record<Blocker, boolean> = {
-    loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false
+    loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false
   };
   let state: ExportAgainState = { label: "Export again as PDF", hidden: false, disabled: false, reason: "" };
   let current: FileMenuExportControls | null = null;
@@ -47,6 +47,9 @@ test("export actions follow the mounted controls, keep their keys and close the 
   screen.loading = true;
   assert.equal(registry.view("export-again")?.reason, "Still loading…");
   screen.loading = false;
+  screen.newtab = true;
+  assert.equal(registry.view("export-again")?.reason, "Close the New Tab page first");
+  screen.newtab = false;
   current = null;
   registry.invoke("export", "shortcut");
   registry.invoke("export-again", "button");

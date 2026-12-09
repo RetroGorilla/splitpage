@@ -18,7 +18,7 @@ test("opening settings throws while no controls are installed, and forwards inpu
   assert.equal(calls.length, 1);
 });
 
-const CLEAR: ScreenState = { loading: false, dialog: false, launcher: false, tour: false, prompter: false, writer: false, shotlist: false };
+const CLEAR: ScreenState = { loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false };
 
 function controls(opened: unknown[]): SettingsControls {
   return { openSettings: (input) => { opened.push(input); } };

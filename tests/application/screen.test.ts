@@ -9,16 +9,17 @@ function screenWith(...open: Blocker[]): ScreenState {
     dialog: open.includes("dialog"),
     launcher: open.includes("launcher"),
     tour: open.includes("tour"),
+    newtab: open.includes("newtab"),
     prompter: open.includes("prompter"),
     writer: open.includes("writer"),
     shotlist: open.includes("shotlist")
   };
 }
 
-const ALL: readonly Blocker[] = ["loading", "dialog", "launcher", "tour", "prompter", "writer", "shotlist"];
+const ALL: readonly Blocker[] = ["loading", "dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"];
 
 test("the overlay lists are fixed and frozen", () => {
-  assert.deepEqual(EVERY_OVERLAY, ["dialog", "launcher", "tour", "prompter", "writer", "shotlist"]);
+  assert.deepEqual(EVERY_OVERLAY, ["dialog", "launcher", "tour", "newtab", "prompter", "writer", "shotlist"]);
   assert.deepEqual(OPENS_A_DIALOG, ["dialog", "tour"]);
   assert.ok(Object.isFrozen(EVERY_OVERLAY));
   assert.ok(Object.isFrozen(OPENS_A_DIALOG));
@@ -33,10 +34,14 @@ test("everyOverlayBut leaves out only the named overlay and keeps the order", ()
   }
 });
 
+test("everyOverlayBut leaves out every overlay it is given", () => {
+  assert.deepEqual(everyOverlayBut("launcher", "newtab"), ["dialog", "tour", "prompter", "writer", "shotlist"]);
+});
+
 test("everyOverlayBut returns a new list each time and does not change the shared one", () => {
   const first = everyOverlayBut("dialog");
   assert.notEqual(first, everyOverlayBut("dialog"));
-  assert.equal(EVERY_OVERLAY.length, 6);
+  assert.equal(EVERY_OVERLAY.length, 7);
 });
 
 test("inFront is undefined when nothing the caller cares about is showing", () => {
@@ -49,7 +54,8 @@ test("inFront picks the frontmost showing blocker, in the fixed front-to-back or
   assert.equal(inFront(ALL, screenWith(...ALL)), "loading");
   assert.equal(inFront(ALL, screenWith("shotlist", "writer", "prompter", "tour", "launcher", "dialog")), "dialog");
   assert.equal(inFront(ALL, screenWith("shotlist", "writer", "prompter", "tour", "launcher")), "launcher");
-  assert.equal(inFront(ALL, screenWith("shotlist", "writer", "prompter", "tour")), "tour");
+  assert.equal(inFront(ALL, screenWith("shotlist", "writer", "prompter", "newtab", "tour")), "tour");
+  assert.equal(inFront(ALL, screenWith("shotlist", "writer", "prompter", "newtab")), "newtab");
   assert.equal(inFront(ALL, screenWith("shotlist", "writer", "prompter")), "prompter");
   assert.equal(inFront(ALL, screenWith("shotlist", "writer")), "writer");
   assert.equal(inFront(ALL, screenWith("shotlist")), "shotlist");
@@ -73,6 +79,7 @@ test("availableUnless refuses with the reason for the frontmost listed blocker",
     dialog: "Close the open dialog first",
     launcher: "Close the open dialog first",
     tour: "Finish or skip the tour first",
+    newtab: "Close the New Tab page first",
     prompter: "Close Present first",
     writer: "Close the writer first",
     shotlist: "Close the shot list first"

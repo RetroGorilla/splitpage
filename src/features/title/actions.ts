@@ -28,7 +28,7 @@ export function flowStepActions(show: (step: WorkspaceId) => void, screen: () =>
 
 export function targetActions(current: () => Pick<DocumentChromeControl, "promptForTarget">, screen: () => ScreenState): ActionDefinition[] {
   function loaded(own: ReturnType<typeof availableUnless>) {
-    return firstRefusal(availableUnless(["loading"], screen()), own);
+    return firstRefusal(availableUnless(["loading", "newtab"], screen()), own);
   }
   return [
     {

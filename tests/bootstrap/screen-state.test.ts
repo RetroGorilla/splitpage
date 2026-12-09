@@ -9,7 +9,7 @@ const ports: ScreenStatePorts = {
   document: { current: () => null },
   flags: () => ({ tourOpen: () => false, writerOpen: () => false, brollPageOpen: () => false }),
   prompterOpen: () => false,
-  page: { dialogShown: () => false, launcherShown: () => true }
+  page: { dialogShown: () => false, launcherShown: () => true, newTabShown: () => false }
 };
 
 test("the screen port refuses before the screen state starts and after it stops", () => {
