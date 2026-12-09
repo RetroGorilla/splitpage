@@ -1,31 +1,43 @@
 const WHITE = "rgb(255, 255, 255)";
-const BLACK = "rgb(0, 0, 0)";
 
-function backgroundOf(element: Element): string {
+function backgroundOf(element: Element, namedColors: Map<string, string>): string {
   const color = (element as Partial<ElementCSSInlineStyle>).style?.backgroundColor ?? "";
-  if (color === "white") return WHITE;
-  if (color === "black") return BLACK;
-  if (/^(transparent|inherit|initial|unset|revert|revert-layer)$/.test(color) || /^rgba\(.*, 0\)$/.test(color)) return "";
-  return color;
+  if (/^(transparent|currentcolor|inherit|initial|unset|revert|revert-layer)$/.test(color) ||
+    /^rgba\(.*, 0\)$/.test(color) || /\/ 0\)$/.test(color)) return "";
+  if (!/^[a-z]+$/.test(color)) return color;
+  const known = namedColors.get(color);
+  if (known !== undefined) return known;
+  const sample = document.createElement("span");
+  sample.hidden = true;
+  sample.style.backgroundColor = color;
+  // why: The inert clipboard document has no view for resolving named CSS colors.
+  document.body.append(sample);
+  try {
+    const resolved = window.getComputedStyle(sample).backgroundColor || color;
+    namedColors.set(color, resolved);
+    return resolved;
+  } finally {
+    sample.remove();
+  }
 }
 
-function enclosingBackground(span: HTMLElement): string {
+function enclosingBackground(span: HTMLElement, namedColors: Map<string, string>): string {
   for (let parent = span.parentElement; parent; parent = parent.parentElement) {
     if (!parent.matches("body, div, p, table, tr, td, th")) continue;
-    const color = backgroundOf(parent);
+    const color = backgroundOf(parent, namedColors);
     if (color) return color;
   }
   return "";
 }
 
-function uniformDarkBackground(body: Element): string {
+function uniformDarkBackground(body: Element, namedColors: Map<string, string>): string {
   const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   let common = "";
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
     if (!text.nodeValue?.trim()) continue;
     let color = "";
     for (let parent = text.parentElement; parent && parent !== body && !color; parent = parent.parentElement) {
-      if (parent.tagName === "SPAN") color = backgroundOf(parent);
+      if (parent.tagName === "SPAN") color = backgroundOf(parent, namedColors);
     }
     if (common) {
       if (common !== color) return "";
@@ -42,15 +54,16 @@ export function tidyClipboardHtml(body: Element): void {
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
   if (!spans.length) return;
-  const fragmentBackground = uniformDarkBackground(body);
+  const namedColors = new Map<string, string>();
+  const fragmentBackground = uniformDarkBackground(body, namedColors);
   spans.forEach(span => {
     const wordHighlight = /(?:^|;)\s*mso-highlight\s*:\s*([\w-]+)/i.exec(span.getAttribute("style") ?? "")?.[1];
     if (wordHighlight && !/^(none|auto|transparent)$/i.test(wordHighlight)) {
       span.style.backgroundColor = "yellow";
       return;
     }
-    const color = backgroundOf(span);
-    if (color && color !== WHITE && color !== (enclosingBackground(span) || fragmentBackground)) return;
+    const color = backgroundOf(span, namedColors);
+    if (color && color !== WHITE && color !== (enclosingBackground(span, namedColors) || fragmentBackground)) return;
     span.style.removeProperty("background");
     span.style.removeProperty("background-color");
   });

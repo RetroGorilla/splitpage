@@ -90,6 +90,8 @@ const BACKGROUND_CLIPBOARD_HTML = [
   ["dark fragment", '<span style="background:#202124">one</span><span style="background-color:rgb(32,33,36)"><b>two</b></span>',
     "one<strong>two</strong>"],
   ["transparent span", '<span style="background-color:rgba(255,0,0,0)">clear</span>', "clear"],
+  ["matching named and numeric colours", '<p style="background:midnightblue">' +
+    '<span style="background-color:#191970">plain</span></p>', "plain"],
   ["coloured containers", '<body style="background:red"><div style="background:green">plain ' +
     '<table><tr><td style="background:blue">cell</td></tr></table></div></body>', "plain cell"]
 ];
