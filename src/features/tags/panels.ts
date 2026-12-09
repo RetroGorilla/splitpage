@@ -1170,6 +1170,7 @@ function drawnTagButton(key: string): Element | null {
 }
 
 function followArmedTag(): void {
+  if (!armedTagLook) return;
   const key = (ports as TagPanelPorts).deletion.armedId("tag");
   if (key === null) { unarmTagLook(); return; }
   if (armedTagLook?.btn.isConnected) return;
