@@ -259,13 +259,16 @@ function matchMarkdownTableRows(
   const remTable = m - prefix;
   const cols = remTable + 1;
   const dp = new Int32Array((remOld + 1) * cols);
+  const eq = new Uint8Array(remOld * remTable);
 
   for (let i = remOld - 1; i >= 0; i--) {
     const oldEntry = oldEntries[prefix + i] as OldRowComparison;
     const rowOff = i * cols;
     const nextRowOff = (i + 1) * cols;
+    const eqRowOff = i * remTable;
     for (let j = remTable - 1; j >= 0; j--) {
       if (markdownRowsMatch(oldEntry, tableEntries[prefix + j] as TableRowComparison)) {
+        eq[eqRowOff + j] = 1;
         dp[rowOff + j] = (dp[nextRowOff + j + 1] ?? 0) + 1;
       } else {
         const down = dp[nextRowOff + j] ?? 0;
@@ -276,38 +279,28 @@ function matchMarkdownTableRows(
   }
 
   const anchors: (readonly [number, number])[] = [];
-  const usedOld = new Uint8Array(n);
-  for (let k = 0; k < prefix; k++) usedOld[k] = 1;
-
-  let i = 0;
-  let j = 0;
-  while (i < remOld && j < remTable) {
-    const o = prefix + i;
-    const t = prefix + j;
-    if (markdownRowsMatch(oldEntries[o] as OldRowComparison, tableEntries[t] as TableRowComparison)) {
-      anchors.push([o, t]);
-      matchedOld[t] = o;
-      usedOld[o] = 1;
-      i++;
-      j++;
-    } else if ((dp[i * cols + j + 1] ?? 0) >= (dp[(i + 1) * cols + j] ?? 0)) {
-      j++;
-    } else {
-      i++;
-    }
-  }
-
-  for (let t = prefix; t < m; t++) {
-    if (matchedOld[t] !== -1) continue;
-    const tableEntry = tableEntries[t] as TableRowComparison;
-    for (let o = prefix; o < n; o++) {
-      if (usedOld[o]) continue;
-      if (markdownRowsMatch(oldEntries[o] as OldRowComparison, tableEntry)) {
-        matchedOld[t] = o;
-        usedOld[o] = 1;
-        break;
+  let curO = 0;
+  let curT = 0;
+  let remaining = dp[0] ?? 0;
+  while (remaining > 0) {
+    let foundO = -1;
+    let foundT = -1;
+    for (let t = curT; t < remTable && (dp[curO * cols + t] ?? 0) === remaining; t++) {
+      for (let o = curO; o < remOld && (dp[o * cols + t] ?? 0) === remaining; o++) {
+        if (eq[o * remTable + t] && (dp[(o + 1) * cols + t + 1] ?? 0) + 1 === remaining) {
+          foundO = o;
+          foundT = t;
+          break;
+        }
       }
+      if (foundO !== -1) break;
     }
+    if (foundO === -1) break;
+    anchors.push([prefix + foundO, prefix + foundT]);
+    matchedOld[prefix + foundT] = prefix + foundO;
+    curO = foundO + 1;
+    curT = foundT + 1;
+    remaining--;
   }
 
   let prevOld = prefix - 1;
@@ -316,17 +309,9 @@ function matchMarkdownTableRows(
     const anchor = anchors[a];
     const nextOld = anchor ? anchor[0] : n;
     const nextTable = anchor ? anchor[1] : m;
-    let o = prevOld + 1;
-    let t = prevTable + 1;
-    while (o < nextOld && t < nextTable) {
-      while (o < nextOld && usedOld[o]) o++;
-      while (t < nextTable && matchedOld[t] !== -1) t++;
-      if (o < nextOld && t < nextTable) {
-        matchedOld[t] = o;
-        usedOld[o] = 1;
-        o++;
-        t++;
-      }
+    const gapCount = Math.min(nextOld - prevOld - 1, nextTable - prevTable - 1);
+    for (let d = 0; d < gapCount; d++) {
+      matchedOld[prevTable + 1 + d] = prevOld + 1 + d;
     }
     prevOld = nextOld;
     prevTable = nextTable;

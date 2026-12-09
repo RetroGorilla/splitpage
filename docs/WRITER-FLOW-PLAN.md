@@ -135,7 +135,7 @@ All picked: the sentence rule for existing scripts, the chip for a visual with n
 
 - This applies to the shared commands the split view also uses, not only new ones: `deleteBeatCommand`, `removeBeatsCommand`, `moveBeatCommand`, `swapBeatsCommand`, `joinBeatsCommand`, `pasteBeatsCommand`, `removeSceneCommand` and `moveSceneCommand`. Otherwise deleting a beat in the split view silently joins paragraphs in the writer.
 - Beat clipboard payloads carry the field. Exports ignore it, except the teleprompter.
-- Project Markdown's table matches unchanged rows by text first and pairs remaining rows within each gap by position, so inserting, deleting or reordering rows in an external editor keeps paragraph flags on their beats; only unanchored edits inside the same gap fall back to position, and tests record it.
+- Project Markdown's table aligns unchanged rows by text in order, then pairs leftover rows by position inside each gap between anchors and never across a gap. Inserting or deleting rows in an external editor keeps paragraph flags on surviving beats, while unanchored edits in the same gap fall back to position and lines moved across an anchor become new beats; tests record this.
 
 ### 4.2 Pure logic
 
