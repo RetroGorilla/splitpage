@@ -17,7 +17,7 @@ import { retag, setMark } from "../text/edits.ts";
 import type { TextSpan } from "../text/edits.ts";
 import { toHtml } from "../text/html.ts";
 import type { CellDecoder } from "../text/ports.ts";
-import { OBJ, holdsMedia, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
+import { OBJ, holdsMedia, isMediaRun, namedTagId, tagIds, tagNameOf } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import type { FieldHtml, FieldTag, ProductionReaders, ProductionRow } from "./ports.ts";
 
@@ -517,20 +517,35 @@ function decodeField(readers: CellReader, html: FieldHtml): readonly Run[] {
   return readers.cellOf(html == null ? "" : html);
 }
 
+function spanWithoutMedia(script: readonly Run[], span: TextSpan): TextSpan {
+  let at = 0, fromShift = 0, toShift = 0;
+  script.forEach(function (r) {
+    if (isMediaRun(r)) {
+      if (at < span.from) fromShift++;
+      if (at < span.to) toShift++;
+    }
+    at += r.atom ? 1 : r.text.length;
+  });
+  return { from: span.from - fromShift, to: span.to - toShift };
+}
+
 export function tagFieldOccurrences(
   html: FieldHtml,
   phrase: unknown,
   cat: string,
   name: unknown,
   countOnly: unknown,
-  onlyOccurrence: number | undefined,
+  onlyWithin: TextSpan | undefined,
   readers: TagCellReader,
   writeMedia: MediaTagWriter
 ): TagWrite {
   const cell = decodeField(readers, html);
   let found = tagOccurrences(cell, phrase);
   if (countOnly) return { hits: found.length, html: html };
-  if (onlyOccurrence !== undefined) found = found[onlyOccurrence] ? [found[onlyOccurrence] as TextSpan] : [];
+  if (onlyWithin) {
+    const within = spanWithoutMedia(readers.scriptCellOf(html == null ? "" : html), onlyWithin);
+    found = found.filter(function (m) { return m.from >= within.from && m.to <= within.to; }).slice(0, 1);
+  }
   return writeTags(html, cell, found, cat, name, readers, writeMedia);
 }
 

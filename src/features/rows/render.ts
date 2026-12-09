@@ -1281,25 +1281,19 @@ export function handleToolbarCmd(btn: Element, cellOverride?: HTMLElement, wrapO
       });
       return;
     }
-    if (!tsel.rangeCount || tsel.isCollapsed || !rangeInside(tsel.getRangeAt(0), cellEl)) {
+    const tagRange = tsel.rangeCount && !tsel.isCollapsed && rangeInside(tsel.getRangeAt(0), cellEl) ? tsel.getRangeAt(0) : null;
+    if (!tagRange) {
       ports.notices.show("Select the words you want to label first.", "warn");
       return;
     }
-    const tagQuoted = tsel.toString().trim();
-    const tagRange = tsel.getRangeAt(0);
-    const beforeRange = document.createRange();
-    beforeRange.selectNodeContents(cellEl);
-    beforeRange.setEnd(tagRange.startContainer, tagRange.startOffset);
-    const beforeDiv = document.createElement("div");
-    beforeDiv.appendChild(beforeRange.cloneContents());
-    const tagOccurrenceIndex = tagQuoted
-      ? ports.production.occurrences(beforeDiv.innerHTML, tagQuoted, "x", "x", true).hits
-      : 0;
+    const tagSpan = storedSelection(cellEl, tagRange);
     ports.actions.invoke("tag-selection", "button", {
       rowId: cellEl.getAttribute("data-id"),
       field: cellEl.getAttribute("data-field"),
-      quotedText: tagQuoted,
-      occurrenceIndex: tagOccurrenceIndex
+      quotedText: tsel.toString().trim(),
+      cellText: tagSpan.text,
+      from: tagSpan.from,
+      to: tagSpan.to
     });
     return;
   }
@@ -1323,6 +1317,39 @@ function rangeInside(range: Range | null, el: Element | null): boolean {
   if (!range || !el) return false;
   return el.contains(range.startContainer) && el.contains(range.endContainer) &&
          el.contains(range.commonAncestorContainer);
+}
+
+const SELECTION_START = String.fromCharCode(0xe000);
+const SELECTION_END = String.fromCharCode(0xe001);
+
+function storedCellText(html: string): string {
+  return projection(ports.text.fromHtml(ports.text.storedHtmlFromDom(html), { media: true }));
+}
+
+function cellPartHtml(cellEl: Element, bound: (range: Range) => void): string {
+  const range = document.createRange();
+  range.selectNodeContents(cellEl);
+  bound(range);
+  const box = document.createElement("div");
+  box.appendChild(range.cloneContents());
+  return box.innerHTML;
+}
+
+function storedSelection(cellEl: Element, selected: Range): { text: string; from: number; to: number } {
+  const text = storedCellText(cellEl.innerHTML);
+  const before = cellPartHtml(cellEl, function (r) { r.setEnd(selected.startContainer, selected.startOffset); });
+  const inside = cellPartHtml(cellEl, function (r) {
+    r.setStart(selected.startContainer, selected.startOffset);
+    r.setEnd(selected.endContainer, selected.endOffset);
+  });
+  const after = cellPartHtml(cellEl, function (r) { r.setStart(selected.endContainer, selected.endOffset); });
+  const marked = storedCellText(before + SELECTION_START + inside + SELECTION_END + after);
+  const from = marked.indexOf(SELECTION_START);
+  const to = marked.indexOf(SELECTION_END) - 1;
+  const mapped = from !== -1 && to >= from && text.indexOf(SELECTION_START) === -1 && text.indexOf(SELECTION_END) === -1 &&
+    marked.replace(SELECTION_START, "").replace(SELECTION_END, "") === text;
+  // why: a selection that does not land on one range of the text the cell stores gets an empty range, which tags nothing
+  return mapped ? { text: text, from: from, to: to } : { text: text, from: 0, to: 0 };
 }
 
 export function confirmLink(wrap: Element | null, cellOverride?: Element | null): void {

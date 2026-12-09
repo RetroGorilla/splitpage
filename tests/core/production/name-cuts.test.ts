@@ -38,7 +38,7 @@ test("a quick-add line is cut by code point, and a cut after a space keeps no sp
 
 test("tagging every mention writes the tag name cut by code point, with no space at the cut (#344, #419)", () => {
   const html = cells.html([T("the mug and the mug")]);
-  assert.equal(tagFieldOccurrences(html, "mug", "prop", x(79) + GRIN + "z", false, 0, tagReaders, NO_MEDIA).html,
+  assert.equal(tagFieldOccurrences(html, "mug", "prop", x(79) + GRIN + "z", false, { from: 4, to: 7 }, tagReaders, NO_MEDIA).html,
     toHtml([T("the "), tag("prop", x(79) + GRIN, "mug"), T(" and the mug")]));
   assert.equal(bulkTagCell(html, "mug", "prop", "  " + x(79) + " y", false, false, tagReaders, NO_MEDIA).html,
     toHtml([T("the "), tag("prop", x(79), "mug"), T(" and the "), tag("prop", x(79), "mug")]));
