@@ -13,7 +13,7 @@ import type { GalleryMount, GalleryPorts } from "../../../src/features/gallery/p
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeDocument, fakeNotices, fakeOwnership, fakePictures } from "../fakes.ts";
 
-type AnnotateState = { tool: string; marks: Mark[]; undo: number; redo: number; ready: boolean };
+type AnnotateState = { tool: string; marks: Mark[]; undo: number; redo: number; text: Mark | null; ready: boolean };
 const win = jsdomWindow() as unknown as Window & typeof globalThis & {
   __annotateTest?: { state: () => AnnotateState | null };
 };
@@ -262,6 +262,182 @@ test("a gallery edit held by the shared session leaves the annotator open and ad
     h.dispose();
   }
 });
+
+function key(init: KeyboardEventInit): KeyboardEvent {
+  const event = new win.KeyboardEvent("keydown", { cancelable: true, ...init });
+  win.dispatchEvent(event);
+  return event;
+}
+
+function disabled(id: string): boolean {
+  return (element(id) as HTMLButtonElement).disabled;
+}
+
+function deferEncoding(t: TestContext): () => void {
+  let encode: BlobCallback | undefined;
+  t.mock.method(win.HTMLCanvasElement.prototype, "toBlob", (callback: BlobCallback) => { encode = callback; });
+  return () => {
+    assert.ok(encode, "the flatten is waiting for the encoder");
+    encode(new Blob([new Uint8Array([2])]));
+  };
+}
+
+function savedMarks(edits: { row: DocumentRow }[]): unknown[] | undefined {
+  assert.equal(edits.length, 1);
+  const saved = edits[0];
+  assert.ok(saved);
+  return rowSlots(saved.row)[0]?.annotation?.marks;
+}
+
+async function drawThreeUndoOne(): Promise<void> {
+  key({ key: "p" });
+  for (const x of [10, 40, 70]) {
+    pointer("pointerdown", x);
+    pointer("pointerup", x);
+  }
+  click("annotate-undo");
+  assert.equal(win.__annotateTest?.state()?.marks.length, 2);
+  assert.equal(win.__annotateTest?.state()?.redo, 1);
+}
+
+const pressesWhileSaving: [string, () => void][] = [
+  ["Clear button", () => { click("annotate-clear"); }],
+  ["Undo button", () => { click("annotate-undo"); }],
+  ["Redo button", () => { click("annotate-redo"); }],
+  ["Ctrl+Z", () => { assert.equal(key({ key: "z", ctrlKey: true }).defaultPrevented, true); }],
+  ["Ctrl+Y", () => { assert.equal(key({ key: "y", ctrlKey: true }).defaultPrevented, true); }],
+  ["Ctrl+Shift+Z", () => { assert.equal(key({ key: "Z", ctrlKey: true, shiftKey: true }).defaultPrevented, true); }],
+  ["eraser key", () => { key({ key: "e" }); }],
+  ["text tool button", () => { (win.document.querySelector('[data-aact="tool"][data-tool="text"]') as HTMLButtonElement).click(); }]
+];
+
+for (const [name, press] of pressesWhileSaving) {
+  test("while saving, the " + name + " leaves the drawing unchanged and the saved picture matches the screen", { timeout: 5000 }, async (t) => {
+    const h = setup(t);
+    t.after(h.dispose);
+    const encode = deferEncoding(t);
+    h.mount();
+    await h.loaded();
+    await drawThreeUndoOne();
+    const before = win.__annotateTest?.state();
+    click("annotate-done");
+    await settle();
+    assert.equal(element("annotate-status").textContent, "Saving…");
+    assert.deepEqual([disabled("annotate-undo"), disabled("annotate-redo"), disabled("annotate-clear"), disabled("annotate-done")], [true, true, true, true]);
+    press();
+    const after = win.__annotateTest?.state();
+    assert.deepEqual(after?.marks, before?.marks);
+    assert.equal(after?.tool, before?.tool);
+    assert.equal(after?.undo, before?.undo);
+    assert.equal(after?.redo, before?.redo);
+    assert.equal(win.document.querySelector(".annotate-textbox"), null);
+    encode();
+    await settle();
+    await settle();
+    assert.deepEqual(savedMarks(h.edits), after?.marks);
+    assert.equal(annotate.annotatorOpen(), false);
+  });
+}
+
+test("Done pressed while a pen stroke is held saves that stroke and the pointer-up adds nothing after", { timeout: 5000 }, async (t) => {
+  const h = setup(t);
+  t.after(h.dispose);
+  const encode = deferEncoding(t);
+  h.mount();
+  await h.loaded();
+  key({ key: "p" });
+  pointer("pointerdown", 10);
+  pointer("pointerup", 10);
+  pointer("pointerdown", 40);
+  pointer("pointermove", 60);
+  click("annotate-done");
+  await settle();
+  const shown = win.__annotateTest?.state()?.marks;
+  assert.equal(shown?.length, 2);
+  pointer("pointermove", 80);
+  pointer("pointerup", 90);
+  assert.deepEqual(win.__annotateTest?.state()?.marks, shown);
+  encode();
+  await settle();
+  await settle();
+  assert.deepEqual(savedMarks(h.edits), shown);
+  assert.equal(annotate.annotatorOpen(), false);
+});
+
+test("Done pressed while a label placement is held opens no text box during saving", { timeout: 5000 }, async (t) => {
+  const h = setup(t);
+  t.after(() => { key({ key: "p" }); h.dispose(); });
+  const encode = deferEncoding(t);
+  h.mount();
+  await h.loaded();
+  key({ key: "p" });
+  pointer("pointerdown", 10);
+  pointer("pointerup", 10);
+  key({ key: "t" });
+  pointer("pointerdown", 60);
+  click("annotate-done");
+  await settle();
+  pointer("pointerup", 60);
+  assert.equal(win.document.querySelector(".annotate-textbox"), null);
+  assert.equal(win.__annotateTest?.state()?.text, null);
+  const shown = win.__annotateTest?.state()?.marks;
+  encode();
+  await settle();
+  await settle();
+  assert.deepEqual(savedMarks(h.edits), shown);
+  assert.equal(annotate.annotatorOpen(), false);
+});
+
+test("after a refused save the annotator's controls work again", { timeout: 5000 }, async (t) => {
+  const h = setup(t);
+  t.after(h.dispose);
+  h.refuse();
+  const encode = deferEncoding(t);
+  h.mount();
+  await h.loaded();
+  await drawThreeUndoOne();
+  click("annotate-done");
+  await settle();
+  assert.equal(disabled("annotate-undo"), true);
+  encode();
+  await settle();
+  await settle();
+  assert.equal(annotate.annotatorOpen(), true);
+  assert.deepEqual([disabled("annotate-undo"), disabled("annotate-redo"), disabled("annotate-clear"), disabled("annotate-done")], [false, false, false, false]);
+  click("annotate-redo");
+  assert.equal(win.__annotateTest?.state()?.marks.length, 3);
+  key({ key: "z", ctrlKey: true });
+  assert.equal(win.__annotateTest?.state()?.marks.length, 2);
+  key({ key: "e" });
+  assert.equal(win.__annotateTest?.state()?.tool, "eraser");
+  key({ key: "p" });
+  click("annotate-clear");
+  assert.equal(win.__annotateTest?.state()?.marks.length, 0);
+});
+
+for (const how of ["Cancel button", "Escape"]) {
+  test("while saving, " + how + " still discards and nothing is saved", { timeout: 5000 }, async (t) => {
+    const h = setup(t);
+    t.after(h.dispose);
+    const encode = deferEncoding(t);
+    h.mount();
+    await h.loaded();
+    key({ key: "p" });
+    pointer("pointerdown", 10);
+    pointer("pointerup", 10);
+    click("annotate-done");
+    await settle();
+    assert.equal(element("annotate-status").textContent, "Saving…");
+    for (let i = 0; i < 2; i++) {
+      if (how === "Escape") key({ key: "Escape" }); else click("annotate-cancel");
+    }
+    assert.equal(annotate.annotatorOpen(), false);
+    encode();
+    await settle();
+    await settle();
+    assert.equal(h.edits.length, 0);
+  });
+}
 
 test("disposal closes drawing, cancels frames, removes swatches and listeners, and permits remount", async (t) => {
   const h = setup(t);
