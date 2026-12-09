@@ -710,20 +710,30 @@ const BEAT_CHANGES: Record<string, (r: Record<string, unknown>) => void> = {
   imageName: (r) => { r.imageName = "kitchen.png"; },
   fieldFromALaterVersion: (r) => { r.fieldFromALaterVersion = "kept"; }
 };
+const DETAIL_CHANGES: Record<string, (d: Record<string, unknown> & Doc) => void> = {
+  "a comment's quoted text": (d) => { Object.assign(d.comments[0] as Record<string, unknown>, { quotedText: "Hello", updatedAt: "2026-02-01T00:00:00.000Z" }); },
+  "a reply's author": (d) => { ((d.comments[0] as { replies: Record<string, unknown>[] }).replies[0] as Record<string, unknown>).author = "Cy"; },
+  "a tag's category": (d) => { (d.productionTags[0] as Record<string, unknown>).cat = "location"; },
+  "a B-roll shot field from a later version": (d) => { (d.brollShots[0] as Record<string, unknown>).fieldFromALaterVersion = "kept"; }
+};
 
 test("merge review walks every document field: one change on disk is listed exactly when the merge changes the open script", { timeout: 30000 }, async () => {
   assert.deepEqual(Object.keys(DOCUMENT_CHANGES).sort(), STATE_FIELDS.map((f) => f.key).sort(),
     "every document field has a change here, so a new field is walked too");
   const base = validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("a", "Hello"), row("b", "There", { imageRef: { ...picture, sha256: "b".repeat(64) } } as Partial<Row>)],
-    productionTags: [], people: [], brollShots: [], comments: [] });
+    productionTags: [{ id: "t_cup", cat: "prop", name: "Cup", owner: "", notes: "", status: "needed" }], people: [],
+    brollShots: [newBrollShot("bs0", { name: "Close" })],
+    comments: [{ ...walkNote, id: "c0", anchorId: "c0", replies: [{ id: "r0", author: "Bo", body: "Done", createdAt: "2026-01-02T00:00:00.000Z" }] }] });
   const changes: [string, (d: Record<string, unknown> & Doc) => void][] = [
     ["nothing (control)", () => {}],
     ["reading speed set to what it was (control)", (d) => { d.wordsPerMinute = 150; }],
     ...Object.entries(DOCUMENT_CHANGES),
     ...Object.entries(BEAT_CHANGES).map(([key, change]): [string, (d: Record<string, unknown> & Doc) => void] =>
-      ["beat " + key, (d) => { change(d.rows[1] as unknown as Record<string, unknown>); }])
+      ["beat " + key, (d) => { change(d.rows[1] as unknown as Record<string, unknown>); }]),
+    ...Object.entries(DETAIL_CHANGES)
   ];
   const silentWhen = new Set(["nothing (control)", "reading speed set to what it was (control)", ...BOOKKEEPING]);
+  const wrong: string[] = [];
   for (const [what, change] of changes) {
     const raw = copy(base) as Record<string, unknown> & Doc;
     change(raw);
@@ -731,9 +741,39 @@ test("merge review walks every document field: one change on disk is listed exac
     const mine = copy(base);
     const r = await reviewed(base, mine, theirs);
     const changed = openDocumentChanged(realMerge(base, mine, theirs).merged, mine);
-    assert.equal(changed, !silentWhen.has(what), what + ": the merge " + (changed ? "changes" : "does not change") + " the open script");
-    assert.equal(/^Nothing differs/.test(r.detail), !changed, what + ": " + r.detail);
+    if (changed === silentWhen.has(what)) wrong.push(what + ": the merge " + (changed ? "changes" : "does not change") + " the open script");
+    if (/^Nothing differs/.test(r.detail) === changed) wrong.push(what + ": " + r.detail);
+    if (what in DETAIL_CHANGES && r.heads.join("|") !== "Other changes") wrong.push(what + ": shown as " + r.heads.join("|"));
   }
+  assert.deepEqual(wrong, []);
+});
+
+test("merge review shows a scene renamed on one side and moved on the other as combined, as the merge does", { timeout: 10000 }, async () => {
+  const rows = [row("a", "Hello"), row("b", "There"), row("c", "Again")];
+  const at = (firstSceneId: string, name: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows,
+    sections: [{ id: "s1", name, firstSceneId }], productionTags: [], people: [], brollShots: [], comments: [] });
+  const base = at("b", "Kitchen");
+  for (const [mine, theirs] of [[at("b", "Den"), at("c", "Kitchen")], [at("c", "Kitchen"), at("b", "Den")]] as const) {
+    const merged = realMerge(base, copy(mine), copy(theirs)).merged as unknown as Doc;
+    assert.deepEqual(merged.sections, [{ id: "s1", name: "Den", firstSceneId: "c" }], "the merge takes the new name and the new start");
+    const r = await reviewed(base, mine, theirs);
+    assert.deepEqual(r.heads, ["Scenes"]);
+    const side = (d: Doc) => (d.sections?.[0]?.name === "Den" ? "Den · starts at “There”" : "Kitchen · starts at “Again”");
+    assert.deepEqual(r.entries("Scenes"), [{ label: "Scene: Den", outcome: "merged", sides: [side(mine), side(theirs)] }]);
+    const outcome = win.document.querySelector(".merge-entry-outcome")?.textContent;
+    assert.equal(outcome, "Changed on both sides — both sets of changes are combined: Den · starts at “Again”");
+  }
+});
+
+test("merge review counts the beat reorder a scene move brings, beside the scene's own row", { timeout: 10000 }, async () => {
+  const rows = [row("a", "Hello"), row("b", "There"), row("c", "Again")];
+  const at = (firstSceneId: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows,
+    sections: [{ id: "s1", name: "Kitchen", firstSceneId }], productionTags: [], people: [], brollShots: [], comments: [] });
+  const base = at("b"), mine = at("a"), theirs = at("c");
+  assert.deepEqual(realMerge(base, copy(mine), copy(theirs)).merged.rows.map((x) => x.id), ["b", "a", "c"]);
+  const r = await reviewed(base, mine, theirs);
+  assert.deepEqual(r.heads, ["Scenes", "Other changes"]);
+  assert.equal(r.note("Other changes"), "One more change that this list has no row for — the merge applies it.");
 });
 
 test("merge review counts a change it has no row for instead of saying nothing differs", { timeout: 10000 }, async () => {

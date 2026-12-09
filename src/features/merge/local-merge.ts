@@ -195,11 +195,18 @@ function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, me
   new Set([...ts.keys(), ...ms.keys()]).forEach(function (id) {
     const m = ms.get(id), t = ts.get(id), g = gs.get(id);
     if (m && t && m.name === t.name && m.firstSceneId === t.firstSceneId) return;
+    const placed = function (s: DocumentScene | undefined) { return s ? { name: s.name, first: s.firstSceneId } : null; };
     const outcome: MergedSide = m && t
-      ? (m.name !== t.name ? mergedSide(g?.name, m.name, t.name) : mergedSide(g?.firstSceneId, m.firstSceneId, t.firstSceneId))
+      ? mergedSide(placed(g), placed(m), placed(t))
       : m ? (g ? "mine" : "theirs") : (g ? "theirs" : "mine");
     const pair = mergeDiffPairHtml(m ? sceneSummary(mine, m) : "", t ? sceneSummary(theirs, t) : "");
-    entries.push({ label: "Scene: " + (t || m as DocumentScene).name, outcome, mineHtml: pair.mine, theirsHtml: pair.theirs });
+    entries.push({
+      label: "Scene: " + (g || t || m as DocumentScene).name,
+      outcome,
+      text: outcome === "merged" && g ? MERGE_OUTCOME_TEXT.merged + ": " + sceneSummary(merged, g) : undefined,
+      mineHtml: pair.mine,
+      theirsHtml: pair.theirs
+    });
   });
   return entries;
 }
@@ -282,7 +289,7 @@ function unlistedBeats(mineRows: readonly LooseRecord[], mergedRows: readonly Lo
   const common = function (rows: readonly LooseRecord[]) {
     return rows.filter(function (r) { return m.has(r.id as string) && g.has(r.id as string); }).map(function (r) { return r.id; }).join("\n");
   };
-  if (common(mineRows) !== common(mergedRows) && !shown.fields.has("sections")) count++;
+  if (common(mineRows) !== common(mergedRows)) count++;
   return count;
 }
 
