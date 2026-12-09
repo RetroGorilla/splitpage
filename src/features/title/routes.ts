@@ -37,7 +37,9 @@ export function mountTitleRoutes(mount: TitleRoutesMount): TitleRoutes {
   }
 
   function onWriterInput(): void {
-    if (take(mount.writer)) mount.main.value = mount.writer.value;
+    if (!take(mount.writer)) return;
+    mount.main.value = mount.writer.value;
+    ports.pageTitle();
   }
 
   mount.main.addEventListener("input", onMainInput);

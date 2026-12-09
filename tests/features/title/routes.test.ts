@@ -50,7 +50,7 @@ test("title routes: the main title is one set-title edit, then the page title fo
   assert.deepEqual(t.pages, ["Final"]);
 });
 
-test("title routes: the Writer's title is one set-title edit, mirrored to the main title", () => {
+test("title routes: the Writer's title is one set-title edit, mirrored to the main title, then the page title follows", () => {
   const p = page();
   const t = opened(p);
   t.mount();
@@ -58,7 +58,7 @@ test("title routes: the Writer's title is one set-title edit, mirrored to the ma
   assert.equal(t.title(), "Final");
   assert.equal(t.h.published.length, 1);
   assert.equal(p.main.value, "Final");
-  assert.deepEqual(t.pages, [], "the Writer's title leaves the page title to the next paint, as before");
+  assert.deepEqual(t.pages, ["Final"]);
 });
 
 test("title routes: an unchanged title makes no edit", () => {
