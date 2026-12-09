@@ -5,6 +5,7 @@ import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
+import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
@@ -1616,7 +1617,16 @@ function runTagRename(
   };
   let planned: TagRenamePlan | null = null;
   const edit = tagEditPorts as RemoveTagPorts & RenameTagPorts;
-  const changed = native ? recordRename(native.renameTag(item.id, clean))
+  const sharedRename = (): boolean => {
+    if (occurrence) {
+      p.shared.refused({ kind: "rejected", reason: "not shared" });
+      return recordRename(RECORD_REFUSED);
+    }
+    const run: SharedTagRenameRun = (native as RegistryEditor).renameTag(item.id, clean);
+    planned = { rewrites: [], updated: run.updated ?? 0, blocked: run.blocked ?? null, cascade: run.cascade ?? [] };
+    return recordRename(run);
+  };
+  const changed = native ? sharedRename()
     : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
       const plan = renameRewrites(p.text, tag, toName, occurrence);
       return doc => (planned = plan(doc));

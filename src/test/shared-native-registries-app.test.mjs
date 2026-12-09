@@ -146,6 +146,24 @@ test("the native rename notice uses the name stored after applying the length ca
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Renamed to " + capped, "ok"]]);
 });
 
+test("a native rename of a Prop in use rewrites its mentions on both copies, says how many, and one Ctrl+Z restores words and name", async t => {
+  const mug = words => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">' + words + "</span>";
+  await enter(t, { productionTags: [{ cat: "prop", name: "Mug" }],
+    rows: [{ id: "r1", audioText: "Lift " + mug("the mug"), visualText: "A " + mug("mug") }] });
+  production();
+  const show = t.mock.method(notices, "show", () => {});
+  const before = hook.read().app;
+  assert.equal(saveTagRename("prop mug", "Blue cup"), "prop blue cup");
+  await Promise.resolve();
+  const cup = words => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Blue cup" contenteditable="false">' + words + "</span>";
+  copies(doc => [doc.rows[0].audioText, doc.rows[0].visualText, tags(doc).map(entry => entry.name)], ["Lift " + cup("Blue cup"), "A " + cup("Blue cup"), ["Blue cup"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Renamed to Blue cup and updated 2 mentions", "ok"]]);
+  key($('#rows .cell-editable[data-field="audioText"]'), "z", true);
+  await Promise.resolve();
+  copies(doc => [doc.rows[0].audioText, doc.rows[0].visualText, tags(doc).map(entry => entry.name)],
+    [before.rows[0].audioText, before.rows[0].visualText, ["Mug"]]);
+});
+
 test("a tag derived from cell markup reaches the panel and takes registry edits", async t => {
   await enter(t, { rows: [{ id: "r1", audioText: "Hello",
     visualText: 'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>' }] });

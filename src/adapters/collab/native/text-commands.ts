@@ -165,6 +165,10 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
   return cells;
 }
 
+export function nativeBeatCells(script: NativeScript, beat: string, visual: boolean): readonly LiveCell[] {
+  return liveCells(script, { beat, cell: visual ? "visual" : "narration" });
+}
+
 function readTarget(target: NativeTextTarget): NativeTextTarget | null {
   try {
     const beat: unknown = target.beat, cell: unknown = target.cell;

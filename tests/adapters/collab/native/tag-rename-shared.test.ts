@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Y from "yjs";
+import { bulkTagNativeVisual, captureNativeBulkTags } from "../../../../src/adapters/collab/native/bulk-tags.ts";
+import { labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
+import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
+import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
+import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import { projection, tagStack } from "../../../../src/core/text/runs.ts";
+import type { Run } from "../../../../src/core/text/runs.ts";
+import { convertedScript, edit, joinedScript } from "./helpers.ts";
+import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
+
+const TIMEOUT = { timeout: 20000 };
+
+function span(cat: string, name: string, words: string): string {
+  return `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
+}
+
+const EXTRA_TAGS = [
+  { id: "t_rain", name: "Rain", cat: "sound" }, { id: "t_flare", name: "Flare", cat: "vfx" },
+  { id: "t_maya", name: "Maya", cat: "cast" }, { id: "t_kitchen", name: "Maya's kitchen", cat: "location" }
+];
+
+function scriptSource(rows: readonly Record<string, string>[]): ValidatedDocument {
+  const base = registrySource();
+  return registrySource({ rows, productionTags: [...base.productionTags, ...EXTRA_TAGS] });
+}
+
+const ROPE_ROWS = [
+  { id: "R1", audioText: "Hold " + span("prop", "Rope", "Rope") + " tight", visualText: "Bring " + span("prop", "Rope", "the rope") + " here" },
+  { id: "R2", audioText: "Plain words", visualText: span("prop", "Rope", "rope") + " and " + span("prop", "Case", "case") }
+];
+
+function rename(script: NativeScript, id: string, name: string) {
+  return changeNativeRegistry(script, { kind: "set", collection: "tags", ids: [id], fields: { name } });
+}
+
+function written(result: ReturnType<typeof rename>): void {
+  assert.equal(result.kind, "written", JSON.stringify(result));
+}
+
+function cellOf(script: NativeScript, row: string, visual = true): readonly Run[] {
+  const read = script.reader.row(row);
+  return (visual ? read?.visual : read?.narration) ?? [];
+}
+
+function words(script: NativeScript, row: string, visual = true): string {
+  return projection(cellOf(script, row, visual));
+}
+
+function labels(script: NativeScript, row: string, visual = true): [string, string][] {
+  return cellOf(script, row, visual).flatMap(run => run.atom || !run.marks.tag ? [] : [[run.text, tagStack(run.marks).join(" > ")] as [string, string]]);
+}
+
+function names(script: NativeScript): string[] {
+  return script.reader.document().productionTags.flatMap(tag => tag ? [tag.cat + ":" + tag.name] : []).sort();
+}
+
+function stored(script: NativeScript, id: string): Readonly<Record<string, unknown>> | undefined {
+  return script.reader.document().productionTags.find(tag => tag?.id === id) ?? undefined;
+}
+
+function removedMark(script: NativeScript, id: string): boolean {
+  return script.roots.tags.get(id)?.get("removed") === true;
+}
+
+test("a rename of a ruled tag in use rewrites every mention in both columns as one change on every copy", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const result = rename(left, "t_rope", "Blue cord");
+    written(result);
+    assert.deepEqual("renamed" in result && result.renamed, { updated: 3, steps: [] });
+    settle();
+    for (const copy of [left, right]) {
+      assert.equal(words(copy, "R1"), "Bring Blue cord here");
+      assert.equal(words(copy, "R1", false), "Hold Blue cord tight");
+      assert.equal(words(copy, "R2"), "Blue cord and case");
+      assert.deepEqual(labels(copy, "R1"), [["Blue cord", "t:prop:Blue cord"]]);
+      assert.deepEqual(labels(copy, "R1", false), [["Blue cord", "t:prop:Blue cord"]]);
+      assert.equal(stored(copy, "t_rope")?.name, "Blue cord");
+      assert.ok(!names(copy).includes("prop:Rope"));
+    }
+  }, undefined, scriptSource(ROPE_ROWS));
+});
+
+test("a case-only rename writes the name and the labels and leaves every word as it was", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    written(rename(left, "t_rope", "ROPE"));
+    settle();
+    for (const copy of [left, right]) {
+      assert.equal(words(copy, "R1"), "Bring the rope here");
+      assert.equal(words(copy, "R1", false), "Hold Rope tight");
+      assert.deepEqual(labels(copy, "R2"), [["rope", "t:prop:ROPE"], ["case", "t:prop:Case"]]);
+      assert.equal(stored(copy, "t_rope")?.name, "ROPE");
+    }
+  }, undefined, scriptSource(ROPE_ROWS));
+});
+
+test("Undo and Redo by the author restore the words and the name together, and never delete the item", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = names(left);
+      written(rename(left, "t_rope", "Blue cord"));
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring the rope here");
+        assert.equal(words(copy, "R1", false), "Hold Rope tight");
+        assert.deepEqual(labels(copy, "R2"), [["rope", "t:prop:Rope"], ["case", "t:prop:Case"]]);
+        assert.equal(stored(copy, "t_rope")?.name, "Rope");
+        assert.deepEqual(names(copy), before);
+      }
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring Blue cord here");
+        assert.equal(stored(copy, "t_rope")?.name, "Blue cord");
+      }
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource(ROPE_ROWS), true);
+});
+
+test("a merge rewrites every mention to the kept item's name and label, marks the other removed, and Undo brings both back", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = names(left);
+      written(rename(left, "t_rope", "CASE"));
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring Case here");
+        assert.equal(words(copy, "R1", false), "Hold Case tight");
+        assert.deepEqual(labels(copy, "R2"), [["Case", "t:prop:Case"], ["case", "t:prop:Case"]]);
+        assert.equal(removedMark(copy, "t_rope"), true);
+        assert.equal(stored(copy, "t_rope"), undefined);
+        assert.equal(stored(copy, "t_case")?.name, "Case");
+      }
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring the rope here");
+        assert.deepEqual(labels(copy, "R2"), [["rope", "t:prop:Rope"], ["case", "t:prop:Case"]]);
+        assert.equal(removedMark(copy, "t_rope"), false);
+        assert.deepEqual(names(copy), before);
+      }
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      assert.equal(removedMark(right, "t_rope"), true);
+      assert.equal(words(right, "R1"), "Bring Case here");
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource(ROPE_ROWS), true);
+});
+
+test("race: a co-writer types next to a mention during a rename; both land, their letters outside the tag, and survive the author's Undo", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      assert.equal(edit(right, { beat: "R1", cell: "visual" }, 14, 14, [{ text: "!", marks: {} }]).kind, "written");
+      written(rename(left, "t_rope", "Blue cord"));
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring Blue cord! here");
+        assert.deepEqual(labels(copy, "R1"), [["Blue cord", "t:prop:Blue cord"]]);
+      }
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring the rope! here");
+        assert.deepEqual(labels(copy, "R1"), [["the rope", "t:prop:Rope"]]);
+      }
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource(ROPE_ROWS), true);
+});
+
+test("race: a co-writer deletes the words holding a mention during a rename; the new name survives and the mention comes back", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    assert.equal(edit(right, { beat: "R1", cell: "visual" }, 0, 19, []).kind, "written");
+    written(rename(left, "t_rope", "Blue cord"));
+    settle();
+    for (const copy of [left, right]) {
+      assert.equal(words(copy, "R1"), "Blue cord");
+      assert.deepEqual(labels(copy, "R1"), [["Blue cord", "t:prop:Blue cord"]]);
+    }
+  }, undefined, scriptSource(ROPE_ROWS));
+});
+
+test("race: a co-writer tags new words with the old item during a rename; their words keep the old name, which Production lists again", TIMEOUT, () => {
+  const rows = [...ROPE_ROWS, { id: "R3", audioText: "More", visualText: "spare rope" }];
+  registryCopies((left, right, settle) => {
+    const anchored = anchorNativeText(right, { beat: "R3", cell: "visual" }, 6, 10);
+    assert.equal(anchored.kind, "anchored");
+    assert.equal(anchored.kind === "anchored" && labelNativeVisual(right, anchored.range, { cat: "prop", name: "Rope", words: "rope" }).kind, "written");
+    written(rename(left, "t_rope", "Blue cord"));
+    settle();
+    for (const copy of [left, right]) {
+      assert.equal(words(copy, "R1"), "Bring Blue cord here");
+      assert.deepEqual(labels(copy, "R3"), [["rope", "t:prop:Rope"]]);
+      assert.equal(stored(copy, "t_rope")?.name, "Blue cord");
+      assert.ok(names(copy).includes("prop:Rope"));
+    }
+  }, undefined, scriptSource(rows));
+});
+
+test("race: two people rename the same item at once; the name is one of the two and each mention holds both inserts side by side", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    written(rename(left, "t_rope", "Blue cord"));
+    written(rename(right, "t_rope", "Big line"));
+    settle();
+    const visual = words(left, "R1");
+    assert.ok(visual === "Bring Blue cordBig line here" || visual === "Bring Big lineBlue cord here", visual);
+    assert.equal(words(right, "R1"), visual);
+    assert.ok(["Blue cord", "Big line"].includes(String(stored(left, "t_rope")?.name)));
+    assert.deepEqual(names(right), names(left));
+  }, undefined, scriptSource(ROPE_ROWS));
+});
+
+test("race: the author undoes a rename after a co-writer used the new name elsewhere; the co-writer's mention stays and reads differently", TIMEOUT, () => {
+  const rows = [...ROPE_ROWS, { id: "R3", audioText: "More", visualText: "spare cord" }];
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      written(rename(left, "t_rope", "Blue cord"));
+      settle();
+      const anchored = anchorNativeText(right, { beat: "R3", cell: "visual" }, 6, 10);
+      assert.equal(anchored.kind === "anchored" && labelNativeVisual(right, anchored.range, { cat: "prop", name: "Blue cord", words: "cord" }).kind, "written");
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "R1"), "Bring the rope here");
+        assert.equal(stored(copy, "t_rope")?.name, "Rope");
+        assert.deepEqual(labels(copy, "R3"), [["cord", "t:prop:Blue cord"]]);
+        assert.ok(names(copy).includes("prop:Blue cord"));
+      }
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource(rows), true);
+});
+
+test("three writers: a rename, typing beside a mention and a cut of another mention converge in every delivery order, the cut mention returns as the new name, and reload agrees", TIMEOUT, () => {
+  for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+    const seed = convertedScript(scriptSource(ROPE_ROWS));
+    const copies = [joinedScript(seed, 4), joinedScript(seed, 9), joinedScript(seed, 12)] as const;
+    try {
+      const [a, b, c] = copies, vectors = copies.map(copy => Y.encodeStateVector(copy.doc));
+      written(rename(a, "t_rope", "Blue cord"));
+      assert.equal(edit(b, { beat: "R1", cell: "visual" }, 5, 5, [{ text: " now", marks: {} }]).kind, "written");
+      assert.equal(edit(c, { beat: "R2", cell: "visual" }, 0, 9, []).kind, "written");
+      const updates = copies.map((copy, index) => Y.encodeStateAsUpdate(copy.doc, vectors[index]));
+      for (const index of order) for (const copy of copies) Y.applyUpdate(copy.doc, updates[index] as Uint8Array, "peer");
+      const document = a.reader.document();
+      for (const copy of [b, c]) assert.deepEqual(copy.reader.document(), document);
+      assert.equal(words(a, "R1"), "Bring now Blue cord here");
+      assert.equal(words(a, "R2"), "Blue cordcase");
+      assert.deepEqual(labels(a, "R2"), [["Blue cord", "t:prop:Blue cord"], ["case", "t:prop:Case"]]);
+      assert.equal(words(a, "R1", false), "Hold Blue cord tight");
+      assert.deepEqual(document, registryReload(document));
+      const reopened = convertedScript(registryReload(document), 30);
+      try { assert.deepEqual(reopened.reader.document().rows, document.rows); } finally { reopened.doc.destroy(); }
+    } finally { for (const copy of [...copies, seed]) copy.doc.destroy(); }
+  }
+});
+
+test("a ruled tag inside another ruled tag: the outer follows the inner's rename, and a rename that drops the inner label is refused naming it", TIMEOUT, () => {
+  const rows = [{ id: "K1", audioText: "Scene", visualText: "In " + span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s kitchen") + " today" }];
+  registryCopies((left, right, settle) => {
+    const refused = rename(left, "t_kitchen", "The kitchen");
+    assert.equal(refused.kind, "refused");
+    assert.deepEqual("blocked" in refused && refused.blocked,
+      { why: "inner", label: { cat: "cast", name: "Maya" }, other: { cat: "location", name: "Maya's kitchen" }, to: "The kitchen" });
+    const result = rename(left, "t_maya", "Maya Lopez");
+    written(result);
+    assert.deepEqual("renamed" in result && result.renamed.steps, [{ cat: "location", from: "Maya's kitchen", to: "Maya Lopez's kitchen" }]);
+    settle();
+    for (const copy of [left, right]) {
+      assert.equal(words(copy, "K1"), "In Maya Lopez's kitchen today");
+      assert.deepEqual(labels(copy, "K1"), [
+        ["Maya Lopez", "t:location:Maya Lopez's kitchen > t:cast:Maya Lopez"], ["'s kitchen", "t:location:Maya Lopez's kitchen"]
+      ]);
+      assert.equal(stored(copy, "t_maya")?.name, "Maya Lopez");
+      assert.equal(stored(copy, "t_kitchen")?.name, "Maya Lopez's kitchen");
+    }
+  }, undefined, scriptSource(rows));
+});
+
+test("Music/SFX and VFX keep today's refusals for a rename in use and for a merge", TIMEOUT, () => {
+  const rows = [{ id: "S1", audioText: "Hear " + span("sound", "Rain", "rain"), visualText: "See " + span("vfx", "Flare", "flare") }];
+  const extra = [{ id: "t_storm", name: "Storm", cat: "sound" }, { id: "t_glow", name: "Glow", cat: "vfx" }];
+  const base = scriptSource(rows);
+  registryCopies((left, right, settle) => {
+    const before = Y.encodeStateAsUpdate(left.doc);
+    for (const [id, name] of [["t_rain", "Heavy rain"], ["t_flare", "Lens flare"], ["t_storm", "Rain"], ["t_glow", "flare"]] as const) {
+      assert.deepEqual(rename(left, id, name), { kind: "refused", reason: "value" }, id);
+    }
+    assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
+    written(rename(left, "t_storm", "Thunder"));
+    settle();
+    assert.equal(words(right, "S1", false), "Hear rain");
+  }, undefined, registrySource({ ...base, productionTags: [...base.productionTags, ...extra] }));
+});
+
+test("Find's Tag all as in a shared script rewrites matches that differ from the name beyond case, and only for ruled categories", TIMEOUT, () => {
+  for (const [cat, needle, visual, expected, label] of [
+    ["prop", "mug <old>", "a mug &lt;old&gt; here", "a mug here", [["mug", "t:prop:mug"]]],
+    ["sound", "mug <old>", "a mug &lt;old&gt; here", "a mug <old> here", [["mug <old>", "t:sound:mug"]]],
+    ["prop", "MUG", "a mug here", "a mug here", [["mug", "t:prop:MUG"]]]
+  ] as const) {
+    registryCopies((left, right, settle) => {
+      const shown = left.reader.document().rows.map(row => ({ id: row.id, visualText: row.visualText }));
+      const receipt = captureNativeBulkTags(left, shown, needle, false);
+      assert.ok(receipt);
+      assert.equal(bulkTagNativeVisual(left, receipt, cat).kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(words(copy, "M1"), expected, cat + " " + needle);
+        assert.deepEqual(labels(copy, "M1"), label);
+      }
+    }, undefined, scriptSource([{ id: "M1", audioText: "Mugs", visualText: visual }]));
+  }
+});
+
+test("a merge's own Undo never deletes a Production item even after a peer edits the kept item", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      written(rename(left, "t_rope", "Case"));
+      settle();
+      written(changeNativeRegistry(right, { kind: "set", collection: "tags", ids: ["t_case"], fields: { notes: "Pack it" } } satisfies NativeRegistryChange));
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.equal(stored(copy, "t_case")?.notes, "Pack it");
+        assert.equal(stored(copy, "t_rope")?.name, "Rope");
+      }
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource(ROPE_ROWS), true);
+});
