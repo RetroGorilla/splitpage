@@ -412,7 +412,7 @@ function checkRename(script: NativeScript, collection: Collection, map: RecordMa
   return null;
 }
 
-function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[]):
+function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[]):
   Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
   if (!Object.hasOwn(fields, "name")) return null;
   const group = script.reader.tagGroup(id) ?? [id], canonical = group[0] ?? id;
@@ -440,7 +440,7 @@ function planRuledRename(script: NativeScript, id: string, fields: Fields, docum
       if (!(record instanceof Y.Map)) return record;
       writes.push(() => { record.set("removed", true); });
     }
-    const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes);
+    const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes, entries);
     if (refusal) return refusal;
   }
   writes.push(...text.writes);
@@ -448,16 +448,29 @@ function planRuledRename(script: NativeScript, id: string, fields: Fields, docum
 }
 
 function planMergedFields(script: NativeScript, from: DocumentTag | undefined, into: DocumentTag, group: readonly string[],
-  document: DocumentShape, writes: Write[]): Refused | null {
+  document: DocumentShape, writes: Write[], entries: Write[]): Refused | null {
   if (!from || !into.id) return null;
   const fields: Record<string, unknown> = {}, notes = mergedTagNotes(into.notes ?? "", from.notes ?? "").notes;
   if (!into.owner && from.owner) fields.owner = from.owner;
   if (notes !== (into.notes ?? "")) fields.notes = notes;
   if (tagStatusRank(from.status) > tagStatusRank(into.status)) fields.status = from.status;
-  const refusal = Object.keys(fields).length ? planTagFields(script, into.id, fields, false, document, writes) : null;
-  if (refusal) return refusal;
   const kept = document.productionTags.filter(tag => !tag?.id || !group.includes(tag.id));
-  for (const change of brollPropsRenamed({ brollShots: document.brollShots, productionTags: kept }, from.id, from.cat === "prop" ? from.name : "", into.id, into.name)) {
+  const moved = (toId: string) => brollPropsRenamed({ brollShots: document.brollShots, productionTags: kept }, from.id,
+    from.cat === "prop" ? from.name : "", toId, into.name);
+  const live = script.roots.tags.get(into.id);
+  let shots = moved(into.id);
+  if (live instanceof Y.Map && live.get("removed") !== true) {
+    const refusal = Object.keys(fields).length ? planTagFields(script, into.id, fields, false, document, writes) : null;
+    if (refusal) return refusal;
+  } else if (Object.keys(fields).length || shots.length) {
+    const order = slots(script.roots.tags, true);
+    if (!order) return refuseRecord("stored");
+    const created = tagAppender(script, entries, order.at(-1)?.rank ?? null)({ ...defaults("tags"), cat: into.cat, name: into.name });
+    if (typeof created !== "string") return created;
+    planCreatedTagFields(writes, script.roots.tags, created, fields);
+    shots = moved(created);
+  }
+  for (const change of shots) {
     const shot = document.brollShots[change.at];
     for (const id of shot ? shotTargets(script, [shot.id]) : []) {
       const map = target(script.roots.shots, id);
@@ -504,7 +517,7 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
   return null;
 }
 
-function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, ownerName?: unknown, cycle = false): RegistryPlan {
+function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown, cycle = false): RegistryPlan {
   const document = script.reader.document(), writes: Write[] = [];
   if (!allowed(script, collection, request, document, false) || collection === "people" && ownerName !== undefined) return refuseRecord("value");
   if (!ids.length) return RECORD_UNCHANGED;
@@ -520,7 +533,7 @@ function set(script: NativeScript, collection: Collection, ids: readonly string[
     const targets = new Set(ids.map(id => script.reader.tagGroup(id)?.[0] ?? id));
     let renamed: NativeTagRenameDone | null = null;
     for (const id of targets) {
-      const rename = planRuledRename(script, id, owned, document, writes);
+      const rename = planRuledRename(script, id, owned, document, writes, entries);
       if (rename && "kind" in rename) return rename;
       if (rename) renamed = rename.renamed;
       if (rename?.merged) continue;
@@ -745,9 +758,9 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
   }
   const ids = listOf(change.ids, nativeRecordId);
   if (!ids) return refuseRecord("value");
-  if (kind === "cycleTagStatus") return set(script, "tags", ids, {}, undefined, true);
+  if (kind === "cycleTagStatus") return set(script, "tags", ids, {}, entries, undefined, true);
   if (!collection) return refuseRecord("value");
-  if (kind === "set") return recordBag(fields) ? set(script, collection, ids, fields, ownerName) : refuseRecord("value");
+  if (kind === "set") return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName) : refuseRecord("value");
   if (kind === "remove" || kind === "restore") return removeOrRestore(script, collection, ids, kind === "restore");
   return refuseRecord("value");
 }

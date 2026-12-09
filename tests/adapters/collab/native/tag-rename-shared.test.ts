@@ -429,6 +429,40 @@ test("a merge gives the kept item the other's owner, notes and higher status and
   }, undefined, source, true);
 });
 
+test("a merge into an item Production shows only from a label gives it a record with the merged fields, moves shot props to it, and Undo restores the rest", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    written(changeNativeRegistry(left, { kind: "remove", collection: "tags", ids: ["t_case"] }));
+    settle();
+    const derived = left.reader.document().productionTags.find(tag => tag?.cat === "prop" && tag.name === "Case");
+    assert.ok(derived?.id && !(left.roots.tags.get(derived.id) instanceof Y.Map), JSON.stringify(derived));
+    const single = structuredClone(left.reader.document()) as unknown as LiveRecords;
+    assert.equal(renameRegistryTag(single, "prop", "Rope", "Case"), true);
+    const named = (document: { productionTags: readonly unknown[]; brollShots: readonly { id: string; props?: readonly { id: string; name: string }[] }[] }) => {
+      const kept = (document.productionTags as ({ cat?: string; name?: string; id?: string; owner?: string; notes?: string; status?: string } | null)[])
+        .find(tag => tag?.cat === "prop" && tag.name === "Case");
+      return { owner: kept?.owner, notes: kept?.notes, status: kept?.status,
+        shots: document.brollShots.map(shot => [shot.id, (shot.props ?? []).map(prop => [prop.name, prop.id === kept?.id])]) };
+    };
+    const expected = named(single as unknown as ValidatedDocument);
+    const undo = openNativeUndo(left);
+    try {
+      const before = named(left.reader.document());
+      written(rename(left, "t_rope", "Case"));
+      settle();
+      for (const copy of [left, right]) {
+        assert.deepEqual(named(copy.reader.document()), expected);
+        assert.equal(stored(copy, "t_rope"), undefined);
+      }
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) {
+        assert.deepEqual(named(copy.reader.document()), before);
+        assert.equal(stored(copy, "t_rope")?.notes, "Red one");
+      }
+    } finally { undo.destroy(); }
+  }, undefined, mergeSource(), true);
+});
+
 test("a co-writer's concurrent note on the kept item and the merged notes settle on one value on every copy, and the note survives the author's Undo", TIMEOUT, () => {
   registryCopies((left, right, settle) => {
     const undo = openNativeUndo(left);
