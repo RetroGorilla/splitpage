@@ -12,6 +12,10 @@ const crypto: typeof NodeCrypto = require("node:crypto");
 
 const OPENABLE_EXTENSIONS = [".splitpage", ".md", ".html", ".htm", ".docx", ".txt", ".csv"];
 
+const RENAME_RETRY_CODES = new Set<string | undefined>(["EPERM", "EACCES", "EBUSY"]);
+const RENAME_ATTEMPTS = 5;
+const RENAME_RETRY_MS = 20;
+
 function filesToOpenFrom(list: string[], baseDir: string) {
   const out = [];
   for (const item of list) {
@@ -75,6 +79,18 @@ function toBuffer(data: unknown) {
   throw new Error("writeFile: unsupported data type");
 }
 
+async function renameRetry(io: Pick<typeof fsp, "rename">, from: string, to: unknown) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await io.rename(from, to);
+      return;
+    } catch (err) {
+      if (attempt >= RENAME_ATTEMPTS || !err || !RENAME_RETRY_CODES.has((err as NodeJS.ErrnoException).code)) throw err;
+      await new Promise((r) => setTimeout(r, RENAME_RETRY_MS));
+    }
+  }
+}
+
 async function atomicWrite(absPath: unknown, buffer: Buffer, io: Pick<typeof fsp, "open" | "rename" | "unlink"> = fsp,
   beforeRename?: () => void | Promise<void>) {
   const dir = path.dirname(absPath);
@@ -88,7 +104,7 @@ async function atomicWrite(absPath: unknown, buffer: Buffer, io: Pick<typeof fsp
       await fh.close();
     }
     if (beforeRename) await beforeRename();
-    await io.rename(tmp, absPath);
+    await renameRetry(io, tmp, absPath);
   } catch (err) {
     await io.unlink(tmp).catch(() => {});
     throw err;
