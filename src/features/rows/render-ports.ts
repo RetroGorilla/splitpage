@@ -57,7 +57,7 @@ export interface RowsRenderPorts {
   readonly view: () => Pick<ViewFlags, "writerOpen">;
   readonly notices: NoticePort;
   readonly actions: Pick<ActionRegistry, "invoke">;
-  readonly deletes: () => Pick<DeleteConfirm, "disarm">;
+  readonly deletes: () => Pick<DeleteConfirm, "armedId" | "disarm">;
   readonly tagPanel: Pick<TagPanelState, "setTagAddingPerson">;
   readonly ids: Pick<IdSource, "id">;
   readonly production: {

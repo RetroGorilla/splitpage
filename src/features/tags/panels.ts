@@ -679,6 +679,7 @@ export function renderProduction() {
     renderProductionPanel();
     renderGearList();
     if ((ports as TagPanelPorts).shared.native?.() && !document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
+    followArmedTag();
   };
   const shared = sharedRegistryLife();
   if (!shared) { typedLife = null; typed().clear(); draw(); return; }
@@ -1143,10 +1144,39 @@ export function armRemoveTag(btn: Element, key: string | null) {
     removeTagLabel(key);
     return;
   }
-  let disarm: () => void;
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
+}
+
+let armedTagLook: { readonly btn: Element; readonly undo: () => void } | null = null;
+
+function showArmedTag(btn: Element): void {
+  unarmTagLook();
+  armedTagLook = { btn, undo: armButton(btn) };
+}
+
+function unarmTagLook(): void {
+  const look = armedTagLook;
+  armedTagLook = null;
+  look?.undo();
+}
+
+function drawnTagButton(key: string): Element | null {
+  const person = key.indexOf("person:") === 0;
+  const targets = person ? ['[data-action="person-delete"][data-person="' + cssAttr(key.slice(7)) + '"]']
+    : ['[data-action="tag-remove"][data-key="' + cssAttr(key) + '"]', '[data-action="tag-delete"][data-key="' + cssAttr(key) + '"]'];
+  const selector = ["#production-panel:not([hidden]) #production-list", "#gear-panel:not([hidden]) #gear-list"]
+    .map(list => targets.map(target => list + " " + target).join(", ")).join(", ");
+  return document.querySelector(selector);
+}
+
+function followArmedTag(): void {
+  const key = (ports as TagPanelPorts).deletion.armedId("tag");
+  if (key === null) { unarmTagLook(); return; }
+  if (armedTagLook?.btn.isConnected) return;
+  const btn = drawnTagButton(key);
+  if (btn) { armedTagLook = { btn, undo: armButton(btn) }; return; }
+  armedTagLook = null;
+  (ports as TagPanelPorts).deletion.disarm("tag");
 }
 
 function armButton(btn: Element) {
@@ -1169,10 +1199,7 @@ export function armDeleteTag(btn: Element, key: string | null) {
     deleteTagFromList(key);
     return;
   }
-  let disarm: () => void;
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 export function toggleCardSelection(key: string | null) {
@@ -1484,10 +1511,7 @@ export function armPersonDelete(btn: Element, personId: string | null) {
       " — their items are now unassigned", "ok");
     return;
   }
-  let disarm: () => void;
-  (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, function () {
-    disarm();
-  }, function () { disarm = armButton(btn); });
+  (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 function renamedNotes(context: string, key: string | null, nextKey: string | null): string | null {

@@ -40,7 +40,7 @@ function fixture(withBeat = false) {
     view: () => ({ writerOpen: () => false }),
     notices: notices.notices,
     actions: { invoke: (id) => ({ kind: "unknown", id }) },
-    deletes: () => ({ disarm: () => {} }),
+    deletes: () => ({ armedId: () => null, disarm: () => {} }),
     tagPanel: { setTagAddingPerson: () => {} },
     ids: { id: () => "id" },
     production: { stats: () => ({ derived: 0, flushes: 0 }), resetStats: () => {}, scan: () => {} }
@@ -194,6 +194,65 @@ test("disposing a stale screen removes its event gate and retires the retained R
   redraw();
   assert.equal(second.tracks(), 0);
   replacement.dispose();
+});
+
+function twoBeats(rows = [{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two" }]) {
+  return migrateRows({ schema: 2, title: "Open controls", rows }, fakeMigration().ports);
+}
+
+test("a full repaint keeps the new scene-name box above its beat with its text and focus, and drops it once the beat is gone", () => {
+  document.body.innerHTML = '<div id="rows"></div><input id="doc-title">';
+  const doc = fakeDocument(twoBeats());
+  const mounted = startRowsRender({ ...fixture().ports, document: doc.document });
+  try {
+    mounted.renderFirstDraw();
+    const beat = document.querySelector('#rows > .row[data-id="r2"]');
+    assert.ok(beat);
+    const form = document.createElement("form");
+    form.className = "section-rename";
+    const input = document.createElement("input");
+    form.append(input);
+    beat.before(form);
+    input.value = "Cold open";
+    input.focus();
+    input.setSelectionRange(4, 4);
+    doc.replace(twoBeats([{ id: "r0", audioText: "Zero" }, { id: "r1", audioText: "One!" }, { id: "r2", audioText: "Two" }]));
+    mounted.render();
+    assert.equal(form.isConnected, true);
+    assert.equal(form.nextElementSibling?.getAttribute("data-id"), "r2");
+    assert.equal(document.activeElement, input);
+    assert.deepEqual([input.value, input.selectionStart, input.selectionEnd], ["Cold open", 4, 4]);
+    doc.replace(twoBeats([{ id: "r1", audioText: "One" }]));
+    mounted.render();
+    assert.equal(form.isConnected, false);
+  } finally { mounted.dispose(); }
+});
+
+test("a co-writer's full repaint keeps a beat's Delete confirmation while its armed button is drawn; other full repaints disarm it", () => {
+  document.body.innerHTML = '<div id="rows"></div><input id="doc-title">';
+  const doc = fakeDocument(twoBeats());
+  let armed: string | null = null;
+  const mounted = startRowsRender({ ...fixture().ports, document: doc.document,
+    deletes: () => ({ armedId: (area) => area === "row" ? armed : null, disarm: (area) => { if (area === "row") armed = null; } }) });
+  const button = () => document.querySelector('#rows .row[data-id="r2"] [data-action="delete-row"]');
+  const arm = () => { armed = "r2"; button()?.classList.add("armed"); };
+  const typed = changeSet({ cells: [{ rowId: "r1", field: "audioText" }] });
+  try {
+    const listeners = mounted.screenListeners();
+    mounted.renderFirstDraw();
+    arm();
+    doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r2", audioText: "Two" }]));
+    listeners.session({ kind: "remote", changes: typed });
+    assert.equal(armed, "r2");
+    assert.equal(button()?.classList.contains("armed"), true);
+    listeners.session({ kind: "edit", changes: typed });
+    assert.equal(armed, null, "a local edit's full repaint still disarms");
+    assert.equal(document.querySelectorAll("#rows .armed").length, 0);
+    arm();
+    doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r3", audioText: "Two" }]));
+    listeners.session({ kind: "remote", changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
+    assert.equal(armed, null, "the armed beat is gone");
+  } finally { mounted.dispose(); }
 });
 
 test("a legacy embedded picture draws in the gallery tile, not the empty Attach button (#1307)", () => {
