@@ -99,7 +99,7 @@ const oldRemove = (html, cat, name) => oldEachTagSpan(html, cat, name, (el) => {
   el.parentNode.removeChild(el);
 });
 
-const MARK = "t:prop:Zz";
+const MARK = "t:sound:Zz";
 
 function tagStretches(cell, id) {
   const out = [];
@@ -198,7 +198,7 @@ test("tagging: every occurrence the old walk tagged is tagged, but for a neighbo
         assert.ok(nodes.size > 1, JSON.stringify({ html, phrase, r, oldRanges }));
         crossed++;
       }
-      const res = tagFieldOccurrences(html, phrase, "prop", "Zz", false);
+      const res = tagFieldOccurrences(html, phrase, "sound", "Zz", false);
       assert.equal(res.hits, found.length);
       if (!res.hits) { assert.equal(res.html, html); continue; }
       const after = cellOf(res.html);
@@ -212,9 +212,11 @@ test("tagging: every occurrence the old walk tagged is tagged, but for a neighbo
 });
 
 test("tagging: the rules, one by one", () => {
-  const tagged = (html, phrase, only) => tagStretches(cellOf(tagFieldOccurrences(html, phrase, "prop", "Zz", false, only).html), MARK);
+  const tagged = (html, phrase, only) => tagStretches(cellOf(tagFieldOccurrences(html, phrase, "sound", "Zz", false, only).html), MARK);
+  assert.equal(tagFieldOccurrences("A Red Mug.", "red mug", "sound", "Zz", false).html,
+    'A <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Zz" contenteditable="false">Red Mug</span>.');
   assert.equal(tagFieldOccurrences("A Red Mug.", "red mug", "prop", "Zz", false).html,
-    'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Zz" contenteditable="false">Red Mug</span>.');
+    'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Zz" contenteditable="false">Zz</span>.');
   assert.deepEqual(tagged("Ana Anaïs ana", "ana"), ["0:3", "10:13"]);
   assert.deepEqual(tagged(tagSpan("prop", "Mug", "mug") + " mug", "mug"), ["4:7"]);
   assert.deepEqual(tagged('<a href="https://e.x/">mug</a> mug', "mug"), ["4:7"]);
@@ -234,7 +236,7 @@ test("tagging: the rules, one by one", () => {
 test("tagging: a cell still holding a video card is tagged in place, the card kept", () => {
   const html = sanitizeHtml('a red <strong>mug</strong> <a class="video-embed-card" href="https://youtu.be/x">x</a> mug');
   assert.match(html, /video-embed-card/);
-  const res = tagFieldOccurrences(html, "red mug", "prop", "Zz", false);
+  const res = tagFieldOccurrences(html, "red mug", "sound", "Zz", false);
   assert.equal(res.hits, 1);
   assert.match(res.html, /video-embed-card/);
   assert.deepEqual(tagStretches(cellOf(res.html), MARK), ["2:9"]);
