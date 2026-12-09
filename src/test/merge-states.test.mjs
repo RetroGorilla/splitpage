@@ -798,6 +798,35 @@ test("a tag renamed on one side and the cell edited on the other: both, under th
   }
 });
 
+test("a prop renamed on one side, its mention's words rewritten, and the cell edited elsewhere on the other: both kept", () => {
+  const base = cellDoc("Pour the " + span("prop", "Mug", "mug") + " out now");
+  const id = base.productionTags[0].id;
+  const renamed = cellDoc("Pour the " + span("prop", "Blue cup", "Blue cup") + " out now",
+    [{ id: id, cat: "prop", name: "Blue cup", owner: "", notes: "", status: "needed" }]);
+  const edited = cellDoc("Pour the " + span("prop", "Mug", "mug") + " out slowly");
+  for (const [m, t] of [[renamed, edited], [edited, renamed]]) {
+    const res = mergeStates(base, cloneState(m), cloneState(t));
+    assert.equal(res.merged.rows[0].audioText, "Pour the " + span("prop", "Blue cup", "Blue cup") + " out slowly");
+    assert.equal(res.conflicts.length, 0);
+    assert.deepEqual(res.merged.productionTags.map((x) => [x.id, x.name]), [[id, "Blue cup"]]);
+  }
+});
+
+test("a prop renamed on one side while the other side changed the same mention's words: their cell stays live, mine is an Unmerged edit card", () => {
+  const base = cellDoc("Pour the " + span("prop", "Mug", "mug") + " out");
+  const id = base.productionTags[0].id;
+  const renamed = cellDoc("Pour the " + span("prop", "Blue cup", "Blue cup") + " out",
+    [{ id: id, cat: "prop", name: "Blue cup", owner: "", notes: "", status: "needed" }]);
+  const reworded = cellDoc("Pour the " + span("prop", "Mug", "old mug") + " out");
+  const res = mergeStates(base, cloneState(renamed), cloneState(reworded));
+  assert.equal(res.conflicts.length, 1);
+  assert.equal(res.merged.rows[0].audioText, "Pour the " + span("prop", "Blue cup", "old mug") + " out",
+    "their words stay live under the renamed label");
+  const card = res.merged.comments.find((c) => c.kind === "conflict");
+  assert.ok(card, "my rewritten words are kept on a card, never dropped");
+  assert.match(card.body, /Blue cup/);
+});
+
 test("a tag renamed on one side reaches a beat only the other side holds", () => {
   const base = cellDoc("Pour the " + span("prop", "Mug", "mug"),
     [{ id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "Blue one", status: "have" }]);

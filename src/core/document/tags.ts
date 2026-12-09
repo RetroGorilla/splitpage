@@ -5,6 +5,12 @@ export const TAG_CATEGORY_IDS = ["prop", "location", "cast", "vfx", "sound", "ge
 
 export type TagCategoryId = (typeof TAG_CATEGORY_IDS)[number];
 
+export const RULED_TAG_CATEGORY_IDS: readonly TagCategoryId[] = Object.freeze(["prop", "location", "cast", "gear"] as const);
+
+export function isRuledTagCategory(cat: unknown): boolean {
+  return RULED_TAG_CATEGORY_IDS.some(function (id) { return id === cat; });
+}
+
 export const TAG_STATUS_IDS = ["needed", "sourcing", "have", "returned"] as const;
 
 export type TagStatusId = (typeof TAG_STATUS_IDS)[number];

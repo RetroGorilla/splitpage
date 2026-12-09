@@ -17,6 +17,7 @@ import {
   deleteTagsCommand,
   gearQuickAddCommand,
   registerTagCommand,
+  renameTagCommand,
   retagCommand,
   tagCellsCommand,
   updateTagsCommand
@@ -218,19 +219,21 @@ test("tagging cells relabels and registers in one step; registering alone still 
 });
 
 test("renaming a tag renames its entry and the shot props that point at it; renaming onto another merges", () => {
+  const unplanned = function () { return { rewrites: [], updated: 0, blocked: null }; };
   let h = opened();
-  applied(h, retagCommand({ cat: "prop", name: "Net" }, "Trawl", function () { return []; }, stamps()));
+  applied(h, renameTagCommand({ cat: "prop", name: "Net" }, "Trawl", unplanned, stamps()));
   assert.equal(tagOf(h, "prop", "Trawl")?.id, netId(h));
   assert.deepEqual(read(h, function (doc) { return doc.brollShots[0]?.props; }), [{ id: netId(h), name: "Trawl" }]);
   h = opened();
   runConfined(h.session, registerTagCommand({ cat: "prop", name: "Rope" }));
   h.log.length = 0;
-  const out = runConfined(h.session, retagCommand({ cat: "prop", name: "Net" }, "Rope", function () { return []; }, stamps()));
+  const out = runConfined(h.session, renameTagCommand({ cat: "prop", name: "Net" }, "Rope", unplanned, stamps()));
   assert.equal(out.kind, "applied", "a rename onto an existing tag reports the merge");
   assert.equal(tagOf(h, "prop", "Net"), undefined);
-  noop(opened(), retagCommand({ cat: "prop", name: "Net" }, "Net", function () { return []; }, stamps()));
-  noop(opened(), retagCommand({ cat: "prop", name: "Net" }, null, function () { return []; }, stamps()));
-  refused(retagCommand({ cat: "prop", name: "Net" }, "Trawl", function () { return []; }, stamps()));
+  noop(opened(), renameTagCommand({ cat: "prop", name: "Net" }, "Net", unplanned, stamps()));
+  noop(opened(), retagCommand(function () { return []; }, stamps()));
+  refused(renameTagCommand({ cat: "prop", name: "Net" }, "Trawl", unplanned, stamps()));
+  refused(retagCommand(function () { return []; }, stamps()));
 });
 
 test("deleting tags removes their entries; deleting tags that are gone is a no-op", () => {

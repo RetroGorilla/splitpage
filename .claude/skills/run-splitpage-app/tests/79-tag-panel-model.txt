@@ -97,8 +97,9 @@ sleep 500
 expect spans('Steel kettle') === 3
 expect spans('Kettle') === 0
 expect reg('Steel kettle') && !reg('Kettle')
-# the words in the script are left as written; the entry keeps its id and notes
-expect st(1, 'visual').indexOf('data-tag-name="Steel kettle" contenteditable="false">kettle</span>') !== -1
+# a prop's words in the script become its new name; the entry keeps its id and notes
+expect st(1, 'visual').indexOf('data-tag-name="Steel kettle" contenteditable="false">Steel kettle</span>') !== -1
+expect st(1, 'visual').indexOf('>kettle</span>') === -1
 expect F.state().productionTags.find(function (t) { return t.name === 'Steel kettle'; }).notes == chrome
 expect U.sizes().undo === window.__n + 1
 key ctrl KeyZ

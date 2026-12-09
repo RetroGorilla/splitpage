@@ -21,10 +21,11 @@ const { liveSession, runDocumentEdit, stampDocument } = await import("../bootstr
 const { setTargetLength } = await import("../features/rundown/target.ts");
 const { registerProductionTag, findOrAddPerson } = await import("../features/tags/production-tags.ts");
 const { renameTag, removeTag, newBrollRecord, removeBrollProp } = await import("../application/commands/production-actions.ts");
-const { retagRewrites: planRetagRewrites, retagMentions: countRetagMentions } = await import("../application/commands/tag-rewrites.ts");
+const { renameRewrites, retagRewrites: planRetagRewrites, retagMentions: countRetagMentions } = await import("../application/commands/tag-rewrites.ts");
 
 const retagText = portText;
 const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
+const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);
 const { sessionStamps, readSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { randomIds } = await import("../adapters/identity/ids.ts");
@@ -120,7 +121,7 @@ test("document edits: registering a tag and adding a person undo and redo in one
 test("document edits: renaming and removing a tag rewrite its mentions and undo in one step", async () => {
   await open();
   const look = () => ({ text: held().rows[0].audioText, tags: held().productionTags });
-  await roundTrip(() => renameTag("prop", "Net", "Trawl", { run: runDocumentEdit, rewrites: retagRewrites, stamps: sessionStamps }), look);
+  await roundTrip(() => renameTag("prop", "Net", "Trawl", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }), look);
   assert.match(held().rows[0].audioText, /data-tag-name="Trawl"/);
   await roundTrip(() => removeTag("prop", "Trawl", { run: runDocumentEdit, read: readSession, mentions: retagMentions, rewrites: retagRewrites, stamps: sessionStamps }) > 0, look);
   assert.doesNotMatch(held().rows[0].audioText, /tag-anchor/);

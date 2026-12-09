@@ -24,6 +24,9 @@ import { owned } from "../../../src/features/routing/owned.ts";
 import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { sharedCommandGuard } from "../../../src/bootstrap/wiring/ports/shared-command-notices.ts";
 import { fakeReplica, sharedHarness } from "../../application/session/shared-session-support.ts";
+import { RECORD_REFUSED } from "../../../src/application/commands/shared-records.ts";
+import type { RegistryEditor } from "../../../src/application/commands/registry-editor.ts";
+import type { Run } from "../../../src/core/text/runs.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -109,6 +112,79 @@ test("rule 88: bulk tagging from Production refuses once before scanning, editin
     assert.deepEqual(replica.port.project(), before);
     assert.deepEqual([h.calls, h.edits.ran, shared.undo], [[], [], []]);
   } finally { owner.dispose(); shared.session.dispose(); }
+});
+
+function renameFixture(rows: readonly (readonly Run[])[], tags: readonly { cat: string; name: string }[], native: RegistryEditor | null = null) {
+  const migration = fakeMigration();
+  const h = fixture("prop", migration);
+  const doc = migrateRows({
+    schema: 2,
+    rows: rows.map((cell, i) => ({ id: "r" + i, visualText: migration.cell(cell), audioText: "" })),
+    productionTags: tags.map((t, i) => ({ id: "t_" + i, cat: t.cat, name: t.name }))
+  }, migration.ports);
+  h.document.replace(doc);
+  const notices = fakeNotices();
+  const ran: { name: string; plan: unknown }[] = [];
+  const readers = migration.ports.readers;
+  const cellOf = (html: unknown) => deepFreeze([...readers.cellOf(String(html ?? ""))]);
+  const capabilities = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
+  const ports: TagPanelPorts = { ...h.ports, notices: notices.notices,
+    text: { ...h.ports.text, productionReaders: readers, cellOf: cellOf, scriptCellOf: cellOf },
+    edits: { ...h.ports.edits, edit: command => {
+      const plan = command.plan(doc, capabilities);
+      ran.push({ name: command.name, plan });
+      return !!plan && !("refused" in plan);
+    } },
+    shared: { ...fakeStandaloneRecords(), native: () => native }
+  };
+  const mounted = startTagPanels(ports);
+  const keyOf = (cat: string, name: string) => tagKey(cat, name);
+  return { doc, notices, ran, mounted, keyOf, shown: () => notices.shown.map(item => [item.message, item.kind]) };
+}
+
+const tagged = (cat: string, name: string, text: string, inner?: string): Run => ({ text, marks: inner ? { tag: "t:" + cat + ":" + name, innerTags: [inner] } : { tag: "t:" + cat + ":" + name } });
+
+test("renaming a prop says how many mentions it rewrote; a sound says nothing about mentions", () => {
+  const prop = renameFixture([[tagged("prop", "Hat", "the hat"), { text: " and ", marks: {} }, tagged("prop", "Hat", "HAT")], [tagged("prop", "Hat", "a hat")]],
+    [{ cat: "prop", name: "Hat" }]);
+  try {
+    saveTagRename(prop.keyOf("prop", "Hat"), "Blue hat");
+    assert.deepEqual(prop.shown(), [["Renamed to Blue hat and updated 3 mentions", "ok"]]);
+  } finally { prop.mounted.dispose(); }
+  const one = renameFixture([[tagged("prop", "Hat", "the hat"), { text: " and ", marks: {} }, tagged("prop", "Hat", "BLUE HAT")]], [{ cat: "prop", name: "Hat" }]);
+  try {
+    saveTagRename(one.keyOf("prop", "Hat"), "Blue hat");
+    assert.deepEqual(one.shown(), [["Renamed to Blue hat and updated 1 mention", "ok"]]);
+  } finally { one.mounted.dispose(); }
+  const sound = renameFixture([[tagged("sound", "Rain", "the rain")]], [{ cat: "sound", name: "Rain" }]);
+  try {
+    saveTagRename(sound.keyOf("sound", "Rain"), "Storm");
+    assert.deepEqual(sound.shown(), [["Renamed to Storm", "ok"]]);
+  } finally { sound.mounted.dispose(); }
+});
+
+test("a rename that would drop an inner label is refused with a notice naming it, and the typed name is kept", () => {
+  const h = renameFixture([[tagged("location", "Maya's kitchen", "Maya", "t:cast:Maya"), tagged("location", "Maya's kitchen", "'s kitchen")]],
+    [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);
+  try {
+    const key = h.keyOf("location", "Maya's kitchen");
+    assert.equal(saveTagRename(key, "The kitchen"), key);
+    assert.deepEqual(h.shown(), [["Not renamed: the new name must include Maya, the Cast tag inside Maya's kitchen.", "warn"]]);
+    assert.deepEqual(h.ran.map(r => [r.name, r.plan]), [["rename-tag", { refused: "tag-rename-blocked" }]]);
+    assert.equal(h.doc.productionTags.find(t => t?.cat === "location")?.name, "Maya's kitchen");
+  } finally { h.mounted.dispose(); }
+});
+
+test("in a shared script a rename still goes to the shared registry only, which refuses a tag in use as before", () => {
+  const asked: [string | null, string][] = [];
+  const native = { renameTag: (id: string | null, name: string) => { asked.push([id, name]); return RECORD_REFUSED; } } as unknown as RegistryEditor;
+  const h = renameFixture([[tagged("prop", "Hat", "the hat")]], [{ cat: "prop", name: "Hat" }], native);
+  try {
+    saveTagRename(h.keyOf("prop", "Hat"), "Blue hat");
+    assert.deepEqual(asked, [["t_0", "Blue hat"]]);
+    assert.deepEqual(h.ran, [], "no local rename command, so no words are rewritten");
+    assert.deepEqual(h.shown(), []);
+  } finally { h.mounted.dispose(); }
 });
 
 function prepFixture(focus: string | null = null) {

@@ -671,8 +671,12 @@ changes are combined"). What building it settled:
 - **Each side is read through its own registry.** `textMergeContext()`
   builds `registryTagHooks` for base, mine and theirs from each side's own
   `productionTags`, so a span renamed on one side (the registry entry and
-  its spans' `data-tag-name`, as `renameTag` does) resolves to the same id
-  on all three: a rename is not a change to the cell.
+  its spans' `data-tag-name`) resolves to the same id on all three: the
+  new label alone is not a change to the cell. For Prop, Location, Cast and
+  Gear, `renameTag` also rewrites each mention's words to the new name
+  (`RULED_TAG_CATEGORY_IDS`), and those words are an ordinary text change:
+  they merge with an edit elsewhere in the cell, and an edit to the same
+  mention's words on the other side is a conflict, as for any words.
 - **The result names tags the way the merged registry does.** The registry
   is merged before the rows. A cell taken whole from one side is rewritten
   through the model only when the merged registry renamed a tag that side's
