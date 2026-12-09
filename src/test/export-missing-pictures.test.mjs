@@ -67,3 +67,22 @@ test("the export dialog names the plain Markdown file when none of the pictures 
   assert.match(exportSummary("export-md"), /\b1 picture left out — not available on this computer\b/);
   assert.doesNotMatch(exportSummary("export-pdf"), /\bincluded\b/);
 });
+
+test("a picture that arrives after the dialog opened counts at once, and the name matches the file again", { timeout: 5000 }, async () => {
+  const { exportFileNameFor, openExportDialog, closeExportDialog } = await import("../bootstrap/wiring/file-menu-export-controls.ts");
+  const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");
+  const late = pictureBytes(47);
+  galleryWithLostPictures({ imageRef: intern(late) }, []);
+  const files = localFileMenuControls();
+  const base = files.exportBaseName();
+  openExportDialog({ action: "export-md" });
+  try {
+    assert.equal(document.getElementById("export-filename").textContent, base + ".md");
+    assert.ok(intern(late));
+    assert.equal(exportFileNameFor("export-md"), base + " (with images).zip");
+    const made = await files.buildFileData("md", base, { allowImageBundle: true });
+    assert.equal(made.filename, exportFileNameFor("export-md"));
+  } finally {
+    closeExportDialog();
+  }
+});

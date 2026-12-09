@@ -1,7 +1,6 @@
 import type { FileMenuExportPorts, FileMenuExportMount } from "./ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
-import type { ExportAssets } from "../../application/export/assets.ts";
 
 type DialogFormat = ReturnType<FileMenuExportMount["exportFormatList"]>[number];
 type PreviewGridRow = { cells: string[]; cls?: string | undefined };
@@ -431,30 +430,29 @@ function tailSummary(doc: ExportDocument) {
   return parts.length ? listed(parts) + " at the end" : "";
 }
 
-let openedPictures: ExportAssets | null = null;
+let picturesLoading: Promise<void> | null = null;
 let picturesAsked = 0;
 
 function loadPictures() {
   const asked = ++picturesAsked;
-  const doc = captureExportDocument();
-  const pictures = (ports as FileMenuExportPorts).pictures;
-  openedPictures = pictures.now(doc);
-  pictures.load(doc).then(function (assets) {
-    if (asked !== picturesAsked || !exportDialogOpen()) return;
-    openedPictures = assets;
-    renderSide();
-  }, function () { });
+  const docId = (currentDocument() as DocumentView).docId;
+  function settled() {
+    if (asked !== picturesAsked) return;
+    picturesLoading = null;
+    if (exportDialogOpen() && currentDocument()?.docId === docId) renderSide();
+  }
+  picturesLoading = Promise.resolve((ports as FileMenuExportPorts).pictures.load(captureExportDocument())).then(settled, settled);
 }
 
 function forgetPictures() {
   picturesAsked++;
-  openedPictures = null;
+  picturesLoading = null;
 }
 
 function pictureCount(exporter: ReturnType<typeof exportFormats.byAction>, doc: ExportDocument) {
   const refs = exporter?.pictureRefs?.(doc) ?? [];
-  const assets = openedPictures || (ports as FileMenuExportPorts).pictures.now(doc);
-  const held = refs.filter(function (sha) { return !!assets.picture(sha); }).length;
+  const readable = (ports as FileMenuExportPorts).pictures.readable;
+  const held = refs.filter(function (sha) { return readable(sha); }).length;
   return { held: held, missing: refs.length - held };
 }
 
@@ -617,6 +615,10 @@ function closeExportDialog() {
 function exportChosen() {
   const action = chosenAction();
   if (!action || exportActionReason(action)) return;
+  if (picturesLoading && pictureCount(exportFormats.byAction(action), captureExportDocument()).missing) {
+    picturesLoading.then(function () { if (exportDialogOpen()) exportChosen(); }, function () { });
+    return;
+  }
   closeExportDialog();
   runExportAction(action);
 }
