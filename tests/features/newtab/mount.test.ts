@@ -72,7 +72,8 @@ function harness() {
     document: { current: () => null },
     place: { home: () => state.home },
     desktop: () => state.desktop,
-    recents: { available: () => true, canRemove: () => true, canClear: () => true, list: async () => [], remove: async () => [], clear: async () => [], read: async (id) => ({ id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>), routeOpen: async () => ({ where: "this-tab" }) },
+    recents: { available: () => true, canRemove: () => true, canClear: () => true, list: async () => [], remove: async () => [], clear: async () => [], read: async (id) => ({ id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>), routeOpen: async () => ({ where: "this-tab" }),
+      openFailed: () => { calls.push(["openFailed"]); } },
     launch: { launchIntent: () => state.intent, hasDraftToRestore: () => state.draft },
     lastFile: { load: async () => state.last },
     seedCheck: { passes: () => state.seed },
@@ -189,6 +190,23 @@ for (const refused of [false, true]) test("C8 New tab Recent " + (refused ? "ref
     release({ where: "this-tab" }); if (pending) await pending;
     assert.deepEqual(h.calls.map(call => call[0]), refused ? ["entry"] : ["entry", "routeOpen", "readFile", "makeDesktopHandle", "openDocument"]);
   } finally { release({ where: "this-tab" }); if (pending) await pending; mounted.dispose(); }
+});
+
+test("a recent file that cannot be read after a this-tab answer says so and reports that the page opened nothing", async () => {
+  page(); const h = harness(); h.state.desktop = true;
+  const mounted = startNewTab({ ...h.ports, recents: { ...h.ports.recents,
+    routeOpen: async () => { h.calls.push(["routeOpen"]); return { where: "this-tab" }; },
+    read: async () => { h.calls.push(["readFile"]); throw new Error("EBUSY: resource busy or locked"); } } });
+  try {
+    await settled(); h.calls.length = 0;
+    win.document.getElementById("newtab-cards")?.insertAdjacentHTML("beforeend", '<button data-newtab-action="open-recent" data-file-id="f1">Recent</button>');
+    click("open-recent");
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(h.calls.map(call => call[0]), ["routeOpen", "readFile", "openFailed"]);
+    assert.equal(h.notices.shown.length, 1);
+    assert.equal(h.notices.shown[0]?.kind, "warn");
+  } finally { mounted.dispose(); }
 });
 
 test("auto-show observes location, seed, last file, desktop launch and draft facts", async () => {

@@ -267,7 +267,9 @@ async function chooseLocalFile() {
     const r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id });
     if (!active || !r || r.where !== "this-tab") return;
     const desktopHandle = makeDesktopHandle(entry);
-    const desktopFile = await ports.files.read(desktopHandle);
+    let desktopFile;
+    try { desktopFile = await ports.files.read(desktopHandle); }
+    catch (e) { desktopPort().openFailed(); throw e; }
     if (!active) return;
     await openProjectFile(desktopFile, desktopHandle);
     return;

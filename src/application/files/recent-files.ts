@@ -13,4 +13,5 @@ export interface RecentFiles {
   readonly clear: () => Promise<DesktopIpcResult<"splitpage:recents-clear">> | undefined;
   readonly read: (id: string) => Promise<RecentFileData> | undefined;
   readonly routeOpen: (request: RecentFileOpenRequest) => Promise<DesktopIpcResult<"splitpage:route-open">> | undefined;
+  readonly openFailed: () => void;
 }

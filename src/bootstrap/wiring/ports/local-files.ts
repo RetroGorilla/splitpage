@@ -13,6 +13,7 @@ import { exportAssetsRequest } from "../../../adapters/formats/export-assets.ts"
 import { standaloneHtmlFor } from "../../../adapters/page/standalone-html.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { presence } from "./desktop-presence.ts";
+import { recents } from "./desktop.ts";
 import { capabilities, entryCapabilities } from "./capabilities.ts";
 import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.ts";
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
@@ -82,7 +83,8 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     desktop: {
       running: presence.running,
       openFileDialog: () => requireDesktop().openFileDialog(),
-      routeOpen: (request) => requireDesktop().routeOpen(request)
+      routeOpen: (request) => requireDesktop().routeOpen(request),
+      openFailed: recents.openFailed
     },
     files,
     chooseFallback: () => { (document.getElementById("open-file-input") as HTMLInputElement).click(); }

@@ -50,7 +50,7 @@ function harness() {
     },
     text: { sanitizeHtml: (html) => String(html) },
     resumeNeeded: () => { log.push("banner"); },
-    desktop: { running: () => false, openFileDialog: async () => null, routeOpen: async () => null as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>> },
+    desktop: { running: () => false, openFileDialog: async () => null, routeOpen: async () => null as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>, openFailed: () => { log.push("openFailed"); } },
     files: {
       read: async () => { log.push("read"); return file; }, text: (data) => data.text(),
       permission: async (_handle, options) => { assert.deepEqual(options, { mode: "readwrite" }); log.push("permission"); return state.permission; },
@@ -225,7 +225,7 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
       finish = stage === "permission" ? "prompt" : {};
       open = () => h.owner.tryResumeLastProject();
     } else if (stage === "dialog" || stage === "route") {
-      ports = { ...ports, desktop: { running: () => true, openFileDialog: stage === "dialog" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>> : async () => ({ id: 1 } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>), routeOpen: stage === "route" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>> : async () => ({ where: "this-tab" }) } };
+      ports = { ...ports, desktop: { running: () => true, openFileDialog: stage === "dialog" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>> : async () => ({ id: 1 } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>), routeOpen: stage === "route" ? hold as () => Promise<MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>> : async () => ({ where: "this-tab" }), openFailed: ports.desktop.openFailed } };
       finish = stage === "dialog" ? { id: 1 } : { where: "this-tab" };
       open = () => h.owner.openLocalFile();
     } else if (stage === "picker") {
@@ -260,6 +260,20 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
     stopReplacement();
   });
 }
+
+test("a desktop file that cannot be read after a this-tab answer reports that the page opened nothing", async () => {
+  const h = harness();
+  const stop = h.owner.startLocalFiles({ ...h.ports,
+    desktop: { running: () => true,
+      openFileDialog: async () => ({ id: "f1", name: "script.splitpage" } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>),
+      routeOpen: async () => { h.log.push("route"); return { where: "this-tab" }; },
+      openFailed: () => { h.log.push("openFailed"); } },
+    files: { ...h.ports.files, desktopHandle: () => ({ name: h.file.name, getFile: async () => h.file, queryPermission: async () => "granted", requestPermission: async () => "granted" }), read: async () => { h.log.push("read"); throw new Error("EBUSY: resource busy or locked"); } } });
+  try {
+    await assert.rejects(h.owner.openLocalFile(), /EBUSY/);
+    assert.deepEqual(h.log, ["route", "read", "openFailed"]);
+  } finally { stop(); }
+});
 
 test("local files refuse before startup and after teardown, including retained sources", async () => {
   const h = harness();

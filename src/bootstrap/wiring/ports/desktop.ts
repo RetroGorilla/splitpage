@@ -1,5 +1,5 @@
 import type { PrompterDesktop, PrompterVoice } from "../../../application/prompter-services.ts";
-import { openPrompterInBrowser } from "../desktop-owners.ts";
+import { notifyDesktopDocumentState, openPrompterInBrowser } from "../desktop-owners.ts";
 import { createDesktopRecognition, desktopVoiceAvailable, desktopVoiceKnown, loadDesktopVoice } from "../../../adapters/desktop/desktop-voice.ts";
 import { createRelayRecognition, hasVoiceRelay, setVoiceRelay } from "../../../adapters/desktop/voice-relay.ts";
 import { SpeechRecognitionCtor } from "../../../adapters/page/speech-recognition.ts";
@@ -23,7 +23,8 @@ export const recents: RecentFiles = {
   remove: (fileId) => desktopPort()?.removeRecent(fileId),
   clear: () => desktopPort()?.clearRecents(),
   read: (id) => desktopPort()?.readFile(id),
-  routeOpen: (request) => desktopPort()?.routeOpen(request)
+  routeOpen: (request) => desktopPort()?.routeOpen(request),
+  openFailed: notifyDesktopDocumentState
 };
 
 export const launch: LaunchFacts = {

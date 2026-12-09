@@ -490,6 +490,22 @@ test("a blank tab that asks where to open a file is answered this tab and is not
   assert.deepEqual(w.sent.filter((s) => s.contents === asking.view.webContents && /open-file/.test(s.channel)), []);
 });
 
+test("a blank tab whose own open fails after a this-tab answer releases the file, and a later open of it opens", async (w) => {
+  const rec = w.window();
+  const asking = w.tab(rec, "T1");
+  asking.ready = true;
+  w.main.finishLaunchRestore();
+  const answer = await w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(w.existing) });
+  assert.deepEqual(answer, { where: "this-tab" });
+  assert.deepEqual(asking.source, { kind: "file", absPath: w.existing });
+  w.send(asking, "set-document-state", { title: "Untitled Script", dirty: false, pristine: true, docId: null, fileId: null });
+  assert.deepEqual(asking.source, { kind: "blank" });
+  w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+  const [tab] = fileTabsFor(w, w.existing);
+  assert.equal(tab?.id, asking.id);
+  assert.equal((await sentTo(w, asking, "splitpage:open-file")).name, "present.md");
+});
+
 test("an edited tab that asks where to open a file is answered a new tab, and the new tab is sent the file", async (w) => {
   const rec = w.window();
   const asking = w.tab(rec, "T1");
