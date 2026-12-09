@@ -146,6 +146,23 @@ test("reopened Settings shows the saved name and reading speed before Enter comm
   }
 });
 
+test("the Script zoom slider sits on the stored zoom for every key step and a wheel zoom, matching its label", { timeout: 5000 }, () => {
+  const h = setup();
+  try {
+    h.mounted.openSettings();
+    for (const scale of [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 1.234]) {
+      h.preferences.setScriptScale(scale);
+      const shown = Math.round(scale * 100);
+      const slider = input("settings-script-scale");
+      assert.equal(slider.value, String(shown));
+      assert.equal(slider.validity.stepMismatch, false, shown + " % is a value the slider can hold, so a browser does not snap it");
+      assert.equal(win.document.getElementById("settings-script-scale-out")?.textContent, shown + " %");
+    }
+  } finally {
+    h.mounted.dispose();
+  }
+});
+
 test("settings ports preserve field edits and focus across local and external preference changes", () => {
   const h = setup();
   try {
