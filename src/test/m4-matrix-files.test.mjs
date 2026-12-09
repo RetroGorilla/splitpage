@@ -699,7 +699,7 @@ async function untitledSave(replacement, stage) {
   };
   if (stage) copy.holdOp(stage);
   const saving = requestSave({ kind: "save" });
-  let before = null;
+  let before;
   try {
     if (stage) await copy.arrivedAt(stage);
     else await gates.arrived("picker");
