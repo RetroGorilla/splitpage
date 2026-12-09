@@ -2587,6 +2587,11 @@ async function caseV1MigrationAndCorruptJson(target, fixturesDir) {
   }
 }
 
+async function leaveNewTabPage(cdp) {
+  await evalPage(cdp, "document.querySelector('#newtab-page:not([hidden]) [data-newtab-action=dismiss]')?.click(); true");
+  await poll(cdp, "document.querySelector('#newtab-page')?.hidden !== false", 5000);
+}
+
 async function caseAtomicSaveKeepsBirthtime(target, fixturesDir) {
   const tag = target.name + " save-in-place birthtime agrees with the duplicate rule";
   const aPath = path.join(fixturesDir, "case-m-birthtime-a.md");
@@ -2594,6 +2599,7 @@ async function caseAtomicSaveKeepsBirthtime(target, fixturesDir) {
   try {
     app = await launchApp(target, { label: "atomic-save-birthtime", dialogs: [aPath] });
     await waitForRows(app.cdp, 20000);
+    await leaveNewTabPage(app.cdp);
 
     await evalPage(app.cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
     let saveAsOk = false;
@@ -2651,6 +2657,7 @@ async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
   try {
     app = await launchApp(target, { label: "dup-doc-id", userDataDir, dialogs: [aPath] });
     await waitForRows(app.cdp, 20000);
+    await leaveNewTabPage(app.cdp);
     const tabAId = await tabIdOfTarget(app.cdp);
 
     await evalPage(app.cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
