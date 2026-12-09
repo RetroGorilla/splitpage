@@ -14,7 +14,7 @@ const readers = readersOver(cells);
 
 function renamed(cell: readonly Run[], cat: string, from: string, to: string): TagRenameCell {
   const out = renameTagWords(normalizeCell(cell), cat, from, to);
-  if ("blocked" in out) throw new Error("refused: " + JSON.stringify(out.blocked));
+  if ("blocked" in out || "touching" in out) throw new Error("refused: " + JSON.stringify(out));
   return out;
 }
 
