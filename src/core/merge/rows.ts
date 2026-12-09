@@ -3,10 +3,11 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
 import { galleryFieldKey, mergeGalleryField } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
+import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
-import { mergeTextField } from "./text-field.ts";
+import { mergeTextField, refitCell, textFieldUnchanged } from "./text-field.ts";
 import type { TextMergeContext } from "./text-field.ts";
 
 interface Identified {
@@ -106,6 +107,44 @@ function setLengthOf(row: { lengthSeconds?: unknown }): number | null {
   return hasSetLength(row) ? row.lengthSeconds : null;
 }
 
+function isTextField(f: string): boolean {
+  return !GALLERY_FIELDS[f] && f !== "imageRef";
+}
+
+type BeatLinks = { readonly comments?: unknown; readonly sections?: unknown };
+
+function linkedTo(doc: BeatLinks, id: unknown): string {
+  const linked = (list: unknown, key: string) => (Array.isArray(list) ? list as unknown[] : [])
+    .filter(item => !!item && typeof item === "object" && (item as Record<string, unknown>)[key] === id);
+  return canonicalSourceJson([linked(doc.comments, "rowId"), linked(doc.sections, "firstSceneId")]);
+}
+
+function unstamped(row: Readonly<Record<string, unknown>>): string {
+  return canonicalSourceJson(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy")));
+}
+
+export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
+  docs: { readonly original: BeatLinks; readonly kept: BeatLinks }): boolean {
+  if (b.imageName !== row.imageName) return false;
+  if (rowContentEqual(b, row)) return true;
+  const compared = { ...row };
+  for (const field of ROW_FIELDS) {
+    if (!isTextField(field)) continue;
+    if (!textFieldUnchanged(b[field], row[field], side, text)) return false;
+    compared[field] = b[field];
+  }
+  return unstamped(b) === unstamped(compared) && linkedTo(docs.original, b.id) === linkedTo(docs.kept, b.id);
+}
+
+function oneSideCopy(row: MergeRow, side: "mine" | "theirs", text: TextMergeContext): MergeRow {
+  const copy = jsonCopy(row);
+  ROW_FIELDS.forEach(function (f) {
+    const v = copy[f];
+    if (isTextField(f) && typeof v === "string") copy[f] = refitCell(v, side, text);
+  });
+  return copy;
+}
+
 export function commentContentEqual(a: MergeComment | null | undefined, b: MergeComment | null | undefined): boolean {
   if (!a || !b) return false;
   if ((a.body || "") !== (b.body || "")) return false;
@@ -187,8 +226,8 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   theirs.rows.forEach(function (t) {
     const b = baseRows[t.id], m = mineRows[t.id];
     if (!m) {
-      if (b && rowContentEqual(b, t)) return;
-      merged.push(jsonCopy(t));
+      if (b && rowUnchanged(b, t, "theirs", ctx.text, { original: base ?? {}, kept: theirs })) return;
+      merged.push(oneSideCopy(t, "theirs", ctx.text));
       placed[t.id] = true;
       return;
     }
@@ -199,7 +238,7 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   mine.rows.forEach(function (m, idxInMine) {
     if (placed[m.id] || theirRows[m.id]) return;
     const b = baseRows[m.id];
-    if (b && rowContentEqual(b, m)) return;
+    if (b && rowUnchanged(b, m, "mine", ctx.text, { original: base ?? {}, kept: mine })) return;
     if (!b) stats.rowsAddedByMe++;
     let anchorIdx = -1;
     for (let k = idxInMine - 1; k >= 0; k--) {
@@ -209,7 +248,7 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
       }
       if (anchorIdx !== -1) break;
     }
-    const copy = jsonCopy(m);
+    const copy = oneSideCopy(m, "mine", ctx.text);
     if (anchorIdx === -1) merged.unshift(copy);
     else merged.splice(anchorIdx + 1, 0, copy);
     placed[m.id] = true;

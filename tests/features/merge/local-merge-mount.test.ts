@@ -8,7 +8,8 @@ import type { ValidatedDocument } from "../../../src/core/document/validated.ts"
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
 import { jsonCopy, migratedThenSet } from "../../core/migrate-ports.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
-import type { TagSide } from "../../../src/core/merge/text-field.ts";
+import type { MergeDecoder, TagSide } from "../../../src/core/merge/text-field.ts";
+import { fakeDecoder } from "../../core/merge/fakes.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import { mergeStates } from "../../../src/core/merge-states.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -57,6 +58,7 @@ interface Setup {
   parsed: () => ReturnType<MergeReviewPorts["files"]["parse"]>;
   mergeBase?: (Doc & ValidatedDocument) | null;
   fileHome?: Home | null;
+  decode?: MergeDecoder;
 }
 
 function setup(opts: Setup) {
@@ -105,7 +107,7 @@ function setup(opts: Setup) {
     },
     textMergeContext: (base, m, t) => {
       calls.contexts.push({ base, mine: m, theirs: t });
-      return textMergeContext(decode, base as TagSide | null, m as TagSide, t as TagSide);
+      return textMergeContext(opts.decode ?? decode, base as TagSide | null, m as TagSide, t as TagSide);
     }
   };
   return { ports, calls };
@@ -152,6 +154,82 @@ for (const field of ["paragraphStart", "lengthSeconds"] as const) {
   }
 }
 
+test("merge review: a beat deleted on one side while the other only renamed a tag in it is shown going, as the merge does", async () => {
+  const tagged = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>';
+  const said = (name: string, rest = "") => ({ html: "Pour the " + tagged(name) + rest,
+    cell: [{ text: "Pour the ", marks: {} }, { text: "mug", marks: { tag: "t:prop:" + name } }].concat(rest ? [{ text: rest, marks: {} }] : []) });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], said("Mug"), said("Cup"), said("Cup", " slowly")]);
+  const withTag = (audio: string, name: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r0", "Intro"), row("r1", audio)],
+    productionTags: [{ id: "t_m", cat: "prop", name, owner: "", notes: "", status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withTag(said("Mug").html, "Mug");
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  for (const [renamed, goes] of [[withTag(said("Cup").html, "Cup"), true], [withTag(said("Cup", " slowly").html, "Cup"), false]] as const) {
+    for (const deletedSide of ["mine", "theirs"] as const) {
+      const mine = deletedSide === "mine" ? deleted : renamed, theirs = deletedSide === "mine" ? renamed : deleted;
+      const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+      const merge = startLocalMerge(ports);
+      try {
+        await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+        merge.open();
+        const note = win.document.querySelector(".merge-group-note")?.textContent;
+        assert.equal(note, deletedSide === "mine"
+          ? (goes ? "You deleted this beat — it stays deleted." : "You deleted this beat, but it changed on disk — it comes back.")
+          : (goes ? "Deleted in the file on disk — it goes." : "Deleted in the file on disk, but you changed it — your version stays."));
+        const migration = fakeMigration();
+        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        assert.deepEqual(merged.merged.rows.map((r) => r.id), goes ? ["r0"] : ["r0", "r1"]);
+      } finally {
+        merge.dispose();
+      }
+    }
+  }
+});
+
+test("merge review: a deleted beat whose other copy renamed a tag beside another change is shown coming back, as the merge does", { timeout: 10000 }, async () => {
+  const tagged = (name: string) => ({ html: "Pour the " + '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
+    cell: [{ text: "Pour the ", marks: {} }, { text: "mug", marks: { tag: "t:prop:" + name } }] });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], tagged("Mug"), tagged("Cup")]);
+  const second = { imageRef: { sha256: "b".repeat(64), width: 10, height: 10, mime: "image/png" }, name: "second.png" };
+  const withTag = (name: string) => validated({ schema: 2, title: "T", docId: DOC_ID,
+    rows: [row("r0", "Intro"), { ...row("r1", tagged(name).html), moreImages: [second] } as Row],
+    sections: [{ id: "s1", name: "Opening", firstSceneId: "r0" }],
+    productionTags: [{ id: "t_m", cat: "prop", name, owner: "", notes: "", status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withTag("Mug");
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  const edits: Record<string, (d: Doc & ValidatedDocument) => void> = {
+    "a second picture's file name": (d) => { d.rows[1] = { ...d.rows[1], moreImages: [{ ...second, name: "kitchen.png" }] } as (typeof d.rows)[number]; },
+    "a beat note": (d) => { d.comments.push({ id: "n1", rowId: "r1", field: "visualImage", anchorId: null, quotedText: "", body: "Reshoot this",
+      author: "Sam", resolved: false, assignee: "", kind: "anchor", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] }); },
+    "a scene starting at the beat": (d) => { d.sections = [...(d.sections ?? []), { id: "s2", name: "Kitchen", firstSceneId: "r1" }]; },
+    "a beat field the merge has never heard of": (d) => { (d.rows[1] as Row & { fieldFromALaterVersion?: string }).fieldFromALaterVersion = "kept"; }
+  };
+  for (const [what, edit] of Object.entries(edits)) {
+    const renamed = withTag("Cup");
+    edit(renamed);
+    for (const deletedSide of ["mine", "theirs"] as const) {
+      const mine = deletedSide === "mine" ? deleted : renamed, theirs = deletedSide === "mine" ? renamed : deleted;
+      const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+      const merge = startLocalMerge(ports);
+      try {
+        await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+        merge.open();
+        assert.equal(win.document.querySelector(".merge-group-note")?.textContent, deletedSide === "mine"
+          ? "You deleted this beat, but it changed on disk — it comes back."
+          : "Deleted in the file on disk, but you changed it — your version stays.", what + ", deleted in " + deletedSide);
+        const migration = fakeMigration();
+        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"], what + ", deleted in " + deletedSide);
+      } finally {
+        merge.dispose();
+      }
+    }
+  }
+});
+
 test("merge review lists a beat length, a comment and a target length the merge brings in", async () => {
   const note = { id: "c1", rowId: "a", field: "audioText", body: "Re-record this", resolved: false, kind: "anchor", author: "Sam",
     assignee: "", anchorId: null, quotedText: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] };
@@ -185,6 +263,41 @@ test("merge review lists a beat length, a comment and a target length the merge 
       const shown = (d: Doc) => [d.rows[0]?.lengthSeconds, d.targetSeconds,
         (d.comments as { id: string; body: string; resolved: boolean; replies: unknown[] }[]).map((k) => [k.id, k.body, k.resolved, k.replies])];
       assert.deepEqual(shown(merged), shown(c.theirs), "the merge takes what the review says: " + c.label);
+    } finally {
+      merge.dispose();
+    }
+  }
+});
+
+test("merge review shows a folded beat coming back, as the merge does", { timeout: 10000 }, async () => {
+  const tagged = (name: string) => ({
+    html: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">mug</span>',
+    cell: [{ text: "mug", marks: { tag: "t:prop:" + name } }]
+  });
+  const { decode: tagDecode } = fakeDecoder([[{ text: "Intro", marks: {} }], tagged("Mug"), tagged("Cup")]);
+  const mug = { id: "t_m", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" };
+  const cup = { ...mug, id: "t_c", name: "Cup" };
+  const base = validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r0", "Intro"), row("r1", tagged("Mug").html)],
+    productionTags: [mug, cup], people: [], brollShots: [], comments: [] });
+  const deleted = copy(base);
+  deleted.rows.splice(1, 1);
+  const folded = copy(base);
+  const foldedBeat = folded.rows[1];
+  assert.ok(foldedBeat);
+  foldedBeat.audioText = tagged("Cup").html;
+  folded.productionTags.splice(0, 1);
+  for (const [mine, theirs, expected] of [[deleted, folded, "You deleted this beat, but it changed on disk — it comes back."],
+    [folded, deleted, "Deleted in the file on disk, but you changed it — your version stays."]] as const) {
+    const { ports } = setup({ mine, decode: tagDecode, parsed: () => Promise.resolve({ state: copy(theirs) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      assert.equal(win.document.querySelector(".merge-group-note")?.textContent, expected);
+      const migration = fakeMigration();
+      const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
+        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+      assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"]);
     } finally {
       merge.dispose();
     }
