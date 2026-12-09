@@ -120,10 +120,7 @@ function linkedTo(doc: BeatLinks, id: unknown): string {
 }
 
 function unstamped(row: Readonly<Record<string, unknown>>): string {
-  const rest: Record<string, unknown> = { ...row };
-  delete rest.updatedAt;
-  delete rest.updatedBy;
-  return canonicalSourceJson(rest);
+  return canonicalSourceJson(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy")));
 }
 
 export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
