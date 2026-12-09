@@ -35,6 +35,7 @@ import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
+import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { toHtml } from "../../core/text/html.ts";
 import {
@@ -347,7 +348,8 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
     result.done = false;
     return result;
   }
-  const piece = inheritOpenedTags(cellEl, open.sel, got.cell);
+  const named = (ports as CellClipboardPorts).document.read(function (doc) { return doc ? pastedTagWords(got.cell, doc.productionTags) : got.cell; });
+  const piece = inheritOpenedTags(cellEl, open.sel, named);
   const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text } : { kind: "cell", runs: piece, lines: got.lines ?? undefined };
   const paste = pasteCommand(pasteRequest(rowId, field, open.sel, pasted, got, attach), clipboardPorts());
   const outcome = (ports as CellClipboardPorts).edits.run(paste.command);

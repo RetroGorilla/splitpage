@@ -968,7 +968,7 @@ test("a paste that ends in a tag leaves the caret spot after it, so typing can g
 });
 
 const BLOCKS_IN_A_LINE = [
-  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "a<br>b<br>Hello there", 3],
+  ["a list before text", "<ul><li>a</li><li>b</li></ul>", 0, "• a<br>• b<br>Hello there", 7],
   ["a table after text", "<table><tr><td>A</td><td>B</td></tr></table>", 11, "Hello there<br>A\tB", 15],
   ["a heading inside a word", "<h2>Scene</h2>", 5, "Hello<br>Scene<br> there", 11]
 ];
