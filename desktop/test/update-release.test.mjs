@@ -37,13 +37,29 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
   const source = stripTypeScriptTypes(main.slice(main.indexOf("function readAppVersion()"), main.indexOf("async function pickChromiumBrowser()")));
   const requests = [], launches = [], served = [];
   const writes = [];
-  let reads = 0, cancelled = false, locked = false, writeCalls = 0;
+  let reads = 0, cancelled = false, locked = false, writeCalls = 0, installers = 0;
+  const clock = { now: 0, next: 1, timers: new Map() };
+  const advance = (ms) => {
+    clock.now += ms;
+    for (const [id, timer] of [...clock.timers].sort((a, b) => a[1].at - b[1].at)) {
+      if (timer.at > clock.now || !clock.timers.has(id)) continue;
+      clock.timers.delete(id);
+      timer.fn();
+    }
+  };
+  const untilAborted = (signal) => new Promise((_, reject) => {
+    const abort = () => reject(new DOMException("This operation was aborted", "AbortError"));
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort, { once: true });
+  });
   const cancel = async () => {
     cancelled = true;
     if (options.cancelError) throw new Error("injected cancel failure");
   };
-  const installerResponse = () => {
+  const installerResponse = (init) => {
     const chunks = options.chunks || [PAYLOAD];
+    const attempt = ++installers;
+    let index = 0;
     return {
       ok: true,
       headers: new Headers(options.contentLength === undefined ? {} : { "content-length": options.contentLength }),
@@ -55,7 +71,11 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
             read: async () => {
               assert.equal(locked, true);
               if (options.readError) throw new Error("injected read failure");
-              return reads < chunks.length ? { done: false, value: chunks[reads++] } : { done: true };
+              const gate = options.pace?.(attempt, index);
+              if (gate) await Promise.race([gate, untilAborted(init?.signal)]);
+              if (index >= chunks.length) return { done: true };
+              reads++;
+              return { done: false, value: chunks[index++] };
             },
             cancel,
             releaseLock: () => { locked = false; }
@@ -66,7 +86,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     };
   };
   let finishQuit, guard = null;
-  const follow = async (start, check) => {
+  const follow = async (start, check, init) => {
     requests.push(start);
     for (let url = start, hops = 0; hops < 5; hops++) {
       let cancel = false;
@@ -74,8 +94,9 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
       if (cancel) throw new Error("net::ERR_BLOCKED_BY_CLIENT");
       served.push(url);
       if (redirects[url]) { url = redirects[url]; continue; }
+      if (url === API && options.stallCheck) return untilAborted(init?.signal);
       if (url === API) return Response.json(body);
-      if (url.endsWith("setup-x64.exe") || url.startsWith(ASSET_HOST + "installer")) return installerResponse();
+      if (url.endsWith("setup-x64.exe") || url.startsWith(ASSET_HOST + "installer")) return installerResponse(init);
       if (url.endsWith("SHA256SUMS.txt") || url.startsWith(ASSET_HOST + "sums")) return new Response((options.checksum ?? DIGEST) + "  setup-x64.exe\n");
       throw new Error("unexpected fetch " + JSON.stringify(url));
     }
@@ -93,14 +114,16 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
         writes.push(Buffer.from(part.subarray(0, result.bytesWritten)));
         return result;
       } };
-    } }, path, crypto, Buffer, URL, Date,
+    } }, path, crypto, Buffer, URL, Date, AbortController,
+    setTimeout: (fn, ms) => { const id = clock.next++; clock.timers.set(id, { fn, at: clock.now + (ms ?? 0) }); return id; },
+    clearTimeout: (id) => { clock.timers.delete(id); },
     APP_ROOT: dir, TEST_MODE: false, SKIP_UPDATE_CHECK: false,
     process: { platform, arch: "x64", env: { SPLITPAGE_UPDATE_API: LOCAL_API } },
     app: { getVersion: () => "0", getPath: () => dir }, tabs: new Map(),
-    net: { fetch: (url) => follow(url, null) },
+    net: { fetch: (url, init) => follow(url, null, init) },
     session: { fromPartition: () => ({
       webRequest: { onBeforeRequest: (fn) => { guard = fn; } },
-      fetch: (url) => follow(url, guard)
+      fetch: (url, init) => follow(url, guard, init)
     }) },
     spawn: (...args) => { launches.push(args); return { unref() {} }; },
     shell: { openPath: (...args) => { launches.push(args); } },
@@ -108,7 +131,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
   };
   vm.createContext(context);
   vm.runInContext(source + "\nfunction status() { return updateStatus; }", context);
-  return { context, requests, launches, served, writes, dir,
+  return { context, requests, launches, served, writes, dir, advance,
     stream: () => ({ reads, cancelled }), finishQuit: () => finishQuit(),
     readerLocked: () => locked,
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -612,6 +635,84 @@ for (const [label, options] of [
     assert.notEqual(flow.context.status().download.verified, true);
     if (options.writeErrorOnCall === 2) assert.deepEqual(Buffer.concat(flow.writes), PAYLOAD.subarray(0, 5));
   });
+});
+
+const PENDING = Symbol("pending");
+async function settled(promise) {
+  let timer;
+  const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(PENDING), 2000); });
+  try { return await Promise.race([promise, deadline]); } finally { clearTimeout(timer); }
+}
+async function until(ready, what) {
+  for (let turn = 0; turn < 200 && !ready(); turn++) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(ready(), what);
+}
+const TEN_MINUTES = 10 * 60_000;
+
+test("an update check that gets no answer gives up and reports the failure", async () => {
+  const flow = updateFlow(releaseBody(), "win32", {}, { stallCheck: true });
+  try {
+    const checking = flow.context.checkForUpdate();
+    await until(() => flow.requests.length === 1, "the check asked for the release");
+    flow.advance(TEN_MINUTES);
+    assert.notEqual(await settled(checking), PENDING, "the check is still waiting");
+    const status = flow.context.status();
+    assert.equal(status.checking, false);
+    assert.match(status.error, /timed out/);
+    assert.equal(status.canInstall, false);
+  } finally { flow.cleanup(); }
+});
+
+test("a download that stops receiving data fails, removes the partial installer, and the next try downloads again", async () => {
+  const chunks = [PAYLOAD.subarray(0, 5), PAYLOAD.subarray(5)];
+  const flow = updateFlow(releaseBody(), "win32", {}, {
+    chunks, pace: (attempt, index) => attempt === 1 && index === 1 ? new Promise(() => {}) : null
+  });
+  const partial = path.join(flow.dir, "updates", "setup-x64.exe");
+  try {
+    await flow.context.checkForUpdate();
+    const first = flow.context.downloadUpdate();
+    await until(() => flow.writes.length === 1, "the first chunk was written");
+    assert.equal(fs.existsSync(partial), true);
+    assert.equal(flow.context.downloadUpdate(), first, "a second request joins the running download");
+    flow.advance(TEN_MINUTES);
+    const failed = await settled(first);
+    assert.notEqual(failed, PENDING, "the stalled download is still waiting");
+    assert.equal(failed.error, "download-failed");
+    assert.match(failed.message, /stopped receiving data/);
+    assert.equal(flow.context.status().download.state, "failed");
+    assert.equal(fs.existsSync(partial), false);
+    assert.equal(flow.readerLocked(), false);
+
+    const again = await settled(flow.context.downloadUpdate());
+    assert.notEqual(again, PENDING, "the retry is still waiting");
+    assert.equal(again.ok, true);
+    assert.equal(flow.requests.filter((url) => url === gh("setup-x64.exe")).length, 2);
+    assert.deepEqual(fs.readFileSync(partial), PAYLOAD);
+    assert.equal(flow.context.status().download.verified, true);
+  } finally { flow.cleanup(); }
+});
+
+test("a slow download that keeps receiving data finishes, however long it takes in total", async () => {
+  const chunks = [...PAYLOAD].map((byte) => Buffer.from([byte]));
+  const gates = [];
+  const flow = updateFlow(releaseBody(), "win32", {}, {
+    chunks, pace: () => new Promise((resolve) => gates.push(resolve))
+  });
+  try {
+    await flow.context.checkForUpdate();
+    const downloading = flow.context.downloadUpdate();
+    for (let i = 0; i <= chunks.length; i++) {
+      await until(() => gates.length > i, "read " + i + " was asked for");
+      flow.advance(50_000);
+      gates[i]();
+    }
+    const result = await settled(downloading);
+    assert.notEqual(result, PENDING, "the download is still waiting");
+    assert.equal(result.ok, true, result.message);
+    assert.ok(chunks.length * 50_000 > TEN_MINUTES);
+    assert.equal(flow.context.status().download.verified, true);
+  } finally { flow.cleanup(); }
 });
 
 let failed = 0;

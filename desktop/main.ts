@@ -677,7 +677,7 @@ function updateApiUrl() {
 
 let updateDownloadSession: Electron.Session | null = null;
 
-function fetchUpdateFile(url: string) {
+function fetchUpdateFile(url: string, signal: AbortSignal) {
   if (!updateDownloadSession) {
     const apiUrl = updateApiUrl();
     updateDownloadSession = session.fromPartition("splitpage-update-download", { cache: false });
@@ -686,16 +686,16 @@ function fetchUpdateFile(url: string) {
       callback({ cancel: !isAllowedDownloadHop(details.url, apiUrl, TEST_MODE) });
     });
   }
-  return updateDownloadSession.fetch(url, { headers: { "User-Agent": "splitpage-desktop" } });
+  return updateDownloadSession.fetch(url, { headers: { "User-Agent": "splitpage-desktop" }, signal });
 }
 
-async function fetchPublishedChecksum(assets: Parameters<typeof findChecksumsAsset>[0], assetName: Parameters<typeof checksumFor>[1]) {
+async function fetchPublishedChecksum(assets: Parameters<typeof findChecksumsAsset>[0], assetName: Parameters<typeof checksumFor>[1], signal: AbortSignal) {
   const entry = findChecksumsAsset(assets, updateApiUrl(), TEST_MODE);
   if (!entry) return null;
   const url = (entry as Record<string, unknown>).browser_download_url;
   if (typeof url !== "string") return null;
   try {
-    const res = await fetchUpdateFile(url);
+    const res = await fetchUpdateFile(url, signal);
     if (!res.ok) return null;
     return checksumFor(await res.text(), assetName);
   } catch { }
@@ -720,6 +720,8 @@ let updateAsset: ReturnType<typeof pickUpdateAsset> = null;
 let updateAssets: Parameters<typeof pickUpdateAsset>[0] = [];
 let updateFile: string | null = null;
 let updateDownloadPromise: Promise<DesktopIpcResult<"splitpage:update-download">> | null = null;
+const UPDATE_CHECK_TIMEOUT_MS = 30_000;
+const UPDATE_DOWNLOAD_IDLE_MS = 60_000;
 
 function updateDir() {
   return path.join(app.getPath("userData"), "updates");
@@ -745,9 +747,12 @@ async function checkForUpdate() {
   if (SKIP_UPDATE_CHECK) return;
   const current = readAppVersion();
   const apiUrl = updateApiUrl();
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new Error("the update check timed out")), UPDATE_CHECK_TIMEOUT_MS);
   try {
     const res = await net.fetch(apiUrl, {
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "splitpage-desktop" }
+      headers: { "Accept": "application/vnd.github+json", "User-Agent": "splitpage-desktop" },
+      signal: timeout.signal
     });
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     const body = await res.json() as Record<string, unknown>;
@@ -779,8 +784,10 @@ async function checkForUpdate() {
       releaseUrl: null,
       checkedAt: new Date().toISOString(),
       checking: false,
-      error: (err as Error).message
+      error: ((timeout.signal.aborted ? timeout.signal.reason : err) as Error).message
     });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -794,6 +801,13 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   if (!asset) return Promise.resolve({ ok: false, error: "no-installer" });
   if (!isAllowedDownloadHost(asset.url, updateApiUrl(), TEST_MODE)) return Promise.resolve({ ok: false, error: "bad-url" });
 
+  const stalled = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const stillReceiving = () => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => stalled.abort(new Error("the download stopped receiving data")), UPDATE_DOWNLOAD_IDLE_MS);
+  };
+
   updateDownloadPromise = (async (): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const dir = updateDir();
     const target = path.join(dir, asset.name);
@@ -805,7 +819,9 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
     setDownloadState({ state: "downloading", received: 0, total: asset.size || 0, error: null });
     if (!asset.digest) throw new Error("this release has no valid SHA-256 asset digest, so it is not being installed");
 
-    const res = await fetchUpdateFile(asset.url);
+    stillReceiving();
+    const res = await fetchUpdateFile(asset.url, stalled.signal);
+    stillReceiving();
     let reader: ReturnType<NonNullable<typeof res.body>["getReader"]> | null = null;
     let finished = false;
     try {
@@ -836,6 +852,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
           }
           hash.update(buf);
           received += buf.length;
+          stillReceiving();
           const now = Date.now();
           if (now - lastReport > 200) { lastReport = now; setDownloadState({ received }); }
         }
@@ -851,7 +868,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
       if (asset.digest !== digest) {
         throw new Error("the download does not match the SHA-256 asset digest published for it");
       }
-      const published = await fetchPublishedChecksum(assets, asset.name);
+      const published = await fetchPublishedChecksum(assets, asset.name, stalled.signal);
       if (!published) {
         throw new Error("this release has no published checksum, so it is not being installed");
       }
@@ -869,11 +886,15 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
       reader?.releaseLock();
     }
   })().catch(async (err): Promise<DesktopIpcResult<"splitpage:update-download">> => {
+    const message = ((stalled.signal.aborted ? stalled.signal.reason : err) as Error).message;
     updateFile = null;
     await fsp.rm(updateDir(), { recursive: true, force: true }).catch(() => {});
-    setDownloadState({ state: "failed", error: (err as Error).message });
-    return { ok: false, error: "download-failed", message: (err as Error).message };
-  }).finally(() => { updateDownloadPromise = null; });
+    setDownloadState({ state: "failed", error: message });
+    return { ok: false, error: "download-failed", message };
+  }).finally(() => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    updateDownloadPromise = null;
+  });
 
   return updateDownloadPromise;
 }
