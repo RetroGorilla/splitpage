@@ -1,9 +1,10 @@
-import { tagKey } from "../../core/document/tags.ts";
+import { isRuledTagCategory, tagKey } from "../../core/document/tags.ts";
 import { occurrenceNameEdit } from "../../core/production/tag-rename.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { deleteRange, insertCell, sliceCell } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { normalizeCell, projection } from "../../core/text/runs.ts";
+import { namedTagId, normalizeCell, projection, withTagStack } from "../../core/text/runs.ts";
+import { ZWSP_RE } from "./plain-tag-text.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
@@ -62,6 +63,13 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   const ordinal = [...cell.querySelectorAll<HTMLElement>(".tag-anchor")]
     .filter(t => t.dataset.tagCat && tagKey(t.dataset.tagCat, t.dataset.tagName) === key).indexOf(tag);
   const hadMedia = !!tag.querySelector(MEDIA);
+  const stack: string[] = [];
+  let inRuled = false;
+  for (let at: Element | null = tag; at && at !== cell; at = at.parentElement) {
+    if (!at.matches(".tag-anchor")) continue;
+    stack.unshift(namedTagId(at.getAttribute("data-tag-cat") || "", at.getAttribute("data-tag-name") || ""));
+    if (at !== tag && isRuledTagCategory(at.getAttribute("data-tag-cat"))) inRuled = true;
+  }
   const { rename, commit, repaint, notices, session } = ports.occurrence;
   const epoch = session.epoch();
 
@@ -69,6 +77,11 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
     const words = projection(inner);
     if (crossedMedia) {
       notices.show("A tag's name cannot cross a picture or video.", "warn");
+      return;
+    }
+    // why: removing the words of a label inside a ruled label would leave the outer reading other than its name
+    if (!words && inRuled) {
+      notices.show("Give the label a name first.", "warn");
       return;
     }
     const entry = registryEntryOf(current, cat, name);
@@ -104,6 +117,10 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
       return latest ? latest[field] === original ? undefined : latest[field] ?? "" : null;
     },
     noticeChanged: () => { notices.show("Tag edit wasn't applied because the text changed.", "warn"); },
+    emptied(target: HTMLElement, at: number): string {
+      const now = ports.text.fromHtml(ports.text.storedHtmlFromDom(target.innerHTML.replace(ZWSP_RE, "")), { media: true });
+      return toHtml(insertCell(now, at, [{ text: " ", marks: withTagStack({}, stack) }]).cell);
+    },
     prepare(edited: HTMLElement | null, html: string): () => void {
       const inner = edited ? ports.text.fromHtml(editedHtml(edited, cell)) : [];
       const crossedMedia = hadMedia || !!edited?.querySelector(MEDIA);

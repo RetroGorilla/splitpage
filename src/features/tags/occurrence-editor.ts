@@ -4,6 +4,7 @@ import { createViewLifetime } from "../common/view-lifetime.ts";
 import { ensureTrailingCaretSpot } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
+import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 
 type OccurrenceDraft = NonNullable<ReturnType<typeof openOccurrenceDraft>>;
 type DraftClipboard = (cell: HTMLElement, data: DataTransfer, cut: boolean) => void;
@@ -26,8 +27,50 @@ export function createTagOccurrenceEditor(ports: {
   button.hidden = true;
   document.body.append(button);
   let selected: HTMLElement | null = null;
-  let editing: { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean } | null = null;
+  type Editing = { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean; at: number | null };
+  let editing: Editing | null = null;
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
+
+  function caretInside(tag: HTMLElement): void {
+    const range = document.createRange();
+    const text = tag.lastChild;
+    if (text?.nodeType === 3) range.setStart(text, (text as Text).length);
+    else range.setStart(tag, tag.childNodes.length);
+    range.collapse(true);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  }
+
+  function holdEmpty(current: Editing): void {
+    current.tag.replaceChildren(document.createTextNode(ZWSP));
+    caretInside(current.tag);
+  }
+
+  function reopenEmpty(current: Editing, at: number): boolean {
+    if (!current.draft || !current.cell.isConnected) return false;
+    const cat = current.tag.getAttribute("data-tag-cat"), name = current.tag.getAttribute("data-tag-name");
+    current.cell.innerHTML = current.draft.emptied(current.cell, at);
+    ensureTrailingCaretSpot(current.cell);
+    const tag = Array.from(current.cell.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
+      candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
+      domToPos(current.cell, candidate, 0) === at && !(candidate.textContent ?? "").trim());
+    if (!tag) return false;
+    current.tag = tag;
+    tag.setAttribute("data-tag-editing", "");
+    tag.setAttribute("contenteditable", "true");
+    holdEmpty(current);
+    return true;
+  }
+
+  function tidyDraft(tag: HTMLElement): void {
+    const texts: Text[] = [];
+    const walker = tag.ownerDocument.createTreeWalker(tag, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node as Text);
+    for (const text of texts) if (text.data.includes(ZWSP)) text.data = text.data.replace(ZWSP_RE, "");
+    if (!texts.some(text => text.data.trim())) return;
+    for (const text of texts) { text.data = text.data.trimStart(); if (text.data) break; }
+    for (const text of texts.slice().reverse()) { text.data = text.data.trimEnd(); if (text.data) break; }
+  }
 
   function cellOf(tag: Element): HTMLElement | null {
     const cell = tag.closest<HTMLElement>(OCCURRENCE_CELLS);
@@ -92,7 +135,8 @@ export function createTagOccurrenceEditor(ports: {
     if (!cancel && (current.cell.isConnected || !current.draft)) ports.settle(current.draft ? current.cell : undefined);
     if (editing !== current || discardChanged()) return true;
     close(current);
-    const after = current.tag.isConnected && !cancel
+    if (current.draft && current.tag.isConnected) tidyDraft(current.tag);
+    const after =current.tag.isConnected && !cancel
       ? domToPos(current.cell, current.tag, current.tag.childNodes.length)
       : cellSelection(current.cell)?.from;
     if (current.draft) {
@@ -125,7 +169,7 @@ export function createTagOccurrenceEditor(ports: {
     const draft = ruled ? ports.draft?.(cell, tag) ?? null : null;
     if (ruled && ports.draft && !draft) return;
     ports.prepare?.();
-    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false };
+    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false, at: domToPos(cell, tag, 0) };
     if (draft) {
       listenWhileDrafting();
       draftLife?.release(draft.onChange(discardChanged));
@@ -203,6 +247,7 @@ export function createTagOccurrenceEditor(ports: {
     }, true);
     active.listen(window, "beforeinput", event => {
       if (!editing?.draft || !editing.cell.contains(event.target) || event.isComposing) return;
+      if (editing.tag.isConnected) editing.at = domToPos(editing.cell, editing.tag, 0);
       if (event.inputType === "historyUndo" || event.inputType === "historyRedo") { finish(); return; }
       if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {
         event.preventDefault();
@@ -212,6 +257,13 @@ export function createTagOccurrenceEditor(ports: {
       }
       const range = event.getTargetRanges?.()[0];
       if (range && (!editing.tag.contains(range.startContainer) || !editing.tag.contains(range.endContainer))) event.preventDefault();
+    }, true);
+    active.listen(window, "input", event => {
+      const current = editing;
+      if (!current?.draft || !current.cell.contains(event.target as Node) || (event as InputEvent).isComposing) return;
+      // why: an emptied mention stays open for a replacement name, even where the browser dropped its empty element
+      if (!current.tag.isConnected) { if (current.at !== null && reopenEmpty(current, current.at)) refresh(); }
+      else if (!current.tag.textContent) holdEmpty(current);
     }, true);
 
     for (const type of ["cut", "paste"] as const) {
@@ -251,6 +303,7 @@ export function createTagOccurrenceEditor(ports: {
           candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
           domToPos(cell, candidate, 0) === from);
         if (!tag) {
+          if (saved.draft && from !== null && reopenEmpty(saved, from)) { refresh(); return; }
           if (saved.draft) { saved.removed = true; finish(); }
           else { editing = null; selected = null; refresh(); }
           return;

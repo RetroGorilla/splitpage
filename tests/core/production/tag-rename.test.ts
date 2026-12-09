@@ -46,6 +46,11 @@ test("an edited mention proposes a name only when its words change beyond the ma
   assert.deepEqual(occurrenceNameEdit("Mug", "🧢".repeat(81), "Mug"), { refused: "long" });
 });
 
+test("an edited mention's no-break spaces name the item with the plain spaces the rename box holds", { timeout: 1000 }, () => {
+  assert.deepEqual(occurrenceNameEdit("Hat", "Blue  mug", "Hat"), { name: "Blue  mug" });
+  assert.deepEqual(occurrenceNameEdit("Hat", " Cap ", "Hat"), { name: "Cap" });
+});
+
 test("a rename rewrites every mention's words to the new name and counts them", () => {
   const cell = [T("Pour "), tag("prop", "mug", "the mug"), T(" and "), tag("prop", "Mug", "mug"), T(".")];
   const out = renamed(cell, "prop", "mug", "blue mug");

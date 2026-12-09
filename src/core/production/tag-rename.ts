@@ -17,8 +17,14 @@ export function occurrenceNameEdit(before: string, words: string, name: string):
   if (isBlankTagName(words)) return { refused: "blank" };
   if (Array.from(words).length > 80) return { refused: "long" };
   if (foldedName(words) === foldedName(name)) return { name: null };
-  const next = cappedText(words, 80);
-  return next === words.trim() ? { name: next } : { refused: "blank" };
+  const typed = typedSpaces(words);
+  const next = cappedText(typed, 80);
+  return next === typed.trim() ? { name: next } : { refused: "blank" };
+}
+
+// why: an editable cell shows a typed run of spaces with no-break spaces; the rename box would hold plain ones
+function typedSpaces(words: string): string {
+  return words.replace(/ /g, " ");
 }
 
 type Mention = { readonly from: number; readonly to: number; readonly depth: number };
@@ -135,7 +141,7 @@ export function keepEditedOccurrence(
   const depth = mention.depth + 1;
   const words = projection(edited);
   const leading = words.length - words.trimStart().length;
-  const aligned = words.trim() === wordsOf(held, 0, held.length);
+  const aligned = typedSpaces(words).trim() === wordsOf(held, 0, held.length);
   let inner = implode(held.map(c => ({ ch: c.ch, marks: withTagStack(c.marks, tagStack(c.marks).slice(depth)) })));
   for (const { id, labels, count } of added) {
     const isLabel = (current: string) => current === id;
