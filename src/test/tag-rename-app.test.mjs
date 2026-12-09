@@ -166,6 +166,165 @@ test("an inner label lands on its whole word in the new name; with only letters 
   assert.equal(held().rows[0].visualText, span("location", "Hall of Al", "Hall of " + span("cast", "Al", "Al")));
 });
 
+test("renaming an inner cast member renames the location around it and rewrites every location mention, in one step", async () => {
+  const kitchen = (outer, words) => span("location", outer, span("cast", "Maya", words) + "'s kitchen");
+  await open([[kitchen("Maya's kitchen", "Maya") + " at dawn", span("cast", "Maya", "MAYA")], ["", kitchen("maya's Kitchen", "maya")]],
+    [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);
+  await renamedOnce("cast", "Maya", "Maya Lopez");
+  assert.deepEqual(held().productionTags.map((t) => [t.cat, t.name]), [["location", "Maya Lopez's kitchen"], ["cast", "Maya Lopez"]]);
+  assert.deepEqual(mentions("location", "Maya Lopez's kitchen"), ["Maya Lopez's kitchen", "Maya Lopez's kitchen"]);
+  assert.deepEqual(mentions("cast", "Maya Lopez"), ["Maya Lopez", "Maya Lopez", "Maya Lopez"]);
+  assert.equal(held().rows[0].visualText, span("location", "Maya Lopez's kitchen", span("cast", "Maya Lopez", "Maya Lopez") + "'s kitchen") + " at dawn");
+});
+
+test("the cascade goes three levels out in one step, re-pointing the shot props of the renamed prop", async () => {
+  const van = (cast, rest) => span("prop", "Tom's van", span("cast", "Tom", cast) + rest);
+  await open([[span("location", "Tom's van garage", van("Tom", "'s van") + " garage"), van("TOM", "'S VAN")], ["^" + span("cast", "Tom", "Tom"), ""]],
+    [{ id: "t_g", cat: "location", name: "Tom's van garage" }, { id: "t_v", cat: "prop", name: "Tom's van" }, { id: "t_t", cat: "cast", name: "Tom" }],
+    [{ id: "bs1", name: "Van", status: "unshot", props: [{ id: "t_v", name: "Tom's van" }] }]);
+  await renamedOnce("cast", "Tom", "Tom Ray");
+  assert.deepEqual(held().productionTags.map((t) => [t.id, t.name]), [["t_g", "Tom Ray's van garage"], ["t_v", "Tom Ray's van"], ["t_t", "Tom Ray"]]);
+  assert.deepEqual(productionReaders.tagsInField(held().rows[0].visualText).map((t) => [t.catId, t.name, t.text]),
+    [["location", "Tom Ray's van garage", "Tom Ray's van garage"], ["prop", "Tom Ray's van", "Tom Ray's van"], ["cast", "Tom Ray", "Tom Ray"]]);
+  assert.deepEqual(mentions("prop", "Tom Ray's van"), ["Tom Ray's van", "Tom Ray'S VAN"]);
+  assert.deepEqual(held().brollShots[0].props, [{ id: "t_v", name: "Tom Ray's van" }]);
+});
+
+test("merging an inner cast member into another renames the location around it the same way, in one step", async () => {
+  await open([[span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s kitchen"), span("cast", "Maya Lopez", "Maya Lopez")]],
+    [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }, { cat: "cast", name: "Maya Lopez" }]);
+  await renamedOnce("cast", "Maya", "maya lopez");
+  assert.deepEqual(held().productionTags.map((t) => [t.cat, t.name]), [["location", "Maya Lopez's kitchen"], ["cast", "Maya Lopez"]]);
+  assert.equal(held().rows[0].visualText, span("location", "Maya Lopez's kitchen", span("cast", "Maya Lopez", "Maya Lopez") + "'s kitchen"));
+});
+
+test("an inner rename the outer cannot follow is refused and leaves the script, the names and the undo stack exactly as they were", async () => {
+  const kitchen = span("location", "Maya's kitchen", span("cast", "Maya", "Maya") + "'s kitchen");
+  await open([[kitchen, VIDEO]], [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }, { cat: "location", name: "Mia's Kitchen" }]);
+  assert.equal((await renamedOnce("cast", "Maya", "Mia")).changed, false, "the location's new name is taken");
+  await open([[kitchen, span("location", "Maya's kitchen", "Maya's kitchen")]], [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);
+  assert.equal((await renamedOnce("cast", "Maya", "Mia")).changed, false, "one location mention has no cast label in it");
+});
+
+const CASTS = ["Tom", "Maya", "Al"];
+const NOUNS = ["van", "desk", "bike"];
+const PLACES = ["garage", "office", "yard"];
+
+function pick(r, list) { return list[Math.floor(r() * list.length)]; }
+
+function generatedChain(seed) {
+  const r = rng(seed * 104729);
+  const depth = 1 + (seed % 3);
+  const cast = pick(r, CASTS), noun = pick(r, NOUNS), place = pick(r, PLACES);
+  const names = [cast, cast + "'s " + noun, cast + "'s " + noun + " " + place].slice(0, depth);
+  const cats = ["cast", "prop", "location"].slice(0, depth);
+  const kind = depth > 1 && seed % 7 === 0 ? "lacks" : depth > 1 && seed % 5 === 0 ? "taken" : seed % 4 === 0 ? "merge" : seed % 6 === 1 ? "case" : "rename";
+  const to = kind === "merge" ? "sam" : kind === "case" ? cast.toUpperCase() : cast + " " + pick(r, ["Ray", "Lopez", "de Vries"]);
+  const kept = kind === "merge" ? "Sam" : to;
+  const newNames = names.map((n) => kept + n.slice(cast.length));
+  const caseOnly = kind === "case";
+  const cases = [(s) => s, (s) => s.toUpperCase(), (s) => s.toLowerCase()];
+  const level = (i, c) => {
+    if (i === 0) return { html: span("cast", c(cast) === cast ? cast : names[0].toLowerCase(), c(cast)), segs: [{ text: c(cast), inner: true }], tags: [[0, 0]] };
+    const inside = level(i - 1, c);
+    const tail = c(names[i].slice(names[i - 1].length));
+    const segs = [...inside.segs, { text: tail, inner: false }];
+    return { html: span(cats[i], names[i], inside.html + tail), segs, tags: [[i, 0], ...inside.tags] };
+  };
+  const cells = [];
+  for (let row = 0; row < 3 + Math.floor(r() * 3); row++) {
+    cells.push([0, 1].map(() => {
+      const parts = [{ html: "Beat ", plain: "Beat " }];
+      const n = Math.floor(r() * 3);
+      for (let k = 0; k < n; k++) {
+        const roll = r();
+        if (roll < 0.6) {
+          const m = level(Math.floor(r() * depth), pick(r, cases));
+          parts.push({ html: m.html, segs: m.segs, depth: m.tags.length });
+        } else if (roll < 0.8) parts.push({ html: span("sound", "rain", "the rain"), plain: "the rain" });
+        else parts.push({ html: span("cast", "Sam", "Sam"), plain: "Sam" });
+        parts.push({ html: " ", plain: " " });
+      }
+      return parts;
+    }));
+  }
+  const top = level(depth - 1, (s) => s);
+  cells.push([[{ html: top.html, segs: top.segs, depth: depth }], [{ html: "", plain: "" }]]);
+  if (kind === "lacks") cells.push([[{ html: span(cats[depth - 1], names[depth - 1], names[depth - 1]), plain: names[depth - 1] }], [{ html: "", plain: "" }]]);
+  const registry = [...names.map((name, i) => ({ cat: cats[i], name })), { cat: "cast", name: "Sam" }, { cat: "sound", name: "rain" }];
+  if (kind === "taken") registry.push({ cat: cats[depth - 1], name: newNames[depth - 1].toUpperCase() });
+  const refused = kind === "lacks" || kind === "taken";
+  const expectedNames = refused ? registry.map((t) => t.cat + "|" + t.name)
+    : [...names.map((name, i) => cats[i] + "|" + (i === 0 && kind === "merge" ? null : newNames[i])).filter((x) => !x.endsWith("|null")), "cast|Sam", "sound|rain"];
+  const word = (seg) => seg.inner && !caseOnly && !refused ? kept : seg.text;
+  const expectedText = cells.map((row) => row.map((parts) => parts.map((p) => p.segs ? p.segs.map(word).join("") : p.plain).join("")));
+  return { kind, depth, cast, to, refused, registry, cells: cells.map((row) => row.map((parts) => parts.map((p) => p.html).join(""))), expectedNames, expectedText };
+}
+
+function plainOf(html) {
+  return portText.scriptCellOf(html).map((run) => run.atom ? "" : run.text).join("");
+}
+
+function modelMisses(model) {
+  const misses = [];
+  const names = held().productionTags.map((t) => t.cat + "|" + t.name).sort();
+  if (JSON.stringify(names) !== JSON.stringify([...model.expectedNames].sort())) misses.push("names " + JSON.stringify(names));
+  held().rows.forEach((row, i) => [row.visualText, row.audioText].forEach((html, f) => {
+    const want = model.expectedText[i][f];
+    if (plainOf(html) !== want) misses.push("text " + i + "/" + f + " " + JSON.stringify(plainOf(html)) + " not " + JSON.stringify(want));
+    for (const t of productionReaders.tagsInField(html)) {
+      const entry = held().productionTags.find((e) => e.cat === t.catId && normalizeTagName(e.name) === normalizeTagName(t.name));
+      if (!entry) misses.push("label without item " + t.catId + " " + t.name);
+      else if (isRuledTagCategory(t.catId) && !model.refused && normalizeTagName(t.text) !== normalizeTagName(entry.name)) misses.push("words " + t.text + " under " + entry.name);
+    }
+  }));
+  return misses;
+}
+
+async function generatedRun(seed, renames) {
+  const model = generatedChain(seed);
+  await open(model.cells, model.registry);
+  renameTag("cast", model.cast, model.to, { ...ports, renames });
+  await settle();
+  return { model, misses: modelMisses(model) };
+}
+
+test("generated: renaming the innermost of a one- to three-level chain renames every ruled item around it and rewrites every mention as the model says, or is refused untouched", async () => {
+  const seen = { depth1: 0, depth2: 0, depth3: 0, lacks: 0, taken: 0, merge: 0, case: 0, rename: 0 };
+  for (let seed = 1; seed <= 30; seed++) {
+    const model = generatedChain(seed);
+    seen["depth" + model.depth]++;
+    seen[model.kind]++;
+    await open(model.cells, model.registry);
+    const result = await renamedOnce("cast", model.cast, model.to);
+    const where = JSON.stringify({ seed, kind: model.kind, depth: model.depth, to: model.to });
+    assert.equal(result.changed, !model.refused, where);
+    assert.deepEqual(modelMisses(model), [], where);
+  }
+  for (const [what, n] of Object.entries(seen)) assert.ok(n > 0, "the seeds exercise " + what + ": " + JSON.stringify(seen));
+});
+
+test("generated no-op controls: a rename that skips the outer names, the rewrites or both fails the model check", async () => {
+  const real = (tag, name) => renameRewrites(portText, tag, name);
+  const broken = {
+    "outer names": (tag, name) => (doc) => ({ ...real(tag, name)(doc), cascade: [] }),
+    "cell rewrites": (tag, name) => (doc) => ({ ...real(tag, name)(doc), rewrites: [] }),
+    "whole command": () => () => ({ rewrites: [], updated: 0, blocked: null, cascade: [] })
+  };
+  for (const [what, renames] of Object.entries(broken)) {
+    let caught = 0;
+    for (const seed of [2, 3, 5, 6, 8, 9]) {
+      const run = await generatedRun(seed, renames);
+      if (run.model.refused || run.model.depth === 1 && what === "outer names") continue;
+      if (run.misses.length) caught++;
+      else assert.fail(what + " left no miss for seed " + seed);
+    }
+    assert.ok(caught > 0, what + " was exercised");
+  }
+  const control = await generatedRun(2, real);
+  assert.deepEqual(control.misses, [], "the real command passes the same check");
+});
+
 test("a cell holding a video card keeps the card through the rewrite and its undo", async () => {
   await open([["Wide", span("prop", "mug", "the mug") + " " + VIDEO]], [{ cat: "prop", name: "mug" }]);
   assert.match(held().rows[0].audioText, /video-embed-card/);

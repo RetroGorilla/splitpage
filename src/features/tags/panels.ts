@@ -43,6 +43,7 @@ import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/t
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
 import { renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
 import type { TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
+import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
 import { removeTag, renameTag } from "../../application/commands/production-actions.ts";
 import { rewrittenCopies } from "../../application/commands/document-edit.ts";
@@ -1546,9 +1547,18 @@ export function saveTagRename(key: string | null, renamed: string): string | nul
   return result;
 }
 
-function renameBlockedNotice(name: string, inner: { readonly cat: string; readonly name: string }): string {
-  const cat = TAG_CATEGORIES.find(c => c.id === inner.cat);
-  return "Not renamed: the new name must include " + inner.name + ", the " + (cat ? cat.label + " " : "") + "tag inside " + name + ".";
+function renameBlockedNotice(block: TagRenameBlock): string {
+  const cat = TAG_CATEGORIES.find(c => c.id === block.label.cat);
+  const label = cat ? cat.label + " " : "";
+  if (block.why === "inner") return "Not renamed: the new name must include " + block.label.name + ", the " + label + "tag inside " + block.other.name + ".";
+  const outer = "Not renamed: " + block.label.name + ", the " + label + "tag around " + block.other.name + ", ";
+  if (block.why === "taken") return outer + "would become " + block.to + ", which is already a " + label + "name.";
+  if (block.why === "long") return outer + "would get a name longer than 80 characters.";
+  return outer + "does not hold " + block.other.name + " in the same place in every mention, so its new name is unclear.";
+}
+
+function cascadeNotice(steps: readonly TagRenameStep[]): string {
+  return steps.map(step => "; " + step.from + " is now " + step.to).join("");
 }
 
 function renameOnce(key: string | null, renamed: string, quiet: boolean): { readonly key: string | null; readonly wrote: TypedWrite } {
@@ -1589,16 +1599,17 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   const blocked = changed ? null : (planned as TagRenamePlan | null)?.blocked ?? null;
   if (blocked) {
     wrote = "kept";
-    if (!quiet) p.notices.show(renameBlockedNotice(item.name, blocked), "warn");
+    if (!quiet) p.notices.show(renameBlockedNotice(blocked), "warn");
   }
   const updated = changed ? (planned as TagRenamePlan | null)?.updated ?? 0 : 0;
+  const cascade = changed ? (planned as TagRenamePlan | null)?.cascade ?? [] : [];
   const held = isHeld(wrote);
   if (held) (ports as TagPanelPorts).view.setTagRenaming(quiet ? renaming : key);
   else if (shared) (ports as TagPanelPorts).view.setTagRenaming(null);
   if (changed) {
     (ports as TagPanelPorts).undo.breakCoalescing();
     (ports as TagPanelPorts).notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
-      (updated ? " and updated " + updated + " mention" + (updated === 1 ? "" : "s") : "") +
+      (updated ? " and updated " + updated + " mention" + (updated === 1 ? "" : "s") : "") + cascadeNotice(cascade) +
       (shortened ? " — the merged notes were shortened." : ""), shortened ? "warn" : "ok");
   } else {
     p.view.setTagExpanded(previousExpanded);
