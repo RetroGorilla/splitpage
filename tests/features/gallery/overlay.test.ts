@@ -5,7 +5,7 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { setVideoThumbnail, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import type { ImageRef } from "../../../src/core/document/ports.ts";
 import type { GalleryOverlayPorts } from "../../../src/features/gallery/ports.ts";
-import { startGalleryOverlay as mountOverlay, closeGalleryOverlay, openGalleryOverlay } from "../../../src/features/gallery/overlay.ts";
+import { startGalleryOverlay as mountOverlay, announceGalleryEdit, closeGalleryOverlay, openGalleryOverlay } from "../../../src/features/gallery/overlay.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeActions, fakeDocument, fakeNotices, fakeOwnership, fakePreferenceChanges } from "../fakes.ts";
 
@@ -282,6 +282,95 @@ test("gallery overlay: Retry thumbnail gives a video a thumbnail that is already
   assert.deepEqual(shown, []);
   const more = doc.rows[0]?.["moreImages"] as { imageRef?: ImageRef }[];
   assert.equal(more[0]?.imageRef?.sha256, PICTURE.sha256);
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+const PICTURES: ImageRef[] = ["1", "2", "3", "4"].map((c) => ({ sha256: c.repeat(64), mime: "image/png", width: 40, height: 30 }));
+
+function undoableSetup(videosOnly = false) {
+  document.body.innerHTML = MODAL + '<div id="toast-host"><button class="toast-action">Undo</button></div>';
+  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", imageRef: PICTURES[0],
+    moreImages: [{ imageRef: PICTURES[1] }, { links: [{ href: "https://vimeo.com/2", poster: true }] }, { imageRef: PICTURES[2] },
+      { links: [{ href: "https://vimeo.com/4", poster: true }] }, { imageRef: PICTURES[3] }] }] },
+  fakeMigration(Object.fromEntries(PICTURES.map((p) => [p.sha256, p]))).ports);
+  const row = doc.rows[0] as unknown as Record<string, unknown>;
+  const entries: { readonly before: string }[] = [];
+  const notes = fakeNotices();
+  const ports: GalleryOverlayPorts = {
+    document: fakeDocument(doc).document,
+    notices: notes.notices,
+    ownership: fakeOwnership().ownership,
+    cells: { editGallery: (_rowId, label, edit) => {
+      const before = entries[entries.length - 1];
+      const saved = JSON.stringify(row);
+      const changed = !!edit(row as unknown as Parameters<typeof edit>[0]);
+      if (changed) entries.push({ before: saved });
+      announceGalleryEdit(label, before);
+      return { changed, held: false };
+    } },
+    undo: { breakCoalescing: () => {}, last: () => entries[entries.length - 1] ?? null, undo: () => {
+      const entry = entries.pop();
+      if (!entry) return;
+      for (const key of Object.keys(row)) Reflect.deleteProperty(row, key);
+      Object.assign(row, JSON.parse(entry.before));
+    } },
+    actions: fakeActions().actions,
+    changes: fakePreferenceChanges().changes,
+    pickPicture: () => {},
+    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
+    sessionVideos: { has: () => false, url: () => null },
+    sharedMedia: standaloneMedia,
+    desktop: () => false
+  };
+  const owner = mountOverlay(ports);
+  openGalleryOverlay("r1", videosOnly ? 2 : 0, videosOnly);
+  function clickToastAction(index = notes.shown.length - 1): void {
+    const toast = notes.shown[index];
+    assert.ok(toast?.action, "the toast has an action");
+    document.querySelector<HTMLElement>("#toast-host .toast-action")?.focus();
+    toast.action();
+  }
+  return { owner, shown: notes.shown, row, clickToastAction };
+}
+
+function focusedTile(): string | null {
+  const active = document.activeElement;
+  const modal = document.getElementById("gallery-modal");
+  return active && modal?.contains(active) && active.classList.contains("scene-gallery-grid-tile") ? active.getAttribute("data-slot") : null;
+}
+
+function selectedTile(): string | null | undefined {
+  return document.querySelector("#gallery-modal .scene-gallery-grid-tile.is-selected")?.getAttribute("data-slot");
+}
+
+test("gallery overlay: a toast's Undo used with the gallery open puts focus back on the tile the undo restored (#1894)", () => {
+  const { owner, shown, clickToastAction } = undoableSetup();
+  document.querySelector<HTMLElement>('#gallery-modal [data-slot="3"]')?.click();
+  press("remove");
+  assert.equal(shown[shown.length - 1]?.message, "Picture removed");
+  clickToastAction();
+  assert.equal(focusedTile(), "3", "focus is on the restored tile inside the dialog");
+  assert.equal(selectedTile(), "3");
+  document.activeElement?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  assert.equal(selectedTile(), "4", "the arrow keys work straight away");
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("gallery overlay: a toast's Undo that finds a later edit still returns focus to the current tile (#1894)", () => {
+  const { owner, shown, clickToastAction } = undoableSetup();
+  document.querySelector<HTMLElement>('#gallery-modal [data-slot="1"]')?.click();
+  press("remove");
+  const removed = shown.length - 1;
+  document.querySelector<HTMLElement>('#gallery-modal [data-slot="2"]')?.click();
+  press("cover");
+  assert.equal(shown[shown.length - 1]?.message, "Made the cover");
+  clickToastAction(removed);
+  assert.match(shown[shown.length - 1]?.message ?? "", /^Something else has changed since/);
+  assert.equal(focusedTile(), selectedTile());
+  assert.notEqual(focusedTile(), null);
   closeGalleryOverlay();
   owner.dispose();
 });
