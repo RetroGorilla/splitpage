@@ -826,6 +826,11 @@ not prose: the comment gate reads it, so a change to it runs the checks.
 `tools/test-ci-changes.mjs` fails if any file the comment gate reads would be
 classed as prose.
 
+`.github/workflows/nightly-windows.yml` runs the dev-target desktop smoke on
+`windows-latest` once a day and on demand, so the Windows-only groups (the OS
+key store, relay and sharing groups) run between releases. A failed run opens
+or comments on the issue "Nightly Windows desktop smoke failed".
+
 `.github/workflows/release.yml` builds the
 Windows installers from a tag. [ci.md](ci.md) explains the settings in the workflow files that the files themselves cannot.
 

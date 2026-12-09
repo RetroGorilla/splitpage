@@ -69,6 +69,26 @@ When a job fails, `mutants-fast-report` opens or comments on the issue "Nightly 
 | step `Run the failing suites again one at a time` | Runs only after a failure, on one lane, into `suites-alone`. It never changes the run's result: a suite that failed stays failed. It tells a suite that fails on its own from one that fails only beside three others on the runner's CPUs. |
 | steps `Keep the failing suites' output` and `Upload the failing suites' output` | The step log keeps only each suite's RESULT line. The `nightly-failures` artifact holds `failures.txt` and, for each run (`suites`, `suites-alone`), `summary.txt`, the failing suites' logs with each FAIL line and the screenshots those logs name. It is limited to the failing suites to stay small; the repository's artifact retention (3 days) applies. |
 
+## `.github/workflows/nightly-windows.yml`
+
+The Electron dev-target smoke on `windows-latest`, once a day and on demand
+(Actions ▸ Nightly Windows desktop smoke ▸ Run workflow). Pull request CI runs
+the smoke on Linux, where the Windows-only groups (the OS key store, relay
+owner setup, relay account enrolment, sharing a script and its tab restore,
+the desktop handoff startup queue) are skipped; before this workflow only a
+release build ran on Windows, and it runs no smoke. When the smoke fails,
+`report` opens or comments on the issue "Nightly Windows desktop smoke failed",
+the same way `mutants-fast-report` does in `nightly.yml`.
+
+| Where | Why |
+| --- | --- |
+| its own workflow, not a job in `nightly.yml` | It runs on a GitHub-hosted Windows runner, not on `CI_RUNNER`, and a run started by hand runs only the smoke, not the browser suites, mutants and root shards beside it. |
+| `smoke` job, `runs-on: windows-latest` | Windows on purpose: the groups it exists for skip everywhere else. It does not read `CI_RUNNER`, which names a Linux runner. |
+| `smoke` job, step `Install relay dependencies` | The relay account and sharing groups fork `tests/adapters/collab/native/server-process.ts`, which imports `collab-server/`'s packages. Without them the relay exits at once and those groups fail with `The test relay did not start`. |
+| `smoke` job, step `Desktop smoke (dev target)` | `bash` so `tee` keeps the whole log for the artifact while the step still fails with the smoke (the runner's `bash` sets `pipefail`). The smoke's last lines report the groups that ran (`GROUPS - n of m ran`), so a run cut short does not read as a full one. |
+| `smoke` job, `timeout-minutes: 60` | A full dev run, installs included, takes well under that; a hung Electron launch should not hold a runner for the default six hours. |
+| `report` job, `permissions` | The workflow default stays `contents: read`. Only this job, which runs no repository code, can write issues. |
+
 ## `.github/workflows/release.yml`
 
 The workflow builds what docs/RELEASING.md §3 publishes, from a `v*` tag, on a
