@@ -232,6 +232,30 @@ test("post selection uses its own bulk bar and the post column layout", () => {
   set.dispose();
 });
 
+test("post counts a pick the search hides as not shown, and the bulk action still marks it", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const vfx = byId("vfx");
+  h.shell.selectMode = true;
+  vfx.render(h.list, h.ctx);
+  click(h.list.querySelector('[data-select-key="vfx explosion"]'));
+  click(h.list.querySelector('[data-select-key="vfx title card"]'));
+  const bar = () => {
+    vfx.render(h.list, h.ctx);
+    h.bulkHost.replaceChildren();
+    vfx.renderBulkBar?.(h.bulkHost, { exitSelect: () => {} });
+    return h.bulkHost.querySelector(".sheet-bulk strong")?.textContent;
+  };
+  h.shell.query = "title";
+  assert.equal(bar(), "2 selected, 1 not shown");
+  click(h.bulkHost.querySelector('[data-bulk="have"]'));
+  assert.deepEqual(h.calls.at(-1), ["status-of", ["vfx explosion", "vfx title card"], "have"]);
+  assert.deepEqual(h.notShown, [1]);
+  h.shell.query = "";
+  assert.equal(bar(), "2 selected");
+  set.dispose();
+});
+
 test("dispose stops path clicks and inspector writes", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);

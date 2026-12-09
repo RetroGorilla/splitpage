@@ -260,27 +260,29 @@ export function createTagSheetTable(ports: TagSheetPorts, options: TagSheetTable
   });
 }
 
-export function bulkBarHtml(count: number): string {
-  return '<strong>' + count + ' selected</strong><span class="sheet-spacer"></span>' +
+export function bulkBarHtml(count: number, notShown = 0): string {
+  return '<strong>' + count + ' selected' + (notShown ? ', ' + notShown + ' not shown' : '') + '</strong><span class="sheet-spacer"></span>' +
     '<button type="button" class="sheet-button" data-bulk="have"' + (count ? "" : " disabled") + '>Mark Have it</button>' +
     '<button type="button" class="sheet-button" data-bulk="needed"' + (count ? "" : " disabled") + '>Needed</button>' +
     '<button type="button" class="sheet-button" data-bulk="done">Done</button>';
 }
 
-export function renderSheetBulkBar(ports: TagSheetPorts, table: TagSheetTable, host: HTMLElement, exitSelect: () => void, rerender: () => void): void {
+export function renderSheetBulkBar(ports: TagSheetPorts, table: TagSheetTable, host: HTMLElement, exitSelect: () => void, rerender: () => void,
+  shown: ReadonlySet<string> | null): void {
   const doc = host.ownerDocument;
   const bar = doc.createElement("div");
   bar.className = "sheet-bulk";
   const live = new Set(sheetEntries(ports).map(item => item.key));
   const keys = table.selected().filter(key => live.has(key));
-  bar.innerHTML = bulkBarHtml(keys.length);
+  const notShown = shown ? keys.filter(key => !shown.has(key)).length : 0;
+  bar.innerHTML = bulkBarHtml(keys.length, notShown);
   bar.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("[data-bulk]");
     if (!button) return;
     const what = button.dataset["bulk"];
     if (what === "done") { exitSelect(); return; }
     if (what !== "have" && what !== "needed") return;
-    ports.writers.setStatusOf(keys, what);
+    ports.writers.setStatusOf(keys, what, notShown);
     rerender();
   });
   host.append(bar);

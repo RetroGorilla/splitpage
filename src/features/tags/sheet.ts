@@ -100,6 +100,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     readonly add?: (form: HTMLFormElement) => boolean;
   }): TagSheetView {
     const sheet = table(label);
+    let shown: ReadonlySet<string> | null = null;
     let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
     if (opts.add) clearDrafts.push(() => { draft = null; });
     return {
@@ -111,6 +112,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
         const docId = ports.document.current()?.docId ?? null;
         if (draft && draft.docId !== docId) draft = null;
         const items = visible(ctx, opts.pool());
+        shown = new Set(items.map(item => item.key));
         const root = freshRoot(host, "tag-sheet-" + id);
         root.innerHTML = (items.length ? sheet.html(opts.groups(items), ctx) : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, opts.noun, opts.empty)) + '</div>') +
           (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(draft !== null) + '</div>' : "");
@@ -148,7 +150,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },
       onExitSelect: () => { sheet.clearSelection(); },
-      renderBulkBar: (host, bar) => { renderSheetBulkBar(ports, sheet, host, bar.exitSelect, nav.rerender); }
+      renderBulkBar: (host, bar) => { renderSheetBulkBar(ports, sheet, host, bar.exitSelect, nav.rerender, shown); }
     };
   }
 

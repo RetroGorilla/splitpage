@@ -101,6 +101,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
     clearDrafts.push(() => { draft = null; });
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
     const isAssets = spec.id === "assets";
+    let shown: ReadonlySet<string> | null = null;
     return {
       id: spec.id,
       label: spec.label,
@@ -112,6 +113,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
         if (draft && draft.docId !== (doc?.docId ?? null)) draft = null;
         const items = postItems().filter(item => (isAssets && item.key === ctx.inspectedId) ||
           (spec.keep(item) && mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query)));
+        shown = new Set(items.map(item => item.key));
         const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : "No matching post items or assets.";
         const root = host.ownerDocument.createElement("div");
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
@@ -161,7 +163,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },
       onExitSelect: () => { sheet.clearSelection(); },
-      renderBulkBar: (host, bar) => { renderSheetBulkBar(ports, sheet, host, bar.exitSelect, nav.rerender); }
+      renderBulkBar: (host, bar) => { renderSheetBulkBar(ports, sheet, host, bar.exitSelect, nav.rerender, shown); }
     };
   }
 

@@ -51,9 +51,10 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
   const calls: SheetCall[] = [];
   const done: RecordCommandRun = { changed: true, held: false };
   const drafts = new Map<string, string>();
+  const notShown: number[] = [];
   const writers: TagSheetWriters = {
     setStatus: (key, status) => { calls.push(["status", key, status]); },
-    setStatusOf: (keys, status) => { calls.push(["status-of", [...keys], status]); },
+    setStatusOf: (keys, status, hidden) => { calls.push(["status-of", [...keys], status]); notShown.push(hidden); },
     setOwner: (key, person) => { calls.push(["owner", key, person]); },
     setNotes: (key, text, resubmit) => { calls.push(["notes", key, text, resubmit ?? false]); },
     setPath: (key, text, resubmit) => { calls.push(["path", key, text, resubmit ?? false]); },
@@ -101,7 +102,7 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     closeInspector: () => { shell.closed++; shell.inspectedId = null; },
     render: () => { shell.renders++; }
   };
-  return { win, doc, document, ports, writers, calls, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
+  return { win, doc, document, ports, writers, calls, notShown, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
 }
 
 export function beatScope(label: string, ...rowIds: string[]): WorkspaceScope {

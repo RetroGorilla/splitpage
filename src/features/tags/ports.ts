@@ -38,7 +38,7 @@ export interface TagPanelMount extends TagPanelCommands {
 
 export interface TagSheetWriters {
   readonly setStatus: (key: string, statusId: string | null) => void;
-  readonly setStatusOf: (keys: readonly string[], statusId: string) => void;
+  readonly setStatusOf: (keys: readonly string[], statusId: string, notShown: number) => void;
   readonly setOwner: (key: string, personId: string) => void;
   readonly setNotes: (key: string, text: string, resubmit?: boolean) => void;
   readonly setPath: (key: string, text: string, resubmit?: boolean) => void;
