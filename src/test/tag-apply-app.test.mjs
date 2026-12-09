@@ -115,6 +115,19 @@ test("tagging Audio words as a differently named Prop writes the item's spelling
   assert.deepEqual(currentDocument().productionTags.map((t) => t.name), ["Blue mug"]);
 });
 
+test("the notice names the item's stored spelling when the typed name differs from it only in letter case", { timeout: 10000 }, () => {
+  load([["r1", "Maya picks up the cup. Another cup."]], [{ cat: "prop", name: "Blue mug" }]);
+  applyIn(audioCell(), textAt(audioCell(), "cup"), "prop", "blue MUG");
+  assert.match(notice(), /Labelled as Blue mug/);
+  assert.doesNotMatch(notice(), /blue MUG/);
+  load([["r1", "a cup and a Cup"]], [{ cat: "prop", name: "Blue mug" }]);
+  applyIn(audioCell(), textAt(audioCell(), "cup"), "prop", "BLUE mug", true);
+  assert.match(notice(), /Labelled 2 mentions of Blue mug/);
+  load([["r1", "the BLUE MUG here"]], [{ cat: "prop", name: "blue mug" }]);
+  applyIn(audioCell(), textAt(audioCell(), "BLUE MUG"), "prop", "BLUE MUG");
+  assert.match(notice(), /Labelled as blue mug/);
+});
+
 test("the sound twin: tagging Audio words as a differently named Music/SFX item keeps the words", () => {
   load([["r1", "Maya picks up the cup. Another cup."]], [{ cat: "sound", name: "Blue mug" }]);
   oneStep(() => applyIn(audioCell(), textAt(audioCell(), "cup"), "sound", "blue MUG"));

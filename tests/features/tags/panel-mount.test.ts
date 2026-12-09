@@ -139,7 +139,7 @@ function renameFixture(rows: readonly (readonly Run[])[], tags: readonly { cat: 
   };
   const mounted = startTagPanels(ports);
   const keyOf = (cat: string, name: string) => tagKey(cat, name);
-  return { doc, notices, ran, mounted, keyOf, shown: () => notices.shown.map(item => [item.message, item.kind]) };
+  return { doc, notices, ran, mounted, keyOf, prep: ports.view.prep, shown: () => notices.shown.map(item => [item.message, item.kind]) };
 }
 
 const tagged = (cat: string, name: string, text: string, inner?: string): Run => ({ text, marks: inner ? { tag: "t:" + cat + ":" + name, innerTags: [inner] } : { tag: "t:" + cat + ":" + name } });
@@ -183,6 +183,24 @@ test("renaming an inner item says which items around it were renamed too", () =>
     assert.deepEqual(h.shown(), [["Renamed to Maya Lopez and updated 1 mention; Maya's kitchen is now Maya Lopez's kitchen", "ok"]]);
     assert.deepEqual(h.ran.map(r => r.name), ["rename-tag"]);
   } finally { h.mounted.dispose(); }
+});
+
+test("Scene prep notes open on the item around a renamed inner item stay open on it under its new name", { timeout: 5000 }, () => {
+  const rows = [[tagged("location", "Maya's kitchen", "Maya", "t:cast:Maya"), tagged("location", "Maya's kitchen", "'s kitchen")]];
+  const tags = [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }];
+  const h = renameFixture(rows, tags);
+  try {
+    h.prep().toggleNotes(prepContext("beat:r0", h.keyOf("location", "Maya's kitchen")));
+    saveTagRename(h.keyOf("cast", "Maya"), "Maya Lopez");
+    assert.equal(h.prep().current().notes, prepContext("beat:r0", h.keyOf("location", "Maya Lopez's kitchen")));
+  } finally { h.mounted.dispose(); }
+  const refused = renameFixture(rows, [...tags, { cat: "location", name: "Mia's kitchen" }]);
+  try {
+    const open = prepContext("beat:r0", refused.keyOf("location", "Maya's kitchen"));
+    refused.prep().toggleNotes(open);
+    saveTagRename(refused.keyOf("cast", "Maya"), "Mia");
+    assert.equal(refused.prep().current().notes, open, "a refused rename leaves the open notes where they were");
+  } finally { refused.mounted.dispose(); }
 });
 
 test("an inner rename the item around it cannot follow is refused with a notice naming that item, and nothing is renamed", () => {

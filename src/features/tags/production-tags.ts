@@ -736,6 +736,7 @@ export function applyTag() {
   }
   const ctx = pendingTag;
   closeTagComposer();
+  const shown = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
 
   if (all) {
     (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
@@ -744,7 +745,7 @@ export function applyTag() {
       return allOccurrencesTagged(doc, phrase, cat, name).rewrites;
     }, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
     (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
-    (showToast as NonNullable<typeof showToast>)("Labelled " + n + " mention" + (n === 1 ? "" : "s") + " of " + name, "ok");
+    (showToast as NonNullable<typeof showToast>)("Labelled " + n + " mention" + (n === 1 ? "" : "s") + " of " + shown, "ok");
     return;
   }
 
@@ -764,7 +765,7 @@ export function applyTag() {
   if (!(readSession as NonNullable<typeof readSession>)(tagged).length) { (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn"); return; }
   (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-occurrence", tagged, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
-  (showToast as NonNullable<typeof showToast>)("Labelled as " + name, "ok");
+  (showToast as NonNullable<typeof showToast>)("Labelled as " + shown, "ok");
 }
 
 export function startProductionTags(ports: ProductionTagPorts) {
