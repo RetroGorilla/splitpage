@@ -80,7 +80,7 @@ test("paragraph fields round-trip in projects, while old files and every text/ta
   }
 });
 
-test("project Markdown's known paragraph limit: accepted table insertions and deletions reuse flags by position", async () => {
+test("project Markdown paragraph flags: accepted table insertions and deletions keep flags by text, falling back to position only within an edited gap", async () => {
   const source = migrateRows({ schema: 2, title: "Positions", paragraphsDecided: true,
     rows: [{ id: "a", audioText: "First" }, { id: "b", audioText: "Second", paragraphStart: true }, { id: "c", audioText: "Third" }] });
   const md = buildMarkdownProject(exportDocumentOf(source));
@@ -89,15 +89,22 @@ test("project Markdown's known paragraph limit: accepted table insertions and de
   const added = await applyMarkdownProject(parseMarkdownProject(inserted), {}, services);
   assert.equal(added.rows.length, 4);
   assert.equal(added.rows[1].audioText, "Inserted");
-  assert.equal(added.rows[1].paragraphStart, true);
+  assert.equal(added.rows[1].paragraphStart, undefined);
   assert.equal(added.rows[2].audioText, "Second");
-  assert.equal(added.rows[2].paragraphStart, undefined);
+  assert.equal(added.rows[2].paragraphStart, true);
   const removed = md.replace(/^\| 01 \|.*\n/m, "");
   const deleted = await applyMarkdownProject(parseMarkdownProject(removed), {}, services);
   assert.equal(deleted.rows.length, 2);
+  assert.equal(deleted.rows[0].audioText, "Second");
+  assert.equal(deleted.rows[0].paragraphStart, true);
   assert.equal(deleted.rows[1].audioText, "Third");
-  assert.equal(deleted.rows[1].paragraphStart, true);
+  assert.equal(deleted.rows[1].paragraphStart, undefined);
   assert.equal(deleted.paragraphsDecided, true);
+  const gapEdited = md.replace(/^\| 02 \|.*\n/m, "").replace(/^\| 03 \|.*$/m, "| 03 |  | Third rewritten | todo |");
+  const inGap = await applyMarkdownProject(parseMarkdownProject(gapEdited), {}, services);
+  assert.equal(inGap.rows.length, 2);
+  assert.equal(inGap.rows[1].audioText, "Third rewritten");
+  assert.equal(inGap.rows[1].paragraphStart, true);
 });
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
