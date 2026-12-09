@@ -200,7 +200,7 @@ test("merge review: a deleted beat whose other copy renamed a tag beside another
   const deleted = copy(base);
   deleted.rows.splice(1, 1);
   const edits: Record<string, (d: Doc & ValidatedDocument) => void> = {
-    "a second picture's file name": (d) => { (d.rows[1] as Row & { moreImages: { name: string }[] }).moreImages[0]!.name = "kitchen.png"; },
+    "a second picture's file name": (d) => { d.rows[1] = { ...d.rows[1], moreImages: [{ ...second, name: "kitchen.png" }] } as (typeof d.rows)[number]; },
     "a beat note": (d) => { d.comments.push({ id: "n1", rowId: "r1", field: "visualImage", anchorId: null, quotedText: "", body: "Reshoot this",
       author: "Sam", resolved: false, assignee: "", kind: "anchor", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", replies: [] }); },
     "a scene starting at the beat": (d) => { d.sections = [...(d.sections ?? []), { id: "s2", name: "Kitchen", firstSceneId: "r1" }]; },
