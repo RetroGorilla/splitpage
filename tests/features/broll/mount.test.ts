@@ -250,3 +250,17 @@ test("b-roll: stale connected controls and a missing panel block callbacks inclu
     assert.deepEqual(h.calls, []);
   } finally { owner.dispose(); h.win.close(); }
 });
+
+test("b-roll: Escape that clears the selection from outside the panel uses the press, so the panel stays open", () => {
+  const h = harness();
+  const owner = h.mount();
+  h.doc.body.insertAdjacentHTML("beforeend", '<input id="outside">');
+  try {
+    h.state.selected = true;
+    assert.equal(h.fire(h.el("outside"), "keydown", { key: "Escape" }).defaultPrevented, true);
+    assert.deepEqual(h.calls, ["clear-selection", "render"]);
+    h.calls.length = 0;
+    assert.equal(h.fire(h.el("outside"), "keydown", { key: "Escape" }).defaultPrevented, false);
+    assert.deepEqual(h.calls, []);
+  } finally { owner.dispose(); h.win.close(); }
+});

@@ -31,6 +31,19 @@ export function inFront(blockers: readonly Blocker[], screen: ScreenState): Bloc
   return IN_FRONT_FIRST.find((b) => screen[b] && blockers.includes(b));
 }
 
+const NEARER_THAN_A_SIDE_PANEL: readonly Blocker[] = Object.freeze(["loading", "dialog", "launcher", "tour", "newtab", "prompter", "shotlist"]);
+
+export interface SidePanelEscape {
+  readonly screen: ScreenState;
+  readonly used: boolean;
+  readonly composing: boolean;
+  readonly nearerOpen: boolean;
+}
+
+export function escapeClosesSidePanel(press: SidePanelEscape): boolean {
+  return !press.used && !press.composing && !press.nearerOpen && inFront(NEARER_THAN_A_SIDE_PANEL, press.screen) === undefined;
+}
+
 export function firstRefusal(screen: Availability, own: Availability): Availability {
   return screen.enabled ? own : screen;
 }

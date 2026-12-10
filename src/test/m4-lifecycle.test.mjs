@@ -147,6 +147,7 @@ const APP_LIFETIME_LISTENERS = [
   "document:dragstart",
   "document:drop",
   "document:focusin",
+  "document:focusout",
   "document:input",
   "document:keydown",
   "document:mousedown",

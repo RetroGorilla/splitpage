@@ -1,9 +1,12 @@
 import { createViewLifetime } from "../common/view-lifetime.ts";
-import { inFront } from "../../application/screen.ts";
+import { escapeClosesSidePanel, inFront } from "../../application/screen.ts";
 import type { ScreenState } from "../../application/screen.ts";
+import { SIDE_PANEL_IDS } from "../../application/preferences/panel-widths.ts";
 import { writerFocusTarget } from "../common/writer-focus.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
+
+const SCRIPT_SURFACE = "#rows .cell-editable, #writer-doc";
 
 export interface OverlayPorts {
   readonly screen: () => ScreenState;
@@ -12,7 +15,8 @@ export interface OverlayPorts {
   readonly clearProductionSelection: () => void;
   readonly renderProduction: () => void;
   readonly closeCommentComposer: (cancelled: boolean) => void;
-  readonly closeCommentsPanel: () => void;
+  readonly closeSidePanel: (id: string) => void;
+  readonly findOpen: () => boolean;
   readonly writerOpen: () => boolean;
   readonly paintingScreen: () => boolean;
   readonly hasTagGhost: () => boolean;
@@ -36,10 +40,35 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
   const life = createViewLifetime(win, () => true);
   const { listen } = life;
   const stages = new Set<string>();
+  let scriptSpot: { readonly cell: HTMLElement; readonly range: Range | null } | null = null;
   function stage(name: string, install: () => void): void {
     if (!life.active() || stages.has(name)) return;
     stages.add(name);
     install();
+  }
+  function openSidePanel(): HTMLElement | null {
+    for (const id of SIDE_PANEL_IDS) {
+      const panel = doc.getElementById(id);
+      if (panel && !panel.hidden) return panel;
+    }
+    return null;
+  }
+  function backToScript(): void {
+    const spot = scriptSpot;
+    if (!spot || !spot.cell.isConnected) return;
+    ports.focus(spot.cell);
+    if (!spot.range || !spot.cell.contains(spot.range.startContainer)) return;
+    const selection = win.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(spot.range);
+  }
+  life.release(() => { scriptSpot = null; });
+  function holdsTypedText(panel: HTMLElement, target: EventTarget | null): boolean {
+    const field = target as HTMLElement | null;
+    if (!field || typeof field.nodeType !== "number" || !panel.contains(field)) return false;
+    if (field.matches?.("input, textarea")) return (field as HTMLInputElement).value.trim() !== "";
+    const box = field.closest?.('[contenteditable="true"], [contenteditable=""]');
+    return !!box && panel.contains(box) && (box.textContent ?? "").trim() !== "";
   }
   listen(doc, "mousedown", function (e) {
     if (!e.target?.closest?.(".row-menu-wrap")) ports.closeRowMenus();
@@ -59,8 +88,26 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
           ports.renderProduction();
           return;
         }
-        if (doc.getElementById("comment-modal")?.hidden === false) ports.closeCommentComposer(true);
-        else if (doc.getElementById("comments-panel")?.hidden === false) ports.closeCommentsPanel();
+        if (doc.getElementById("comment-modal")?.hidden === false) { ports.closeCommentComposer(true); return; }
+        const panel = openSidePanel();
+        if (!panel || !escapeClosesSidePanel({
+          screen: ports.screen(),
+          used: e.defaultPrevented,
+          composing: e.isComposing,
+          nearerOpen: ports.findOpen() || doc.getElementById("tagging-help")?.hidden === false || !!e.target?.closest?.(".toast") ||
+            holdsTypedText(panel, e.target)
+        })) return;
+        e.preventDefault();
+        const fromPanel = panel.contains(doc.activeElement);
+        ports.closeSidePanel(panel.id);
+        if (fromPanel) backToScript();
+      });
+      listen(doc, "focusout", function (e) {
+        const cell = e.target?.closest?.<HTMLElement>(SCRIPT_SURFACE);
+        if (!cell) return;
+        const selection = win.getSelection();
+        const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+        scriptSpot = { cell, range: range && cell.contains(range.startContainer) ? range.cloneRange() : null };
       });
     }),
     mountWriterBar: () => stage("writer-bar", () => {
