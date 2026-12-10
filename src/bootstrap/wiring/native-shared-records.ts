@@ -19,7 +19,7 @@ import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/doc
 import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
-import { compressImageFile } from "../../features/rows/beat-media.ts";
+import { compressImageFile } from "../../features/common/image-compress.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
