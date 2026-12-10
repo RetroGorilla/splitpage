@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
+import "../../../../src/test/_project-file-services-started.mjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
 import { startSharedPictures } from "../../../../src/adapters/collab/native/shared-pictures.ts";
 import { IDLE_COLLABORATION_SNAPSHOT } from "../../../../src/application/collaboration/state.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import { createBlobStore, createMemoryBlobBackend } from "../../../../src/adapters/storage/blob-store.ts";
-import { fileImagesMissing } from "../../../../src/adapters/formats/project-file.ts";
+import { buildSplitpageFile, fileImagesMissing } from "../../../../src/adapters/formats/project-file.ts";
+import { blobStore, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { buildExportDocument } from "../../../../src/core/document/export-document.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { enterSharedDocument } from "../../../../src/core/migrate.ts";
 import { NAME, serverHarness } from "./server-harness.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
+import { convertedScript, joinedScript } from "./helpers.ts";
 
 const png = Uint8Array.from(Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
@@ -93,6 +97,39 @@ function localStore() {
   store.setBackend({ ...createMemoryBlobBackend(), persistent: true });
   return store;
 }
+
+test("a guest tracks and requires a packaging thumbnail, and its saved copy inlines the picture", { timeout: 5000 }, async t => {
+  const cover = Uint8Array.from([...png, 0]);
+  const coverRef = imageRecordOf(cover);
+  assert.ok(coverRef);
+  const document = migrateRows({
+    schema: 2, title: "T", docId: "d", rev: 0, rows: [{ id: "R1", audioText: "Hello", visualText: "" }],
+    comments: [], people: [], productionTags: [], brollShots: [],
+    packaging: { thumbnails: [{ id: "T1", imageRef: coverRef, name: "Cover", note: "", layers: {} }], titles: [], pairs: [] }
+  });
+  const owner = convertedScript(document, 1), guest = joinedScript(owner, 2);
+  t.after(() => { owner.doc.destroy(); guest.doc.destroy(); });
+  const references = guest.reader.pictureReferences();
+  assert.deepEqual(references.required, [coverRef.sha256]);
+  assert.deepEqual(references.tracked, [coverRef.sha256]);
+
+  setBackend({ ...createMemoryBlobBackend(), persistent: true });
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => new Response(cover.slice(), { status: 200 }));
+  const worker = startSharedPictures(http, blobStore, () => {});
+  t.after(worker.stop);
+  worker.track(references.tracked);
+  for (let i = 0; i < 250 && !worker.ready(references.required); i++) await delay(10, undefined, { signal: t.signal });
+  assert.ok(worker.ready(references.required));
+  const captured = buildExportDocument(enterSharedDocument(guest.reader.document()), "2026-01-01T00:00:00Z", {
+    production: [], commentNumbers: {}, broll: []
+  });
+  assert.deepEqual(fileImagesMissing(captured), []);
+  const saved = JSON.parse(buildSplitpageFile(captured)) as { packaging: { thumbnails: Record<string, unknown>[] } };
+  const thumbnail = saved.packaging.thumbnails[0];
+  assert.ok(thumbnail);
+  assert.match(String(thumbnail.visualImage), /^data:image\/png;base64,/);
+  assert.equal(thumbnail.imageRef, undefined);
+});
 
 test("only positive relay picture evidence survives the transfer, and reconnect clears it", { timeout: 5000 }, async t => {
   const store = localStore();
