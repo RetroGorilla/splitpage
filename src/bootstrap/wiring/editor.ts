@@ -1,5 +1,5 @@
 import { galleryFullText } from "../../core/document/gallery.ts";
-import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../features/common/tag-completion-keys.ts";
+import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
 import { syncAnchorResolvedClasses } from "../../features/common/comment-anchors.ts";
@@ -109,7 +109,6 @@ import { externalLinks } from "./ports/desktop.ts";
 import { sharedGalleryCommands } from "./ports/shared-commands.ts";
 import { IS_MAC } from "../../features/common/key-chips.ts";
 import {
-  acceptTagGhost,
   acceptUntaggedMention,
   hideTagGhost,
   hideUntaggedPrompt,
@@ -117,6 +116,7 @@ import {
   scheduleProductionRefresh,
   scheduleUntaggedScan,
   tagGhost,
+  tagGhostKeys,
   untaggedSuggestion,
   updateTagGhost,
   updateUntaggedPrompt
@@ -286,7 +286,8 @@ const editorToolbarPorts: EditorToolbarPorts = {
 
 const caretToolbarPorts: CaretToolbarPorts = {
   chromeBottom: function () { return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0; },
-  narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; }
+  narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; },
+  typedListOpen: function () { return !!tagGhost; }
 };
 
 export function mountToolbarFeature(): ReturnType<typeof mountEditorToolbar> {
@@ -871,11 +872,7 @@ export function onRootKeydown(e: KeyboardEvent): void {
   if (currentWhoList()?.keydown(e, cellEl)) { hideTagGhost(); return; }
   if (!e.isComposing && e.keyCode !== 229) {
     const plainTag = currentPlainTags();
-    const ghost = shownTagGhost();
-    if (e.key === "Escape" && ghost?.cellEl === cellEl) {
-      e.preventDefault(); e.stopPropagation(); hideTagGhost(); return;
-    }
-    if (acceptGhostOnTab(e, ghost?.cellEl === cellEl, acceptTagGhost)) return;
+    if (typedTagListKeydown(e, shownTagGhost()?.cellEl === cellEl, tagGhostKeys)) return;
     if (plainTag && plainTag.isOpen(cellEl) && plainTagKeydown(e, plainTag, hideTagGhost)) return;
     if (((e.key === "Escape" && (plainTag?.finishEditing(cellEl, true) || plainTag?.finishEditing())) ||
       (e.key === "Enter" && plainTag?.finishEditing(cellEl)))) { e.preventDefault(); e.stopPropagation(); return; }

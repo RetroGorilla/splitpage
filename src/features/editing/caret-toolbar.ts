@@ -26,6 +26,7 @@ export type ToolbarSignal<C> =
 export interface CaretToolbarPorts {
   readonly chromeBottom: () => number;
   readonly narrow: () => boolean;
+  readonly typedListOpen: () => boolean;
 }
 
 export interface CaretToolbarMount {
@@ -159,7 +160,9 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
 
   function onKeyDown(e: Event): void {
     if (typing === null) return;
-    settle(typingAfter(typing, { kind: "key", key: (e as KeyboardEvent).key }));
+    const key = (e as KeyboardEvent).key;
+    if ((key === "ArrowUp" || key === "ArrowDown") && ports.typedListOpen()) return;
+    settle(typingAfter(typing, { kind: "key", key }));
   }
 
   function onMouseDown(): void {

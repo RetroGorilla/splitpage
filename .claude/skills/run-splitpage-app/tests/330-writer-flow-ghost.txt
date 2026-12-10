@@ -7,7 +7,7 @@ wait W.on()
 eval W.place({anchor:{kind:'beat',rowId:'b',offset:5},head:{kind:'beat',rowId:'b',offset:5}})
 press [Cam
 expect document.getElementById('tag-ghost').classList.contains('is-visible')
-expect document.getElementById('tag-ghost').textContent === 'era'
+expect document.querySelector('#tag-ghost .tag-field-row.is-on .tag-sample').textContent === 'Camera'
 eval W.fullRender()
 expect document.getElementById('tag-ghost').classList.contains('is-visible')
 key Tab
@@ -22,7 +22,7 @@ expect document.getElementById('tag-ghost').classList.contains('is-visible')
 eval W.outsideEdit('b','Next [Cam tail')
 expect W.selection().head.rowId === 'b' && W.selection().head.offset === 9
 expect document.getElementById('tag-ghost').classList.contains('is-visible')
-eval document.getElementById('tag-ghost').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}))
+eval document.querySelector('#tag-ghost .tag-field-row.is-on').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}))
 expect F.state().rows[1].audioText.includes('data-tag-name="Camera"') && F.state().rows[1].audioText.endsWith(' tail')
 expect W.check().length === 0
 eval W.place({anchor:{kind:'beat',rowId:'b',offset:16},head:{kind:'beat',rowId:'b',offset:16}})
@@ -32,7 +32,18 @@ key Escape
 eval document.dispatchEvent(new Event('selectionchange')); true
 expect W.on() && !document.getElementById('tag-ghost').classList.contains('is-visible')
 press e
+expect !document.getElementById('tag-ghost').classList.contains('is-visible')
+press  [Cam
 expect document.getElementById('tag-ghost').classList.contains('is-visible')
+key Enter
+expect F.state().rows.length === 2 && F.state().rows[1].audioText.split('data-tag-name="Camera"').length === 3
+expect !document.getElementById('tag-ghost').classList.contains('is-visible')
+press  [Cam
+key ArrowDown
+expect document.querySelector('#tag-ghost .tag-field-row.is-on').classList.contains('tag-field-new')
+key Enter
+expect F.state().rows.length === 2 && F.state().productionTags.some(function(t){return t.cat==='prop'&&t.name==='Cam';})
+expect W.check().length === 0
 
 eval W.place({anchor:{kind:'beat',rowId:'a',offset:0},head:{kind:'beat',rowId:'a',offset:0}})
 expect !document.getElementById('tag-ghost').classList.contains('is-visible')

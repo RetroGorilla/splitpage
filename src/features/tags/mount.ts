@@ -21,7 +21,7 @@ export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButt
   readonly clickProductionOutline: (e: MouseEvent) => boolean;
   readonly changeProductionOutline: (target: HTMLElement) => void;
   readonly revealProductionItem: (rowId: string | null, key: string) => void;
-  readonly acceptTagGhost: () => void;
+  readonly acceptTagGhost: (index: number) => void;
   readonly acceptUntaggedMention: () => void;
   readonly armBulkDelete: () => void;
   readonly clearProductionSelection: () => void;
@@ -195,7 +195,8 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
   const ghostEl = doc.getElementById("tag-ghost");
   if (ghostEl) listen(ghostEl, "pointerdown", function (e) {
     e.preventDefault();
-    ports.acceptTagGhost();
+    const row = e.target.closest(".tag-field-row");
+    if (row) ports.acceptTagGhost(Number(row.getAttribute("data-index")));
   });
   const openHintEl = doc.getElementById("tag-open-hint");
   if (openHintEl) listen(openHintEl, "pointerdown", function (e) {

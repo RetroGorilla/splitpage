@@ -56,15 +56,15 @@ expect F.state().productionTags.find(function(t){return t.id==='t_rain';}).notes
 expect F.state().productionTags.find(function(t){return t.id==='t_umbrella';}).status === 'have'
 click #btn-write
 wait W.on()
-eval window.ghost=()=>document.getElementById('tag-ghost'); var p={kind:'beat',rowId:'r6',offset:6}; W.place({anchor:p,head:p})
+eval window.ghost=()=>document.getElementById('tag-ghost'); window.on=()=>{var r=document.querySelector('#tag-ghost .tag-field-row.is-on .tag-sample');return r?r.textContent:'';}; var p={kind:'beat',rowId:'r6',offset:6}; W.place({anchor:p,head:p})
 press [umb
-wait ghost().classList.contains('is-visible') && ghost().textContent === 'rella'
+wait ghost().classList.contains('is-visible') && on() === 'umbrella'
 eval W.openVisual('r6'); window.v=function(){return document.querySelector('.wr-flow-visual-text');}; window.__tabDiag=null; window.__onTab=function(e){ if(e.key!=='Tab') return; window.removeEventListener('keydown',window.__onTab,true); var g=document.getElementById('tag-ghost'), og=document.getElementById('tag-open-ghost'), oh=document.getElementById('tag-open-hint'), a=document.activeElement, s=getSelection(), n=s&&s.anchorNode, el=v(); window.__tabDiag={ ghost:!!(g&&g.classList.contains('is-visible')), ghostText:g?g.textContent:'', openGhost:!!(og&&og.classList.contains('is-visible')), openHint:!!(oh&&oh.classList.contains('is-visible')), focus:a?(a.id||a.className||a.tagName):null, focusInV:!!(el&&a&&el.contains(a)), caret:s&&s.rangeCount?{offset:s.anchorOffset,collapsed:s.isCollapsed,node:n?n.nodeName:null,inV:!!(el&&n&&el.contains(n)),text:n&&n.nodeType===3?n.nodeValue:null}:null, kw:el?kw(el):false, vText:el?clean(el):null }; }; window.addEventListener('keydown',window.__onTab,true); true
 wait document.activeElement === v() && !ghost().classList.contains('is-visible')
 press sfx: rain on [umb
-wait document.getElementById('tag-ghost').classList.contains('is-visible') && document.getElementById('tag-ghost').textContent === 'rella'
+wait document.getElementById('tag-ghost').classList.contains('is-visible') && on() === 'umbrella'
 eval document.dispatchEvent(new Event('selectionchange'))
-expect document.activeElement === v() && ghost().classList.contains('is-visible') && ghost().textContent === 'rella'
+expect document.activeElement === v() && ghost().classList.contains('is-visible') && on() === 'umbrella'
 key Tab
 eval 'tab1 ' + JSON.stringify(window.__tabDiag)
 expect kw(v()) && v().querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
@@ -78,16 +78,19 @@ expect v().querySelector('[data-tag-cat="prop"]') !== null && !kw(v())
 expect clean(v()) === 'sfx: rain on umbrella'
 eval document.querySelector('.wr-flow-visual-close').click(); W.openVisual('r8')
 press [umb
-wait ghost().classList.contains('is-visible') && ghost().textContent === 'rella'
+wait ghost().classList.contains('is-visible') && on() === 'umbrella'
 key Escape
 expect document.activeElement === v() && !ghost().classList.contains('is-visible')
 press r
-wait ghost().classList.contains('is-visible') && ghost().textContent === 'ella'
+sleep 200
+expect !ghost().classList.contains('is-visible') && clean(v()) === '[umbr'
+press  [umb
+wait ghost().classList.contains('is-visible') && on() === 'umbrella'
 click .wr-flow-visual-close
 expect document.activeElement !== v() && !ghost().classList.contains('is-visible')
 eval W.openVisual('r9')
 press [umb
-wait ghost().classList.contains('is-visible') && ghost().textContent === 'rella'
+wait ghost().classList.contains('is-visible') && on() === 'umbrella'
 key ArrowLeft
 wait document.activeElement === v() && getSelection().isCollapsed && getSelection().anchorOffset === 3
 wait !ghost().classList.contains('is-visible')

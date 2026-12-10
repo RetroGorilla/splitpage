@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareTagSuggestions, rankTagSuggestions, tagMatchGroup, tagPickOutcome } from "../../../src/core/production/tag-field.ts";
+import { compareTagSuggestions, rankTagSuggestions, tagMatchGroup, tagPickOutcome, typedTagList } from "../../../src/core/production/tag-field.ts";
 
 type Item = { cat: string; name: string; mentions: number; recent?: number };
 
@@ -58,4 +58,31 @@ test("each outcome kind: same words, letter case only, rewrite, and words that s
 test("a Music/SFX twin of a ruled item never rewrites", () => {
   assert.equal(tagPickOutcome("Kettle whistle", "prop", "kettle"), "rewrite");
   assert.equal(tagPickOutcome("Kettle whistle", "sound", "kettle"), "free");
+});
+
+const shown = (list: ReturnType<typeof typedTagList<Item>>) =>
+  list.rows.map((row, i) => (i === list.hi ? ">" : "") + (row.kind === "item" ? row.item.name : "new " + row.name));
+
+test("the typed list ranks like the field, highlights the first item and ends with a New row", () => {
+  const items = [item("prop", "smugness"), item("prop", "blue mug", 2), item("prop", "mug rack")];
+  assert.deepEqual(shown(typedTagList(items, "mug", 6)), [">blue mug", "mug rack", "smugness", "new mug"]);
+  assert.deepEqual(shown(typedTagList(items, "blu", 6)), [">blue mug", "new blu"]);
+});
+
+test("the typed list highlights an exact name, letter case aside, and then has no New row", () => {
+  const items = [item("prop", "Blue mug rack", 3), item("prop", "Blue Mug")];
+  assert.deepEqual(shown(typedTagList(items, "blue  mug", 6)), [">Blue Mug", "Blue mug rack"]);
+});
+
+test("the typed list with no match is only the New row, highlighted, with the typed words trimmed", () => {
+  assert.deepEqual(shown(typedTagList([item("prop", "kettle")], "coffee grinder ", 6)), [">new coffee grinder"]);
+  assert.deepEqual(shown(typedTagList([], "x", 6)), [">new x"]);
+});
+
+test("the typed list is empty when nothing is typed, and keeps the limit before its New row", () => {
+  assert.deepEqual(typedTagList([item("prop", "cup", 2)], " ", 6), { rows: [], hi: -1 });
+  const many = Array.from({ length: 9 }, (_, i) => item("gear", "lens " + i, i));
+  const list = typedTagList(many, "len", 6);
+  assert.equal(list.rows.length, 7);
+  assert.deepEqual(list.rows[6], { kind: "new", name: "len" });
 });

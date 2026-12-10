@@ -7,16 +7,24 @@ import type { TextSpan } from "../../core/text/edits.ts";
 import type { DeepReadonly, DocumentView, Stamp } from "../../application/session/document-session.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 
-type TagShortcut = { open: string; close: string; cat: string; inner?: true };
+type TagShortcut = { open: string; close: string; cat: TagCategoryId; inner?: true };
 type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">;
-type TagGhostState = { cellEl: Element; node: Text; openAt: number; offset: number; phrase: string; entry: TagCompletion };
+type TagListItem = { name: string; mentions: number; recent: number };
+type TagGhostState = {
+  cellEl: Element; node: Text; openAt: number; offset: number; phrase: string;
+  cat: TagCategoryId; rows: readonly TypedTagRow<TagListItem>[]; hi: number; caret: DOMRect
+};
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
 type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion>; boundedInPattern: boolean };
 type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
   (...args: TagReadonlyArgs<Parameters<TagProductionOwner[K]>>) => ReturnType<TagProductionOwner[K]>;
-import { plainTagOpen } from "./plain-tags.ts";
+import { plainTagOpen, tagPickMemory } from "./plain-tags.ts";
+import { tagListItemHtml, tagListMentions, tagListNameHtml, tagListNewHtml } from "./tag-field.ts";
+import type { TypedTagListKeys } from "../common/tag-completion-keys.ts";
+import type { TypedTagRow } from "../../core/production/tag-field.ts";
+import type { TagCategoryId } from "../../core/document/tags.ts";
 import { isInsideProtectedTagOrLink, isInsideTagOrLink } from "../common/dom.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { domToPos } from "../common/cell-dom.ts";
@@ -24,8 +32,8 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { domRangeFor } from "../common/find-dom.ts";
 import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
-import { isRuledTagCategory } from "../../core/document/tags.ts";
-import { compareTagSuggestions } from "../../core/production/tag-field.ts";
+import { isRuledTagCategory, registryKey } from "../../core/document/tags.ts";
+import { compareTagSuggestions, typedTagList } from "../../core/production/tag-field.ts";
 import {
   bulkTagCell as bulkTagCellWith,
   collectTagsFromRows as collectTagGroups,
@@ -325,6 +333,9 @@ function tagTextRange(cellEl: Element, node: Text, a: number, b: number, text: s
 }
 
 export let tagGhost: TagGhostState | null = null;
+let dismissedWrap: { cellEl: Element; openAt: number; before: string } | null = null;
+
+const TYPED_LIST_LIMIT = 6;
 
 function tagGhostEl() { return document.getElementById("tag-ghost"); }
 
@@ -334,20 +345,57 @@ export function hideTagGhost() {
   if (el) el.classList.remove("is-visible");
 }
 
+export function dismissTagGhost() {
+  const g = tagGhost;
+  if (g) dismissedWrap = { cellEl: g.cellEl, openAt: g.openAt, before: g.node.data.slice(0, g.openAt + 1) };
+  hideTagGhost();
+}
+
+// why: the Writer repaints a beat while typing, so a dismissed wrap is found again by its place, not its nodes
+function isDismissedWrap(cellEl: Element, node: Text, openAt: number) {
+  const d = dismissedWrap;
+  if (!d || d.openAt !== openAt || d.before !== node.data.slice(0, openAt + 1)) return false;
+  const id = cellEl.getAttribute("data-id");
+  return d.cellEl === cellEl ||
+    (id !== null && d.cellEl.getAttribute("data-id") === id && d.cellEl.getAttribute("data-field") === cellEl.getAttribute("data-field"));
+}
+
 function tagCompletionBeats(a: TagCompletion, b: TagCompletion | null | undefined) {
   return !b || compareTagSuggestions({ name: a.name, mentions: a.mentions.length }, { name: b.name, mentions: b.mentions.length }) < 0;
 }
 
-function bestTagCompletion(phrase: string, preferCat: string): TagCompletion | null {
-  const needle = phrase.toLowerCase();
-  let inCat: TagCompletion | null = null, anyCat: TagCompletion | null = null;
-  productionEntries().forEach(function (t) {
-    if (t.name.toLowerCase().indexOf(needle) !== 0) return;
-    if (t.name.length <= phrase.length) return;
-    if (t.cat.id === preferCat && tagCompletionBeats(t, inCat)) inCat = t;
-    if (tagCompletionBeats(t, anyCat)) anyCat = t;
+function typedListItems(cat: TagCategoryId): TagListItem[] {
+  const recent = tagPickMemory().recent;
+  return productionEntries().filter(function (t) { return t.cat.id === cat; }).map(function (t) {
+    return { name: t.name, mentions: t.mentions.length, recent: recent.get(registryKey(cat, t.name)) ?? 0 };
   });
-  return inCat || anyCat;
+}
+
+function typedListHtml(g: TagGhostState) {
+  const label = escapeHtml(tagCategory(g.cat)?.label ?? "");
+  const rows = g.rows.map(function (row, i) {
+    return row.kind === "item"
+      ? tagListItemHtml(i, i === g.hi, g.cat, tagListNameHtml(g.cat, row.item.name, g.phrase), tagListMentions(row.item.mentions))
+      : tagListNewHtml(i, i === g.hi, tagCategory(g.cat)?.label ?? "", row.name);
+  }).join("");
+  const on = g.rows[g.hi];
+  const outcome = on?.kind === "item"
+    ? 'Enter inserts <span class="tag-sample" data-tag-cat="' + g.cat + '">' + escapeHtml(on.item.name) + "</span> as " + label + "."
+    : "Enter adds a new " + label + " <em>" + escapeHtml(on?.name ?? "") + "</em> and inserts it.";
+  const close = (TAG_SHORTCUTS.find(function (r) { return r.cat === g.cat; }) as TagShortcut).close;
+  const keys = ["<kbd>↑</kbd><kbd>↓</kbd> choose", "<kbd>Enter</kbd> or <kbd>Tab</kbd> tag",
+    "<kbd>" + escapeHtml(close) + "</kbd> keep what you typed", "<kbd>Esc</kbd> close the list"];
+  return '<ul class="tag-field-list" role="listbox">' + rows + '</ul><div class="tag-field-foot"><div class="tag-field-outcome">' + outcome +
+    '</div><div class="tag-field-keys">' + keys.map(function (k) { return "<span>" + k + "</span>"; }).join("") + "</div></div>";
+}
+
+function placeTypedList(el: HTMLElement, caret: DOMRect) {
+  const width = el.offsetWidth, height = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(caret.left - 10, window.innerWidth - width - 8)) + "px";
+  let top = caret.bottom + 4;
+  if (top + height > window.innerHeight - 8 && caret.top - height - 4 > 8) top = caret.top - height - 4;
+  el.style.top = Math.max(8, top) + "px";
+  el.toggleAttribute("data-above", top < caret.top);
 }
 
 export function updateTagGhost(cellEl: Element) {
@@ -369,43 +417,54 @@ export function updateTagGhost(cellEl: Element) {
       baseIsSpace(Array.from(node.data.slice(openAt + 1, offset))))) rule = undefined;
     if (rule) break;
   }
-  if (!rule) return;
+  if (!rule || !isDismissedWrap(cellEl, node, openAt)) dismissedWrap = null;
+  if (!rule || dismissedWrap) return;
   const phrase = node.data.slice(openAt + 1, offset);
-  if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
+  if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase) || !WORD_CHAR.test(Array.from(phrase)[0] as string)) return;
 
-  const entry = bestTagCompletion(phrase, (rule as TagShortcut).cat);
-  if (!entry) return;
-
+  const list = typedTagList(typedListItems(rule.cat), phrase, TYPED_LIST_LIMIT);
   const rect = range.getClientRects()[0];
-  if (!rect) return;
   const el = tagGhostEl();
-  if (!el) return;
-  const cs = getComputedStyle(cellEl);
-  el.style.font = cs.font;
-  el.style.left = rect.right + "px";
-  el.style.top = rect.top + "px";
-  el.style.lineHeight = cs.lineHeight;
-  el.innerHTML = escapeHtml(entry.name.slice(phrase.length)) +
-    (entry.cat.id === (rule as TagShortcut).cat ? "" :
-      '<span class="tag-ghost-cat">' + escapeHtml(entry.cat.label) + '</span>');
+  if (!list.rows.length || !rect || !el) return;
+  tagGhost = { cellEl: cellEl, node: node, openAt: openAt, offset: offset, phrase: phrase, cat: rule.cat, rows: list.rows, hi: list.hi, caret: rect };
+  el.innerHTML = typedListHtml(tagGhost);
   el.classList.add("is-visible");
-
-  tagGhost = { cellEl: cellEl, node: node, openAt: openAt, offset: offset, phrase: phrase, entry: entry };
+  placeTypedList(el, rect);
 }
 
-export function acceptTagGhost() {
+export function moveTagGhost(step: number) {
+  const g = tagGhost, el = tagGhostEl();
+  if (!g || !el || !g.rows.length) return;
+  g.hi = (g.hi + step + g.rows.length) % g.rows.length;
+  el.innerHTML = typedListHtml(g);
+  placeTypedList(el, g.caret);
+}
+
+export function acceptTagGhost(index?: number) {
   const g = tagGhost;
   if (!g) return false;
   const sel = (window.getSelection() as Selection);
   if (!sel.rangeCount || !sel.isCollapsed) { hideTagGhost(); return false; }
   const r = sel.getRangeAt(0);
   if (r.startContainer !== g.node || r.startOffset !== g.offset) { hideTagGhost(); return false; }
+  const row = g.rows[index ?? g.hi];
+  if (!row) return false;
 
   hideTagGhost();
-  tagTextRange(g.cellEl, g.node, g.openAt, g.offset, g.entry.name, g.entry.cat.id, g.entry.name);
+  const name = row.kind === "item" ? row.item.name : row.name;
+  tagTextRange(g.cellEl, g.node, g.openAt, g.offset, name, g.cat, name);
+  const memory = tagPickMemory();
+  memory.lastCat = g.cat;
+  memory.recent.set(registryKey(g.cat, name), Date.now());
   announceTagged();
   return true;
 }
+
+export const tagGhostKeys: TypedTagListKeys = {
+  move: moveTagGhost,
+  accept: function () { return acceptTagGhost(); },
+  dismiss: dismissTagGhost
+};
 
 const UNTAGGED_HL = "splitpage-untagged";
 let untaggedList: UntaggedMention[] = [];
@@ -754,6 +813,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
       } finally {
         iconStyle.remove();
         hideTagGhost();
+        dismissedWrap = null;
         hideUntaggedPrompt();
         taggedListeners = [];
         untaggedList = [];

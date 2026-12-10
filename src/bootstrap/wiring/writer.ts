@@ -1,4 +1,4 @@
-import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../features/common/tag-completion-keys.ts";
+import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { startWriter } from "../../features/writer/writer.ts";
 import { writerActions as definitions } from "../../features/writer/actions.ts";
 import type { WriterFeaturePorts } from "../../features/writer/ports.ts";
@@ -14,7 +14,7 @@ import { screen } from "./ports/screen.ts";
 import { shotHiding } from "./shot-hiding.ts";
 import { releaseScriptPlace } from "./side-panels.ts";
 import { currentRowsRender } from "./render.ts";
-import { acceptTagGhost, hideTagGhost, maybeAutoTagShortcut, scheduleIdleRefresh, tagGhost, updateTagGhost } from "../../features/tags/production-tags.ts";
+import { hideTagGhost, maybeAutoTagShortcut, scheduleIdleRefresh, tagGhost, tagGhostKeys, updateTagGhost } from "../../features/tags/production-tags.ts";
 import { cellRuns, cellTextCommand } from "../../application/commands/cell-text.ts";
 import { deleteBeatCommand, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { createFlowWriter } from "../../features/writer/flow-writer.ts";
@@ -119,7 +119,6 @@ export function mountWriterRuntimeFeature() {
             const initialized = standaloneSession().amend(initializeFlowParagraphs(writerFlowPorts, edits.allowed, starts => { undoOwner().settleAfterApply(starts); }));
             if (initialized.kind === "failed") throw initialized.error;
           }
-          let dismissedGhost: typeof tagGhost = null;
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
             ...(nativeEditorActive() ? {
@@ -161,14 +160,10 @@ export function mountWriterRuntimeFeature() {
               if (event.isComposing || event.keyCode === 229) return true;
               if (currentWhoList()?.keydown(event, cell)) return true;
               const plain = currentPlainTags();
-              if (event.key === "Escape" && tagGhost?.cellEl === cell) {
-                event.preventDefault(); event.stopPropagation(); hideTagGhost(); return true;
-              }
-              if (acceptGhostOnTab(event, tagGhost?.cellEl === cell, acceptTagGhost)) return true;
+              if (typedTagListKeydown(event, tagGhost?.cellEl === cell, tagGhostKeys)) return true;
               if (plain?.isOpen(cell) && plainTagKeydown(event, plain, () => {})) return true;
               if (((event.key === "Escape" && (plain?.finishEditing(cell, true) || plain?.finishEditing())) ||
                 (event.key === "Enter" && plain?.finishEditing(cell)))) { event.preventDefault(); event.stopPropagation(); return true; }
-              if (acceptGhostOnTab(event, tagGhost?.cellEl === cell, acceptTagGhost)) return true;
               return false;
             },
             clipboard: {
@@ -218,20 +213,12 @@ export function mountWriterRuntimeFeature() {
             },
             typeAtBeatEdge: (beat, words) => !!typeAtDirectionEdge(beat, words),
             beatKeydown: (event, beat) => {
-              if (event.key === "Escape" && tagGhost?.cellEl === beat) {
-                dismissedGhost = tagGhost;
-                event.preventDefault();
-                event.stopPropagation();
-                hideTagGhost();
-                return true;
-              }
-              if (acceptGhostOnTab(event, tagGhost?.cellEl === beat, acceptTagGhost)) return true;
+              if (typedTagListKeydown(event, tagGhost?.cellEl === beat, tagGhostKeys)) return true;
               if (dismissesTagGhost(event.key)) hideTagGhost();
               return false;
             },
             beatSelection: beat => {
               if (!beat) {
-                dismissedGhost = null;
                 const ghost = tagGhost;
                 if (ghost && ghost.cellEl === document.activeElement && ghost.cellEl.classList.contains("wr-flow-visual-text")) {
                   const caret = document.getSelection();
@@ -241,11 +228,6 @@ export function mountWriterRuntimeFeature() {
                 return;
               }
               updateTagGhost(beat);
-              if (tagGhost && dismissedGhost &&
-                  tagGhost.cellEl.getAttribute("data-id") === dismissedGhost.cellEl.getAttribute("data-id") &&
-                  tagGhost.openAt === dismissedGhost.openAt && tagGhost.offset === dismissedGhost.offset &&
-                  tagGhost.phrase === dismissedGhost.phrase) hideTagGhost();
-              else dismissedGhost = null;
             },
             leaveBeat: beat => {
               if (nativeEditorActive()) return;

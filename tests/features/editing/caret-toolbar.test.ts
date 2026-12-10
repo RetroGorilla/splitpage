@@ -70,10 +70,11 @@ function page(options: { narrow?: boolean } = {}) {
   let lineTop = 340;
   win.Range.prototype.getClientRects = function () { reads++; return [rect(250, lineTop, 0, 20)] as unknown as DOMRectList; };
   win.Range.prototype.getBoundingClientRect = function () { reads++; return rect(250, lineTop, 0, 20); };
+  let listOpen = false;
   const dispose = mountCaretToolbar({
     window: win,
     rows: byId("rows"),
-    ports: { chromeBottom: () => 60, narrow: () => !!options.narrow }
+    ports: { chromeBottom: () => 60, narrow: () => !!options.narrow, typedListOpen: () => listOpen }
   });
   function caret(id: string, at: number): void {
     const cell = byId(id);
@@ -108,7 +109,8 @@ function page(options: { narrow?: boolean } = {}) {
   return {
     win, doc, byId, frames, dispose, caret, select, type, runFrames,
     reads: () => reads,
-    moveLine: (top: number) => { lineTop = top; }
+    moveLine: (top: number) => { lineTop = top; },
+    openList: (open: boolean) => { listOpen = open; }
   };
 }
 
@@ -176,6 +178,24 @@ test("caret toolbar mount: typing hides it and reads no layout; a click, an arro
   p.type("cell1");
   p.caret("cell2", 2);
   assert.equal(bar.hasAttribute("data-typing"), false, "another cell");
+  p.dispose();
+});
+
+test("caret toolbar mount: arrow keys that choose in a typed tag's list leave it hidden", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.type("cell1");
+  const bar = p.byId("bar1");
+  p.openList(true);
+  for (const key of ["ArrowDown", "ArrowUp"]) p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key, bubbles: true }));
+  assert.equal(bar.hasAttribute("data-typing"), true);
+  p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  assert.equal(bar.hasAttribute("data-typing"), false, "a key the list does not take brings it back as before");
+  p.type("cell1");
+  assert.equal(bar.hasAttribute("data-typing"), true);
+  p.openList(false);
+  p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  assert.equal(bar.hasAttribute("data-typing"), false, "with the list closed an arrow key brings it back");
   p.dispose();
 });
 
