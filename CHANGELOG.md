@@ -55,8 +55,10 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
   written twice.
 - Typing a tag symbol and a letter, such as `[blu`, opens a list of that
   category's items under the cursor instead of one grey name. ↑ and ↓ choose,
-  Enter or Tab tags with the highlighted name, and the last row adds what you
-  typed as a new item. While the list is open, Enter doesn't start a new line.
+  Enter tags with the highlighted name, Tab does too on an existing item, and
+  Enter on the last row adds what you typed as a new item. On that row Tab
+  keeps its usual job, such as finishing an open `VFX:` tag around the words.
+  While the list is open, Enter doesn't start a new line.
   The closing symbol still tags exactly what you typed, and Esc closes the
   list and keeps your words. Items from other categories are no longer
   offered.
