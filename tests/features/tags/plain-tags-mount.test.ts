@@ -6,7 +6,7 @@ import type { PlainTagPorts } from "../../../src/features/tags/ports.ts";
 import type { CellEditResult, CellEdit } from "../../../src/application/editing/cell-editing.ts";
 import { namedTagId, projection } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
-import { fakeDocument, fakeNotices, fakeSidePanels, fakeTextServices } from "../fakes.ts";
+import { fakeDocument, fakeNotices, fakeSharedCommands, fakeSidePanels, fakeTagSelectionLabels, fakeTextServices } from "../fakes.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
@@ -40,6 +40,9 @@ function fixture(html: string, model: string | Run[]) {
       open: () => ({ rowId: "r1", field: "visualText", html: "", sel: null })
     },
     text: text.text,
+    production: () => ({ entries: () => [] }),
+    sharedCommands: fakeSharedCommands(),
+    labels: fakeTagSelectionLabels().labels,
     occurrence: {
       rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
       session: { epoch: () => 0, subscribe: () => () => {} },

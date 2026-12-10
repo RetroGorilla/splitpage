@@ -126,7 +126,7 @@ test("app stop with a pending standalone Writer modal change disconnects its doc
   const capture = event => { errors.push(event.error); event.preventDefault(); };
   window.addEventListener("error", capture);
   t.after(() => window.removeEventListener("error", capture));
-  const modal = document.getElementById("tag-modal");
+  const modal = document.getElementById("comment-modal");
   modal.hidden = false;
   modal.hidden = true;
   stopApp();

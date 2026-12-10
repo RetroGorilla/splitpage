@@ -8,7 +8,9 @@ await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { render } = await import("../features/rows/render.ts");
-const { applyTag, findOrAddPerson, openTagComposer, registerProductionTag } = await import("../features/tags/production-tags.ts");
+const { findOrAddPerson, registerProductionTag } = await import("../features/tags/production-tags.ts");
+const { openTagField, createTagFieldMemory } = await import("../features/tags/tag-field.ts");
+const { appActions } = await import("../bootstrap/wiring/ports/actions.ts");
 const { renameTag } = await import("../application/commands/production-actions.ts");
 const { runDocumentEdit, sessionStamps } = await import("../bootstrap/wiring/session-owner.ts");
 const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
@@ -80,12 +82,21 @@ for (const [what, c] of CASES) {
     assert.deepEqual(currentDocument().productionTags.map((t) => t.name), [c.kept(80)]);
   });
 
-  test("07 applyTag, the tag composer's name: " + what + " (#344, #419)", () => {
+  test("07 the tag field's name: " + what + " (#344, #419)", () => {
     load();
-    openTagComposer({ quotedText: "mug", cat: "prop", rowId: "r1", field: "audioText", from: 4, to: 7 });
-    document.getElementById("tag-name").value = c.typed(80);
-    document.getElementById("tag-all").checked = true;
-    applyTag();
+    const cell = document.querySelector('#rows .row[data-id="r1"] .audio-cell .cell-editable');
+    cell.focus();
+    const range = document.createRange();
+    range.setStart(cell.firstChild, 4);
+    range.setEnd(cell.firstChild, 7);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    assert.equal(appActions.invoke("tag-selection", "button", { cell }).kind, "ran");
+    const input = document.querySelector(".tag-field .tag-field-input");
+    input.value = c.typed(80);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    document.querySelector(".tag-field .tag-field-all input").checked = true;
+    document.querySelector('.tag-field .tag-field-chip[data-tag-cat="prop"]').click();
     assert.ok(currentDocument().productionTags.some((t) => t.name === c.kept(80)), JSON.stringify(currentDocument().productionTags.map((t) => t.name)));
     assert.equal(currentDocument().rows[0].audioText.split('data-tag-name="' + c.kept(80) + '"').length, 3);
   });
@@ -247,10 +258,12 @@ test("07 registerProductionTag cuts by code point and refuses a name that cleans
   assert.deepEqual(currentDocument().productionTags.map((t) => t.name), ["Kettle", x(79) + GRIN]);
 });
 
-test("07 the tag composer offers the selected words cut by code point (#344)", () => {
+test("07 the tag field offers the selected words cut by code point (#344)", () => {
   load();
-  openTagComposer({ quotedText: x(79) + GRIN + "y", cat: "prop", rowId: "r1", field: "audioText", from: 0, to: 0 });
-  const value = document.getElementById("tag-name").value;
+  const handle = openTagField(document, { items: () => [], apply: () => false, close: () => {}, memory: createTagFieldMemory(), clock: () => 0 },
+    { words: x(79) + GRIN + "y", others: 0, inside: null, keepWords: null, anchor: () => null });
+  const value = handle.element.querySelector(".tag-field-input").value;
+  handle.close(false);
   assert.equal(value, x(79) + GRIN);
   assert.ok(!LONE.test(value));
 });

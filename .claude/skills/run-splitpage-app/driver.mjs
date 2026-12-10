@@ -544,13 +544,14 @@ const KEY_MAP = {
   keyo:      { key: "o",         code: "KeyO",      vk: 79 },
   keye:      { key: "e",         code: "KeyE",      vk: 69 },
   keyk:      { key: "k",         code: "KeyK",      vk: 75 },
+  keyl:      { key: "l",         code: "KeyL",      vk: 76 },
   keyc:      { key: "c",         code: "KeyC",      vk: 67 },
   keyx:      { key: "x",         code: "KeyX",      vk: 88 },
   keyv:      { key: "v",         code: "KeyV",      vk: 86 },
   keyp:      { key: "p",         code: "KeyP",      vk: 80 },
   keyt:      { key: "t",         code: "KeyT",      vk: 84 },
 };
-const KEY_NAMES = "Enter, Tab, Space, Escape, Backspace, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Delete, Home, End, KeyZ, KeyF, KeyM, KeyA, KeyB, KeyI, KeyU, KeyH, KeyY, KeyS, KeyO, KeyE, KeyK, KeyC, KeyX, KeyV, KeyP, KeyT";
+const KEY_NAMES = "Enter, Tab, Space, Escape, Backspace, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Delete, Home, End, KeyZ, KeyF, KeyM, KeyA, KeyB, KeyI, KeyU, KeyH, KeyY, KeyS, KeyO, KeyE, KeyK, KeyL, KeyC, KeyX, KeyV, KeyP, KeyT";
 
 async function mouseEvent(rest) {
   const m = /^\s*(?:(ctrl|shift|meta)\s+)?(down|move|up|right|hover|click)\s+(.+)$/.exec(rest);

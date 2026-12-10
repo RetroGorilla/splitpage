@@ -1,4 +1,4 @@
-import type { ProductionTagPorts } from "./ports.ts";
+import type { ProductionTagPorts, TagOccurrenceTarget } from "./ports.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
 import type { PresentedProductionEntry, TagRecordsPlan } from "../../core/production/index.ts";
 import type { FieldHtml, ProductionRow, FieldTag } from "../../core/production/ports.ts";
@@ -12,7 +12,6 @@ type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">
 type TagGhostState = { cellEl: Element; node: Text; openAt: number; offset: number; phrase: string; entry: TagCompletion };
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
 type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion>; boundedInPattern: boolean };
-type TagComposerContext = { quotedText: string; cat?: string; rowId?: string; field?: string; from?: number; to?: number; cellText?: string };
 type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
@@ -23,10 +22,10 @@ import { exposeTestHook } from "../common/test-hooks.ts";
 import { domToPos } from "../common/cell-dom.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { domRangeFor } from "../common/find-dom.ts";
-import { idMap } from "../../core/document/id-map.ts";
-import { cappedText, codePointPrefix, escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
+import { compareTagSuggestions } from "../../core/production/tag-field.ts";
 import {
   bulkTagCell as bulkTagCellWith,
   collectTagsFromRows as collectTagGroups,
@@ -336,10 +335,7 @@ export function hideTagGhost() {
 }
 
 function tagCompletionBeats(a: TagCompletion, b: TagCompletion | null | undefined) {
-  if (!b) return true;
-  if (a.mentions.length !== b.mentions.length) return a.mentions.length > b.mentions.length;
-  if (a.name.length !== b.name.length) return a.name.length < b.name.length;
-  return a.name.localeCompare(b.name) < 0;
+  return !b || compareTagSuggestions({ name: a.name, mentions: a.mentions.length }, { name: b.name, mentions: b.mentions.length }) < 0;
 }
 
 function bestTagCompletion(phrase: string, preferCat: string): TagCompletion | null {
@@ -621,7 +617,7 @@ function allOccurrencesTagged(doc: DocumentView | null, phrase: unknown, cat: st
   return out;
 }
 
-function countPhraseMatches(phrase: unknown) {
+export function countPhraseMatches(phrase: unknown) {
   const needle = String(phrase || "").trim();
   if (!needle || !(currentDocument as NonNullable<typeof currentDocument>)()) return 0;
   let total = 0;
@@ -633,139 +629,54 @@ function countPhraseMatches(phrase: unknown) {
   return total;
 }
 
-let pendingTag: TagComposerContext | null = null;
-
-function composerCell(ctx: TagComposerContext): Element | null {
+function occurrenceCell(target: TagOccurrenceTarget): Element | null {
   const flow = document.getElementById("writer")?.hidden === false;
-  return flow ? document.querySelector('#writer-doc .wr-beat[data-id="' + safeId(ctx.rowId, "r") + '"]')
-    : document.querySelector('#rows .row[data-id="' + safeId(ctx.rowId, "r") +
-      '"] .' + (ctx.field === "visualText" ? "visual" : "audio") + '-cell .cell-editable');
+  return flow ? document.querySelector('#writer-doc .wr-beat[data-id="' + safeId(target.rowId, "r") + '"]')
+    : document.querySelector('#rows .row[data-id="' + safeId(target.rowId, "r") +
+      '"] .' + (target.field === "visualText" ? "visual" : "audio") + '-cell .cell-editable');
 }
 
-function composerFieldHtml(doc: DocumentView | null, ctx: TagComposerContext): string | undefined {
-  const row = doc && ctx.rowId && ctx.field ? doc.rows[rowIndexOf(doc, ctx.rowId)] : undefined;
-  return row ? String(row[ctx.field as string] ?? "") : undefined;
+function occurrenceFieldHtml(doc: DocumentView | null, target: TagOccurrenceTarget): string | undefined {
+  const row = doc && target.rowId && target.field ? doc.rows[rowIndexOf(doc, target.rowId)] : undefined;
+  return row ? String(row[target.field] ?? "") : undefined;
 }
 
-const composerFocusTimers = new Set<ReturnType<typeof setTimeout>>();
-export function renderTagCategories(selected: string | null) {
-  (document.getElementById("tag-cats") as HTMLElement).innerHTML = TAG_CATEGORIES.map(function (c) {
-    return '<button type="button" class="tag-cat-btn' + (c.id === selected ? ' is-active' : '') +
-      '" style="--dot:' + c.color + '" data-tag-cat="' + c.id + '" role="radio" aria-checked="' +
-      (c.id === selected ? 'true' : 'false') + '">' +
-      '<span class="tag-cat-dot" aria-hidden="true"></span>' + escapeHtml(c.label) + '</button>';
-  }).join("");
-}
-
-function refreshTagNameList() {
-  const names = idMap<boolean>();
-  productionEntries().forEach(function (t) { names[t.name] = true; });
-  (document.getElementById("tag-name-list") as HTMLElement).innerHTML =
-    Object.keys(names).sort().map(function (n) {
-      return '<option value="' + escapeHtml(n) + '"></option>';
-    }).join("");
-}
-
-function updateTagHint() {
-  const hint = (document.getElementById("tag-hint") as HTMLElement);
-  if (!pendingTag) { hint.textContent = ""; return; }
-  const n = countPhraseMatches(pendingTag.quotedText);
-  const box = (document.getElementById("tag-all") as HTMLInputElement);
-  if (n > 1) {
-    box.disabled = false;
-    hint.textContent = '"' + pendingTag.quotedText + '" appears ' + n + " times in the script.";
-  } else {
-    box.disabled = true;
-    box.checked = false;
-    hint.textContent = "";
-  }
-}
-
-export function openTagComposer(ctx: TagComposerContext) {
-  const selection = window.getSelection();
-  if (selection?.rangeCount && !selection.isCollapsed) {
-    const range = selection.getRangeAt(0);
-    const node = range.startContainer;
-    const element = node.nodeType === 1 ? node as Element : node.parentElement;
-    const cell = element?.closest("#rows .cell-editable, #writer-doc .wr-beat");
-    if (cell && cell.getAttribute("data-id") === ctx.rowId && cell.getAttribute("data-field") === ctx.field &&
-      cell.contains(range.endContainer) && Array.from(cell.querySelectorAll(".tag-anchor")).some(tag => range.intersectsNode(tag))) {
-      (showToast as NonNullable<typeof showToast>)("That selection includes an existing tag. Select only untagged words.", "warn");
-      return;
-    }
-  }
-  pendingTag = ctx;
-  (document.getElementById("tag-quote") as HTMLElement).textContent = ctx.quotedText;
-  const nameInput = (document.getElementById("tag-name") as HTMLInputElement);
-  nameInput.value = codePointPrefix(ctx.quotedText, 80);
-  renderTagCategories(ctx.cat || "prop");
-  refreshTagNameList();
-  (document.getElementById("tag-all") as HTMLInputElement).checked = false;
-  updateTagHint();
-  (document.getElementById("tag-modal") as HTMLElement).hidden = false;
-  const focusTimer = setTimeout(function () {
-    if (!composerFocusTimers.delete(focusTimer)) return;
-    nameInput.focus(); nameInput.select();
-  }, 0);
-  composerFocusTimers.add(focusTimer);
-}
-
-export function closeTagComposer() {
-  (document.getElementById("tag-modal") as HTMLElement).hidden = true;
-  pendingTag = null;
-}
-
-function selectedTagCategory() {
-  const active = document.querySelector("#tag-cats .tag-cat-btn.is-active");
-  return active ? active.getAttribute("data-tag-cat") : "prop";
-}
-
-export function applyTag() {
-  if (!pendingTag) return;
-  if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return;
-  const cat = (selectedTagCategory() as string);
-  const name = cappedText((document.getElementById("tag-name") as HTMLInputElement).value, 80);
-  if (isBlankTagName(name)) { (showToast as NonNullable<typeof showToast>)("Give the label a name first.", "warn"); return; }
-
-  const all = (document.getElementById("tag-all") as HTMLInputElement).checked;
-  const phrase = pendingTag.quotedText;
-  // why: a ruled label writes its name over the words, and a name stops at 80 characters
-  if (isRuledTagCategory(cat) && Array.from(phrase.trim()).length > 80) {
-    (showToast as NonNullable<typeof showToast>)("That is too long to be a tag's name.", "warn");
-    return;
-  }
-  const ctx = pendingTag;
-  closeTagComposer();
+export function tagEveryMention(phrase: string, cat: string, name: string): number {
+  if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return 0;
   const shown = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
+  (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
+  const n = (readSession as NonNullable<typeof readSession>)(function (doc) { return allOccurrencesTagged(doc, phrase, cat, name).hits; });
+  (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-all-occurrences", function (doc) {
+    return allOccurrencesTagged(doc, phrase, cat, name).rewrites;
+  }, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
+  (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
+  (showToast as NonNullable<typeof showToast>)("Labelled " + n + " mention" + (n === 1 ? "" : "s") + " of " + shown, "ok");
+  return n;
+}
 
-  if (all) {
-    (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
-    const n = (readSession as NonNullable<typeof readSession>)(function (doc) { return allOccurrencesTagged(doc, phrase, cat, name).hits; });
-    (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-all-occurrences", function (doc) {
-      return allOccurrencesTagged(doc, phrase, cat, name).rewrites;
-    }, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
-    (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
-    (showToast as NonNullable<typeof showToast>)("Labelled " + n + " mention" + (n === 1 ? "" : "s") + " of " + shown, "ok");
-    return;
-  }
-
-  const cellEl = composerCell(ctx);
-  if (!cellEl) { (showToast as NonNullable<typeof showToast>)("That beat is no longer here.", "warn"); return; }
-
-  const idx = (readSession as NonNullable<typeof readSession>)(function (doc) { return rowIndexOf(doc, (ctx.rowId as NonNullable<typeof ctx.rowId>)); });
-  if (idx === -1) return;
+export function tagOneOccurrence(target: TagOccurrenceTarget, cat: string, name: string): boolean {
+  if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return false;
+  const shown = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
+  const cellEl = occurrenceCell(target);
+  if (!cellEl) { (showToast as NonNullable<typeof showToast>)("That beat is no longer here.", "warn"); return false; }
+  const idx = (readSession as NonNullable<typeof readSession>)(function (doc) { return rowIndexOf(doc, target.rowId); });
+  if (idx === -1) return false;
   (cellEditing as NonNullable<typeof cellEditing>)().leave(cellEl);
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   function tagged(doc: DocumentView | null): CellRewrite[] {
-    const html = composerFieldHtml(doc, ctx);
-    if (html === undefined || projection((tagReaders as NonNullable<typeof tagReaders>).scriptCellOf(html)) !== ctx.cellText) return [];
-    const res = tagFieldOccurrences(html, phrase, cat, itemSpelling(doc, cat, name), false, { from: ctx.from ?? 0, to: ctx.to ?? 0 });
-    return res.hits ? [{ rowId: (ctx.rowId as NonNullable<typeof ctx.rowId>), field: (ctx.field as NonNullable<typeof ctx.field>), html: res.html as string }] : [];
+    const html = occurrenceFieldHtml(doc, target);
+    if (html === undefined || projection((tagReaders as NonNullable<typeof tagReaders>).scriptCellOf(html)) !== target.cellText) return [];
+    const res = tagFieldOccurrences(html, target.words, cat, itemSpelling(doc, cat, name), false, { from: target.from, to: target.to });
+    return res.hits ? [{ rowId: target.rowId, field: target.field, html: res.html as string }] : [];
   }
-  if (!(readSession as NonNullable<typeof readSession>)(tagged).length) { (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn"); return; }
+  if (!(readSession as NonNullable<typeof readSession>)(tagged).length) {
+    (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn");
+    return false;
+  }
   (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-occurrence", tagged, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   (showToast as NonNullable<typeof showToast>)("Labelled as " + shown, "ok");
+  return true;
 }
 
 export function startProductionTags(ports: ProductionTagPorts) {
@@ -841,13 +752,9 @@ export function startProductionTags(ports: ProductionTagPorts) {
       try {
         (cancelRefresh as NonNullable<typeof cancelRefresh>)(["untagged", "production"]);
       } finally {
-        composerFocusTimers.forEach(clearTimeout);
-        composerFocusTimers.clear();
         iconStyle.remove();
         hideTagGhost();
         hideUntaggedPrompt();
-        if (document.getElementById("tag-modal")) closeTagComposer();
-        pendingTag = null;
         taggedListeners = [];
         untaggedList = [];
         idleFlushes = 0;

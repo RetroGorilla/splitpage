@@ -13,7 +13,6 @@ const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const flushEdits = () => undoOwner().flush();
 const { closeAnnotator } = await import("../features/gallery/annotate.ts");
 const { closeCommentComposer } = await import("../features/comments/comments.ts");
-const { closeTagComposer } = await import("../features/tags/production-tags.ts");
 const { rowSlots, videoLinkKey } = await import("../core/document/gallery.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 
@@ -70,15 +69,24 @@ test("running comment-on-selection opens the comment composer on that quote", ()
   }
 });
 
-test("running tag-selection opens the tag composer on that quote", () => {
+test("running tag-selection opens the tag field on the selected words", () => {
   open();
+  const cell = document.querySelector('#rows .row[data-id="r2"] .audio-cell .cell-editable');
+  cell.focus();
+  const range = document.createRange();
+  range.setStart(cell.firstChild, 0);
+  range.setEnd(cell.firstChild, 5);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  const field = () => document.querySelector(".tag-field");
   try {
-    assert.equal(appActions.invoke("tag-selection", "button", { rowId: "r1", field: "audioText", quotedText: "Three", cellText: "Three", from: 0, to: 5 }).kind, "ran");
-    assert.equal(el("tag-modal").hidden, false);
-    assert.equal(el("tag-quote").textContent, "Three");
+    assert.equal(appActions.invoke("tag-selection", "button", { cell }).kind, "ran");
+    assert.ok(field());
+    assert.equal(field().querySelector(".tag-field-input").value, "Three");
   } finally {
-    closeTagComposer();
+    field()?.querySelector(".tag-field-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   }
+  assert.equal(field(), null);
 });
 
 test("running annotate-picture opens the annotator on that picture", () => {
@@ -109,7 +117,7 @@ test("an opener run without what to open fails and opens nothing", (t) => {
   t.mock.method(globalThis, "queueMicrotask", (job) => { queued.push(job); });
   assert.equal(appActions.invoke("tag-selection", "button").kind, "failed");
   assert.equal(appActions.invoke("annotate-picture", "button", { rowId: "r1" }).kind, "failed");
-  assert.equal(el("tag-modal").hidden, true);
+  assert.equal(document.querySelector(".tag-field"), null);
   assert.equal(el("annotate-modal").hidden, true);
   assert.equal(queued.length, 2, "both failures are reported");
 });
