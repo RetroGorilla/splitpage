@@ -500,7 +500,7 @@ for (const [order, html, from, to] of [
   ["around a VFX tag", '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Hat"><span class="tag-anchor" data-tag-cat="vfx" data-tag-name="red hat">Hat</span></span>',
     "vfx", "sound"]
 ]) {
-  test(`in a shared Visual cell the inner of two tags on the same letters (${order}) changes, and the outer one stays around it`, async t => {
+  test(`in a shared Visual cell the inner of two tags on the same letters (${order}) changes, and the other one stays on the word`, async t => {
     const { native, peer } = await start(t, "see " + html + " now");
     const show = t.mock.method(notices, "show", () => {});
     const before = currentDocument().rows[0].visualText;
@@ -511,8 +511,9 @@ for (const [order, html, from, to] of [
     pickKind(to);
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
-    assert.deepEqual(tags(), [shownBefore[0], [to, ...shownBefore[1].slice(1)]]);
-    assert.equal(peer.document().rows[0].visualText, before.replace(`data-tag-cat="${from}"`, `data-tag-cat="${to}"`));
+    // why: tags on exactly the same letters may nest either way in a shared script; the word keeps both tags
+    assert.deepEqual(tags().sort(), [shownBefore[0], [to, ...shownBefore[1].slice(1)]].sort());
+    assert.equal(shownVisual(), "see Hat now");
     assert.equal(native.commands.undo().kind, "written");
     await exchange(native, peer);
     assert.equal(currentDocument().rows[0].visualText, before);
@@ -520,6 +521,33 @@ for (const [order, html, from, to] of [
 }
 
 const steps = (cat, words) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="footstep">${words}</span>`;
+
+test("a shared Audio tag joined from two rows by Backspace, with a VFX tag inside its second piece, changes to VFX and keeps the inner tag", async t => {
+  const echo = '<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="echo">Step</span>';
+  const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", echo) + " now", visualText: "B" }];
+  const { native, peer } = await start(t, "A", { rows });
+  const show = t.mock.method(notices, "show", () => {});
+  const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
+  second.focus();
+  setCellSelection(second, 0);
+  second.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Backspace" }));
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows.length, 1);
+  const joined = currentDocument().rows[0].audioText;
+  const cell = audioCell();
+  cell.focus();
+  setCellSelection(cell, 5, 14);
+  shortcut(cell);
+  assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+  pickKind("vfx");
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
+  assert.equal(audioCell().textContent.replaceAll(String.fromCharCode(0x200b), ""), "hear Step Step now");
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows[0].audioText, joined);
+});
 
 for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
   test(`a shared Audio tag joined from two rows by Backspace changes to ${to} as the one tag it shows, in one step`, async t => {

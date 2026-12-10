@@ -1,6 +1,6 @@
 import { cueShortcutRange } from "../../../core/text/cues.ts";
 import { cleanMarks, namedTagId, normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
-import type { Marks } from "../../../core/text/runs.ts";
+import type { Marks, Run } from "../../../core/text/runs.ts";
 import { firstReplacementMarks, marksAt, setMark, sliceCell } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { tagCategoryId } from "../../../core/document/tags.ts";
@@ -237,64 +237,33 @@ interface ChangedPiece {
   readonly piece: NativeLivePiece;
   readonly from: number;
   readonly until: number;
-  readonly replaced: ReadonlyMap<string, readonly string[]>;
+  readonly cleared: ReadonlySet<string>;
   readonly view: NativeCellView;
   readonly shown: readonly [number, number];
 }
 
-function keyStretches(items: readonly NativeDeltaItem[]): Map<string, [number, number]> {
-  const stretches = new Map<string, [number, number]>();
-  let offset = 0;
-  for (const item of items) {
-    const end = offset + nativeItemLength(item);
-    for (const [key, value] of Object.entries(item.attributes ?? {})) {
-      if (value !== true || !key.startsWith("t:")) continue;
-      const stretch = stretches.get(key);
-      if (stretch) stretch[1] = end; else stretches.set(key, [offset, end]);
-    }
-    offset = end;
-  }
-  return stretches;
+function keptOf(item: NativeDeltaItem, cleared: ReadonlySet<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(item.attributes ?? {}).filter(([key]) => !cleared.has(key)));
 }
 
-// why: a fresh key on the same letters as another application is ordered against it by writer and clock alone, so every
-// application on exactly these letters is written again, innermost first, to keep the nesting the unshared change gives
-function replacedKeys(items: readonly NativeDeltaItem[], from: number, until: number, removed: string): Map<string, string[]> {
-  const replaced = new Map<string, string[]>(), stretches = keyStretches(items);
-  for (const key of [...nativeRangeUnits(items, from, until, null, {}).keys].sort()) {
-    const name = nativeMarkName(key), stretch = stretches.get(key);
-    if (!name.startsWith("t:") || name !== removed && (stretch?.[0] !== from || stretch[1] !== until)) continue;
-    replaced.set(name, [...replaced.get(name) ?? [], key]);
-  }
-  return replaced;
-}
-
-function keptOf(item: NativeDeltaItem, replaced: ReadonlyMap<string, readonly string[]>): Record<string, unknown> {
-  const old = new Set([...replaced.values()].flat());
-  return Object.fromEntries(Object.entries(item.attributes ?? {}).filter(([key]) => !old.has(key)));
-}
-
-function keptAttributes(items: readonly NativeDeltaItem[], from: number, replaced: ReadonlyMap<string, readonly string[]>): Record<string, unknown> {
+function keptAttributes(items: readonly NativeDeltaItem[], from: number, cleared: ReadonlySet<string>): Record<string, unknown> {
   let offset = 0;
   for (const item of items) {
     offset += nativeItemLength(item);
-    if (offset > from && typeof item.insert === "string") return keptOf(item, replaced);
+    if (offset > from && typeof item.insert === "string") return keptOf(item, cleared);
   }
   return {};
 }
 
-function changedItems(items: readonly NativeDeltaItem[], from: number, until: number, replaced: ReadonlyMap<string, readonly string[]>,
-  keys: ReadonlyMap<string, string>, completion: string | null | undefined): NativeDeltaItem[] {
-  const out: NativeDeltaItem[] = [], fresh = Object.fromEntries([...replaced.keys()].flatMap(name => {
-    const key = keys.get(name);
-    return key ? [[key, true]] : [];
-  }));
+function changedItems(items: readonly NativeDeltaItem[], from: number, until: number, cleared: ReadonlySet<string>, key: string,
+  completion: string | null | undefined): NativeDeltaItem[] {
+  const out: NativeDeltaItem[] = [];
   let offset = 0, named = false;
   for (const item of items) {
     const start = offset, end = offset + nativeItemLength(item);
     offset = end;
     if (end <= from || start >= until || typeof item.insert !== "string") { out.push(item); continue; }
-    const value = item.insert, attributes = { ...keptOf(item, replaced), ...fresh };
+    const value = item.insert, attributes = { ...keptOf(item, cleared), [key]: true };
     if (start < from) out.push({ ...item, insert: value.slice(0, from - start) });
     if (completion === null) out.push({ ...item, insert: value.slice(Math.max(from, start) - start, Math.min(until, end) - start), attributes });
     else if (completion !== undefined && !named) { out.push({ ...item, insert: completion, attributes }); named = true; }
@@ -311,9 +280,43 @@ function changedPieces(script: NativeScript, target: NativeTextTarget, start: nu
     const from = piece.from - piece.start, until = piece.until - piece.start, view = nativeCellView(piece.items);
     const shown = nativeShownSpan(view, from, until);
     if (!shown || view.unknown) return null;
-    if (shown[1] > shown[0]) changed.push({ piece, from, until, view, shown, replaced: replacedKeys(piece.items, from, until, removed) });
+    const cleared = new Set(seenApplications(nativeRangeUnits(piece.items, from, until, null, {}).keys, removed));
+    if (shown[1] > shown[0]) changed.push({ piece, from, until, view, shown, cleared });
   }
   return changed;
+}
+
+function readingUnits(runs: readonly Run[]): { readonly unit: string; readonly stack: readonly string[] }[] {
+  return runs.flatMap(run => {
+    if (run.atom) return [{ unit: toHtml([run]), stack: [] }];
+    const plain = toHtml([{ text: "x", marks: withTagStack(run.marks, []) }]);
+    return Array.from({ length: run.text.length }, (_, at) => ({ unit: run.text.charAt(at) + plain, stack: tagStack(run.marks) }));
+  });
+}
+
+// why: tags on exactly the same letters may nest either way in a shared script, as the writers' keys order them; text,
+// other marks, the tags on each letter and the nesting of tags with different extents must match the unshared change
+function sameReading(actual: readonly Run[], wanted: readonly Run[]): boolean {
+  const read = (runs: readonly Run[]) => {
+    const units = readingUnits(runs);
+    const extent = (at: number, id: string) => {
+      let from = at, to = at + 1;
+      while (from > 0 && units[from - 1]?.stack.includes(id)) from--;
+      while (to < units.length && units[to]?.stack.includes(id)) to++;
+      return from + ":" + to;
+    };
+    return units.map(({ unit, stack }, at) => {
+      const groups: string[][] = [];
+      let last = "";
+      for (const id of stack) {
+        const here = extent(at, id);
+        if (here === last) groups.at(-1)?.push(id); else groups.push([id]);
+        last = here;
+      }
+      return JSON.stringify([unit, groups.map(group => group.sort())]);
+    }).join("\n");
+  };
+  return read(actual) === read(wanted);
 }
 
 function readTagChange(value: NativeTagChange) {
@@ -344,43 +347,29 @@ export function changeNativeTag(script: NativeScript, target: NativeTextTarget, 
     const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
     const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
     if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
-    const stack = tagStack(sliceCell(runs, span.from, span.from + 1)[0]?.marks ?? {});
-    const depthOf = (name: string) => name === removed ? span.depth : stack.indexOf(name.slice(2));
-    const order = [...new Set(pieces.flatMap(({ replaced }) => [...replaced.keys()]))].sort((a, b) => depthOf(b) - depthOf(a));
-    const idOf = (name: string) => name === removed ? added : name.slice(2);
-    const ahead = new Map(order.map((name, index) => [name, nativeTagKey(script.doc, idOf(name), index)]));
+    const key = nativeTagKey(script.doc, added);
     let at = span.from;
-    for (const [index, { piece, from, until, view, shown, replaced }] of pieces.entries()) {
+    for (const [index, { piece, from, until, view, shown, cleared }] of pieces.entries()) {
       const rewritten = completion === null ? null : index === 0 ? completion : undefined;
       const length = rewritten === null ? shown[1] - shown[0] : rewritten?.length ?? 0;
       const wanted = normalizeCell([...sliceCell(view.runs, 0, shown[0]), ...sliceCell(expected, at, at + length), ...sliceCell(view.runs, shown[1])]);
       at += length;
-      // why: the stored applications must read back as the unshared change would, or nesting on the same letters could flip
-      if (toHtml(nativeRunsOf(changedItems(piece.items, from, until, replaced, ahead, rewritten))) !== toHtml(wanted)) return refuseRecord("range");
+      if (!sameReading(nativeRunsOf(changedItems(piece.items, from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
     }
     const record = planNativeProductionTag(script, cat, name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
     script.doc.transact(() => {
       if (record) writeAtomicNativeTagEntry(script, record);
-      const nulls = (keys: readonly string[] | undefined) => Object.fromEntries((keys ?? []).map(key => [key, null]));
       if (completion === null) {
-        for (const name of order) {
-          const key = nativeTagKey(script.doc, idOf(name));
-          for (const { piece, replaced } of pieces) {
-            if (replaced.has(name)) piece.text.format(piece.from, piece.until - piece.from, { ...nulls(replaced.get(name)), [key]: true });
-          }
+        for (const { piece, cleared } of pieces) {
+          piece.text.format(piece.from, piece.until - piece.from, { ...Object.fromEntries([...cleared].map(old => [old, null])), [key]: true });
         }
         return;
       }
       for (const { piece } of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
       const [first] = pieces as [ChangedPiece];
-      const base = keptAttributes(first.piece.items, first.from, first.replaced);
-      order.filter(name => first.replaced.has(name)).forEach((name, index) => {
-        const key = nativeTagKey(script.doc, idOf(name));
-        if (index === 0) first.piece.text.insert(first.piece.from, completion, { ...base, [key]: true });
-        else first.piece.text.format(first.piece.from, completion.length, { [key]: true });
-      });
+      first.piece.text.insert(first.piece.from, completion, { ...keptAttributes(first.piece.items, first.from, first.cleared), [key]: true });
       first.piece.text.delete(first.piece.from + completion.length, first.piece.until - first.piece.from);
     }, script.origin);
     return RECORD_WRITTEN;

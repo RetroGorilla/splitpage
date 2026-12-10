@@ -65,6 +65,23 @@ function unshared(html: string, from: number, to: number, value: TagPick): strin
   return unsharedRuns(scriptCellOf(html), from, to, value);
 }
 
+function reading(runs: readonly Run[]): string[] {
+  const letters = runs.flatMap(run => run.atom ? [] : Array.from(run.text, ch => ({ ch, plain: toHtml([{ text: "x", marks: withTagStack(run.marks, []) }]), stack: tagStack(run.marks) })));
+  const extent = (at: number, id: string) => {
+    let from = at, to = at + 1;
+    while (from > 0 && letters[from - 1]?.stack.includes(id)) from--;
+    while (to < letters.length && letters[to]?.stack.includes(id)) to++;
+    return from + ":" + to;
+  };
+  return letters.map(({ ch, plain, stack }, at) => {
+    const groups: string[][] = [];
+    stack.forEach((id, depth) => {
+      if (depth > 0 && extent(at, id) === extent(at, stack[depth - 1] as string)) groups.at(-1)?.push(id); else groups.push([id]);
+    });
+    return ch + plain + JSON.stringify(groups.map(group => group.sort()));
+  });
+}
+
 function ruledTagsReadTheirNames(script: NativeScript, cell: Cell = "visual"): void {
   for (const [words, path] of labels(script, cell)) {
     const id = path.split(" > ").at(-1) ?? "", named = tagNameOf(id);
@@ -103,6 +120,9 @@ for (const cell of ["visual", "narration"] as const) {
   ] as const) {
     test(`changing ${name} in the ${cell} cell gives every copy the unshared result in one step only its author can undo`, TIMEOUT, () => {
       const expected = unshared(html, from, to, value), original = toHtml(scriptCellOf(html));
+      // why: tags on exactly the same letters may nest either way in a shared script; text and tags on each letter match
+      const same = name.includes("same letters") ? (copy: NativeScript) => assert.deepEqual(reading(cellOf(copy, cell)), reading(scriptCellOf(expected)))
+        : (copy: NativeScript) => assert.equal(shown(copy, cell), expected);
       registryCopies((left, right, settle) => {
         const mine = openNativeUndo(left), theirs = openNativeUndo(right);
         try {
@@ -110,7 +130,7 @@ for (const cell of ["visual", "narration"] as const) {
           assert.equal(shown(left, cell), original);
           assert.equal(change(left, from, to, value, cell)?.kind, "written");
           settle();
-          for (const copy of [left, right]) assert.equal(shown(copy, cell), expected);
+          for (const copy of [left, right]) same(copy);
           assert.ok(names(left).includes(value.cat + ":" + value.name));
           assert.equal(theirs.undo().kind, "unchanged");
           settle();
@@ -120,7 +140,7 @@ for (const cell of ["visual", "narration"] as const) {
           assert.deepEqual(names(left), [...new Set([...before, value.cat + ":" + value.name])].sort(), "Undo keeps the Production entries");
           assert.equal(mine.redo().kind, "written");
           settle();
-          for (const copy of [left, right]) assert.equal(shown(copy, cell), expected);
+          for (const copy of [left, right]) same(copy);
         } finally { mine.destroy(); theirs.destroy(); }
       }, undefined, source(html, cell), true);
     });
@@ -128,34 +148,88 @@ for (const cell of ["visual", "narration"] as const) {
 }
 
 for (const [name, value] of [["the tag a co-writer's tag is on", TO_GEAR], ["the co-writer's tag on the same letters", VFX_TO_SOUND]] as const) {
-  test(`changing ${name} keeps the nesting both copies show, whichever writer is first in client order`, TIMEOUT, () => {
+  test(`changing ${name} gives both copies the unshared text and tags on every letter, whichever writer is first in client order`, TIMEOUT, () => {
     for (const changer of ["left", "right"] as const) {
       registryCopies((left, right, settle) => {
         const [changing, tagging] = changer === "left" ? [left, right] : [right, left];
         const around = anchorNativeText(tagging, { beat: "R1", cell: "visual" }, 6, 10);
         assert.equal(around.kind === "anchored" && formatNativeText(tagging, around.range, { kind: "tag", id: VFX_TO_SOUND.id, on: true }).kind, "written");
         settle();
-        const expected = unsharedRuns(cellOf(changing), 6, 10, value);
+        const expected = reading(scriptCellOf(unsharedRuns(cellOf(changing), 6, 10, value)));
         assert.equal(change(changing, 6, 10, value)?.kind, "written");
         settle();
-        for (const copy of [left, right]) assert.equal(shown(copy), expected);
+        for (const copy of [left, right]) assert.deepEqual(reading(cellOf(copy)), expected);
       }, undefined, source("Bring " + LAMP + " here"));
     }
   });
 }
 
-test("race, as built: a co-writer removes the outer of two tags on the same letters while the inner one changes; the outer tag stays", TIMEOUT, () => {
+function tagOuter(script: NativeScript, on: boolean): void {
+  const outer = anchorNativeText(script, { beat: "R1", cell: "visual" }, 4, 8);
+  assert.equal(outer.kind === "anchored" && formatNativeText(script, outer.range, { kind: "tag", id: VFX_TO_SOUND.id, on }).kind, "written");
+}
+
+const sortedLabels = (script: NativeScript) => labels(script).map(([words, path]) => [words, path.split(" > ").sort().join(" > ")]);
+
+test("a co-writer's Undo of the outer tag they added still removes it after the inner tag on the same letters changes", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const theirs = openNativeUndo(right);
+    try {
+      tagOuter(right, true);
+      settle();
+      assert.deepEqual(sortedLabels(left), [["Lamp", "t:prop:Lamp > t:vfx:red lamp"]]);
+      assert.equal(change(left, 4, 8, TO_GEAR)?.kind, "written");
+      settle();
+      assert.deepEqual(sortedLabels(left), [["Lamp", "t:gear:Lamp > t:vfx:red lamp"]]);
+      assert.equal(theirs.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) assert.deepEqual(labels(copy), [["Lamp", "t:gear:Lamp"]]);
+    } finally { theirs.destroy(); }
+  }, undefined, source("see " + LAMP + " now"), true);
+});
+
+test("race: a co-writer removes the outer of two tags on the same letters while the inner one changes; the removal takes effect", TIMEOUT, () => {
   for (const changer of ["left", "right"] as const) {
     registryCopies((left, right, settle) => {
       const [changing, removing] = changer === "left" ? [left, right] : [right, left];
       assert.equal(change(changing, 4, 8, TO_GEAR)?.kind, "written");
-      const outer = anchorNativeText(removing, { beat: "R1", cell: "visual" }, 4, 8);
-      assert.equal(outer.kind === "anchored" && formatNativeText(removing, outer.range, { kind: "tag", id: VFX_TO_SOUND.id, on: false }).kind, "written");
+      tagOuter(removing, false);
       settle();
-      // why: the change writes the outer application again to keep it outside, and the removal cleared only the one it saw
-      assert.deepEqual(labels(left), [["Lamp", "t:vfx:red lamp > t:gear:Lamp"]]);
+      assert.deepEqual(labels(left), [["Lamp", "t:gear:Lamp"]]);
     }, undefined, source("see " + VFX_LAMP + " now"));
   }
+});
+
+test("race: one copy changes the outer and the other the inner of two tags on the same letters; the word ends with exactly two tags", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    assert.equal(change(left, 4, 8, VFX_TO_SOUND)?.kind, "written");
+    assert.equal(change(right, 4, 8, TO_GEAR)?.kind, "written");
+    settle();
+    assert.deepEqual(sortedLabels(left), [["Lamp", "t:gear:Lamp > t:sound:red lamp"]]);
+  }, undefined, source("see " + VFX_LAMP + " now"));
+});
+
+test("a joined Audio tag with another tag inside only its second piece changes, keeping its words and the inner tag", TIMEOUT, () => {
+  const html = (inner: string) => registrySource({ rows: [
+    { id: "R1", audioText: "hear " + tag("sound", "footstep", "Step "), visualText: "A" },
+    { id: "R2", audioText: tag("sound", "footstep", inner) + " now", visualText: "B" }
+  ], comments: [] });
+  registryCopies((left, right, settle) => {
+    const mine = openNativeUndo(left);
+    try {
+      assert.equal(joinNativeRow(left, "R2", "R1", "").kind, "written");
+      mine.clear();
+      settle();
+      const original = shown(left, "narration"), expected = unsharedRuns(cellOf(left, "narration"), 5, 14, STEP);
+      assert.equal(change(left, 5, 14, STEP, "narration")?.kind, "written");
+      settle();
+      for (const copy of [left, right]) assert.equal(shown(copy, "narration"), expected);
+      assert.deepEqual(labels(left, "narration"), [["Step ", "t:vfx:footstep"], ["Step", "t:vfx:footstep > t:vfx:echo"]]);
+      assert.equal(mine.undo().kind, "written");
+      settle();
+      for (const copy of [left, right]) assert.equal(shown(copy, "narration"), original);
+    } finally { mine.destroy(); }
+  }, undefined, html(tag("vfx", "echo", "Step")), true);
 });
 
 const STEPS = registrySource({ rows: [
