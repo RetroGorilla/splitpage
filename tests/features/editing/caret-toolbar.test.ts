@@ -189,6 +189,10 @@ test("caret toolbar mount: arrow keys that choose in a typed tag's list leave it
   p.openList(true);
   for (const key of ["ArrowDown", "ArrowUp"]) p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key, bubbles: true }));
   assert.equal(bar.hasAttribute("data-typing"), true);
+  p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  assert.equal(bar.hasAttribute("data-typing"), false, "a key the list does not take brings it back as before");
+  p.type("cell1");
+  assert.equal(bar.hasAttribute("data-typing"), true);
   p.openList(false);
   p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   assert.equal(bar.hasAttribute("data-typing"), false, "with the list closed an arrow key brings it back");

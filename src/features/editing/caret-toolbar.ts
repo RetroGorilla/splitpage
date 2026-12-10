@@ -159,8 +159,10 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   }
 
   function onKeyDown(e: Event): void {
-    if (typing === null || ports.typedListOpen()) return;
-    settle(typingAfter(typing, { kind: "key", key: (e as KeyboardEvent).key }));
+    if (typing === null) return;
+    const key = (e as KeyboardEvent).key;
+    if ((key === "ArrowUp" || key === "ArrowDown") && ports.typedListOpen()) return;
+    settle(typingAfter(typing, { kind: "key", key }));
   }
 
   function onMouseDown(): void {
