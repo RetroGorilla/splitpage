@@ -223,7 +223,7 @@ test("a rewrite inside an outer ruled tag is greyed out and never applied", opti
 
 const rich = createRichText({ DOMParser: win.DOMParser, images: { known: () => null, fromDataUrl: () => null }, ids: { id: () => "unused", docId: () => "unused" } });
 
-function controller(html: string, others = 0, field = "visualText") {
+function controller(html: string, others = 0, field = "visualText", shared = false) {
   win.document.body.innerHTML = '<div id="rows"><div class="field-wrap"><div class="cell-editable" data-field="' + field + '" data-id="r1" tabindex="0">' +
     html + '</div><div class="mini-toolbar"><button class="tb-tag"></button></div></div></div><p id="away">away</p>';
   const cell = win.document.querySelector(".cell-editable") as HTMLElement;
@@ -250,6 +250,7 @@ function controller(html: string, others = 0, field = "visualText") {
     text: { ...text, fromHtml: rich.decode, storedHtmlFromDom: rich.storedHtmlFromDom },
     production: () => ({ entries: () => entries }) as unknown as ReturnType<PlainTagPorts["production"]>,
     sharedCommands: fakeSharedCommands(),
+    shared: () => shared,
     labels: labels.labels,
     occurrence: {
       rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
@@ -412,3 +413,223 @@ for (const selection of ["partial-end", "partial-start", "enclosing", "inside", 
     }
   });
 }
+
+function caretAt(node: Node, offset: number): void {
+  select(node, offset, offset);
+}
+
+function taggedWords(change: CellEditResult): string {
+  return change.cell.filter(run => run.marks.tag).map(run => run.text).join("");
+}
+
+test("Tag with a caret in a word selects the word and opens the field, in both columns", options, () => {
+  for (const field of ["visualText", "audioText"]) {
+    const h = controller("We see the mugs on the shelf", 0, field);
+    try {
+      h.cell.focus();
+      caretAt(h.cell.firstChild as Node, 13);
+      assert.equal(h.control.openAtCaret(h.cell, {}), null);
+      assert.equal(fieldInput().value, "mugs");
+      assert.equal(win.document.querySelector(".tag-field-title")?.textContent, "Tag “mugs” as");
+      assert.equal(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'), null);
+    } finally {
+      h.control.dispose();
+    }
+  }
+});
+
+test("Ctrl+Shift+L's caret path picks the word the same way", options, () => {
+  const h = controller("Maya's kitchen is warm");
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 4);
+    assert.equal(h.control.openWordAtCaret(h.cell), null);
+    assert.equal(fieldInput().value, "Maya");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("Esc and an outside click after picking the word put the caret back and change nothing", options, () => {
+  for (const close of ["escape", "outside"] as const) {
+    const h = controller("We see the <b>mugs</b> on the shelf");
+    try {
+      const before = h.cell.innerHTML;
+      const bold = (h.cell.querySelector("b") as HTMLElement).firstChild as Node;
+      h.cell.focus();
+      caretAt(bold, 2);
+      assert.equal(h.control.openAtCaret(h.cell, {}), null);
+      assert.equal(fieldInput().value, "mugs");
+      type(fieldInput(), "blue");
+      if (close === "escape") press(fieldInput(), "Escape");
+      else (win.document.getElementById("away") as HTMLElement).dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      assert.equal(win.document.querySelector(".tag-field"), null);
+      assert.equal(h.cell.innerHTML, before);
+      assert.equal(h.changes.length, 0);
+      if (close === "escape") {
+        const sel = win.getSelection() as Selection;
+        assert.equal(sel.isCollapsed, true);
+        assert.equal(sel.anchorNode, bold);
+        assert.equal(sel.anchorOffset, 2);
+      }
+    } finally {
+      h.control.dispose();
+    }
+  }
+});
+
+test("the picked word is tagged in one cell edit between two undo breaks", options, () => {
+  const h = controller("We see the mugs on the shelf");
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 15);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    type(fieldInput(), "blue");
+    const breaks = h.breaks();
+    press(fieldInput(), "Enter");
+    assert.equal(h.changes.length, 1);
+    assert.equal(h.breaks() - breaks, 2);
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "We see the blue mug on the shelf");
+    assert.equal(taggedWords(change), "blue mug");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a caret not in a word keeps the category strip in Visual and asks for a word in Audio", options, () => {
+  const visual = controller("Before  after");
+  try {
+    visual.cell.focus();
+    caretAt(visual.cell.firstChild as Node, 7);
+    assert.equal(visual.control.openAtCaret(visual.cell, {}), null);
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.ok(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'));
+  } finally {
+    visual.control.dispose();
+  }
+  const audio = controller("Before  after", 0, "audioText");
+  try {
+    const before = audio.cell.innerHTML;
+    audio.cell.focus();
+    caretAt(audio.cell.firstChild as Node, 7);
+    assert.equal(audio.control.openAtCaret(audio.cell, {}), "word");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'), null);
+    assert.equal(audio.cell.innerHTML, before);
+  } finally {
+    audio.control.dispose();
+  }
+});
+
+test("the keyboard's caret path never opens the category strip", options, () => {
+  const h = controller("Before  after");
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 7);
+    assert.equal(h.control.openWordAtCaret(h.cell), "word");
+    assert.equal(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'), null);
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a caret in a finished tag says the word is already tagged", options, () => {
+  const h = controller('We see the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs" contenteditable="false">mugs</span> here');
+  try {
+    const before = h.cell.innerHTML;
+    const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
+    h.cell.focus();
+    caretAt(tag.firstChild as Node, 2);
+    assert.equal(h.control.openAtCaret(h.cell, {}), "tagged-word");
+    caretAt(h.cell.lastChild as Node, 0);
+    assert.equal(h.control.openAtCaret(h.cell, {}), "tagged-word");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(h.cell.innerHTML, before);
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("inside an opened tag the caret's word opens the field there", options, () => {
+  const h = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with mugs</span> now');
+  try {
+    const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
+    h.cell.focus();
+    caretAt(tag.firstChild as Node, 14);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.equal(fieldInput().value, "mugs");
+    assert.equal(win.document.querySelector(".tag-field-inside")?.textContent, "inside Location · kitchen with mugs");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a shared script keeps today's caret behaviour", options, () => {
+  const h = controller("We see the mugs on the shelf", 0, "visualText", true);
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 13);
+    assert.equal(h.control.openWordAtCaret(h.cell), "elsewhere");
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.ok(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'));
+  } finally {
+    h.control.dispose();
+  }
+});
+
+for (const [label, from, to] of [["a picked word", 11, 11], ["a selection", 11, 17]] as const) {
+  test("a name that already reads after " + label + " covers that run and writes nothing twice", options, () => {
+    const h = controller("We see the coffee grinder hum");
+    try {
+      h.cell.focus();
+      select(h.cell.firstChild as Node, from, to);
+      assert.equal(from === to ? h.control.openAtCaret(h.cell, {}) : h.control.openField(h.cell), null);
+      assert.equal(fieldInput().value, "coffee");
+      type(fieldInput(), "coffee grinder");
+      assert.match(win.document.querySelector(".tag-field-outcome")?.textContent ?? "", /and tags the words\.$/);
+      press(fieldInput(), "Enter");
+      assert.equal(h.changes.length, 1);
+      const change = h.changes[0] as CellEditResult;
+      assert.equal(projection(change.cell), "We see the coffee grinder hum");
+      assert.equal(taggedWords(change), "coffee grinder");
+      assert.deepEqual(change.records?.tags, [{ cat: "prop", name: "coffee grinder" }]);
+    } finally {
+      h.control.dispose();
+    }
+  });
+}
+
+test("a run reaches backwards and keeps the script's letter case", options, () => {
+  const h = controller("We see the Coffee grinder hum");
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 20);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.equal(fieldInput().value, "grinder");
+    type(fieldInput(), "coffee grinder");
+    press(fieldInput(), "Enter");
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "We see the Coffee grinder hum");
+    assert.equal(taggedWords(change), "Coffee grinder");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a run stops at a tag edge, so the picked name is written as usual", options, () => {
+  const h = controller('the coffee <span class="tag-anchor" data-tag-cat="prop" data-tag-name="grinder" contenteditable="false">grinder</span>');
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 6);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    type(fieldInput(), "coffee grinder");
+    assert.match(win.document.querySelector(".tag-field-outcome")?.textContent ?? "", /the script will read coffee grinder\.$/);
+    press(fieldInput(), "Enter");
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "the coffee grinder grinder");
+  } finally {
+    h.control.dispose();
+  }
+});

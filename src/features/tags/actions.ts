@@ -76,7 +76,8 @@ function selectedWordsCell(): HTMLElement | null {
 export function tagComposerActions(current: () => PlainTagControl | null, notices: Pick<NoticePort, "show">): ActionDefinition[] {
   function openField(cell: HTMLElement | null): void {
     const owner = current();
-    const refusal = owner && cell ? owner.openField(cell) : "elsewhere";
+    const caret = window.getSelection()?.isCollapsed === true;
+    const refusal = owner && cell ? (caret ? owner.openWordAtCaret(cell) : owner.openField(cell)) : "elsewhere";
     if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
   }
   return [opener("tag-selection", "Tag selection", (input) => {
@@ -84,7 +85,7 @@ export function tagComposerActions(current: () => PlainTagControl | null, notice
       if (!(input.caret instanceof HTMLElement)) throw new TypeError("tag-selection needs a caret cell");
       const marks = cleanMarks("marks" in input ? input.marks : {}, false);
       const owner = current();
-      const refusal = owner ? owner.openCategoryAtCaret(input.caret, marks) : "elsewhere";
+      const refusal = owner ? owner.openAtCaret(input.caret, marks) : "elsewhere";
       if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
       return;
     }

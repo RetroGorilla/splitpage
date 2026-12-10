@@ -42,6 +42,7 @@ function fixture(html: string, model: string | Run[]) {
     text: text.text,
     production: () => ({ entries: () => [] }),
     sharedCommands: fakeSharedCommands(),
+    shared: () => false,
     labels: fakeTagSelectionLabels().labels,
     occurrence: {
       rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),

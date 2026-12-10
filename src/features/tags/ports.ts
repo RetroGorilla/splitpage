@@ -97,6 +97,7 @@ export interface PlainTagPorts {
   readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom" | "inertBody" | "cleanPastedCell">;
   readonly production: () => Pick<ProductionIndexOwner, "entries">;
   readonly sharedCommands: SharedCommandGuard;
+  readonly shared: () => boolean;
   readonly labels: TagSelectionLabels;
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
@@ -134,11 +135,13 @@ export interface SharedTagDraftPorts<Anchor, Before> {
   }, landing: number, before: Before) => void;
 }
 
-export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "elsewhere";
+export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "word" | "tagged-word" | "elsewhere";
 
 export interface PlainTagControl {
   readonly mountEditing: () => () => void;
+  readonly openAtCaret: (cellEl: HTMLElement, marks: Marks) => TagCaretRefusal | null;
   readonly openCategoryAtCaret: (cellEl: HTMLElement, marks: Marks) => TagCaretRefusal | null;
+  readonly openWordAtCaret: (cellEl: HTMLElement) => TagCaretRefusal | null;
   readonly openField: (cellEl: HTMLElement) => TagCaretRefusal | null;
   readonly chooseCategory: (cat: string | null) => boolean;
   readonly cancelCategory: () => boolean;

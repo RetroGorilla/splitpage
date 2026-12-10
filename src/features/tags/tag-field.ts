@@ -28,6 +28,7 @@ export interface TagFieldRequest {
   readonly inside: TagFieldPick | null;
   readonly keepWords: string | null;
   readonly anchor: () => DOMRect | null;
+  readonly wordsFor?: (name: string) => string;
 }
 
 export interface TagFieldPorts {
@@ -81,6 +82,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   const win = doc.defaultView;
   if (!win) return null;
   const words = request.words;
+  const wordsFor = (name: string): string => request.wordsFor?.(name) ?? words;
   const items: readonly ShownItem[] = ports.items().map(item => ({ ...item, recent: ports.memory.recent.get(registryKey(item.cat, item.name)) ?? 0 }));
   const state = {
     typed: codePointPrefix(words, NAME_MAX), touched: false, noGhost: false, hi: -1, ghost: false,
@@ -125,7 +127,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   function compute(): void {
     const q = normalizeTagName(state.typed);
     const rows: FieldRow[] = rankTagSuggestions(items, state.typed, LIMIT).map(ranked => {
-      const outcome = tagPickOutcome(words, ranked.item.cat, ranked.item.name);
+      const outcome = tagPickOutcome(wordsFor(ranked.item.name), ranked.item.cat, ranked.item.name);
       return { kind: "item" as const, ranked, outcome, blocked: blockedRewrite(outcome) };
     });
     if (q) rows.push({ kind: "new" });
@@ -141,7 +143,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   }
 
   function newOutcome(): TagPickOutcome {
-    return tagPickOutcome(words, state.createCat, state.typed.trim());
+    return tagPickOutcome(wordsFor(state.typed.trim()), state.createCat, state.typed.trim());
   }
 
   function rowHtml(row: FieldRow, index: number): string {
@@ -150,7 +152,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
       const item = row.ranked.item;
       const look = tagCategory(item.cat);
       let name = '<span class="tag-sample" data-tag-cat="' + item.cat + '">' + highlightMatch(item.name, state.typed) + "</span>";
-      if (row.outcome === "rewrite") name = '<span class="tag-field-old">' + escapeHtml(words) + '</span><span class="tag-field-arrow">→</span>' + name;
+      if (row.outcome === "rewrite") name = '<span class="tag-field-old">' + escapeHtml(wordsFor(item.name)) + '</span><span class="tag-field-arrow">→</span>' + name;
       const sub = row.blocked ? escapeHtml(request.keepWords as string)
         : row.outcome === "free" ? "words stay"
           : item.mentions ? item.mentions + " in script" : "not in script yet";
@@ -209,12 +211,12 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
       const item = row.ranked.item;
       const label = escapeHtml(tagCategory(item.cat)?.label ?? "");
       if (row.blocked) return "This " + escapeHtml(request.keepWords as string) + ".";
-      if (row.outcome === "free") return "Enter labels " + quote(words) + " as " + label + " <em>" + escapeHtml(item.name) + "</em>. Your words stay.";
+      if (row.outcome === "free") return "Enter labels " + quote(wordsFor(item.name)) + " as " + label + " <em>" + escapeHtml(item.name) + "</em>. Your words stay.";
       if (row.outcome === "rewrite") {
         return "Enter tags it as " + label + " <em>" + escapeHtml(item.name) + '</em>. <span class="tag-field-warn">The script will read</span> ' + sample(item.cat, item.name) + ".";
       }
-      if (row.outcome === "case-only") return "Enter tags " + quote(words) + " as " + label + " <em>" + escapeHtml(item.name) + "</em>. Only the letter case differs, so your words stay.";
-      return "Enter tags " + quote(words) + " as the existing " + label + " <em>" + escapeHtml(item.name) + "</em>. Words stay.";
+      if (row.outcome === "case-only") return "Enter tags " + quote(wordsFor(item.name)) + " as " + label + " <em>" + escapeHtml(item.name) + "</em>. Only the letter case differs, so your words stay.";
+      return "Enter tags " + quote(wordsFor(item.name)) + " as the existing " + label + " <em>" + escapeHtml(item.name) + "</em>. Words stay.";
     }
     const name = state.typed.trim();
     const label = escapeHtml(tagCategory(state.createCat)?.label ?? "");

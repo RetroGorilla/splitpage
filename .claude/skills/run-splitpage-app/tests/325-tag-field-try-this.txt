@@ -96,4 +96,63 @@ eval (function(){ var r=document.createRange(); var w=document.createTreeWalker(
 key ctrl+shift KeyL
 wait toast('A tag stays inside one box.')
 expect field() === null && snap() === window.before
+
+eval (function(){ window.at=function(el,word,k){var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);var t;el.focus();while((t=w.nextNode())){var i=t.data.indexOf(word);if(i>=0&&!t.parentElement.closest('.tag-anchor')){var r=document.createRange();r.setStart(t,i+k);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);window.caretNode=t;window.caretAt=i+k;return true;}}return false;}; window.atEnd=function(el){el.focus();var r=document.createRange();r.setStart(el.lastChild,el.lastChild.data.length);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;}; window.before=snap(); return at(v(0),'coffee',3); })()
+click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
+wait field() !== null
+expect input().value === 'coffee' && document.querySelector('.tag-field-title').textContent.indexOf('coffee') !== -1
+shot 325-word-at-cursor-light
+key Escape
+wait field() === null
+expect snap() === window.before && getSelection().isCollapsed && getSelection().anchorNode === window.caretNode && getSelection().anchorOffset === window.caretAt
+
+eval (function(){ window.v0=F.state().rows[0].visualText; window.a2=F.state().rows[2].audioText; return at(v(0),'coffee',0); })()
+click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
+wait field() !== null
+press coffee steam
+key ArrowUp
+wait document.querySelector('.tag-field-new.is-on') !== null
+expect document.querySelector('.tag-field-outcome').textContent.indexOf('and tags the words.') !== -1
+shot 325-word-run-light
+click .tag-field .tag-field-chip[data-tag-cat="prop"]
+wait field() === null
+expect v(0).querySelector('[data-tag-cat="prop"][data-tag-name="coffee steam"]').textContent === 'coffee steam' && v(0).textContent.indexOf('Two mugs of coffee steam beside it.') !== -1
+key ctrl KeyZ
+wait F.state().rows[0].visualText === window.v0
+
+eval at(a(2),'toothpick',4)
+click #rows .row:nth-of-type(3) .audio-cell button.tb-tag
+wait field() !== null
+expect input().value === 'toothpick' && top0().querySelector('.tag-sample').textContent === 'toothpick' && top0().classList.contains('is-on')
+key Enter
+wait field() === null
+expect a(2).querySelector('[data-tag-cat="prop"][data-tag-name="toothpick"]').textContent === 'toothpick'
+key ctrl KeyZ
+wait F.state().rows[2].audioText === window.a2
+
+eval (function(){ window.before=snap(); return at(v(1),'window',2); })()
+key ctrl+shift KeyL
+wait field() !== null
+expect input().value === 'window'
+key Escape
+wait field() === null
+expect snap() === window.before
+
+eval atEnd(a(0))
+click #rows .row:nth-of-type(1) .audio-cell button.tb-tag
+wait toast('Put the cursor in a word, or select the words you want to tag.')
+expect field() === null && snap() === window.before
+
+eval (function(){ var el=v(1); el.focus(); var t=el.querySelector('[data-tag-name="tripod"]').firstChild; var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
+click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
+wait toast('That word is already tagged.')
+expect field() === null && snap() === window.before
+
+eval atEnd(v(0))
+click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
+wait document.querySelector('#rows [data-tags-open="true"] .tag-toolbar-picker') !== null
+expect field() === null
+key Escape
+wait document.querySelector('#rows [data-tags-open="true"]') === null
+expect snap() === window.before
 quit
