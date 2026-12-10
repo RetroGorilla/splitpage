@@ -66,6 +66,10 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
   or the cursor instead of at the box's corner, goes below them when the top
   bar is in the way, and hides while you type. A click, an arrow key or a
   selection brings it back.
+- When you type on a line at the top or bottom edge of the window, the script
+  moves only far enough to keep that line clear of the edge and of the top
+  bar, instead of jumping the line to the middle. A list of tag items that
+  opens on such a line stays open.
 - Esc closes whichever side panel is open (Comments, Version history, the
   Production panel, Gear, B-roll or Beat), once anything nearer, such as a tag
   suggestion, an open tag, a menu or the Find bar, has used the press. Each
