@@ -207,7 +207,7 @@ export function createTagOccurrenceEditor(ports: {
       refresh();
       return;
     }
-    if (!event.target.closest(".mini-toolbar, #tag-open-hint, #tag-ghost") &&
+    if (!event.target.closest(".mini-toolbar, .tag-field, #tag-open-hint, #tag-ghost") &&
       (!editing?.cell.contains(event.target) || (editing.draft && !editing.tag.contains(event.target)))) {
       finish(); selected = null; refresh();
     }
@@ -246,7 +246,7 @@ export function createTagOccurrenceEditor(ports: {
       if (!editing?.draft || !editing.cell.contains(event.target)) return;
       const next = (event as FocusEvent).relatedTarget;
       if (next instanceof Element && !editing.cell.contains(next) &&
-        !next.closest("#tag-edit-action, .mini-toolbar, #tag-open-hint, #tag-ghost")) finish();
+        !next.closest("#tag-edit-action, .mini-toolbar, .tag-field, #tag-open-hint, #tag-ghost")) finish();
     }, true);
     active.listen(window, "beforeinput", event => {
       if (!editing?.draft || !editing.cell.contains(event.target) || event.isComposing) return;

@@ -1,0 +1,366 @@
+import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
+import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
+import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
+import type { TagCategoryId } from "../../core/document/tags.ts";
+import { rankTagSuggestions, tagPickOutcome } from "../../core/production/tag-field.ts";
+import type { RankedTagSuggestion, TagPickOutcome } from "../../core/production/tag-field.ts";
+import { createViewLifetime } from "../common/view-lifetime.ts";
+
+export interface TagFieldItem {
+  readonly cat: TagCategoryId;
+  readonly name: string;
+  readonly mentions: number;
+}
+
+export interface TagFieldPick {
+  readonly cat: TagCategoryId;
+  readonly name: string;
+}
+
+export interface TagFieldMemory {
+  lastCat: TagCategoryId;
+  readonly recent: Map<string, number>;
+}
+
+export interface TagFieldRequest {
+  readonly words: string;
+  readonly others: number;
+  readonly inside: TagFieldPick | null;
+  readonly keepWords: string | null;
+  readonly anchor: () => DOMRect | null;
+}
+
+export interface TagFieldPorts {
+  readonly items: () => readonly TagFieldItem[];
+  readonly apply: (pick: TagFieldPick, all: boolean) => boolean;
+  readonly close: (restore: boolean) => void;
+  readonly memory: TagFieldMemory;
+  readonly clock: () => number;
+}
+
+export interface TagFieldHandle {
+  readonly element: HTMLElement;
+  readonly close: (restore: boolean) => void;
+}
+
+type ShownItem = TagFieldItem & { readonly recent: number };
+type FieldRow =
+  | { readonly kind: "item"; readonly ranked: RankedTagSuggestion<ShownItem>; readonly outcome: TagPickOutcome; readonly blocked: boolean }
+  | { readonly kind: "new" };
+
+const LIMIT = 6;
+const NAME_MAX = 80;
+const TITLE_MAX = 40;
+
+export function createTagFieldMemory(): TagFieldMemory {
+  return { lastCat: "prop", recent: new Map() };
+}
+
+function quote(text: string): string {
+  return "“" + escapeHtml(text) + "”";
+}
+
+function highlightMatch(name: string, typed: string): string {
+  const q = normalizeTagName(typed);
+  if (!q) return escapeHtml(name);
+  const lower = name.toLowerCase();
+  let at = lower.indexOf(q);
+  for (let i = 1; i < lower.length; i++) {
+    if (/[\s\-']/.test(lower.charAt(i - 1)) && lower.startsWith(q, i)) { at = i; break; }
+  }
+  if (lower.startsWith(q)) at = 0;
+  if (at < 0) return escapeHtml(name);
+  return escapeHtml(name.slice(0, at)) + "<b>" + escapeHtml(name.slice(at, at + q.length)) + "</b>" + escapeHtml(name.slice(at + q.length));
+}
+
+function sample(cat: TagCategoryId, text: string): string {
+  return '<span class="tag-sample" data-tag-cat="' + cat + '">' + escapeHtml(text) + "</span>";
+}
+
+export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFieldRequest): TagFieldHandle | null {
+  const win = doc.defaultView;
+  if (!win) return null;
+  const words = request.words;
+  const items: readonly ShownItem[] = ports.items().map(item => ({ ...item, recent: ports.memory.recent.get(registryKey(item.cat, item.name)) ?? 0 }));
+  const state = {
+    typed: codePointPrefix(words, NAME_MAX), touched: false, noGhost: false, hi: -1, ghost: false,
+    createCat: ports.memory.lastCat, rows: [] as FieldRow[]
+  };
+  const root = doc.createElement("div");
+  root.className = "tag-field";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Tag as");
+  const title = words.length > TITLE_MAX ? codePointPrefix(words, TITLE_MAX - 1) + "…" : words;
+  const inside = request.inside;
+  root.innerHTML = '<div class="tag-field-head"><span class="tag-field-title">Tag <b>' + quote(title) + "</b> as</span>" +
+    (inside ? '<span class="tag-field-inside">inside ' + escapeHtml(tagCategory(inside.cat)?.label ?? "") + " · " + escapeHtml(inside.name) + "</span>" : "") +
+    '</div><div class="tag-field-inputwrap"><div class="tag-field-ghost" aria-hidden="true"></div>' +
+    '<input class="tag-field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Item name" role="combobox" aria-expanded="true" aria-autocomplete="both" aria-label="Item name"></div>' +
+    '<ul class="tag-field-list" role="listbox"></ul>' +
+    '<div class="tag-field-foot"><div class="tag-field-outcome"></div>' +
+    '<label class="tag-field-all" hidden><input type="checkbox"><span></span></label><div class="tag-field-keys"></div></div>';
+  const input = root.querySelector(".tag-field-input") as HTMLInputElement;
+  const ghostEl = root.querySelector(".tag-field-ghost") as HTMLElement;
+  const list = root.querySelector(".tag-field-list") as HTMLElement;
+  const outcomeEl = root.querySelector(".tag-field-outcome") as HTMLElement;
+  const keysEl = root.querySelector(".tag-field-keys") as HTMLElement;
+  const allLabel = root.querySelector(".tag-field-all") as HTMLElement;
+  const allBox = allLabel.querySelector("input") as HTMLInputElement;
+  list.id = "tag-field-list";
+  input.setAttribute("aria-controls", list.id);
+  input.value = state.typed;
+  allLabel.hidden = request.others < 1;
+  (allLabel.querySelector("span") as HTMLElement).textContent = request.others === 1
+    ? "Also tag the other “" + words + "” in the script"
+    : "Also tag the other " + request.others + " mentions of “" + words + "”";
+  doc.body.appendChild(root);
+
+  const life = createViewLifetime(win, () => true);
+  let open = true;
+
+  function blockedRewrite(outcome: TagPickOutcome): boolean {
+    return outcome === "rewrite" && request.keepWords !== null;
+  }
+
+  function compute(): void {
+    const q = normalizeTagName(state.typed);
+    const rows: FieldRow[] = rankTagSuggestions(items, state.typed, LIMIT).map(ranked => {
+      const outcome = tagPickOutcome(words, ranked.item.cat, ranked.item.name);
+      return { kind: "item" as const, ranked, outcome, blocked: blockedRewrite(outcome) };
+    });
+    if (q) rows.push({ kind: "new" });
+    state.rows = rows;
+    const exact = rows.findIndex(row => row.kind === "item" && row.ranked.group === "same" && !row.blocked);
+    const firstItem = rows.findIndex(row => row.kind === "item" && !row.blocked);
+    const create = q ? rows.length - 1 : -1;
+    if (!q) state.hi = -1;
+    else if (exact !== -1) state.hi = exact;
+    else if (!state.touched || state.noGhost) state.hi = create;
+    else state.hi = firstItem !== -1 ? firstItem : create;
+    render();
+  }
+
+  function newOutcome(): TagPickOutcome {
+    return tagPickOutcome(words, state.createCat, state.typed.trim());
+  }
+
+  function rowHtml(row: FieldRow, index: number): string {
+    const on = index === state.hi;
+    if (row.kind === "item") {
+      const item = row.ranked.item;
+      const look = tagCategory(item.cat);
+      let name = '<span class="tag-sample" data-tag-cat="' + item.cat + '">' + highlightMatch(item.name, state.typed) + "</span>";
+      if (row.outcome === "rewrite") name = '<span class="tag-field-old">' + escapeHtml(words) + '</span><span class="tag-field-arrow">→</span>' + name;
+      const sub = row.blocked ? escapeHtml(request.keepWords as string)
+        : row.outcome === "free" ? "words stay"
+          : item.mentions ? item.mentions + " in script" : "not in script yet";
+      return '<li class="tag-field-row' + (on ? " is-on" : "") + (row.blocked ? " is-blocked" : "") + '" role="option" aria-selected="' + on +
+        '"' + (row.blocked ? ' aria-disabled="true"' : "") + ' data-index="' + index + '"><span class="tag-field-name">' + name + "</span>" +
+        '<span class="tag-field-meta"><span class="tag-field-cat"><span class="tag-cat-dot" style="--dot:' + (look?.color ?? "") + '" aria-hidden="true"></span>' +
+        escapeHtml(look?.label ?? "") + "</span><span>" + sub + "</span></span></li>";
+    }
+    const typed = state.typed.trim();
+    let label = '<span class="tag-field-plus" aria-hidden="true">+</span>New item ' + "“<b>" + escapeHtml(typed) + "</b>”";
+    let chips = "";
+    if (!on) label += '<span class="tag-field-arrow">as ' + escapeHtml(tagCategory(state.createCat)?.label ?? "") + "</span>";
+    else {
+      chips = '<div class="tag-field-chips">' + TAG_CATEGORIES.map(c =>
+        '<button type="button" class="tag-field-chip' + (c.id === state.createCat ? " is-picked" : "") + '" data-tag-cat="' + c.id +
+        '" aria-pressed="' + (c.id === state.createCat) + '" tabindex="-1"><span class="tag-cat-dot" style="--dot:' + c.color + '" aria-hidden="true"></span>' +
+        escapeHtml(c.label) + "</button>").join("") + "</div>";
+    }
+    const blocked = blockedRewrite(newOutcome());
+    return '<li class="tag-field-row tag-field-new' + (on ? " is-on" : "") + (blocked ? " is-blocked" : "") + '" role="option" aria-selected="' + on +
+      '" data-index="' + index + '"><span class="tag-field-name">' + label + chips + "</span></li>";
+  }
+
+  function render(): void {
+    const q = normalizeTagName(state.typed);
+    const itemCount = state.rows.filter(row => row.kind === "item").length;
+    let html = "";
+    if (!state.rows.length) {
+      html = '<li class="tag-field-empty">' + (items.length ? "Type a name. Items you have used in this script show here." : "No items yet. Type a name to make the first one.") + "</li>";
+    } else if (!itemCount && q) {
+      html = '<li class="tag-field-empty">No item matches ' + quote(state.typed.trim()) + ".</li>";
+    }
+    list.innerHTML = html + state.rows.map(rowHtml).join("");
+    const row = state.rows[state.hi];
+    const typed = state.typed;
+    let ghost = "";
+    if (state.touched && !state.noGhost && row?.kind === "item" && typed && row.ranked.item.name.toLowerCase().startsWith(typed.toLowerCase()) &&
+      row.ranked.item.name.length > typed.length) {
+      ghost = escapeHtml(typed) + "<span>" + escapeHtml(row.ranked.item.name.slice(typed.length)) + "</span>";
+    }
+    ghostEl.innerHTML = ghost;
+    state.ghost = !!ghost;
+    outcomeEl.innerHTML = outcomeLine(row);
+    keysEl.innerHTML = keyLine(row).map(key => "<span>" + key + "</span>").join("");
+    const onRow = list.querySelector<HTMLElement>(".is-on");
+    if (onRow) {
+      input.setAttribute("aria-activedescendant", "tag-field-row-" + state.hi);
+      onRow.id = "tag-field-row-" + state.hi;
+      onRow.scrollIntoView?.({ block: "nearest" });
+    } else input.removeAttribute("aria-activedescendant");
+  }
+
+  function outcomeLine(row: FieldRow | undefined): string {
+    if (!row) return "Type a name.";
+    if (row.kind === "item") {
+      const item = row.ranked.item;
+      const label = escapeHtml(tagCategory(item.cat)?.label ?? "");
+      if (row.blocked) return "This " + escapeHtml(request.keepWords as string) + ".";
+      if (row.outcome === "free") return "Enter labels " + quote(words) + " as " + label + " <em>" + escapeHtml(item.name) + "</em>. Your words stay.";
+      if (row.outcome === "rewrite") {
+        return "Enter tags it as " + label + " <em>" + escapeHtml(item.name) + '</em>. <span class="tag-field-warn">The script will read</span> ' + sample(item.cat, item.name) + ".";
+      }
+      if (row.outcome === "case-only") return "Enter tags " + quote(words) + " as " + label + " <em>" + escapeHtml(item.name) + "</em>. Only the letter case differs, so your words stay.";
+      return "Enter tags " + quote(words) + " as the existing " + label + " <em>" + escapeHtml(item.name) + "</em>. Words stay.";
+    }
+    const name = state.typed.trim();
+    const label = escapeHtml(tagCategory(state.createCat)?.label ?? "");
+    const outcome = newOutcome();
+    if (blockedRewrite(outcome)) return "This " + escapeHtml(request.keepWords as string) + ".";
+    return "Enter adds a new " + label + " <em>" + escapeHtml(name) + "</em>" + (outcome === "rewrite"
+      ? ' and <span class="tag-field-warn">the script will read</span> ' + sample(state.createCat, name) + "."
+      : " and tags the words.");
+  }
+
+  function keyLine(row: FieldRow | undefined): string[] {
+    const keys = ["<kbd>↑</kbd><kbd>↓</kbd> choose"];
+    if (row?.kind === "item") keys.push("<kbd>Tab</kbd> complete the name");
+    if (row?.kind === "new") keys.push("<kbd>Tab</kbd> next category");
+    keys.push("<kbd>Enter</kbd> tag");
+    if (request.others > 0) keys.push("<kbd>Shift</kbd>+<kbd>Enter</kbd> tag all " + (request.others + 1));
+    keys.push("<kbd>Esc</kbd> cancel");
+    return keys;
+  }
+
+  function place(): void {
+    const rect = request.anchor();
+    if (!rect || !win) return;
+    const width = root.offsetWidth, height = root.offsetHeight;
+    const left = Math.max(16, Math.min(rect.left - 10, win.innerWidth - width - 16));
+    let top = rect.bottom + 8;
+    if (top + height > win.innerHeight - 8 && rect.top - height - 8 > 8) top = rect.top - height - 8;
+    root.style.left = Math.max(0, left) + "px";
+    root.style.top = Math.max(8, top) + "px";
+  }
+
+  function finish(restore: boolean): void {
+    if (!open) return;
+    open = false;
+    life.dispose();
+    root.remove();
+    ports.close(restore);
+  }
+
+  function pickAt(index: number): TagFieldPick | null {
+    const row = state.rows[index];
+    if (!row) return null;
+    if (row.kind === "item") return row.blocked ? null : { cat: row.ranked.item.cat, name: row.ranked.item.name };
+    const name = state.typed.trim();
+    if (!name || blockedRewrite(newOutcome())) return null;
+    return { cat: state.createCat, name };
+  }
+
+  function apply(index: number, all: boolean): void {
+    const pick = pickAt(index);
+    if (!pick) return;
+    if (!ports.apply(pick, all && request.others > 0)) return;
+    ports.memory.lastCat = pick.cat;
+    ports.memory.recent.set(registryKey(pick.cat, pick.name), ports.clock());
+    finish(false);
+  }
+
+  function stepCategory(back: boolean): void {
+    const at = TAG_CATEGORIES.findIndex(c => c.id === state.createCat);
+    const next = TAG_CATEGORIES[(at + (back ? -1 : 1) + TAG_CATEGORIES.length) % TAG_CATEGORIES.length];
+    if (next) state.createCat = next.id;
+    render();
+  }
+
+  life.listen(input, "input", () => {
+    state.typed = input.value;
+    state.touched = true;
+    state.noGhost = false;
+    compute();
+  });
+  life.listen(input, "keydown", event => {
+    event.stopPropagation();
+    const count = state.rows.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!count) return;
+      const down = event.key === "ArrowDown";
+      state.hi = ((state.hi < 0 ? (down ? -1 : 0) : state.hi) + (down ? 1 : -1) + count) % count;
+      render();
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const row = state.rows[state.hi];
+      if (row?.kind === "item") {
+        state.typed = row.ranked.item.name;
+        input.value = state.typed;
+        state.touched = true;
+        state.noGhost = false;
+        compute();
+      } else if (row?.kind === "new") stepCategory(event.shiftKey);
+      return;
+    }
+    if ((event.key === "Backspace" || event.key === "Delete") && state.ghost &&
+      input.selectionStart === input.value.length && input.selectionEnd === input.value.length) {
+      event.preventDefault();
+      state.noGhost = true;
+      compute();
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.isComposing) return;
+      apply(state.hi, event.shiftKey || allBox.checked);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      finish(true);
+    }
+  });
+  life.listen(input, "keyup", event => { event.stopPropagation(); });
+  const keepFocus = (event: Event): void => {
+    if (!(event.target instanceof win.HTMLInputElement)) event.preventDefault();
+  };
+  life.listen(root, "pointerdown", keepFocus);
+  life.listen(root, "mousedown", keepFocus);
+  life.listen(list, "click", event => {
+    const target = event.target as unknown as Element;
+    const chip = target.closest<HTMLElement>(".tag-field-chip");
+    if (chip) {
+      state.createCat = chip.getAttribute("data-tag-cat") as TagCategoryId;
+      state.hi = state.rows.findIndex(row => row.kind === "new");
+      render();
+      apply(state.hi, allBox.checked);
+      return;
+    }
+    const row = target.closest<HTMLElement>(".tag-field-row");
+    if (!row) return;
+    state.hi = Number(row.getAttribute("data-index"));
+    render();
+    apply(state.hi, allBox.checked);
+  });
+  life.listen(allBox, "change", () => { input.focus({ preventScroll: true }); });
+  const outside = (event: Event): void => {
+    if (event.target instanceof win.Node && root.contains(event.target)) return;
+    finish(true);
+  };
+  life.listen(doc, "pointerdown", outside, true);
+  life.listen(doc, "mousedown", outside, true);
+  life.listen(win, "resize", place);
+  life.listen(doc, "scroll", place, { capture: true, passive: true });
+
+  compute();
+  place();
+  input.focus({ preventScroll: true });
+  input.select();
+  return { element: root, close: finish };
+}

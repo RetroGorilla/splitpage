@@ -28,7 +28,7 @@ function editableCell(target: EventTarget | null): Element | null {
 export function editorBlur(ports: EditorFocusPorts): Listener {
   return (e: Event) => {
     const related = (e as FocusEvent).relatedTarget;
-    if (isElement(related) && related.closest("#tag-edit-action")) return;
+    if (isElement(related) && related.closest("#tag-edit-action, .tag-field")) return;
     ports.leftEditable();
     const cellEl = editableCell(e.target);
     if (!cellEl || ports.blurSuppressed()) return;

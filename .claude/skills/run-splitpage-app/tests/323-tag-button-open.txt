@@ -1,15 +1,14 @@
 open
 wait document.querySelectorAll('#rows .row').length > 1
-eval (function(){ for(var i=0;i<8;i++) document.querySelector('[data-action="add-row"]').click(); document.activeElement.blur(); window.F=window.__splitpageFormats; window.U=window.__undoTest; window.cell=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.st=function(i){return F.state().rows[i].visualText;}; window.modal=document.getElementById('tag-modal'); window.kw=function(){return document.querySelectorAll('#rows .plain-tag-keyword').length;}; return true; })()
+eval (function(){ for(var i=0;i<8;i++) document.querySelector('[data-action="add-row"]').click(); document.activeElement.blur(); window.F=window.__splitpageFormats; window.U=window.__undoTest; window.cell=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.st=function(i){return F.state().rows[i].visualText;}; window.noField=function(){return document.querySelector('.tag-field')===null;}; window.kw=function(){return document.querySelectorAll('#rows .plain-tag-keyword').length;}; return true; })()
 caret #rows .row:nth-of-type(3) .visual-cell .cell-editable
 click #rows .row:nth-of-type(3) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
-expect modal.hidden && document.querySelector('#rows .tag-toolbar-picker').getAttribute('role') === 'group'
+expect noField() && document.querySelector('#rows .tag-toolbar-picker').getAttribute('role') === 'group'
 expect document.activeElement.matches('.tag-toolbar-choice')
 expect document.querySelectorAll('#rows .tag-toolbar-choice').length == 6
-expect modal.hidden && document.querySelector('#rows .tag-toolbar-hint').textContent.indexOf('Or type') === 0
-expect document.getElementById('tag-all').getClientRects().length == 0
-expect document.getElementById('tag-apply').getClientRects().length == 0
+expect noField() && document.querySelector('#rows .tag-toolbar-hint').textContent.indexOf('Or type') === 0
+expect document.querySelectorAll('.tag-field, .tag-field-all, .tag-field-chip').length == 0
 wait getComputedStyle(document.querySelector('#rows .tag-toolbar-picker')).visibility === 'visible'
 shot 323-category-only
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -53,14 +52,14 @@ eval (function(){ U.flush(); window.before=st(6); window.steps=U.sizes().undo; w
 click #rows .row:nth-of-type(7) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 key Escape
-wait modal.hidden
+wait noField()
 expect getSelection().anchorNode === cell(6).firstChild && getSelection().anchorOffset === window.at
 expect st(6) === window.before && U.sizes().undo === window.steps
 click #rows .row:nth-of-type(7) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 mouse down ({x:5,y:5})
 mouse up ({x:5,y:5})
-wait modal.hidden
+wait noField()
 expect document.querySelector('#rows [data-tags-open="true"]') === null
 expect st(6) === window.before && U.sizes().undo === window.steps
 eval (function(){ var c=cell(6); c.focus(); var r=document.createRange(); r.setStart(c.firstChild,window.at); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()
@@ -99,7 +98,7 @@ expect cell(8).querySelectorAll('.tag-anchor').length == 0
 
 caret #rows .row:nth-of-type(10) .audio-cell .cell-editable
 click #rows .row:nth-of-type(10) .audio-cell button.tb-tag
-expect modal.hidden && kw() === 0
+expect noField() && kw() === 0
 caret #rows .row:nth-of-type(10) .visual-cell .cell-editable
 press word
 key End

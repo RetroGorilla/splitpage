@@ -23,10 +23,8 @@ export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButt
   readonly revealProductionItem: (rowId: string | null, key: string) => void;
   readonly acceptTagGhost: () => void;
   readonly acceptUntaggedMention: () => void;
-  readonly applyTag: () => void;
   readonly armBulkDelete: () => void;
   readonly clearProductionSelection: () => void;
-  readonly closeTagComposer: () => void;
   readonly disarmBulkDelete: () => void;
   readonly hideTagGhost: () => void;
   readonly hideUntaggedPrompt: () => void;
@@ -40,7 +38,6 @@ export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButt
   readonly closePlainTag: () => void;
   readonly refreshPlainTag: () => void;
   readonly tagAllMentions: (key: string | null) => void;
-  readonly renderTagCategories: (key: string | null) => void;
   readonly armPersonDelete: (button: Element, key: string | null) => void;
   readonly armRemoveTag: (button: Element, key: string | null) => void;
   readonly armDeleteTag: (button: Element, key: string | null) => void;
@@ -255,21 +252,6 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
   });
   listen(doc.getElementById("gear-quickadd-save"), "click", ports.applyGearQuickAdd);
 
-  listen(doc.getElementById("tag-modal"), "click", ports.rootClick);
-  listen(doc.getElementById("tag-close"), "click", ports.closeTagComposer);
-  listen(doc.getElementById("tag-cancel"), "click", ports.closeTagComposer);
-  listen(doc.getElementById("tag-apply"), "click", ports.applyTag);
-  listen(doc.getElementById("tag-modal"), "click", function (e) {
-    if (e.target.id === "tag-modal") ports.closeTagComposer();
-  });
-  listen(doc.getElementById("tag-name"), "keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); ports.applyTag(); }
-  });
-  listen(realm, "keydown", function (e) {
-    if (e.key === "Escape" && doc.getElementById("tag-modal")?.hidden === false) ports.closeTagComposer();
-  });
-
-
   return {
     jumpClick(event): boolean {
       if (!life.active()) return false;
@@ -414,10 +396,6 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
 
       const tagDeleteBtn = e.target.closest('[data-action="tag-delete"]');
       if (tagDeleteBtn) { ports.armDeleteTag(tagDeleteBtn, tagDeleteBtn.getAttribute("data-key")); return true; }
-
-      const catBtn = e.target.closest("#tag-cats .tag-cat-btn");
-      if (catBtn) { ports.renderTagCategories(catBtn.getAttribute("data-tag-cat")); return true; }
-
 
       return false;
     },

@@ -589,7 +589,8 @@ test("^name^ makes the same Cast tag and record as Cast: name and Tab, and as Se
   setCellSelection(picked, 0, 4);
   const wrap = picked.closest(".field-wrap");
   wrap.querySelector('[data-cmd="tag"]').click();
-  wrap.querySelector('.tag-toolbar-picker [data-tag-cat="cast"]').click();
+  document.querySelector('.tag-field .tag-field-row .tag-sample[data-tag-cat="cast"]').click();
+  assert.equal(document.querySelector(".tag-field"), null);
   assert.equal(field("r1", "visualText"), tag("cast", "Maya"));
   assert.equal(field("r2", "visualText"), field("r1", "visualText"));
   assert.equal(field("r3", "visualText"), field("r1", "visualText"));

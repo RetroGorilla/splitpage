@@ -12,7 +12,7 @@ const PAGE_ROOTS: Record<string, Feature> = {
   "broll-panel": "broll", "broll-page": "broll",
   "comments-panel": "comments", "comment-modal": "comments",
   "gallery-modal": "gallery", "annotate-modal": "gallery",
-  "production-panel": "tags", "gear-panel": "tags", "tag-modal": "tags"
+  "production-panel": "tags", "gear-panel": "tags"
 };
 
 const INVENTORY: Record<Feature, Record<string, string>> = {
@@ -40,7 +40,7 @@ const INVENTORY: Record<Feature, Record<string, string>> = {
     "sheet-notes-input": HELPER, "sheet-path-input": HELPER, "sheet-rename-input": HELPER, "sheet-person-name": HELPER,
     "sheet-add-name": "writes nothing until Add: a refused add keeps the form and its text open",
     "sheet-add-path": "writes nothing until Add: a refused add keeps the form and its text open",
-    "tag-name":"writes nothing in a shared session: Apply refuses before reading it and the composer stays open"
+    "tag-field-input": "writes nothing: the name is read only when Enter or a click tags the words, and Esc leaves the script as it was"
   }
 };
 

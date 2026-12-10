@@ -7,10 +7,9 @@ click #btn-write
 wait W.on()
 eval window.select=(n,m)=>W.place({anchor:{kind:'beat',rowId:'a',offset:n},head:{kind:'beat',rowId:'a',offset:m}}); select(12,17)
 click .writer-bar [data-cmd="tag"]
-wait !document.getElementById('tag-modal').hidden
-expect document.getElementById('tag-name').value === 'Alpha'
-click #tag-cats [data-tag-cat="prop"]
-click #tag-apply
+wait document.querySelector('.tag-field') !== null
+expect document.querySelector('.tag-field-input').value === 'Alpha'
+click .tag-field .tag-field-chip[data-tag-cat="prop"]
 wait F.state().rows[0].audioText.includes('tag-anchor')
 expect F.state().rows[0].audioText.startsWith('Alpha bravo <span') && F.state().rows[0].audioText.includes('data-tag-cat="prop"')
 expect document.activeElement.id === 'writer-doc'
@@ -33,7 +32,7 @@ eval select(18,18)
 type  typed
 eval select(6,11)
 click .writer-bar [data-cmd="tag"]
-wait !document.getElementById('tag-modal').hidden
-click #tag-apply
+wait document.querySelector('.tag-field') !== null
+key Enter
 wait (F.state().rows[0].audioText.match(/tag-anchor/g)||[]).length === 2
 expect F.state().rows[0].audioText.includes('typed') && W.check().length === 0

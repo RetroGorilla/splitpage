@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, tagsInField, onTagged, announceTagged, openTagComposer, applyTag, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
+import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, tagsInField, onTagged, announceTagged, tagEveryMention, tagOneOccurrence, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import type { CommandOutcome } from "../../../src/application/session/document-session.ts";
 import type { ProductionTagPorts } from "../../../src/features/tags/ports.ts";
@@ -53,22 +53,18 @@ function fixture() {
   return { ports, jobs, edits, migration, notices };
 }
 
-test("rule 73: the tag composer refuses single and bulk tagging without a success toast or standalone undo", () => {
+test("rule 73: tagging selected words refuses single and bulk tagging without a success toast or standalone undo", () => {
   for (const all of [false, true]) {
     const replica = fakeReplica({ rows: [{ id: "R1", audioText: "words" }] });
     const shared = sharedHarness(replica.port), h = fixture();
-    document.body.innerHTML = '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div><div id="tag-name-list"></div>' +
-      '<input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
     const mounted = startProductionTags({ ...h.ports,
       sharedCommands: sharedCommandGuard(() => shared.session.read(doc => doc !== null), h.notices.notices),
       undo: { breakCoalescing: () => { assert.fail("standalone undo reached"); } }
     });
     try {
-      openTagComposer({ quotedText: "Cup", rowId: "R1", field: "visualText" });
-      (document.getElementById("tag-name") as HTMLInputElement).value = "Cup";
-      (document.getElementById("tag-all") as HTMLInputElement).checked = all;
       const before = replica.port.project();
-      applyTag();
+      if (all) assert.equal(tagEveryMention("Cup", "prop", "Cup"), 0);
+      else assert.equal(tagOneOccurrence({ rowId: "R1", field: "visualText", words: "Cup", cellText: "Cup", from: 0, to: 3 }, "prop", "Cup"), false);
       assert.deepEqual(h.notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
       assert.deepEqual([h.edits.ran, shared.undo], [[], []]);
@@ -80,66 +76,20 @@ test("in a shared script, tagging words as a differently named Prop is refused a
   for (const all of [false, true]) {
     const replica = fakeReplica({ rows: [{ id: "R1", audioText: "the cup" }] });
     const shared = sharedHarness(replica.port), h = fixture();
-    document.body.innerHTML = '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div><div id="tag-name-list"></div>' +
-      '<input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
     const mounted = startProductionTags({ ...h.ports,
       sharedCommands: sharedCommandGuard(() => shared.session.read(doc => doc !== null), h.notices.notices),
       undo: { breakCoalescing: () => { assert.fail("standalone undo reached"); } }
     });
     try {
-      openTagComposer({ quotedText: "cup", rowId: "R1", field: "audioText", cellText: "the cup", from: 4, to: 7 });
-      assert.equal(document.querySelector("#tag-cats .tag-cat-btn.is-active")?.getAttribute("data-tag-cat"), "prop");
-      (document.getElementById("tag-name") as HTMLInputElement).value = "Blue mug";
-      (document.getElementById("tag-all") as HTMLInputElement).checked = all;
       const before = replica.port.project();
-      applyTag();
+      if (all) tagEveryMention("cup", "prop", "Blue mug");
+      else tagOneOccurrence({ rowId: "R1", field: "audioText", words: "cup", cellText: "the cup", from: 4, to: 7 }, "prop", "Blue mug");
       assert.deepEqual(h.notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
       assert.deepEqual([h.edits.ran, shared.undo], [[], []]);
     } finally { mounted.dispose(); shared.session.dispose(); }
   }
 });
-
-for (const selection of ["partial-end", "partial-start", "enclosing", "inside", "before", "after"] as const) {
-  test("the Tag button checks the selected range for an existing tag: " + selection, () => {
-    const h = fixture();
-    document.body.innerHTML = '<div id="rows"><div class="row" data-id="r1"><div class="visual-cell">' +
-      '<div class="cell-editable" data-id="r1" data-field="visualText" tabindex="0">rain on the ' +
-      '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="umbrella" contenteditable="false">umbrella</span> roof</div></div></div></div>' +
-      '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div><div id="tag-name-list"></div>' +
-      '<input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
-    const cell = document.querySelector(".cell-editable") as HTMLElement;
-    const tag = cell.querySelector(".tag-anchor") as HTMLElement;
-    const range = document.createRange();
-    if (selection === "partial-end") { range.setStart(cell.firstChild as Node, 0); range.setEnd(tag.firstChild as Node, 4); }
-    if (selection === "partial-start") { range.setStart(tag.firstChild as Node, 3); range.setEnd(cell.lastChild as Node, 5); }
-    if (selection === "enclosing") { range.selectNodeContents(cell); }
-    if (selection === "inside") { range.selectNodeContents(tag); }
-    if (selection === "before") { range.setStart(cell.firstChild as Node, 0); range.setEnd(cell.firstChild as Node, 11); }
-    if (selection === "after") { range.setStart(cell.lastChild as Node, 0); range.setEnd(cell.lastChild as Node, 5); }
-    cell.focus();
-    const selected = win.getSelection() as Selection;
-    selected.removeAllRanges();
-    selected.addRange(range);
-    const before = cell.innerHTML;
-    const quote = selected.toString();
-    const mounted = startProductionTags(h.ports);
-    try {
-      openTagComposer({ rowId: "r1", field: "visualText", quotedText: quote, from: 0, to: quote.length });
-      const refused = selection !== "before" && selection !== "after";
-      assert.equal(document.getElementById("tag-modal")?.hidden, refused);
-      assert.equal(cell.innerHTML, before);
-      assert.equal(selected.toString(), quote);
-      assert.equal(h.edits.ran.length, 0);
-      assert.deepEqual(h.notices.shown.map(({ message, kind }) => ({ message, kind })), refused ? [
-        { message: "That selection includes an existing tag. Select only untagged words.", kind: "warn" }
-      ] : []);
-    } finally {
-      mounted.dispose();
-      selected.removeAllRanges();
-    }
-  });
-}
 
 test("production tags mount with fake ports and keep reader identity, edit commands and refresh jobs", () => {
   const h = fixture();
@@ -165,10 +115,9 @@ test("production tags mount with fake ports and keep reader identity, edit comma
   assert.equal(document.getElementById("tag-icon-style"), null);
 });
 
-test("disposal cancels composer focus and removes listeners before a fresh mount", async () => {
+test("disposal removes listeners before a fresh mount", () => {
   const h = fixture();
-  document.body.innerHTML = '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div>' +
-    '<div id="tag-name-list"></div><input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
+  document.body.innerHTML = "";
   const first = startProductionTags(h.ports);
   const retained = (win as unknown as Record<string, unknown>).__cacheTest as {
     index: () => unknown; frozen: () => unknown[]; writes: () => unknown[];
@@ -176,10 +125,7 @@ test("disposal cancels composer focus and removes listeners before a fresh mount
   let heard = 0;
   const listener = () => { heard++; };
   const oldOff = onTagged(listener);
-  openTagComposer({ quotedText: "Kettle" });
-  assert.equal(document.getElementById("tag-modal")?.hidden, false);
   first.dispose();
-  assert.equal(document.getElementById("tag-modal")?.hidden, true);
   const second = startProductionTags(h.ports);
   try {
     first.dispose();
@@ -194,50 +140,17 @@ test("disposal cancels composer focus and removes listeners before a fresh mount
     assert.equal(heard, 1);
     off();
     assert.equal(document.querySelectorAll("#tag-icon-style").length, 1);
-    assert.equal(document.getElementById("tag-modal")?.hidden, true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.notEqual(document.activeElement?.id, "tag-name");
   } finally {
     second.dispose();
   }
 });
 
-test("a retained composer focus callback is inert after disposal and remount", () => {
+test("a failed timer cancellation still clears injected ports and disconnects retained refresh", () => {
   const h = fixture();
-  document.body.innerHTML = '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div>' +
-    '<div id="tag-name-list"></div><input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
-  const originalSet = realm.setTimeout;
-  const originalClear = realm.clearTimeout;
-  const held: (() => void)[] = [];
-  const cleared: unknown[] = [];
-  realm.setTimeout = (run: () => void) => { held.push(run); return held.length; };
-  realm.clearTimeout = (id: unknown) => { cleared.push(id); };
-  let current = startProductionTags(h.ports);
-  try {
-    openTagComposer({ quotedText: "Hat" });
-    openTagComposer({ quotedText: "Hat" });
-    current.dispose();
-    assert.deepEqual(cleared, [1, 2]);
-    current = startProductionTags(h.ports);
-    for (const run of held) run();
-    assert.notEqual(document.activeElement?.id, "tag-name");
-    assert.equal(document.getElementById("tag-modal")?.hidden, true);
-  } finally {
-    current.dispose();
-    realm.setTimeout = originalSet;
-    realm.clearTimeout = originalClear;
-  }
-});
-
-test("a failed timer cancellation still clears injected ports, closes the composer and disconnects retained refresh", () => {
-  const h = fixture();
-  document.body.innerHTML = '<div id="tag-quote"></div><input id="tag-name"><div id="tag-cats"></div>' +
-    '<div id="tag-name-list"></div><input id="tag-all" type="checkbox"><div id="tag-hint"></div><div id="tag-modal" hidden></div>';
+  document.body.innerHTML = "";
   const failure = new Error("cancel failed");
   const mounted = startProductionTags({ ...h.ports, refresh: { ...h.ports.refresh, cancel: () => { throw failure; } } });
-  openTagComposer({ quotedText: "Hat" });
   assert.throws(() => mounted.dispose(), (error) => error === failure);
-  assert.equal(document.getElementById("tag-modal")?.hidden, true);
   assert.equal(document.getElementById("tag-icon-style"), null);
   assert.equal(tagsInField, null);
   assert.doesNotThrow(() => mounted.refresh(new Set(["untagged"])));
