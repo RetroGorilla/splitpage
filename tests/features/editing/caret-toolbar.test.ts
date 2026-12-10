@@ -137,6 +137,44 @@ test("caret toolbar mount: scrolls and resizes within a frame place once", () =>
   p.dispose();
 });
 
+test("caret toolbar mount: a navigation key places it in the frame that draws the caret, and the selectionchange after that frame adds no second placement", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  const bar = p.byId("bar1");
+  const cell = p.byId("cell1");
+  cell.dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+  assert.equal(p.frames.length, 0, "a key that is not navigation schedules nothing");
+  const before = p.reads();
+  cell.dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  assert.equal(p.frames.length, 1);
+  assert.equal(p.reads(), before, "nothing is read before the browser moves the caret");
+  p.moveLine(400);
+  const range = p.doc.createRange();
+  range.setStart(cell.firstChild as Node, 9);
+  range.collapse(true);
+  (p.win.getSelection() as Selection).removeAllRanges();
+  (p.win.getSelection() as Selection).addRange(range);
+  assert.ok(p.runFrames() > 0);
+  assert.equal(bar.style.getPropertyValue("--caret-y"), "56px", "the frame places it at the moved caret");
+  const placed = p.reads();
+  p.doc.dispatchEvent(new p.win.Event("selectionchange"));
+  assert.equal(p.reads(), placed, "the selectionchange for that same caret places nothing");
+  p.doc.dispatchEvent(new p.win.Event("selectionchange"));
+  assert.ok(p.reads() > placed, "a later selectionchange places it again");
+  p.dispose();
+});
+
+test("caret toolbar mount: after a scroll frame a selectionchange still places it at once", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.win.dispatchEvent(new p.win.Event("scroll"));
+  p.runFrames();
+  const before = p.reads();
+  p.doc.dispatchEvent(new p.win.Event("selectionchange"));
+  assert.ok(p.reads() > before);
+  p.dispose();
+});
+
 test("caret toolbar mount: near the top bar it goes below the words and says so for the category strip", () => {
   const p = page();
   p.moveLine(70);
