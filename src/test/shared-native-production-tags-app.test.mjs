@@ -28,12 +28,16 @@ const visual = () => document.querySelector('#rows .cell-editable[data-id="r1"][
 const tick = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const target = { beat: "r1", cell: "visual" };
 
-async function start(t, visualText) {
+function adoptScript(visualText, extra) {
+  adoptReplacement(migrateRows({ schema: 2, title: "Shared tags", paragraphsDecided: true,
+    rows: [{ id: "r1", audioText: "Narration", visualText }], ...extra }));
+}
+
+async function start(t, visualText, extra = {}) {
   const fixture = nativeEntrySwitchFixture();
   const { errors } = fixture;
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
-  adoptReplacement(migrateRows({ schema: 2, title: "Shared tags", paragraphsDecided: true,
-    rows: [{ id: "r1", audioText: "Narration", visualText }] }));
+  adoptScript(visualText, extra);
   undoOwner().flush();
   writerControls().openWriter();
   let native;
@@ -86,25 +90,98 @@ function quickAddLamp() {
   document.getElementById("gear-close").click();
 }
 
-test("a shared script refuses a ruled mention rename through Production and restores the mention", { timeout: 10000 }, async t => {
-  const { native } = await start(t, '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>');
-  const show = t.mock.method(notices, "show", () => {});
-  const before = JSON.stringify(native.document());
-  const revision = native.revision();
-  const tag = visual().querySelector(".tag-anchor");
+const lamp = words => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">${words}</span>`;
+
+function editMention(index, words) {
+  const tag = visual().querySelectorAll(".tag-anchor")[index];
   tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   const edit = document.getElementById("tag-edit-action");
   edit.click();
   assert.equal(tag.getAttribute("contenteditable"), "true");
-  tag.textContent = "Torch";
-  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Torch" }));
+  tag.innerHTML = words;
+  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: tag.textContent }));
+  return edit;
+}
+
+const COMMENTED = { comments: [{ id: "c1", author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", rowId: "r1", field: "visualText",
+  anchorId: "c1", body: "note", quotedText: "Hat", resolved: false, resolvedAt: null, resolvedBy: null, replies: [] }] };
+const hat = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Hat">Hat</span>';
+
+for (const [kind, visualText, extra] of [
+  ["comment", 'Say <span class="cmt-anchor" data-cmt="c1">' + hat + "</span> to " + hat, COMMENTED],
+  ["link", 'Say <a href="https://example.com/" target="_blank" rel="noopener">' + hat + "</a> to " + hat, {}],
+  ["direction", 'Say <span class="stage-dir">' + hat + "</span> to " + hat, {}]
+]) {
+  for (const words of ["HAT", "<b>Hat</b>", "<i>hAt</i>"]) {
+    test(`a shared ${kind}ed mention finished as ${words} matches the single-user result`, { timeout: 10000 }, async t => {
+      adoptScript(visualText, extra);
+      undoOwner().flush();
+      editMention(0, words).click();
+      const single = currentDocument().rows[0].visualText;
+      assert.notEqual(single, visualText);
+      const { native, peer } = await start(t, visualText, extra);
+      editMention(0, words).click();
+      await exchange(native, peer);
+      assert.equal(currentDocument().rows[0].visualText, single);
+    });
+  }
+}
+
+test("finishing an edited ruled mention in a shared script renames the item and every mention on every copy, and one Undo restores them", { timeout: 10000 }, async t => {
+  const { native, peer } = await start(t, "Bring " + lamp("Lamp") + " and " + lamp("lamp"));
+  const show = t.mock.method(notices, "show", () => {});
+  const before = native.document();
+  const revision = native.revision();
+  const edit = editMention(1, "Torch");
   assert.equal(native.revision(), revision);
   edit.click();
-  assert.equal(native.revision(), revision);
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "Torch", "Torch"], ["prop", "Torch", "Torch"]]);
+  assert.deepEqual(currentDocument().productionTags.map(tag => tag.name), ["Torch"]);
+  assert.deepEqual(show.mock.calls.at(-1).arguments, ["Renamed to Torch and updated 2 mentions", "ok"]);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(native.document(), before);
+  assert.equal(native.commands.redo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "Torch", "Torch"], ["prop", "Torch", "Torch"]]);
+});
+
+for (const [words, shown, labels] of [
+  ["LAMP", "Bring LAMP and lamp", [["prop", "Lamp", "LAMP"], ["prop", "Lamp", "lamp"]]],
+  ["", "Bring  and lamp", [["prop", "Lamp", "lamp"]]]
+]) {
+  test(`finishing a shared mention edit to ${JSON.stringify(words)} keeps the name and writes only that mention, undoably`, { timeout: 10000 }, async t => {
+    const { native, peer } = await start(t, "Bring " + lamp("Lamp") + " and " + lamp("lamp"));
+    const before = native.document();
+    editMention(0, words).click();
+    await exchange(native, peer);
+    assert.equal(visual().textContent.replaceAll(String.fromCharCode(0x200b), ""), shown);
+    assert.deepEqual(tags(), labels);
+    assert.deepEqual(currentDocument().productionTags.map(tag => tag.name), ["Lamp"]);
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(native.document(), before);
+  });
+}
+
+test("a shared mention edit onto another item's name is refused with the single-user notice and writes nothing", { timeout: 10000 }, async t => {
+  const { native } = await start(t, "Bring " + lamp("Lamp") + ' and <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Torch">Torch</span>');
+  const show = t.mock.method(notices, "show", () => {});
+  const before = JSON.stringify(native.document());
+  editMention(0, "torch").click();
   assert.equal(JSON.stringify(native.document()), before);
   assert.equal(visual().querySelector(".tag-anchor").textContent, "Lamp");
-  assert.equal(native.commands.undo().kind, "unchanged");
-  assert.deepEqual(show.mock.calls.at(-1).arguments, ["This is not available in a shared session yet.", "warn"]);
+  assert.deepEqual(show.mock.calls.at(-1).arguments, ["Not renamed: Torch is already a tag in this category.", "warn"]);
+});
+
+test("finishing a shared Music/SFX mention edit takes the same path it took before ruled mentions were shared", { timeout: 10000 }, async t => {
+  const { native } = await start(t, 'Hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather">rain</span>');
+  const show = t.mock.method(notices, "show", () => {});
+  const before = JSON.stringify(native.document());
+  editMention(0, "storm").click();
+  assert.equal(JSON.stringify(native.document()), before);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
 });
 
 test("a peer's same-cell edit keeps the peer text and reports the discarded tag draft", { timeout: 10000 }, async t => {

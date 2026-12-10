@@ -6,6 +6,7 @@ import { cells as portCells, undoControl, wholeFieldText } from "./ports/editing
 import { text as portText } from "./ports/text.ts";
 import { panelControl } from "./ports/panels.ts";
 import { notices } from "./ports/effects.ts";
+import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { renameEditedOccurrence } from "../../features/tags/panels.ts";
 import { currentRowsRender } from "./render.ts";
 import { liveSession } from "./session-owner.ts";
@@ -18,6 +19,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
       document: portDocument, cells: portCells, undo: undoControl, text: portText, panels: panelControl,
       occurrence: {
         rename: renameEditedOccurrence,
+        keepShared: (tag, occurrence) => sharedRecordCommands.native?.()?.keepTagOccurrence(tag, occurrence) ?? null,
         commit: wholeFieldText.commit,
         session: { epoch: () => liveSession().epoch(), subscribe: listener => liveSession().subscribe(listener) },
         repaint: () => { currentRowsRender()?.render(); },

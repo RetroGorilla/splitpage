@@ -150,6 +150,17 @@ function nameOver(chars: readonly Char[], m: Mention, label: readonly string[], 
   return out;
 }
 
+function aroundOf(own: Marks, held: Marks): Marks {
+  const marks: Marks = { ...own };
+  delete marks.cmt;
+  delete marks.href;
+  delete marks.dir;
+  if (held.cmt) marks.cmt = held.cmt;
+  if (held.href) marks.href = held.href;
+  if (held.dir) marks.dir = held.dir;
+  return marks;
+}
+
 export function keepEditedOccurrence(
   cell: readonly Run[], cat: string, name: string, ordinal: number, before: readonly Run[], edited: readonly Run[]
 ): { cell: readonly Run[] } | { blocked: TagName } {
@@ -183,10 +194,25 @@ export function keepEditedOccurrence(
   const next = explode(inner).map((c, i) => {
     const old = held[i] as TextChar;
     const own = aligned ? draft[leading + i] : undefined;
-    return { ch: old.ch, marks: withTagStack(!own || own.atom ? old.marks : own.marks,
+    return { ch: old.ch, marks: withTagStack(!own || own.atom ? old.marks : aroundOf(own.marks, old.marks),
       [...tagStack(old.marks).slice(0, depth), ...stackOf(c)]) };
   });
   return { cell: implode([...chars.slice(0, mention.from), ...next, ...chars.slice(mention.to)]) };
+}
+
+export function editedOccurrence(cell: readonly Run[], cat: string, name: string, ordinal: number, edited: readonly Run[]):
+  { readonly from: number; readonly to: number; readonly words: readonly Char[] } | null {
+  const chars = explode(cell);
+  const mention = mentionsOf(chars, id => sameItem(id, cat, normalizeTagName(name)))[ordinal];
+  const draft = explode(edited);
+  if (!mention || draft.some(c => c.atom)) return null;
+  const held = chars.slice(mention.from, mention.to) as TextChar[];
+  const around = (marks: Marks) => JSON.stringify([marks.cmt ?? null, marks.href ?? null, marks.dir ?? null]);
+  const first = held[0]?.marks ?? {};
+  if (held.some(c => around(c.marks) !== around(first))) return null;
+  const label = stackOf(chars[mention.from]).slice(0, mention.depth + 1);
+  const words = draft.map(c => ({ ch: (c as TextChar).ch, marks: withTagStack(aroundOf((c as TextChar).marks, first), [...label, ...stackOf(c)]) }));
+  return { from: mention.from, to: mention.to, words };
 }
 
 export function renameTagWords(cell: readonly Run[], cat: string, oldName: string, name: string): TagRenameCell | TagRenameRefusal {

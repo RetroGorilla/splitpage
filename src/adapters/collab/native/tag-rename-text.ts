@@ -1,11 +1,12 @@
 import type * as Y from "yjs";
 import { isRuledTagCategory, normalizeTagName } from "../../../core/document/tags.ts";
-import { renameTagCascade } from "../../../core/production/tag-rename.ts";
+import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
+import { editedOccurrence, keepEditedOccurrence, renameTagCascade } from "../../../core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
 import type { RegistryList } from "../../../core/production/tags.ts";
 import { explode, implode } from "../../../core/text/edits.ts";
 import type { Char } from "../../../core/text/edits.ts";
-import { sameMarks, tagNameOf, tagStack } from "../../../core/text/runs.ts";
+import { sameMarks, tagIds, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
@@ -29,6 +30,8 @@ interface Place {
 interface Field {
   readonly places: readonly Place[];
   readonly runs: readonly Run[];
+  readonly row: string;
+  readonly visual: boolean;
 }
 
 interface Span { readonly from: number; readonly to: number }
@@ -45,7 +48,7 @@ function heldTags(runs: readonly Run[]): boolean {
   return runs.some(run => !run.atom && tagStack(run.marks).some(id => isRuledTagCategory(tagNameOf(id)?.cat)));
 }
 
-function fieldOf(script: NativeScript, beat: string, visual: boolean): Field | null {
+function fieldOf(script: NativeScript, row: string, beat: string, visual: boolean): Field | null {
   const places: Place[] = [], runs: Run[] = [];
   let offset = 0;
   for (const cell of nativeBeatCells(script, beat, visual)) {
@@ -54,7 +57,19 @@ function fieldOf(script: NativeScript, beat: string, visual: boolean): Field | n
     runs.push(...view.runs);
     offset += view.length;
   }
-  return heldTags(runs) ? { places, runs } : null;
+  return heldTags(runs) ? { places, runs, row, visual } : null;
+}
+
+function joinedRow(script: NativeScript, occurrence: TagRenameOccurrence): boolean {
+  return script.reader.rowMembers(occurrence.rowId).length !== 1;
+}
+
+function rowFields(script: NativeScript, row: string, visual: boolean): Field[] {
+  return script.reader.rowMembers(row).flatMap(member => fieldOf(script, row, member.id, visual) ?? []);
+}
+
+function occurring(field: Field, occurrence: TagRenameOccurrence): boolean {
+  return field.row === occurrence.rowId && field.visual === (occurrence.field === "visualText");
 }
 
 function sameChar(a: Char | undefined, b: Char | undefined): boolean {
@@ -168,44 +183,87 @@ function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[]
   };
 }
 
+function relettered(a: Char, b: Char | undefined): boolean {
+  return !a.atom && !!b && !b.atom && a.ch === b.ch && sameMarks(withTagStack(a.marks, []), withTagStack(b.marks, []));
+}
+
+function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], now: readonly Char[], out: Planned[]): Refusal | null {
+  if (was.length === now.length && was.every((c, k) => sameChar(c, now[k]))) return null;
+  const at = placed(field, old);
+  if (!at) return "range";
+  const { place, from, until } = at;
+  if (was.length === now.length && was.every((c, k) => relettered(c, now[k]))) {
+    out.push({ text: place.text, at: from, write: relabel(doc, place, from, was, now) });
+    return null;
+  }
+  const runs = prepareNativeRuns(implode(now));
+  if (!runs) return "text";
+  const left = nativeLeftAt(place.view, from - place.start);
+  out.push({ text: place.text, at: from, write: () => {
+    const end = writeNativeRuns(doc, place.text, from, runs, left);
+    place.text.delete(end, until - from);
+  } });
+  return null;
+}
+
 function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (id: string) => boolean, out: Planned[]): Refusal | null {
   const before = explode(field.runs), after = explode(cell);
   const pairs = pairedRegions(before, after, moved);
   if (!pairs) return "range";
   for (const [old, next] of pairs) {
-    const was = before.slice(old.from, old.to), now = after.slice(next.from, next.to);
-    if (was.length === now.length && was.every((c, k) => sameChar(c, now[k]))) continue;
-    const at = placed(field, old);
-    if (!at) return "range";
-    const { place, from, until } = at;
-    if (was.length === now.length && was.every((c, k) => !c.atom && !now[k]?.atom && c.ch === now[k]?.ch)) {
-      out.push({ text: place.text, at: from, write: relabel(doc, place, from, was, now) });
-      continue;
-    }
-    const runs = prepareNativeRuns(implode(now));
-    if (!runs) return "text";
-    const left = nativeLeftAt(place.view, from - place.start);
-    out.push({ text: place.text, at: from, write: () => {
-      const end = writeNativeRuns(doc, place.text, from, runs, left);
-      place.text.delete(end, until - from);
-    } });
+    const refused = planRegion(doc, field, old, before.slice(old.from, old.to), after.slice(next.from, next.to), out);
+    if (refused) return refused;
   }
   return null;
 }
 
-export function planNativeTagRenameText(script: NativeScript, registry: RegistryList, cat: string, oldName: string, name: string):
-  NativeTagRenameText | { readonly blocked: TagRenameBlock } | Refusal {
+function ordered(planned: readonly Planned[]): readonly (() => void)[] {
+  const order = new Map<Y.Text, Planned[]>();
+  for (const plan of planned) order.set(plan.text, [...order.get(plan.text) ?? [], plan]);
+  return [...order.values()].flatMap(list => list.sort((a, b) => b.at - a.at).map(plan => plan.write));
+}
+
+function addsLabels(occurrence: TagRenameOccurrence): boolean {
+  const held = new Set(tagIds(occurrence.before));
+  return tagIds(occurrence.edited).some(id => !held.has(id));
+}
+
+function keptOccurrence(fields: readonly Field[], cells: (readonly Run[])[], occurrence: TagRenameOccurrence, cat: string, oldName: string,
+  name: string): { readonly blocked: TagRenameBlock } | Refusal | null {
+  const indices = [...fields.keys()].filter(index => occurring(fields[index] as Field, occurrence));
+  const chars = indices.flatMap(index => explode(cells[index] as readonly Run[]));
+  const kept = keepEditedOccurrence(implode(chars), cat, name, occurrence.ordinal, occurrence.before, occurrence.edited);
+  if ("blocked" in kept) return { blocked: { why: "inner", label: kept.blocked, other: { cat, name: oldName.trim() }, to: name } };
+  const after = explode(kept.cell);
+  if (after.length !== chars.length) return "range";
+  let offset = 0;
+  for (const index of indices) {
+    const length = explode(cells[index] as readonly Run[]).length, part = after.slice(offset, offset + length);
+    if (part.some((c, k) => !sameChar(c, chars[offset + k]))) cells[index] = implode(part);
+    offset += length;
+  }
+  return null;
+}
+
+export function planNativeTagRenameText(script: NativeScript, registry: RegistryList, cat: string, oldName: string, name: string,
+  occurrence?: TagRenameOccurrence): NativeTagRenameText | { readonly blocked: TagRenameBlock } | Refusal {
+  if (occurrence && addsLabels(occurrence)) return "text";
+  // why: the reader shows joined beats with a separator, so mentions counted across the join would not be the user's
+  if (occurrence && joinedRow(script, occurrence)) return "range";
   const fields: Field[] = [];
   for (const row of script.reader.rows()) {
     for (const member of script.reader.rowMembers(row.id)) {
       for (const visual of [true, false]) {
-        const field = fieldOf(script, member.id, visual);
+        const field = fieldOf(script, row.id, member.id, visual);
         if (field) fields.push(field);
       }
     }
   }
   const done = renameTagCascade(fields.map(field => field.runs), registry, cat, oldName, name);
   if ("blocked" in done) return done;
+  const cells = [...done.cells];
+  const kept = occurrence ? keptOccurrence(fields, cells, occurrence, cat, oldName, name) : null;
+  if (kept) return kept;
   const steps = [{ cat, from: oldName, to: name }, ...done.steps];
   const moved = (id: string) => {
     const tag = tagNameOf(id), at = tag ? normalizeTagName(tag.name) : null;
@@ -213,13 +271,30 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
   };
   const planned: Planned[] = [];
   for (const [index, field] of fields.entries()) {
-    const cell = done.cells[index] as readonly Run[];
+    const cell = cells[index] as readonly Run[];
     if (cell === field.runs) continue;
     const refused = planField(script.doc, field, cell, moved, planned);
     if (refused) return refused;
   }
-  const order = new Map<Y.Text, Planned[]>();
-  for (const plan of planned) order.set(plan.text, [...order.get(plan.text) ?? [], plan]);
-  const writes = [...order.values()].flatMap(list => list.sort((a, b) => b.at - a.at).map(plan => plan.write));
-  return { writes, updated: done.updated, steps: done.steps };
+  return { writes: ordered(planned), updated: done.updated, steps: done.steps };
+}
+
+export function planNativeTagOccurrenceText(script: NativeScript, cat: string, name: string, occurrence: TagRenameOccurrence):
+  readonly (() => void)[] | Refusal {
+  if (addsLabels(occurrence)) return "text";
+  if (joinedRow(script, occurrence)) return "range";
+  const fields = rowFields(script, occurrence.rowId, occurrence.field === "visualText");
+  const found = editedOccurrence(fields.flatMap(field => field.runs), cat, name, occurrence.ordinal, occurrence.edited);
+  if (!found) return "range";
+  let offset = 0;
+  for (const field of fields) {
+    const before = explode(field.runs);
+    if (found.from >= offset && found.to <= offset + before.length) {
+      const planned: Planned[] = [], old = { from: found.from - offset, to: found.to - offset };
+      const refused = planRegion(script.doc, field, old, before.slice(old.from, old.to), found.words, planned);
+      return refused ?? ordered(planned);
+    }
+    offset += before.length;
+  }
+  return "range";
 }

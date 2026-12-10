@@ -126,12 +126,12 @@ export function createNativeEditorRecords(
         });
       });
     },
-    renameTag: (id, name) => {
+    renameTag: (id, name, occurrence) => {
       if (!name) return NOTHING_RAN;
       let detail: Omit<SharedTagRenameRun, keyof RecordCommandRun> = {};
       const run = writeRegistry(() => {
         if (!id) return { kind: "refused", reason: "missing" };
-        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name } });
+        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, ...(occurrence ? { occurrence } : {}) });
         if ("blocked" in outcome) {
           detail = { blocked: outcome.blocked };
           return { kind: "unchanged" };
@@ -141,6 +141,7 @@ export function createNativeEditorRecords(
       });
       return { ...run, ...detail };
     },
+    keepTagOccurrence: ({ cat, name }, occurrence) => changeRegistry({ kind: "occurrence", cat, name, occurrence }),
     removeTags: ids => changeRegistry({ kind: "remove", collection: "tags", ids }),
     gear: raw => {
       const names = new Map<string, string>();

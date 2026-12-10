@@ -18,7 +18,9 @@ import { nativeRegistryProduction, nativeShotLinePlan, nativeTagNamesInRows } fr
 import { withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { prepareNativeShotProps } from "./shot-prop-commands.ts";
-import { planNativeTagRenameText } from "./tag-rename-text.ts";
+import { planNativeTagOccurrenceText, planNativeTagRenameText } from "./tag-rename-text.ts";
+import { prepareNativeRuns } from "./inline.ts";
+import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
@@ -51,7 +53,9 @@ const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
 export type NativeRegistryChange =
   | { readonly kind: "create"; readonly collection: Collection; readonly fields: Fields; readonly ownerName?: string }
-  | { readonly kind: "set"; readonly collection: Collection; readonly ids: readonly string[]; readonly fields: Fields; readonly ownerName?: string }
+  | { readonly kind: "set"; readonly collection: Collection; readonly ids: readonly string[]; readonly fields: Fields; readonly ownerName?: string;
+      readonly occurrence?: TagRenameOccurrence }
+  | { readonly kind: "occurrence"; readonly cat: string; readonly name: string; readonly occurrence: TagRenameOccurrence }
   | { readonly kind: "updateTags"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly fields: Fields;
       readonly ownerName?: string; readonly cycle?: true }
   | { readonly kind: "cycleTagStatus"; readonly ids: readonly string[] }
@@ -412,18 +416,28 @@ function checkRename(script: NativeScript, collection: Collection, map: RecordMa
   return null;
 }
 
-function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[]):
-  Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
+function occurrenceOf(value: unknown): TagRenameOccurrence | null {
+  if (!recordBag(value)) return null;
+  const { rowId, field, ordinal, before, edited } = value;
+  if (!nativeRecordId(rowId) || field !== "visualText" && field !== "audioText" || typeof ordinal !== "number" ||
+    !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
+  if (!Array.isArray(before) || !Array.isArray(edited) || !prepareNativeRuns(before) || !prepareNativeRuns(edited)) return null;
+  return { rowId, field, ordinal, before, edited };
+}
+
+function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[],
+  occurrence: TagRenameOccurrence | null): Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
   if (!Object.hasOwn(fields, "name")) return null;
   const group = script.reader.tagGroup(id) ?? [id], canonical = group[0] ?? id;
   const map = target(script.roots.tags, canonical);
   if (!(map instanceof Y.Map)) return map;
   const cat = stored(map, "cat"), name = stored(map, "name", "");
-  if (!isRuledTagCategory(cat) || typeof name !== "string" || fields.name === name) return null;
+  if (!isRuledTagCategory(cat) || typeof name !== "string" || fields.name === name) return occurrence ? refuseRecord("value") : null;
   const into = namedTag(document, cat, fields.name), merged = !!into && into.id !== canonical;
-  if (merged && Object.keys(fields).length > 1) return refuseRecord("value");
+  if (merged && (Object.keys(fields).length > 1 || occurrence)) return refuseRecord("value");
   const shown = document.productionTags.find(tag => tag?.id === canonical)?.name ?? name;
-  const text = planNativeTagRenameText(script, document.productionTags, String(cat), shown, merged && into ? into.name : String(fields.name));
+  const text = planNativeTagRenameText(script, document.productionTags, String(cat), shown, merged && into ? into.name : String(fields.name),
+    occurrence ?? undefined);
   if (typeof text === "string") return refuseRecord(text);
   if ("blocked" in text) return Object.freeze({ kind: "refused", reason: "value", blocked: text.blocked });
   for (const step of text.steps) {
@@ -517,9 +531,11 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
   return null;
 }
 
-function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown, cycle = false): RegistryPlan {
+function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown, cycle = false,
+  occurrence: TagRenameOccurrence | null = null): RegistryPlan {
   const document = script.reader.document(), writes: Write[] = [];
   if (!allowed(script, collection, request, document, false) || collection === "people" && ownerName !== undefined) return refuseRecord("value");
+  if (occurrence && (collection !== "tags" || ids.length !== 1 || ownerName !== undefined || Object.keys(request).join() !== "name")) return refuseRecord("value");
   if (!ids.length) return RECORD_UNCHANGED;
   if (ids.length > 1 && "name" in request) return refuseRecord("value");
   if (collection === "shots" && ("name" in request || "desc" in request)) {
@@ -533,7 +549,7 @@ function set(script: NativeScript, collection: Collection, ids: readonly string[
     const targets = new Set(ids.map(id => script.reader.tagGroup(id)?.[0] ?? id));
     let renamed: NativeTagRenameDone | null = null;
     for (const id of targets) {
-      const rename = planRuledRename(script, id, owned, document, writes, entries);
+      const rename = planRuledRename(script, id, owned, document, writes, entries, occurrence);
       if (rename && "kind" in rename) return rename;
       if (rename) renamed = rename.renamed;
       if (rename?.merged) continue;
@@ -751,6 +767,12 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
     return names ? gear(script, names, entries) : refuseRecord("value");
   }
   if (kind === "updateTags") return updateTags(script, change.tags, fields, ownerName, change.cycle, entries);
+  if (kind === "occurrence") {
+    const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
+    if (!occurrence || !isRuledTagCategory(cat) || !trimmed(name, 80)) return refuseRecord("value");
+    const writes = planNativeTagOccurrenceText(script, String(cat), name, occurrence);
+    return typeof writes === "string" ? refuseRecord(writes) : planWrites(writes);
+  }
   if (kind === "create") return collection && recordBag(fields) ? create(script, collection, fields, ownerName, entries) : refuseRecord("value");
   if (kind === "move") {
     if (!collection || !nativeRecordId(id) || before !== null && !nativeRecordId(before)) return refuseRecord("value");
@@ -760,7 +782,11 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
   if (!ids) return refuseRecord("value");
   if (kind === "cycleTagStatus") return set(script, "tags", ids, {}, entries, undefined, true);
   if (!collection) return refuseRecord("value");
-  if (kind === "set") return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName) : refuseRecord("value");
+  if (kind === "set") {
+    const occurrence = change.occurrence === undefined ? null : occurrenceOf(change.occurrence);
+    if (change.occurrence !== undefined && !occurrence) return refuseRecord("value");
+    return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName, false, occurrence) : refuseRecord("value");
+  }
   if (kind === "remove" || kind === "restore") return removeOrRestore(script, collection, ids, kind === "restore");
   return refuseRecord("value");
 }
