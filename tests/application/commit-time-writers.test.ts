@@ -128,6 +128,10 @@ const WRITERS = {
     family: "other", shared: "operation",
     reason: "The command's own write: its field name or its content is the command's argument."
   },
+  "packaging-layer-rev": {
+    family: "other", shared: "operation",
+    reason: "A packaging layer's own version (rev), not the save rev the scan matches by name. Setting a person's marks writes it with the marks, in the command's own packaging change; the normaliser keeps the stored whole number, 0 when missing. Shared: part of the packaging value the command writes."
+  },
   "shared-execute": {
     family: "other", shared: "operation",
     reason: "The one write into shared state: the command's operation list, passed unchanged."
@@ -245,6 +249,8 @@ const FIELDS: readonly Site[] = [
   ["core/collab/projection/text.ts#projectSharedCommentAnchors", "field 1, rowId 1", "anchor-repair"],
   ["core/document/broll.ts#newBrollShot", "desc 1, name 1, owner 1", "record-stated", "shot-from-line"],
   ["core/document/media.ts#mediaComments", "anchorId 1, createdAt 1, resolvedAt 1, resolvedBy 1, updatedAt 1", "file-entry"],
+  ["core/document/packaging.ts#normalizeLayers", "rev 1", "packaging-layer-rev"],
+  ["core/document/packaging.ts#setLayerMarks", "rev 1", "packaging-layer-rev"],
   ["core/flow/flow.ts#withoutFlag", "paragraphStart 1", "stated-write"],
   ["core/merge/lists.ts#mergeBrollShots", "owner 1", "local-merge"],
   ["core/merge/rows.ts#conflictComment", "anchorId 1, createdAt 1, updatedAt 1", "local-merge"],
@@ -387,7 +393,7 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
 
 const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
   "derivation": 6,
-  "operation": 11,
+  "operation": 12,
   "not applicable": 10,
   "undetermined": 4
 };

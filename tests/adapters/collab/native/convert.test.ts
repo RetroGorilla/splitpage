@@ -69,9 +69,9 @@ function expectedOf(name: string, source: DocumentShape): DocumentShape {
   return expected;
 }
 
-test("conversion round trip: all 292 real-shaped fixtures read back, eight known differences", () => {
+test("conversion round trip: all 299 real-shaped fixtures read back, eight known differences", () => {
   let differing = 0;
-  assert.equal(fixtures.length, 292);
+  assert.equal(fixtures.length, 299);
   for (const item of fixtures) {
     const source = migrateRows(structuredClone(item.document)), read = readBack(source);
     assert.deepEqual(read, expectedOf(item.name, source), item.name);
