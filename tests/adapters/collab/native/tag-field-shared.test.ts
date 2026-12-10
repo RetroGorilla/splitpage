@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { formatNativeText, labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
+import { replaceText, setMark } from "../../../../src/core/text/edits.ts";
+import { toHtml } from "../../../../src/core/text/html.ts";
+import { namedTagId } from "../../../../src/core/text/runs.ts";
 import type { NativeVisualLabel } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
@@ -140,6 +144,90 @@ test("race: one copy rewrites while the other tags the same words as they are; n
     }
   }, undefined, source());
 });
+
+const COMMENT = { id: "c1", body: "Check this", replies: [], resolved: false, kind: "anchor" };
+
+function marked(visualText: string) {
+  return registrySource({ rows: [{ id: "R1", audioText: "Narration", visualText }], comments: [COMMENT],
+    productionTags: [...registrySource().productionTags, { id: "t_mug", name: "blue mug", cat: "prop" }] });
+}
+
+function shownHtml(script: NativeScript): string {
+  return script.reader.document().rows[0]?.visualText ?? "";
+}
+
+function unsharedRewrite(visualText: string, from: number, to: number): string {
+  const filled = replaceText(scriptCellOf(visualText), from, to, "blue mug");
+  return toHtml(setMark(filled, from, from + "blue mug".length, "tag", namedTagId("prop", "blue mug")));
+}
+
+const MARKED_CASES: readonly [string, string][] = [
+  ["a comment on the words", 'Grab the <span class="cmt-anchor" data-cmt="c1">mugs</span> here'],
+  ["bold words", "Grab the <strong>mugs</strong> here"],
+  ["a comment that ends just before the words", 'Grab <span class="cmt-anchor" data-cmt="c1">the </span>mugs here'],
+  ["bold just before the words", "Grab the <strong>x</strong>mugs here"],
+  ["bold on the first half of the words", "Grab the <strong>mu</strong>gs here"],
+  ["bold on the second half of the words", "Grab the mu<strong>gs</strong> here"],
+  ["a comment on part of the words", 'Grab the m<span class="cmt-anchor" data-cmt="c1">ug</span>s here']
+];
+
+for (const [name, visualText] of MARKED_CASES) {
+  test("the rewrite of " + name + " gives the same text and marks as a script that is not shared, through Undo and Redo", TIMEOUT, () => {
+    const from = projection(scriptCellOf(visualText)).indexOf("mugs");
+    const expected = unsharedRewrite(visualText, from, from + 4);
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left);
+      try {
+        assert.equal(label(left, from, from + 4, REWRITE)?.kind, "written");
+        settle();
+        for (const copy of [left, right]) assert.equal(shownHtml(copy), expected);
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        for (const copy of [left, right]) assert.equal(shownHtml(copy), toHtml(scriptCellOf(visualText)));
+        assert.equal(undo.redo().kind, "written");
+        settle();
+        for (const copy of [left, right]) assert.equal(shownHtml(copy), expected);
+      } finally { undo.destroy(); }
+    }, undefined, marked(visualText), true);
+  });
+}
+
+test("the comment anchor stays around the new name on every copy after a rewrite, Undo and Redo", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const anchored = () => cellOf(left).flatMap(run => !run.atom && run.marks.cmt?.includes("c1") ? [run.text] : []).join("");
+      assert.equal(label(left, 9, 13, REWRITE)?.kind, "written");
+      settle();
+      assert.equal(anchored(), "blue mug");
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.equal(anchored(), "mugs");
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      assert.equal(anchored(), "blue mug");
+      assert.equal(shownHtml(right), shownHtml(left));
+    } finally { undo.destroy(); }
+  }, undefined, marked('Grab the <span class="cmt-anchor" data-cmt="c1">mugs</span> here'), true);
+});
+
+for (const [name, from, to] of [["the words", 9, 13], ["part of the words", 10, 12]] as const) {
+  test("a co-writer's comment on " + name + " that arrives while the field is open is treated as a script that is not shared treats it", TIMEOUT, () => {
+    registryCopies((left, right, settle) => {
+      const mine = anchorNativeText(left, { beat: "R1", cell: "visual" }, 9, 13);
+      const theirs = anchorNativeText(right, { beat: "R1", cell: "visual" }, from, to);
+      assert.equal(mine.kind, "anchored");
+      assert.equal(theirs.kind, "anchored");
+      if (mine.kind !== "anchored" || theirs.kind !== "anchored") return;
+      assert.equal(formatNativeText(right, theirs.range, { kind: "comment", id: "c1", on: true }).kind, "written");
+      settle();
+      const commented = shownHtml(left);
+      assert.equal(labelNativeVisual(left, mine.range, REWRITE).kind, "written");
+      settle();
+      for (const copy of [left, right]) assert.equal(shownHtml(copy), unsharedRewrite(commented, 9, 13));
+    }, undefined, marked("Grab the mugs here"));
+  });
+}
 
 test("a rewrite over words that hold a tag is refused and writes nothing", TIMEOUT, () => {
   const rows = [{ id: "R1", audioText: "Narration", visualText: 'Grab <span class="tag-anchor" data-tag-cat="vfx" data-tag-name="mugs">mugs</span> here' }];

@@ -5,6 +5,10 @@ import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts"
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { mintTagId } from "../core/document/tags.ts";
+import { replaceText, setMark } from "../core/text/edits.ts";
+import { toHtml } from "../core/text/html.ts";
+import { namedTagId } from "../core/text/runs.ts";
+import { scriptCellOf } from "../bootstrap/richtext.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -467,6 +471,64 @@ test("the shared tag field rewrites the selected words to the picked item's name
   assert.deepEqual(tags(), [["prop", "blue mug", "blue mug"]]);
   assert.equal(shownVisual(), "Grab the blue mug here");
 });
+
+const MUG_COMMENT = { ...BLUE_MUG, ...COMMENTED };
+
+function unsharedRewrite(html, from, to) {
+  const filled = replaceText(scriptCellOf(html), from, to, "blue mug");
+  return toHtml(setMark(filled, from, from + "blue mug".length, "tag", namedTagId("prop", "blue mug")));
+}
+
+async function rewriteMugs(native, peer) {
+  select(9, 13);
+  tagButton();
+  fieldType("blue");
+  fieldKey("Enter");
+  assert.equal(document.querySelector(".tag-field"), null);
+  await exchange(native, peer);
+}
+
+for (const [name, html] of [
+  ["a comment on the words", 'Grab the <span class="cmt-anchor" data-cmt="c1">mugs</span> here'],
+  ["bold words", "Grab the <strong>mugs</strong> here"],
+  ["a comment that ends just before the words", 'Grab <span class="cmt-anchor" data-cmt="c1">the </span>mugs here'],
+  ["bold on the first half of the words", "Grab the <strong>mu</strong>gs here"],
+  ["bold on the second half of the words", "Grab the mu<strong>gs</strong> here"]
+]) {
+  test(`the shared field's rewrite of ${name} keeps the marks a script that is not shared keeps, on both copies through Undo and Redo`, async t => {
+    const { native, peer } = await start(t, html, MUG_COMMENT);
+    const before = currentDocument().rows[0].visualText;
+    const expected = unsharedRewrite(before, 9, 13);
+    await rewriteMugs(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, expected);
+    assert.equal(peer.document().rows[0].visualText, expected);
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, before);
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(peer.document().rows[0].visualText, expected);
+  });
+}
+
+for (const [name, from, to] of [["the words", 9, 13], ["part of the words", 10, 12]]) {
+  test(`a co-writer's comment on ${name} that arrives while the shared field is open lands as it would in a script that is not shared`, async t => {
+    const { native, peer } = await start(t, "Grab the mugs here", MUG_COMMENT);
+    select(9, 13);
+    tagButton();
+    const at = peer.commands.anchorText(target, from, to);
+    assert.equal(at.kind, "anchored");
+    assert.equal(peer.commands.formatText(at.range, { kind: "comment", id: "c1", on: true }).kind, "written");
+    await exchange(native, peer);
+    assert.ok(document.querySelector(".tag-field"), "the field stays open through the co-writer's comment");
+    const expected = unsharedRewrite(currentDocument().rows[0].visualText, 9, 13);
+    fieldType("blue");
+    fieldKey("Enter");
+    await exchange(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, expected);
+    assert.equal(peer.document().rows[0].visualText, expected);
+  });
+}
 
 test("in the shared field a rewrite over words that hold a tag is greyed out, and keeping the words still tags them", async t => {
   const { native, peer } = await start(t, "red lamp here", BLUE_MUG);
