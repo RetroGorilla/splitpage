@@ -72,6 +72,7 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
   let picks = 0;
   const ports: TagSheetPorts = {
     document: document.document,
+    sessions: document.sessions,
     production: createProductionIndex(migration.ports.readers, deepFreeze),
     text: { productionReaders: migration.ports.readers },
     columns,

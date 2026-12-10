@@ -11,6 +11,8 @@ import { localFileMenuControls } from "./local-files.ts";
 import { actions } from "./ports/actions.ts";
 import { assetFilesPort } from "./ports/asset-files.ts";
 import { fileDocumentReader } from "./ports/document.ts";
+import { sessionEntryRefusal } from "./session-owner.ts";
+import { SHARED_SWITCHING } from "./shared-session.ts";
 import { edits, undoControl } from "./ports/editing.ts";
 import { notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
@@ -61,6 +63,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
     const columns = tableColumnLayouts();
     const tagPorts: TagSheetPorts = {
       document: fileDocumentReader,
+      sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,
       text,
       columns,

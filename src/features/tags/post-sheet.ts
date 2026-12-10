@@ -110,7 +110,10 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
       render(host, ctx) {
         lastCtx = ctx;
         const doc = ports.document.current();
-        if (draft && draft.docId !== (doc?.docId ?? null)) draft = null;
+        if (draft && draft.docId !== (doc?.docId ?? null)) {
+          if (ports.sessions.switching()) draft.docId = doc?.docId ?? null;
+          else draft = null;
+        }
         const items = postItems().filter(item => (isAssets && item.key === ctx.inspectedId) ||
           (spec.keep(item) && mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query)));
         shown = new Set(items.map(item => item.key));
