@@ -21,6 +21,7 @@ import { cellLength, cleanText, projection, tagNameOf, tagStack } from "../../co
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
+import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
@@ -52,7 +53,7 @@ import { currentPlainTags } from "./plain-tags.ts";
 import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
-import { currentDocument, editAllowed, sessionStamps } from "./session-owner.ts";
+import { editAllowed, sessionStamps } from "./session-owner.ts";
 import { sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
@@ -1594,8 +1595,9 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       }
       return true;
     };
+    const viewedEntries = productionOwner().entries as (doc: ReturnType<typeof documentReader.current>) => ReturnType<ProductionIndexOwner["entries"]>;
     const handle = openTagField(document, {
-      items: () => productionOwner().entries(currentDocument()).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length })),
+      items: () => viewedEntries(documentReader.current()).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length })),
       apply,
       close: restoreSelection => { if (tagField?.handle === handle) closeTagField(restoreSelection); },
       memory: tagPickMemory(),
