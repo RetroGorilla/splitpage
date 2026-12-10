@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: '30 10 * * *'
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - .github/workflows/nightly-windows.yml
-      - desktop/test/smoke.mjs
 
 concurrency:
   group: nightly-windows-smoke
@@ -70,7 +65,7 @@ jobs:
 
   report:
     needs: smoke
-    if: failure() && github.event_name != 'pull_request'
+    if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
