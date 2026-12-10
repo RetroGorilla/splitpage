@@ -5,7 +5,7 @@ import { normalizePackaging } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingPair, PackagingThumbnail, PackagingTitle } from "../../../core/document/packaging.ts";
 import { decodeNativeValue, encodeNativeValue } from "./values.ts";
 
-type Problems = { push(problem: { readonly kind: "bad-value"; readonly where: string }): unknown } | null;
+type Problems = { push: (problem: { readonly kind: "bad-value"; readonly where: string }) => unknown } | null;
 
 export function readNativePackagingRecords(root: Y.Map<Y.Map<unknown>>, problems: Problems = null): SharedPackagingRecord[] {
   const records: SharedPackagingRecord[] = [];
