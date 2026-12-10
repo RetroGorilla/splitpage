@@ -103,6 +103,11 @@ const SIZES: Record<MarkDrawingTool, [number, number, number]> = {
   highlight: [0.02, 0.035, 0.06],
   text: [0.03, 0.045, 0.07]
 };
+const DEFAULT_COLORS: Record<MarkDrawingTool, string> = {
+  pen: ANNOTATION_COLORS[0] as string,
+  highlight: ANNOTATION_COLORS[1] as string,
+  text: ANNOTATION_COLORS[0] as string
+};
 const HIGHLIGHT_ALPHA = 0.35;
 const TEXT_LINE = 1.25;
 const TEXT_OUTLINE = 0.12;
@@ -124,7 +129,7 @@ const HINTS: Record<MarkTool, string> = {
 function copy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 function round4(v: number) { return Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000; }
 
-export function markFont(px: number, family: string): string { return "700 " + px + "px " + family; }
+function markFont(px: number, family: string): string { return "700 " + px + "px " + family; }
 
 export function outlineFor(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
@@ -140,7 +145,7 @@ export function drawMarks(ctx: CanvasRenderingContext2D, marks: readonly Mark[],
   });
 }
 
-export function drawStroke(ctx: CanvasRenderingContext2D, m: StrokeMark, W: number, H: number): void {
+function drawStroke(ctx: CanvasRenderingContext2D, m: StrokeMark, W: number, H: number): void {
   const p = m.points;
   const n = p.length / 2;
   if (!n) return;
@@ -169,7 +174,7 @@ export function drawStroke(ctx: CanvasRenderingContext2D, m: StrokeMark, W: numb
   ctx.restore();
 }
 
-export function drawText(ctx: CanvasRenderingContext2D, m: LabelMark, W: number, H: number, family: string): void {
+function drawText(ctx: CanvasRenderingContext2D, m: LabelMark, W: number, H: number, family: string): void {
   const px = m.size * W;
   const lh = px * TEXT_LINE;
   const lines = m.text.split("\n");
@@ -187,7 +192,7 @@ export function drawText(ctx: CanvasRenderingContext2D, m: LabelMark, W: number,
   ctx.restore();
 }
 
-export function textBounds(m: LabelMark, surface: MarkSurface): { x: number; y: number; w: number; h: number } {
+function textBounds(m: LabelMark, surface: MarkSurface): { x: number; y: number; w: number; h: number } {
   const W = surface.w, H = surface.h;
   const px = m.size * W;
   surface.ruler.font = markFont(px, surface.family);
@@ -227,7 +232,7 @@ export function textMarkAt(marks: readonly Mark[], x: number, y: number, surface
   return -1;
 }
 
-export function buildColorSwatches(host: HTMLElement): HTMLButtonElement[] {
+function buildColorSwatches(host: HTMLElement): HTMLButtonElement[] {
   return ANNOTATION_COLORS.map(function (c, i) {
     const b = document.createElement("button");
     b.type = "button";
@@ -267,6 +272,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
   let family = "";
   let disposed = false;
 
+  function colorOf(tool: MarkDrawingTool): string { return memory.color[tool] || DEFAULT_COLORS[tool]; }
   function textBoxEl() { return frame.querySelector<HTMLTextAreaElement>("." + TEXT_BOX); }
   function button(act: string) { return el.toolbar.querySelector<HTMLButtonElement>('[data-aact="' + act + '"]'); }
 
@@ -401,7 +407,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
     try { frame.setPointerCapture(e.pointerId); } catch (err) { }
     if (tool === "pen" || tool === "highlight") {
       s.gesture = { kind: "draw", id: e.pointerId, last: p,
-        mark: { kind: tool, color: (memory.color[tool] as string), width: (SIZES[tool][memory.size[tool]] as number), points: [round4(p.fx), round4(p.fy)] } };
+        mark: { kind: tool, color: colorOf(tool), width: (SIZES[tool][memory.size[tool]] as number), points: [round4(p.fx), round4(p.fy)] } };
       redraw();
     } else if (tool === "eraser") {
       s.gesture = { kind: "erase", id: e.pointerId, last: p, removed: false };
@@ -528,7 +534,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
     } else {
       const size = (SIZES.text[memory.size.text] as number);
       const half = size * e.w * TEXT_LINE / 2;
-      m = { kind: "text", color: (memory.color.text as string), size: size,
+      m = { kind: "text", color: colorOf("text"), size: size,
         x: round4((at as Point).fx), y: round4(((at as Point).y - half) / e.h), text: "" };
     }
     e.text = { index: index, mark: m };
@@ -641,7 +647,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
     });
     frame.setAttribute("data-tool", tool);
     const eraser = tool === "eraser";
-    const color = s.text ? s.text.mark.color : memory.color[tool];
+    const color = s.text ? s.text.mark.color : eraser ? "" : colorOf(tool as MarkDrawingTool);
     bar.querySelectorAll<HTMLButtonElement>('[data-aact="color"]').forEach(function (b) {
       b.disabled = eraser;
       b.setAttribute("aria-pressed", !eraser && b.getAttribute("data-color") === color ? "true" : "false");
@@ -709,7 +715,8 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
 
   return {
     open: function (marks) {
-      s = { start: JSON.stringify(marks), marks: copy(marks as Mark[]), undo: [], redo: [], gesture: null, text: null,
+      const clean = normalizeMarks(marks);
+      s = { start: JSON.stringify(clean), marks: clean, undo: [], redo: [], gesture: null, text: null,
         ready: false, saving: false, w: 0, h: 0 };
     },
     close: close,

@@ -18,7 +18,7 @@ function setup() {
     postCount: () => { counts++; return posts; },
     onDocumentChange: (listener) => { documentListeners.add(listener); return () => { documentListeners.delete(listener); }; }
   });
-  const pressed = (): string[] => ["btn-write", "btn-split", "btn-production", "btn-post"].filter((id) => h.el(id).getAttribute("aria-pressed") === "true");
+  const pressed = (): string[] => ["btn-write", "btn-split", "btn-production", "btn-post", "btn-packaging"].filter((id) => h.el(id).getAttribute("aria-pressed") === "true");
   return {
     h, ws, calls, mounted, pressed, before, documentListeners,
     countCalls: (): number => counts,
@@ -29,13 +29,15 @@ function setup() {
 const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 const quiet = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 450); });
 
-test("the production flow segment holds Write, Split, Production and Post in order", () => {
+test("the production flow segment holds Write, Split, Production, Post and Packaging in order", () => {
   const h = viewHarness();
   const seg = h.document.querySelector(".flow-seg");
   assert.ok(seg);
   assert.equal(seg.getAttribute("role"), "group");
   assert.equal(seg.getAttribute("aria-label"), "Production flow");
-  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-post"]);
+  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-post", "btn-packaging"]);
+  assert.equal(h.el("btn-packaging").querySelector("use")?.getAttribute("href"), "#i-package");
+  assert.ok(h.document.getElementById("i-package"), "the Packaging icon is in the sprite");
   assert.ok(h.el("btn-production").querySelector("#production-badge"));
   assert.ok(h.el("btn-post").querySelector("#post-badge"));
   assert.ok(h.el("btn-sidekick").querySelector("#comments-badge"));
@@ -72,6 +74,27 @@ test("Production and Post run their actions from the button, and the step alread
   s.h.fire(s.h.el("btn-post"), "click");
   s.h.fire(s.h.el("btn-split"), "click");
   assert.deepEqual(s.calls.slice(2), [{ id: "split", source: "button" }]);
+});
+
+test("Packaging runs its action from the button, shows as the current step and glides in from the right of Post", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  s.h.fire(s.h.el("btn-packaging"), "click");
+  assert.deepEqual(s.calls, [{ id: "workspace-packaging", source: "button" }]);
+  s.ws.workspace.set("post");
+  await settle();
+  motion.clear();
+  s.ws.workspace.set("packaging");
+  await settle();
+  assert.deepEqual(s.pressed(), ["btn-packaging"]);
+  assert.equal(s.h.document.body.getAttribute("data-flow-step"), "packaging");
+  assert.deepEqual(motion.played.map((run) => [run.target, run.keyframes[0]?.transform]), [
+    [s.h.document.querySelector("#workspace .sheet-split"), "translate3d(16px, 0, 0)"]
+  ]);
+  s.h.fire(s.h.el("btn-packaging"), "click");
+  assert.equal(s.calls.length, 1, "the step already showing does nothing");
 });
 
 test("from the writer every step but Write runs its action, Production included", (t) => {

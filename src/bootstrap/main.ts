@@ -26,6 +26,7 @@ import { mountWhoListFeature } from "./wiring/who-list.ts";
 import { mountTagPanelsFeature } from "./wiring/production.ts";
 import { derivedRecordsPlan, mountBrollFeature, mountBrollPanelStateFeature } from "./wiring/broll.ts";
 import { mountWorkspaceFeature } from "./wiring/workspace.ts";
+import { mountPackagingFeature } from "./wiring/packaging.ts";
 import { mountFindFeature } from "./wiring/find.ts";
 import { mountCommentsLogicFeature } from "./wiring/comments.ts";
 import { mountSidekickFeature } from "./wiring/sidekick.ts";
@@ -103,6 +104,7 @@ function mountAndStart(wiring: ReturnType<typeof wireLegacyApp>): void {
   mountTagPanelsFeature();
   mountBrollFeature();
   mountBrollPanelStateFeature();
+  mountPackagingFeature();
   mountWorkspaceFeature();
   mountFindFeature();
   mountCommentsLogicFeature();

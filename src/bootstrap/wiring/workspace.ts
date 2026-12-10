@@ -26,6 +26,7 @@ import { tableColumnLayouts } from "./ports/table-columns.ts";
 import { text } from "./ports/text.ts";
 import { closeWorkspace, startWorkspaceScreen, workspacePort, workspaceScopeChanged } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
+import { packagingViews } from "./packaging.ts";
 import { currentTagPanels } from "./production.ts";
 import { POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint } from "./workspace-screen.ts";
 import type { WorkspaceScreen } from "./workspace-screen.ts";
@@ -107,7 +108,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       workspace: workspacePort,
       document: fileDocumentReader,
       scopeChanged: workspaceScopeChanged,
-      views: (kind) => kind === "production" ? productionViews : postViews,
+      views: (kind) => kind === "production" ? productionViews : kind === "post" ? postViews : packagingViews(),
       closeFind: () => { if (viewFlags().findOpen()) actions.invoke("find", "button", "close"); },
       panels: panelControl,
       writer: { isOpen: () => viewFlags().writerOpen(), close: () => { writerControls()?.closeWriter(); } },

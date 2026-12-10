@@ -1,0 +1,180 @@
+# The Packaging step (thumbnails and titles) at 1440x900: the fifth flow step
+# after Post owns the whole sheet; images arrive by the file picker, paste and
+# drop, each a tile with a letter, name, note, favourite and markup; dragging
+# reorders; the 11th is refused with a notice; markup opens the mark editor,
+# Done saves this person's layer without touching the picture and the tile
+# draws it while the preview never does; titles are added with Enter, edited in
+# place with a character count that turns amber past 70, and dropped onto a
+# thumbnail to pair them; a kept pair is listed as A1 and loads again; and a
+# saved .splitpage reopened after a reload brings every part back. Light and
+# dark screenshots. Every `eval` is one line.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.P = function () { return F.state().packaging || { thumbnails: [], titles: [], pairs: [] }; }; window.__png = function (name, color) { var c = document.createElement('canvas'); c.width = 320; c.height = 180; var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 320, 180); g.fillStyle = '#fff'; g.fillRect(20, 20, 60, 40); return new Promise(function (r) { c.toBlob(function (b) { r(new File([b], name, { type: 'image/png' })); }, 'image/png'); }); }; window.__tiles = function () { return Array.prototype.slice.call(document.querySelectorAll('#workspace .pk-tile')); }; window.__names = function () { return P().thumbnails.map(function (t) { return t.name; }).join('|'); }; window.__drag = function (type, el, dt) { var e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }); el.dispatchEvent(e); return e; }; window.__galleries = function () { return JSON.stringify(F.state().rows.map(function (r) { return [r.imageRef || null, r.moreImages || null]; })); }; window.__toast = function (s) { return Array.prototype.some.call(document.querySelectorAll('#toast-host .toast'), function (t) { return t.textContent.indexOf(s) !== -1; }); }; window.__ink = function (c) { var g = c.getContext('2d'); var d = g.getImageData(0, 0, c.width, c.height).data; for (var i = 3; i < d.length; i += 4) { if (d[i] > 0) return true; } return false; }; window.__step = function () { return document.body.getAttribute('data-flow-step'); }; return true; })()
+eval window.__rowsBefore = __galleries()
+
+# ---- 1. Post -> Packaging: the fifth step, the whole sheet ------------------
+expect !!document.getElementById('btn-packaging') && document.getElementById('btn-packaging').textContent.indexOf('Packaging') !== -1
+expect document.getElementById('btn-post').compareDocumentPosition(document.getElementById('btn-packaging')) & Node.DOCUMENT_POSITION_FOLLOWING
+click #btn-packaging
+wait __step() === 'packaging' && !!document.querySelector('#workspace .pk .pk-board') && !!document.querySelector('#workspace .pk .pk-rail')
+expect document.getElementById('btn-packaging').getAttribute('aria-pressed') === 'true'
+expect !!document.querySelector('#workspace .sheet.is-owned')
+expect document.querySelector('#workspace .pk').getBoundingClientRect().width > 1200
+expect getComputedStyle(document.getElementById('rows')).display === 'none'
+expect document.querySelectorAll('#workspace .pk-tile').length === 0 && !!document.querySelector('#workspace .pk-add-tile')
+expect document.querySelector('#workspace .pk-card-big .pk-card-title').textContent === 'Pick a title'
+expect document.documentElement.scrollWidth <= innerWidth
+
+# ---- 2. Images by the picker, paste and drop --------------------------------
+eval (async function(){ var files = [await __png('red.png', '#c33'), await __png('green.png', '#3a3'), await __png('blue.png', '#33c')]; var input = document.querySelector('#workspace .pk-file'); var dt = new DataTransfer(); files.forEach(function (f) { dt.items.add(f); }); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()
+wait P().thumbnails.length === 3 && __tiles().length === 3
+expect __names() === 'red|green|blue'
+wait __tiles().every(function (t) { var i = t.querySelector('.pk-tile-media img'); return i.src.indexOf('blob:') === 0 && i.complete && i.naturalWidth > 0; })
+expect __tiles().map(function (t) { return t.querySelector('.pk-tile-letter').textContent; }).join('') === 'ABC'
+expect document.querySelector('#workspace .pk-board .pk-count').textContent === '3'
+expect P().thumbnails.every(function (t) { return /^[0-9a-f]{64}$/.test(t.imageRef.sha256); })
+expect JSON.stringify(F.state()).indexOf('data:image') === -1
+eval (async function(){ var dt = new DataTransfer(); dt.items.add(await __png('pasted.png', '#fc0')); document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })); return true; })()
+wait P().thumbnails.length === 4 && P().thumbnails[3].name === 'pasted'
+eval (async function(){ var dt = new DataTransfer(); dt.items.add(await __png('dropped.png', '#0cc')); var grid = document.querySelector('#workspace .pk-grid'); window.__over = __drag('dragover', grid, dt).defaultPrevented; __drag('drop', grid, dt); return true; })()
+expect __over === true
+wait P().thumbnails.length === 5 && P().thumbnails[4].name === 'dropped'
+expect __galleries() === __rowsBefore
+
+# ---- 3. Drag to reorder -----------------------------------------------------
+eval (function(){ var dt = new DataTransfer(); var t = __tiles(); var media = t[0].querySelector('.pk-tile-media'); __drag('dragstart', media, dt); __drag('dragover', t[2], dt); __drag('drop', t[2], dt); __drag('dragend', media, dt); return true; })()
+wait __names() === 'green|blue|red|pasted|dropped'
+wait __tiles().map(function (t) { return t.querySelector('.pk-tile-letter').textContent; }).join('') === 'ABCDE' && __tiles()[2].dataset.id === P().thumbnails[2].id
+
+# ---- 4. Name, note, favourite ------------------------------------------------
+click #workspace .pk-tile:nth-child(1) .pk-tile-name
+eval document.activeElement.select()
+type Wide harbour
+key Enter
+wait P().thumbnails[0].name === 'Wide harbour'
+click #workspace .pk-tile:nth-child(1) .pk-tile-note
+type Too dark on the left
+click #workspace .pk-hint
+wait P().thumbnails[0].note === 'Too dark on the left'
+expect document.querySelector('#workspace .pk-tile:nth-child(1) .pk-tile-note').value === 'Too dark on the left'
+click #workspace .pk-tile:nth-child(2) [data-act="favourite"]
+wait P().thumbnails[1].favourite === true && document.querySelector('#workspace .pk-tile:nth-child(2) [data-act="favourite"]').getAttribute('aria-pressed') === 'true'
+
+# ---- 5. Markup round trip: a layer of marks, the picture untouched ----------
+eval window.__shaB = P().thumbnails[1].imageRef.sha256
+click #workspace .pk-tile:nth-child(2) [data-act="markup"]
+wait !!document.querySelector('.pk-markup:not([hidden])') && document.querySelector('.pk-markup .annotate-img').naturalWidth > 0 && getComputedStyle(document.querySelector('.pk-markup .annotate-frame')).visibility !== 'hidden'
+expect document.querySelector('.pk-markup .annotate-title').textContent === 'Mark up thumbnail B'
+expect (function(){ var r = document.querySelector('.pk-markup .annotate-panel').getBoundingClientRect(); return r.width >= innerWidth - 2 && r.height >= innerHeight - 2; })()
+eval (function(){ var r = document.querySelector('.pk-markup canvas.annotate-canvas:not(.pk-markup-others)').getBoundingClientRect(); window.__a = { x: r.left + r.width * 0.3, y: r.top + r.height * 0.3 }; window.__b = { x: r.left + r.width * 0.55, y: r.top + r.height * 0.5 }; window.__c = { x: r.left + r.width * 0.7, y: r.top + r.height * 0.7 }; return true; })()
+mouse down __a
+mouse move __b
+mouse move __c
+mouse up __c
+wait __ink(document.querySelector('.pk-markup canvas.annotate-canvas:not(.pk-markup-others)'))
+click .pk-markup .pk-markup-note
+eval document.activeElement.select()
+type Circle the boat, crop tighter
+wait document.getAnimations().length === 0
+shot 610-packaging-markup-light
+click .pk-markup .annotate-end .btn-accent
+wait !document.querySelector('.pk-markup:not([hidden])')
+wait (function(){ var t = P().thumbnails[1]; var k = Object.keys(t.layers); return k.length === 1 && t.layers[k[0]].by === 'Anonymous' && t.layers[k[0]].marks.length === 1 && t.layers[k[0]].marks[0].kind === 'pen'; })()
+expect P().thumbnails[1].note === 'Circle the boat, crop tighter'
+expect P().thumbnails[1].imageRef.sha256 === __shaB
+wait !!document.querySelector('#workspace .pk-tile:nth-child(2) .pk-tile-marked') && document.querySelector('#workspace .pk-tile:nth-child(2) .pk-tile-marked').title === 'Marked up by Anonymous'
+wait __ink(document.querySelector('#workspace .pk-tile:nth-child(2) .pk-tile-marks'))
+expect !__ink(document.querySelector('#workspace .pk-tile:nth-child(1) .pk-tile-marks'))
+click #workspace .pk-marks-switch
+wait document.querySelector('#workspace .pk-board').classList.contains('is-marks-hidden') && getComputedStyle(document.querySelector('#workspace .pk-tile:nth-child(2) .pk-tile-marks')).visibility === 'hidden'
+expect document.querySelector('#workspace .pk-marks-switch').getAttribute('aria-checked') === 'false'
+click #workspace .pk-marks-switch
+wait !document.querySelector('#workspace .pk-board').classList.contains('is-marks-hidden')
+click #workspace .pk-tile:nth-child(2) .pk-tile-media
+wait document.querySelector('#workspace .pk-tile:nth-child(2)').classList.contains('is-selected')
+expect document.querySelector('#workspace .pk-card-big img').src === document.querySelector('#workspace .pk-tile:nth-child(2) .pk-tile-media img').src
+expect document.querySelectorAll('#workspace .pk-feed canvas').length === 0
+
+# ---- 6. Titles: Enter adds, edit in place, the count ------------------------
+click #workspace .pk-title-input
+type How the harbour wakes up
+key Enter
+wait P().titles.length === 1 && P().titles[0].text === 'How the harbour wakes up'
+expect document.activeElement === document.querySelector('#workspace .pk-title-input') && document.activeElement.value === ''
+type Thirty years on the quay: Mara mends the nets every single morning, rain or shine
+key Enter
+wait P().titles.length === 2 && document.querySelectorAll('#workspace .pk-title').length === 2
+expect document.querySelector('#workspace .pk-title:nth-child(2) .pk-chars').classList.contains('is-long') && document.querySelector('#workspace .pk-title:nth-child(2) .pk-chars').textContent === String(P().titles[1].text.length)
+expect !document.querySelector('#workspace .pk-title:nth-child(1) .pk-chars').classList.contains('is-long')
+click #workspace .pk-title:nth-child(1) .pk-title-text
+eval document.activeElement.select()
+type How a harbour wakes
+key Enter
+wait P().titles[0].text === 'How a harbour wakes' && document.activeElement !== document.querySelector('#workspace .pk-title:nth-child(1) .pk-title-text')
+expect document.querySelector('#workspace .pk-title:nth-child(1) .pk-chars').textContent === '19'
+
+# ---- 7. A title dropped onto a thumbnail; keep the pair ---------------------
+eval (function(){ var dt = new DataTransfer(); var li = document.querySelector('#workspace .pk-title:nth-child(2)'); var tile = __tiles()[2]; __drag('dragstart', li, dt); window.__titleOver = __drag('dragover', tile, dt).defaultPrevented; __drag('drop', tile, dt); __drag('dragend', li, dt); return true; })()
+expect __titleOver === true
+wait document.querySelector('#workspace .pk-tile:nth-child(3)').classList.contains('is-selected') && document.querySelector('#workspace .pk-title:nth-child(2)').classList.contains('is-selected')
+expect document.querySelector('#workspace .pk-card-big .pk-card-title').textContent === P().titles[1].text && document.querySelector('#workspace .pk-card-small .pk-card-title').textContent === P().titles[1].text
+expect /^\d+:\d\d$/.test(document.querySelector('#workspace .pk-card-big .pk-dur').textContent)
+click #workspace .pk-keep
+wait P().pairs.length === 1 && P().pairs[0].thumb === P().thumbnails[2].id && P().pairs[0].title === P().titles[1].id
+wait document.querySelector('#workspace .pk-pair .pk-pair-id').textContent === 'C2' && document.querySelector('#workspace .pk-keep').textContent === 'Already kept'
+wait document.querySelector('#workspace .pk-tile:nth-child(3) .pk-tile-kept').textContent === '1 kept'
+click #workspace .pk-tile:nth-child(1) .pk-tile-media
+wait document.querySelector('#workspace .pk-keep').textContent === 'Keep this pair'
+click #workspace .pk-pair-load
+wait document.querySelector('#workspace .pk-tile:nth-child(3)').classList.contains('is-selected') && document.querySelector('#workspace .pk-card-big .pk-card-title').textContent === P().titles[1].text
+eval window.__src = document.querySelector('#workspace .pk-card-big img').src
+click #workspace .pk-shuffle
+wait document.querySelector('#workspace .pk-card-big img').src !== __src && document.querySelector('#workspace .pk-card-big .pk-card-title').textContent === P().titles[0].text
+eval document.querySelector('#workspace .pk-rail').scrollTop = 0
+click #workspace .pk-feed-toggle [data-feed="dark"]
+wait document.querySelector('#workspace .pk-feed').dataset.feed === 'dark' && document.querySelector('#workspace .pk-feed-toggle [data-feed="dark"]').getAttribute('aria-pressed') === 'true'
+click #workspace .pk-feed-toggle [data-feed="light"]
+wait document.querySelector('#workspace .pk-feed').dataset.feed === 'light'
+click #workspace .pk-pair-load
+wait document.querySelector('#workspace .pk-tile:nth-child(3)').classList.contains('is-selected')
+expect document.documentElement.scrollWidth <= innerWidth
+eval document.querySelector('#workspace .pk-rail').scrollTop = 0
+shot 610-packaging-1440-light
+eval document.documentElement.setAttribute('data-theme', 'dark')
+sleep 150
+shot 610-packaging-1440-dark
+eval document.documentElement.removeAttribute('data-theme')
+
+# ---- 8. Ten at most: the 11th is refused with a notice ----------------------
+eval (async function(){ var dt = new DataTransfer(); var colors = ['#111', '#222', '#333', '#444', '#555', '#666']; for (var i = 0; i < colors.length; i++) dt.items.add(await __png('extra' + i + '.png', colors[i])); var input = document.querySelector('#workspace .pk-file'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()
+wait P().thumbnails.length === 10 && __tiles().length === 10
+wait __toast('A script holds up to 10 thumbnails. Remove one to add another.')
+eval (async function(){ var dt = new DataTransfer(); dt.items.add(await __png('one-more.png', '#999')); document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })); return true; })()
+sleep 400
+expect P().thumbnails.length === 10
+eval (function(){ for (var i = 0; i < 5; i++) { var t = __tiles(); t[t.length - 1].querySelector('[data-act="remove"]').click(); } return true; })()
+wait P().thumbnails.length === 5 && __tiles().length === 5
+expect __names() === 'Wide harbour|blue|red|pasted|dropped'
+
+# ---- 9. Saved, reloaded, reopened: everything is back -----------------------
+eval (function(){ var p = P(); window.__want = JSON.stringify({ t: p.thumbnails.map(function (t) { return [t.name, t.note, !!t.favourite, t.imageRef.sha256, Object.keys(t.layers).map(function (k) { return [t.layers[k].by, t.layers[k].marks.length]; })]; }), ti: p.titles.map(function (t) { return t.text; }), pa: p.pairs.map(function (x) { return [p.thumbnails.findIndex(function (t) { return t.id === x.thumb; }), p.titles.findIndex(function (t) { return t.id === x.title; })]; }) }); sessionStorage.setItem('pk610want', __want); return true; })()
+eval (async function(){ var b = F.buildSplitpage(); if (b && typeof b.then === 'function') b = await b; var text = typeof b === 'string' ? b : await new Response(b).text(); sessionStorage.setItem('pk610', text); return text.indexOf('data:image') !== -1; })()
+expect sessionStorage.getItem('pk610').indexOf('"packaging"') !== -1
+# the saved file opened over the edited copy, so the reload has nothing unsaved to ask about
+eval (function(){ F.openFile(new File([sessionStorage.getItem('pk610')], 'packaging.splitpage')); return true; })()
+wait P().thumbnails.length === 5 && !document.getElementById('save-status').textContent.match(/Unsaved/)
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.P = function () { return F.state().packaging || { thumbnails: [], titles: [], pairs: [] }; }; window.__got = function () { var p = P(); return JSON.stringify({ t: p.thumbnails.map(function (t) { return [t.name, t.note, !!t.favourite, t.imageRef.sha256, Object.keys(t.layers).map(function (k) { return [t.layers[k].by, t.layers[k].marks.length]; })]; }), ti: p.titles.map(function (t) { return t.text; }), pa: p.pairs.map(function (x) { return [p.thumbnails.findIndex(function (t) { return t.id === x.thumb; }), p.titles.findIndex(function (t) { return t.id === x.title; })]; }) }); }; F.openFile(new File([sessionStorage.getItem('pk610')], 'packaging.splitpage')); return true; })()
+wait P().thumbnails.length === 5
+expect __got() === sessionStorage.getItem('pk610want')
+eval (function(){ if (document.body.getAttribute('data-flow-step') !== 'packaging') document.getElementById('btn-packaging').click(); return true; })()
+wait document.body.getAttribute('data-flow-step') === 'packaging' && document.querySelectorAll('#workspace .pk-tile').length === 5
+wait Array.prototype.every.call(document.querySelectorAll('#workspace .pk-tile .pk-tile-media img'), function (i) { return i.complete && i.naturalWidth > 0; })
+expect document.querySelector('#workspace .pk-tile:nth-child(1) .pk-tile-name').value === 'Wide harbour' && document.querySelector('#workspace .pk-tile:nth-child(1) .pk-tile-note').value === 'Too dark on the left'
+expect !!document.querySelector('#workspace .pk-tile:nth-child(2) .pk-tile-marked') && document.querySelector('#workspace .pk-tile:nth-child(2) [data-act="favourite"]').getAttribute('aria-pressed') === 'true'
+expect document.querySelectorAll('#workspace .pk-title').length === 2 && document.querySelector('#workspace .pk-pair .pk-pair-id').textContent === 'C2'

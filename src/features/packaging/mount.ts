@@ -1,0 +1,200 @@
+import { MAX_THUMBNAILS, normalizePackaging } from "../../core/document/packaging.ts";
+import type { Packaging } from "../../core/document/packaging.ts";
+import { createPackagingBoard } from "./board.ts";
+import { createPackagingMarkup } from "./markup.ts";
+import type { PackagingMarkup } from "./markup.ts";
+import { createPackagingRail } from "./rail.ts";
+import { element } from "./parts.ts";
+import type { PackagingContext, PackagingDrag } from "./parts.ts";
+import type { PackagingMount, PackagingPorts } from "./ports.ts";
+
+const FULL = "A script holds up to " + MAX_THUMBNAILS + " thumbnails. Remove one to add another.";
+const LATE = "The picture finished loading after the script changed, so it was not added.";
+const UNREADABLE = "That picture couldn’t be read, so it was not added.";
+
+function baseName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return (dot > 0 ? name.slice(0, dot) : name).trim();
+}
+
+function isTextTarget(target: EventTarget | null, window: Window & typeof globalThis): boolean {
+  if (!(target instanceof window.Element)) return false;
+  return !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+}
+
+export function startPackaging(ports: PackagingPorts): PackagingMount {
+  const window = ports.window;
+  const document = window.document;
+  const root = element(document, "div", "pk");
+  let chosen: { thumb: string | null; title: string | null } = { thumb: null, title: null };
+  let drag: PackagingDrag | null = null;
+  let drawn: { raw: unknown; duration: number } | null = null;
+  let disposed = false;
+  const requested = new Set<string>();
+
+  function raw(): unknown {
+    const doc = ports.document.current() as unknown as { readonly packaging?: unknown } | null | undefined;
+    return doc ? doc.packaging : undefined;
+  }
+
+  let cache: { raw: unknown; value: Packaging | undefined } = { raw: {}, value: undefined };
+  function packaging(): Packaging | undefined {
+    const now = raw();
+    if (cache.raw !== now) cache = { raw: now, value: normalizePackaging(now) };
+    return cache.value;
+  }
+
+  function selected(): { readonly thumb: string | null; readonly title: string | null } {
+    const p = packaging();
+    if (!p) return { thumb: null, title: null };
+    const thumb = p.thumbnails.some(function (t) { return t.id === chosen.thumb; }) ? chosen.thumb : p.thumbnails[0]?.id ?? null;
+    const title = p.titles.some(function (t) { return t.id === chosen.title; }) ? chosen.title : p.titles[0]?.id ?? null;
+    return { thumb, title };
+  }
+
+  function shown(): boolean {
+    return !disposed && root.isConnected && !root.closest("[hidden]");
+  }
+
+  function render(): void {
+    if (disposed) return;
+    drawn = { raw: raw(), duration: ports.readSeconds() };
+    board.render();
+    rail.render();
+    fetchMissing();
+  }
+
+  function fetchMissing(): void {
+    const missing = (packaging()?.thumbnails ?? []).map(function (t) { return t.imageRef.sha256; })
+      .filter(function (sha) { return !requested.has(sha) && !ports.pictures.urlFor(sha); });
+    if (!missing.length) return;
+    missing.forEach(function (sha) { requested.add(sha); });
+    ports.pictures.ensureBytes(missing).then(function () {
+      if (disposed || !shown()) return;
+      board.redrawAll();
+      rail.render();
+    }, function () {});
+  }
+
+  function refresh(): void {
+    if (!shown()) { drawn = null; return; }
+    if (drawn && drawn.raw === raw() && drawn.duration === ports.readSeconds()) return;
+    render();
+  }
+
+  function notice(message: string): void {
+    ports.notices.show(message, "warn");
+  }
+
+  function addFiles(files: readonly File[]): void {
+    const images = files.filter(function (file) { return /^image\//.test(file.type); });
+    if (!images.length) return;
+    const room = MAX_THUMBNAILS - (packaging()?.thumbnails.length ?? 0);
+    if (room <= 0) { notice(FULL); return; }
+    const take = images.slice(0, room);
+    const owner = ports.ownership.capture();
+    let chain: Promise<boolean> = Promise.resolve(true);
+    take.forEach(function (file) {
+      chain = chain.then(function (going) {
+        if (!going || disposed) return false;
+        return ports.compress(file, 1280, 0.78).then(function (dataUrl) {
+          if (!ports.ownership.stillOwns(owner)) { notice(LATE); return null; }
+          const ref = ports.pictures.internDataUrl(dataUrl);
+          if (!ref) { notice(UNREADABLE); return undefined; }
+          return ports.pictures.store(ref);
+        }).then(function (stored) {
+          if (stored === null) return false;
+          if (!stored) return true;
+          if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
+          if ((packaging()?.thumbnails.length ?? 0) >= MAX_THUMBNAILS) { notice(FULL); return false; }
+          return ports.writers.addThumbnail(stored, baseName(file.name));
+        }, function () {
+          notice(UNREADABLE);
+          return true;
+        });
+      });
+    });
+    if (images.length > room) notice(FULL);
+  }
+
+  function select(choice: { readonly thumb?: string | null; readonly title?: string | null }): void {
+    const now = selected();
+    chosen = {
+      thumb: choice.thumb !== undefined ? choice.thumb : now.thumb,
+      title: choice.title !== undefined ? choice.title : now.title
+    };
+    if (shown()) render();
+  }
+
+  const ctx: PackagingContext = {
+    ports,
+    document,
+    packaging,
+    selected,
+    select,
+    refresh,
+    openMarkup: function (id) {
+      if (!markup) markup = createPackagingMarkup(ctx);
+      markup.open(id);
+    },
+    addFiles,
+    drag: function () { return drag; },
+    setDrag: function (next) { drag = next; }
+  };
+  const board = createPackagingBoard(ctx);
+  const rail = createPackagingRail(ctx);
+  let markup: PackagingMarkup | null = null;
+  root.append(board.root, rail.root);
+
+  function markupOpen(): boolean {
+    return !!markup && markup.isOpen();
+  }
+
+  function onPaste(event: ClipboardEvent): void {
+    if (!shown() || markupOpen() || event.defaultPrevented || isTextTarget(event.target, window)) return;
+    const data = event.clipboardData;
+    const files = data && data.files ? Array.from(data.files).filter(function (file) { return /^image\//.test(file.type); }) : [];
+    if (!files.length) return;
+    event.preventDefault();
+    addFiles(files);
+  }
+
+  const offChange = ports.document.onChange(function () {
+    markup?.check();
+    refresh();
+  });
+  const offReplaced = ports.document.onReplaced(function () {
+    chosen = { thumb: null, title: null };
+    drawn = null;
+    refresh();
+  });
+  document.addEventListener("paste", onPaste);
+
+  return {
+    view: {
+      id: "board",
+      label: "Packaging",
+      ownsScreen: true,
+      render: function (host) {
+        if (disposed) return;
+        if (root.parentNode !== host) host.append(root);
+        drawn = null;
+        refresh();
+      }
+    },
+    shown,
+    markupOpen,
+    dispose: function () {
+      if (disposed) return;
+      disposed = true;
+      offChange();
+      offReplaced();
+      document.removeEventListener("paste", onPaste);
+      markup?.dispose();
+      markup = null;
+      board.dispose();
+      rail.dispose();
+      root.remove();
+    }
+  };
+}

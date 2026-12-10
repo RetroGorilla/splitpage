@@ -57,6 +57,7 @@ function fixture(t: TestContext) {
     view("assets", "Assets & paths", [], rendered), view("sound", "Music & SFX", ["sound gulls"], rendered),
     view("vfx", "VFX & graphics", [], rendered), view("all", "All post", ["sound gulls"], rendered)
   ], POST_VIEW_ORDER);
+  const packaging: WorkspaceView[] = [{ ...view("board", "Packaging board", [], rendered), ownsScreen: true }];
   const log: string[] = [];
   let shellRenders = 0;
   const panels = createSidePanels(document, {
@@ -81,7 +82,7 @@ function fixture(t: TestContext) {
       onReplaced: (listener) => { replaced.add(listener); return () => { replaced.delete(listener); }; }
     },
     scopeChanged: () => { scopeChanges++; },
-    views: (kind) => { viewCalls.push(kind); return kind === "production" ? production : post; },
+    views: (kind) => { viewCalls.push(kind); return kind === "production" ? production : kind === "post" ? post : packaging; },
     panels: { closeAll: () => { log.push("closeAll"); panels.closeAll(); } },
     writer: { isOpen: () => writer, close: () => { log.push("closeWriter"); setWriter(false); } },
     exportCsv: (kind, id) => { log.push("csv " + kind + " " + id); },
@@ -123,6 +124,25 @@ test("the views come in the approved tab order, whatever order the features hand
   f.screen.open("post");
   assert.equal(f.tabs(), "All post|VFX & graphics|Music & SFX|Assets & paths");
   assert.deepEqual(orderedViews([view("extra", "Extra"), view("prep", "Prep"), view("items", "Items")], PRODUCTION_VIEW_ORDER).map((v) => v.id), ["items", "prep"]);
+});
+
+test("Packaging opens as a workspace of its own, follows the workspace owner and takes no rundown filter", (t) => {
+  const f = fixture(t);
+  f.screen.open("production");
+  f.screen.open("packaging");
+  assert.equal(f.shown(), true);
+  assert.equal(f.workspace.current(), "packaging");
+  assert.equal(f.host.querySelector<HTMLElement>(".sheet-bar")?.hidden, true);
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "Packaging board");
+  assert.equal(f.screen.selectBeat("r1"), false);
+  assert.equal(f.badge(), null);
+  f.workspace.set("post");
+  assert.equal(f.shown(), true);
+  assert.equal(f.selected(), "all");
+  f.workspace.set("packaging");
+  assert.equal(f.host.querySelector(".sheet-list")?.textContent, "Packaging board");
+  f.workspace.set("split");
+  assert.equal(f.shown(), false);
 });
 
 test("opening a workspace closes the writer and every side panel, then fills the page", (t) => {

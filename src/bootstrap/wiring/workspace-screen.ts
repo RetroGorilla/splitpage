@@ -77,7 +77,11 @@ export function workspacePrint(kind: WorkspaceKind, viewId: string): WorkspacePr
 }
 
 function kindOf(id: WorkspaceId): WorkspaceKind | null {
-  return id === "production" || id === "post" ? id : null;
+  return id === "split" ? null : id;
+}
+
+function takesScope(kind: WorkspaceKind | null): boolean {
+  return kind === "production" || kind === "post";
 }
 
 export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScreen {
@@ -111,7 +115,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
   });
 
   function choose(next: ScopeChoice): boolean {
-    if (disposed || !shown || kindOf(workspace.stored()) === null) return false;
+    if (disposed || !shown || !takesScope(kindOf(workspace.stored()))) return false;
     if (!resolveWorkspaceScope(ports.document, next)) return false;
     choice = choice?.kind === next.kind && choice.id === next.id ? null : next;
     ports.scopeChanged();
@@ -196,8 +200,8 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
 
   const stopListening = workspace.onChange((change) => {
     if (!shown) return;
-    if (change.step === "production" || change.step === "post") shell.render();
-    else close();
+    if (change.step === "write" || change.step === "split") close();
+    else shell.render();
   });
 
   host.hidden = true;

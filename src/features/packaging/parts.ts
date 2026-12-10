@@ -1,0 +1,104 @@
+import type { Packaging } from "../../core/document/packaging.ts";
+import type { PackagingPorts } from "./ports.ts";
+
+export type PackagingDrag = { readonly kind: "thumb" | "title"; readonly id: string };
+
+export interface PackagingContext {
+  readonly ports: PackagingPorts;
+  readonly document: Document;
+  readonly packaging: () => Packaging | undefined;
+  readonly selected: () => { readonly thumb: string | null; readonly title: string | null };
+  readonly select: (choice: { readonly thumb?: string | null; readonly title?: string | null }) => void;
+  readonly refresh: () => void;
+  readonly openMarkup: (id: string) => void;
+  readonly addFiles: (files: readonly File[]) => void;
+  readonly drag: () => PackagingDrag | null;
+  readonly setDrag: (drag: PackagingDrag | null) => void;
+}
+
+export function element<K extends keyof HTMLElementTagNameMap>(document: Document, tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+export function icon(document: Document, id: string, className = "pk-icon"): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", className);
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#" + id);
+  svg.append(use);
+  return svg;
+}
+
+export function iconButton(document: Document, act: string, iconId: string, label: string, className = "pk-icon-btn"): HTMLButtonElement {
+  const button = element(document, "button", className);
+  button.type = "button";
+  button.dataset.act = act;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.append(icon(document, iconId));
+  return button;
+}
+
+export function letterFor(index: number): string {
+  let n = index + 1, out = "";
+  while (n > 0) {
+    const rest = (n - 1) % 26;
+    out = String.fromCharCode(65 + rest) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+export function pairLabel(packaging: Packaging, thumb: string, title: string): string {
+  const t = packaging.thumbnails.findIndex(function (item) { return item.id === thumb; });
+  const n = packaging.titles.findIndex(function (item) { return item.id === title; });
+  return t < 0 || n < 0 ? "" : letterFor(t) + String(n + 1);
+}
+
+export function targetIndex(ids: readonly string[], dragged: string, target: string | null): number {
+  const to = target === null ? ids.length - 1 : ids.indexOf(target);
+  return to < 0 || ids[to] === dragged ? -1 : to;
+}
+
+interface FieldFocus {
+  readonly key: string;
+  readonly value: string;
+  readonly start: number | null;
+  readonly end: number | null;
+}
+
+function fieldKey(field: Element): string | null {
+  const owner = field.closest("[data-id]");
+  const kind = field.getAttribute("data-input");
+  return owner && kind ? kind + "\u0000" + owner.getAttribute("data-id") : kind ? kind : null;
+}
+
+export function keepFieldFocus(root: HTMLElement, rebuild: () => void): void {
+  const document = root.ownerDocument;
+  const active = document.activeElement;
+  let held: FieldFocus | null = null;
+  if (active && root.contains(active) && active.matches("input, textarea")) {
+    const field = active as HTMLInputElement | HTMLTextAreaElement;
+    const key = fieldKey(field);
+    if (key) held = { key, value: field.value, start: field.selectionStart, end: field.selectionEnd };
+  }
+  rebuild();
+  if (!held) return;
+  const found = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-input]")).find(function (field) { return fieldKey(field) === held?.key; });
+  if (!found) return;
+  found.value = held.value;
+  found.focus({ preventScroll: true });
+  if (held.start !== null && held.end !== null) found.setSelectionRange(held.start, held.end);
+}
+
+export function dataTransferFiles(data: DataTransfer | null | undefined): File[] {
+  return data && data.files ? Array.from(data.files) : [];
+}
+
+export function carriesFiles(data: DataTransfer | null | undefined): boolean {
+  return !!data && Array.from(data.types || []).indexOf("Files") !== -1;
+}
