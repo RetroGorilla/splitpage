@@ -3333,7 +3333,12 @@ async function caseShareScript(target, fixturesDir) {
       button.click();
       return true;
     })()`);
-    await poll(guestPage, `window.splitpageDesktop.__testShell('videoFileOpens', null).then(files => files.includes(${JSON.stringify(fs.realpathSync(clip))}))`);
+    const openedClip = fs.realpathSync.native(clip);
+    await poll(guestPage, `window.splitpageDesktop.__testShell('videoFileOpens', null).then(files => files.includes(${JSON.stringify(openedClip)}))`)
+      .catch(async (e) => {
+        const opened = await evalPage(guestPage, "window.splitpageDesktop.__testShell('videoFileOpens', null)").catch(() => null);
+        throw new Error(e.message + "; expected " + JSON.stringify(openedClip) + ", the app opened " + JSON.stringify(opened));
+      });
     // why: The shell records Open before the gallery refreshes. The file must still exist during that refresh.
     const refreshedClipOpen = JSON.stringify(clipOpen + ":not([data-smoke-opened])");
     await poll(guestPage, `!!document.querySelector(${refreshedClipOpen})`);
@@ -7561,7 +7566,8 @@ function casePackageVariant(target) {
 async function runTargetSuite(target, groupFilter) {
   console.log(`\n==== target: ${target.name} (${target.exe})${target.hookFree ? " — hook-free groups only" : ""} ====`);
   if (target.variant) casePackageVariant(target);
-  const fixturesDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-"));
+  // why: main records paths through the native realpath, which expands 8.3 short names such as RUNNER~1.
+  const fixturesDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-")));
   const hookFree = { hookFree: true };
   const groups = [
     ["open/boot/security", () => caseBootAndSecurity(target), hookFree],
