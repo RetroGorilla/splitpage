@@ -63,6 +63,13 @@ test("the field opens with the words prefilled and selected", options, () => {
   assert.match(v.handle.element.querySelector(".tag-field-title")?.textContent ?? "", /Tag “mugs” as/);
 });
 
+test("the field says when it opened above the words, so the toolbar can step aside", options, () => {
+  const box = (top: number) => () => ({ left: 40, top, right: 90, bottom: top + 20, width: 50, height: 20, x: 40, y: top, toJSON: () => ({}) }) as DOMRect;
+  Object.defineProperty(win, "innerHeight", { configurable: true, value: 600 });
+  assert.equal(view(MUGS, request("mugs", { anchor: box(100) })).handle.element.hasAttribute("data-above"), false);
+  assert.equal(view(MUGS, request("mugs", { anchor: box(590) })).handle.element.hasAttribute("data-above"), true);
+});
+
 test("arrows wrap around the rows", options, () => {
   const v = view(MUGS, request("mugs"));
   type(v.input, "mug");

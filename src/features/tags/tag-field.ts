@@ -244,6 +244,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     if (top + height > win.innerHeight - 8 && rect.top - height - 8 > 8) top = rect.top - height - 8;
     root.style.left = Math.max(0, left) + "px";
     root.style.top = Math.max(8, top) + "px";
+    root.toggleAttribute("data-above", top < rect.top);
   }
 
   function finish(restore: boolean): void {

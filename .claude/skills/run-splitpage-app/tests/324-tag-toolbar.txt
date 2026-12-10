@@ -66,6 +66,25 @@ expect Array.from(tp().querySelectorAll('button')).every(hit)
 shot 324-toolbar-below
 key Escape
 expect tt(4).getAttribute('aria-expanded') === 'false'
+eval window.selWord=function(i){var c=tc(i);c.focus({preventScroll:true});var r=document.createRange();r.setStart(c.firstChild,6);r.setEnd(c.firstChild,10);getSelection().removeAllRanges();getSelection().addRange(r);window.w0=r.getClientRects()[0];return true;}; window.apart=function(a,b){var x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.bottom<=y.top||y.bottom<=x.top||x.right<=y.left||y.right<=x.left;}; window.words=function(){return getSelection().getRangeAt(0).getClientRects()[0];}; selWord(4)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+expect bar(4).hasAttribute('data-caret-below')
+click #rows .row:nth-of-type(5) .visual-cell .tb-tag
+wait document.querySelector('.tag-field') !== null
+expect getComputedStyle(bar(4)).visibility === 'hidden'
+expect document.querySelector('.tag-field').getBoundingClientRect().top >= window.w0.bottom
+key Escape
+wait document.querySelector('.tag-field') === null
+expect getComputedStyle(bar(4)).visibility === 'visible'
+eval tc(9).scrollIntoView({block:'center'}); selWord(9)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+key ctrl+shift KeyL
+wait document.querySelector('.tag-field') !== null
+expect getComputedStyle(bar(9)).visibility === 'visible' && !bar(9).hasAttribute('data-caret-below')
+expect apart(bar(9), document.querySelector('.tag-field')) && tr(bar(9)).y + tr(bar(9)).h <= window.w0.top
+shot 324-toolbar-with-field
+key Escape
+wait document.querySelector('.tag-field') === null
 caret #rows .row:nth-of-type(20) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
 click #rows .row:nth-of-type(20) .visual-cell .tb-tag
