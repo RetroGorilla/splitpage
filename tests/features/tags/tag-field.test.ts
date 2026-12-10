@@ -223,7 +223,7 @@ test("a rewrite inside an outer ruled tag is greyed out and never applied", opti
 
 const rich = createRichText({ DOMParser: win.DOMParser, images: { known: () => null, fromDataUrl: () => null }, ids: { id: () => "unused", docId: () => "unused" } });
 
-function controller(html: string, others = 0, field = "visualText", shared = false) {
+function controller(html: string, others = 0, field = "visualText", shared = false, openShared: (cell: HTMLElement) => boolean = () => false) {
   win.document.body.innerHTML = '<div id="rows"><div class="field-wrap"><div class="cell-editable" data-field="' + field + '" data-id="r1" tabindex="0">' +
     html + '</div><div class="mini-toolbar"><button class="tb-tag"></button></div></div></div><p id="away">away</p>';
   const cell = win.document.querySelector(".cell-editable") as HTMLElement;
@@ -251,6 +251,7 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
     production: () => ({ entries: () => entries }) as unknown as ReturnType<PlainTagPorts["production"]>,
     sharedCommands: fakeSharedCommands(),
     shared: () => shared,
+    openShared,
     labels: labels.labels,
     occurrence: {
       rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
@@ -606,6 +607,46 @@ test("a shared script keeps today's caret behaviour", options, () => {
   } finally {
     h.control.dispose();
   }
+});
+
+test("in a shared script the Tag shortcut hands the cell to the shared field and writes nothing itself", options, () => {
+  const asked: HTMLElement[] = [];
+  const h = controller("We see the mugs on the shelf", 0, "visualText", true, cell => { asked.push(cell); return true; });
+  try {
+    const before = h.cell.innerHTML;
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 13);
+    assert.equal(h.control.openWordAtCaret(h.cell), null);
+    select(h.cell.firstChild as Node, 11, 15);
+    assert.equal(h.control.openField(h.cell), null);
+    assert.deepEqual(asked, [h.cell, h.cell]);
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'), null);
+    assert.equal(h.cell.innerHTML, before);
+    assert.equal(h.changes.length, 0);
+    assert.deepEqual(h.shown, []);
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("refresh lists an item added while the field is open and keeps the highlighted row", options, () => {
+  win.document.body.innerHTML = "";
+  const items: TagFieldItem[] = [{ cat: "prop", name: "mug", mentions: 1 }, { cat: "prop", name: "mug rack", mentions: 0 }];
+  const fake = fakeTagFieldPorts(items);
+  const handle = openTagField(win.document, { ...fake.ports, items: () => items }, request("mug"));
+  assert.ok(handle);
+  const input = handle.element.querySelector(".tag-field-input") as HTMLInputElement;
+  const names = () => Array.from(handle.element.querySelectorAll(".tag-field-row .tag-sample")).map(row => row.textContent);
+  const on = () => handle.element.querySelector(".tag-field-row.is-on .tag-sample")?.textContent;
+  press(input, "ArrowDown");
+  assert.equal(on(), "mug rack");
+  items.unshift({ cat: "prop", name: "mug tree", mentions: 2 });
+  handle.refresh();
+  assert.ok(names().includes("mug tree"));
+  assert.equal(on(), "mug rack");
+  press(input, "Enter");
+  assert.deepEqual(fake.applied, [{ pick: { cat: "prop", name: "mug rack" }, all: false }]);
 });
 
 for (const [label, from, to] of [["a picked word", 11, 11], ["a selection", 11, 17]] as const) {

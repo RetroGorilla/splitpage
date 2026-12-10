@@ -98,6 +98,7 @@ export interface PlainTagPorts {
   readonly production: () => Pick<ProductionIndexOwner, "entries">;
   readonly sharedCommands: SharedCommandGuard;
   readonly shared: () => boolean;
+  readonly openShared: (cellEl: HTMLElement) => boolean;
   readonly labels: TagSelectionLabels;
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;

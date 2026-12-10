@@ -93,6 +93,7 @@ export interface SharedEditorBackend {
     readonly putBack: (beat: OfflineSavedBeat) => boolean;
   };
   readonly hasWriterPreview?: (beat: string) => boolean;
+  readonly tagVisual?: (cell: Element) => boolean;
   readonly bindWriterPaint?: (root: HTMLElement) => NativeWriterPaintBinding | undefined;
   readonly structure?: (intent: DocumentStructureIntent) => CommandOutcome;
   readonly presenceCarets?: ReturnType<typeof createNativePresenceCarets>;
@@ -124,6 +125,10 @@ export function nativeEditorActive(): boolean {
 
 export function hasNativeWriterPreview(beat: string): boolean {
   return running?.backend.hasWriterPreview?.(beat) ?? false;
+}
+
+export function tagNativeVisual(cell: Element): boolean {
+  return running?.backend.tagVisual?.(cell) ?? false;
 }
 
 export function bindNativeWriterPaint(root: HTMLElement): NativeWriterPaintBinding | undefined {

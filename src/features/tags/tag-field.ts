@@ -42,6 +42,7 @@ export interface TagFieldPorts {
 export interface TagFieldHandle {
   readonly element: HTMLElement;
   readonly close: (restore: boolean) => void;
+  readonly refresh: () => void;
 }
 
 type ShownItem = TagFieldItem & { readonly recent: number };
@@ -105,7 +106,8 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   if (!win) return null;
   const words = request.words;
   const wordsFor = (name: string): string => request.wordsFor?.(name) ?? words;
-  const items: readonly ShownItem[] = ports.items().map(item => ({ ...item, recent: ports.memory.recent.get(registryKey(item.cat, item.name)) ?? 0 }));
+  const readItems = (): readonly ShownItem[] => ports.items().map(item => ({ ...item, recent: ports.memory.recent.get(registryKey(item.cat, item.name)) ?? 0 }));
+  let items = readItems();
   const state = {
     typed: codePointPrefix(words, NAME_MAX), touched: false, noGhost: false, hi: -1, ghost: false,
     createCat: ports.memory.lastCat, rows: [] as FieldRow[]
@@ -372,9 +374,23 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   life.listen(win, "resize", place);
   life.listen(doc, "scroll", place, { capture: true, passive: true });
 
+  function refresh(): void {
+    if (!open) return;
+    const shown = state.rows[state.hi];
+    const key = shown?.kind === "item" ? registryKey(shown.ranked.item.cat, shown.ranked.item.name) : null;
+    const wasNew = shown?.kind === "new";
+    items = readItems();
+    compute();
+    const kept = state.rows.findIndex(row => row.kind === "item" ? registryKey(row.ranked.item.cat, row.ranked.item.name) === key : wasNew);
+    if (shown && kept !== -1 && kept !== state.hi) {
+      state.hi = kept;
+      render();
+    }
+  }
+
   compute();
   place();
   input.focus({ preventScroll: true });
   input.select();
-  return { element: root, close: finish };
+  return { element: root, close: finish, refresh };
 }
