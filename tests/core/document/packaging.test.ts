@@ -1,0 +1,348 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MAX_MARKS } from "../../../src/core/document/gallery.ts";
+import {
+  MAX_THUMBNAILS, THUMBNAIL_NAME_MAX, THUMBNAIL_NOTE_MAX, TITLE_MAX,
+  layerShown, normalizePackaging
+} from "../../../src/core/document/packaging.ts";
+import type { Packaging } from "../../../src/core/document/packaging.ts";
+import { mergePackaging } from "../../../src/core/merge/packaging.ts";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration, jsonCopy, pngDataUrl } from "../migrate-ports.ts";
+import {
+  addPairCommand, addThumbnailCommand, addTitleCommand, clearLayerCommand, editTitleCommand, moveThumbnailCommand,
+  moveTitleCommand, removePairCommand, removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand,
+  setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand, unclearLayerCommand
+} from "../../../src/application/commands/packaging.ts";
+import type { Command, DocumentView } from "../../../src/application/session/document-session.ts";
+import { harness, rawScript, runConfined } from "../../application/session-fakes.ts";
+
+const pic = (ch: string) => ({ sha256: ch.repeat(64), width: 1280, height: 720, mime: "image/png" });
+const pen = (x = 0.1) => ({ kind: "pen", color: "#e5383b", width: 0.01, points: [x, 0.1, 0.25, 0.3] });
+
+function thumb(id: string, extra?: Record<string, unknown>): Record<string, unknown> {
+  return Object.assign({ id, imageRef: pic(id.slice(-1)), name: "", note: "", layers: {} }, extra || {});
+}
+
+function pack(over?: Partial<Record<keyof Packaging, unknown[]>>): Packaging {
+  return Object.assign({ thumbnails: [], titles: [], pairs: [] }, over || {}) as unknown as Packaging;
+}
+
+test("normalizePackaging keeps a clean value as it is, and an empty one goes", () => {
+  const clean = {
+    thumbnails: [thumb("k1", { name: "Red", note: "Brighter", favourite: true,
+      layers: { ada: { by: "Ada", rev: 2, marks: [pen()] } }, cleared: { ada: 1 } })],
+    titles: [{ id: "t1", text: "I built a boat" }],
+    pairs: [{ id: "p1", thumb: "k1", title: "t1" }]
+  };
+  assert.deepEqual(normalizePackaging(jsonCopy(clean)), clean);
+  assert.equal(normalizePackaging({ thumbnails: [], titles: [], pairs: [] }), undefined);
+  assert.equal(normalizePackaging(null), undefined);
+  assert.equal(normalizePackaging("x"), undefined);
+  assert.equal(normalizePackaging([]), undefined);
+});
+
+test("thumbnails: at most ten, each needs an id and a picture, and ids are unique", () => {
+  const many = Array.from({ length: 12 }, (_, i) => thumb("k" + i.toString(16)));
+  const kept = normalizePackaging({ thumbnails: many }) as Packaging;
+  assert.equal(MAX_THUMBNAILS, 10);
+  assert.deepEqual(kept.thumbnails.map((t) => t.id), many.slice(0, 10).map((t) => t.id));
+  const odd = normalizePackaging({ thumbnails: [
+    thumb("k1"), thumb("k1", { name: "Second" }), { id: "k2", imageRef: { sha256: "nope" } }, { imageRef: pic("a") },
+    null, "x", thumb("k<3>", { imageRef: pic("3") })
+  ] }) as Packaging;
+  assert.deepEqual(odd.thumbnails.map((t) => t.id), ["k1", "k3"]);
+  assert.equal(odd.thumbnails[0]?.name, "");
+});
+
+test("thumbnail names and notes are plain, capped text; favourite is true or absent", () => {
+  const p = normalizePackaging({ thumbnails: [thumb("k1", {
+    name: "  <b>Red</b>\u0007 one " + "n".repeat(300), note: "Line one\nline two " + "x".repeat(3000), favourite: "yes"
+  })] }) as Packaging;
+  const t = p.thumbnails[0];
+  assert.ok(t);
+  assert.equal(THUMBNAIL_NAME_MAX, 200);
+  assert.equal(THUMBNAIL_NOTE_MAX, 2000);
+  assert.ok(t.name.startsWith("Red one n"));
+  assert.equal(t.name.length, THUMBNAIL_NAME_MAX);
+  assert.ok(t.note.startsWith("Line one\nline two "));
+  assert.equal(t.note.length, THUMBNAIL_NOTE_MAX);
+  assert.equal("favourite" in t, false);
+});
+
+test("layers are keyed by person key, reuse the gallery's marks, and keep a whole-number rev", () => {
+  const marks = Array.from({ length: MAX_MARKS + 5 }, (_, i) => pen((i % 50) / 100));
+  const p = normalizePackaging({ thumbnails: [thumb("k1", { layers: {
+    "  Ada ": { by: "Ada", rev: 3.7, marks: [pen(), { kind: "pen", color: "purple", width: 0.01, points: [0, 0, 1, 1] }] },
+    bo: { by: "", rev: -2, marks: marks },
+    cy: { by: "Cy", rev: 1, marks: [] },
+    "": { by: "Nobody", rev: 1, marks: [pen()] },
+    __proto__: { by: "Proto", rev: 1, marks: [pen()] }
+  }, cleared: { ada: 2, bo: "1", "": 4, " CY ": 5.2 } })] }) as Packaging;
+  const t = p.thumbnails[0];
+  assert.ok(t);
+  assert.deepEqual(Object.keys(t.layers), ["ada", "bo"]);
+  assert.deepEqual(t.layers.ada, { by: "Ada", rev: 3, marks: [pen()] });
+  assert.equal(t.layers.bo?.by, "bo", "a layer with no name shows its key");
+  assert.equal(t.layers.bo?.rev, 0);
+  assert.equal(t.layers.bo?.marks.length, MAX_MARKS);
+  assert.deepEqual(t.cleared, { ada: 2, cy: 5 });
+});
+
+test("a cleared layer is hidden only while its rev is still at or under the stored value", () => {
+  const t = (rev: number, cleared?: number) => (normalizePackaging({ thumbnails: [thumb("k1", {
+    layers: { ada: { by: "Ada", rev, marks: [pen()] } }, cleared: cleared === undefined ? undefined : { ada: cleared }
+  })] }) as Packaging).thumbnails[0];
+  assert.equal(layerShown(t(2), "ada"), true);
+  assert.equal(layerShown(t(2, 2), "ada"), false);
+  assert.equal(layerShown(t(2, 5), "ada"), false);
+  assert.equal(layerShown(t(3, 2), "ada"), true, "a mark added after the clear shows again");
+  assert.equal(layerShown(t(2), "bo"), false, "a person with no layer shows nothing");
+});
+
+test("titles: plain text on one line, capped at 100 characters, no count limit; empty ones go", () => {
+  const many = Array.from({ length: 150 }, (_, i) => ({ id: "t" + i, text: "Title " + i }));
+  assert.equal((normalizePackaging({ titles: many }) as Packaging).titles.length, 150);
+  const p = normalizePackaging({ titles: [
+    { id: "t1", text: "  Two\nlines <i>here</i> " }, { id: "t2", text: "x".repeat(120) }, { id: "t3", text: "   " },
+    { id: "t1", text: "duplicate" }, { text: "no id" }
+  ] }) as Packaging;
+  assert.equal(TITLE_MAX, 100);
+  assert.deepEqual(p.titles, [{ id: "t1", text: "Two lines here" }, { id: "t2", text: "x".repeat(100) }]);
+});
+
+test("pairs: no count limit, but dangling and repeated pairs are dropped", () => {
+  const p = normalizePackaging({
+    thumbnails: [thumb("k1"), thumb("k2")],
+    titles: [{ id: "t1", text: "One" }, { id: "t2", text: "Two" }],
+    pairs: [
+      { id: "p1", thumb: "k1", title: "t1" }, { id: "p2", thumb: "k1", title: "t1" }, { id: "p3", thumb: "k9", title: "t1" },
+      { id: "p4", thumb: "k2", title: "t9" }, { id: "p5", thumb: "k2", title: "t2" }, { id: "p5", thumb: "k1", title: "t2" },
+      { thumb: "k1", title: "t2" }
+    ]
+  }) as Packaging;
+  assert.deepEqual(p.pairs, [{ id: "p1", thumb: "k1", title: "t1" }, { id: "p5", thumb: "k2", title: "t2" }]);
+});
+
+test("migrateRows: no packaging adds no key, a saved one is normalised, and an inlined picture becomes a ref again", () => {
+  const plain = migrateRows(jsonCopy(rawScript("Harbour")), fakeMigration().ports);
+  assert.equal("packaging" in plain, false);
+  const url = pngDataUrl(640, 360, 7);
+  const m = fakeMigration();
+  const loaded = migrateRows({ ...jsonCopy(rawScript("Harbour")), packaging: {
+    thumbnails: [{ id: "k1", visualImage: url, name: "Red", note: "", layers: {} }, { visualImage: url, name: "No id" }],
+    titles: [{ text: "Minted" }]
+  } }, m.ports);
+  const p = loaded.packaging as Packaging;
+  const ref = m.images.fromDataUrl(url);
+  assert.ok(ref);
+  assert.equal(p.thumbnails.length, 2);
+  assert.deepEqual(p.thumbnails[0], { id: "k1", imageRef: ref, name: "Red", note: "", layers: {} });
+  assert.match(p.thumbnails[1]?.id ?? "", /^pk/, "a thumbnail with no id gets one");
+  assert.match(p.titles[0]?.id ?? "", /^pt/);
+  assert.equal("visualImage" in (p.thumbnails[0] as object), false);
+});
+
+test("merge: each side's additions are kept, theirs first, and a removal wins only over an unchanged item", () => {
+  const base = pack({ thumbnails: [thumb("k1"), thumb("k2")], titles: [{ id: "t1", text: "One" }, { id: "t2", text: "Two" }] });
+  const mine = pack({ thumbnails: [thumb("k1", { name: "Mine" }), thumb("k3")], titles: [{ id: "t1", text: "One" }, { id: "t4", text: "Four" }] });
+  const theirs = pack({ thumbnails: [thumb("k5"), thumb("k1"), thumb("k2", { note: "Keep me" })], titles: [{ id: "t2", text: "Two" }, { id: "t5", text: "Five" }] });
+  const before = JSON.stringify([base, mine, theirs]);
+  const out = mergePackaging(base, mine, theirs) as Packaging;
+  assert.equal(JSON.stringify([base, mine, theirs]), before, "inputs are left alone");
+  assert.deepEqual(out.thumbnails.map((t) => [t.id, t.name, t.note]),
+    [["k5", "", ""], ["k1", "Mine", ""], ["k2", "", "Keep me"], ["k3", "", ""]]);
+  assert.deepEqual(out.titles, [{ id: "t5", text: "Five" }, { id: "t4", text: "Four" }]);
+});
+
+test("merge: the side that changed a field wins, and with no base theirs wins", () => {
+  const base = pack({ thumbnails: [thumb("k1", { name: "Base", note: "Base" })], titles: [{ id: "t1", text: "Base" }] });
+  const mine = pack({ thumbnails: [thumb("k1", { name: "Mine", note: "Base", favourite: true })], titles: [{ id: "t1", text: "Base" }] });
+  const theirs = pack({ thumbnails: [thumb("k1", { name: "Base", note: "Theirs" })], titles: [{ id: "t1", text: "Theirs" }] });
+  const out = mergePackaging(base, mine, theirs) as Packaging;
+  assert.deepEqual([out.thumbnails[0]?.name, out.thumbnails[0]?.note, out.thumbnails[0]?.favourite, out.titles[0]?.text],
+    ["Mine", "Theirs", true, "Theirs"]);
+  const blind = mergePackaging(undefined, mine, theirs) as Packaging;
+  assert.equal(blind.thumbnails[0]?.name, "Base");
+  assert.equal(mergePackaging(undefined, undefined, undefined), undefined);
+  assert.equal(mergePackaging(base, undefined, base), undefined, "my side removed everything and theirs did not change it");
+});
+
+test("merge: each person's layer merges on its own", () => {
+  const layer = (by: string, rev: number, n: number) => ({ by, rev, marks: Array.from({ length: n }, (_, i) => pen(i / 10)) });
+  const base = pack({ thumbnails: [thumb("k1", { layers: { ada: layer("Ada", 1, 1), bo: layer("Bo", 1, 1) } })] });
+  const mine = pack({ thumbnails: [thumb("k1", { layers: { ada: layer("Ada", 2, 2), bo: layer("Bo", 1, 1) } })] });
+  const theirs = pack({ thumbnails: [thumb("k1", { layers: { ada: layer("Ada", 1, 1), bo: layer("Bo", 2, 3), cy: layer("Cy", 1, 1) } })] });
+  const t = (mergePackaging(base, mine, theirs) as Packaging).thumbnails[0];
+  assert.deepEqual(t?.layers, { ada: layer("Ada", 2, 2), bo: layer("Bo", 2, 3), cy: layer("Cy", 1, 1) });
+  const both = (mergePackaging(base,
+    pack({ thumbnails: [thumb("k1", { layers: { ada: layer("Ada", 3, 3), bo: layer("Bo", 1, 1) } })] }),
+    pack({ thumbnails: [thumb("k1", { layers: { ada: layer("Ada", 2, 2), bo: layer("Bo", 1, 1) } })] })) as Packaging).thumbnails[0];
+  assert.deepEqual(both?.layers.ada, layer("Ada", 3, 3), "both changed one layer: the higher rev wins");
+  const erased = (mergePackaging(base,
+    pack({ thumbnails: [thumb("k1", { layers: { bo: layer("Bo", 1, 1) } })] }), base) as Packaging).thumbnails[0];
+  assert.deepEqual(Object.keys(erased?.layers ?? {}), ["bo"], "a layer erased on one side and untouched on the other goes");
+});
+
+test("merge: a clear racing a new mark leaves the new mark showing", () => {
+  const base = pack({ thumbnails: [thumb("k1", { layers: { ada: { by: "Ada", rev: 2, marks: [pen()] } } })] });
+  const cleared = pack({ thumbnails: [thumb("k1", { layers: { ada: { by: "Ada", rev: 2, marks: [pen()] } }, cleared: { ada: 2 } })] });
+  const marked = pack({ thumbnails: [thumb("k1", { layers: { ada: { by: "Ada", rev: 3, marks: [pen(), pen(0.5)] } } })] });
+  for (const [mine, theirs] of [[cleared, marked], [marked, cleared]] as const) {
+    const t = (mergePackaging(base, mine, theirs) as Packaging).thumbnails[0];
+    assert.ok(t);
+    assert.deepEqual(t.cleared, { ada: 2 });
+    assert.equal(t.layers.ada?.rev, 3);
+    assert.equal(layerShown(t, "ada"), true);
+  }
+  const unclear = pack({ thumbnails: [thumb("k1", { layers: { ada: { by: "Ada", rev: 2, marks: [pen()] } } })] });
+  const t = (mergePackaging(cleared, unclear, cleared) as Packaging).thumbnails[0];
+  assert.equal(t?.cleared, undefined, "an unclear on one side wins over an unchanged clear");
+});
+
+test("merge: pairs follow their thumbnail and title, and the merged list is normalised", () => {
+  const base = pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }] });
+  const mine = pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }], pairs: [{ id: "p1", thumb: "k1", title: "t1" }] });
+  const theirs = pack({ thumbnails: [], titles: [{ id: "t1", text: "One" }] });
+  const out = mergePackaging(base, mine, theirs) as Packaging;
+  assert.deepEqual(out.thumbnails, []);
+  assert.deepEqual(out.pairs, [], "a pair whose thumbnail the other side removed is dropped");
+  const full = Array.from({ length: 6 }, (_, i) => thumb("km" + i));
+  const other = Array.from({ length: 6 }, (_, i) => thumb("kt" + i));
+  const capped = mergePackaging(pack(), pack({ thumbnails: full }), pack({ thumbnails: other })) as Packaging;
+  assert.deepEqual(capped.thumbnails.map((t) => t.id), [...other, ...full.slice(0, 4)].map((t) => t.id));
+});
+
+function opened(packaging?: unknown) {
+  const h = harness();
+  const raw = rawScript("Harbour");
+  if (packaging !== undefined) raw.packaging = packaging;
+  h.session.adopt(raw);
+  h.log.length = 0;
+  h.published.length = 0;
+  return h;
+}
+
+function packagingOf(h: ReturnType<typeof harness>): Packaging | undefined {
+  const text = h.session.read(function (doc: DocumentView | null) { return doc ? JSON.stringify(doc["packaging"] ?? null) : "null"; });
+  return (JSON.parse(text) ?? undefined) as Packaging | undefined;
+}
+
+function applies(h: ReturnType<typeof harness>, command: Command): void {
+  const out = runConfined(h.session, command);
+  assert.equal(out.kind, "applied", command.name + " applied");
+  const g = h.session.generation();
+  assert.deepEqual(h.log, ["undo.record", "dirty:" + g, "draft:" + g, "save:" + g, "publish:edit"], command.name + " records undo once");
+  h.log.length = 0;
+}
+
+function noop(h: ReturnType<typeof harness>, command: Command): void {
+  const before = JSON.stringify(packagingOf(h));
+  assert.deepEqual(runConfined(h.session, command), { kind: "noop" }, command.name + " is a no-op");
+  assert.equal(JSON.stringify(packagingOf(h)), before);
+  assert.deepEqual(h.log, []);
+}
+
+const seq = () => { let n = 0; return { id: (prefix: string) => prefix + "-" + (++n), docId: () => "d" + "1".repeat(32) }; };
+
+test("commands: thumbnails are added up to ten, then refused; remove takes its pairs with it", () => {
+  const h = opened();
+  const ids = seq();
+  applies(h, addThumbnailCommand({ imageRef: pic("a"), name: "First" }, ids));
+  assert.deepEqual(packagingOf(h), { thumbnails: [{ id: "pk-1", imageRef: pic("a"), name: "First", note: "", layers: {} }], titles: [], pairs: [] });
+  noop(h, addThumbnailCommand({ imageRef: { sha256: "bad" }, name: "Broken" }, ids));
+  for (let i = 1; i < MAX_THUMBNAILS; i++) applies(h, addThumbnailCommand({ imageRef: pic(i.toString(16)), name: "" }, ids));
+  noop(h, addThumbnailCommand({ imageRef: pic("f"), name: "Eleventh" }, ids));
+  applies(h, addTitleCommand("A title", ids));
+  const title = packagingOf(h)?.titles[0]?.id as string;
+  applies(h, addPairCommand("pk-1", title, ids));
+  noop(h, addPairCommand("pk-1", title, ids));
+  noop(h, addPairCommand("missing", title, ids));
+  applies(h, removeThumbnailCommand("pk-1"));
+  assert.equal(packagingOf(h)?.thumbnails.length, MAX_THUMBNAILS - 1);
+  assert.deepEqual(packagingOf(h)?.pairs, []);
+  noop(h, removeThumbnailCommand("pk-1"));
+});
+
+test("commands: rename, note, favourite and reorder a thumbnail", () => {
+  const h = opened({ thumbnails: [thumb("k1"), thumb("k2"), thumb("k3")] });
+  applies(h, renameThumbnailCommand("k2", "  Bold <b>red</b> "));
+  noop(h, renameThumbnailCommand("k2", "Bold red"));
+  applies(h, setThumbnailNoteCommand("k2", "Bigger text"));
+  applies(h, setFavouriteCommand("k2", true));
+  noop(h, setFavouriteCommand("k2", true));
+  applies(h, moveThumbnailCommand("k3", 0));
+  noop(h, moveThumbnailCommand("k3", 0));
+  noop(h, moveThumbnailCommand("k3", 7));
+  const p = packagingOf(h) as Packaging;
+  assert.deepEqual(p.thumbnails.map((t) => t.id), ["k3", "k1", "k2"]);
+  assert.deepEqual([p.thumbnails[2]?.name, p.thumbnails[2]?.note, p.thumbnails[2]?.favourite], ["Bold red", "Bigger text", true]);
+  applies(h, setFavouriteCommand("k2", false));
+  assert.equal("favourite" in ((packagingOf(h) as Packaging).thumbnails[2] as object), false);
+  noop(h, renameThumbnailCommand("k9", "Nobody"));
+});
+
+test("commands: one person's layer, cleared and uncleared; a mark after a clear shows again", () => {
+  const h = opened({ thumbnails: [thumb("k1")] });
+  applies(h, setLayerMarksCommand("k1", "Ada", [pen()]));
+  const layer = () => (packagingOf(h) as Packaging).thumbnails[0];
+  assert.deepEqual(layer()?.layers, { ada: { by: "Ada", rev: 1, marks: [pen()] } });
+  noop(h, setLayerMarksCommand("k1", "ada", [pen()]));
+  applies(h, setLayerMarksCommand("k1", " ADA ", [pen(), pen(0.4)]));
+  assert.equal(layer()?.layers.ada?.rev, 2);
+  assert.equal(layer()?.layers.ada?.by, "ADA");
+  applies(h, clearLayerCommand("k1", "Ada"));
+  assert.deepEqual(layer()?.cleared, { ada: 2 });
+  assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), false);
+  noop(h, clearLayerCommand("k1", "Ada"));
+  noop(h, clearLayerCommand("k1", "Bo"));
+  applies(h, unclearLayerCommand("k1", "Ada"));
+  assert.equal(layer()?.cleared, undefined);
+  noop(h, unclearLayerCommand("k1", "Ada"));
+  applies(h, clearLayerCommand("k1", "Ada"));
+  applies(h, setLayerMarksCommand("k1", "Ada", [pen(0.7)]));
+  assert.equal(layer()?.layers.ada?.rev, 3);
+  assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), true);
+  applies(h, setLayerMarksCommand("k1", "Ada", []));
+  assert.deepEqual(layer()?.layers, {}, "erasing every mark removes the layer");
+  applies(h, setLayerMarksCommand("k1", "Ada", [pen()]));
+  assert.equal(layer()?.layers.ada?.rev, 3, "a new layer starts above the stored clear");
+  assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), true);
+  noop(h, setLayerMarksCommand("k1", "", [pen()]));
+  noop(h, setLayerMarksCommand("k9", "Ada", [pen()]));
+});
+
+test("commands: titles are added, edited, reordered and removed; a blank or overlong one is refused or capped", () => {
+  const h = opened();
+  const ids = seq();
+  applies(h, addTitleCommand("First", ids));
+  applies(h, addTitleCommand("y".repeat(140), ids));
+  noop(h, addTitleCommand("   ", ids));
+  const [one, two] = (packagingOf(h) as Packaging).titles.map((t) => t.id) as [string, string];
+  assert.equal((packagingOf(h) as Packaging).titles[1]?.text, "y".repeat(TITLE_MAX));
+  applies(h, editTitleCommand(one, "First, edited"));
+  noop(h, editTitleCommand(one, "First, edited"));
+  noop(h, editTitleCommand(one, " "));
+  applies(h, moveTitleCommand(two, 0));
+  assert.deepEqual((packagingOf(h) as Packaging).titles.map((t) => t.text), ["y".repeat(TITLE_MAX), "First, edited"]);
+  applies(h, addThumbnailCommand({ imageRef: pic("a"), name: "" }, ids));
+  applies(h, addPairCommand((packagingOf(h) as Packaging).thumbnails[0]?.id as string, one, ids));
+  applies(h, removeTitleCommand(one));
+  assert.deepEqual((packagingOf(h) as Packaging).pairs, []);
+  applies(h, removeTitleCommand(two));
+  applies(h, removeThumbnailCommand((packagingOf(h) as Packaging).thumbnails[0]?.id as string));
+  assert.equal(packagingOf(h), undefined, "removing the last item removes the field");
+});
+
+test("commands: a pair is removed by id", () => {
+  const h = opened({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }], pairs: [{ id: "p1", thumb: "k1", title: "t1" }] });
+  applies(h, removePairCommand("p1"));
+  assert.deepEqual((packagingOf(h) as Packaging).pairs, []);
+  noop(h, removePairCommand("p1"));
+});
+
+test("commands are refused while editing is not allowed", () => {
+  const h = opened({ thumbnails: [thumb("k1")] });
+  h.deny("review");
+  assert.deepEqual(runConfined(h.session, renameThumbnailCommand("k1", "No")), { kind: "rejected", reason: "review" });
+});

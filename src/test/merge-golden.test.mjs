@@ -34,6 +34,12 @@ const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">$
 const pic = (ch, w, h) => ({ sha256: ch.repeat(64), width: w || 640, height: h || 360, mime: "image/png" });
 const video = (slug, poster) => (poster ? { href: "https://video.example/" + slug, poster: true } : { href: "https://video.example/" + slug });
 const pen = () => ({ kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.25, 0.3] });
+const thumb = (id, extra) => Object.assign({ id, imageRef: pic(id.slice(-1)), name: "", note: "", layers: {} }, extra || {});
+const packaging = () => ({
+  thumbnails: [thumb("k1", { layers: { sam: { by: "Sam", rev: 1, marks: [pen()] } } }), thumb("k2")],
+  titles: [{ id: "t1", text: "One" }],
+  pairs: [{ id: "p1", thumb: "k2", title: "t1" }]
+});
 
 function row(id, audioText, visualText, extra) {
   return Object.assign({
@@ -234,6 +240,24 @@ const CASES = [
     mine: (s) => { s.targetSeconds = 420; }, theirs: (s) => { s.targetSeconds = 360; }
   },
   { name: "target-length-no-base", noBase: true, spec: doc(), mine: (s) => { s.targetSeconds = 240; } },
+
+  {
+    name: "packaging-clear-races-mark", spec: doc({ packaging: packaging() }),
+    mine: (s) => {
+      s.packaging.thumbnails[0].cleared = { sam: 1 };
+      s.packaging.titles.push({ id: "tM", text: "Mine title" });
+    },
+    theirs: (s) => {
+      s.packaging.thumbnails[0].layers.sam = { by: "Sam", rev: 2, marks: [pen(), pen()] };
+      s.packaging.thumbnails.splice(1, 1);
+      s.packaging.titles[0].text = "One, theirs";
+    }
+  },
+  {
+    name: "packaging-added-each-side", noBase: true, spec: doc(),
+    mine: (s) => { s.packaging = { thumbnails: [thumb("k3")], titles: [], pairs: [] }; },
+    theirs: (s) => { s.packaging = { thumbnails: [], titles: [{ id: "tT", text: "Their title" }], pairs: [] }; }
+  },
 
   {
     name: "rows-insert-both-sides", spec: four(),

@@ -32,7 +32,7 @@ import { exportFilesPlan } from "./gallery.ts";
 import { fileHome } from "./location-owner.ts";
 import { morePictureRefs } from "../../core/document/gallery.ts";
 import { rowImage } from "../../core/document/media.ts";
-import { refsIn } from "../../../shared/blob-policy.ts";
+import { refsIn, scriptRefsIn } from "../../../shared/blob-policy.ts";
 
 export interface ExportBuild extends ExportPrintRequest {
   readonly ports: { readonly standaloneHtml: (doc: ExportDocument, meta: { title: string; description: string }, assets: ExportAssets) => string };
@@ -41,6 +41,7 @@ export interface ExportBuild extends ExportPrintRequest {
 type BuiltInExporter = ExporterDecl<ExportBuild, ExportDocument>;
 
 const documentPictures = (doc: ExportDocument) => refsIn(doc.document);
+const sharePictures = (doc: ExportDocument) => scriptRefsIn(doc.document);
 const primaryPictures = (doc: ExportDocument) => doc.beats.flatMap(row => rowImage(row)?.ref?.sha256 ?? []);
 const galleryPictures = (doc: ExportDocument) => [...primaryPictures(doc), ...doc.beats.flatMap(row => morePictureRefs(row).map(ref => ref.sha256))];
 function scriptPictures(doc: ExportDocument) {
@@ -168,7 +169,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     name: "CSV", menuLabel: "Spreadsheet (.csv)", words: "spreadsheet csv excel sheets table",
     writeback: true, fileName: suffixed(".csv"),
     build: (ctx) => product(buildCsv(ctx.doc, exportServices())) },
-  { id: "html", action: "export-html", card: "html", name: "SplitShare", menuLabel: "SplitShare (.html)", pictureRefs: documentPictures,
+  { id: "html", action: "export-html", card: "html", name: "SplitShare", menuLabel: "SplitShare (.html)", pictureRefs: sharePictures,
     words: "splitshare share standalone page html web browser send any device app",
     fileName: suffixed(" - SplitShare.html"),
     build: (ctx) => {

@@ -133,6 +133,13 @@ export function inlineStateImages(s: unknown, only?: readonly string[] | null, u
     const url = pick((r as Record<string, unknown>).imageRef);
     if (url) { (r as Record<string, unknown>).visualImage = url; delete (r as { imageRef?: unknown }).imageRef; }
   });
+  const pack = (s as Record<string, unknown>).packaging;
+  const thumbnails = pack && typeof pack === "object" ? (pack as Record<string, unknown>).thumbnails : null;
+  (Array.isArray(thumbnails) ? thumbnails as unknown[] : []).forEach(function (t) {
+    if (!t || typeof t !== "object" || !(t as Record<string, unknown>).imageRef) return;
+    const u = pick((t as Record<string, unknown>).imageRef);
+    if (u) { (t as Record<string, unknown>).visualImage = u; delete (t as { imageRef?: unknown }).imageRef; }
+  });
   function html(h: unknown) {
     if (typeof h !== "string" || h.indexOf("data-blob") === -1) return h;
     return h.replace(IMG_TAG_RE, function (tag) {

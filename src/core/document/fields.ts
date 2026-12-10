@@ -1,3 +1,4 @@
+import { normalizePackaging } from "./packaging.ts";
 import { normalizePersonColors } from "./person-colors.ts";
 import { normalizeScenes } from "./scenes.ts";
 import { cappedName } from "./text-policy.ts";
@@ -20,6 +21,7 @@ export const STRATEGY_IDS = [
   "target-length",
   "sections",
   "true-if-either",
+  "packaging",
   "constant"
 ] as const;
 
@@ -57,7 +59,8 @@ const FIELDS: StateField[] = [
   { key: "targetSeconds",  normalize: normalizeTargetLength, merge: "target-length", undo: true },
   { key: "sections",       normalize: normalizeScenes, merge: "sections", undo: true },
   { key: "paragraphsDecided", normalize: value => value === true ? true : undefined, merge: "true-if-either", undo: true },
-  { key: "schema",         merge: "constant", undo: false }
+  { key: "packaging",      normalize: normalizePackaging, merge: "packaging", undo: true },
+  { key: "schema",        merge: "constant", undo: false }
 ];
 
 export const STATE_FIELDS: readonly StateField[] = Object.freeze(FIELDS.map(function (f) { return Object.freeze(f); }));

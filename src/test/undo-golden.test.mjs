@@ -10,6 +10,7 @@ import { loadTestDocument } from "./_document.mjs";
 import { currentDocument, runCommand } from "../bootstrap/wiring/session-owner.ts";
 import { ids } from "../bootstrap/wiring/ports/identity.ts";
 import { updateTagsCommand } from "../application/commands/production-records.ts";
+import { addTitleCommand, editTitleCommand } from "../application/commands/packaging.ts";
 const flushEdits = () => undoOwner().flush();
 const lastUndoEntry = () => undoOwner().last();
 const noteEdit = () => undoOwner().noteEdit();
@@ -60,6 +61,7 @@ const EDITS = [
   ["targetSeconds", "removed", (s) => { delete s.targetSeconds; }],
   ["sections", "header added", (s) => { s.sections = [{ id: "s1", name: "Opening", firstSceneId: "r1" }]; }],
   ["paragraphsDecided", "sentence rule recorded", (s) => { s.paragraphsDecided = true; }],
+  ["packaging", "a title added", (s) => { s.packaging = { thumbnails: [], titles: [{ id: "t1", text: "A title" }], pairs: [] }; }],
   ["schema", "changed", (s) => { s.schema = 3; }]
 ];
 
@@ -102,6 +104,25 @@ test("undo golden: state-fields", () => {
 
 test("every undo fixture belongs to a test", () => {
   assert.deepEqual(goldenNames("undo-"), ["undo-state-fields"]);
+});
+
+test("a packaging command is one undo step, undone and redone", () => {
+  loadTestDocument(fresh());
+  const packaging = () => jsonCopy(currentDocument().packaging);
+  assert.equal(runCommand(addTitleCommand("First idea", ids)).kind, "applied");
+  flushEdits();
+  const one = packaging();
+  assert.equal(one.titles[0].text, "First idea");
+  assert.equal(runCommand(editTitleCommand(one.titles[0].id, "Second idea")).kind, "applied");
+  flushEdits();
+  assert.equal(undo().ok, true);
+  assert.deepEqual(packaging(), one);
+  assert.equal(undo().ok, true);
+  assert.equal("packaging" in currentDocument(), false);
+  assert.equal(undoOwner().redo().ok, true);
+  assert.deepEqual(packaging(), one);
+  assert.equal(undoOwner().redo().ok, true);
+  assert.equal(packaging().titles[0].text, "Second idea");
 });
 
 test("editing and clearing a tag path are undoable and redoable", () => {

@@ -37,6 +37,25 @@ test("diffStates: a cell, a status, the title", () => {
   assert.deepEqual(steps.map((s) => s.op + ":" + (s.key || "")), ["rowField:audioText", "rowField:status", "docField:title"]);
 });
 
+test("diffStates: a packaging change is one document-field step, undone and redone whole", () => {
+  const pic = { sha256: "a".repeat(64), width: 1280, height: 720, mime: "image/png" };
+  const a = doc([row("r1", "one")]);
+  const b = clone(a);
+  b.packaging = { thumbnails: [{ id: "k1", imageRef: pic, name: "", note: "", layers: {} }], titles: [], pairs: [] };
+  const c = clone(b);
+  c.packaging.thumbnails[0].layers.ada = { by: "Ada", rev: 1, marks: [{ kind: "pen", color: "#e5383b", width: 0.01, points: [0, 0, 1, 1] }] };
+  for (const [before, after] of [[a, b], [b, c], [c, a]]) {
+    const steps = diffStates(before, after);
+    assert.deepEqual(steps.map((s) => s.op + ":" + s.key), ["docField:packaging"]);
+    const live = clone(before);
+    assert.deepEqual(applyStepsLive(cellRuns, live, steps), { ok: true });
+    assert.deepEqual(live.packaging, after.packaging);
+    assert.deepEqual(applyStepsLive(cellRuns, live, invertSteps(steps)), { ok: true });
+    assert.deepEqual(live.packaging, before.packaging);
+    assert.equal("packaging" in live, "packaging" in before);
+  }
+});
+
 test("diffStates: rows deleted, inserted and moved, in any combination", () => {
   const ids = ["a", "b", "c", "d", "e"];
   const base = doc(ids.map((id) => row(id, id)));

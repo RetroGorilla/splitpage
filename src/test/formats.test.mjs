@@ -25,6 +25,9 @@ import { buildCsv, buildBreakdownCsv, buildBrollCsv } from "../adapters/formats/
 import { buildDocx, buildNarrationDocx, buildNarrationText } from "../adapters/formats/docx.ts";
 import { buildScriptXlsx, buildBreakdownXlsx, buildBrollXlsx } from "../adapters/formats/xlsx.ts";
 import { toMarkdownDoc, htmlToPlainScript } from "../adapters/formats/export-text.ts";
+import { exportAssetsNow } from "../adapters/formats/export-assets.ts";
+import { buildScriptWithListsPrintPage } from "../adapters/formats/list-print.ts";
+import { exportServices } from "../application/export/services.ts";
 
 initTags();
 
@@ -670,11 +673,87 @@ function oldToMarkdownTableDoc(s) {
   return lines.join("\n");
 }
 
+const PEN = { kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.25, 0.3] };
+const OTHER_PIC = { sha256: "c".repeat(64), width: 1280, height: 720, mime: "image/png" };
+
+function packagingOf(ref) {
+  return {
+    thumbnails: [{ id: "k1", imageRef: ref, name: "Red | bold", note: "Brighter\nplease", favourite: true,
+      layers: { jordan: { by: "Jordan", rev: 2, marks: [PEN] } }, cleared: { jordan: 1 } }],
+    titles: [{ id: "t1", text: "I built a | boat" }],
+    pairs: [{ id: "p1", thumb: "k1", title: "t1" }]
+  };
+}
+
+function withPackaging(ref = PNG_REF) {
+  const s = fixture();
+  s.packaging = packagingOf(ref);
+  return migrateRows(s);
+}
+
+test("packaging round-trips through .splitpage and .md, its picture inline and back to a ref", async () => {
+  const s = withPackaging();
+  const text = buildSplitpageFile(exportDocumentOf(s));
+  const saved = JSON.parse(text).packaging;
+  assert.equal(saved.thumbnails[0].visualImage, PNG, "the file holds the thumbnail itself");
+  assert.equal("imageRef" in saved.thumbnails[0], false);
+  const back = migrateRows(parseSplitpageFile(text));
+  assert.deepEqual(back.packaging, packagingOf(PNG_REF));
+  assert.equal(buildSplitpageFile(exportDocumentOf(back)), text);
+  assert.deepEqual(fileImagesMissing(exportDocumentOf(s)), []);
+  assert.deepEqual(fileImagesMissing(exportDocumentOf(withPackaging(OTHER_PIC))), [OTHER_PIC.sha256]);
+
+  const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
+  const block = md.slice(md.indexOf("leave this block alone"));
+  assert.ok(block.includes('"visualImage": "' + PNG + '"'));
+  const proj = parseMarkdownProject(md);
+  await withState(proj.state, async () => {
+    const opened = await applyMarkdownProject(proj, { noAsk: true });
+    assert.deepEqual(opened.packaging, packagingOf(PNG_REF));
+    assert.equal(norm(opened), norm(s));
+  });
+});
+
+test("a document without packaging saves no packaging key, the same bytes as an emptied one", () => {
+  const plain = fixture();
+  const text = buildSplitpageFile(exportDocumentOf(plain));
+  assert.equal(text.includes("packaging"), false);
+  const emptied = fixture();
+  emptied.packaging = { thumbnails: [], titles: [], pairs: [] };
+  assert.equal(buildSplitpageFile(exportDocumentOf(emptied)), text);
+  const md = withState(plain, (v) => buildMarkdownProject(exportDocumentOf(v)));
+  assert.equal(withState(emptied, (v) => buildMarkdownProject(exportDocumentOf(v))), md);
+  assert.equal(md.includes("packaging"), false);
+});
+
+test("packaging appears in no export: Word, Markdown, CSV, Excel and print are the same bytes with or without it", () => {
+  const plain = fixture(), packed = withPackaging(OTHER_PIC);
+  const outputs = (s) => withState(s, () => {
+    const doc = exportDocumentOf(s);
+    const assets = exportAssetsNow(doc);
+    return {
+      docx: Buffer.from(buildDocx(doc, assets)).toString("base64"),
+      md: toMarkdownDoc(doc, { assets }),
+      table: toMarkdownTableDoc(doc, { export: true, assets }),
+      csv: buildCsv(doc),
+      xlsx: Buffer.from(buildScriptXlsx(doc)).toString("base64"),
+      print: buildScriptWithListsPrintPage({ doc, assets, services: exportServices() })
+    };
+  });
+  const a = outputs(plain), b = outputs(packed);
+  assert.deepEqual(b, a);
+  for (const text of [b.md, b.table, b.csv, b.print]) {
+    assert.equal(text.includes("I built a"), false);
+    assert.equal(text.includes(OTHER_PIC.sha256), false);
+  }
+});
+
 test("a saved .md project is byte for byte what it was before the exports changed", () => {
   const docs = [
     migrateRows(JSON.parse(JSON.stringify(LONG_DEMO.state))),
     fixture(),
     withBrollProps(),
+    withPackaging(),
     migrateRows({ schema: 2, title: "Empty", rows: [] }),
     migrateRows({
       schema: 2, title: "Pipes | and\nbreaks",

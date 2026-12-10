@@ -8,6 +8,7 @@ import {
   isSha256Hex,
   normalizeImageRef,
   refsIn,
+  scriptRefsIn,
   sniffImageMime
 } from "../../shared/blob-policy.ts";
 
@@ -227,6 +228,20 @@ test("refsIn counts only real <img> attributes, and only lower-case shas", () =>
   assert.deepEqual(refsIn(badRecord), []);
 });
 
+test("refsIn names packaging thumbnails after the script's pictures; scriptRefsIn leaves them out", () => {
+  const ref = (sha) => ({ sha256: sha, width: 1, height: 1, mime: "image/png" });
+  const state = {
+    rows: [{ id: "r1", imageRef: ref(SHA_A) }],
+    packaging: { thumbnails: [{ id: "k1", imageRef: ref(SHA_C) }, { id: "k2", imageRef: ref(SHA_A) }, null, { id: "k3", imageRef: "x" },
+      { id: "k4", visualImage: "data:image/png;base64,AAAA" }], titles: [], pairs: [] }
+  };
+  assert.deepEqual(refsIn(state), [SHA_A, SHA_C]);
+  assert.deepEqual(scriptRefsIn(state), [SHA_A]);
+  assert.deepEqual(refsIn({ packaging: { thumbnails: [{ imageRef: ref(SHA_D) }] } }), [SHA_D]);
+  assert.deepEqual(refsIn({ packaging: { thumbnails: "x" } }), []);
+  assert.deepEqual(refsIn({ packaging: "x" }), []);
+});
+
 test("refsIn is empty for anything that is not a state", () => {
   assert.deepEqual(refsIn(null), []);
   assert.deepEqual(refsIn("x"), []);
@@ -242,7 +257,7 @@ test("require() and import see the same named exports", () => {
   assert.equal(cjs.normalizeImageRef, normalizeImageRef);
   assert.deepEqual(Object.keys(cjs).sort(), [
     "IMAGE_DIM_MAX", "IMAGE_MIMES", "SHA256_RE", "imageDims", "isSha256Hex",
-    "normalizeImageRef", "refsIn", "sniffImageMime"
+    "normalizeImageRef", "refsIn", "scriptRefsIn", "sniffImageMime"
   ]);
 });
 
