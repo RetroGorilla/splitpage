@@ -2,7 +2,7 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.F=window.__splitpageFormats; var n=0; function item(cat,name){ n++; return {id:'t'+n,cat:cat,name:name,notes:'',status:'need',owner:''}; } function t(c,name){ return '<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>'; } var items=[['prop','blue mug'],['prop','mug rack'],['prop','gaffer tape'],['prop','film canister'],['prop','toothpick'],['location','workbench'],['location','kitchen'],['location','flea market'],['cast','Sam'],['cast','Maya Lopez'],['gear','Pentax K1000'],['gear','lav mic'],['gear','tripod'],['gear','macro lens'],['vfx','Title card'],['vfx','lens flare'],['sound','shutter click'],['sound','intro sting'],['sound','rain on umbrella']].map(function(p){return item(p[0],p[1]);}); var rows=[['Cold open, macro: a dusty '+t('gear','Pentax K1000')+' on the '+t('location','workbench')+'. Two mugs of coffee steam beside it.','Forty dollars. That\'s what this cost me at a flea market. The meter\'s dead, the seals are gone, and the shutter sticks.'],['Maya sets the camera on a tripod by the window. Rain on the glass.','She says the light meter is the easy part. I don\'t believe her.'],[t('vfx','Title card')+' over a fast montage of the camera coming apart next to the '+t('prop','blue mug')+'. '+t('sound','intro sting')+' under it.','First problem: the seals. A new kit is nine dollars, and the rest is a toothpick and patience.'],['Medium shot, '+t('cast','Sam')+' at the '+t('location','workbench')+', '+t('gear','lav mic')+' under the collar. A coffee grinder hums in the kitchen behind him.','I keep the tripod low for this part, so you can see every crumb of old foam.']].map(function(r,i){return {id:'r'+(i+1),visualText:r[0],audioText:r[1]};}); F.openFile(new File([JSON.stringify({schema:5,title:'Try this',paragraphsDecided:true,productionTags:items,rows:rows,comments:[]})],'try-this.splitpage')); return true; })()
 wait F.state().title === 'Try this' && document.querySelectorAll('#rows .row').length === 4
-eval (function(){ window.v=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.a=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.audio-cell .cell-editable');}; window.pick=function(el,word){var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);var t;el.focus();while((t=w.nextNode())){var i=t.data.indexOf(word);if(i>=0&&!t.parentElement.closest('.tag-anchor')){var r=document.createRange();r.setStart(t,i);r.setEnd(t,i+word.length);getSelection().removeAllRanges();getSelection().addRange(r);return getSelection().toString();}}return null;}; window.field=function(){return document.querySelector('.tag-field');}; window.input=function(){return document.querySelector('.tag-field-input');}; window.top0=function(){return document.querySelector('.tag-field-row[data-index="0"]');}; window.toast=function(text){return Array.from(document.querySelectorAll('#toast-host .toast')).some(function(t){return t.textContent.indexOf(text)!==-1;});}; window.snap=function(){return JSON.stringify(F.state().rows);}; return true; })()
+eval (function(){ window.v=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.a=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.audio-cell .cell-editable');}; window.pick=function(el,word){var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);var t;el.focus();while((t=w.nextNode())){var i=t.data.indexOf(word);if(i>=0&&!t.parentElement.closest('.tag-anchor')){var r=document.createRange();r.setStart(t,i);r.setEnd(t,i+word.length);getSelection().removeAllRanges();getSelection().addRange(r);return getSelection().toString();}}return null;}; window.field=function(){return document.querySelector('.tag-field');}; window.input=function(){return document.querySelector('.tag-field-input');}; window.top0=function(){return document.querySelector('.tag-field-row[data-index="0"]');}; window.toTop=function(){for(var n=0;n<12&&!top0().classList.contains('is-on');n++)input().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));return top0().classList.contains('is-on');};window.toast=function(text){return Array.from(document.querySelectorAll('#toast-host .toast')).some(function(t){return t.textContent.indexOf(text)!==-1;});}; window.snap=function(){return JSON.stringify(F.state().rows);}; return true; })()
 
 eval pick(v(0),'mugs')
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
@@ -12,7 +12,8 @@ expect Array.from(document.querySelectorAll('.tag-field-row .tag-sample')).some(
 press mug
 wait top0().querySelector('.tag-field-old') !== null
 expect top0().querySelector('.tag-field-old').textContent === 'mugs' && top0().querySelector('.tag-sample').textContent === 'blue mug'
-expect document.querySelector('.tag-field-outcome') === null && top0().classList.contains('is-on')
+expect document.querySelector('.tag-field-outcome') === null && document.querySelector('.tag-field-row.is-on').getAttribute('data-tag-cat') === 'prop' && document.querySelector('.tag-field-row.is-on').classList.contains('tag-field-new')
+expect toTop()
 shot 325-field-rewrite-light
 eval document.documentElement.setAttribute('data-theme','dark')
 shot 325-field-rewrite-dark
@@ -40,6 +41,8 @@ eval pick(a(1),'She')
 click #rows .row:nth-of-type(2) .audio-cell button.tb-tag
 wait field() !== null
 press may
+wait top0() !== null && top0().querySelector('.tag-sample').textContent === 'Maya Lopez'
+expect toTop()
 wait document.querySelector('.tag-field-ghost span') !== null
 expect document.querySelector('.tag-field-ghost span').textContent === 'a Lopez'
 key Enter
@@ -73,6 +76,7 @@ wait field() !== null
 press rain
 wait top0() !== null && top0().querySelector('.tag-sample').textContent === 'rain on umbrella'
 expect top0().textContent.indexOf('words stay') !== -1
+expect toTop()
 key Enter
 wait field() === null
 expect v(1).querySelector('[data-tag-cat="sound"][data-tag-name="rain on umbrella"]').textContent === 'Rain'

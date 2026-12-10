@@ -75,7 +75,7 @@ expect /\[zeb$/.test(st(1, 'audio'))
 caret #rows .row:nth-of-type(2) .audio-cell .cell-editable
 press  [zebra stand] and [zeb
 wait document.getElementById('tag-ghost').classList.contains('is-visible')
-expect (function(){ var rows = [].map.call(document.querySelectorAll('#tag-ghost .tag-field-row'), function (r) { return r.textContent; }); return rows.length === 3 && /zebra/.test(rows[0]) && /zebra/.test(rows[1]) && /New Prop/.test(rows[2]) && document.querySelectorAll('#tag-ghost .tag-field-cat').length === 2 && [].every.call(document.querySelectorAll('#tag-ghost .tag-field-cat'), function (c) { return c.textContent === 'Prop'; }); })()
+expect (function(){ var rows = [].map.call(document.querySelectorAll('#tag-ghost .tag-field-row'), function (r) { return r.textContent; }); return rows.length === 3 && /zebra/.test(rows[0]) && /zebra/.test(rows[1]) && /New “zeb”/.test(rows[2]) && document.querySelectorAll('#tag-ghost .tag-field-cat').length === 3 && [].every.call(document.querySelectorAll('#tag-ghost .tag-field-cat'), function (c) { return c.querySelector('.tag-cat-label').textContent === 'Prop' && c.querySelector('.tag-cat-wrap').textContent === '[ ]'; }); })()
 expect document.querySelector('#tag-ghost .tag-field-row').classList.contains('is-on')
 expect !!document.querySelector('#rows .row:nth-of-type(2) .audio-cell .mini-toolbar[data-typing]')
 key ArrowDown

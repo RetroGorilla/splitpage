@@ -37,6 +37,12 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new win.Event("input", { bubbles: true }));
 }
 
+function toItem(input: HTMLInputElement, name: string): void {
+  const sample = () => input.closest(".tag-field")?.querySelector(".tag-field-row.is-on .tag-sample")?.textContent;
+  for (let step = 0; step < 12 && sample() !== name; step++) press(input, "ArrowUp");
+  assert.equal(sample(), name, "Up reaches " + name);
+}
+
 function view(items: readonly TagFieldItem[], req: TagFieldRequest) {
   win.document.body.innerHTML = "";
   const fake = fakeTagFieldPorts(items);
@@ -89,6 +95,8 @@ test("arrows wrap around the rows", options, () => {
 test("Tab completes the grey completion and Enter tags with that name", options, () => {
   const v = view([{ cat: "cast", name: "Maya Lopez", mentions: 2 }], request("She"));
   type(v.input, "may");
+  assert.equal(v.ghost(), "", "no completion while a category row is highlighted");
+  toItem(v.input, "Maya Lopez");
   assert.equal(v.ghost(), "maya Lopez");
   const tab = press(v.input, "Tab");
   assert.equal(tab.defaultPrevented, true);
@@ -110,6 +118,7 @@ test("the category rows start on the category used last", options, () => {
 test("Backspace removes only the grey completion", options, () => {
   const v = view([{ cat: "cast", name: "Maya Lopez", mentions: 2 }], request("She"));
   type(v.input, "may");
+  toItem(v.input, "Maya Lopez");
   assert.equal(v.ghost(), "maya Lopez");
   const back = press(v.input, "Backspace");
   assert.equal(back.defaultPrevented, true);
@@ -414,6 +423,7 @@ test("one pick is one cell edit between two undo breaks", options, () => {
     select(h.cell.firstChild as Node, 11, 15);
     assert.equal(h.control.openField(h.cell), null);
     type(fieldInput(), "blue");
+    toItem(fieldInput(), "blue mug");
     const breaks = h.breaks();
     press(fieldInput(), "Enter");
     assert.equal(h.changes.length, 1);
@@ -593,6 +603,7 @@ test("the picked word is tagged in one cell edit between two undo breaks", optio
     caretAt(h.cell.firstChild as Node, 15);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
     type(fieldInput(), "blue");
+    toItem(fieldInput(), "blue mug");
     const breaks = h.breaks();
     press(fieldInput(), "Enter");
     assert.equal(h.changes.length, 1);
@@ -918,6 +929,7 @@ test("typing moves the tag to another item; only this tag changes", options, () 
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
     type(fieldInput(), "blue");
+    toItem(fieldInput(), "blue mug");
     assert.match(win.document.querySelector(".tag-field-row.is-on")?.textContent ?? "", /mugs→blue mug/);
     press(fieldInput(), "Enter");
     const change = h.changes[0] as CellEditResult;
@@ -1264,7 +1276,8 @@ test("Up and Down move through items and category rows and wrap; Left and Right 
 test("Tab fills in an item's name and does nothing on a category row; Enter and a click apply a category row", options, () => {
   const v = view(MUGS, request("mugs"));
   type(v.input, "mu");
-  assert.equal(rowKey(v.rows()[v.on()] as Element), "blue mug");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "new prop");
+  toItem(v.input, "blue mug");
   assert.deepEqual(keyLine(v.handle.element), ["↑↓ choose", "Tab complete", "Enter tag", "Esc cancel"]);
   assert.equal(press(v.input, "Tab").defaultPrevented, true);
   assert.equal(v.input.value, "blue mug");
@@ -1321,7 +1334,8 @@ test("a greyed-out row gives its reason as title text, item rows and category ro
     assert.equal(row.getAttribute("aria-disabled"), "true");
     assert.equal(row.title, "This would change the Location around it.");
   }
-  assert.ok(!(v.rows()[v.on()] as HTMLElement).classList.contains("is-blocked"), "the highlight starts on a row that can be used");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "new prop", "the highlight stays on the category used last, greyed or not");
+  press(v.input, "Enter");
   (v.handle.element.querySelector('.tag-field-new[data-tag-cat="prop"]') as HTMLElement).click();
   assert.deepEqual(v.applied, []);
 });
@@ -1366,4 +1380,68 @@ test("tagging from the field shows no notice, one mention or a run around it", o
   } finally {
     h.control.dispose();
   }
+});
+
+test("the highlight starts on the category used last even when that row is greyed, and Enter there tags nothing", options, () => {
+  const refuses = (pick: { cat: string }) => pick.cat === "prop" ? "would change the Location around it" : null;
+  const v = openWith([], request("umbrella", { inside: { cat: "location", name: "umbrella stand" }, refuses }), "prop");
+  for (const typed of ["umbrella", "camera phone"]) {
+    if (typed !== "umbrella") type(v.input, typed);
+    const on = v.on() as HTMLElement;
+    assert.equal(rowKey(on), "new prop", typed + ": the highlight never moves to another category on its own");
+    assert.ok(on.classList.contains("is-blocked"));
+    assert.equal(on.title, "This would change the Location around it.");
+    assert.equal(v.input.getAttribute("aria-activedescendant"), on.id);
+  }
+  press(v.input, "Enter");
+  assert.deepEqual(v.applied, []);
+  assert.deepEqual(v.closed, []);
+  assert.ok(v.handle.element.isConnected, "the field stays open");
+});
+
+test("with no exact name the highlight stays on the last category on every keystroke, similar items above it; Up reaches them", options, () => {
+  const v = openWith([{ cat: "prop", name: "tripod", mentions: 2 }], request("stand"), "prop");
+  for (const typed of ["r", "ri", "rip", "trip"]) {
+    type(v.input, typed);
+    assert.equal(rowKey(v.on() as Element), "new prop", "typing “" + typed + "”");
+  }
+  assert.equal(rowKey(v.rows()[0] as Element), "tripod", "the similar item is listed above");
+  type(v.input, "rip");
+  press(v.input, "ArrowUp");
+  assert.equal(rowKey(v.on() as Element), "tripod");
+  press(v.input, "ArrowDown");
+  press(v.input, "Enter");
+  assert.deepEqual(v.applied, [{ pick: { cat: "prop", name: "rip" }, all: false }], "Enter tags with the name as typed");
+  for (const typed of ["tripod", "TriPod"]) {
+    const exact = openWith([{ cat: "prop", name: "tripod", mentions: 2 }], request("stand"), "gear");
+    type(exact.input, typed);
+    assert.equal(rowKey(exact.on() as Element), "tripod", "an exact name, case aside, is highlighted: " + typed);
+  }
+});
+
+test("Shift+Tab does nothing, on an item row or a category row, and keeps focus in the field", options, () => {
+  const v = openWith([{ cat: "cast", name: "Maya Lopez", mentions: 2 }], request("She"), "prop");
+  win.document.body.appendChild(win.document.createElement("button"));
+  type(v.input, "may");
+  press(v.input, "ArrowUp");
+  assert.equal(rowKey(v.on() as Element), "Maya Lopez");
+  const back = press(v.input, "Tab", true);
+  assert.equal(back.defaultPrevented, true, "focus stays in the field");
+  assert.equal(v.input.value, "may", "Shift+Tab fills in nothing");
+  assert.equal(rowKey(v.on() as Element), "Maya Lopez");
+  press(v.input, "Tab");
+  assert.equal(v.input.value, "Maya Lopez", "Tab still fills the name in");
+});
+
+test("the change-category view points the input at its highlighted category", options, () => {
+  const v = view(PENTAX, request("Pentax K1000", { current: { cat: "gear", name: "Pentax K1000" } }));
+  const active = () => v.handle.element.querySelector<HTMLElement>(".tag-field-kind.is-on");
+  const target = () => v.input.getAttribute("aria-activedescendant");
+  assert.equal(active()?.getAttribute("data-tag-cat"), "gear");
+  assert.ok(target(), "the input names the highlighted category");
+  assert.equal(win.document.getElementById(target() ?? ""), active());
+  press(v.input, "ArrowDown");
+  assert.equal(active()?.getAttribute("data-tag-cat"), "prop");
+  assert.equal(win.document.getElementById(target() ?? ""), active(), "it follows the highlight");
+  assert.equal(v.input.getAttribute("aria-controls"), (v.handle.element.querySelector(".tag-field-cats") as HTMLElement).id);
 });

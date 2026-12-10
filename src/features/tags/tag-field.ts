@@ -96,10 +96,12 @@ export function tagListItemHtml(index: number, on: boolean, cat: TagCategoryId, 
     '<span class="tag-field-meta"><span class="tag-field-cat">' + tagCategoryMarkHtml(cat) + "</span><span>" + sub + "</span></span></li>";
 }
 
-export function tagListNewHtml(index: number, on: boolean, kind: string, typed: string): string {
-  const label = '<span class="tag-field-plus" aria-hidden="true">+</span>New ' + escapeHtml(kind) + " “<b>" + escapeHtml(typed) + "</b>”";
+export function tagListNewHtml(index: number, on: boolean, cat: TagCategoryId, typed: string): string {
+  const label = "New " + (tagCategory(cat)?.label ?? "") + " “" + typed + "”";
+  const name = '<span class="tag-field-plus" aria-hidden="true">+</span>New “<b>' + escapeHtml(typed) + "</b>”";
   return '<li class="tag-field-row tag-field-new' + (on ? " is-on" : "") + '" role="option" aria-selected="' + on +
-    '" data-index="' + index + '"><span class="tag-field-name">' + label + "</span></li>";
+    '" aria-label="' + escapeHtml(label) + '" data-tag-cat="' + cat + '" data-index="' + index + '"><span class="tag-field-name">' + name +
+    '</span><span class="tag-field-meta"><span class="tag-field-cat">' + tagCategoryMarkHtml(cat) + "</span></span></li>";
 }
 
 function categoryRowHtml(index: number, on: boolean, cat: TagCategoryId, typed: string, blocked: string | null): string {
@@ -143,6 +145,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   const allLabel = root.querySelector(".tag-field-all") as HTMLElement;
   const allBox = allLabel.querySelector("input") as HTMLInputElement;
   list.id = "tag-field-list";
+  catsEl.id = "tag-field-cats";
   input.setAttribute("aria-controls", list.id);
   input.value = state.typed;
   allLabel.hidden = request.others < 1;
@@ -213,15 +216,10 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     });
     if (q) TAG_CATEGORIES.forEach(c => { rows.push(newRow(c.id)); });
     state.rows = rows;
-    const exact = rows.findIndex(row => row.kind === "item" && row.ranked.group === "same" && !row.blocked);
-    const firstItem = rows.findIndex(row => row.kind === "item" && !row.blocked);
-    const usable = rows.findIndex(row => row.kind === "new" && row.cat === startCat && !row.blocked);
-    const anyNew = rows.findIndex(row => row.kind === "new" && !row.blocked);
-    const create = usable !== -1 ? usable : anyNew !== -1 ? anyNew : rows.findIndex(row => row.kind === "new" && row.cat === startCat);
-    if (!q) state.hi = -1;
-    else if (exact !== -1) state.hi = exact;
-    else if (!state.touched || state.noGhost) state.hi = create;
-    else state.hi = firstItem !== -1 ? firstItem : create;
+    const usable = rows.findIndex(row => row.kind === "item" && row.ranked.group === "same" && !row.blocked);
+    const exact = usable !== -1 ? usable : rows.findIndex(row => row.kind === "item" && row.ranked.group === "same");
+    const start = rows.findIndex(row => row.kind === "new" && row.cat === startCat);
+    state.hi = !q ? -1 : exact !== -1 ? exact : start;
     render();
   }
 
@@ -249,9 +247,15 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
       ghostEl.innerHTML = "";
       state.ghost = false;
       keysEl.innerHTML = ["<kbd>↑</kbd><kbd>↓</kbd> category", "<kbd>Enter</kbd> change", "<kbd>Esc</kbd> cancel"].map(key => "<span>" + key + "</span>").join("");
-      input.removeAttribute("aria-activedescendant");
+      input.setAttribute("aria-controls", catsEl.id);
+      const onKind = catsEl.querySelector<HTMLElement>(".tag-field-kind.is-on");
+      if (onKind) {
+        onKind.id = "tag-field-kind-" + state.catAt;
+        input.setAttribute("aria-activedescendant", onKind.id);
+      } else input.removeAttribute("aria-activedescendant");
       return;
     }
+    input.setAttribute("aria-controls", list.id);
     list.innerHTML = listHtml();
     const row = state.rows[state.hi];
     const typed = state.typed;
@@ -347,7 +351,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     if (event.key === "Tab") {
       event.preventDefault();
       const row = state.rows[state.hi];
-      if (row?.kind === "item") {
+      if (row?.kind === "item" && !event.shiftKey) {
         state.typed = row.ranked.item.name;
         input.value = state.typed;
         state.touched = true;

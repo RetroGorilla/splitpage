@@ -80,6 +80,12 @@ function fieldType(value) {
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
+function fieldToItem(name) {
+  const sample = () => document.querySelector(".tag-field .tag-field-row.is-on .tag-sample")?.textContent;
+  for (let step = 0; step < 12 && sample() !== name; step++) fieldKey("ArrowUp");
+  assert.equal(sample(), name, "Up reaches " + name);
+}
+
 function asNew(cat) {
   const row = document.querySelector(`.tag-field .tag-field-new[data-tag-cat="${cat}"]`);
   assert.ok(row, "the list offers the category");
@@ -492,7 +498,11 @@ test("the shared tag field is the same one list: items, New and six categories w
   fieldType("");
   assert.deepEqual(rows(), [], "an empty box lists nothing");
   fieldType("mugs");
-  assert.equal(rows().find(row => row.startsWith(">")), ">blue mug", "typing highlights the first similar item");
+  assert.equal(rows().find(row => row.startsWith(">")), ">new prop", "with no exact name the highlight stays on the category used last");
+  fieldKey("ArrowUp");
+  assert.equal(rows().find(row => row.startsWith(">")), ">blue mug", "Up reaches the similar item");
+  assert.equal(fieldKey("Tab", { shiftKey: true }), false, "Shift+Tab stays in the field");
+  assert.equal(fieldInput().value, "mugs", "Shift+Tab fills in nothing");
   fieldKey("ArrowDown");
   fieldKey("ArrowDown");
   assert.equal(rows().find(row => row.startsWith(">")), ">new location");
@@ -515,6 +525,7 @@ test("the shared tag field rewrites the selected words to the picked item's name
   assert.equal(visual().closest(".field-wrap").querySelector('[data-cmd="tag"]').getAttribute("aria-expanded"), "true");
   assert.equal(document.querySelector(".tag-field-all").hidden, true);
   fieldType("blue");
+  fieldToItem("blue mug");
   assert.match(document.querySelector(".tag-field-row.is-on").textContent, /mugs→blue mug/);
   assert.equal(document.querySelector(".tag-field-outcome"), null);
   assert.equal(updates.length, 0);
@@ -550,6 +561,7 @@ async function rewriteMugs(native, peer) {
   select(9, 13);
   tagButton();
   fieldType("blue");
+  fieldToItem("blue mug");
   fieldKey("Enter");
   assert.equal(document.querySelector(".tag-field"), null);
   await exchange(native, peer);
@@ -590,6 +602,7 @@ for (const [name, from, to] of [["the words", 9, 13], ["part of the words", 10, 
     assert.ok(document.querySelector(".tag-field"), "the field stays open through the co-writer's comment");
     const expected = unsharedRewrite(currentDocument().rows[0].visualText, 9, 13);
     fieldType("blue");
+    fieldToItem("blue mug");
     fieldKey("Enter");
     await exchange(native, peer);
     assert.equal(currentDocument().rows[0].visualText, expected);
@@ -712,6 +725,7 @@ test("two people tagging the same shared words at once agree on the text and tag
   select(9, 13);
   tagButton();
   fieldType("blue");
+  fieldToItem("blue mug");
   const theirs = peer.commands.anchorText(target, 9, 13);
   assert.equal(theirs.kind, "anchored");
   assert.equal(peer.commands.labelVisual(theirs.range, { cat: "prop", name: "blue mug", words: "mugs", completion: "blue mug" }).kind, "written");

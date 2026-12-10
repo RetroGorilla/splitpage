@@ -383,7 +383,7 @@ function typedListHtml(g: TagGhostState) {
   const rows = g.rows.map(function (row, i) {
     return row.kind === "item"
       ? tagListItemHtml(i, i === g.hi, g.cat, tagListNameHtml(g.cat, row.item.name, g.phrase), tagListMentions(row.item.mentions))
-      : tagListNewHtml(i, i === g.hi, tagCategory(g.cat)?.label ?? "", row.name);
+      : tagListNewHtml(i, i === g.hi, g.cat, row.name);
   }).join("");
   const on = g.rows[g.hi];
   const close = (TAG_SHORTCUTS.find(function (r) { return r.cat === g.cat; }) as TagShortcut).close;
