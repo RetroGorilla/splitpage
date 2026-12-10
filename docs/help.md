@@ -106,9 +106,10 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 
 1. *Wrap symbols* — either column, local scripts only (no inner spaces for `^`
    or `|`). After the symbol and a letter (`[blu`), a list of that category's
-   items opens: <kbd>↑</kbd>/<kbd>↓</kbd> choose, <kbd>Enter</kbd> or
-   <kbd>Tab</kbd> tags with that name, and the last row adds a new item. The
-   closing symbol tags exactly what you typed; <kbd>Esc</kbd> closes the list.
+   items opens: <kbd>↑</kbd>/<kbd>↓</kbd> choose, <kbd>Enter</kbd> tags with
+   that name (<kbd>Tab</kbd> too, on an existing item), and <kbd>Enter</kbd> on
+   the last row adds a new item. The closing symbol tags exactly what you
+   typed; <kbd>Esc</kbd> closes the list.
 2. *Prefix and* <kbd>Tab</kbd> — in **Visual**, including shared scripts (tap
    the hint on phones). <kbd>Tab</kbd> also completes existing names and tags
    dotted-underlined mentions.
