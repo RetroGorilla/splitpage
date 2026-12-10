@@ -84,6 +84,20 @@ test("the word at a caret stops at a comment or link edge and says when it is ta
   assert.equal(tagWordAtCaret(spaced, 7), "tagged", "a caret between two spaces inside a tag is in the tag");
 });
 
+test("a caret where an untagged word runs into a tag or a link picks the untagged word on the left", () => {
+  const tagged = [T("foo"), T("bar", { tag: "t:prop:bar" }), T(" end")];
+  assert.deepEqual(tagWordAtCaret(tagged, 3), { from: 0, to: 3 });
+  assert.equal(tagWordAtCaret(tagged, 4), "tagged");
+  assert.equal(tagWordAtCaret(tagged, 6), "tagged");
+  const linked = [T("foo"), T("bar", { href: "https://e.x/" }), T(" end")];
+  assert.deepEqual(tagWordAtCaret(linked, 3), { from: 0, to: 3 });
+  assert.equal(tagWordAtCaret(linked, 4), "link");
+  assert.equal(tagWordAtCaret(linked, 6), "link");
+  const after = [T("bar", { tag: "t:prop:bar" }), T("foo")];
+  assert.deepEqual(tagWordAtCaret(after, 3), { from: 3, to: 6 }, "an untagged word on the right is still picked first");
+  assert.equal(tagWordAtCaret([T("see "), T("site", { href: "https://e.x/" })], 6), "link");
+});
+
 test("inside an opened tag the word is found among its words", () => {
   const outer = "t:location:Maya's kitchen";
   const cell = [T("at "), T("Maya's kitchen", { tag: outer })];
@@ -125,6 +139,15 @@ test("a run never ends inside a word", () => {
   assert.equal(nameRunAround([T("the coffee grinders")], 4, 10, "coffee grinder"), null);
   assert.equal(nameRunAround([T("decoffee grinder")], 2, 8, "coffee grinder"), null);
   assert.deepEqual(nameRunAround([T("coffee grinder, now")], 0, 6, "coffee grinder"), { from: 0, to: 14 });
+});
+
+test("repeated spaces in the script still match a name with one space, and the run covers the text as it stands", () => {
+  const cell = [T("the coffee  grinder hums")];
+  assert.deepEqual(nameRunAround(cell, 4, 10, "coffee grinder"), { from: 4, to: 19 });
+  assert.deepEqual(nameRunAround(cell, 12, 19, "Coffee Grinder"), { from: 4, to: 19 });
+  assert.deepEqual(nameRunAround([T("coffee \t grinder")], 0, 6, "coffee grinder"), { from: 0, to: 16 });
+  assert.deepEqual(nameRunAround([T("a  coffee   grinder")], 3, 9, "coffee  grinder"), { from: 3, to: 19 });
+  assert.equal(nameRunAround([T("coffee  grinders")], 0, 6, "coffee grinder"), null);
 });
 
 test("a run takes the trimmed selection", () => {

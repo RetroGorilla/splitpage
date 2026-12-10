@@ -420,15 +420,16 @@ function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   if (!sel || !caret || !caret.collapsed || !cellEl.contains(caret.startContainer)) return "elsewhere";
   const node = caret.startContainer;
   const element = node.nodeType === 1 ? node as Element : node.parentElement;
-  if (element?.closest("a")) return "link";
-  if (isInsideTagOrLink(element)) return "tagged-word";
   const at = domToPos(cellEl, node, caret.startOffset);
   if (at === null) return "elsewhere";
   const cell = given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true });
   const opened = cellEl.querySelector("[data-tag-editing]");
   const word = tagWordAtCaret(cell, at, opened?.contains(node) ? openedPath(opened) : []);
-  if (word === "tagged") return "tagged-word";
-  if (!word) return "word";
+  if (!word || typeof word === "string") {
+    if (word === "link" || element?.closest("a")) return "link";
+    if (word === "tagged" || isInsideTagOrLink(element)) return "tagged-word";
+    return "word";
+  }
   const back = caret.cloneRange();
   cancelCategory(false);
   setCellSelection(cellEl, word.from, word.to);

@@ -551,6 +551,35 @@ test("a caret in a finished tag says the word is already tagged", options, () =>
   }
 });
 
+test("a caret where an untagged word runs into a tag or a link picks the untagged word", options, () => {
+  const h = controller('We see blue<span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs" contenteditable="false">mugs</span> and big<a href="https://e.x/">site</a> here');
+  try {
+    const before = h.cell.innerHTML;
+    const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
+    const link = h.cell.querySelector("a") as HTMLElement;
+    const cases: Array<[Node, number, string]> = [
+      [h.cell.firstChild as Node, 11, "blue"],
+      [tag.firstChild as Node, 0, "blue"],
+      [link.previousSibling as Node, 8, "big"],
+      [link.firstChild as Node, 0, "big"],
+    ];
+    for (const [node, offset, words] of cases) {
+      h.cell.focus();
+      caretAt(node, offset);
+      assert.equal(h.control.openAtCaret(h.cell, {}), null);
+      assert.equal(fieldInput().value, words);
+      press(fieldInput(), "Escape");
+      assert.equal(h.cell.innerHTML, before);
+    }
+    h.cell.focus();
+    caretAt(link.firstChild as Node, 2);
+    assert.equal(h.control.openAtCaret(h.cell, {}), "link");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+  } finally {
+    h.control.dispose();
+  }
+});
+
 test("inside an opened tag the caret's word opens the field there", options, () => {
   const h = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with mugs</span> now');
   try {

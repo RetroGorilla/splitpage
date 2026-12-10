@@ -41,14 +41,20 @@ function charKeys(cell: readonly Run[], base: readonly string[]): CharKey[] {
   return keys;
 }
 
-export function tagWordAtCaret(cell: readonly Run[], at: number, base: readonly string[] = []): TextSpan | "tagged" | null {
+function plain(key: CharKey | undefined): key is string {
+  return typeof key === "string" && key.endsWith("\u0002");
+}
+
+export function tagWordAtCaret(cell: readonly Run[], at: number, base: readonly string[] = []): TextSpan | "tagged" | "link" | null {
   const keys = charKeys(cell, base);
   const word = tagWordAt(projection(cell), at);
   if (!word) return keys[at - 1] === TAGGED && keys[at] === TAGGED ? "tagged" : null;
-  const ref = at < word.to ? at : at - 1;
+  const after = at < word.to ? at : at - 1;
+  const ref = !plain(keys[after]) && at > word.from && plain(keys[at - 1]) ? at - 1 : after;
   const key = keys[ref];
   if (key === TAGGED) return "tagged";
   if (key === undefined || key === OUTSIDE) return null;
+  if (!plain(key)) return "link";
   let from = ref;
   while (from > word.from && keys[from - 1] === key) from--;
   let to = ref + 1;
@@ -77,10 +83,20 @@ export function nameRunAround(cell: readonly Run[], from: number, to: number, na
   if (!needle || needle === foldedName(text.slice(from, to))) return null;
   const stretch = untaggedStretch(cell, from, to);
   if (!stretch) return null;
-  const hay = foldCaseKeepLength(text.slice(stretch.from, stretch.to)).replace(/\s/g, " ");
+  const raw = foldCaseKeepLength(text.slice(stretch.from, stretch.to));
+  let hay = "";
+  const index: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const space = /\s/.test(raw.charAt(i));
+    if (space && /\s/.test(raw.charAt(i - 1))) continue;
+    hay += space ? " " : raw.charAt(i);
+    index.push(stretch.from + i);
+  }
   for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) {
-    const start = stretch.from + at;
-    const end = start + needle.length;
+    const start = index[at];
+    const last = index[at + needle.length - 1];
+    if (start === undefined || last === undefined) break;
+    const end = last + 1;
     if (start > from) break;
     if (end < to || EDGE_RE.test(text.charAt(start - 1)) || EDGE_RE.test(text.charAt(end))) continue;
     return { from: start, to: end };

@@ -311,7 +311,63 @@ test("The category strip after a word: Tab with a name typed still makes the tag
   assert.equal(currentPlainTags().isOpen(), false);
 });
 
-test("The category strip inside a word:the name goes between the halves and nothing is lost or reordered", () => {
+test("The category strip inside a word: Enter with nothing typed cancels and breaks the line at the caret", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  press(h.cell, "Enter");
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "Wo<br>rds");
+});
+
+test("The category strip inside a word: Enter after a name keeps the name and breaks the line after it", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  type(h.cell, "Lamp");
+  press(h.cell, "Enter");
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "WoLamp<br>rds");
+});
+
+test("The category strip inside a word: Bold then Escape with nothing typed leaves the words and undo as they were", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  press(h.cell, "b", { ctrlKey: true });
+  key(h.cell, "Escape");
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "Words");
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+});
+
+test("The category strip inside a word: Alt+Enter with nothing typed splits the row at the caret", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  press(h.cell, "Enter", { altKey: true });
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "Wo");
+  assert.equal(currentDocument().rows[1]?.visualText, "rds");
+});
+
+test("The category strip inside a word: the name goes between the halves and nothing is lost or reordered", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -319,7 +375,7 @@ test("The category strip inside a word:the name goes between the halves and noth
   key(h.cell, "Tab");
   assert.match(currentDocument().rows[0].visualText, /^Wo<span[^>]*data-tag-name="Lamp"[^>]*>Lamp<\/span>rds$/);
 });
-test("The category strip inside a word:Tab with no name typed tags the rest of the line, as an open keyword before text does", () => {
+test("The category strip inside a word: Tab with no name typed tags the rest of the line, as an open keyword before text does", () => {
   const { cell } = fixture("Words more<br>next line");
   caret(cell, cell.firstChild, 2);
   openStrip(cell);
@@ -528,7 +584,7 @@ function never(text) {
   assert.doesNotMatch(text, /plain-tag-keyword/);
 }
 
-test("The category strip in a word:Backspace with nothing typed cancels, is swallowed and leaves the cell as it was", () => {
+test("The category strip in a word: Backspace with nothing typed cancels, is swallowed and leaves the cell as it was", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   const before = snapshot(h.cell);
@@ -542,7 +598,7 @@ test("The category strip in a word:Backspace with nothing typed cancels, is swal
   assert.deepEqual(undoOwner().sizes(), before.steps);
 });
 
-test("The category strip in a word:Backspace after a name was typed is left to the browser", () => {
+test("The category strip in a word: Backspace after a name was typed is left to the browser", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -560,7 +616,7 @@ test("a typed keyword's Backspace with nothing typed still cancels and is not sw
   assert.equal(currentPlainTags().isOpen(), false);
 });
 
-test("The category strip in a word:no edit while the tag is open ever stores the keyword", () => {
+test("The category strip in a word: no edit while the tag is open ever stores the keyword", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -576,7 +632,7 @@ test("The category strip in a word:no edit while the tag is open ever stores the
   assert.equal(h.cell.querySelector(".plain-tag-keyword"), null);
 });
 
-test("The category strip in a word:undo and redo of the tag never hold the keyword", () => {
+test("The category strip in a word: undo and redo of the tag never hold the keyword", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
