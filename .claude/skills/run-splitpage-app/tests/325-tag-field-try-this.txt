@@ -5,6 +5,7 @@ wait F.state().title === 'Try this' && document.querySelectorAll('#rows .row').l
 eval (function(){ window.v=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.a=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.audio-cell .cell-editable');}; window.pick=function(el,word){var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);var t;el.focus();while((t=w.nextNode())){var i=t.data.indexOf(word);if(i>=0&&!t.parentElement.closest('.tag-anchor')){var r=document.createRange();r.setStart(t,i);r.setEnd(t,i+word.length);getSelection().removeAllRanges();getSelection().addRange(r);return getSelection().toString();}}return null;}; window.field=function(){return document.querySelector('.tag-field');}; window.input=function(){return document.querySelector('.tag-field-input');}; window.top0=function(){return document.querySelector('.tag-field-row[data-index="0"]');}; window.toTop=function(){for(var n=0;n<12&&!top0().classList.contains('is-on');n++)input().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));return top0().classList.contains('is-on');};window.toast=function(text){return Array.from(document.querySelectorAll('#toast-host .toast')).some(function(t){return t.textContent.indexOf(text)!==-1;});}; window.snap=function(){return JSON.stringify(F.state().rows);}; return true; })()
 
 eval pick(v(0),'mugs')
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait field() !== null
 expect document.activeElement === input() && input().value === 'mugs' && input().selectionStart === 0 && input().selectionEnd === 4
@@ -26,6 +27,7 @@ wait F.state().rows[0].visualText.indexOf('Two mugs of coffee') !== -1
 expect v(0).querySelector('[data-tag-cat="prop"]') === null
 
 eval pick(v(1),'tripod')
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
 wait field() !== null
 expect top0().querySelector('.tag-sample').textContent === 'tripod' && top0().classList.contains('is-on')
@@ -38,6 +40,7 @@ expect a(3).querySelector('[data-tag-cat="gear"][data-tag-name="tripod"]').textC
 expect F.state().productionTags.filter(function(t){return t.cat==='gear'&&t.name.toLowerCase()==='tripod';}).length === 1
 
 eval pick(a(1),'She')
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(2) .audio-cell button.tb-tag
 wait field() !== null
 press may
@@ -51,6 +54,7 @@ expect a(1).querySelector('[data-tag-cat="cast"]').textContent === 'Maya Lopez'
 expect F.state().rows[1].audioText.indexOf('Maya Lopez</span> says the light meter') !== -1
 
 eval pick(v(3),'coffee grinder')
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(4) .visual-cell button.tb-tag
 wait field() !== null
 expect document.querySelector('.tag-field-empty') === null && document.querySelector('.tag-field-sub').textContent === 'New “coffee grinder”'
@@ -82,6 +86,7 @@ wait field() === null
 expect v(1).querySelector('[data-tag-cat="sound"][data-tag-name="rain on umbrella"]').textContent === 'Rain'
 
 eval (function(){ window.before=snap(); return pick(a(0),'Forty'); })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(1) .audio-cell button.tb-tag
 wait field() !== null
 key Escape

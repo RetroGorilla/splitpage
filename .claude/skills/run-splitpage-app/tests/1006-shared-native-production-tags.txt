@@ -7,6 +7,7 @@ wait S.read().peer!==null&&same()
 caret #rows .visual-cell .cell-editable[data-id=r1]
 key Home
 key shift End
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
 wait Q('.tag-field .tag-field-input')?.value==='Lamp'
 expect toNew()
@@ -62,6 +63,7 @@ caret #rows .visual-cell .cell-editable[data-id=r3]
 key ctrl KeyZ
 wait same()&&V('r3').textContent.replace(/​/g,'')==='Grab the mugs'&&!V('r3').querySelector('.tag-anchor')
 eval (function(){var t=V('r1').querySelector('.tag-anchor[data-tag-name=Torch]');V('r1').focus();var r=document.createRange();r.setStart(t.firstChild,2);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
 wait Q('.tag-field.is-change .tag-field-kind.is-on[data-tag-cat=prop]')&&Q('.tag-field .tag-field-input').value==='Torch'
 click .tag-field .tag-field-kind[data-tag-cat=gear]

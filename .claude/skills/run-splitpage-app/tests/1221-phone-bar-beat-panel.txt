@@ -6,6 +6,7 @@ eval window.scriptTab=()=>document.querySelector('#phone-bar [data-for="script"]
 expect scriptTab().getAttribute('aria-current') === 'page'
 click #phone-bar [data-panel="comments-panel"]
 wait !document.getElementById('comments-panel').hidden
+wait !document.getElementById('comments-panel').getAnimations().some(function(a){return a.transitionProperty==='transform';})
 click #comments-panel [data-sidekick-tab="beat"]
 wait !document.getElementById('beat-panel').hidden
 expect !scriptTab().hasAttribute('aria-current')
