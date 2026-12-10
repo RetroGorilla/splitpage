@@ -1020,7 +1020,8 @@ them out), `toMarkdown` `*(beat)*`, the stacked Markdown export
 (`toCommonMark`) `((beat))`, which its CommonMark reader turns back into a
 direction, `toDocxRuns` a `(`/`)` run each side with
 `dir: true` (the .docx writes the `SplitpageDirection` character style,
-which `docxToRows` reads back; the PDF prints them grey italic), and
+or `SplitpageCueDirection` inside a sound cue, which `docxToRows` reads back;
+the PDF prints them grey italic), and
 `htmlToMarkdown` — the `.md` project's table — `((beat))`, the typing
 notation, so a hand-edited table cell gets them back (`audioDirectionsHtml`,
 `src/adapters/formats/docx.ts`, also run on a `.docx`'s and a paste import's Audio). An older
@@ -1034,6 +1035,14 @@ converts on the second `)` in the Audio column only (`directionShortcut`,
 character typed at either edge of one is narration (`typingMarks`,
 `typeAtDirectionEdge`). The narration export's "Include stage directions"
 is `localStorage["splitpage-export-directions"]` (`"0"` off, absent on).
+
+**A sound cue in a .docx** (#1919) is marked by its runs' character style:
+`SplitpageCue`, or `SplitpageCueDirection` on a cue's words that are also a
+direction. `docxToRows` reads a line holding either style as a cue, whatever
+its font or size. A file whose `styles.xml` defines `SplitpageCueDirection`
+marks every cue, so there an unmarked line is never one. In any other file
+(an older export, a hand-made one) a line is a cue when it starts with
+`SFX:`/`Music:` outside a direction (`importCues` with `directionsNeverCue`).
 
 **Images are references, not bytes** (#82). The document state never holds
 image bytes; the bytes live once, content-addressed by SHA-256, in a blob
