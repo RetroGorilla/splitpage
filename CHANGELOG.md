@@ -39,14 +39,27 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
   - **Music/SFX** and **VFX** tags keep the words you wrote. Mentions in older
     scripts keep their words until their item is renamed.
 - Tagging selected words opens a small field under them instead of a dialog,
-  from **Tag** or Ctrl+Shift+L, in both columns and in Writer. Typing lists
-  matching items from every category, this script's items first. ↑ and ↓
-  choose, Tab fills in the name, Enter tags, Shift+Enter also tags the other
-  mentions, and Esc or a click outside leaves the script as it was. Before you
-  press Enter, the field shows when the words will change to the item's name.
-  On the **New item** row, choose the category with its buttons or Tab. Each
-  tag is one undo step. In a shared script, **Tag** in the Visual column opens
-  the same field.
+  from **Tag** or Ctrl+Shift+L, in both columns and in Writer. The field is
+  one list: items with a similar name first, then **New** with a row for each
+  category (Prop, Location, Cast, VFX, Music/SFX, Gear), each showing its
+  icon and wrap symbol. The highlight starts on the category you used last,
+  or on an item whose name matches exactly, so Enter never tags with a
+  different name than the one in the box. ↑ and ↓ choose, Tab fills in the
+  highlighted item's name, Enter tags, Shift+Enter also tags the other
+  mentions, and Esc or a click outside leaves the script as it was. A row
+  that would change the words shows the new words before you press Enter.
+  Each tag is one undo step, and tagging no longer shows a notice. In a
+  shared script, **Tag** in the Visual column opens the same field.
+- **Tag** or Ctrl+Shift+L on a word that is already tagged changes the tag
+  instead of adding a second one inside it: pick another category or item
+  from the list, and Enter on the current one leaves it as it is. A Cast,
+  Prop, Gear or Location pick rewrites the words to the item's name. A choice
+  that can't be made, such as one that would change a tag around or inside
+  it or join the tag next to it, is greyed out and says why. This works in
+  shared scripts too, as one change for everyone and one undo step. It isn't
+  available yet in Writer's beats or in a box that holds a picture or video.
+  To put a tag inside another, select part of its words, or use **Edit
+  tag**.
 - **Tag** or Ctrl+Shift+L with nothing selected picks the word at the cursor
   and opens the field on it. With the cursor between words, **Tag** in Visual
   still opens the category buttons for a typed tag. If the name you pick

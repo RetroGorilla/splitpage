@@ -116,10 +116,13 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 3. *Tag field* (**Tag** on the formatting toolbar, which sits above the cursor
    and hides while you type, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
    — select words, or put the cursor in a word, and a field opens under them.
-   Type to find an item in any category, or pick a category on the **New
-   item** row; <kbd>Enter</kbd> tags, <kbd>Shift</kbd>+<kbd>Enter</kbd> also
-   tags the other mentions, <kbd>Esc</kbd> cancels. With the cursor between
-   words in **Visual**, **Tag** opens the category buttons for a typed tag.
+   One list shows similar items, then a **New** row per category;
+   <kbd>↑</kbd>/<kbd>↓</kbd> choose, <kbd>Tab</kbd> fills in an item's name,
+   <kbd>Enter</kbd> tags, <kbd>Shift</kbd>+<kbd>Enter</kbd> also tags the
+   other mentions, <kbd>Esc</kbd> cancels. On a word that is already tagged,
+   **Tag** changes its category or item instead (not yet in Writer's beats or
+   beside a picture or video). With the cursor between words in **Visual**,
+   **Tag** opens the category buttons for a typed tag.
 
 - *Item names:* for Cast, Prop, Gear and Location, the tagged words become the
   item's name (letter case aside): tag `mugs` as the Prop **blue mug** and the
