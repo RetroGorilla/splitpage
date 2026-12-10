@@ -4,7 +4,7 @@ import { jsdomWindow } from "../editing/jsdom.mjs";
 import { openTagField } from "../../../src/features/tags/tag-field.ts";
 import type { TagFieldItem, TagFieldRequest } from "../../../src/features/tags/tag-field.ts";
 import { startPlainTags, TAG_REFUSAL_NOTICE } from "../../../src/features/tags/plain-tags.ts";
-import type { PlainTagPorts } from "../../../src/features/tags/ports.ts";
+import type { PlainTagPorts, SharedTagChange, SharedTagChangeResult } from "../../../src/features/tags/ports.ts";
 import type { CellEdit, CellEditResult } from "../../../src/application/editing/cell-editing.ts";
 import { TAG_CATEGORIES } from "../../../src/core/production/looks.ts";
 import { isRuledTagCategory } from "../../../src/core/document/tags.ts";
@@ -343,7 +343,8 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
     html + '</div><div class="mini-toolbar"><button class="tb-tag"></button></div></div></div>') + '<p id="away">away</p>';
   const cell = win.document.querySelector(".cell-editable, .wr-beat, .wr-flow-visual-text") as HTMLElement;
   const changes: CellEditResult[] = [];
-  let breaks = 0, refusals = 0;
+  const sharedChanges: { cell: HTMLElement; change: SharedTagChange }[] = [];
+  let breaks = 0, refusals = 0, sharedResult: SharedTagChangeResult = "written";
   const notices = fakeNotices();
   const labels = fakeTagSelectionLabels(others);
   const text = fakeTextServices(win.document).text;
@@ -367,6 +368,7 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
     sharedCommands: shared ? { refuseUnsupported: () => { refusals++; return true; } } : fakeSharedCommands(),
     shared: () => shared,
     openShared,
+    changeShared: (target, change) => { sharedChanges.push({ cell: target, change }); return sharedResult; },
     labels: labels.labels,
     occurrence: {
       rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
@@ -375,7 +377,8 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
     }
   };
   const control = startPlainTags(ports);
-  return { cell, control, changes, breaks: () => breaks, refusals: () => refusals, labels: labels.calls, shown: notices.shown };
+  const answerShared = (result: SharedTagChangeResult) => { sharedResult = result; };
+  return { cell, control, changes, sharedChanges, answerShared, breaks: () => breaks, refusals: () => refusals, labels: labels.calls, shown: notices.shown };
 }
 
 function select(node: Node, from: number, to: number): void {
@@ -1034,7 +1037,7 @@ test("Tag refuses to change a tag while a tag is open with Edit tag, in the Writ
   for (const kind of ["tag-editing", "tag-writer", "tag-media"] as const) assert.ok(TAG_REFUSAL_NOTICE[kind]);
 });
 
-test("in a shared script no entry opens the change field: one refusal, no field, no write", options, () => {
+test("in a shared script every entry on a tag opens the change field, and a pick hands one change to the shared command with no notice", options, () => {
   const html = "We see the " + tagHtml("prop", "mugs", "mugs") + ", here";
   const places = [["table Visual", "visualText", false], ["table Audio", "audioText", false], ["Writer Visual box", "visualText", true]] as const;
   for (const [place, field, box] of places) {
@@ -1053,16 +1056,85 @@ test("in a shared script no entry opens the change field: one refusal, no field,
           if (entry === "whole") select(tag.firstChild as Node, 0, 4);
           const result = route === "button" ? h.control.openAtCaret(h.cell, {}) : route === "keys" ? h.control.openWordAtCaret(h.cell) : h.control.openField(h.cell);
           assert.equal(result, null, label);
-          assert.equal(h.refusals(), 1, label + ": one refusal");
-          assert.deepEqual(asked, [], label + ": not handed on");
-          assert.equal(win.document.querySelector(".tag-field"), null, label + ": no field");
-          assert.equal(h.changes.length, 0, label);
+          assert.deepEqual(asked, [], label + ": not handed to the shared label field");
+          assert.deepEqual(changeField(), { cat: "prop", name: "mugs" }, label);
+          (win.document.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement).click();
+          assert.equal(win.document.querySelector(".tag-field"), null, label + ": the field closes");
+          assert.deepEqual(h.sharedChanges.map(({ cell, change }) => [cell === h.cell, change]), [[true, {
+            text: "We see the mugs, here", span: { from: 11, to: 15, depth: 0, id: "t:prop:mugs" }, cat: "gear", name: "mugs", completion: null
+          }]], label);
+          assert.equal(h.refusals(), 0, label);
+          assert.equal(h.changes.length, 0, label + ": no cell edit of its own");
+          assert.deepEqual(h.shown, [], label + ": no notice");
           assert.equal(h.cell.innerHTML, before, label);
         } finally {
           h.control.dispose();
         }
       }
     }
+  }
+});
+
+test("in a shared script a change that rewrites the words sends the name, a stale tag says so, and the local refusals stay", options, () => {
+  const h = controller("now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls", 0, "audioText", true);
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(h.control.openWordAtCaret(h.cell), null);
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
+    assert.deepEqual(h.sharedChanges.map(({ change }) => change), [{
+      text: "now Rain falls", span: { from: 4, to: 8, depth: 0, id: "t:sound:rain on umbrella" }, cat: "prop", name: "rain on umbrella", completion: "rain on umbrella"
+    }]);
+    assert.deepEqual(h.shown, []);
+    h.answerShared("stale");
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
+    assert.equal(h.sharedChanges.length, 2);
+    assert.deepEqual(h.shown.map(({ message, kind }) => [message, kind]), [["That tag changed. Click in it and press Tag again.", "warn"]]);
+    h.answerShared("refused");
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
+    assert.equal(h.sharedChanges.length, 3);
+    assert.equal(h.shown.length, 1, "a refused write leaves its notice to the shared command");
+  } finally {
+    h.control.dispose();
+  }
+  const beat = controller(MUGS_TAG, 0, "audioText", true, () => true, true);
+  try {
+    beat.cell.focus();
+    caretAt((beat.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(beat.control.openWordAtCaret(beat.cell), "tag-writer");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+  } finally {
+    beat.control.dispose();
+  }
+  const media = controller(MUGS_TAG + ' <a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
+    '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>', 0, "visualText", true, () => true);
+  try {
+    media.cell.focus();
+    caretAt((media.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(media.control.openAtCaret(media.cell, {}), "tag-media");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(media.sharedChanges.length + media.refusals(), 0);
+  } finally {
+    media.control.dispose();
+  }
+});
+
+test("in a shared script words selected inside a longer tag still go to the shared label field", options, () => {
+  const asked: HTMLElement[] = [];
+  const h = controller("see " + tagHtml("vfx", "red lamp", "red lamp") + " now", 0, "visualText", true, cell => { asked.push(cell); return true; });
+  try {
+    h.cell.focus();
+    select((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 4, 8);
+    assert.equal(h.control.openField(h.cell), null);
+    assert.deepEqual(asked, [h.cell]);
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(h.sharedChanges.length, 0);
+  } finally {
+    h.control.dispose();
   }
 });
 

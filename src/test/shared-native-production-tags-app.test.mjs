@@ -421,11 +421,11 @@ test("a typed keyword can label existing text, and Escape keeps a later draft li
   assert.match(currentDocument().rows[0].visualText, /next prop: work$/);
 });
 
-test("the toolbar still refuses a caret outside a word, linked words, a caret in a link, and a caret in or a selection of a tag, without a write", async t => {
+test("the toolbar still refuses a caret outside a word, linked words and a caret in a link, without a write", async t => {
   const { native, peer } = await start(t, 'red <a href="https://example.com">lamp</a>  ' + hat);
   t.mock.method(notices, "show", () => {});
   const before = native.encodeState();
-  for (const [from, to] of [[9, 9], [0, 8], [6, 6], [11, 11], [10, 13]]) {
+  for (const [from, to] of [[9, 9], [0, 8], [6, 6]]) {
     select(from, to);
     const wrap = visual().closest(".field-wrap");
     wrap.querySelector('[data-cmd="tag"]').click();
@@ -434,43 +434,167 @@ test("the toolbar still refuses a caret outside a word, linked words, a caret in
   }
   assert.deepEqual(notices.show.mock.calls.map(call => call.arguments), [
     ["This is not available in a shared session yet.", "warn"], ["This is not available in a shared session yet.", "warn"],
-    ["A tag can't start inside a link. Move the cursor outside the link first.", "warn"],
-    ["This is not available in a shared session yet.", "warn"], ["This is not available in a shared session yet.", "warn"]
+    ["A tag can't start inside a link. Move the cursor outside the link first.", "warn"]
   ]);
   assert.deepEqual(native.encodeState(), before);
   await exchange(native, peer);
   assert.equal(native.commands.undo().kind, "unchanged");
 });
 
-test("the change field never opens in a shared script: a whole tag in Audio by the keys, and a tag in the Writer's Visual box by the button and the keys", async t => {
-  const { native, peer } = await start(t, "see " + hat, { rows: [{ id: "r1", audioText: "hear " + hat, visualText: "see " + hat }] });
-  t.mock.method(notices, "show", () => {});
+const shortcut = cell => cell.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", ctrlKey: true, shiftKey: true }));
+const audioCell = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+
+function changeShown() {
+  const field = document.querySelector(".tag-field.is-change");
+  return field ? { cat: field.querySelector(".tag-field-kind.is-on")?.getAttribute("data-tag-cat"), name: fieldInput().value } : null;
+}
+
+function pickKind(cat) {
+  document.querySelector(`.tag-field .tag-field-kind[data-tag-cat="${cat}"]`).click();
+  assert.equal(document.querySelector(".tag-field"), null, "the change field closes");
+}
+
+function changedHtml(html, cat) {
+  return html.replaceAll('data-tag-cat="prop"', `data-tag-cat="${cat}"`);
+}
+
+for (const [entry, from, to, route] of [
+  ["a caret in the tag", 7, 7, "button"], ["a caret in the tag", 7, 7, "keys"], ["the whole tag selected", 6, 9, "button"], ["the whole tag selected", 6, 9, "keys"]
+]) {
+  test(`Tag (${route}) with ${entry} in a shared Visual cell changes its category on every copy in one step only its author can undo`, async t => {
+    const { native, peer } = await start(t, "see a " + hat + " now");
+    const show = t.mock.method(notices, "show", () => {});
+    const before = currentDocument().rows[0].visualText;
+    const expected = changedHtml(before, "gear");
+    const updates = [];
+    const stop = native.subscribeLocalUpdates(bytes => updates.push(bytes));
+    select(from, to);
+    if (route === "button") tagButton(); else shortcut(visual());
+    assert.deepEqual(changeShown(), { cat: "prop", name: "Hat" });
+    assert.equal(updates.length, 0);
+    pickKind("gear");
+    stop();
+    assert.equal(updates.length, 2, "the new Gear entry, then the change in one write");
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
+    await exchange(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, expected);
+    assert.equal(peer.document().rows[0].visualText, expected);
+    assert.ok(currentDocument().productionTags.some(tag => tag.cat === "gear" && tag.name === "Hat"));
+    assert.equal(peer.commands.undo().kind, "unchanged");
+    await exchange(native, peer);
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, before);
+    assert.ok(currentDocument().productionTags.some(tag => tag.cat === "gear" && tag.name === "Hat"), "Undo keeps the Production entry");
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(peer.document().rows[0].visualText, expected);
+  });
+}
+
+test("changing a shared Music/SFX tag into Prop rewrites its words to the name on both copies, and one Undo gives them back", async t => {
+  const rain = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span>';
+  const { native, peer } = await start(t, "hear " + rain + " fall");
+  const before = currentDocument().rows[0].visualText;
+  select(7);
+  tagButton();
+  assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+  pickKind("prop");
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "hear rain on umbrella fall");
+  assert.deepEqual(tags(), [["prop", "rain on umbrella", "rain on umbrella"]]);
+  assert.match(peer.document().rows[0].visualText, /<em>rain on umbrella<\/em>/);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows[0].visualText, before);
+});
+
+test("a shared change field is greyed out where the local one is, and a co-writer's edit while it is open is refused with the local notice", async t => {
+  const touching = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="hat">hat</span><span class="tag-anchor" data-tag-cat="sound" data-tag-name="hat">hat</span>';
+  const { native, peer } = await start(t, "see " + touching + " now");
+  const show = t.mock.method(notices, "show", () => {});
   const before = native.encodeState();
-  const keys = cell => cell.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", ctrlKey: true, shiftKey: true }));
-  const audio = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  select(8);
+  tagButton();
+  assert.deepEqual(changeShown(), { cat: "sound", name: "hat" });
+  const prop = document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]');
+  assert.ok(prop.classList.contains("is-blocked"));
+  prop.click();
+  assert.ok(document.querySelector(".tag-field"), "a greyed pick does nothing");
+  assert.deepEqual(native.encodeState(), before);
+  const at = peer.commands.anchorText(target, 0);
+  assert.equal(at.kind, "anchored");
+  assert.equal(peer.commands.typeText(at.range, "We ", {}).kind, "written");
+  await exchange(native, peer);
+  const updates = [];
+  const stop = native.subscribeLocalUpdates(bytes => updates.push(bytes));
+  const field = document.querySelector(".tag-field");
+  if (field) pickKind("vfx");
+  stop();
+  assert.equal(updates.length, 0);
+  assert.deepEqual(show.mock.calls.at(-1)?.arguments, ["That tag changed. Click in it and press Tag again.", "warn"]);
+  assert.deepEqual(tags(), [["prop", "hat", "hat"], ["sound", "hat", "hat"]]);
+});
+
+test("in a shared script the change field opens for a whole tag in Audio by the keys and for a tag in the Writer's Visual box by the button and the keys", async t => {
+  const { native, peer } = await start(t, "see " + hat, { rows: [{ id: "r1", audioText: "hear " + hat, visualText: "see " + hat }] });
+  const show = t.mock.method(notices, "show", () => {});
+  const { audioText, visualText } = currentDocument().rows[0];
+  const audio = audioCell();
   audio.focus();
   setCellSelection(audio, 5, 8);
-  keys(audio);
-  assert.equal(document.querySelector(".tag-field"), null, "Audio, whole tag, keys");
+  shortcut(audio);
+  assert.deepEqual(changeShown(), { cat: "prop", name: "Hat" }, "Audio, whole tag, keys");
+  pickKind("gear");
+  await exchange(native, peer);
+  assert.equal(peer.document().rows[0].audioText, changedHtml(audioText, "gear"));
+  assert.equal(peer.document().rows[0].visualText, visualText);
+  const cats = ["vfx", "location", "cast", "sound"];
   writerControls().openWriter();
   try {
     writerControls().writerFlowControl().openVisual("r1");
-    const box = document.querySelector(".wr-flow-visual-text");
     for (const [from, to] of [[4, 7], [5, 5]]) {
       for (const route of ["button", "keys"]) {
+        const box = document.querySelector(".wr-flow-visual-text");
         box.focus();
         setCellSelection(box, from, to);
         if (route === "button") document.querySelector(".wr-flow-visual-tag").click();
-        else keys(box);
-        assert.equal(document.querySelector(".tag-field"), null, `Writer box ${from}-${to} ${route}`);
+        else shortcut(box);
+        const now = changeShown();
+        assert.ok(now, `Writer box ${from}-${to} ${route}`);
+        pickKind(cats.shift());
+        await exchange(native, peer);
       }
     }
   } finally {
     writerControls().closeWriter();
   }
-  assert.deepEqual(notices.show.mock.calls.map(call => call.arguments), Array(5).fill(["This is not available in a shared session yet.", "warn"]));
+  assert.equal(peer.document().rows[0].visualText, changedHtml(visualText, "sound"));
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  for (let step = 0; step < 5; step++) {
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+  }
+  assert.equal(peer.document().rows[0].visualText, visualText);
+  assert.equal(peer.document().rows[0].audioText, audioText);
+});
+
+test("in a shared script a tag in the Writer's beats keeps the Writer refusal, as in a script that is not shared", async t => {
+  const { native } = await start(t, "see", { rows: [{ id: "r1", audioText: "hear " + hat, visualText: "see" }] });
+  const show = t.mock.method(notices, "show", () => {});
+  const before = native.encodeState();
+  writerControls().openWriter();
+  try {
+    const beat = document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
+    beat.focus();
+    setCellSelection(beat, 6, 6);
+    shortcut(beat);
+    assert.equal(document.querySelector(".tag-field"), null);
+  } finally {
+    writerControls().closeWriter();
+  }
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["A tag's category can't be changed in the Writer yet. Change it in the table.", "warn"]]);
   assert.deepEqual(native.encodeState(), before);
-  await exchange(native, peer);
 });
 
 const BLUE_MUG = { productionTags: [{ id: "t_mug", name: "blue mug", cat: "prop" }] };

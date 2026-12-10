@@ -36,6 +36,7 @@ import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
+import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { openTagField } from "../../features/tags/tag-field.ts";
 import type { TagFieldHandle, TagFieldPick } from "../../features/tags/tag-field.ts";
@@ -1510,6 +1511,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     closeTagField(false);
     typedTag.cancel();
     if (stopped || draft?.composing) { beforePress(); return; }
+    const change = currentPlainTags()?.openSharedChange(cell);
+    if (change !== undefined) {
+      if (change) notices.show(TAG_REFUSAL_NOTICE[change], "warn");
+      return;
+    }
     const caret = structureCaret(cell, true, true);
     if (!caret) return;
     let selected = caret;
@@ -1612,6 +1618,41 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       handle.refresh();
     } };
     showTagFieldOpen(cell, saved);
+  }
+
+  function changeTag(cell: HTMLElement, change: SharedTagChange): SharedTagChangeResult {
+    const beat = cell.getAttribute("data-id") ?? "", visual = visualTextSurface.cellAt(cell) === cell;
+    const surface = visual ? visualTextSurface : narrationSurfaceOf(cell);
+    if (stopped || draft?.composing) { beforePress(); return "refused"; }
+    const refusal = admissionRefusal();
+    if (refusal) { refuseCommand(refusal); return "refused"; }
+    if (finish()) return "refused";
+    const row = documentReader.read(doc => doc?.rows.find(item => item.id === beat));
+    const html = visual ? native.document().rows.find(item => item.id === beat)?.visualText : native.narrationHtml(beat);
+    if (!row || html == null || row[visual ? "visualText" : "audioText"] !== html || projection(scriptCellOf(html)) !== change.text) return "stale";
+    const { from, to, id } = change.span, words = change.text.slice(from, to);
+    const at = visual ? native.visualCaret : native.narrationCaret;
+    const start = at(beat, from, true), end = at(beat, to);
+    if (!start || !end || start.beat !== end.beat) { refuseCommand(UNSUPPORTED); return "refused"; }
+    const target = { beat: start.beat, cell: visual ? "visual" : "narration" } as const;
+    const anchored = native.commands.anchorText(target, start.offset, end.offset);
+    if (anchored.kind === "refused") { refuseCommand(anchored.reason); return "refused"; }
+    const step = native.commands.changeTag.withSelection(anchored.range, anchored.range,
+      { from: id, cat: change.cat, name: change.name, words, completion: change.completion });
+    if (step.result.kind === "refused") {
+      if (step.result.reason === "range") return "stale";
+      refuseCommand(step.result.reason);
+      return "refused";
+    }
+    if (step.result.kind !== "written") return "stale";
+    const landing = from + (change.completion ?? words).length;
+    const point = at(beat, landing);
+    const after = point && native.commands.anchorText({ ...target, beat: point.beat }, point.offset);
+    if (after?.kind === "anchored") step.recordAfter(after.range);
+    publish();
+    const fresh = surface.cell(beat);
+    if (fresh) surface.place(fresh, beat, landing, landing, false);
+    return "written";
   }
 
   function beforePeerTagPaint() {
@@ -2832,6 +2873,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       pickVisualTag(cell);
       return true;
     },
+    changeTag,
     settleLeave,
     beforePress,
     refuseCommand,

@@ -159,7 +159,8 @@ function heldTag(cellEl: Element, range: Range, opened: Element | null): Element
 
 function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
-  if (refusedShared(cellEl)) return null;
+  const change = sharedTagChange(cellEl);
+  if (change !== undefined) return change;
   if (given.shared() && !occurrence?.drafting(cellEl) && given.openShared(cellEl)) return null;
   const field = cellEl.getAttribute("data-field");
   const beat = cellEl.matches("#writer-doc .wr-beat");
@@ -333,32 +334,29 @@ function changeTarget(cat: TagCategoryId, name: string, words: string, current: 
   return { id: namedTagId(cat, shown), shown, outcome: tagChangeOutcome(words, current, cat, shown) };
 }
 
-function sharedTagTarget(cellEl: HTMLElement): boolean {
+function sharedTagChange(cellEl: HTMLElement): TagCaretRefusal | null | undefined {
   const given = tagPorts();
+  if (!given.shared() || occurrence?.drafting(cellEl)) return undefined;
   const sel = window.getSelection();
   const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
-  if (!range || !cellEl.contains(range.startContainer)) return false;
+  if (!range || !cellEl.contains(range.startContainer)) return undefined;
   const cell = given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true });
-  if (!range.collapsed) return wholeTagSelected(cellEl, projection(cell), cell) !== null;
+  if (!range.collapsed) {
+    const whole = wholeTagSelected(cellEl, projection(cell), cell);
+    return whole ? openTagChange(cellEl, cell, whole, range.cloneRange()) : undefined;
+  }
   const node = range.startContainer;
   const element = node.nodeType === 1 ? node as Element : node.parentElement;
   const at = domToPos(cellEl, node, range.startOffset);
-  if (at === null || element?.closest("a")) return false;
+  if (at === null || element?.closest("a")) return undefined;
   const word = tagWordAtCaret(cell, at, []);
-  if (word && typeof word !== "string") return false;
-  return word !== "link" && (word === "tagged" || isInsideTagOrLink(element)) && taggedSpanAt(cell, at) !== null;
-}
-
-function refusedShared(cellEl: HTMLElement): boolean {
-  const given = tagPorts();
-  if (!given.shared() || occurrence?.drafting(cellEl) || !sharedTagTarget(cellEl)) return false;
-  given.sharedCommands.refuseUnsupported();
-  return true;
+  if (word && typeof word !== "string" || word === "link") return undefined;
+  const span = word === "tagged" || isInsideTagOrLink(element) ? taggedSpanAt(cell, at) : null;
+  return span ? openTagChange(cellEl, cell, span, range.cloneRange()) : undefined;
 }
 
 function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSpan, back: Range): TagCaretRefusal | null {
   const given = tagPorts();
-  if (given.shared()) { given.sharedCommands.refuseUnsupported(); return null; }
   if (cellEl.querySelector("[data-tag-editing]")) return "tag-editing";
   if (cellEl.matches("#writer-doc .wr-beat")) return "tag-writer";
   if (holdsMedia(cell)) return "tag-media";
@@ -422,6 +420,13 @@ function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
   closeTagField(false);
   const cellEl = open.cellEl;
   editableHost(cellEl).focus({ preventScroll: true });
+  if (given.shared()) {
+    const result = given.changeShared(cellEl, { text: open.text, span, cat: pick.cat, name: shown, completion: rewrite });
+    if (result === "stale") notices.show("That tag changed. Click in it and press Tag again.", "warn");
+    if (result !== "written") return false;
+    plainTaggedListeners.slice().forEach(listener => { listener(); });
+    return true;
+  }
   given.undo.breakCoalescing();
   const done = given.cells.edit(cellEl, function (cell) {
     if (projection(cell) !== open.text) return null;
@@ -548,7 +553,8 @@ function openedPath(opened: Element): string[] {
 
 function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null {
   if (categoryCaret?.cellEl === cellEl) { cancelCategory(); return null; }
-  if (refusedShared(cellEl)) return null;
+  const change = sharedTagChange(cellEl);
+  if (change !== undefined) return change;
   if (tagPorts().shared()) return openCategoryAtCaret(cellEl, marks);
   const refusal = openWordAtCaret(cellEl);
   const strip = cellEl.getAttribute("data-field") === "visualText" && !cellEl.matches("#writer-doc .wr-beat");
@@ -557,7 +563,8 @@ function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null 
 
 function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
-  if (refusedShared(cellEl)) return null;
+  const change = sharedTagChange(cellEl);
+  if (change !== undefined) return change;
   if (given.shared()) return !occurrence?.drafting(cellEl) && given.openShared(cellEl) ? null : "elsewhere";
   if (plainTagOpen()) return "open";
   const sel = window.getSelection();
@@ -974,6 +981,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
     openCategoryAtCaret,
     openWordAtCaret,
     openField: openTagFieldAt,
+    openSharedChange: sharedTagChange,
     chooseCategory,
     cancelCategory,
     maybeOpen: maybeOpenPlainTag,

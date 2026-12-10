@@ -5,8 +5,9 @@ import { firstReplacementMarks, marksAt, setMark, sliceCell } from "../../../cor
 import { toHtml } from "../../../core/text/html.ts";
 import { tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
-import { nativeCellView, nativeMarkName, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
-import type { NativeRangeUnits } from "./inline.ts";
+import { changeTaggedSpan, taggedSpanCovering } from "../../../core/production/tag-word.ts";
+import { nativeCellView, nativeItemLength, nativeMarkName, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import type { NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
 import { planNativeProductionTag, writeNativeTagEntries } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -36,6 +37,14 @@ export interface NativeVisualLabel {
   readonly name: string;
   readonly words: string;
   readonly prefix?: string;
+  readonly completion?: string | null;
+}
+
+export interface NativeTagChange {
+  readonly from: string;
+  readonly cat: TagCategoryId;
+  readonly name: string;
+  readonly words: string;
   readonly completion?: string | null;
 }
 
@@ -216,6 +225,70 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
         live.text.delete(end, words.length);
       } else if (plan) plan();
       if (prefix) live.text.delete(live.from, prefix.length);
+    }, script.origin);
+    return RECORD_WRITTEN;
+  });
+}
+
+function changedAttributes(item: NativeDeltaItem, cleared: ReadonlySet<string>, key: string): Record<string, unknown> {
+  const kept = Object.entries(item.attributes ?? {}).filter(([name]) => !cleared.has(name));
+  return { ...Object.fromEntries(kept), [key]: true };
+}
+
+function changedItems(items: readonly NativeDeltaItem[], from: number, until: number, cleared: ReadonlySet<string>, key: string,
+  completion: string | null): NativeDeltaItem[] {
+  const out: NativeDeltaItem[] = [];
+  let offset = 0, named = false;
+  for (const item of items) {
+    const start = offset, end = offset + nativeItemLength(item);
+    offset = end;
+    if (end <= from || start >= until || typeof item.insert !== "string") { out.push(item); continue; }
+    const value = item.insert, attributes = changedAttributes(item, cleared, key);
+    if (start < from) out.push({ ...item, insert: value.slice(0, from - start) });
+    if (completion === null) out.push({ ...item, insert: value.slice(Math.max(from, start) - start, Math.min(until, end) - start), attributes });
+    else if (!named) { out.push({ ...item, insert: completion, attributes }); named = true; }
+    if (end > until) out.push({ ...item, insert: value.slice(until - start) });
+  }
+  return out;
+}
+
+export function changeNativeTag(script: NativeScript, range: NativeTextRange, change: NativeTagChange): NativeRecordOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refuseRecord(unavailable);
+  return withNativeCommand(script, () => {
+    const snapshot = nativeRangeSnapshot(range), input = copyArgument(() => ({ ...change }));
+    const size = script.sizeRefusal?.(true);
+    if (size) return refuseRecord(size);
+    if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
+    if (!snapshot || snapshot.target.cell !== "visual" && snapshot.target.cell !== "narration") return refuseRecord("range");
+    if (!input) return refuseRecord("value");
+    const { from: old, cat, name, words, completion = null } = input.value;
+    if (typeof old !== "string" || !tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" || !words ||
+      completion !== null && (typeof completion !== "string" || !completion)) return refuseRecord("value");
+    const added = tagChange(namedTagId(cat, name), true), removed = tagChange(old, false);
+    if (!added?.tag || !removed?.tag || added.tag === removed.tag) return refuseRecord("value");
+    const live = nativeLiveRange(script, snapshot);
+    if (typeof live === "string") return refuseRecord(live);
+    const from = live.from - live.start, until = live.until - live.start;
+    const view = nativeCellView(live.items), shown = nativeShownSpan(view, from, until);
+    if (live.pieces.length !== 1 || !shown || view.unknown || view.text.slice(shown[0], shown[1]) !== words) return refuseRecord("range");
+    const span = taggedSpanCovering(view.runs, shown[0], shown[1]);
+    const expected = span?.id === removed.tag ? changeTaggedSpan(view.runs, span, added.tag, completion) : null;
+    if (!expected) return refuseRecord("range");
+    const cleared = new Set(seenApplications(nativeRangeUnits(live.items, from, until, null, {}).keys, removed.key));
+    const key = nativeTagKey(script.doc, added.tag), changed = changedItems(live.items, from, until, cleared, key, completion);
+    // why: the stored applications must read back as the unshared change would, or nesting on the same letters could flip
+    if (toHtml(nativeRunsOf(changed)) !== toHtml(expected)) return refuseRecord("range");
+    const named = completion === null ? null : changed.find(item => item.insert === completion && item.attributes?.[key] === true);
+    const record = planNativeProductionTag(script, cat, name);
+    if (record && typeof record !== "function") return record;
+    script.prepareWrite?.();
+    if (record) writeNativeTagEntries(script, record);
+    script.doc.transact(() => {
+      if (named && completion !== null) {
+        live.text.insert(live.from, completion, { ...named.attributes });
+        live.text.delete(live.from + completion.length, live.until - live.from);
+      } else live.text.format(live.from, live.until - live.from, { ...Object.fromEntries([...cleared].map(name => [name, null])), [key]: true });
     }, script.origin);
     return RECORD_WRITTEN;
   });
