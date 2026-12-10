@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
@@ -32,6 +33,22 @@ function issueRequest(role: InvitationRole, label: string): RequestInit {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role, label })
   };
+}
+
+// why: the relay ends a guest's download only after the body is sent, and the owner's reset aborts it until then;
+// on a shared keep-alive socket that abort would close the owner's next request, so wait for the relay to hang up
+function readOverOwnConnection(port: number, path: string, token: string, signal: AbortSignal): Promise<{ status: number | undefined; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const read = request({ hostname: "127.0.0.1", port, path, agent: false, headers: { Authorization: `Bearer ${token}` }, signal }, response => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      Promise.all([once(response, "end", { signal }), hungUp])
+        .then(() => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }), reject);
+    });
+    const hungUp = new Promise<void>(settle => read.once("socket", socket => socket.once("close", () => settle())));
+    read.on("error", reject);
+    read.end();
+  });
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -768,9 +785,9 @@ for (const version of [1, 2, 3] as const) {
     const peer = kit.copy(await run.port(), { kind: "empty" }, previous, token);
     await kit.until(() => peer.relay.status().firstSyncDone && peer.text() === "word" || undefined);
     if (version === 3) {
-      const pic = await run.owner(`scripts/${previous}/pictures/${pictureSha}`, {}, token);
+      const pic = await readOverOwnConnection(await run.port(), `/api/scripts/${previous}/pictures/${pictureSha}`, token, t.signal);
       assert.equal(pic.status, 200);
-      assert.deepEqual(Buffer.from(await pic.arrayBuffer()), pictureBytes);
+      assert.deepEqual(pic.body, pictureBytes);
     }
 
     const ownerIssued = await run.owner("scripts/previous-script/invitations", issueRequest("owner", "Upgraded Owner"));
