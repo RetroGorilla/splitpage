@@ -27,11 +27,8 @@ import { cssAttr } from "../../features/common/dom.ts";
 import {
   acceptTagGhost,
   acceptUntaggedMention,
-  applyTag,
-  closeTagComposer,
   hideTagGhost,
-  hideUntaggedPrompt,
-  renderTagCategories
+  hideUntaggedPrompt
 } from "../../features/tags/production-tags.ts";
 import { tagKey } from "../../core/document/tags.ts";
 import { currentPlainTags } from "./plain-tags.ts";
@@ -124,10 +121,8 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       revealProductionItem,
       acceptTagGhost: acceptTagGhost,
       acceptUntaggedMention: acceptUntaggedMention,
-      applyTag: applyTag,
       armBulkDelete: function () { productionSelection().arm(renderProduction); },
       clearProductionSelection: clearProductionSelection,
-      closeTagComposer: function () { if (!currentPlainTags()?.cancelCategory()) closeTagComposer(); },
       disarmBulkDelete: disarmBulkDelete,
       hideTagGhost: hideTagGhost,
       hideUntaggedPrompt: hideUntaggedPrompt,
@@ -147,7 +142,6 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       addPersonForTag: addPersonForTag,
       saveTagRename: saveTagRename,
       tagAllMentions: tagAllMentions,
-      renderTagCategories: function (cat) { if (!currentPlainTags()?.chooseCategory(cat)) renderTagCategories(cat); },
       armPersonDelete: armPersonDelete,
       armRemoveTag: armRemoveTag,
       armDeleteTag: armDeleteTag,

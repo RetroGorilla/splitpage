@@ -75,7 +75,7 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
         const el = e.target;
         if (!el?.closest) return;
         if (el.closest("#writer")) return;
-        if (el.closest(".topbar, #comments-panel, #beat-panel, #wpm-editor, #identity-editor, #tag-edit-action")) return;
+        if (el.closest(".topbar, #comments-panel, #beat-panel, #wpm-editor, #identity-editor, #tag-edit-action, .tag-field")) return;
         if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && el.closest("#shared-popover")) return;
         if (el.closest(".toast")) return;
         const back = writerFocusTarget(doc);

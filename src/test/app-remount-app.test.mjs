@@ -93,10 +93,12 @@ const CONDITIONAL = {
   "window load/B": "only where service workers are supported and the page is not a file; jsdom has none, and tests/bootstrap/startup.test.ts covers the registration"
 };
 
-const RETIRED_WRITER_REGISTRATIONS = [
+const RETIRED_REGISTRATIONS = [
   "#wr-save click/B", "#wr-save-status mouseenter/B", "#writer-doc beforeinput/B", "#writer-doc click/B",
   "#writer-doc focusin/B", "#writer-doc focusout/B", "#writer-doc input/B", "#writer-doc keydown/B",
-  "#writer-doc keydown/C"
+  "#writer-doc keydown/C",
+  "#tag-modal click/B", "#tag-modal click/B", "#tag-close click/B", "#tag-cancel click/B", "#tag-apply click/B",
+  "#tag-name keydown/B", "window keydown/B"
 ];
 
 const RESOURCE_ROWS = {
@@ -194,7 +196,7 @@ test("after a remount every registration has exactly one handler: each ledger re
       }
     }
   }
-  for (const key of RETIRED_WRITER_REGISTRATIONS) {
+  for (const key of RETIRED_REGISTRATIONS) {
     const count = expected.get(key);
     assert.ok(count, key);
     if (count === 1) expected.delete(key);

@@ -8,7 +8,10 @@ import { panelControl } from "./ports/panels.ts";
 import { notices } from "./ports/effects.ts";
 import { renameEditedOccurrence } from "../../features/tags/panels.ts";
 import { currentRowsRender } from "./render.ts";
-import { liveSession } from "./session-owner.ts";
+import { liveSession, sharedSession } from "./session-owner.ts";
+import { productionOwner } from "./ports/production.ts";
+import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
+import { countPhraseMatches, tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
 
 const plainTags = owned<PlainTagMount>();
 
@@ -16,6 +19,8 @@ export function mountPlainTagsFeature(): PlainTagMount {
   return plainTags.replace(() => {
     const ports: PlainTagPorts = {
       document: portDocument, cells: portCells, undo: undoControl, text: portText, panels: panelControl,
+      production: productionOwner, sharedCommands: sharedCommandGuard(sharedSession, notices),
+      labels: { count: countPhraseMatches, everywhere: tagEveryMention, occurrence: tagOneOccurrence },
       occurrence: {
         rename: renameEditedOccurrence,
         commit: wholeFieldText.commit,

@@ -8,7 +8,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 eval window.buttonBefore=tr(tt(2))
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
 expect tt(2).getAttribute('aria-expanded') === 'true'
-expect document.getElementById('tag-modal').hidden
+expect document.querySelector('.tag-field') === null
 expect tp().querySelectorAll('.tag-toolbar-choice').length === 6
 expect tp().querySelector('[data-tag-cat="prop"] code').textContent === '[]'
 expect tp().querySelector('[data-tag-cat="location"] code').textContent === '{}'
@@ -29,10 +29,15 @@ key ArrowLeft
 expect document.activeElement === tc(2)
 eval (function(){var c=tc(2),r=document.createRange();c.focus();r.setStart(c.firstChild,0);r.setEnd(c.firstChild,10);var s=getSelection();s.removeAllRanges();s.addRange(r);U.flush();window.steps=U.sizes().undo;return true;})()
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
+wait document.querySelector('.tag-field') !== null
+expect document.querySelector('.tag-field-input').value === 'Cable tray'
 click #rows .row:nth-of-type(3) .visual-cell [data-cmd="bold"]
 expect tt(2).getAttribute('aria-expanded') === 'false'
+expect document.querySelector('.tag-field') === null
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
-click #rows [data-tags-open="true"] [data-tag-cat="prop"]
+wait document.querySelector('.tag-field') !== null
+click .tag-field .tag-field-chip[data-tag-cat="prop"]
+wait document.querySelector('.tag-field') === null
 expect tc(2).querySelector('.tag-anchor strong').textContent === 'Cable tray'
 expect tc(2).textContent === 'Cable tray and power strip.'
 expect U.sizes().undo === window.steps + 2

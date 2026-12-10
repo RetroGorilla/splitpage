@@ -1,0 +1,99 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F=window.__splitpageFormats; var n=0; function item(cat,name){ n++; return {id:'t'+n,cat:cat,name:name,notes:'',status:'need',owner:''}; } function t(c,name){ return '<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>'; } var items=[['prop','blue mug'],['prop','mug rack'],['prop','gaffer tape'],['prop','film canister'],['prop','toothpick'],['location','workbench'],['location','kitchen'],['location','flea market'],['cast','Sam'],['cast','Maya Lopez'],['gear','Pentax K1000'],['gear','lav mic'],['gear','tripod'],['gear','macro lens'],['vfx','Title card'],['vfx','lens flare'],['sound','shutter click'],['sound','intro sting'],['sound','rain on umbrella']].map(function(p){return item(p[0],p[1]);}); var rows=[['Cold open, macro: a dusty '+t('gear','Pentax K1000')+' on the '+t('location','workbench')+'. Two mugs of coffee steam beside it.','Forty dollars. That\'s what this cost me at a flea market. The meter\'s dead, the seals are gone, and the shutter sticks.'],['Maya sets the camera on a tripod by the window. Rain on the glass.','She says the light meter is the easy part. I don\'t believe her.'],[t('vfx','Title card')+' over a fast montage of the camera coming apart next to the '+t('prop','blue mug')+'. '+t('sound','intro sting')+' under it.','First problem: the seals. A new kit is nine dollars, and the rest is a toothpick and patience.'],['Medium shot, '+t('cast','Sam')+' at the '+t('location','workbench')+', '+t('gear','lav mic')+' under the collar. A coffee grinder hums in the kitchen behind him.','I keep the tripod low for this part, so you can see every crumb of old foam.']].map(function(r,i){return {id:'r'+(i+1),visualText:r[0],audioText:r[1]};}); F.openFile(new File([JSON.stringify({schema:5,title:'Try this',paragraphsDecided:true,productionTags:items,rows:rows,comments:[]})],'try-this.splitpage')); return true; })()
+wait F.state().title === 'Try this' && document.querySelectorAll('#rows .row').length === 4
+eval (function(){ window.v=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.a=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.audio-cell .cell-editable');}; window.pick=function(el,word){var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);var t;el.focus();while((t=w.nextNode())){var i=t.data.indexOf(word);if(i>=0&&!t.parentElement.closest('.tag-anchor')){var r=document.createRange();r.setStart(t,i);r.setEnd(t,i+word.length);getSelection().removeAllRanges();getSelection().addRange(r);return getSelection().toString();}}return null;}; window.field=function(){return document.querySelector('.tag-field');}; window.input=function(){return document.querySelector('.tag-field-input');}; window.top0=function(){return document.querySelector('.tag-field-row[data-index="0"]');}; window.toast=function(text){return Array.from(document.querySelectorAll('#toast-host .toast')).some(function(t){return t.textContent.indexOf(text)!==-1;});}; window.snap=function(){return JSON.stringify(F.state().rows);}; return true; })()
+
+eval pick(v(0),'mugs')
+click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
+wait field() !== null
+expect document.activeElement === input() && input().value === 'mugs' && input().selectionStart === 0 && input().selectionEnd === 4
+expect Array.from(document.querySelectorAll('.tag-field-row .tag-sample')).some(function(s){return s.textContent==='blue mug';})
+press mug
+wait top0().querySelector('.tag-field-old') !== null
+expect top0().querySelector('.tag-field-old').textContent === 'mugs' && top0().querySelector('.tag-sample').textContent === 'blue mug'
+expect document.querySelector('.tag-field-outcome').textContent.indexOf('The script will read') !== -1
+shot 325-field-rewrite-light
+eval document.documentElement.setAttribute('data-theme','dark')
+shot 325-field-rewrite-dark
+eval document.documentElement.setAttribute('data-theme','light')
+key Enter
+wait field() === null
+expect v(0).querySelector('[data-tag-cat="prop"]').textContent === 'blue mug' && v(0).textContent.indexOf('Two blue mug of coffee') !== -1
+key ctrl KeyZ
+wait F.state().rows[0].visualText.indexOf('Two mugs of coffee') !== -1
+expect v(0).querySelector('[data-tag-cat="prop"]') === null
+
+eval pick(v(1),'tripod')
+click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
+wait field() !== null
+expect top0().querySelector('.tag-sample').textContent === 'tripod' && top0().classList.contains('is-on')
+expect !document.querySelector('.tag-field-all').hidden
+jsclick .tag-field-all input
+key Enter
+wait field() === null
+expect v(1).querySelector('[data-tag-cat="gear"][data-tag-name="tripod"]').textContent === 'tripod'
+expect a(3).querySelector('[data-tag-cat="gear"][data-tag-name="tripod"]').textContent === 'tripod'
+expect F.state().productionTags.filter(function(t){return t.cat==='gear'&&t.name.toLowerCase()==='tripod';}).length === 1
+
+eval pick(a(1),'She')
+click #rows .row:nth-of-type(2) .audio-cell button.tb-tag
+wait field() !== null
+press may
+wait document.querySelector('.tag-field-ghost span') !== null
+expect document.querySelector('.tag-field-ghost span').textContent === 'a Lopez'
+key Enter
+wait field() === null
+expect a(1).querySelector('[data-tag-cat="cast"]').textContent === 'Maya Lopez'
+expect F.state().rows[1].audioText.indexOf('Maya Lopez</span> says the light meter') !== -1
+
+eval pick(v(3),'coffee grinder')
+click #rows .row:nth-of-type(4) .visual-cell button.tb-tag
+wait field() !== null
+expect document.querySelector('.tag-field-empty').textContent === 'No item matches “coffee grinder”.'
+expect document.querySelector('.tag-field-new').classList.contains('is-on')
+expect document.querySelector('.tag-field-chip.is-picked').getAttribute('data-tag-cat') === 'cast'
+key Tab
+expect document.querySelector('.tag-field-chip.is-picked').getAttribute('data-tag-cat') !== 'cast'
+key shift Tab
+expect document.querySelector('.tag-field-chip.is-picked').getAttribute('data-tag-cat') === 'cast'
+shot 325-field-new-light
+eval document.documentElement.setAttribute('data-theme','dark')
+shot 325-field-new-dark
+eval document.documentElement.setAttribute('data-theme','light')
+click .tag-field .tag-field-chip[data-tag-cat="prop"]
+wait field() === null
+expect v(3).querySelector('[data-tag-cat="prop"][data-tag-name="coffee grinder"]').textContent === 'coffee grinder'
+
+eval pick(v(1),'Rain')
+key ctrl+shift KeyL
+wait field() !== null
+press rain
+wait top0() !== null && top0().querySelector('.tag-sample').textContent === 'rain on umbrella'
+expect top0().textContent.indexOf('words stay') !== -1
+key Enter
+wait field() === null
+expect v(1).querySelector('[data-tag-cat="sound"][data-tag-name="rain on umbrella"]').textContent === 'Rain'
+
+eval (function(){ window.before=snap(); return pick(a(0),'Forty'); })()
+click #rows .row:nth-of-type(1) .audio-cell button.tb-tag
+wait field() !== null
+key Escape
+wait field() === null
+expect snap() === window.before && getSelection().toString() === 'Forty'
+click #rows .row:nth-of-type(1) .audio-cell button.tb-tag
+wait field() !== null
+press Forty bucks
+mouse down ({x:5,y:5})
+mouse up ({x:5,y:5})
+wait field() === null
+expect snap() === window.before
+eval (function(){ var el=v(0); el.focus(); var tag=el.querySelector('[data-tag-cat="gear"]'); var r=document.createRange(); r.setStart(el.firstChild,el.firstChild.data.indexOf('dusty')); r.setEnd(tag.firstChild,6); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString(); })()
+click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
+wait toast('That selection touches an existing tag.')
+expect field() === null && snap() === window.before
+eval (function(){ var r=document.createRange(); var w=document.createTreeWalker(v(1),NodeFilter.SHOW_TEXT); r.setStart(v(0).lastChild,1); r.setEnd(w.nextNode(),4); v(0).focus(); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
+key ctrl+shift KeyL
+wait toast('A tag stays inside one box.')
+expect field() === null && snap() === window.before
+quit

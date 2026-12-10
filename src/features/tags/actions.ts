@@ -1,9 +1,9 @@
-import { openTagComposer } from "./production-tags.ts";
+import { TAG_REFUSAL_NOTICE } from "./plain-tags.ts";
 import type { Availability, ActionDefinition } from "../../application/actions.ts";
 import type { ScreenState } from "../../application/screen.ts";
 import { EVERY_OVERLAY, availableUnless, firstRefusal } from "../../application/screen.ts";
 import type { SidePanels } from "../../application/side-panels.ts";
-import type { PlainTagControl, TagCaretRefusal, TagPanelMount } from "./ports.ts";
+import type { PlainTagControl, TagPanelMount } from "./ports.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import { cleanMarks } from "../../core/text/runs.ts";
 
@@ -64,25 +64,42 @@ function opener(id: string, label: string, run: (input: unknown) => void): Actio
   };
 }
 
-const CARET_REFUSAL_NOTICE: Readonly<Record<TagCaretRefusal, string>> = {
-  audio: "Tags go in the Visual column. Put the cursor there, or select words to label.",
-  link: "A tag can't start inside a link. Move the cursor outside the link first.",
-  tag: "Select the tag and choose Edit tag first.",
-  "tag-selection": "Select complete tags, or words within an opened tag.",
-  open: "A tag is already open. Type its name and press Tab, or Esc to cancel.",
-  elsewhere: "Select the words you want to label first."
-};
+const SELECTED_WORDS_CELL = "#rows .cell-editable, .wr-flow-visual-text, #writer-doc .wr-beat";
+
+function selectedWordsCell(): HTMLElement | null {
+  const selection = window.getSelection();
+  const node = selection?.rangeCount ? selection.getRangeAt(0).startContainer : null;
+  const element = node ? (node.nodeType === 1 ? node as Element : node.parentElement) : null;
+  return element?.closest<HTMLElement>(SELECTED_WORDS_CELL) ?? null;
+}
 
 export function tagComposerActions(current: () => PlainTagControl | null, notices: Pick<NoticePort, "show">): ActionDefinition[] {
+  function openField(cell: HTMLElement | null): void {
+    const owner = current();
+    const refusal = owner && cell ? owner.openField(cell) : "elsewhere";
+    if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
+  }
   return [opener("tag-selection", "Tag selection", (input) => {
     if (typeof input === "object" && input !== null && "caret" in input) {
       if (!(input.caret instanceof HTMLElement)) throw new TypeError("tag-selection needs a caret cell");
       const marks = cleanMarks("marks" in input ? input.marks : {}, false);
       const owner = current();
       const refusal = owner ? owner.openCategoryAtCaret(input.caret, marks) : "elsewhere";
-      if (refusal) notices.show(CARET_REFUSAL_NOTICE[refusal], "warn");
+      if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
       return;
     }
-    openTagComposer(fields("tag-selection", input, ["rowId", "field", "quotedText", "cellText"], ["from", "to"]) as Parameters<typeof openTagComposer>[0]);
-  })];
+    const cell = fields("tag-selection", input, []).cell;
+    if (!(cell instanceof HTMLElement)) throw new TypeError("tag-selection needs the cell of the selected words");
+    openField(cell);
+  }), {
+    id: "tag-selected-words",
+    label: "Tag the selected words",
+    group: "Edit",
+    icon: "i-tag",
+    keys: ["mod+shift+l"],
+    claimKeys: true,
+    words: "tag label prop location cast gear item selection",
+    availability: () => ({ enabled: current() !== null, visible: false }),
+    run: () => { openField(selectedWordsCell()); }
+  }];
 }

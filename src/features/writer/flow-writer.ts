@@ -272,7 +272,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
   }
 
   // why: a comment box takes the keyboard while it is open, so the caret goes back to where it was when it closes
-  const dialogs = ["comment-modal", "tag-modal"].map(id => root.ownerDocument.getElementById(id)).filter((element): element is HTMLElement => !!element);
+  const dialogs = ["comment-modal"].map(id => root.ownerDocument.getElementById(id)).filter((element): element is HTMLElement => !!element);
   const observer = new MutationObserver(() => {
     if (dialogs.every(dialog => dialog.hidden) && root.isConnected && isCurrent()) surface.focusBack();
   });

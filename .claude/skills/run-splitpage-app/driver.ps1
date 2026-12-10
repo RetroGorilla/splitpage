@@ -1,4 +1,4 @@
-<#
+﻿<#
   Splitpage driver - serves the app on http://localhost:<Port>/ and drives
   headless Edge over the Chrome DevTools Protocol.
 
@@ -557,6 +557,7 @@ $KeyMap = @{
   KeyO      = @{ key = 'o';         code = 'KeyO';      vk = 79 }
   KeyE      = @{ key = 'e';         code = 'KeyE';      vk = 69 }
   KeyK      = @{ key = 'k';         code = 'KeyK';      vk = 75 }
+  KeyL      = @{ key = 'l';         code = 'KeyL';      vk = 76 }
   # the clipboard's own keys (#204: copy, cut and paste whole scenes)
   KeyC      = @{ key = 'c';         code = 'KeyC';      vk = 67 }
   KeyX      = @{ key = 'x';         code = 'KeyX';      vk = 88 }

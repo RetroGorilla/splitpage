@@ -23,8 +23,18 @@ function fixture(visualText = "Before  after", audioText = "Audio ") {
   undoOwner().flush();
   const cell = document.querySelector('#rows .visual-cell .cell-editable');
   const button = cell.closest(".field-wrap").querySelector(".tb-tag");
-  return { cell, button, modal: document.getElementById("tag-modal") };
+  return { cell, button };
 }
+
+function fieldShown() { return document.querySelector(".tag-field") !== null; }
+
+function fieldInput() { return document.querySelector(".tag-field .tag-field-input"); }
+
+function enterInField(init = {}) {
+  fieldInput().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", ...init }));
+}
+
+function tagFieldAs(category) { document.querySelector(`.tag-field .tag-field-chip[data-tag-cat="${category}"]`).click(); }
 
 function caret(cell, node, offset) {
   cell.focus();
@@ -65,16 +75,16 @@ function picker(cell) { return cell.closest(".field-wrap").querySelector(".tag-t
 function pickCategory(cell, category) { picker(cell).querySelector(`[data-tag-cat="${category}"]`).click(); }
 
 test("Tag at a Visual caret chooses a category and inserts one undoable open keyword at the saved position", () => {
-  const { cell, button, modal } = fixture();
+  const { cell, button } = fixture();
   caret(cell, cell.firstChild, 7);
   const before = undoOwner().sizes().undo;
   button.click();
-  assert.equal(modal.hidden, true);
+  assert.equal(fieldShown(), false);
   assert.equal(button.getAttribute("aria-expanded"), "true");
   assert.equal(document.activeElement, picker(cell).querySelector(".tag-toolbar-choice"));
   pickCategory(cell, "prop");
   assert.equal(button.getAttribute("aria-expanded"), "false");
-  assert.equal(modal.hidden, true);
+  assert.equal(fieldShown(), false);
   assert.equal(currentDocument().rows[0].visualText, "Before prop: after");
   assert.equal(currentPlainTags().isOpen(cell), true);
   const span = cell.querySelector(".plain-tag-keyword");
@@ -101,7 +111,7 @@ test("a repaint while choosing a category never inserts at a relocated caret", (
 
 for (const dismiss of ["Escape", "outside", "toggle"]) {
   test(`toolbar picker ${dismiss} dismisses without an edit and preserves focus intent`, () => {
-    const { cell, button, modal } = fixture();
+    const { cell, button } = fixture();
     caret(cell, cell.firstChild, 7);
     const before = JSON.stringify(currentDocument());
     const steps = undoOwner().sizes().undo;
@@ -109,7 +119,7 @@ for (const dismiss of ["Escape", "outside", "toggle"]) {
     if (dismiss === "Escape") key(document.activeElement, "Escape");
     else if (dismiss === "outside") document.getElementById("doc-title").focus();
     else button.click();
-    assert.equal(modal.hidden, true);
+    assert.equal(fieldShown(), false);
     assert.equal(button.getAttribute("aria-expanded"), "false");
     assert.equal(picker(cell).inert, true);
     if (dismiss === "outside") assert.equal(document.activeElement, document.getElementById("doc-title"));
@@ -188,11 +198,11 @@ for (const [label, html, node, offset, tail] of STUCK) {
     const plain = h.cell.textContent;
     const before = snapshot(h.cell);
     h.button.click();
-    assert.equal(h.modal.hidden, true);
+    assert.equal(fieldShown(), false);
     assert.equal(h.button.getAttribute("aria-expanded"), "true");
     pickCategory(h.cell, "prop");
     assert.equal(h.button.getAttribute("aria-expanded"), "false");
-    assert.equal(h.modal.hidden, true);
+    assert.equal(fieldShown(), false);
     assert.equal(currentPlainTags().isOpen(h.cell), true);
     assert.equal(h.cell.querySelector(".plain-tag-keyword").textContent, "");
     assert.equal(h.cell.querySelector(".plain-tag-keyword").nextSibling.data, "\u200b" + tail);
@@ -591,7 +601,7 @@ for (const [label, html, target, offset, audio, message] of [
     caret(cell, target ? container.firstChild : cell.firstChild || cell, offset);
     const before = currentDocument().rows[0].visualText;
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
-    assert.equal(h.modal.hidden, true);
+    assert.equal(fieldShown(), false);
     assert.equal(currentPlainTags().isOpen(), false);
     assert.equal(currentDocument().rows[0].visualText, before);
     assert.match(notice(), message);
@@ -600,24 +610,26 @@ for (const [label, html, target, offset, audio, message] of [
 }
 
 test("Tag says an open tag is in progress when one is already open", () => {
-  const { cell, button, modal } = fixture("Before ");
+  const { cell, button } = fixture("Before ");
   caret(cell, cell.firstChild, 7);
   button.click();
   pickCategory(cell, "prop");
   button.click();
-  assert.equal(modal.hidden, true);
+  assert.equal(fieldShown(), false);
   assert.match(notice(), /already open/);
 });
 
-test("a Visual selection is tagged directly from the toolbar in one undoable edit", () => {
-  const { cell, button, modal } = fixture("Lamp");
+test("a Visual selection is tagged from the toolbar's tag field in one undoable edit", () => {
+  const { cell, button } = fixture("Lamp");
   caret(cell, cell.firstChild, 0);
   window.getSelection().getRangeAt(0).setEnd(cell.firstChild, 4);
   button.click();
-  assert.equal(modal.hidden, true);
+  assert.equal(fieldShown(), true);
+  assert.equal(fieldInput().value, "Lamp");
   assert.equal(button.getAttribute("aria-expanded"), "true");
   const before = undoOwner().sizes().undo;
-  pickCategory(cell, "gear");
+  tagFieldAs("gear");
+  assert.equal(fieldShown(), false);
   assert.equal(button.getAttribute("aria-expanded"), "false");
   assert.match(currentDocument().rows[0].visualText, /data-tag-cat="gear" data-tag-name="Lamp"/);
   assert.equal(undoOwner().sizes().undo, before + 1);
@@ -631,7 +643,7 @@ test("the toolbar tags only the selected occurrence and preserves its formatting
   caret(cell, text, 0);
   window.getSelection().getRangeAt(0).setEnd(text, 4);
   button.click();
-  pickCategory(cell, "prop");
+  tagFieldAs("prop");
   assert.equal(cell.querySelectorAll(".tag-anchor").length, 1);
   assert.equal(cell.querySelector(".tag-anchor strong").textContent, "Lamp");
   assert.equal(cell.textContent, "Lamp Lamp Lamp");
@@ -652,14 +664,18 @@ test("clicking back in the editor dismisses the picker and releases its arrow ke
   assert.equal(currentDocument().rows[0].visualText, "Before after");
 });
 
-test("formatting dismisses the category picker before changing the selected words", () => {
+test("formatting dismisses the tag field before changing the selected words", () => {
   const { cell, button } = fixture("Lamp");
   caret(cell, cell.firstChild, 0);
   window.getSelection().getRangeAt(0).setEnd(cell.firstChild, 4);
   button.click();
-  cell.closest(".field-wrap").querySelector('[data-cmd="bold"]').click();
+  assert.equal(fieldShown(), true);
+  const bold = cell.closest(".field-wrap").querySelector('[data-cmd="bold"]');
+  bold.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  bold.click();
+  assert.equal(fieldShown(), false);
   assert.equal(button.getAttribute("aria-expanded"), "false");
-  assert.equal(picker(cell).inert, true);
+  assert.equal(cell.closest(".field-wrap").classList.contains("is-tagging"), false);
   assert.equal(currentDocument().rows[0].visualText, "<strong>Lamp</strong>");
 });
 
@@ -692,8 +708,7 @@ function labelAudioSelection(audioText, pick) {
   window.getSelection().getRangeAt(0).setEnd(node, to);
   const before = undoOwner().sizes().undo;
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
-  assert.equal(document.getElementById("tag-modal").hidden, false);
-  document.getElementById("tag-apply").click();
+  if (fieldShown()) enterInField();
   return { html: currentDocument().rows[0].audioText, steps: undoOwner().sizes().undo - before };
 }
 
@@ -702,7 +717,7 @@ test("Audio: labelling a linked word never labels a later plain mention of it", 
   const { html, steps } = labelAudioSelection(audio, (cell) => [cell.querySelector("a").firstChild, 0, 3]);
   assert.doesNotMatch(html, /tag-anchor/);
   assert.equal(steps, 0);
-  assert.match(notice(), /Could not find that text any more\./);
+  assert.match(notice(), /A tag can't start inside a link\./);
 });
 
 test("Audio: labelling part of a word never labels a later whole word", () => {
@@ -811,10 +826,10 @@ function selectSpan(cell, span) {
 function openTagOn(cell, span) {
   selectSpan(cell, span);
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
-  assert.equal(document.getElementById("tag-modal").hidden, false);
+  assert.equal(fieldShown(), true);
 }
 
-test("Audio: undoing an edit while the tag box is open labels nothing", () => {
+test("Audio: undoing an edit while the tag field is open labels nothing", () => {
   audioRows([["r1", "mug mug mug"]]);
   const cell = audioCell();
   caret(cell, cell.firstChild, 0);
@@ -822,28 +837,24 @@ test("Audio: undoing an edit while the tag box is open labels nothing", () => {
   undoOwner().flush();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
   openTagOn(cell, wordSpans(cell, "mug")[2]);
-  const apply = document.getElementById("tag-apply");
-  apply.focus();
-  while (currentDocument().rows[0].audioText !== "mug mug mug" && undoOwner().sizes().undo) {
-    apply.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "z", ctrlKey: true }));
-  }
+  while (currentDocument().rows[0].audioText !== "mug mug mug" && undoOwner().sizes().undo) undoOwner().undo();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
-  assert.equal(document.getElementById("tag-modal").hidden, false);
+  assert.equal(fieldShown(), true);
   const steps = undoOwner().sizes().undo;
-  apply.click();
+  enterInField();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
   assert.equal(undoOwner().sizes().undo, steps);
   assert.match(notice(), /Could not find that text any more\./);
 });
 
-test("Audio: typing in the cell while the tag box is open labels nothing", () => {
+test("Audio: typing in the cell while the tag field is open labels nothing", () => {
   audioRows([["r1", "mug mug mug"]]);
   const cell = audioCell();
   openTagOn(cell, wordSpans(cell, "mug")[1]);
   caret(cell, cell.firstChild, 0);
   type(cell, "mug ");
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
-  document.getElementById("tag-apply").click();
+  enterInField();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
   assert.match(notice(), /Could not find that text any more\./);
 });
@@ -856,9 +867,9 @@ for (const where of ["another beat's Audio", "the same beat's Visual"]) {
     const other = where === "the same beat's Visual" ? document.querySelector('#rows .row[data-id="r1"] .visual-cell .cell-editable') : audioCell("r2");
     caret(other, other.firstChild || other, other.firstChild ? other.firstChild.nodeValue.length : 0);
     type(other, " x");
-    document.getElementById("tag-apply").click();
+    enterInField();
     assert.deepEqual(labelled(currentDocument().rows[0].audioText), [[4, 7]]);
-    assert.doesNotMatch(notice(), /Could not find/);
+    assert.doesNotMatch(notice(), /Could not find|Those words changed/);
   });
 }
 
@@ -874,7 +885,7 @@ for (const [name, audio, pick] of [
     const spans = wordSpans(cell, "mug");
     openTagOn(cell, spans[pick]);
     const steps = undoOwner().sizes().undo;
-    document.getElementById("tag-apply").click();
+    enterInField();
     const html = currentDocument().rows[0].audioText;
     assert.deepEqual(labelled(html), [[spans[pick].from, spans[pick].to]]);
     assert.equal(undoOwner().sizes().undo, steps + 1);
@@ -922,9 +933,11 @@ test("Audio: a generated whole-word selection is labelled exactly where it is, o
     const spans = round < 40 ? wordSpans(cell, target) : storedWordSpans(cell, target);
     const span = pick(spans);
     const linked = !!span.node.parentElement.closest("a");
-    openTagOn(cell, span);
+    selectSpan(cell, span);
     const steps = undoOwner().sizes().undo;
-    document.getElementById("tag-apply").click();
+    cell.closest(".field-wrap").querySelector(".tb-tag").click();
+    assert.equal(fieldShown(), !linked, `round ${round}: ${audio}`);
+    if (!linked) enterInField();
     assert.deepEqual(labelled(currentDocument().rows[0].audioText), linked ? [] : [[span.from, span.to]], `round ${round}: ${audio}`);
     assert.equal(undoOwner().sizes().undo, steps + (linked ? 0 : 1), `round ${round}: ${audio}`);
   }
@@ -938,19 +951,19 @@ for (const [what, audio] of [["five newlines", "mug\n\n\n\n\nmug mug"], ["four c
     assert.equal(cell.firstChild.nodeValue.slice(8, 11), "mug");
     openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
     const steps = undoOwner().sizes().undo;
-    document.getElementById("tag-apply").click();
+    enterInField();
     assert.match(currentDocument().rows[0].audioText, /^mug[^<a-z]+<span class="tag-anchor"[^>]*>mug<\/span> mug$/);
     assert.equal(undoOwner().sizes().undo, steps + 1);
-    assert.doesNotMatch(notice(), /Could not find/);
+    assert.doesNotMatch(notice(), /Could not find|Those words changed/);
   });
 
-  test(`Audio: with ${what} before the selection, Tag then Cancel leaves the saved cell as it was`, () => {
+  test(`Audio: with ${what} before the selection, Tag then Esc leaves the saved cell as it was`, () => {
     audioRows([["r1", audio]]);
     const cell = audioCell();
     const sizes = undoOwner().sizes();
     openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
-    document.getElementById("tag-cancel").click();
-    assert.equal(document.getElementById("tag-modal").hidden, true);
+    key(fieldInput(), "Escape");
+    assert.equal(fieldShown(), false);
     assert.equal(currentDocument().rows[0].audioText, audio);
     assert.deepEqual(undoOwner().sizes(), sizes);
   });
@@ -980,11 +993,11 @@ for (const route of ["directly", "through redo"]) {
       assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> mug mug$/);
     }
     const steps = undoOwner().sizes().undo;
-    document.getElementById("tag-apply").click();
+    enterInField();
     assert.deepEqual(labelled(currentDocument().rows[0].audioText), [[4, 7]]);
     assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> /);
     assert.equal(undoOwner().sizes().undo, steps + 1);
-    assert.doesNotMatch(notice(), /Could not find/);
+    assert.doesNotMatch(notice(), /Could not find|Those words changed/);
   });
 }
 
@@ -998,7 +1011,7 @@ test("Audio: typing after the selection while the tag box is open labels nothing
   const typed = currentDocument().rows[0].audioText;
   assert.equal(typed, "mug mug mug x");
   const steps = undoOwner().sizes().undo;
-  document.getElementById("tag-apply").click();
+  enterInField();
   assert.equal(currentDocument().rows[0].audioText, typed);
   assert.equal(undoOwner().sizes().undo, steps);
   assert.match(notice(), /Could not find that text any more\./);

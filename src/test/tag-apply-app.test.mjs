@@ -64,18 +64,26 @@ function textAt(cell, words, nth = 0) {
   throw new Error("no " + words + " in " + cell.innerHTML);
 }
 
-function fillComposer(cat, name, all = false) {
-  assert.equal(document.getElementById("tag-modal").hidden, false);
-  document.getElementById("tag-name").value = name;
-  document.querySelector(`#tag-cats .tag-cat-btn[data-tag-cat="${cat}"]`).click();
-  document.getElementById("tag-all").checked = all;
-  document.getElementById("tag-apply").click();
+function tagField() { return document.querySelector(".tag-field"); }
+
+function fieldKey(key) {
+  tagField().querySelector(".tag-field-input").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+}
+
+function fillField(cat, name, all = false) {
+  assert.ok(tagField(), "the tag field is open");
+  const input = tagField().querySelector(".tag-field-input");
+  input.value = name;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  tagField().querySelector(".tag-field-all input").checked = all;
+  for (let i = 0; i < 8 && !tagField().querySelector(".tag-field-new.is-on"); i++) fieldKey("ArrowUp");
+  tagField().querySelector(`.tag-field-chip[data-tag-cat="${cat}"]`).click();
 }
 
 function applyIn(cell, [node, from, to], cat, name, all = false) {
   select(cell, node, from, to);
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
-  fillComposer(cat, name, all);
+  if (tagField()) fillField(cat, name, all);
 }
 
 function oneStep(act) {
@@ -165,7 +173,7 @@ test("bold on the first letter carries onto the written name; text outside the s
   window.getSelection().addRange(range);
   oneStep(() => {
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
-    fillComposer("prop", "kettle");
+    fillField("prop", "kettle");
   });
   const html = currentDocument().rows[0].audioText;
   assert.ok(html.startsWith("pour the "), html);
@@ -211,7 +219,7 @@ test("Label every matching mention leaves words that sit inside another tag alon
   ]);
 });
 
-test("a selection that includes a tag is refused before the box opens and writes nothing", () => {
+test("a selection around a whole tag opens the field and writes nothing before a pick", () => {
   load([["r1", "Maya " + span("location", "kitchen", "kitchen") + " now"]], [{ cat: "location", name: "kitchen" }]);
   const cell = audioCell();
   nothingWritten(() => {
@@ -219,8 +227,23 @@ test("a selection that includes a tag is refused before the box opens and writes
     const range = window.getSelection().getRangeAt(0);
     range.setEnd(cell.lastChild, 2);
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
-    assert.equal(document.getElementById("tag-modal").hidden, true);
+    assert.ok(tagField());
+    tagField().querySelector(".tag-field-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    assert.equal(tagField(), null);
   });
+});
+
+test("a selection that ends inside a tag is refused before the field opens and writes nothing", () => {
+  load([["r1", "Maya " + span("location", "kitchen", "kitchen") + " now"]], [{ cat: "location", name: "kitchen" }]);
+  const cell = audioCell();
+  nothingWritten(() => {
+    select(cell, cell.firstChild, 0, 4);
+    const range = window.getSelection().getRangeAt(0);
+    range.setEnd(cell.querySelector(".tag-anchor").firstChild, 3);
+    cell.closest(".field-wrap").querySelector(".tb-tag").click();
+    assert.equal(tagField(), null);
+  });
+  assert.match(notice(), /That selection touches an existing tag\./);
 });
 
 test("Find's Tag all as names the item after the search words, so each match keeps its words, in one undo step", () => {
@@ -258,7 +281,7 @@ for (const [what, audio] of [["five newlines", "mug\n\n\n\n\nmug mug"], ["four c
     select(cell, cell.firstChild, 9, 11);
     nothingWritten(() => {
       cell.closest(".field-wrap").querySelector(".tb-tag").click();
-      fillComposer("prop", "kettle");
+      fillField("prop", "kettle");
     });
     assert.match(notice(), /Could not find that text any more\./);
   });
@@ -268,7 +291,8 @@ test("a refused label after a linked word writes nothing and keeps the history",
   load([["r1", 'Call Bob. Then <a href="https://example.com">Bob</a> again. Bob']]);
   const cell = audioCell();
   nothingWritten(() => applyIn(cell, [cell.querySelector("a").firstChild, 0, 3], "cast", "Robert"));
-  assert.match(notice(), /Could not find that text any more\./);
+  assert.equal(tagField(), null);
+  assert.match(notice(), /A tag can't start inside a link\./);
 });
 
 test("Writer narration: tagging words as a differently named Prop writes the item's spelling in one undo step", () => {
@@ -282,7 +306,7 @@ test("Writer narration: tagging words as a differently named Prop writes the ite
       select(beat, node, from, to);
       document.dispatchEvent(new window.Event("selectionchange"));
       document.querySelector('.writer-bar .wr-fmt[data-cmd="tag"]').click();
-      fillComposer("prop", "blue mug");
+      fillField("prop", "blue mug");
     });
     assert.deepEqual(labels(currentDocument().rows[0].audioText), [["prop", "blue mug", "blue mug"]]);
   } finally { closeWriter(); }
@@ -293,8 +317,9 @@ const LONG = Array(7).fill("brass kettle").join(" ");
 function refusedLong(act) {
   nothingWritten(act);
   assert.match(notice(), /That is too long to be a tag's name\./);
-  assert.equal(document.getElementById("tag-modal").hidden, false, "the box stays open");
-  document.getElementById("tag-cancel").click();
+  assert.ok(tagField(), "the field stays open");
+  fieldKey("Escape");
+  assert.equal(tagField(), null);
 }
 
 test("tagging Audio words longer than a name as a Prop is refused, writes nothing and adds no undo entry", () => {
@@ -315,7 +340,7 @@ test("Writer narration: words longer than a name are refused as a Cast label and
       select(beat, node, from, to);
       document.dispatchEvent(new window.Event("selectionchange"));
       document.querySelector('.writer-bar .wr-fmt[data-cmd="tag"]').click();
-      fillComposer("cast", LONG);
+      fillField("cast", LONG);
     });
   } finally { closeWriter(); }
 });
@@ -394,13 +419,13 @@ test("a wrap symbol tags the typed words and joins an item of another case witho
   assert.deepEqual(currentDocument().productionTags.map((t) => t.name), ["Blue mug"]);
 });
 
-test("the Visual column's category picker names the item after the selected words, so nothing is rewritten", () => {
+test("the Visual column's tag field joins the item of the same name on an untouched Enter, so nothing is rewritten", () => {
   load([["r1", "", "Wide on the cup"]], [{ cat: "prop", name: "Cup" }]);
   const cell = visualCell();
   oneStep(() => {
     select(cell, cell.firstChild, 12, 15);
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
-    cell.closest(".field-wrap").querySelector('.tag-toolbar-picker [data-tag-cat="prop"]').click();
+    fieldKey("Enter");
   });
   assert.deepEqual(labels(currentDocument().rows[0].visualText), [["prop", "Cup", "cup"]]);
 });

@@ -8,14 +8,12 @@ type Realm = Window & typeof globalThis;
 const targets: Record<string, readonly string[]> = {
   "production-list": ["pointerdown", "pointermove", "pointerup", "pointercancel", "click/C", "contextmenu"],
   "tag-ghost": ["pointerdown"], "tag-open-hint": ["pointerdown"],
-  window: ["scroll/C", "resize", "scroll/C", "resize", "scroll/C", "resize", "keydown"],
+  window: ["scroll/C", "resize", "scroll/C", "resize", "scroll/C", "resize"],
   "tag-suggest": ["mousedown", "click"], "btn-production": [], "production-close": ["click"],
   "production-panel": ["click", "keydown", "change", "input", "focusout", "keydown", "change"],
   "btn-gear": ["click"], "gear-close": ["click"],
   "gear-panel": ["click", "keydown", "change", "input", "focusout"],
-  "gear-modes": ["click"], "gear-quickadd-save": ["click"],
-  "tag-modal": ["click", "click"], "tag-close": ["click"], "tag-cancel": ["click"],
-  "tag-apply": ["click"], "tag-name": ["keydown"]
+  "gear-modes": ["click"], "gear-quickadd-save": ["click"]
 };
 
 function harness() {
@@ -23,7 +21,6 @@ function harness() {
   const doc = win.document;
   doc.body.innerHTML = Object.keys(targets).filter((id) => id !== "window").map((id) => '<div id="' + id + '"></div>').join("");
   const el = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement;
-  el("tag-modal").hidden = true;
   el("production-panel").append(el("production-list"));
   el("production-list").innerHTML = '<div class="tag-entity" data-key="prop:Hat"><button class="tag-entity-row"></button></div>';
   const anchor = doc.createElement("span");
@@ -49,13 +46,13 @@ function harness() {
     saveTagRename: (key, value) => { log("rename-save")(key, value); return key; }, addPersonForTag: (key, value) => { log("person-save")(key, value); return { changed: true, held: false }; },
     setRenaming: log("renaming"), renaming: () => null, setAddingPerson: (v) => { state.adding = v; log("adding")(v); },
     setTagOwner: log("owner"), setTagNotes: log("notes"), queueAutoSave: log("autosave"), sessionShared: () => false,
-    acceptTagGhost: log("ghost"), acceptUntaggedMention: log("suggest"), applyTag: log("apply"),
-    armBulkDelete: log("arm-bulk"), clearProductionSelection: log("clear"), closeTagComposer: log("close-composer"),
+    acceptTagGhost: log("ghost"), acceptUntaggedMention: log("suggest"),
+    armBulkDelete: log("arm-bulk"), clearProductionSelection: log("clear"),
     disarmBulkDelete: log("disarm-bulk"), hideTagGhost: log("hide-ghost"), hideUntaggedPrompt: log("hide-suggest"),
     bulkDeleteSelected: log("delete-bulk"), bulkAddPerson: log("bulk-person"), closeGearPanel: log("close-gear"),
     closeProductionPanel: log("close-production"), openProductionPanel: log("open-production"),
     renderGearList: log("gear-render"), applyGearQuickAdd: log("quickadd"), closePlainTag: log("close-plain"),
-    refreshPlainTag: log("refresh-plain"), tagAllMentions: log("mentions"), renderTagCategories: log("category"),
+    refreshPlainTag: log("refresh-plain"), tagAllMentions: log("mentions"),
     armPersonDelete: () => { calls.push("delete-person"); }, armRemoveTag: () => { calls.push("remove-tag"); },
     armDeleteTag: () => { calls.push("delete-tag"); }, selectedKeys: () => state.selected,
     plainTagOpen: () => true, bulkDeleteArmed: () => state.armed, isTouch: () => state.touch,
@@ -91,7 +88,7 @@ function harness() {
   return { win, doc, el, anchor, card, calls, state, pending, held, cleared, tick, ports, mount, fire, click };
 }
 
-test("tags: all 40 listeners behind the 54 ledger rows, less the Production button the flow segment now owns, are removed and remounted once, with phase and multiplicity", () => {
+test("tags: all 33 listeners behind the 54 ledger rows, less the Production button the flow segment now owns and the retired tag composer, are removed and remounted once, with phase and multiplicity", () => {
   const h = harness();
   const records = Object.entries(targets).map(([id, expected]) => {
     const target: EventTarget = id === "window" ? h.win : h.el(id);
@@ -105,7 +102,7 @@ test("tags: all 40 listeners behind the 54 ledger rows, less the Production butt
     return { id, expected, added, active };
   });
   let owner = h.mount();
-  assert.equal(records.reduce((n, r) => n + r.added.length, 0), 40);
+  assert.equal(records.reduce((n, r) => n + r.added.length, 0), 33);
   for (const r of records) assert.deepEqual(r.added, r.expected, r.id);
   owner.dispose();
   owner.dispose();
@@ -115,8 +112,8 @@ test("tags: all 40 listeners behind the 54 ledger rows, less the Production butt
     assert.deepEqual(r.added, [...r.expected, ...r.expected], r.id);
     assert.equal(r.active.length, r.expected.length, r.id);
   }
-  h.fire(h.el("tag-apply"), "click");
-  assert.equal(h.calls.filter((c) => c === "apply").length, 1);
+  h.fire(h.el("gear-quickadd-save"), "click");
+  assert.equal(h.calls.filter((c) => c === "quickadd").length, 1);
   owner.dispose();
   h.win.close();
 });
@@ -132,7 +129,7 @@ const branches: readonly [string, string][] = [
   ["tag-all-mentions", "mentions:prop:Hat"], ["tag-remove", "remove-tag"], ["tag-delete", "delete-tag"]
 ];
 
-test("tags: all 25 B rows retain one route after dispose and remount", () => {
+test("tags: all 24 B rows left after the tag composer retain one route after dispose and remount", () => {
   const h = harness();
   h.mount().dispose();
   const owner = h.mount();
@@ -153,10 +150,6 @@ test("tags: all 25 B rows retain one route after dispose and remount", () => {
   h.calls.length = 0;
   h.fire(h.el("production-modes").firstElementChild as Element, "click");
   assert.deepEqual(h.calls, ["root", "group:scene", "clear", "render"]);
-  h.el("tag-modal").innerHTML = '<div id="tag-cats"><button class="tag-cat-btn" data-tag-cat="cast"></button></div>';
-  h.calls.length = 0;
-  h.fire(h.el("tag-cats").firstElementChild as Element, "click");
-  assert.deepEqual(h.calls, ["root", "category:cast"]);
   owner.dispose();
   h.calls.length = 0;
   h.click('data-action="tag-delete"');
@@ -210,12 +203,9 @@ test("holding a finger inside inline prep notes does not start bulk selection", 
   h.win.close();
 });
 
-test("tags: delegation precedes backdrop, input Escape excludes selection clearing, captured scroll refreshes", () => {
+test("tags: input Escape excludes selection clearing, captured scroll refreshes", () => {
   const h = harness();
   const owner = h.mount();
-  h.fire(h.el("tag-modal"), "click");
-  assert.deepEqual(h.calls, ["root", "close-composer"]);
-  h.calls.length = 0;
   h.el("production-panel").insertAdjacentHTML("beforeend", '<input class="tag-rename-input" data-key="prop:Hat"><input id="bulk-person-input">');
   h.state.selected = ["prop:Hat"];
   h.calls.length = 0;
@@ -268,11 +258,11 @@ test("tags: disposal removes every listener newest first and silences retained c
   }
   const owner = h.mount();
   try {
-    assert.equal(added.length, 40);
+    assert.equal(added.length, 33);
     assert.deepEqual(added.filter((entry) => entry.options === true).map((entry) => [entry.target, entry.type]), [[h.el("production-list"), "click"], [h.win, "scroll"], [h.win, "scroll"], [h.win, "scroll"]]);
     owner.dispose();
     owner.dispose();
-    assert.equal(removed.length, 40);
+    assert.equal(removed.length, 33);
     assert.deepEqual(removed, [...added].reverse());
     h.calls.length = 0;
     for (const entry of added) {

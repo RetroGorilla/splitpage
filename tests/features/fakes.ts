@@ -733,3 +733,31 @@ export function fakeAnimations(window: Window, reduced = false) {
     clear: (): void => { played.length = 0; }
   };
 }
+
+export function fakeTagSelectionLabels(count = 0) {
+  const calls: { kind: "everywhere" | "occurrence"; words: string; cat: TagCategoryId; name: string; target?: TagOccurrenceTarget }[] = [];
+  const labels: TagSelectionLabels = {
+    count: () => count,
+    everywhere: (words, cat, name) => { calls.push({ kind: "everywhere", words, cat, name }); return count; },
+    occurrence: (target, cat, name) => { calls.push({ kind: "occurrence", words: target.words, cat, name, target }); return true; }
+  };
+  return { labels, calls };
+}
+
+export function fakeTagFieldPorts(items: readonly TagFieldItem[], accept = true) {
+  const applied: { pick: TagFieldPick; all: boolean }[] = [];
+  const closed: boolean[] = [];
+  let now = 0;
+  const ports: TagFieldPorts = {
+    items: () => items,
+    apply: (pick, all) => { applied.push({ pick, all }); return accept; },
+    close: (restore) => { closed.push(restore); },
+    memory: createTagFieldMemory(),
+    clock: () => ++now
+  };
+  return { ports, applied, closed };
+}
+import type { TagCategoryId } from "../../src/core/document/tags.ts";
+import type { TagOccurrenceTarget, TagSelectionLabels } from "../../src/features/tags/ports.ts";
+import { createTagFieldMemory } from "../../src/features/tags/tag-field.ts";
+import type { TagFieldItem, TagFieldPick, TagFieldPorts } from "../../src/features/tags/tag-field.ts";

@@ -72,12 +72,30 @@ export interface TagSheetPorts {
   readonly personColors: PersonColorLookup;
 }
 
+export interface TagOccurrenceTarget {
+  readonly rowId: string;
+  readonly field: string;
+  readonly words: string;
+  readonly cellText: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface TagSelectionLabels {
+  readonly count: (words: string) => number;
+  readonly everywhere: (words: string, cat: TagCategoryId, name: string) => number;
+  readonly occurrence: (target: TagOccurrenceTarget, cat: TagCategoryId, name: string) => boolean;
+}
+
 export interface PlainTagPorts {
   readonly panels: Pick<SidePanels, "closeIfOverlayingScript">;
   readonly document: Pick<DocumentReader, "current">;
   readonly cells: Pick<CellEditing<Element>, "edit" | "open">;
   readonly undo: Pick<UndoControl, "breakCoalescing">;
   readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom" | "inertBody" | "cleanPastedCell">;
+  readonly production: () => Pick<ProductionIndexOwner, "entries">;
+  readonly sharedCommands: SharedCommandGuard;
+  readonly labels: TagSelectionLabels;
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
     readonly commit: WholeFieldTextCommit["commit"];
@@ -113,11 +131,12 @@ export interface SharedTagDraftPorts<Anchor, Before> {
   }, landing: number, before: Before) => void;
 }
 
-export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "elsewhere";
+export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "elsewhere";
 
 export interface PlainTagControl {
   readonly mountEditing: () => () => void;
   readonly openCategoryAtCaret: (cellEl: HTMLElement, marks: Marks) => TagCaretRefusal | null;
+  readonly openField: (cellEl: HTMLElement) => TagCaretRefusal | null;
   readonly chooseCategory: (cat: string | null) => boolean;
   readonly cancelCategory: () => boolean;
   readonly maybeOpen: (e: { inputType?: string; data?: string | null }, cellEl: Element) => void;
