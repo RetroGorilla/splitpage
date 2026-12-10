@@ -26,7 +26,8 @@ import { personSwatchesHtml } from "./title-chrome.ts";
 import { getSavedAuthorName } from "../../application/comment-author.ts";
 import { connectWriter } from "./writer.ts";
 import { prompterControls } from "./prompter.ts";
-import { preferences } from "./preferences-owner.ts";
+import { notePreferenceChange, preferences } from "./preferences-owner.ts";
+import { preferenceKey } from "../../application/preferences/preferences.ts";
 import { setAutoSaveEnabled } from "./save-owners.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
@@ -63,6 +64,12 @@ function accountControls(): RelayAccountSettingsPort | undefined {
 
 function inactiveWriterSize(): void {}
 function writerSizePreference(): number | null { return preferences().writerSize(); }
+
+const prompterSwitches: SettingsPorts["prompter"] = {
+  mirror: (value) => { prompterControls()?.setPrompterMirror(value); },
+  flip: (value) => { prompterControls()?.setPrompterFlip(value); },
+  beatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); }
+};
 
 const settings = owned<SettingsMount>();
 
@@ -118,7 +125,7 @@ export function mountSettingsFeature(): SettingsMount {
       microphones,
       editor,
       identity: { name: () => getSavedAuthorName(preferences()), swatchesHtml: personSwatchesHtml },
-      prompter: { mirror: (value) => { prompterControls()?.setPrompterMirror(value); }, flip: (value) => { prompterControls()?.setPrompterFlip(value); }, beatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); } },
+      prompter: prompterSwitches,
       desktop: { running: presence.running, renderNotice: () => { updateControls()?.renderDesktopAppNotice(); } }
     };
     const mounted: SettingsMount = mountSettings(ports);
@@ -155,6 +162,9 @@ export function mountAppDataFeature(): AppDataMount {
       notices: portNotices,
       fileDelivery,
       preferences: appDataPreferences,
+      hideShot: setHideShotBeats,
+      prompter: prompterSwitches,
+      repaint: (name, value) => { notePreferenceChange({ key: preferenceKey(name), value }); },
       desktop: presence.running,
       launchFacts: launch,
       commentSorting: { choose: commentSorting.choose },

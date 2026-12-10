@@ -1,9 +1,12 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
+import { onPreferenceChange, preferences, viewFlags } from "../bootstrap/wiring/preferences-owner.ts";
 import { createTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "../application/preferences/table-column-layout.ts";
-import { brollView, commentSorting } from "../bootstrap/wiring/ports/preferences.ts";
+import { brollView, changes, commentSorting } from "../bootstrap/wiring/ports/preferences.ts";
+import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
+import { prompterControls } from "../bootstrap/wiring/prompter.ts";
+import { applyTagIcons, applyTheme } from "../features/settings/appearance.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { openProductionPanel, openGearPanel } from "../features/tags/panels.ts";
@@ -179,4 +182,101 @@ test("app data: comments sort validation and preservation of a local value stay 
     format: "splitpage-app-data", version: 1, history: { docs: [], older: [] }, prefs: { commentsSort: "recent" }
   }));
   assert.equal(preferences().commentsSort(), "position");
+});
+
+function resetVisibleSettings() {
+  localStorage.clear();
+  setHideShotBeats(false);
+  prompterControls()?.setPrompterMirror(false);
+  prompterControls()?.setPrompterFlip(false);
+  prompterControls()?.setPrompterBeatMode(false);
+  localStorage.clear();
+  applyTheme(window, "system");
+  applyTagIcons(window, false);
+}
+
+function listenForPreferenceNotices() {
+  const repainted = [];
+  const announced = [];
+  const stopRepainted = onPreferenceChange((change) => { repainted.push(preferences().nameOf(change.key)); });
+  const stopAnnounced = changes.onChange(({ name }) => { announced.push(name); }, { elsewhere: false });
+  return { repainted, announced, stop() { stopRepainted(); stopAnnounced(); } };
+}
+
+test("app data: imported visible settings take effect at once on a device that had none", async () => {
+  resetVisibleSettings();
+  const root = document.documentElement;
+  assert.equal(root.getAttribute("data-theme"), null);
+  assert.equal(root.hasAttribute("data-tag-icons"), false);
+  assert.equal(viewFlags().hideShot(), false);
+  const notices = listenForPreferenceNotices();
+  try {
+    const result = await window.__appDataTest.importText(JSON.stringify({
+      format: "splitpage-app-data", version: 1, history: { docs: [], older: [] },
+      prefs: {
+        theme: "dark", tagIcons: "1", clock: "24", personColor: "#73D4AC", commentAuthor: "Ada", hideShot: "1",
+        prompterMirror: "1", prompterFlip: "1", prompterSceneMode: "1", videoThumbs: "0", defaultWpm: "180",
+        rundownMin: "1", scriptScale: "1.5"
+      }
+    }));
+    assert.deepEqual([...result.prefs].sort(), ["clock", "commentAuthor", "defaultWpm", "hideShot", "personColor", "prompterFlip",
+      "prompterMirror", "prompterSceneMode", "rundownMin", "scriptScale", "tagIcons", "theme", "videoThumbs"]);
+    assert.equal(root.getAttribute("data-theme"), "dark");
+    assert.equal(root.hasAttribute("data-tag-icons"), true);
+    assert.equal(viewFlags().hideShot(), true);
+    assert.equal(document.getElementById("prompter-scroll").classList.contains("mirror"), true);
+    assert.equal(document.getElementById("prompter-scroll").classList.contains("flip"), true);
+    assert.equal(document.getElementById("pp-scene-mode").getAttribute("aria-pressed"), "true");
+    assert.equal(document.getElementById("identity-name").textContent, "Ada");
+    for (const name of ["clock", "personColor", "commentAuthor"]) assert.ok(notices.repainted.includes(name), name);
+    assert.equal(preferences().videoThumbs(), false);
+    assert.equal(preferences().defaultWpm(), 180);
+  } finally {
+    notices.stop();
+    resetVisibleSettings();
+  }
+});
+
+test("app data: imported zoom and rundown are stored but wait for the next start", async () => {
+  resetVisibleSettings();
+  const scale = document.getElementById("root").style.getPropertyValue("--script-scale");
+  const notices = listenForPreferenceNotices();
+  try {
+    const result = await window.__appDataTest.importText(JSON.stringify({
+      format: "splitpage-app-data", version: 1, history: { docs: [], older: [] },
+      prefs: { theme: "dark", rundownMin: "1", scriptScale: "1.5" }
+    }));
+    assert.deepEqual(result.prefs, ["theme", "rundownMin", "scriptScale"]);
+    assert.equal(preferences().rundownMin(), true);
+    assert.equal(preferences().scriptScale(), 1.5);
+    assert.equal(document.getElementById("root").style.getPropertyValue("--script-scale"), scale);
+    for (const name of ["rundownMin", "scriptScale"]) {
+      assert.equal(notices.repainted.includes(name), false, name);
+      assert.equal(notices.announced.includes(name), false, name);
+    }
+  } finally {
+    notices.stop();
+    resetVisibleSettings();
+  }
+});
+
+test("app data: a setting already chosen on this device is not changed by an import", async () => {
+  resetVisibleSettings();
+  preferences().setTheme("light");
+  preferences().setHideShot(false);
+  preferences().setPrompterFlag("prompterMirror", false);
+  assert.equal(document.documentElement.getAttribute("data-theme"), "light");
+  try {
+    const result = await window.__appDataTest.importText(JSON.stringify({
+      format: "splitpage-app-data", version: 1, history: { docs: [], older: [] },
+      prefs: { theme: "dark", hideShot: "1", prompterMirror: "1" }
+    }));
+    assert.deepEqual(result.prefs, []);
+    assert.equal(document.documentElement.getAttribute("data-theme"), "light");
+    assert.equal(preferences().theme(), "light");
+    assert.equal(viewFlags().hideShot(), false);
+    assert.equal(document.getElementById("prompter-scroll").classList.contains("mirror"), false);
+  } finally {
+    resetVisibleSettings();
+  }
 });

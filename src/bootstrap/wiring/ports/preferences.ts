@@ -77,10 +77,14 @@ export const brollView: BrollView = {
   printView: (overrides) => brollViewOwner().printView(overrides)
 };
 
-export const appDataPreferences: Pick<Preferences, "appDataExport" | "appDataImport" | "commentsSort"> = {
+export const appDataPreferences: Pick<Preferences, "appDataExport" | "appDataImport" | "commentsSort" | "theme" | "tagIcons" | "hideShot" | "prompterFlag"> = {
   appDataExport: (extra) => preferences().appDataExport(extra),
   appDataImport: (incoming, extra) => preferences().appDataImport(incoming, extra),
-  commentsSort: () => preferences().commentsSort()
+  commentsSort: () => preferences().commentsSort(),
+  theme: () => preferences().theme(),
+  tagIcons: () => preferences().tagIcons(),
+  hideShot: () => preferences().hideShot(),
+  prompterFlag: (name) => preferences().prompterFlag(name)
 };
 
 export const attributionPreferences: Pick<Preferences, "commentAuthor" | "myColor"> = {

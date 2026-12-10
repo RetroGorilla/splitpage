@@ -95,7 +95,10 @@ interface AppDataHistoryImport {
 export interface AppDataPorts {
   readonly notices: Pick<NoticePort, "show" | "showAction">;
   readonly fileDelivery: FileDelivery;
-  readonly preferences: Pick<Preferences, "appDataExport" | "appDataImport" | "commentsSort">;
+  readonly preferences: Pick<Preferences, "appDataExport" | "appDataImport" | "commentsSort" | "theme" | "tagIcons" | "hideShot" | "prompterFlag">;
+  readonly hideShot: (on: boolean) => void;
+  readonly prompter: SettingsPorts["prompter"];
+  readonly repaint: (name: PreferenceName, value: string | null) => void;
   readonly desktop: () => boolean;
   readonly launchFacts: Pick<LaunchFacts, "appVersion">;
   readonly commentSorting: Pick<CommentSorting, "choose">;
