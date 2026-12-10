@@ -117,7 +117,7 @@ test("a release stage following a test stage keeps collaboration and removes the
   const releaseHelp = read(join(app, "help.md"));
   assert.match(releaseHelp, /^## Collaboration$/m);
   assert.match(releaseHelp, /collaboration\/relay-setup\.md/);
-  assert.match(releaseHelp, /^## Installing and updating$/m);
+  assert.match(releaseHelp, /^## Quick start$/m);
   const release = read(join(app, "index.html"));
   const releasePreload = read(join(variant, "preload.js"));
   const preload = read(join(desktop, "preload.js"));
