@@ -24,3 +24,33 @@ expect document.getElementById('doc-title').value == Harbour films
 eval (function(){ var t = document.getElementById('writer-title'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); return document.title; })()
 expect !document.getElementById('writer').hidden
 expect document.title == Splitpage
+
+# --- an empty title shows a grey "Untitled Script" placeholder, display only (2026-12-09)
+expect document.getElementById('writer-title').matches(':placeholder-shown')
+expect document.getElementById('writer-title').placeholder == Untitled Script
+expect (function(){ var p = document.createElement('span'); p.style.color = 'var(--text-faint)'; document.body.appendChild(p); var want = getComputedStyle(p).color; p.remove(); return ['writer-title', 'doc-title'].every(function (id) { return getComputedStyle(document.getElementById(id), '::placeholder').color === want; }); })()
+expect window.__splitpageFormats.state().title === ''
+expect JSON.parse(window.__splitpageFormats.buildSplitpage(window.__splitpageFormats.state())).title === ''
+expect window.__splitpageFormats.buildSplitpage(window.__splitpageFormats.state()).indexOf('Untitled Script') === -1
+expect document.getElementById('writer-title').getAttribute('aria-label') == Script title
+press N
+sleep 200
+expect !document.getElementById('writer-title').matches(':placeholder-shown')
+expect window.__splitpageFormats.state().title == N
+key Backspace
+sleep 200
+expect document.getElementById('writer-title').matches(':placeholder-shown')
+expect window.__splitpageFormats.state().title === ''
+jsclick #wr-close
+wait document.getElementById('writer').hidden
+expect document.getElementById('doc-title').matches(':placeholder-shown')
+expect document.getElementById('doc-title').placeholder == Untitled Script
+eval (function(){ var t = document.getElementById('doc-title'); t.focus(); return document.activeElement === t; })()
+press M
+sleep 200
+expect !document.getElementById('doc-title').matches(':placeholder-shown')
+key Backspace
+sleep 200
+expect document.getElementById('doc-title').matches(':placeholder-shown')
+eval (function(){ var t = document.getElementById('doc-title'); t.select(); return String(window.getSelection()) + '|' + t.value.substring(t.selectionStart, t.selectionEnd); })()
+expect document.getElementById('doc-title').value === ''
