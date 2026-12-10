@@ -564,6 +564,57 @@ One case reads higher in both runs: short new scene, 19.6 to 21.1 ms here (+1.5 
 
 The 5-round run also showed short split open tag spaces at 7.5 to 9.9 ms, with the head median above every base run. It did not repeat: 8.3 to 9 ms here, with base runs from 5.5 to 13 ms and head runs from 3.5 to 9.9 ms, and the long fixture reads 3.6 to 3.7 ms. `Range.getClientRects` calls per run are the same in base and head, apart from a few runs that read 82 instead of 80 on the short open tag spaces cases (four head runs here; one base and one head run in the 5-round run). The watch items from earlier batches stay closed: long undo is flat and the long exports stay between 2.6 and 6.1 ms.
 
+## Tag field, typed tag list and caret toolbar batch of 2026-12-09 and 2026-12-10, 226988657 to 2852b9845
+
+Recorded 2026-12-10 on the Windows PC with Node 24.22.1 by `node tools/perf-ab.mjs 226988657 2852b9845 --only short,long --rounds 5`, with smoke.lock and perf.lock held by this run. Base `226988657` is main just before #2059; head `2852b9845` is main after #2093. On the typing, editing and undo path the range brings #2059 (Edit tag, with a prepare step before every standalone command), #2077 (Edit tag in shared scripts), #2080 (title undo by word), #2085 (tag field), #2091 (Tag picks the word at the caret), #2088 (formatting toolbar at the caret, placed again on `selectionchange`, scroll and resize), #2092 (the typed tag list for wrap symbols, which ranks and places the list on every keystroke inside an open wrap), #2094 (the scroll handler with an open typed list) and #2093 (tag field in shared Visual). The PC was quiet: the processor read 0 to 4% before and after each run and no other test ran. Limits are the ones the 2026-11-08 batch used.
+
+### Input latency, median of 5 rounds (ms)
+
+| Case | Base p50 | Head p50 | Base p95 | Head p95 | Limit |
+| --- | --- | --- | --- | --- | --- |
+| short typing | 2.6 | 2.6 | 15.3 | 16.3 | 8 |
+| long typing | 2.5 | 2.8 | 15.5 | 16.9 | 8 |
+| short new scene | 18.1 | 17.9 | 20.7 | 21.6 | 65 |
+| long new scene | 21.7 | 33.3 | 34.5 | 34.8 | 65 |
+| short undo the delete | 15.7 | 15.3 | 15.7 | 15.3 | 45 |
+| long undo the delete | 37.5 | 38.5 | 37.5 | 38.5 | 70 |
+
+The undo rows have one key, so p95 equals p50. The other cases moved between -10% and +72.7% at p50 on base values of 0.5 to 16 ms. The largest rise is long split open tag spaces, 3.3 to 5.7 ms; the largest fall among the latency cases is short split open tag spaces, 12 to 10.8 ms. Limits apply to the p50.
+
+`Range.getClientRects` calls per run are the same in base and head except three cases, where only the head reads them: short typing and long typing 2 each, short new scene 53 to 54 and long new scene 91 to 93. They come from the caret toolbar's placement on `selectionchange` (#2088).
+
+### Wrap-symbol typing and caret movement (extra measurement, ms)
+
+The recorder's cases do not type inside a wrap symbol or move the caret with the arrow keys, so a local script in the same style (the recorder's probe, the driver, one real key event every 60 ms, latency from key-down to the frame after it) measured them on the long demo. It is not committed. It ran on six builds in turn, five rounds each, under the same locks, with the build before and after #2088 and #2092 to find where a change came in. Each run types `[pentax k100` (a prefix of an existing Prop) and `[blue tin cup` (no match) in three Visual cells each, presses Left 15 times and Right 15 times in three audio cells, and Down 10 times and Up 10 times in two. A second script reran the long typing and long split open tag cases on the same six builds and timed each arrow key's frame and `selectionchange`. The figures are the median of the five runs' p50 and p95.
+
+| Case | Base `226988657` | Before #2088 `f7afe80dc` | #2088 `317a46717` | Before #2092 `108564c0d` | #2092 `e7a8d1a4a` | Head `2852b9845` |
+| --- | --- | --- | --- | --- | --- | --- |
+| wrap, matching prefix (36 keys) | 3.1 / 4.2 | 3.4 / 7.3 | 3.1 / 4.6 | 3.2 / 6.8 | 4.1 / 8 | 3.9 / 7.2 |
+| wrap, no match (39 keys) | 2.4 / 3.4 | 2.6 / 3.7 | 2.5 / 3.3 | 2.6 / 3.5 | 3.3 / 4.6 | 3.4 / 4.7 |
+| arrow Left and Right (90 keys) | 1.3 / 1.7 | 1.3 / 1.7 | 1.9 / 16.4 | 2.5 / 16.1 | 2.4 / 16.2 | 3.1 / 15.8 |
+| arrow Down and Up (40 keys) | 1.3 / 1.7 | 1.3 / 1.7 | 2 / 16.2 | 2.9 / 15.8 | 1.9 / 15.7 | 2.3 / 15.9 |
+| arrow Left and Right, second script (30 keys) | 1.4 / 1.7 | 1.4 / 1.8 | 5.8 / 16.5 | 4 / 16.6 | 6 / 17.1 | 3.8 / 16.7 |
+| long new scene (5 keys) | 34.2 / 34.5 | 33.9 / 34.7 | 33.7 / 35.2 | 34.3 / 35.4 | 33.9 / 34.7 | 33.8 / 34.6 |
+| long typing, second script (56 keys) | 2.6 / 15.9 | 2.6 / 15.5 | 2.6 / 17 | 2.6 / 17 | 2.6 / 16.4 | 2.7 / 16.1 |
+| long split open tag spaces, second script | 3.7 / 16.9 | 6.4 / 18 | 3.7 / 17.5 | 5.3 / 18.8 | 3.5 / 18.1 | 4.5 / 17.8 |
+
+Each cell is p50 / p95. The script also wrapped the layout reads (`getClientRects`, `getBoundingClientRect`, `offsetWidth` and `offsetHeight`, `getComputedStyle`) to count them and time the work done inside them.
+
+### Reading it
+
+The standard cases show no slowdown beyond their spread, and every head p50 is well inside its limit (the closest is long undo, 38.5 ms against 70). Typing p50 is flat at short (2.6 to 2.6 ms). Long typing reads +0.3 ms (2.5 to 2.8 ms; base runs 2.4 to 2.7, head 2.6 to 2.9), and the second script's rerun on six builds reads 2.6 to 2.7 ms with no step at any merge. The two typing reads per run in the head come from placing the caret and pressing End before the first character, which the case counts; `place()` returns early while typing, so no layout is read per keystroke. Undo is flat, and short new scene, the watch item of the 2026-12-09 batch, reads 18.1 to 17.9 ms.
+
+Long new scene reads 21.7 to 33.3 ms at p50, but the case has two modes, about 21.5 ms and about 33.5 ms, a frame apart. Three base runs fell in the low mode and two in the high one (21.4 to 33.8 ms), and four head runs in the high mode (22.8 to 34.7 ms). The extra script's five rounds on each of the six builds read 33.7 to 34.3 ms with no step, so the median moved between modes and the case is not called slower. It stays a watch item. #2088 adds about 85 `Range.getClientRects` calls per run here, with 14 to 16 ms spent inside them over 5 new scenes and 5 caret placements: the toolbar forces a layout in the `selectionchange` after the redraw. The latency does not show it.
+
+Long split open tag spaces (3.3 to 5.7 ms in the standard run, every head run above every base run) did not repeat. In the second script its runs spread widely on every build (base 3.3 to 6.7 ms, head 3.1 to 9.3 ms), and the medians go up and down along the range (3.7, 6.4, 3.7, 5.3, 3.5, 4.5 ms). That rerun is rough: it counted 20 or 27 keys per run, because the quickly pressed `prop:` keys sometimes landed after the counter was reset. Long writer open tag spaces (8.6 to 10.4 ms) and short writer open tag name (3.8 to 5.3 ms) sit inside their base runs (6.4 to 9.5 and 2.5 to 6.5 ms).
+
+Two changes outside the recorder's cases are real:
+
+- Arrow keys, from #2088. Before it, every run read 1.2 to 1.4 ms at p50 and at most 2.1 ms at p95. From #2088 on, every run reads 14.1 to 18 ms at p95 and 1.6 to 8 ms at p50. The work inside the toolbar's layout reads is about 1 ms per run of 90 keys, so script time is not the cost. The timing per key shows a wait instead: in about a third of arrow presses (46 to 50 of 150 per build from #2088 on, against 0 to 2 before it), the next animation frame and the end of the app's `selectionchange` handling come 13 to 17 ms after the key-down, one display frame, where before #2088 the frame followed within 1 ms. The only work this case gained is the toolbar moving with the caret on each `selectionchange` (`--caret-x` and `--caret-y` set in `place()`). The renderer was not traced, so why that move costs a frame is not established. The p50 stays under the typing limit of 8 ms. The p95 equals one frame on this headless setup; a visible display draws on its own frame clock, so what a writer feels may be less.
+- Typing inside an open wrap, from #2092. Every run after it reads above every run before it: a matching prefix 3.8 to 4.4 ms against 3 to 3.5 ms, no match 3.2 to 3.5 ms against 2.3 to 3.1 ms. That is +0.8 to +1 ms at p50, inside the 8 ms typing limit. The cost is the list's placement: `offsetWidth` and `offsetHeight` in `placeTypedList` force a layout on each keystroke, 31 ms inside `offsetWidth` per run of 36 keys against 3.8 to 6.3 ms before (about 0.7 ms a key), and 20.7 ms per 39 keys with no match against 0 (about 0.5 ms a key). The ranking itself is not visible in the time.
+
+Not measured: the Writer's typed list and toolbar, Visual typing in a shared script (#2077, #2093), the tag field (#2085, #2091) and the scroll handler with an open list (#2094), page scrolling, and title undo grouping (#2080).
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images`, all by default). Each round runs base then head, one browser at a time. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
