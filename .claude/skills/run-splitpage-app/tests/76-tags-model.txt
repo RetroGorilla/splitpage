@@ -112,7 +112,7 @@ expect cell(1, 'audio').querySelectorAll('.tag-anchor[data-tag-name="zebra"]').l
 press  [quokka crate
 wait document.getElementById('tag-ghost').classList.contains('is-visible')
 expect document.querySelector('#tag-ghost .tag-field-row.is-on').classList.contains('tag-field-new')
-key Tab
+key Enter
 sleep 300
 expect cell(1, 'audio').querySelector('.tag-anchor[data-tag-name="quokka crate"]').getAttribute('data-tag-cat') == prop
 expect reg('quokka crate')

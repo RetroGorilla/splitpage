@@ -398,7 +398,7 @@ function typedListHtml(g: TagGhostState) {
     ? 'Enter inserts <span class="tag-sample" data-tag-cat="' + g.cat + '">' + escapeHtml(on.item.name) + "</span> as " + label + "."
     : "Enter adds a new " + label + " <em>" + escapeHtml(on?.name ?? "") + "</em> and inserts it.";
   const close = (TAG_SHORTCUTS.find(function (r) { return r.cat === g.cat; }) as TagShortcut).close;
-  const keys = ["<kbd>↑</kbd><kbd>↓</kbd> choose", "<kbd>Enter</kbd> or <kbd>Tab</kbd> tag",
+  const keys = ["<kbd>↑</kbd><kbd>↓</kbd> choose", on?.kind === "item" ? "<kbd>Enter</kbd> or <kbd>Tab</kbd> tag" : "<kbd>Enter</kbd> tag",
     "<kbd>" + escapeHtml(close) + "</kbd> keep what you typed", "<kbd>Esc</kbd> close the list"];
   return '<ul class="tag-field-list" role="listbox">' + rows + '</ul><div class="tag-field-foot"><div class="tag-field-outcome">' + outcome +
     '</div><div class="tag-field-keys">' + keys.map(function (k) { return "<span>" + k + "</span>"; }).join("") + "</div></div>";
@@ -478,7 +478,9 @@ export function acceptTagGhost(index?: number) {
 export const tagGhostKeys: TypedTagListKeys = {
   move: moveTagGhost,
   accept: function () { return acceptTagGhost(); },
-  dismiss: dismissTagGhost
+  dismiss: dismissTagGhost,
+  highlightsItem: function () { return tagGhost?.rows[tagGhost.hi]?.kind === "item"; },
+  close: hideTagGhost
 };
 
 const UNTAGGED_HL = "splitpage-untagged";

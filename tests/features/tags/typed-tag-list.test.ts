@@ -89,8 +89,9 @@ function harness() {
       (row.classList.contains("tag-field-new") ? row.querySelector(".tag-field-name")?.textContent : row.querySelector(".tag-sample")?.textContent))
     : [];
   const stored = () => doc.rows[0]?.visualText ?? "";
+  const keys = () => [...list().querySelectorAll(".tag-field-keys span")].map(k => k.textContent).join("|");
   return {
-    cell, ran, type, press, rows, stored,
+    cell, ran, type, press, rows, stored, keys,
     dispose: () => { proto.getClientRects = rects; tags.dispose(); }
   };
 }
@@ -127,12 +128,44 @@ test("Tab tags with the highlighted name, and Enter on the New row tags exactly 
   const h = harness();
   try {
     h.type("Grab the [blu");
+    assert.equal(h.keys(), "↑↓ choose|Enter or Tab tag|] keep what you typed|Esc close the list");
     assert.equal(h.press("Tab").defaultPrevented, true);
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug"));
     h.type(" then [bluish lamp");
     assert.deepEqual(h.rows(), [">+New Prop “bluish lamp”"]);
     h.press("Enter");
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug") + " then " + tag("prop", "bluish lamp"));
+  } finally { h.dispose(); }
+});
+
+test("Tab on the New row adds no item, leaves the text, closes the list and is the editor's, as it was before the list", () => {
+  for (const reach of ["no match", "arrowed to it"]) {
+    const h = harness();
+    try {
+      h.type(reach === "no match" ? "Grab the [zeb" : "Grab the [blu");
+      if (reach === "arrowed to it") h.press("ArrowUp");
+      assert.match(h.rows().find(row => row.startsWith(">")) ?? "", /^>\+New Prop/, reach);
+      assert.equal(h.keys(), "↑↓ choose|Enter tag|] keep what you typed|Esc close the list", reach);
+      const html = h.cell.innerHTML, stored = h.stored(), ran = h.ran.length;
+      assert.equal(h.press("Tab").defaultPrevented, false, reach);
+      assert.deepEqual(h.rows(), [], reach);
+      assert.equal(h.cell.innerHTML, html, reach);
+      assert.equal(h.stored(), stored, reach);
+      assert.equal(h.ran.length, ran, reach);
+      assert.equal(h.press("Enter").defaultPrevented, false, reach + ": the closed list no longer takes Enter");
+      h.type("r");
+      assert.match(h.rows().at(-1) ?? "", /^>?\+New Prop/, reach + ": the next letter opens the list again");
+    } finally { h.dispose(); }
+  }
+});
+
+test("Enter on the New row still adds the item and tags it, wherever the highlight came from", () => {
+  const h = harness();
+  try {
+    h.type("Grab the [blu");
+    h.press("ArrowUp");
+    assert.equal(h.press("Enter").defaultPrevented, true);
+    assert.equal(h.stored(), "Grab the " + tag("prop", "blu"));
   } finally { h.dispose(); }
 });
 
