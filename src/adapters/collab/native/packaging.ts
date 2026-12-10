@@ -7,7 +7,7 @@ import {
 } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingEdit } from "../../../core/document/packaging.ts";
 import {
-  nativePackagingRecordsOf, nativePairFields, nativeThumbnailFields, nativeTitleFields, writeNativePackagingRecord
+  nativePackagingSeed, nativePairFields, nativeThumbnailFields, nativeTitleFields, writeNativePackagingRecord
 } from "./packaging-records.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, refuseRecord } from "./record-values.ts";
@@ -135,14 +135,14 @@ function fieldWrites(map: Y.Map<unknown>, before: Record<string, unknown>, after
   return writes;
 }
 
-function seed(root: Root, packaging: Packaging): void {
-  for (const group of nativePackagingRecordsOf(packaging)) {
-    let rank: string | null = null;
-    for (const [kind, id, fields] of group) {
-      rank = nativeRankBetween(rank, null);
-      writeNativePackagingRecord(root, sharedPackagingKey(kind, id), fields, rank);
-    }
+function pairCopies(root: Root, pair: { readonly thumb: string; readonly title: string } | undefined): Write[] {
+  const writes: Write[] = [];
+  for (const [key, map] of root) {
+    if (!pair || !key.startsWith("pair:") || !(map instanceof Y.Map) || map.get("removed") === true) continue;
+    if (decodeNativeValue(map.get("thumb"))?.value !== pair.thumb || decodeNativeValue(map.get("title"))?.value !== pair.title) continue;
+    writes.push(() => { map.set("removed", true); });
   }
+  return writes;
 }
 
 function plan(script: NativeScript, input: Input, before: Packaging | undefined, after: Packaging | undefined, created: string): Write[] | Result {
@@ -157,6 +157,8 @@ function plan(script: NativeScript, input: Input, before: Packaging | undefined,
   }
   const type = TARGETS[kind] as SharedPackagingKind, id = String(input.id), map = root.get(sharedPackagingKey(type, id));
   if (!(map instanceof Y.Map)) return refuseRecord("stored");
+  // why: concurrent adds of one pair show as one, so removing it must hide every copy or a hidden one reappears
+  if (kind === "removePair") return pairCopies(root, before?.pairs.find(pair => pair.id === id));
   if (REMOVALS.has(kind)) return [() => { map.set("removed", true); }];
   if (kind === "moveThumbnail" || kind === "moveTitle") {
     const slots = slotsOf(root, type, listOf(before, type).map(entry => entry.id));
@@ -182,7 +184,13 @@ export function changeNativePackaging(script: NativeScript, change: NativePackag
     const edit = editOf(input, created), next = edit && editPackaging(before, edit);
     if (!next) return RECORD_UNCHANGED;
     script.prepareWrite?.();
-    if (!root.size && before) script.doc.transact(() => { seed(root, before); }, SEED_ORIGIN);
+    if (!root.size && before) {
+      script.doc.transact(transaction => {
+        Y.applyUpdate(script.doc, nativePackagingSeed(before), SEED_ORIGIN);
+        // why: Yjs marks an applied update as remote, but the seed is this replica's own write and must be published
+        transaction.local = true;
+      }, SEED_ORIGIN);
+    }
     const writes = plan(script, input, before, next.value, created);
     if (!Array.isArray(writes)) return writes;
     if (!writes.length) return RECORD_UNCHANGED;

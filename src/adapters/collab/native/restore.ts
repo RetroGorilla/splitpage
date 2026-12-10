@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
+import { nativePackagingSeed } from "./packaging-records.ts";
 import { readNativeOnce } from "./reader.ts";
 import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
@@ -81,8 +82,11 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     if (Y.equalSnapshots(liveSnapshot, oldSnapshot)) return null;
     const oldVector = Y.encodeStateVector(temporary);
     requireCompleteState(temporary, oldSnapshot, oldVector);
+    const legacy = roots.packaging.size ? undefined : readNativeOnce(roots, reader => reader.document().packaging);
+    const seed = legacy && nativePackagingSeed(legacy);
+    if (seed && Y.snapshotContainsUpdate(liveSnapshot, seed)) Y.applyUpdate(temporary, seed);
 
-    // why: an empty packaging root means the old version read packaging from meta.extra, so its new records must go
+    // why: a root still empty here never held packaging the old version showed, so its later records can go
     const registries = [roots.tags, roots.shots, roots.people, ...roots.packaging.size ? [roots.packaging] : []];
     const retainedRoots = [roots.beats, roots.visuals, roots.tagKeys, ...registries];
     const priorKeys = new Map<unknown, ReadonlySet<string>>(retainedRoots.map(root => [root, new Set(root.keys())]));
