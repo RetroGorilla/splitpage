@@ -129,8 +129,8 @@ const WRITERS = {
     reason: "The command's own write: its field name or its content is the command's argument."
   },
   "packaging-layer-rev": {
-    family: "other", shared: "operation",
-    reason: "A packaging layer's own version (rev), not the save rev the scan matches by name. Setting a person's marks writes it with the marks, in the command's own packaging change; the normaliser keeps the stored whole number, 0 when missing. Shared: part of the packaging value the command writes."
+    family: "other", shared: "not applicable",
+    reason: "A packaging layer's own version (rev), not the save rev the scan matches by name. Setting a person's marks writes it with the marks, in the command's own packaging change; the normaliser keeps the stored whole number (0 when missing, rebased when past the safe range). Shared: the marks command is refused in a shared session and the normaliser is a load repair, so nothing writes it into shared state yet."
   },
   "shared-execute": {
     family: "other", shared: "operation",
@@ -394,8 +394,8 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
 
 const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
   "derivation": 6,
-  "operation": 12,
-  "not applicable": 10,
+  "operation": 11,
+  "not applicable": 11,
   "undetermined": 4
 };
 
