@@ -250,6 +250,7 @@ const FIELDS: readonly Site[] = [
   ["core/document/broll.ts#newBrollShot", "desc 1, name 1, owner 1", "record-stated", "shot-from-line"],
   ["core/document/media.ts#mediaComments", "anchorId 1, createdAt 1, resolvedAt 1, resolvedBy 1, updatedAt 1", "file-entry"],
   ["core/document/packaging.ts#normalizeLayers", "rev 1", "packaging-layer-rev"],
+  ["core/document/packaging.ts#rebaseUnsafeRevs", "rev 1", "packaging-layer-rev"],
   ["core/document/packaging.ts#setLayerMarks", "rev 1", "packaging-layer-rev"],
   ["core/flow/flow.ts#withoutFlag", "paragraphStart 1", "stated-write"],
   ["core/merge/lists.ts#mergeBrollShots", "owner 1", "local-merge"],

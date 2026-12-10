@@ -43,6 +43,7 @@ export const STORED_THUMBNAILS_MAX = 100;
 export const TITLE_MAX = 100;
 export const THUMBNAIL_NAME_MAX = 200;
 export const THUMBNAIL_NOTE_MAX = 2000;
+export const LAYER_REV_MAX = Number.MAX_SAFE_INTEGER;
 
 type Bag = Record<string, unknown>;
 type Keyed = { id: string };
@@ -117,7 +118,23 @@ function normalizeThumbnail(t: Bag): PackagingThumbnail | null {
   out.layers = normalizeLayers(t.layers);
   const cleared = normalizeCleared(t.cleared);
   if (cleared) out.cleared = cleared;
+  rebaseUnsafeRevs(out);
   return out;
+}
+
+function rebaseUnsafeRevs(t: PackagingThumbnail): void {
+  keysOfLayersAndCleared(t).forEach(function (key) {
+    const layer = Object.prototype.hasOwnProperty.call(t.layers, key) ? t.layers[key] : undefined;
+    const cleared = t.cleared && Object.prototype.hasOwnProperty.call(t.cleared, key) ? t.cleared[key] : undefined;
+    if ((layer ? layer.rev : 0) <= LAYER_REV_MAX && (cleared ?? 0) <= LAYER_REV_MAX) return;
+    const shown = layerShown(t, key);
+    if (layer) layer.rev = 1;
+    if (t.cleared && cleared !== undefined) t.cleared[key] = layer && !shown ? 1 : 0;
+  });
+}
+
+function keysOfLayersAndCleared(t: PackagingThumbnail): string[] {
+  return Array.from(new Set(Object.keys(t.layers).concat(Object.keys(t.cleared || {}))));
 }
 
 function uniqueById<T extends { id: string }>(items: readonly (T | null)[]): T[] {

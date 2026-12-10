@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_MARKS } from "../../../src/core/document/gallery.ts";
 import {
-  MAX_THUMBNAILS, STORED_THUMBNAILS_MAX, THUMBNAIL_NAME_MAX, THUMBNAIL_NOTE_MAX, TITLE_MAX,
-  layerShown, normalizePackaging
+  LAYER_REV_MAX, MAX_THUMBNAILS, STORED_THUMBNAILS_MAX, THUMBNAIL_NAME_MAX, THUMBNAIL_NOTE_MAX, TITLE_MAX,
+  editPackaging, layerShown, normalizePackaging, setLayerMarks
 } from "../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../src/core/document/packaging.ts";
 import { mergePackaging } from "../../../src/core/merge/packaging.ts";
@@ -101,6 +101,40 @@ test("a cleared layer is hidden only while its rev is still at or under the stor
   assert.equal(layerShown(t(2, 5), "ada"), false);
   assert.equal(layerShown(t(3, 2), "ada"), true, "a mark added after the clear shows again");
   assert.equal(layerShown(t(2), "bo"), false, "a person with no layer shows nothing");
+});
+
+test("a rev or cleared value past the safe range is rebased, keeping the layer's visibility, and the next mark shows", () => {
+  const big = 1e20;
+  const cases: [number, number | undefined][] = [
+    [big, undefined], [big, 5], [big, big / 10], [big, big], [5, big], [3, 2 * big], [LAYER_REV_MAX, LAYER_REV_MAX], [LAYER_REV_MAX, 1]
+  ];
+  for (const [rev, cleared] of cases) {
+    const raw = thumb("k1", {
+      layers: { ada: { by: "Ada", rev, marks: [pen()] } }, ...(cleared === undefined ? {} : { cleared: { ada: cleared } })
+    });
+    const before = cleared === undefined || rev > cleared;
+    const t = (normalizePackaging({ thumbnails: [raw] }) as Packaging).thumbnails[0];
+    assert.ok(t);
+    const label = rev + "/" + cleared;
+    assert.equal(layerShown(t, "ada"), before, label + " keeps its visibility");
+    assert.ok(Number.isSafeInteger(t.layers.ada?.rev) && (t.layers.ada?.rev ?? 0) <= LAYER_REV_MAX, label);
+    if (cleared !== undefined) assert.ok(Number.isSafeInteger(t.cleared?.ada) && (t.cleared?.ada ?? 0) <= LAYER_REV_MAX, label);
+    const edited = editPackaging({ thumbnails: [raw] }, setLayerMarks("k1", "Ada", [pen(0.6)]));
+    assert.ok(edited, label);
+    const after = edited.value?.thumbnails[0];
+    assert.ok(after);
+    assert.equal(layerShown(after, "ada"), true, label + " shows the new marks");
+    assert.ok(Number.isSafeInteger(after.layers.ada?.rev), label);
+  }
+  const gone = (normalizePackaging({ thumbnails: [thumb("k1", { cleared: { ada: big } })] }) as Packaging).thumbnails[0];
+  assert.ok(gone);
+  assert.ok((gone.cleared?.ada ?? 0) <= LAYER_REV_MAX, "a cleared value with no layer is rebased too");
+  const drawn = editPackaging({ thumbnails: [thumb("k1", { cleared: { ada: big } })] }, setLayerMarks("k1", "Ada", [pen()]));
+  assert.equal(layerShown(drawn?.value?.thumbnails[0], "ada"), true);
+  const plain = (normalizePackaging({ thumbnails: [thumb("k1", {
+    layers: { ada: { by: "Ada", rev: 7, marks: [pen()] } }, cleared: { ada: 4 }
+  })] }) as Packaging).thumbnails[0];
+  assert.deepEqual([plain?.layers.ada?.rev, plain?.cleared], [7, { ada: 4 }], "values in range are kept as they are");
 });
 
 test("titles: plain text on one line, capped at 100 characters, no count limit; empty ones go", () => {
