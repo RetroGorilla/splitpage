@@ -1,5 +1,6 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { addGalleryPicture, galleryFullText, isOtherFileLink, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
+import { compressImageFile } from "../common/image-compress.ts";
 
 import type { PastePlace, BeatMedia, BeatMediaPorts } from "./ports.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
@@ -9,36 +10,6 @@ interface BeatMediaPortUse extends Omit<BeatMediaPorts, "document"> {
  readonly document: Pick<BeatMediaPorts["document"], "read" | "numbering">;
 }
 let ports: BeatMediaPorts | null = null;
-
-const ALPHA_CAPABLE_TYPE = /^image\/(png|gif|webp)$/;
-
-export function compressImageFile(file: Blob | null | undefined, maxDim: number, quality: number): Promise<string> {
-  return new Promise<string>(function (resolve, reject) {
-    if (!file || file.type.indexOf("image/") !== 0) { reject(new Error("not an image")); return; }
-    const keepAlpha = ALPHA_CAPABLE_TYPE.test(file.type);
-    const reader = new FileReader();
-    reader.onerror = function () { reject(new Error("read failed")); };
-    reader.onload = function () {
-      const img = new Image();
-      img.onerror = function () { reject(new Error("decode failed")); };
-      img.onload = function () {
-        try {
-          const w = img.width, h = img.height;
-          const scale = Math.min(1, maxDim / Math.max(w, h));
-          const cw = Math.max(1, Math.round(w * scale));
-          const ch = Math.max(1, Math.round(h * scale));
-          const canvas = document.createElement("canvas");
-          canvas.width = cw; canvas.height = ch;
-          const ctx = canvas.getContext("2d");
-          (ctx as CanvasRenderingContext2D).drawImage(img, 0, 0, cw, ch);
-          resolve(keepAlpha ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", quality));
-        } catch (e) { reject(e); }
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 function capturePastePlace(cellEl: Element) {
   return { html: (ports as BeatMediaPortUse).text.storedHtmlFromDom(cellEl.innerHTML), sel: (ports as BeatMediaPortUse).selection.of(cellEl) };
