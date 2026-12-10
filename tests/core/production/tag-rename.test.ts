@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RULED_TAG_CATEGORY_IDS, TAG_CATEGORY_IDS, isRuledTagCategory, normalizeTagName } from "../../../src/core/document/tags.ts";
 import { renameRegistryTag } from "../../../src/core/production/records.ts";
-import { occurrenceNameEdit, renameTagCascade, renameTagWords } from "../../../src/core/production/tag-rename.ts";
+import { editedOccurrence, occurrenceNameEdit, renameTagCascade, renameTagWords } from "../../../src/core/production/tag-rename.ts";
+import { implode } from "../../../src/core/text/edits.ts";
 import type { TagRenameBlock, TagRenameCascade, TagRenameCell } from "../../../src/core/production/tag-rename.ts";
 import { registryEntry, retagCell } from "../../../src/core/production/tags.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
@@ -35,6 +36,19 @@ test("the ruled categories are Prop, Location, Cast and Gear; Music/SFX and VFX 
   assert.equal(isRuledTagCategory("sound"), false);
   assert.equal(isRuledTagCategory("vfx"), false);
   assert.equal(isRuledTagCategory("Prop"), false);
+});
+
+test("an edited occurrence is found by its ordinal and takes the draft's words under the mention's own labels", { timeout: 1000 }, () => {
+  const cell = normalizeCell([T("In ", {}), nested("t:sound:Rain on hat", "t:prop:Hat", "hat"), T(" and ", {}), T("HAT", { tag: "t:prop:hat" })]);
+  const draft = [T("Cap", { b: true }), T(" x", { tag: "t:cast:Maya" })];
+  const first = editedOccurrence(cell, "prop", "Hat", 0, draft);
+  assert.deepEqual(first && { from: first.from, to: first.to, words: toHtml(implode(first.words)) },
+    { from: 3, to: 6, words: toHtml([T("Cap", { b: true, tag: "t:sound:Rain on hat", innerTags: ["t:prop:Hat"] }),
+      T(" x", { tag: "t:sound:Rain on hat", innerTags: ["t:prop:Hat", "t:cast:Maya"] })]) });
+  const second = editedOccurrence(cell, "prop", "HAT", 1, []);
+  assert.deepEqual(second && [second.from, second.to, second.words], [11, 14, []]);
+  assert.equal(editedOccurrence(cell, "prop", "Hat", 2, draft), null);
+  assert.equal(editedOccurrence(cell, "prop", "Hat", 0, [{ atom: "video", href: "https://example.com/v", host: "example.com", text: "", marks: {} }]), null);
 });
 
 test("an edited mention proposes a name only when its words change beyond the matcher fold", { timeout: 1000 }, () => {

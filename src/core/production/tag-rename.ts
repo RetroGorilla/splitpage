@@ -189,6 +189,17 @@ export function keepEditedOccurrence(
   return { cell: implode([...chars.slice(0, mention.from), ...next, ...chars.slice(mention.to)]) };
 }
 
+export function editedOccurrence(cell: readonly Run[], cat: string, name: string, ordinal: number, edited: readonly Run[]):
+  { readonly from: number; readonly to: number; readonly words: readonly Char[] } | null {
+  const chars = explode(cell);
+  const mention = mentionsOf(chars, id => sameItem(id, cat, normalizeTagName(name)))[ordinal];
+  const draft = explode(edited);
+  if (!mention || draft.some(c => c.atom)) return null;
+  const label = stackOf(chars[mention.from]).slice(0, mention.depth + 1);
+  const words = draft.map(c => ({ ch: (c as TextChar).ch, marks: withTagStack((c as TextChar).marks, [...label, ...stackOf(c)]) }));
+  return { from: mention.from, to: mention.to, words };
+}
+
 export function renameTagWords(cell: readonly Run[], cat: string, oldName: string, name: string): TagRenameCell | TagRenameRefusal {
   const target = normalizeTagName(oldName), item = normalizeTagName(name);
   const toId = namedTagId(cat, name);

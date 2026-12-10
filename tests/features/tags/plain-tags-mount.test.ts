@@ -41,7 +41,7 @@ function fixture(html: string, model: string | Run[]) {
     },
     text: text.text,
     occurrence: {
-      rename: () => false, commit: () => ({ kind: "noop" }),
+      rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
       session: { epoch: () => 0, subscribe: () => () => {} },
       repaint: () => {}, notices: fakeNotices().notices
     }

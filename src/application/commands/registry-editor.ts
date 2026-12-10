@@ -1,6 +1,7 @@
 import type { ShotFields } from "./broll-records.ts";
 import type { OwnerChoice, TagChange, TagRef } from "./production-records.ts";
 import type { RecordCommandRun, SharedRecordCommands } from "./shared-records.ts";
+import type { TagRenameOccurrence } from "./tag-rewrites.ts";
 import type { BrollUnmergedEdit } from "../../core/document/broll.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
@@ -10,7 +11,8 @@ export interface RegistryEditor {
   readonly registerTag: (cat: string, name: unknown) => RecordCommandRun;
   readonly canonicalTagId: (id: string) => string;
   readonly updateTags: (tags: readonly (TagRef & { readonly id: string | null })[], change: TagChange) => RecordCommandRun;
-  readonly renameTag: (id: string | null, name: string) => SharedTagRenameRun;
+  readonly renameTag: (id: string | null, name: string, occurrence?: TagRenameOccurrence) => SharedTagRenameRun;
+  readonly keepTagOccurrence: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun;
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;
   readonly gear: (raw: string) => RecordCommandRun;
   readonly addShot: (name: string) => RegistryCreation;
