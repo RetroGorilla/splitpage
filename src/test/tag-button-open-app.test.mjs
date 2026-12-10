@@ -751,7 +751,8 @@ for (const field of ["visualText", "audioText"]) {
       const steps = undoOwner().sizes().undo;
       if (route === "button") document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
       else {
-        while (changeShown()?.cat !== "prop") press(fieldInput(), "Tab");
+        press(fieldInput(), "ArrowDown");
+        assert.equal(changeShown()?.cat, "prop", "Down from Gear wraps to Prop");
         enterInField();
       }
       assert.equal(fieldShown(), false);

@@ -244,33 +244,34 @@ test("changing a tag opens with no title: the name box and the six categories, t
   assert.equal(v.input.value, "Pentax K1000");
   assert.equal(v.input.selectionStart, 0);
   assert.equal(v.input.selectionEnd, 12);
-  assert.deepEqual(v.buttons().map(button => button.getAttribute("data-tag-cat")), TAG_CATEGORIES.map(c => c.id));
+  assert.deepEqual(v.buttons().map(button => button.getAttribute("data-tag-cat")), ["prop", "location", "cast", "vfx", "sound", "gear"]);
   assert.equal(v.highlighted(), "gear");
   assert.deepEqual(v.buttons().filter(button => button.querySelector(".tag-field-now")).map(button => button.getAttribute("data-tag-cat")), ["gear"]);
   assert.equal(v.cats().hidden, false);
   assert.equal(v.list().hidden, true);
   assert.equal(v.outcome(), "");
-  assert.deepEqual(v.keys(), ["Tab category", "Enter change", "Esc cancel"]);
+  assert.deepEqual(v.keys(), ["↑↓ category", "Enter change", "Esc cancel"]);
   assert.equal((v.handle.element.querySelector(".tag-field-all") as HTMLElement).hidden, true);
 });
 
-test("Tab steps the category, Shift+Tab back, the arrows only move in the box, and Enter changes it", options, () => {
+test("Down and Up step the category and wrap, Tab and the side arrows leave it, and Enter changes it", options, () => {
   const v = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
   const at = TAG_CATEGORIES.findIndex(c => c.id === "gear");
   const step = (n: number) => TAG_CATEGORIES[(at + n + TAG_CATEGORIES.length) % TAG_CATEGORIES.length]?.id;
-  const tab = press(v.input, "Tab");
-  assert.equal(tab.defaultPrevented, true);
-  assert.equal(v.highlighted(), step(1));
-  press(v.input, "Tab", true);
-  press(v.input, "Tab", true);
+  const down = press(v.input, "ArrowDown");
+  assert.equal(down.defaultPrevented, true);
+  assert.equal(v.highlighted(), step(1), "Down from the last category wraps to the first");
+  press(v.input, "ArrowUp");
+  press(v.input, "ArrowUp");
   assert.equal(v.highlighted(), step(-1));
-  for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
-    assert.equal(press(v.input, key).defaultPrevented, false, key + " is left to the box");
-    assert.equal(v.highlighted(), step(-1));
+  for (const [key, shift] of [["ArrowLeft", false], ["ArrowRight", false], ["Tab", false], ["Tab", true]] as const) {
+    const event = press(v.input, key, shift);
+    assert.equal(event.defaultPrevented, key === "Tab", key + (shift ? " with Shift" : "") + (key === "Tab" ? " stays in the field" : " is left to the box"));
+    assert.equal(v.highlighted(), step(-1), key + " never changes the category");
   }
   assert.equal(v.outcome(), "", "no outcome line on another category either");
-  for (let i = 0; i < TAG_CATEGORIES.length; i++) press(v.input, "Tab");
-  assert.equal(v.highlighted(), step(-1), "Tab wraps around");
+  for (let i = 0; i < TAG_CATEGORIES.length; i++) press(v.input, "ArrowDown");
+  assert.equal(v.highlighted(), step(-1), "Down wraps around");
   press(v.input, "Enter");
   assert.deepEqual(v.applied, [{ pick: { cat: step(-1), name: "Pentax K1000" }, all: false }]);
   assert.deepEqual(v.closed, [false]);
@@ -282,7 +283,7 @@ test("Enter on the current category and Esc close without a change", options, ()
   assert.deepEqual(enter.applied, []);
   assert.deepEqual(enter.closed, [true]);
   const esc = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
-  press(esc.input, "Tab");
+  press(esc.input, "ArrowDown");
   press(esc.input, "Escape");
   assert.deepEqual(esc.applied, []);
   assert.deepEqual(esc.closed, [true]);
@@ -329,9 +330,11 @@ test("inside a ruled tag the categories that would rewrite are greyed out and sk
     assert.equal(button.getAttribute("aria-disabled"), "true");
     assert.equal(button.title, "This would change the Location around it.");
   }
-  for (let i = 0; i < TAG_CATEGORIES.length; i++) {
-    press(v.input, "Tab");
-    assert.ok(!blocked.some(cat => cat === v.highlighted()), "Tab never lands on a greyed category");
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    for (let i = 0; i < TAG_CATEGORIES.length; i++) {
+      press(v.input, key);
+      assert.ok(!blocked.some(cat => cat === v.highlighted()), key + " never lands on a greyed category");
+    }
   }
   (v.handle.element.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
   assert.deepEqual(v.applied, []);

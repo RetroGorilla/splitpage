@@ -181,11 +181,18 @@ click #rows .row:nth-of-type(15) .visual-cell button.tb-tag
 wait change() !== null
 expect document.querySelector('.tag-field-input').value === 'Kettle' && kind() === 'prop' && document.querySelector('.tag-field-kind.is-on .tag-field-now') !== null
 expect document.querySelector('.tag-field-head') === null && document.querySelector('.tag-field-outcome').textContent === '' && document.querySelectorAll('.tag-field-kind').length === 6
-expect Array.from(document.querySelectorAll('.tag-field-keys > span')).map(function(k){return k.textContent;}).join('|') === 'Tab category|Enter change|Esc cancel'
+expect Array.from(document.querySelectorAll('.tag-field-keys > span')).map(function(k){return k.textContent;}).join('|') === '↑↓ category|Enter change|Esc cancel'
+expect (function(){ var b=Array.from(document.querySelectorAll('.tag-field-kind')).map(function(x){return x.getBoundingClientRect();}); return b.every(function(r,i){return i===0||(Math.abs(r.left-b[0].left)<1&&r.top>=b[i-1].bottom-1);}); })()
 shot 323-change-category
-key Tab
+key ArrowDown
 expect kind() === 'location'
-key shift Tab
+key ArrowUp
+key ArrowUp
+expect kind() === 'gear'
+key Tab
+key ArrowLeft
+expect kind() === 'gear' && change() !== null
+key ArrowDown
 expect kind() === 'prop'
 key Escape
 wait noField()
@@ -216,8 +223,8 @@ eval (function(){ U.flush(); inTag(audio(14)); window.r={ sa: sa(14), steps: U.s
 key ctrl+shift KeyL
 wait change() !== null
 expect kind() === 'sound' && document.querySelector('.tag-field-input').value === 'rain on umbrella'
-key Tab
-key Tab
+key ArrowDown
+key ArrowDown
 expect kind() === 'prop'
 key Enter
 wait noField() && audio(14).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null

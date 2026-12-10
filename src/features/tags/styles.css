@@ -158,11 +158,11 @@
   .tag-field-chip[data-tag-cat="vfx"] { --tag-color: var(--tag-vfx); --tag-tint: var(--tag-vfx-tint); }
   .tag-field-chip[data-tag-cat="sound"] { --tag-color: var(--tag-sound); --tag-tint: var(--tag-sound-tint); }
   .tag-field-chip[data-tag-cat="gear"] { --tag-color: var(--tag-gear); --tag-tint: var(--tag-gear-tint); }
-  .tag-field-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 8px 8px; }
+  .tag-field-cats { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; }
   .tag-field-cats[hidden] { display: none; }
   .tag-field-kind {
-    display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px;
-    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 8px;
+    border: 1px solid transparent; border-radius: var(--radius-sm);
     background: var(--surface); color: var(--text-dim); font: 450 13px/1 var(--font-body); cursor: pointer; text-align: left;
   }
   .tag-field-kind:hover { background: var(--hover); color: var(--text); }

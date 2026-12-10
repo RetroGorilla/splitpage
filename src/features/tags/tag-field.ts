@@ -237,7 +237,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
       ghostEl.innerHTML = "";
       state.ghost = false;
       outcomeEl.innerHTML = "";
-      keysEl.innerHTML = ["<kbd>Tab</kbd> category", "<kbd>Enter</kbd> change", "<kbd>Esc</kbd> cancel"].map(key => "<span>" + key + "</span>").join("");
+      keysEl.innerHTML = ["<kbd>↑</kbd><kbd>↓</kbd> category", "<kbd>Enter</kbd> change", "<kbd>Esc</kbd> cancel"].map(key => "<span>" + key + "</span>").join("");
       input.removeAttribute("aria-activedescendant");
       return;
     }
@@ -358,7 +358,8 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   life.listen(input, "keydown", event => {
     event.stopPropagation();
     if (state.cats) {
-      if (event.key === "Tab") { event.preventDefault(); stepCat(event.shiftKey); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); stepCat(event.key === "ArrowUp"); }
+      else if (event.key === "Tab") event.preventDefault();
       else if (event.key === "Enter") { event.preventDefault(); if (!event.isComposing) apply(state.catAt, false); }
       else if (event.key === "Escape") { event.preventDefault(); finish(true); }
       return;
