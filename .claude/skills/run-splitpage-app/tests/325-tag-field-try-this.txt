@@ -146,8 +146,11 @@ expect field() === null && snap() === window.before
 
 eval (function(){ var el=v(1); el.focus(); var t=el.querySelector('[data-tag-name="tripod"]').firstChild; var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
 click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
-wait toast('That word is already tagged.')
-expect field() === null && snap() === window.before
+wait field() !== null && field().classList.contains('is-change')
+expect input().value === 'tripod' && document.querySelector('.tag-field-kind.is-on').getAttribute('data-tag-cat') === 'gear'
+key Escape
+wait field() === null
+expect snap() === window.before
 
 eval atEnd(v(0))
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag

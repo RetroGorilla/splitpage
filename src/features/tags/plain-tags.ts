@@ -4,11 +4,12 @@ import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { isInsideProtectedTagOrLink as isInsideTagOrLink } from "../common/dom.ts";
 import { deleteRange, insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { holdsMedia, namedTagId, projection, tagStack, withTagStack } from "../../core/text/runs.ts";
+import { holdsMedia, namedTagId, projection, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
-import { tagPickOutcome } from "../../core/production/tag-field.ts";
-import { nameRunAround, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
+import { changeTaggedSpan, nameRunAround, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import type { TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
@@ -103,6 +104,7 @@ interface OpenTagField {
   readonly whole: boolean;
   readonly alone: boolean;
   readonly handle: TagFieldHandle;
+  readonly change?: TaggedSpan;
 }
 
 const TAGGING_HL = "splitpage-tagging";
@@ -169,11 +171,13 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   const node = range.startContainer;
   const element = node.nodeType === 1 ? node as Element : node.parentElement;
   if (element?.closest("a") || Array.from(cellEl.querySelectorAll("a")).some(link => range.intersectsNode(link))) return "link";
-  if (isInsideTagOrLink(element)) return "tag-selection";
   const cell = given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true });
   const text = projection(cell);
   const opened = cellEl.querySelector("[data-tag-editing]");
   const inside = opened && opened.contains(range.commonAncestorContainer) ? opened : null;
+  const wholeTag = inside ? null : wholeTagSelected(cellEl, text, cell);
+  if (wholeTag) return openTagChange(cellEl, cell, wholeTag, range.cloneRange());
+  if (isInsideTagOrLink(element)) return "tag-selection";
   const held = heldTag(cellEl, range, inside);
   // why: Audio and beats keep stored positions; the live cell's text can differ from what is saved there.
   // Words inside an opened tag, or around a whole tag, are wrapped in place through the cell.
@@ -300,16 +304,111 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
   return true;
 }
 
+function wholeTagSelected(cellEl: HTMLElement, text: string, cell: readonly Run[]): TaggedSpan | null {
+  const selection = cellSelection(cellEl);
+  if (!selection) return null;
+  let from = selection.from, to = selection.to;
+  while (from < to && /\s/.test(text.charAt(from))) from++;
+  while (to > from && /\s/.test(text.charAt(to - 1))) to--;
+  return from < to ? taggedSpanCovering(cell, from, to) : null;
+}
+
+function tagRange(cellEl: HTMLElement, from: number, to: number): Range {
+  const start = posToDom(cellEl, from), end = posToDom(cellEl, to), range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  return range;
+}
+
+function changeKeepsWords(span: TaggedSpan, cell: readonly Run[]): string | null {
+  const stacks = sliceCell(cell, span.from, span.to).map(run => tagStack(run.marks));
+  const outer = tagNameOf(stacks[0]?.[span.depth - 1]);
+  if (outer && isRuledTagCategory(outer.cat)) return "would change the " + (tagCategory(outer.cat)?.label ?? "") + " around it";
+  const inner = tagNameOf(stacks.flatMap(stack => stack.slice(span.depth + 1))[0]);
+  return inner ? "would change the " + (tagCategory(inner.cat)?.label ?? "") + " inside it" : null;
+}
+
+function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSpan, back: Range): TagCaretRefusal | null {
+  const given = tagPorts();
+  if (cellEl.querySelector("[data-tag-editing]")) return "tag-editing";
+  if (cellEl.matches("#writer-doc .wr-beat")) return "tag-writer";
+  if (holdsMedia(cell)) return "tag-media";
+  if (plainTagOpen()) return "open";
+  const tag = tagNameOf(span.id);
+  const cat = tagCategory(tag?.cat)?.id;
+  if (!tag || !cat) return "elsewhere";
+  cancelCategory(false);
+  closeTagField(false);
+  const text = projection(cell);
+  const words = text.slice(span.from, span.to);
+  const name = registryEntryOf(given.document.current(), cat, tag.name)?.name || tag.name;
+  const entries = given.production().entries as (doc: ReturnType<PlainTagPorts["document"]["current"]>) => ReturnType<ProductionIndexOwner["entries"]>;
+  const items = entries(given.document.current()).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length }));
+  const saved = tagRange(cellEl, span.from, span.to);
+  const handle = openTagField(document, {
+    items: () => items,
+    apply: pick => applyTagChange(pick),
+    close: restore => { if (tagField?.handle === handle) closeTagField(restore); },
+    memory: tagFieldMemory,
+    clock: () => Date.now()
+  }, { words, others: 0, inside: null, keepWords: changeKeepsWords(span, cell), anchor: () => saved.getBoundingClientRect(), current: { cat, name } });
+  if (!handle) return "elsewhere";
+  tagField = { cellEl, stored: null, range: saved, back, html: cellEl.innerHTML, cell, text, from: span.from, to: span.to, words, whole: false, alone: true, handle, change: span };
+  showTagFieldOpen(cellEl, saved);
+  return null;
+}
+
+function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
+  const open = tagField;
+  const span = open?.change;
+  const before = tagNameOf(span?.id);
+  if (!open || !span || !before) return false;
+  const given = tagPorts();
+  const notices = given.occurrence.notices;
+  const name = cappedText(pick.name, 80);
+  if (isBlankTagName(name)) { notices.show("Give the label a name first.", "warn"); return false; }
+  const shown = registryEntryOf(given.document.current(), pick.cat, name)?.name || name;
+  const outcome = tagChangeOutcome(open.words, before, pick.cat, shown);
+  if (outcome === "unchanged") { closeTagField(true); return true; }
+  // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
+  if (isRuledTagCategory(pick.cat) && Array.from(open.words).length > 80 && tagPickOutcome(cappedText(open.words, 80), pick.cat, shown) !== "rewrite") {
+    notices.show("That is too long to be a tag's name.", "warn");
+    return false;
+  }
+  if (!open.cellEl.isConnected || projection(given.text.fromHtml(given.text.storedHtmlFromDom(open.cellEl.innerHTML), { media: true })) !== open.text) {
+    closeTagField(false);
+    notices.show("That tag changed. Click in it and press Tag again.", "warn");
+    return false;
+  }
+  closeTagField(false);
+  const cellEl = open.cellEl;
+  editableHost(cellEl).focus({ preventScroll: true });
+  given.undo.breakCoalescing();
+  const done = given.cells.edit(cellEl, function (cell) {
+    if (projection(cell) !== open.text) return null;
+    const next = changeTaggedSpan(cell, span, namedTagId(pick.cat, shown), outcome === "rewrite" ? shown : null);
+    if (!next) return null;
+    const end = span.to + projection(next).length - open.text.length;
+    return { cell: next, sel: { from: end, to: end }, records: { tags: [{ cat: pick.cat, name: shown }] } };
+  });
+  given.undo.breakCoalescing();
+  if (!done) { notices.show("Could not change that tag.", "warn"); return true; }
+  plainTaggedListeners.slice().forEach(listener => { listener(); });
+  return true;
+}
+
 export const TAG_REFUSAL_NOTICE: Readonly<Record<TagCaretRefusal, string>> = {
   audio: "Tags go in the Visual column. Put the cursor there, or select words to label.",
   link: "A tag can't start inside a link. Move the cursor outside the link first.",
   tag: "Select the tag and choose Edit tag first.",
-  "tag-selection": "That selection touches an existing tag. Select only untagged words, or open the tag with Edit tag first.",
+  "tag-selection": "That selection touches an existing tag. Select only untagged words, or click in the tag and press Tag to change it.",
   open: "A tag is already open. Type its name and press Tab, or Esc to cancel.",
   line: "A tag can't cross a line break. Select words on one line.",
   box: "A tag stays inside one box.",
   word: "Put the cursor in a word, or select the words you want to tag.",
-  "tagged-word": "That word is already tagged. Select the tag and choose Edit tag to change it.",
+  "tag-editing": "Finish editing the open tag first, then click in a tag and press Tag to change it.",
+  "tag-writer": "A tag's category can't be changed in the Writer yet. Change it in the table.",
+  "tag-media": "A tag can't be changed in a box with a picture or video yet.",
   elsewhere: "Select the words you want to label first."
 };
 
@@ -432,8 +531,8 @@ function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   const word = tagWordAtCaret(cell, at, opened?.contains(node) ? openedPath(opened) : []);
   if (!word || typeof word === "string") {
     if (word === "link" || element?.closest("a")) return "link";
-    if (word === "tagged" || isInsideTagOrLink(element)) return "tagged-word";
-    return "word";
+    const span = word === "tagged" || isInsideTagOrLink(element) ? taggedSpanAt(cell, at) : null;
+    return span ? openTagChange(cellEl, cell, span, caret.cloneRange()) : "word";
   }
   const back = caret.cloneRange();
   cancelCategory(false);
@@ -811,7 +910,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
           const selection = cellSelection(cell);
           const model = given.text.fromHtml(given.text.storedHtmlFromDom(cell.innerHTML));
           const refusal = openAtCaret(cell, selection ? marksAt(model, selection.from) : {});
-          if (refusal === "word" || refusal === "tagged-word") given.occurrence.notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
+          if (refusal === "word" || refusal === "tag-editing") given.occurrence.notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
         },
         settle: cell => { if (plainTagOpen(cell)) closePlainTag(); given.undo.breakCoalescing(); },
         prepare: () => {

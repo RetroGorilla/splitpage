@@ -415,11 +415,11 @@ test("a typed keyword can label existing text, and Escape keeps a later draft li
   assert.match(currentDocument().rows[0].visualText, /next prop: work$/);
 });
 
-test("the toolbar still refuses a caret outside a word, linked words, and a caret in a link or a tag, without a write", async t => {
+test("the toolbar still refuses a caret outside a word, linked words, a caret in a link, and a caret in or a selection of a tag, without a write", async t => {
   const { native, peer } = await start(t, 'red <a href="https://example.com">lamp</a>  ' + hat);
   t.mock.method(notices, "show", () => {});
   const before = native.encodeState();
-  for (const [from, to] of [[9, 9], [0, 8], [6, 6], [11, 11]]) {
+  for (const [from, to] of [[9, 9], [0, 8], [6, 6], [11, 11], [10, 13]]) {
     select(from, to);
     const wrap = visual().closest(".field-wrap");
     wrap.querySelector('[data-cmd="tag"]').click();
@@ -429,7 +429,7 @@ test("the toolbar still refuses a caret outside a word, linked words, and a care
   assert.deepEqual(notices.show.mock.calls.map(call => call.arguments), [
     ["This is not available in a shared session yet.", "warn"], ["This is not available in a shared session yet.", "warn"],
     ["A tag can't start inside a link. Move the cursor outside the link first.", "warn"],
-    ["That word is already tagged. Select the tag and choose Edit tag to change it.", "warn"]
+    ["This is not available in a shared session yet.", "warn"], ["This is not available in a shared session yet.", "warn"]
   ]);
   assert.deepEqual(native.encodeState(), before);
   await exchange(native, peer);

@@ -1,6 +1,7 @@
-import type { TextSpan } from "../text/edits.ts";
-import { normalizeCell, projection, tagStack } from "../text/runs.ts";
-import type { Run } from "../text/runs.ts";
+import { explode, implode, replaceText } from "../text/edits.ts";
+import type { Char, TextChar, TextSpan } from "../text/edits.ts";
+import { normalizeCell, projection, tagStack, withTagStack } from "../text/runs.ts";
+import type { Marks, Run } from "../text/runs.ts";
 import { foldCaseKeepLength, foldedName } from "./tags.ts";
 
 const WORD_RE = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu;
@@ -73,6 +74,69 @@ export function untaggedStretch(cell: readonly Run[], from: number, to: number, 
   let end = to;
   while (end < keys.length && keys[end] === key) end++;
   return { from: start, to: end };
+}
+
+export interface TaggedSpan {
+  readonly from: number;
+  readonly to: number;
+  readonly depth: number;
+  readonly id: string;
+}
+
+function stackAt(chars: readonly Char[], at: number): readonly string[] {
+  const c = chars[at];
+  return !c || c.atom ? [] : tagStack(c.marks);
+}
+
+function holds(stack: readonly string[], path: readonly string[]): boolean {
+  return stack.length >= path.length && path.every((id, i) => stack[i] === id);
+}
+
+function spanOf(chars: readonly Char[], at: number, depth: number): TaggedSpan | null {
+  const path = stackAt(chars, at).slice(0, depth + 1);
+  const id = path[depth];
+  if (id === undefined) return null;
+  let from = at;
+  while (from > 0 && holds(stackAt(chars, from - 1), path)) from--;
+  let to = at + 1;
+  while (to < chars.length && holds(stackAt(chars, to), path)) to++;
+  return { from, to, depth, id };
+}
+
+export function taggedSpanAt(cell: readonly Run[], at: number): TaggedSpan | null {
+  const chars = explode(cell);
+  const ref = stackAt(chars, at - 1).length ? at - 1 : at;
+  const depth = stackAt(chars, ref).length - 1;
+  return depth < 0 ? null : spanOf(chars, ref, depth);
+}
+
+export function taggedSpanCovering(cell: readonly Run[], from: number, to: number): TaggedSpan | null {
+  const chars = explode(cell);
+  for (let depth = stackAt(chars, from).length - 1; depth >= 0; depth--) {
+    const span = spanOf(chars, from, depth);
+    if (span && span.from === from && span.to === to) return span;
+  }
+  return null;
+}
+
+export function changeTaggedSpan(cell: readonly Run[], span: TaggedSpan, toId: string, name: string | null): Run[] | null {
+  const chars = explode(cell);
+  const found = spanOf(chars, span.from, span.depth);
+  if (!found || found.id !== span.id || found.to !== span.to) return null;
+  const cache = new Map<Marks, Marks>();
+  for (let i = span.from; i < span.to; i++) {
+    const c = chars[i] as TextChar;
+    const stack = tagStack(c.marks);
+    if (stack.some((id, depth) => id === toId && depth !== span.depth) || (name !== null && stack.length > span.depth + 1)) return null;
+    let marks = cache.get(c.marks);
+    if (!marks) {
+      marks = withTagStack(c.marks, stack.map((id, depth) => depth === span.depth ? toId : id));
+      cache.set(c.marks, marks);
+    }
+    chars[i] = { ch: c.ch, marks };
+  }
+  const relabeled = implode(chars);
+  return name === null ? relabeled : replaceText(relabeled, span.from, span.to, name);
 }
 
 export function nameRunAround(cell: readonly Run[], from: number, to: number, name: string): TextSpan | null {

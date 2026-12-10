@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { openTagField } from "../../../src/features/tags/tag-field.ts";
 import type { TagFieldItem, TagFieldRequest } from "../../../src/features/tags/tag-field.ts";
-import { startPlainTags } from "../../../src/features/tags/plain-tags.ts";
+import { startPlainTags, TAG_REFUSAL_NOTICE } from "../../../src/features/tags/plain-tags.ts";
 import type { PlainTagPorts } from "../../../src/features/tags/ports.ts";
 import type { CellEdit, CellEditResult } from "../../../src/application/editing/cell-editing.ts";
 import { TAG_CATEGORIES } from "../../../src/core/production/looks.ts";
+import { isRuledTagCategory } from "../../../src/core/document/tags.ts";
 import { projection } from "../../../src/core/text/runs.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { fakeDocument, fakeNotices, fakeSharedCommands, fakeSidePanels, fakeTagFieldPorts, fakeTagSelectionLabels, fakeTextServices } from "../fakes.ts";
@@ -221,12 +222,131 @@ test("a rewrite inside an outer ruled tag is greyed out and never applied", opti
   assert.deepEqual(v.applied, [{ pick: { cat: "prop", name: "mugs" }, all: false }]);
 });
 
+const PENTAX: readonly TagFieldItem[] = [
+  { cat: "gear", name: "Pentax K1000", mentions: 2 },
+  { cat: "prop", name: "Pentax K1000", mentions: 0 },
+  { cat: "gear", name: "Pentax lens", mentions: 1 }
+];
+
+function changing(items: readonly TagFieldItem[], words: string, current: { cat: TagFieldItem["cat"]; name: string }, extra: Partial<TagFieldRequest> = {}) {
+  const v = view(items, request(words, { current, ...extra }));
+  const buttons = () => Array.from(v.handle.element.querySelectorAll<HTMLElement>(".tag-field-kind"));
+  const highlighted = () => buttons().find(button => button.classList.contains("is-on"))?.getAttribute("data-tag-cat");
+  const keys = () => Array.from(v.handle.element.querySelectorAll(".tag-field-keys > span")).map(key => key.textContent);
+  const cats = () => v.handle.element.querySelector(".tag-field-cats") as HTMLElement;
+  const list = () => v.handle.element.querySelector(".tag-field-list") as HTMLElement;
+  return { ...v, buttons, highlighted, keys, cats, list };
+}
+
+test("changing a tag opens with no title: the name box and the six categories, the current one marked now", options, () => {
+  const v = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  assert.equal(v.handle.element.querySelector(".tag-field-head"), null);
+  assert.equal(v.input.value, "Pentax K1000");
+  assert.equal(v.input.selectionStart, 0);
+  assert.equal(v.input.selectionEnd, 12);
+  assert.deepEqual(v.buttons().map(button => button.getAttribute("data-tag-cat")), TAG_CATEGORIES.map(c => c.id));
+  assert.equal(v.highlighted(), "gear");
+  assert.deepEqual(v.buttons().filter(button => button.querySelector(".tag-field-now")).map(button => button.getAttribute("data-tag-cat")), ["gear"]);
+  assert.equal(v.cats().hidden, false);
+  assert.equal(v.list().hidden, true);
+  assert.equal(v.outcome(), "");
+  assert.deepEqual(v.keys(), ["Tab category", "Enter change", "Esc cancel"]);
+  assert.equal((v.handle.element.querySelector(".tag-field-all") as HTMLElement).hidden, true);
+});
+
+test("Tab steps the category, Shift+Tab back, the arrows only move in the box, and Enter changes it", options, () => {
+  const v = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  const at = TAG_CATEGORIES.findIndex(c => c.id === "gear");
+  const step = (n: number) => TAG_CATEGORIES[(at + n + TAG_CATEGORIES.length) % TAG_CATEGORIES.length]?.id;
+  const tab = press(v.input, "Tab");
+  assert.equal(tab.defaultPrevented, true);
+  assert.equal(v.highlighted(), step(1));
+  press(v.input, "Tab", true);
+  press(v.input, "Tab", true);
+  assert.equal(v.highlighted(), step(-1));
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    assert.equal(press(v.input, key).defaultPrevented, false, key + " is left to the box");
+    assert.equal(v.highlighted(), step(-1));
+  }
+  assert.equal(v.outcome(), "", "no outcome line on another category either");
+  for (let i = 0; i < TAG_CATEGORIES.length; i++) press(v.input, "Tab");
+  assert.equal(v.highlighted(), step(-1), "Tab wraps around");
+  press(v.input, "Enter");
+  assert.deepEqual(v.applied, [{ pick: { cat: step(-1), name: "Pentax K1000" }, all: false }]);
+  assert.deepEqual(v.closed, [false]);
+});
+
+test("Enter on the current category and Esc close without a change", options, () => {
+  const enter = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  press(enter.input, "Enter");
+  assert.deepEqual(enter.applied, []);
+  assert.deepEqual(enter.closed, [true]);
+  const esc = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  press(esc.input, "Tab");
+  press(esc.input, "Escape");
+  assert.deepEqual(esc.applied, []);
+  assert.deepEqual(esc.closed, [true]);
+});
+
+test("a click on a category changes it at once; a click on the current one changes nothing", options, () => {
+  const v = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  (v.handle.element.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement).click();
+  assert.deepEqual(v.applied, []);
+  assert.deepEqual(v.closed, [true]);
+  const other = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  (other.handle.element.querySelector('.tag-field-kind[data-tag-cat="sound"]') as HTMLElement).click();
+  assert.deepEqual(other.applied, [{ pick: { cat: "sound", name: "Pentax K1000" }, all: false }]);
+});
+
+test("typing switches to the item list, where the current item reads this tag now", options, () => {
+  const v = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  type(v.input, "Pentax");
+  assert.equal(v.cats().hidden, true);
+  assert.equal(v.list().hidden, false);
+  const current = v.rows().find(row => /Gear/.test(row.textContent ?? "") && /Pentax K1000/.test(row.textContent ?? ""));
+  assert.match(current?.textContent ?? "", /this tag now/);
+  const lens = v.rows().findIndex(row => /Pentax lens/.test(row.textContent ?? ""));
+  assert.notEqual(lens, -1);
+  while (v.on() !== lens) press(v.input, "ArrowDown");
+  press(v.input, "Enter");
+  assert.deepEqual(v.applied, [{ pick: { cat: "gear", name: "Pentax lens" }, all: false }]);
+});
+
+test("Enter on the current item's row in the list changes nothing", options, () => {
+  const v = changing(PENTAX, "Pentax K1000", { cat: "gear", name: "Pentax K1000" });
+  type(v.input, "pentax k1000");
+  assert.match(v.rows()[v.on()]?.textContent ?? "", /this tag now/);
+  press(v.input, "Enter");
+  assert.deepEqual(v.applied, []);
+  assert.deepEqual(v.closed, [true]);
+});
+
+test("inside a ruled tag the categories that would rewrite are greyed out and skipped", options, () => {
+  const v = changing([], "Rain", { cat: "sound", name: "rain on umbrella" }, { keepWords: "would change the Location around it" });
+  const blocked = v.buttons().filter(button => button.classList.contains("is-blocked")).map(button => button.getAttribute("data-tag-cat"));
+  assert.deepEqual(blocked, TAG_CATEGORIES.filter(c => isRuledTagCategory(c.id)).map(c => c.id));
+  for (const button of v.buttons().filter(b => b.classList.contains("is-blocked"))) {
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    assert.equal(button.title, "This would change the Location around it.");
+  }
+  for (let i = 0; i < TAG_CATEGORIES.length; i++) {
+    press(v.input, "Tab");
+    assert.ok(!blocked.some(cat => cat === v.highlighted()), "Tab never lands on a greyed category");
+  }
+  (v.handle.element.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
+  assert.deepEqual(v.applied, []);
+  (v.handle.element.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
+  assert.deepEqual(v.applied, [{ pick: { cat: "vfx", name: "rain on umbrella" }, all: false }]);
+});
+
 const rich = createRichText({ DOMParser: win.DOMParser, images: { known: () => null, fromDataUrl: () => null }, ids: { id: () => "unused", docId: () => "unused" } });
 
-function controller(html: string, others = 0, field = "visualText", shared = false, openShared: (cell: HTMLElement) => boolean = () => false) {
-  win.document.body.innerHTML = '<div id="rows"><div class="field-wrap"><div class="cell-editable" data-field="' + field + '" data-id="r1" tabindex="0">' +
-    html + '</div><div class="mini-toolbar"><button class="tb-tag"></button></div></div></div><p id="away">away</p>';
-  const cell = win.document.querySelector(".cell-editable") as HTMLElement;
+function controller(html: string, others = 0, field = "visualText", shared = false, openShared: (cell: HTMLElement) => boolean = () => false, writer = false) {
+  win.document.body.innerHTML = (writer
+    ? '<div id="writer-doc"><span class="wr-beat" data-field="audioText" data-id="r1" contenteditable="true">' + html + "</span></div>"
+    : '<div id="rows"><div class="field-wrap"><div class="cell-editable" data-field="' + field + '" data-id="r1" tabindex="0">' +
+    html + '</div><div class="mini-toolbar"><button class="tb-tag"></button></div></div></div>') + '<p id="away">away</p>';
+  const cell = win.document.querySelector(".cell-editable, .wr-beat") as HTMLElement;
   const changes: CellEditResult[] = [];
   let breaks = 0;
   const notices = fakeNotices();
@@ -400,9 +520,10 @@ for (const selection of ["partial-end", "partial-start", "enclosing", "inside", 
       selected.removeAllRanges();
       selected.addRange(range);
       const before = cell.innerHTML;
-      const refused = selection !== "before" && selection !== "after" && selection !== "enclosing";
+      const refused = selection === "partial-end" || selection === "partial-start";
       assert.equal(h.control.openField(cell), refused ? "tag-selection" : null);
       assert.equal(!!win.document.querySelector(".tag-field"), !refused);
+      assert.equal(!!win.document.querySelector(".tag-field.is-change"), selection === "inside", "only the whole tag opens the change");
       if (selection === "enclosing") {
         type(fieldInput(), "rainy roof");
         assert.match(win.document.querySelector(".tag-field-outcome")?.textContent ?? "", /would change the Prop inside it/);
@@ -535,20 +656,43 @@ test("the keyboard's caret path never opens the category strip", options, () => 
   }
 });
 
-test("a caret in a finished tag says the word is already tagged", options, () => {
-  const h = controller('We see the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs" contenteditable="false">mugs</span> here');
-  try {
-    const before = h.cell.innerHTML;
-    const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
-    h.cell.focus();
-    caretAt(tag.firstChild as Node, 2);
-    assert.equal(h.control.openAtCaret(h.cell, {}), "tagged-word");
-    caretAt(h.cell.lastChild as Node, 0);
-    assert.equal(h.control.openAtCaret(h.cell, {}), "tagged-word");
-    assert.equal(win.document.querySelector(".tag-field"), null);
-    assert.equal(h.cell.innerHTML, before);
-  } finally {
-    h.control.dispose();
+const MUGS_TAG = 'We see the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs" contenteditable="false">mugs</span> here';
+
+function changeField(): { readonly cat: string | null; readonly name: string } {
+  assert.ok(win.document.querySelector(".tag-field.is-change .tag-field-cats:not([hidden])"), "the change field is open");
+  return {
+    cat: win.document.querySelector(".tag-field-kind.is-on")?.getAttribute("data-tag-cat") ?? null,
+    name: fieldInput().value
+  };
+}
+
+test("a caret in a finished tag, or right before or after it with no word there, opens the change field, in both columns", options, () => {
+  for (const field of ["visualText", "audioText"]) {
+    const h = controller(MUGS_TAG, 0, field);
+    try {
+      const before = h.cell.innerHTML;
+      const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
+      const carets: Array<[Node, number]> = [[tag.firstChild as Node, 2], [h.cell.lastChild as Node, 0], [h.cell.firstChild as Node, 11]];
+      for (const [node, offset] of carets) {
+        for (const open of [() => h.control.openAtCaret(h.cell, {}), () => h.control.openWordAtCaret(h.cell)]) {
+          h.cell.focus();
+          caretAt(node, offset);
+          assert.equal(open(), null);
+          assert.deepEqual(changeField(), { cat: "prop", name: "mugs" });
+          assert.equal(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'), null);
+          press(fieldInput(), "Escape");
+          assert.equal(win.document.querySelector(".tag-field"), null);
+          assert.equal(h.cell.innerHTML, before);
+          const sel = win.getSelection() as Selection;
+          assert.equal(sel.isCollapsed, true);
+          assert.equal(sel.anchorNode, node);
+          assert.equal(sel.anchorOffset, offset);
+        }
+      }
+      assert.equal(h.changes.length, 0);
+    } finally {
+      h.control.dispose();
+    }
   }
 });
 
@@ -699,6 +843,209 @@ test("a run stops at a tag edge, so the picked name is written as usual", option
     press(fieldInput(), "Enter");
     const change = h.changes[0] as CellEditResult;
     assert.equal(projection(change.cell), "the coffee grinder grinder");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+const tagHtml = (cat: string, name: string, inner: string) =>
+  '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + inner + "</span>";
+
+const tagged = (change: CellEditResult, id: string) => change.cell.filter(run => run.marks.tag === id);
+
+test("the whole tag selected opens the change field, by its words or around it", options, () => {
+  const h = controller("rain on the " + tagHtml("prop", "umbrella", "umbrella") + " roof");
+  try {
+    const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
+    for (const around of [false, true]) {
+      const range = win.document.createRange();
+      if (around) { range.setStartBefore(tag); range.setEndAfter(tag); } else range.selectNodeContents(tag);
+      h.cell.focus();
+      const selected = win.getSelection() as Selection;
+      selected.removeAllRanges();
+      selected.addRange(range);
+      assert.equal(h.control.openField(h.cell), null);
+      assert.deepEqual(changeField(), { cat: "prop", name: "umbrella" });
+      press(fieldInput(), "Escape");
+      assert.equal(win.getSelection()?.toString(), "umbrella");
+    }
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a selection over part of a tag is still refused, and says how to change the tag", options, () => {
+  assert.equal(TAG_REFUSAL_NOTICE["tag-selection"],
+    "That selection touches an existing tag. Select only untagged words, or click in the tag and press Tag to change it.");
+});
+
+test("changing the category is one cell edit between two undo breaks; the words, their marks and the other mention stay", options, () => {
+  const h = controller("see " + tagHtml("gear", "Pentax K1000", '<span class="cmt-anchor" data-cmt="c1"><strong>Pentax</strong> K1000</span>') +
+    " and " + tagHtml("gear", "Pentax K1000", "Pentax K1000"));
+  try {
+    const tag = h.cell.querySelector(".tag-anchor strong") as HTMLElement;
+    h.cell.focus();
+    caretAt(tag.firstChild as Node, 2);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.deepEqual(changeField(), { cat: "gear", name: "Pentax K1000" });
+    const breaks = h.breaks();
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(h.changes.length, 1);
+    assert.equal(h.breaks() - breaks, 2);
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "see Pentax K1000 and Pentax K1000");
+    assert.deepEqual(tagged(change, "t:prop:Pentax K1000").map(run => [run.text, !!run.marks.b, run.marks.cmt]),
+      [["Pentax", true, ["c1"]], [" K1000", false, ["c1"]]]);
+    assert.deepEqual(tagged(change, "t:gear:Pentax K1000").map(run => run.text), ["Pentax K1000"]);
+    assert.deepEqual(change.records?.tags, [{ cat: "prop", name: "Pentax K1000" }]);
+    assert.deepEqual(change.sel, { from: 16, to: 16 });
+    assert.deepEqual(h.shown, [], "a change shows no notice");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("moving into Cast, Prop, Gear or Location rewrites words that read differently from the name", options, () => {
+  const h = controller("now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls", 0, "audioText");
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(h.control.openWordAtCaret(h.cell), null);
+    assert.deepEqual(changeField(), { cat: "sound", name: "rain on umbrella" });
+    assert.equal(win.document.querySelector(".tag-field-outcome")?.textContent, "");
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "now rain on umbrella falls");
+    assert.deepEqual(tagged(change, "t:prop:rain on umbrella").map(run => run.text), ["rain on umbrella"]);
+    assert.deepEqual(change.sel, { from: 20, to: 20 });
+    assert.deepEqual(h.shown, [], "a change shows no notice");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("typing moves the tag to another item; only this tag changes", options, () => {
+  const h = controller("We see the " + tagHtml("prop", "mugs", "mugs") + " and " + tagHtml("prop", "mugs", "mugs"));
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    type(fieldInput(), "blue");
+    assert.match(win.document.querySelector(".tag-field-row.is-on")?.textContent ?? "", /mugs→blue mug/);
+    press(fieldInput(), "Enter");
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "We see the blue mug and mugs");
+    assert.deepEqual(tagged(change, "t:prop:blue mug").map(run => run.text), ["blue mug"]);
+    assert.deepEqual(tagged(change, "t:prop:mugs").map(run => run.text), ["mugs"]);
+    assert.deepEqual(change.records?.tags, [{ cat: "prop", name: "blue mug" }]);
+    assert.deepEqual(h.shown, [], "a change shows no notice");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("Enter on the current category changes nothing and adds no undo step", options, () => {
+  const h = controller(MUGS_TAG);
+  try {
+    const before = h.cell.innerHTML;
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    const breaks = h.breaks();
+    press(fieldInput(), "Enter");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(h.changes.length, 0);
+    assert.equal(h.breaks(), breaks);
+    assert.equal(h.cell.innerHTML, before);
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a tag inside a ruled tag greys out the categories that would rewrite its words", options, () => {
+  const h = controller("at " + tagHtml("location", "Maya's kitchen", tagHtml("sound", "kettle whistle", "kettle") + "'s kitchen") + " now");
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor .tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.deepEqual(changeField(), { cat: "sound", name: "kettle whistle" });
+    const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
+    assert.ok(prop.classList.contains("is-blocked"));
+    assert.equal(prop.title, "This would change the Location around it.");
+    prop.click();
+    assert.equal(h.changes.length, 0);
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "at kettle's kitchen now");
+    assert.deepEqual(change.cell.filter(run => run.marks.innerTags?.includes("t:vfx:kettle whistle")).map(run => [run.text, run.marks.tag]),
+      [["kettle", "t:location:Maya's kitchen"]]);
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a tag that holds another tag greys out the categories that would rewrite it", options, () => {
+  const h = controller("at " + tagHtml("sound", "kitchen noise", tagHtml("cast", "Maya", "Maya") + "'s kitchen") + " now");
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).lastChild as Node, 4);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.deepEqual(changeField(), { cat: "sound", name: "kitchen noise" });
+    assert.equal((win.document.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement).title, "This would change the Cast inside it.");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("Tag refuses to change a tag while a tag is open with Edit tag, in the Writer's beats and in boxes with a picture or video", options, () => {
+  const opened = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with ' +
+    tagHtml("prop", "mugs", "mugs") + "</span> and " + tagHtml("prop", "cup", "cup"));
+  try {
+    const before = opened.cell.innerHTML;
+    for (const tag of Array.from(opened.cell.querySelectorAll('.tag-anchor[contenteditable="false"]'))) {
+      opened.cell.focus();
+      caretAt(tag.firstChild as Node, 1);
+      assert.equal(opened.control.openAtCaret(opened.cell, {}), "tag-editing");
+      assert.equal(win.document.querySelector(".tag-field"), null);
+    }
+    assert.equal(opened.cell.innerHTML, before);
+  } finally {
+    opened.control.dispose();
+  }
+  const beat = controller(MUGS_TAG, 0, "audioText", false, () => false, true);
+  try {
+    beat.cell.focus();
+    caretAt((beat.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(beat.control.openWordAtCaret(beat.cell), "tag-writer");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+  } finally {
+    beat.control.dispose();
+  }
+  const media = controller(MUGS_TAG + ' <a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
+    '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>');
+  try {
+    media.cell.focus();
+    caretAt((media.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(media.control.openAtCaret(media.cell, {}), "tag-media");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(media.changes.length, 0);
+  } finally {
+    media.control.dispose();
+  }
+  for (const kind of ["tag-editing", "tag-writer", "tag-media"] as const) assert.ok(TAG_REFUSAL_NOTICE[kind]);
+});
+
+test("a shared script hands a caret in a tag to the shared field and changes nothing itself", options, () => {
+  const asked: HTMLElement[] = [];
+  const h = controller(MUGS_TAG, 0, "visualText", true, cell => { asked.push(cell); return true; });
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+    assert.equal(h.control.openWordAtCaret(h.cell), null);
+    assert.deepEqual(asked, [h.cell]);
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(h.changes.length, 0);
   } finally {
     h.control.dispose();
   }

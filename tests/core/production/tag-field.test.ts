@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareTagSuggestions, rankTagSuggestions, tagMatchGroup, tagPickOutcome, typedTagList } from "../../../src/core/production/tag-field.ts";
+import { compareTagSuggestions, rankTagSuggestions, tagChangeOutcome, tagMatchGroup, tagPickOutcome, typedTagList } from "../../../src/core/production/tag-field.ts";
 
 type Item = { cat: string; name: string; mentions: number; recent?: number };
 
@@ -85,4 +85,31 @@ test("the typed list is empty when nothing is typed, and keeps the limit before 
   const list = typedTagList(many, "len", 6);
   assert.equal(list.rows.length, 7);
   assert.deepEqual(list.rows[6], { kind: "new", name: "len" });
+});
+
+test("changing a tag: the same item is no change, whatever the letter case", () => {
+  const gear = { cat: "gear", name: "Pentax K1000" };
+  assert.equal(tagChangeOutcome("Pentax K1000", gear, "gear", "Pentax K1000"), "unchanged");
+  assert.equal(tagChangeOutcome("Pentax K1000", gear, "gear", "pentax  k1000"), "unchanged");
+});
+
+test("changing a tag's category keeps the words when they already read as the name, or the category never rewrites", () => {
+  const gear = { cat: "gear", name: "Pentax K1000" };
+  assert.equal(tagChangeOutcome("Pentax K1000", gear, "prop", "Pentax K1000"), "keep-words");
+  assert.equal(tagChangeOutcome("pentax k1000", gear, "prop", "Pentax K1000"), "keep-words", "letter case only");
+  assert.equal(tagChangeOutcome("the old camera", { cat: "sound", name: "Pentax K1000" }, "vfx", "Pentax K1000"), "keep-words");
+});
+
+test("changing a tag into Cast, Prop, Gear or Location rewrites words that read differently from the name", () => {
+  const rain = { cat: "sound", name: "rain on umbrella" };
+  assert.equal(tagChangeOutcome("Rain", rain, "prop", "rain on umbrella"), "rewrite");
+  for (const cat of ["cast", "gear", "location"]) assert.equal(tagChangeOutcome("Rain", rain, cat, "rain on umbrella"), "rewrite");
+  assert.equal(tagChangeOutcome("Rain", rain, "vfx", "rain on umbrella"), "keep-words");
+});
+
+test("moving a tag to another item rewrites only into a ruled category", () => {
+  const mug = { cat: "prop", name: "mug" };
+  assert.equal(tagChangeOutcome("mug", mug, "prop", "blue mug"), "rewrite");
+  assert.equal(tagChangeOutcome("mug", mug, "sound", "clink"), "keep-words");
+  assert.equal(tagChangeOutcome("mug", mug, "cast", "Mug"), "keep-words");
 });

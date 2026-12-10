@@ -79,3 +79,10 @@ export function tagPickOutcome(words: string, cat: string, name: string): TagPic
   if (foldedName(name) !== foldedName(words)) return "rewrite";
   return name.trim().replace(/\s+/g, " ") === words.trim().replace(/\s+/g, " ") ? "same" : "case-only";
 }
+
+export type TagChangeOutcome = "unchanged" | "keep-words" | "rewrite";
+
+export function tagChangeOutcome(words: string, current: { readonly cat: string; readonly name: string }, cat: string, name: string): TagChangeOutcome {
+  if (current.cat === cat && normalizeTagName(current.name) === normalizeTagName(name)) return "unchanged";
+  return tagPickOutcome(words, cat, name) === "rewrite" ? "rewrite" : "keep-words";
+}

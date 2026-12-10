@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nameRunAround, tagWordAt, tagWordAtCaret, untaggedStretch } from "../../../src/core/production/tag-word.ts";
+import { changeTaggedSpan, nameRunAround, taggedSpanAt, taggedSpanCovering, tagWordAt, tagWordAtCaret, untaggedStretch } from "../../../src/core/production/tag-word.ts";
+import type { TaggedSpan } from "../../../src/core/production/tag-word.ts";
+import { toHtml } from "../../../src/core/text/html.ts";
+import { projection, withTagStack } from "../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../src/core/text/runs.ts";
 
 const T = (text: string, marks: Marks = {}): Run => ({ text, marks });
@@ -170,4 +173,73 @@ test("a run stops at tag, comment, link and line edges", () => {
 test("a selection that is not plain untagged text never runs on", () => {
   const cell = [T("coffee ", { tag: "t:prop:coffee" }), T("grinder")];
   assert.equal(nameRunAround(cell, 0, 6, "coffee grinder"), null);
+});
+
+const CAST = "t:cast:Maya";
+const KITCHEN = "t:location:Maya's kitchen";
+const stacked = (text: string, ids: readonly string[], marks: Marks = {}): Run => T(text, withTagStack(marks, ids));
+const NESTED = [T("at "), stacked("Maya", [KITCHEN, CAST]), stacked("'s kitchen", [KITCHEN]), T(" now")];
+const spanAt = (cell: readonly Run[], at: number): TaggedSpan => {
+  const span = taggedSpanAt(cell, at);
+  assert.ok(span);
+  return span;
+};
+const change = (cell: readonly Run[], span: TaggedSpan, id: string, name: string | null): Run[] => {
+  const changed = changeTaggedSpan(cell, span, id, name);
+  assert.ok(changed);
+  return changed;
+};
+
+test("the tag at a caret is the one the caret is in or touches, the one before it first", () => {
+  const cell = [T("a "), T("Maya", { tag: CAST }), T("'s kitchen")];
+  const maya = { from: 2, to: 6, depth: 0, id: CAST };
+  assert.deepEqual(taggedSpanAt(cell, 4), maya);
+  assert.deepEqual(taggedSpanAt(cell, 2), maya, "right before the tag");
+  assert.deepEqual(taggedSpanAt(cell, 6), maya, "right after the tag");
+  assert.equal(taggedSpanAt(cell, 1), null);
+  assert.equal(taggedSpanAt(cell, 9), null);
+  const twin = [T("mug", { tag: "t:prop:mug" }), T("cup", { tag: "t:prop:cup" })];
+  assert.deepEqual(taggedSpanAt(twin, 3), { from: 0, to: 3, depth: 0, id: "t:prop:mug" });
+});
+
+test("the tag at a caret is the innermost one, and a whole tag is found by its exact extent", () => {
+  assert.deepEqual(taggedSpanAt(NESTED, 5), { from: 3, to: 7, depth: 1, id: CAST });
+  assert.deepEqual(taggedSpanAt(NESTED, 10), { from: 3, to: 17, depth: 0, id: KITCHEN });
+  assert.deepEqual(taggedSpanCovering(NESTED, 3, 17), { from: 3, to: 17, depth: 0, id: KITCHEN });
+  assert.deepEqual(taggedSpanCovering(NESTED, 3, 7), { from: 3, to: 7, depth: 1, id: CAST });
+  assert.equal(taggedSpanCovering(NESTED, 2, 7), null);
+  assert.equal(taggedSpanCovering(NESTED, 3, 6), null);
+  assert.equal(taggedSpanCovering(NESTED, 0, 2), null);
+});
+
+test("two mentions of one item in a cell are separate tags, and changing one leaves the other", () => {
+  const cell = [T("mug", { tag: "t:prop:mug" }), T(" and "), T("mug", { tag: "t:prop:mug" })];
+  const first = spanAt(cell, 1);
+  assert.deepEqual(first, { from: 0, to: 3, depth: 0, id: "t:prop:mug" });
+  const changed = change(cell, first, "t:sound:mug", null);
+  assert.deepEqual(changed, [T("mug", { tag: "t:sound:mug" }), T(" and "), T("mug", { tag: "t:prop:mug" })]);
+});
+
+test("a change that keeps the words keeps their formatting, comment and inner tags", () => {
+  const cell = [T("see "), T("Pen", { tag: "t:gear:Pentax K1000", b: true, cmt: ["c1"] }), T("tax K1000", { tag: "t:gear:Pentax K1000", cmt: ["c1"] }), T(".")];
+  const changed = change(cell, spanAt(cell, 6), "t:prop:Pentax K1000", null);
+  assert.deepEqual(changed, [T("see "), T("Pen", { tag: "t:prop:Pentax K1000", b: true, cmt: ["c1"] }), T("tax K1000", { tag: "t:prop:Pentax K1000", cmt: ["c1"] }), T(".")]);
+  const outer = change(NESTED, spanAt(NESTED, 10), "t:sound:Maya's kitchen", null);
+  assert.deepEqual(outer, [T("at "), stacked("Maya", ["t:sound:Maya's kitchen", CAST]), stacked("'s kitchen", ["t:sound:Maya's kitchen"]), T(" now")]);
+  const inner = change(NESTED, spanAt(NESTED, 5), "t:prop:Maya", null);
+  assert.deepEqual(inner, [T("at "), stacked("Maya", [KITCHEN, "t:prop:Maya"]), stacked("'s kitchen", [KITCHEN]), T(" now")]);
+});
+
+test("a rewriting change writes the name with the first word's marks, as tagging does", () => {
+  const cell = [T("hear the "), T("Rain", { tag: "t:sound:rain on umbrella", i: true, cmt: ["c1"] }), T(" fall")];
+  const changed = change(cell, spanAt(cell, 10), "t:prop:rain on umbrella", "rain on umbrella");
+  assert.equal(projection(changed), "hear the rain on umbrella fall");
+  assert.equal(toHtml(changed), toHtml([T("hear the "), T("rain on umbrella", { tag: "t:prop:rain on umbrella", i: true, cmt: ["c1"] }), T(" fall")]));
+});
+
+test("a change that would rewrite a tag holding another tag, or put a tag inside its own item, is refused", () => {
+  assert.equal(changeTaggedSpan(NESTED, spanAt(NESTED, 10), "t:prop:kitchen", "kitchen"), null);
+  assert.equal(changeTaggedSpan(NESTED, spanAt(NESTED, 5), KITCHEN, null), null);
+  assert.equal(changeTaggedSpan(NESTED, spanAt(NESTED, 10), CAST, null), null);
+  assert.equal(changeTaggedSpan(NESTED, { from: 3, to: 17, depth: 0, id: CAST }, "t:prop:x", null), null, "a stale span changes nothing");
 });
