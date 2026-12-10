@@ -492,6 +492,7 @@ async function setCaret(sel, where = "end") {
   return (el.innerText || '').length; })()
 `);
   if (n === null || n === undefined) throw new Error(`no element for: ${sel}`);
+  await js(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   out1(`caret ${where} of ${sel} (len ${n})`);
 }
 

@@ -20,6 +20,8 @@ import { editorBlur, mountEditorFocus } from "../../features/editing/focus.ts";
 import type { EditorFocusPorts } from "../../features/editing/focus.ts";
 import { mountEditorToolbar } from "../../features/editing/toolbar.ts";
 import type { EditorToolbarPorts } from "../../features/editing/toolbar.ts";
+import { mountCaretToolbar } from "../../features/editing/caret-toolbar.ts";
+import type { CaretToolbarPorts } from "../../features/editing/caret-toolbar.ts";
 import { mountClipboardRoutes } from "../../features/clipboard/routes.ts";
 import { mountMediaRoutes } from "../../features/media/routes.ts";
 import type { MediaRoutePorts } from "../../features/media/routes.ts";
@@ -282,11 +284,19 @@ const editorToolbarPorts: EditorToolbarPorts = {
   }
 };
 
+const caretToolbarPorts: CaretToolbarPorts = {
+  chromeBottom: function () { return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0; },
+  narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; }
+};
+
 export function mountToolbarFeature(): ReturnType<typeof mountEditorToolbar> {
   return editorToolbar.replace(function () {
     return mountEditorToolbar({ window: window, ports: editorToolbarPorts });
   }, function (owner) {
-    return [function () { return routeRootClick("toolbar", function (e) { return owner.click(e); }); }];
+    return [
+      function () { return routeRootClick("toolbar", function (e) { return owner.click(e); }); },
+      function () { return mountCaretToolbar({ window: window, rows: document.getElementById("rows") as Element, ports: caretToolbarPorts }); }
+    ];
   });
 }
 

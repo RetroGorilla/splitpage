@@ -1,0 +1,202 @@
+export interface CaretAnchor {
+  readonly left: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface ToolbarRoom {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+export interface ToolbarSpot {
+  readonly left: number;
+  readonly top: number;
+  readonly below: boolean;
+}
+
+export type ToolbarSignal<C> =
+  | { readonly kind: "typed"; readonly cell: C }
+  | { readonly kind: "pointer" }
+  | { readonly kind: "key"; readonly key: string }
+  | { readonly kind: "selection"; readonly cell: C | null; readonly collapsed: boolean };
+
+export interface CaretToolbarPorts {
+  readonly chromeBottom: () => number;
+  readonly narrow: () => boolean;
+}
+
+export interface CaretToolbarMount {
+  readonly window: Window;
+  readonly rows: Element;
+  readonly ports: CaretToolbarPorts;
+}
+
+type Realm = Window & typeof globalThis;
+
+const GAP = 8;
+const EDGE = 8;
+const NUDGE = 6;
+const LINE = 28;
+const NAVIGATION = /^(Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/;
+
+export function toolbarSpot(anchor: CaretAnchor, width: number, height: number, room: ToolbarRoom): ToolbarSpot {
+  const left = Math.max(room.left + EDGE, Math.min(anchor.left - NUDGE, room.right - width - EDGE));
+  const above = anchor.top - GAP - height;
+  if (above >= room.top + EDGE) return { left, top: above, below: false };
+  const below = anchor.bottom + GAP;
+  if (below + height <= room.bottom - EDGE) return { left, top: below, below: true };
+  return { left, top: above, below: false };
+}
+
+export function typingAfter<C>(typing: C | null, signal: ToolbarSignal<C>): C | null {
+  switch (signal.kind) {
+    case "typed": return signal.cell;
+    case "pointer": return null;
+    case "key": return NAVIGATION.test(signal.key) ? null : typing;
+    case "selection": return typing !== null && signal.collapsed && signal.cell === typing ? typing : null;
+  }
+}
+
+function besideCaret(range: Range): CaretAnchor | null {
+  const node = range.startContainer;
+  const at = range.startOffset;
+  const probe = range.cloneRange();
+  if (node.nodeType === 3) {
+    if (!(node as Text).data.length) return null;
+    if (at > 0) probe.setStart(node, at - 1); else probe.setEnd(node, 1);
+  } else {
+    const next = node.childNodes[at > 0 ? at - 1 : 0];
+    if (!next) return null;
+    probe.selectNode(next);
+  }
+  const lines = Array.from(probe.getClientRects()).filter(rect => rect.height > 0);
+  const box = at > 0 ? lines[lines.length - 1] : lines[0];
+  return box ? { left: at > 0 ? box.right : box.left, top: box.top, bottom: box.bottom } : null;
+}
+
+function caretAnchor(range: Range, cell: Element): CaretAnchor {
+  const first = Array.from(range.getClientRects()).find(rect => rect.height > 0);
+  if (first) return { left: first.left, top: first.top, bottom: range.collapsed ? first.bottom : range.getBoundingClientRect().bottom };
+  const beside = range.collapsed ? besideCaret(range) : null;
+  if (beside) return beside;
+  const box = cell.getBoundingClientRect();
+  return { left: box.left, top: box.top, bottom: Math.min(box.bottom, box.top + LINE) };
+}
+
+export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
+  const win = mount.window as Realm;
+  const doc = win.document;
+  const rows = mount.rows;
+  const ports = mount.ports;
+  let typing: string | null = null;
+  let hidden: Element | null = null;
+  let frame = 0;
+
+  function scriptCell(target: EventTarget | null): HTMLElement | null {
+    if (!(target instanceof win.Element)) return null;
+    const cell = target.closest<HTMLElement>(".cell-editable");
+    return cell && rows.contains(cell) && cell.parentElement?.matches(".field-wrap") ? cell : null;
+  }
+
+  function keyOf(cell: Element): string {
+    return (cell.getAttribute("data-id") ?? "") + "\n" + (cell.getAttribute("data-field") ?? "");
+  }
+
+  function toolbarOf(cell: Element): HTMLElement | null {
+    return cell.parentElement?.querySelector<HTMLElement>(":scope > .mini-toolbar") ?? null;
+  }
+
+  function hide(bar: Element | null): void {
+    if (bar === hidden) return;
+    hidden?.removeAttribute("data-typing");
+    bar?.setAttribute("data-typing", "");
+    hidden = bar;
+  }
+
+  function settle(next: string | null): void {
+    if (next !== null) return;
+    typing = null;
+    hide(null);
+    place();
+  }
+
+  function schedule(): void {
+    if (frame || typeof win.requestAnimationFrame !== "function") return;
+    frame = win.requestAnimationFrame(place);
+  }
+
+  function place(): void {
+    if (frame && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(frame);
+    frame = 0;
+    if (typing !== null) return;
+    const cell = scriptCell(doc.activeElement);
+    const bar = cell && toolbarOf(cell);
+    const wrap = cell?.parentElement;
+    if (!cell || !bar || !wrap || bar.getAttribute("data-tags-open") === "true") return;
+    if (ports.narrow()) { bar.removeAttribute("data-caret-below"); return; }
+    const selection = win.getSelection();
+    const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    if (!range || !cell.contains(range.startContainer)) return;
+    const anchor = caretAnchor(range, cell);
+    const origin = wrap.getBoundingClientRect();
+    const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight,
+      { left: 0, top: ports.chromeBottom(), right: doc.documentElement.clientWidth, bottom: win.innerHeight });
+    bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
+    bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
+    bar.toggleAttribute("data-caret-below", spot.below);
+    bar.setAttribute("data-caret-placed", "");
+  }
+
+  function onBeforeInput(e: Event): void {
+    const cell = scriptCell(e.target);
+    if (!cell) return;
+    typing = typingAfter(typing, { kind: "typed", cell: keyOf(cell) });
+    hide(toolbarOf(cell));
+  }
+
+  function onKeyDown(e: Event): void {
+    if (typing === null) return;
+    settle(typingAfter(typing, { kind: "key", key: (e as KeyboardEvent).key }));
+  }
+
+  function onMouseDown(): void {
+    if (typing !== null) settle(typingAfter(typing, { kind: "pointer" }));
+  }
+
+  function onSelectionChange(): void {
+    const cell = scriptCell(doc.activeElement);
+    if (typing === null) {
+      if (cell) place();
+      return;
+    }
+    const selection = win.getSelection();
+    settle(typingAfter(typing, { kind: "selection", cell: cell && keyOf(cell), collapsed: !selection || selection.isCollapsed }));
+  }
+
+  function onViewChange(): void {
+    if (typing === null && scriptCell(doc.activeElement)) schedule();
+  }
+
+  const bindings: ReadonlyArray<readonly [EventTarget, string, (e: Event) => void, AddEventListenerOptions | undefined]> = [
+    [rows, "beforeinput", onBeforeInput, undefined],
+    [rows, "keydown", onKeyDown, undefined],
+    [rows, "mousedown", onMouseDown, undefined],
+    [doc, "selectionchange", onSelectionChange, undefined],
+    [win, "scroll", onViewChange, { capture: true, passive: true }],
+    [win, "resize", onViewChange, undefined]
+  ];
+  bindings.forEach(([target, type, fn, options]) => { target.addEventListener(type, fn, options); });
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    bindings.forEach(([target, type, fn, options]) => { target.removeEventListener(type, fn, options); });
+    if (frame && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(frame);
+    frame = 0;
+    hide(null);
+    typing = null;
+  };
+}

@@ -1,11 +1,14 @@
 open
 wait document.querySelectorAll('#rows .row').length > 1
-eval (function(){ window.F=window.__splitpageFormats; window.U=window.__undoTest; window.tc=function(i){return document.querySelectorAll('#rows .visual-cell .cell-editable')[i];}; window.tt=function(i){return tc(i).closest('.field-wrap').querySelector('.tb-tag');}; window.tp=function(){return document.querySelector('#rows [data-tags-open="true"] .tag-toolbar-picker');}; window.tr=function(el){var r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};}; window.hit=function(el){var r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}; window.finish=function(){return Promise.allSettled(tp().getAnimations().map(function(a){return a.finished;}));}; var s=JSON.parse(F.buildSplitpage());s.title='Tag toolbar';s.rows=Array.from({length:25},function(_,i){return {id:'r'+(i+1),visualText:'Cable tray and power strip.',audioText:'Keep the desk clear.',status:'todo'};});s.sections=[];s.comments=[];s.brollShots=[];F.openFile(new File([JSON.stringify(s)],'toolbar.splitpage'));return true;})()
+eval (function(){ window.F=window.__splitpageFormats; window.U=window.__undoTest; window.tc=function(i){return document.querySelectorAll('#rows .visual-cell .cell-editable')[i];}; window.tt=function(i){return tc(i).closest('.field-wrap').querySelector('.tb-tag');}; window.tp=function(){return document.querySelector('#rows [data-tags-open="true"] .tag-toolbar-picker');}; window.bar=function(i){return tc(i).closest('.field-wrap').querySelector('.mini-toolbar');}; window.lineEnd=function(i){var r=document.createRange();r.selectNodeContents(tc(i).firstChild);var rs=r.getClientRects();return rs[rs.length-1];}; window.tr=function(el){var r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};}; window.hit=function(el){var r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}; window.finish=function(){return Promise.allSettled(tp().getAnimations().map(function(a){return a.finished;}));}; var s=JSON.parse(F.buildSplitpage());s.title='Tag toolbar';s.rows=Array.from({length:25},function(_,i){return {id:'r'+(i+1),visualText:'Cable tray and power strip.',audioText:'Keep the desk clear.',status:'todo'};});s.sections=[];s.comments=[];s.brollShots=[];F.openFile(new File([JSON.stringify(s)],'toolbar.splitpage'));return true;})()
 wait F.state().title === 'Tag toolbar'
+wait document.fonts.status === 'loaded'
 caret #rows .row:nth-of-type(3) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 eval window.buttonBefore=tr(tt(2))
+expect Math.abs(tr(bar(2)).y + tr(bar(2)).h + 8 - lineEnd(2).top) < 1.5
+expect Math.abs(tr(bar(2)).x - Math.min(lineEnd(2).right - 6, document.documentElement.clientWidth - tr(bar(2)).w - 8)) < 1.5
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
 expect tt(2).getAttribute('aria-expanded') === 'true'
 expect document.querySelector('.tag-field') === null
@@ -28,6 +31,7 @@ expect tt(2).getAttribute('aria-expanded') === 'false'
 key ArrowLeft
 expect document.activeElement === tc(2)
 eval (function(){var c=tc(2),r=document.createRange();c.focus();r.setStart(c.firstChild,0);r.setEnd(c.firstChild,10);var s=getSelection();s.removeAllRanges();s.addRange(r);U.flush();window.steps=U.sizes().undo;return true;})()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
 wait document.querySelector('.tag-field') !== null
 expect document.querySelector('.tag-field-input').value === 'Cable tray'
@@ -44,6 +48,43 @@ expect U.sizes().undo === window.steps + 2
 key ctrl KeyZ
 expect tc(2).querySelector('.tag-anchor') === null
 expect tc(2).querySelector('strong').textContent === 'Cable tray'
+caret #rows .row:nth-of-type(5) .visual-cell .cell-editable
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+press x
+expect getComputedStyle(bar(4)).visibility === 'hidden'
+key ArrowLeft
+wait getComputedStyle(bar(4)).visibility === 'visible'
+expect Math.abs(tr(bar(4)).y + tr(bar(4)).h + 8 - lineEnd(4).top) < 1.5
+eval (function(){var top=document.querySelector('.topbar').getBoundingClientRect().bottom;document.scrollingElement.scrollTop+=tc(4).getBoundingClientRect().top-(top+6);return true;})()
+wait bar(4).hasAttribute('data-caret-below')
+expect tr(bar(4)).y >= lineEnd(4).bottom + 7
+expect tr(bar(4)).y >= document.querySelector('.topbar').getBoundingClientRect().bottom
+click #rows .row:nth-of-type(5) .visual-cell .tb-tag
+eval finish()
+expect tr(tp()).y >= tr(tt(4)).y + tr(tt(4)).h - 2
+expect Array.from(tp().querySelectorAll('button')).every(hit)
+shot 324-toolbar-below
+key Escape
+expect tt(4).getAttribute('aria-expanded') === 'false'
+eval window.selWord=function(i){var c=tc(i);c.focus({preventScroll:true});var r=document.createRange();r.setStart(c.firstChild,6);r.setEnd(c.firstChild,10);getSelection().removeAllRanges();getSelection().addRange(r);window.w0=r.getClientRects()[0];return true;}; window.apart=function(a,b){var x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.bottom<=y.top||y.bottom<=x.top||x.right<=y.left||y.right<=x.left;}; window.words=function(){return getSelection().getRangeAt(0).getClientRects()[0];}; selWord(4)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+expect bar(4).hasAttribute('data-caret-below')
+click #rows .row:nth-of-type(5) .visual-cell .tb-tag
+wait document.querySelector('.tag-field') !== null
+expect getComputedStyle(bar(4)).visibility === 'hidden'
+expect document.querySelector('.tag-field').getBoundingClientRect().top >= window.w0.bottom
+key Escape
+wait document.querySelector('.tag-field') === null
+expect getComputedStyle(bar(4)).visibility === 'visible'
+eval tc(9).scrollIntoView({block:'center'}); selWord(9)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+key ctrl+shift KeyL
+wait document.querySelector('.tag-field') !== null
+expect getComputedStyle(bar(9)).visibility === 'visible' && !bar(9).hasAttribute('data-caret-below')
+expect apart(bar(9), document.querySelector('.tag-field')) && tr(bar(9)).y + tr(bar(9)).h <= window.w0.top
+shot 324-toolbar-with-field
+key Escape
+wait document.querySelector('.tag-field') === null
 caret #rows .row:nth-of-type(20) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
 click #rows .row:nth-of-type(20) .visual-cell .tb-tag
@@ -55,6 +96,7 @@ viewport 390 844
 caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+expect getComputedStyle(bar(0)).position !== 'absolute' && tr(bar(0)).y + tr(bar(0)).h <= tr(tc(0)).y
 click #rows .row:nth-of-type(1) .visual-cell .tb-tag
 eval finish()
 expect tr(tp()).x >= 0 && tr(tp()).x + tr(tp()).w <= innerWidth

@@ -37,7 +37,9 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
   panel.setAttribute("aria-hidden", "false");
   toolbar.removeAttribute("data-tags-below");
   const chromeBottom = doc.querySelector(".topbar")?.getBoundingClientRect().bottom || 0;
-  if (panel.getBoundingClientRect().top < Math.max(8, chromeBottom + 4)) toolbar.setAttribute("data-tags-below", "");
+  if (toolbar.hasAttribute("data-caret-below") || panel.getBoundingClientRect().top < Math.max(8, chromeBottom + 4)) {
+    toolbar.setAttribute("data-tags-below", "");
+  }
   if (cell.closest(".wr-flow-visual-box")) {
     const rect = trigger.getBoundingClientRect();
     panel.style.position = "fixed";

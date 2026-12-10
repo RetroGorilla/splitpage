@@ -493,6 +493,7 @@ function Set-Caret([string]$Sel, [string]$Where = 'end') {
   return (el.innerText || '').length; })()
 "@
   if ($null -eq $n) { throw "no element for: $Sel" }
+  $null = Invoke-Js 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))'
   Out1 "caret $Where of $Sel (len $n)"
 }
 

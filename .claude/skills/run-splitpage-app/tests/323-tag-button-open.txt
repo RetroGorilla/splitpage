@@ -45,6 +45,9 @@ expect cell(4).querySelector('.tag-anchor').getAttribute('data-tag-name') == Lan
 
 caret #rows .row:nth-of-type(7) .visual-cell .cell-editable
 press Before.
+expect getComputedStyle(cell(6).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'hidden'
+key End
+wait getComputedStyle(cell(6).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 eval (function(){ U.flush(); window.before=st(6); window.steps=U.sizes().undo; window.at=getSelection().anchorOffset; return true; })()
 click #rows .row:nth-of-type(7) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
@@ -60,6 +63,7 @@ wait noField()
 expect document.querySelector('#rows [data-tags-open="true"]') === null
 expect st(6) === window.before && U.sizes().undo === window.steps
 eval (function(){ var c=cell(6); c.focus(); var r=document.createRange(); r.setStart(c.firstChild,window.at); r.collapse(true); var s=getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(7) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -97,6 +101,7 @@ click #rows .row:nth-of-type(10) .audio-cell button.tb-tag
 expect noField() && kw() === 0
 caret #rows .row:nth-of-type(10) .visual-cell .cell-editable
 press word
+key End
 click #rows .row:nth-of-type(10) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -110,6 +115,7 @@ expect st(9).indexOf('word<span') === 0
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(11) .visual-cell .cell-editable
 press Prefix.
+key End
 click #rows .row:nth-of-type(11) .visual-cell [data-cmd="bold"]
 click #rows .row:nth-of-type(11) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
@@ -121,6 +127,7 @@ key Tab
 wait kw() === 0 && cell(10).querySelector('.tag-anchor strong') !== null
 caret #rows .row:nth-of-type(12) .visual-cell .cell-editable
 press Prefix.
+key End
 click #rows .row:nth-of-type(12) .visual-cell [data-cmd="bold"]
 press prop:Camera
 key Tab
@@ -130,6 +137,7 @@ expect st(10) === st(11)
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(13) .visual-cell .cell-editable
 press word
+key End
 eval (function(){ U.flush(); window.html13=cell(12).innerHTML; window.st13=st(12); window.steps13=U.sizes().undo; return true; })()
 click #rows .row:nth-of-type(13) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
@@ -154,7 +162,9 @@ expect st(12) == wordLamp
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(14) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(13); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(13), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(14) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -166,7 +176,9 @@ expect st(13) === 'Wo<br>rds'
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(15) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(14); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(14), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(15) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -179,7 +191,9 @@ expect st(14) === 'WoLamp<br>rds'
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(16) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(15); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(15), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(16) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -193,7 +207,9 @@ expect document.activeElement === cell(15) && getSelection().anchorOffset === 2
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(17) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(16); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(16), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(17) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -207,7 +223,9 @@ expect U.sizes().undo === window.base.steps
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(18) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(17); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(17), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(18) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -223,7 +241,9 @@ expect cell(17).textContent === 'WoLamprds'
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(19) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(18); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(18), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(19) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
@@ -240,7 +260,9 @@ expect cell(18).textContent === 'WoPASTEDrds'
 eval (function(){ document.querySelector('[data-action="add-row"]').click(); return true; })()
 caret #rows .row:nth-of-type(20) .visual-cell .cell-editable
 press Words
+key End
 eval (function(){ U.flush(); var c = cell(19); c.focus(); var r = document.createRange(); r.setStart(c.firstChild, 2); r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); window.base = { html: c.innerHTML, st: st(19), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(20) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]
