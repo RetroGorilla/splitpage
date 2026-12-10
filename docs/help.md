@@ -54,7 +54,9 @@ its second B-roll shot). Beats before the first header belong to Scene A.
   delete, or right-click **New script from these beats**. Pasting inside
   Splitpage keeps visuals, comments, status, B-roll and up to 16 MB of pictures;
   pasting into Word or Google Docs makes a two-column table.
-- *Read time:* defaults to 150 wpm. Click the script length to change speed or
+- *Read time:* new, pasted and imported scripts start at **Reading speed for
+  new scripts** in **File ▸ Settings** (150 wpm unless you change it); project
+  files keep their own. Click the script length to change speed or
   set a **Target length**; click any beat's time to override (`1:30`, `45s` —
   turns amber if spoken words run longer).
 - *Find & replace* (<kbd>Ctrl</kbd>+<kbd>F</kbd>): skips tagged words (rename
@@ -103,15 +105,30 @@ original (**Edit annotations** / **Remove annotations**).
 Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 
 1. *Wrap symbols* — either column, local scripts only (no inner spaces for `^`
-   or `|`).
+   or `|`). After the symbol and a letter (`[blu`), a list of that category's
+   items opens: <kbd>↑</kbd>/<kbd>↓</kbd> choose, <kbd>Enter</kbd> or
+   <kbd>Tab</kbd> tags with that name, and the last row adds a new item. The
+   closing symbol tags exactly what you typed; <kbd>Esc</kbd> closes the list.
 2. *Prefix and* <kbd>Tab</kbd> — in **Visual**, including shared scripts (tap
    the hint on phones). <kbd>Tab</kbd> also completes existing names and tags
    dotted-underlined mentions.
-3. *Toolbar* (**Tag**) — select words anywhere, or click **Tag** in **Visual**
-   with nothing selected to open a tag.
+3. *Tag field* (**Tag** on the formatting toolbar, which sits above the cursor
+   and hides while you type, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
+   — select words, or put the cursor in a word, and a field opens under them.
+   Type to find an item in any category, or pick a category on the **New
+   item** row; <kbd>Enter</kbd> tags, <kbd>Shift</kbd>+<kbd>Enter</kbd> also
+   tags the other mentions, <kbd>Esc</kbd> cancels. With the cursor between
+   words in **Visual**, **Tag** opens the category buttons for a typed tag.
 
+- *Item names:* for Cast, Prop, Gear and Location, the tagged words become the
+  item's name (letter case aside): tag `mugs` as the Prop **blue mug** and the
+  script reads `blue mug`; the field shows this before you press
+  <kbd>Enter</kbd>. Renaming an item rewrites every mention. Music/SFX and VFX
+  keep your words.
 - *Nested tags:* wrap inside an open prefix tag (`SFX: rain on [umbrella]` +
-  <kbd>Tab</kbd>), or click a tag → **Edit tag** → add inner labels.
+  <kbd>Tab</kbd>), or click a tag → **Edit tag** → add inner labels. Changing
+  a Cast, Prop, Gear or Location mention's words in **Edit tag** renames the
+  item.
 - *Owners:* type `@` in **Visual** to assign production tags in that sentence
   (or a `B-roll:` line) to a person.
 
@@ -181,7 +198,9 @@ under **Older history** for 90 days).
 To update script text without losing your breakdown, cast, B-roll or comments,
 use **File ▸ Import ▸ Paste a script…** (not **File ▸ Open…**). Paste text or
 choose `.docx`, `.md`, `.txt` or `.csv` to replace or append beats. For Google
-Docs, run **File ▸ Import ▸ Google Doc link…** first.
+Docs, run **File ▸ Import ▸ Google Doc link…** first. In a Word file Splitpage
+exported, give a sound cue you add in Word the **Sound cue** style, or it comes
+back as spoken words.
 
 ### Export formats
 
@@ -222,7 +241,9 @@ Collaboration uses a self-hosted relay — see the
 - *Co-writing:* click **Shared** (or co-writer icons) to jump to who is **Here
   now**. Wait for **Saved to server** before leaving (**Leave** warns if
   unconfirmed). Wrap-symbol tags are disabled — use prefix + <kbd>Tab</kbd> or
-  **Tag**. Pictures sync; local videos and files stay per device.
+  **Tag**, which opens the same tag field in **Visual**. **Edit tag** changes a
+  Cast, Prop, Gear or Location mention for everyone, as in your own scripts. Pictures sync; local videos and
+  files stay per device.
 - *Access & ownership* (**Shared** or **File ▸ Sharing & people…**): set **Join
   policy** (Link, Approval, Members only), manage Editor/Viewer Account IDs,
   approve devices, reset link or password, **Claim ownership**, or **Offer
@@ -255,6 +276,8 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Move beat up or down |
 | <kbd>Alt</kbd>+<kbd>Backspace</kbd> | Join with previous beat (**Write**) |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> | Hide filmed beats |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tag the selected words, or the word at the cursor |
+| <kbd>Esc</kbd> | Close a suggestion, open tag, menu, dialog or the Find bar; once none is open, close the side panel |
 | <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> | **Present**: play/pause, speed, beat step, mirror, flip |
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |

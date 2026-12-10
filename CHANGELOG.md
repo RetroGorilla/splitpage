@@ -1,14 +1,15 @@
 # Changelog
 
-What changed for a person using Splitpage, newest first. The same entries
-appear in the app under **Help**. The format follows
+What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
 ## Unreleased
 
 Cast, Prop, Gear and Location tags now keep the script's words equal to the
 item's name, and renaming or merging an item rewrites every mention in one
-undo step. Pasting from Google Docs, Word, spreadsheets and web pages keeps
+undo step. Tagging uses one small field that suggests items, typing a tag
+symbol opens a list of that category's items, and the formatting toolbar sits
+by the cursor. Pasting from Google Docs, Word, spreadsheets and web pages keeps
 lists, headings and tables in shape. Many saving, desktop, shared-script,
 export, Writer and teleprompter bugs are fixed. The relay is unchanged from
 0.7.0.
@@ -32,9 +33,49 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
   - A pasted mention takes the item's name.
   - In shared scripts, items the script uses can now be renamed and merged
     the same way, and **Tag all as…** writes the item's name over matches
-    that read differently.
+    that read differently. **Edit tag** works there too: finishing a changed
+    mention renames the item, or changes only that mention when the name
+    stays the same, on everyone's copy, and one Undo puts it back.
   - **Music/SFX** and **VFX** tags keep the words you wrote. Mentions in older
     scripts keep their words until their item is renamed.
+- Tagging selected words opens a small field under them instead of a dialog,
+  from **Tag** or Ctrl+Shift+L, in both columns and in Writer. Typing lists
+  matching items from every category, this script's items first. ↑ and ↓
+  choose, Tab fills in the name, Enter tags, Shift+Enter also tags the other
+  mentions, and Esc or a click outside leaves the script as it was. Before you
+  press Enter, the field shows when the words will change to the item's name.
+  On the **New item** row, choose the category with its buttons or Tab. Each
+  tag is one undo step. In a shared script, **Tag** in the Visual column opens
+  the same field.
+- **Tag** or Ctrl+Shift+L with nothing selected picks the word at the cursor
+  and opens the field on it. With the cursor between words, **Tag** in Visual
+  still opens the category buttons for a typed tag. If the name you pick
+  already reads in the words around it, such as `coffee` tagged as **coffee
+  grinder** just before `grinder`, the tag covers those words and nothing is
+  written twice.
+- Typing a tag symbol and a letter, such as `[blu`, opens a list of that
+  category's items under the cursor instead of one grey name. ↑ and ↓ choose,
+  Enter or Tab tags with the highlighted name, and the last row adds what you
+  typed as a new item. While the list is open, Enter doesn't start a new line.
+  The closing symbol still tags exactly what you typed, and Esc closes the
+  list and keeps your words. Items from other categories are no longer
+  offered.
+- Except on phones, the formatting toolbar sits just above the selected words
+  or the cursor instead of at the box's corner, goes below them when the top
+  bar is in the way, and hides while you type. A click, an arrow key or a
+  selection brings it back.
+- Esc closes whichever side panel is open (Comments, Version history, the
+  Production panel, Gear, B-roll or Beat), once anything nearer, such as a tag
+  suggestion, an open tag, a menu or the Find bar, has used the press. Each
+  press does one thing: with a panel beside Writer, the first Esc closes the
+  panel and the next closes Writer. Focus goes back to where you were in the
+  script, and a panel field you've typed in keeps the panel open.
+- An empty title box shows a grey **Untitled Script** hint. The title itself
+  stays empty.
+- A script pasted on the New Tab page, or a `.txt`, `.md`, `.docx` or `.csv`
+  file opened as a new script, starts at **Reading speed for new scripts**
+  from Settings instead of 150 words a minute. A Splitpage project keeps the
+  speed it was saved with.
 - While the New Tab page is open, commands that act on the script behind it,
   such as Save, Export, Find and **Hide filmed**, no longer run. They say
   **Close the New Tab page first**, and Search commands shows them greyed
@@ -95,6 +136,9 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
   when the same words appear elsewhere in the cell. Tagging and untagged
   mentions also find a name that follows a partial match, as `mug mug` in
   `amug mug mug`, and Greek names that end in Σ in every cell.
+- Merging a Music/SFX or VFX item into the item whose mention holds it, such
+  as `umbrella` into **Rain on umbrella**, leaves one label, counted once in
+  Production, instead of the item nested inside itself.
 - The review before **Merge them** lists every change the merge makes,
   including beat lengths, comments, target length, reading speed, scenes and
   paragraph starts, instead of saying **Nothing differs**. A tag renamed in
@@ -114,6 +158,9 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
 - With the title box focused, opening another script, reloading, restoring a
   draft or restoring a version shows the new title, and the next keystroke no
   longer writes the old title into the new script.
+- Undo in the script title steps back about a word at a time, like the
+  script, instead of one letter per press. Ctrl+Z in a title box you haven't
+  typed in undoes the script's last edit.
 - Markdown exports reopen as written: a two-column export keeps typed `**`,
   `<u>`, `<br>` and other Markdown look-alikes as text, and a stacked export
   keeps blank lines in a Visual. Reopening a hand-edited Markdown project
@@ -122,6 +169,13 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
 - Reopening a narration exported to Word keeps every beat in Audio, and a
   stage direction over a line break comes back as one direction. PDF and Word
   print a comment's number once when the comment spans several lines.
+- Opening a Word file no longer turns an Audio line that starts with a stage
+  direction, such as `((SFX: tap)) Hello audience.`, into a sound cue; the
+  words stay spoken and timed. Word exports now give every sound cue Word's
+  **Sound cue** style, so cues come back as cues even when they are stage
+  directions or their font was changed in Word. In such a file, a cue you
+  type in Word needs that style. A cue an older export wrote entirely as a
+  stage direction now reopens as a direction.
 - The export dialog counts only the pictures the export can include, says how
   many are left out, names a Markdown export `.zip` when pictures follow a
   video in a gallery, and `.md` when no picture can be read.
@@ -141,6 +195,10 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
 - Settings shows your latest name and reading speed, forgets an unsaved relay
   address, device name or enrolment code when closed, and the **Script zoom**
   slider sits on the zoom its label shows.
+- **Import app data…** applies the imported theme, tag icons, **Hide filmed**,
+  teleprompter switches, clock, colour and name at once instead of after a
+  restart. Script zoom and the minimised rundown still take effect at the next
+  start, and settings already chosen on this device are kept.
 - The Comments and Beat panels stay within their width limits while you drag
   them in a narrow window. On a phone, **Script** closes the Beat panel.
 - The rundown keeps a block chosen with the keyboard inside the strip, keeps
@@ -164,6 +222,9 @@ export, Writer and teleprompter bugs are fixed. The relay is unchanged from
   header can be added above a beat just split off, Enter on **Cancel** in the
   link box adds no link, a tag label whose item a co-writer renamed gets a
   Production entry at once, and the **Autosave** switch stays off.
+- Shared scripts: text typed in the add box on the **People**, **Packing** or
+  Post sheets is kept when a shared session starts, joins, ends or
+  reconnects. Opening another script still clears it.
 
 ## 0.7.0 — 2026-12-02
 

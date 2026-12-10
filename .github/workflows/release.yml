@@ -115,6 +115,6 @@ jobs:
             --repo RetroGorilla/splitpage \
             --draft "${pre[@]}" \
             --title "Splitpage $VERSION" \
-            --notes "Built from RetroGorilla/splitpage at ${GITHUB_SHA} by the Release workflow. What's new is in the app's Help (File ▸ User guide)." \
+            --notes "Built from RetroGorilla/splitpage at ${GITHUB_SHA} by the Release workflow. What's new is in the changelog: https://github.com/RetroGorilla/splitpage/blob/v${VERSION}/CHANGELOG.md" \
             release/*
           echo "Draft release v$VERSION created on RetroGorilla/splitpage — review it and press Publish."
