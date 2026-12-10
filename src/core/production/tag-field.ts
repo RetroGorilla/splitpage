@@ -16,6 +16,15 @@ export interface RankedTagSuggestion<T extends TagSuggestionStanding> {
 
 export type TagPickOutcome = "same" | "case-only" | "rewrite" | "free";
 
+export type TypedTagRow<T extends TagSuggestionStanding> =
+  | ({ readonly kind: "item" } & RankedTagSuggestion<T>)
+  | { readonly kind: "new"; readonly name: string };
+
+export interface TypedTagChoices<T extends TagSuggestionStanding> {
+  readonly rows: readonly TypedTagRow<T>[];
+  readonly hi: number;
+}
+
 const GROUP_ORDER: readonly TagMatchGroup[] = ["same", "word", "inside", "near"];
 const WORD_BREAK = /[\s\-']+/;
 const NEAR_WORD_MIN = 3;
@@ -54,6 +63,15 @@ export function rankTagSuggestions<T extends TagSuggestionStanding>(items: reado
   }
   ranked.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || compareTagSuggestions(a.item, b.item));
   return ranked.slice(0, limit);
+}
+
+export function typedTagList<T extends TagSuggestionStanding>(items: readonly T[], typed: string, limit: number): TypedTagChoices<T> {
+  const name = typed.trim();
+  if (!name) return { rows: [], hi: -1 };
+  const rows: TypedTagRow<T>[] = rankTagSuggestions(items, name, limit).map(ranked => ({ kind: "item" as const, ...ranked }));
+  const same = rows.findIndex(row => row.kind === "item" && row.group === "same");
+  if (same === -1) rows.push({ kind: "new", name });
+  return { rows, hi: Math.max(same, 0) };
 }
 
 export function tagPickOutcome(words: string, cat: string, name: string): TagPickOutcome {

@@ -543,8 +543,10 @@ for (const [typed, cat, name] of [["{INT|E", "location", "INT|EXT"], ["x^2 and ^
     proto.getClientRects = () => [{ right: 0, top: 0 }];
     try {
       type(cellOf("r1", "visualText"), typed);
-      assert.equal(productionTags.tagGhost?.entry.name, name);
-      assert.equal(productionTags.tagGhost?.entry.cat.id, cat);
+      const list = productionTags.tagGhost;
+      const on = list?.rows[list.hi];
+      assert.equal(on?.kind === "item" ? on.item.name : null, name);
+      assert.equal(list?.cat, cat);
     } finally { proto.getClientRects = rects; }
   });
 }

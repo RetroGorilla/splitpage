@@ -17,7 +17,7 @@ import type { PlainTagMount, PlainTagPorts, TagCaretRefusal } from "./ports.ts";
 import { showToolbarTagPicker } from "./toolbar-picker.ts";
 import { createTagFieldMemory, openTagField } from "./tag-field.ts";
 import { storedSelection } from "../common/stored-selection.ts";
-import type { TagFieldHandle } from "./tag-field.ts";
+import type { TagFieldHandle, TagFieldMemory } from "./tag-field.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { createTagOccurrenceEditor } from "./occurrence-editor.ts";
 import { editOccurrenceClipboard, openOccurrenceDraft } from "./occurrence-draft.ts";
@@ -108,6 +108,10 @@ interface OpenTagField {
 const TAGGING_HL = "splitpage-tagging";
 let tagField: OpenTagField | null = null;
 let tagFieldMemory = createTagFieldMemory();
+
+export function tagPickMemory(): TagFieldMemory {
+  return tagFieldMemory;
+}
 
 function fieldToolbar(cellEl: Element): HTMLElement | null {
   return cellEl.closest(".field-wrap, .wr-flow-visual-box")?.querySelector<HTMLElement>(".mini-toolbar") ?? null;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptGhostOnTab, dismissesTagGhost, plainTagKeydown } from "../../../src/features/common/tag-completion-keys.ts";
+import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../../src/features/common/tag-completion-keys.ts";
 
 function setup(key: string, empty = true, cancelled = true, suggested = false) {
   const calls: string[] = [];
@@ -45,11 +45,42 @@ test("Backspace checks empty caret before cancellation and consumes only a succe
   assert.deepEqual(calls, []);
 });
 
-test("ghost Tab accepts only for the owning cell and prevents default only after acceptance", () => {
-  for (const key of ["Tab", "Escape"]) for (const owns of [false, true]) for (const accepted of [false, true]) {
+function listKeys(calls: string[], accepted: boolean) {
+  return {
+    move: (step: number) => { calls.push("move " + step); },
+    accept: () => { calls.push("accept"); return accepted; },
+    dismiss: () => { calls.push("dismiss"); }
+  };
+}
+
+test("the typed list's Tab and Enter accept only for the owning cell and prevent default only after acceptance", () => {
+  for (const key of ["Tab", "Enter"]) for (const owns of [false, true]) for (const accepted of [false, true]) {
     const { calls, event } = setup(key);
-    assert.equal(acceptGhostOnTab(event, owns, () => { calls.push("accept"); return accepted; }), key === "Tab" && owns && accepted);
-    assert.deepEqual(calls, key !== "Tab" || !owns ? [] : accepted ? ["accept", "prevent"] : ["accept"]);
+    assert.equal(typedTagListKeydown(event, owns, listKeys(calls, accepted)), owns && accepted);
+    assert.deepEqual(calls, !owns ? [] : accepted ? ["accept", "prevent"] : ["accept"]);
+  }
+});
+
+test("the typed list's arrows move the highlight, Escape dismisses, and other keys pass through", () => {
+  const cases: [string, string[], boolean][] = [
+    ["ArrowDown", ["prevent", "move 1"], true], ["ArrowUp", ["prevent", "move -1"], true],
+    ["Escape", ["prevent", "stop", "dismiss"], true], ["ArrowLeft", [], false], ["a", [], false], ["Backspace", [], false]
+  ];
+  for (const [key, expected, handled] of cases) {
+    const { calls, event } = setup(key);
+    assert.equal(typedTagListKeydown(event, true, listKeys(calls, true)), handled, key);
+    assert.deepEqual(calls, expected, key);
+  }
+});
+
+test("the typed list leaves modified keys and composition to the editor", () => {
+  for (const mods of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }]) {
+    for (const key of ["Enter", "ArrowDown"]) {
+      const { calls, event } = setup(key);
+      Object.assign(event, mods);
+      assert.equal(typedTagListKeydown(event, true, listKeys(calls, true)), false, key + " " + JSON.stringify(mods));
+      assert.deepEqual(calls, []);
+    }
   }
 });
 

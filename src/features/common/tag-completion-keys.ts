@@ -23,10 +23,31 @@ export function plainTagKeydown(event: KeyboardEvent, tag: PlainTagKeyTarget, be
   return false;
 }
 
-export function acceptGhostOnTab(event: KeyboardEvent, ownsGhost: boolean, accept: () => boolean): boolean {
-  if (event.key !== "Tab" || !ownsGhost || !accept()) return false;
-  event.preventDefault();
-  return true;
+export interface TypedTagListKeys {
+  readonly move: (step: number) => void;
+  readonly accept: () => boolean;
+  readonly dismiss: () => void;
+}
+
+export function typedTagListKeydown(event: KeyboardEvent, ownsList: boolean, list: TypedTagListKeys): boolean {
+  if (!ownsList || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !event.shiftKey) {
+    event.preventDefault();
+    list.move(event.key === "ArrowDown" ? 1 : -1);
+    return true;
+  }
+  if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+    if (!list.accept()) return false;
+    event.preventDefault();
+    return true;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    list.dismiss();
+    return true;
+  }
+  return false;
 }
 
 export function dismissesTagGhost(key: string): boolean {

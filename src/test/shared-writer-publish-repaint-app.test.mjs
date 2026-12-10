@@ -110,12 +110,12 @@ test("a tag suggestion whose text moves between the screen paint and the session
   updateTagGhost(root.querySelector('.wr-beat[data-id="r1"]'));
   const ghost = document.getElementById("tag-ghost");
   assert.equal(ghost.classList.contains("is-visible"), true);
-  assert.equal(ghost.style.top, "120px");
+  assert.equal(ghost.style.top, "142px", "the list sits under the caret");
   between(t, () => { top = 260; });
   const tops = sampleAfterPublish(t, () => ghost.classList.contains("is-visible") ? ghost.style.top : "hidden");
   assert.equal(hook.nativePeer.titleType(0, "C ").kind, "written");
   await delay(55);
-  assert.equal(tops[0], "260px", "sampled as the publish ends, before any selection event can place it");
+  assert.equal(tops[0], "282px", "sampled as the publish ends, before any selection event can place it");
 });
 
 test("a title that loses focus between the screen paint and the session listener shows the shared title", async t => {

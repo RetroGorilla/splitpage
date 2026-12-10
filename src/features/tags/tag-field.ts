@@ -78,6 +78,28 @@ function sample(cat: TagCategoryId, text: string): string {
   return '<span class="tag-sample" data-tag-cat="' + cat + '">' + escapeHtml(text) + "</span>";
 }
 
+export function tagListNameHtml(cat: TagCategoryId, name: string, typed: string): string {
+  return '<span class="tag-sample" data-tag-cat="' + cat + '">' + highlightMatch(name, typed) + "</span>";
+}
+
+export function tagListMentions(mentions: number): string {
+  return mentions ? mentions + " in script" : "not in script yet";
+}
+
+export function tagListItemHtml(index: number, on: boolean, cat: TagCategoryId, nameHtml: string, sub: string, blocked = false): string {
+  const look = tagCategory(cat);
+  return '<li class="tag-field-row' + (on ? " is-on" : "") + (blocked ? " is-blocked" : "") + '" role="option" aria-selected="' + on +
+    '"' + (blocked ? ' aria-disabled="true"' : "") + ' data-index="' + index + '"><span class="tag-field-name">' + nameHtml + "</span>" +
+    '<span class="tag-field-meta"><span class="tag-field-cat"><span class="tag-cat-dot" style="--dot:' + (look?.color ?? "") + '" aria-hidden="true"></span>' +
+    escapeHtml(look?.label ?? "") + "</span><span>" + sub + "</span></span></li>";
+}
+
+export function tagListNewHtml(index: number, on: boolean, kind: string, typed: string, extra = "", blocked = false): string {
+  const label = '<span class="tag-field-plus" aria-hidden="true">+</span>New ' + escapeHtml(kind) + " “<b>" + escapeHtml(typed) + "</b>”";
+  return '<li class="tag-field-row tag-field-new' + (on ? " is-on" : "") + (blocked ? " is-blocked" : "") + '" role="option" aria-selected="' + on +
+    '" data-index="' + index + '"><span class="tag-field-name">' + label + extra + "</span></li>";
+}
+
 export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFieldRequest): TagFieldHandle | null {
   const win = doc.defaultView;
   if (!win) return null;
@@ -150,30 +172,19 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     const on = index === state.hi;
     if (row.kind === "item") {
       const item = row.ranked.item;
-      const look = tagCategory(item.cat);
-      let name = '<span class="tag-sample" data-tag-cat="' + item.cat + '">' + highlightMatch(item.name, state.typed) + "</span>";
+      let name = tagListNameHtml(item.cat, item.name, state.typed);
       if (row.outcome === "rewrite") name = '<span class="tag-field-old">' + escapeHtml(wordsFor(item.name)) + '</span><span class="tag-field-arrow">→</span>' + name;
       const sub = row.blocked ? escapeHtml(request.keepWords as string)
-        : row.outcome === "free" ? "words stay"
-          : item.mentions ? item.mentions + " in script" : "not in script yet";
-      return '<li class="tag-field-row' + (on ? " is-on" : "") + (row.blocked ? " is-blocked" : "") + '" role="option" aria-selected="' + on +
-        '"' + (row.blocked ? ' aria-disabled="true"' : "") + ' data-index="' + index + '"><span class="tag-field-name">' + name + "</span>" +
-        '<span class="tag-field-meta"><span class="tag-field-cat"><span class="tag-cat-dot" style="--dot:' + (look?.color ?? "") + '" aria-hidden="true"></span>' +
-        escapeHtml(look?.label ?? "") + "</span><span>" + sub + "</span></span></li>";
+        : row.outcome === "free" ? "words stay" : tagListMentions(item.mentions);
+      return tagListItemHtml(index, on, item.cat, name, sub, row.blocked);
     }
-    const typed = state.typed.trim();
-    let label = '<span class="tag-field-plus" aria-hidden="true">+</span>New item ' + "“<b>" + escapeHtml(typed) + "</b>”";
-    let chips = "";
-    if (!on) label += '<span class="tag-field-arrow">as ' + escapeHtml(tagCategory(state.createCat)?.label ?? "") + "</span>";
-    else {
-      chips = '<div class="tag-field-chips">' + TAG_CATEGORIES.map(c =>
+    const extra = !on
+      ? '<span class="tag-field-arrow">as ' + escapeHtml(tagCategory(state.createCat)?.label ?? "") + "</span>"
+      : '<div class="tag-field-chips">' + TAG_CATEGORIES.map(c =>
         '<button type="button" class="tag-field-chip' + (c.id === state.createCat ? " is-picked" : "") + '" data-tag-cat="' + c.id +
         '" aria-pressed="' + (c.id === state.createCat) + '" tabindex="-1"><span class="tag-cat-dot" style="--dot:' + c.color + '" aria-hidden="true"></span>' +
         escapeHtml(c.label) + "</button>").join("") + "</div>";
-    }
-    const blocked = blockedRewrite(newOutcome());
-    return '<li class="tag-field-row tag-field-new' + (on ? " is-on" : "") + (blocked ? " is-blocked" : "") + '" role="option" aria-selected="' + on +
-      '" data-index="' + index + '"><span class="tag-field-name">' + label + chips + "</span></li>";
+    return tagListNewHtml(index, on, "item", state.typed.trim(), extra, blockedRewrite(newOutcome()));
   }
 
   function render(): void {

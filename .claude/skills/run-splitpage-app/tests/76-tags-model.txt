@@ -70,6 +70,53 @@ sleep 300
 expect cell(1, 'audio').querySelectorAll('.tag-anchor').length == 0
 expect /\[zeb$/.test(st(1, 'audio'))
 
+# --- the typed list: only Props, arrows choose, Enter tags the highlighted name
+# as one undo step (no line break), and redo puts it back -------------------
+caret #rows .row:nth-of-type(2) .audio-cell .cell-editable
+press  [zebra stand] and [zeb
+wait document.getElementById('tag-ghost').classList.contains('is-visible')
+expect (function(){ var rows = [].map.call(document.querySelectorAll('#tag-ghost .tag-field-row'), function (r) { return r.textContent; }); return rows.length === 3 && /zebra/.test(rows[0]) && /zebra/.test(rows[1]) && /New Prop/.test(rows[2]) && document.querySelectorAll('#tag-ghost .tag-field-cat').length === 2 && [].every.call(document.querySelectorAll('#tag-ghost .tag-field-cat'), function (c) { return c.textContent === 'Prop'; }); })()
+expect document.querySelector('#tag-ghost .tag-field-row').classList.contains('is-on')
+expect !!document.querySelector('#rows .row:nth-of-type(2) .audio-cell .mini-toolbar[data-typing]')
+key ArrowDown
+expect document.querySelectorAll('#tag-ghost .tag-field-row')[1].classList.contains('is-on')
+# choosing in the list keeps the caret toolbar out of the way
+expect !!document.querySelector('#rows .row:nth-of-type(2) .audio-cell .mini-toolbar[data-typing]')
+eval (function(){ window.__pick = document.querySelector('#tag-ghost .tag-field-row.is-on .tag-sample').textContent; U.flush(); window.__n = U.sizes().undo; return window.__pick; })()
+key Enter
+sleep 300
+expect !document.getElementById('tag-ghost').classList.contains('is-visible')
+expect (function(){ var s = st(1, 'audio').replace(/&nbsp;/g, ' '), at = s.lastIndexOf(' and '); return at !== -1 && s.slice(at).indexOf('[zeb') === -1 && s.slice(at).indexOf('data-tag-name="' + window.__pick + '"') !== -1 && s.slice(at).indexOf('<br') === -1; })()
+expect U.sizes().undo === window.__n + 1
+key ctrl KeyZ
+sleep 300
+expect /and \[zeb$/.test(st(1, 'audio').replace(/&nbsp;/g, ' '))
+key ctrl+shift KeyZ
+sleep 300
+expect (function(){ var s = st(1, 'audio').replace(/&nbsp;/g, ' '); s = s.slice(s.lastIndexOf(' and ')); return s.indexOf('[zeb') === -1 && s.indexOf('data-tag-name="' + window.__pick + '"') !== -1; })()
+
+# --- Esc closes the list and leaves the typed text; the closing symbol still
+# tags what was typed, and Enter on the New row makes a new Prop -------------
+caret #rows .row:nth-of-type(2) .audio-cell .cell-editable
+press  [zeb
+wait document.getElementById('tag-ghost').classList.contains('is-visible')
+eval (function(){ U.flush(); window.__html = cell(1, 'audio').innerHTML; window.__n = U.sizes().undo; return true; })()
+key Escape
+expect !document.getElementById('tag-ghost').classList.contains('is-visible') && cell(1, 'audio').innerHTML === window.__html && U.sizes().undo === window.__n
+press ra
+sleep 200
+expect !document.getElementById('tag-ghost').classList.contains('is-visible')
+press ]
+sleep 300
+expect cell(1, 'audio').querySelectorAll('.tag-anchor[data-tag-name="zebra"]').length == 1
+press  [quokka crate
+wait document.getElementById('tag-ghost').classList.contains('is-visible')
+expect document.querySelector('#tag-ghost .tag-field-row.is-on').classList.contains('tag-field-new')
+key Tab
+sleep 300
+expect cell(1, 'audio').querySelector('.tag-anchor[data-tag-name="quokka crate"]').getAttribute('data-tag-cat') == prop
+expect reg('quokka crate')
+
 # --- an untagged mention taken with Tab: one entry, Ctrl+Z gives back the words
 caret #rows .row:nth-of-type(2) .visual-cell .cell-editable
 press  Beside the Zebra Lamp there.
