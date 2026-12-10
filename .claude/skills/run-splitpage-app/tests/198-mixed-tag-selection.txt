@@ -30,11 +30,11 @@ expect cell(2).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').tex
 eval (function(){var c=cell(3);c.focus();var r=document.createRange();r.selectNode(c.querySelector('.tag-anchor'));var s=getSelection();s.removeAllRanges();s.addRange(r);U.flush();window.before=snap();return s.toString();})()
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(4) .visual-cell button.tb-tag
-wait document.querySelector('.tag-field') !== null
-expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="sound"]
+wait document.querySelector('.tag-field.is-change') !== null
+expect document.querySelector('.tag-field-kind.is-on').getAttribute('data-tag-cat') === 'prop'
+click .tag-field .tag-field-kind[data-tag-cat="sound"]
 wait document.querySelector('.tag-field') === null
-expect cell(3).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'
+expect cell(3).querySelectorAll('.tag-anchor').length === 1 && cell(3).querySelector('[data-tag-cat="sound"]').textContent === 'umbrella'
 key ctrl KeyF
 wait !document.getElementById('findbar').hidden
 eval (function(){var input=document.getElementById('find-input');input.value='rain on the umbrella roof';input.dispatchEvent(new Event('input',{bubbles:true}));window.before=snap();return true;})()
@@ -52,9 +52,9 @@ wait document.querySelector('.tag-field') !== null
 expect toNew()
 click .tag-field .tag-field-chip[data-tag-cat="sound"]
 wait document.querySelector('.tag-field') === null
-expect cell(3).querySelectorAll('.tag-anchor').length === 3
+expect cell(3).querySelectorAll('.tag-anchor').length === 2
 expect cell(3).querySelector('[data-tag-cat="sound"]').textContent === 'rain'
-expect cell(3).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
+expect cell(3).querySelectorAll('[data-tag-cat="sound"]')[1].textContent === 'umbrella'
 caret #rows .row:nth-of-type(5) .visual-cell .cell-editable
 press SFX: rain VFX: flash
 expect kw() === 1

@@ -169,11 +169,13 @@ wait noField()
 expect cell(13).innerHTML === window.base.html && st(13) === window.base.st && U.sizes().undo === window.base.steps
 expect document.activeElement === cell(13) && getSelection().isCollapsed && getSelection().anchorOffset === 2
 
-eval (function(){ document.querySelector('[data-action="add-row"]').click(); window.audio=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.audio-cell .cell-editable');}; window.sa=function(i){return F.state().rows[i].audioText;}; window.change=function(){return document.querySelector('.tag-field.is-change');}; window.kind=function(){return document.querySelector('.tag-field-kind.is-on').getAttribute('data-tag-cat');}; window.inTag=function(el){var t=el.querySelector('.tag-anchor').firstChild; el.focus(); var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true;}; return true; })()
+eval (function(){ document.querySelector('[data-action="add-row"]').click(); window.audio=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.audio-cell .cell-editable');}; window.sa=function(i){return F.state().rows[i].audioText;}; window.change=function(){return document.querySelector('.tag-field.is-change');}; window.kind=function(){return document.querySelector('.tag-field-kind.is-on').getAttribute('data-tag-cat');}; window.inTag=function(el){var t=el.querySelector('.tag-anchor').firstChild; el.focus(); var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true;}; window.shown=function(el){return getComputedStyle(el.closest('.field-wrap').querySelector('.mini-toolbar')).visibility==='visible';}; return true; })()
 caret #rows .row:nth-of-type(15) .visual-cell .cell-editable
 press See prop:Kettle
 key Tab
 wait kw() === 0 && cell(14).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null
+key End
+wait shown(cell(14))
 eval (function(){ U.flush(); inTag(cell(14)); window.k={ st: st(14), steps: U.sizes().undo }; return true; })()
 click #rows .row:nth-of-type(15) .visual-cell button.tb-tag
 wait change() !== null
@@ -188,6 +190,7 @@ expect kind() === 'prop'
 key Escape
 wait noField()
 expect st(14) === window.k.st && U.sizes().undo === window.k.steps
+wait shown(cell(14))
 eval inTag(cell(14))
 click #rows .row:nth-of-type(15) .visual-cell button.tb-tag
 wait change() !== null
@@ -224,6 +227,8 @@ key ctrl KeyZ
 wait sa(14) === window.r.sa
 expect audio(14).querySelector('.tag-anchor[data-tag-cat="sound"]').textContent === 'Rain'
 
+key End
+wait shown(audio(14))
 eval (function(){ U.flush(); inTag(audio(14)); window.r={ sa: sa(14), steps: U.sizes().undo }; return true; })()
 click #rows .row:nth-of-type(15) .audio-cell button.tb-tag
 wait change() !== null
@@ -236,3 +241,15 @@ wait change() !== null
 expect kind() === 'sound'
 key Escape
 wait noField()
+
+eval (function(){ window.W=window.__writerFlowTest; document.getElementById('btn-write').click(); return true; })()
+wait W.on()
+eval (function(){ W.openVisual(F.state().rows[14].id); window.wv=function(){return document.querySelector('.wr-flow-visual-text');}; return true; })()
+wait wv() !== null && wv().querySelector('.tag-anchor[data-tag-cat="sound"]') !== null
+eval (function(){ U.flush(); inTag(wv()); window.w={ st: st(14), steps: U.sizes().undo }; return true; })()
+click .wr-flow-visual-tag
+wait change() !== null
+expect kind() === 'sound' && document.querySelector('.tag-field-input').value === 'Kettle'
+click .tag-field .tag-field-kind[data-tag-cat="vfx"]
+wait noField() && wv().querySelector('.tag-anchor[data-tag-cat="vfx"]') !== null
+expect st(14) === window.w.st.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"') && U.sizes().undo === window.w.steps + 1
