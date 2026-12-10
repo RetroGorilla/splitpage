@@ -1,0 +1,144 @@
+# Esc closes whichever side panel is open, after anything nearer has used it
+# (Adam, 2026-12-09). From the script each panel closes and the caret stays
+# where it was; from inside a panel focus goes back to the script; a tag
+# completion, an open tag, Edit tag, the untagged prompt and the Find bar each
+# keep their press, and only the next one closes the panel.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; F.openFile(new File([JSON.stringify({schema:5,title:'Escape panels',paragraphsDecided:true,productionTags:[{id:'t_cable',cat:'prop',name:'cable tray',notes:'',status:'have',owner:''},{id:'t_weather',cat:'sound',name:'Weather',notes:'',status:'have',owner:''}],rows:[{id:'r0',visualText:'The host walks in',audioText:'Hello there'},{id:'r1',visualText:'before <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather" contenteditable="false">rain on roof</span> after',audioText:'Second'},{id:'r2',visualText:'Wide',audioText:'Third'}],comments:[]})],'escape.splitpage'))
+wait F.state().title === 'Escape panels'
+eval window.c=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.shown=function(id){var el=document.getElementById(id);return !!el&&!el.hidden;}; window.at=function(cell,n){cell.focus();var t=cell.firstChild;var r=document.createRange();r.setStart(t,n);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;}; window.end=function(cell){cell.focus();var r=document.createRange();r.selectNodeContents(cell);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);return true;}; window.caretIs=function(cell,n){var s=getSelection();return document.activeElement===cell&&s.isCollapsed&&s.anchorNode===cell.firstChild&&s.anchorOffset===n;}; window.settled=function(){return !document.getElementById('root').getAnimations().some(function(a){return a.transitionProperty==='padding-right';});}; true
+
+# --- each panel closes from the script, and the caret stays put ---
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+eval at(c(0),4)
+key Escape
+wait !shown('comments-panel')
+expect caretIs(c(0),4)
+key Escape
+expect caretIs(c(0),4) && !document.body.classList.contains('panel-open')
+
+jsclick #btn-file
+jsclick #file-menu [data-file-action="history"]
+wait shown('history-panel') && settled()
+eval at(c(0),5)
+key Escape
+wait !shown('history-panel')
+expect caretIs(c(0),5)
+
+eval (window.__desktopTest.runMenuCommand('panel-production'), true)
+wait shown('production-panel') && settled()
+eval at(c(0),6)
+key Escape
+wait !shown('production-panel')
+expect caretIs(c(0),6)
+
+jsclick #btn-gear
+wait shown('gear-panel') && settled()
+eval at(c(0),7)
+key Escape
+wait !shown('gear-panel')
+expect caretIs(c(0),7)
+
+jsclick #btn-broll
+wait shown('broll-panel') && settled()
+eval at(c(0),8)
+key Escape
+wait !shown('broll-panel')
+expect caretIs(c(0),8)
+
+jsclick #btn-sidekick
+wait shown('beat-panel') && settled()
+eval at(c(0),9)
+key Escape
+wait !shown('beat-panel')
+expect caretIs(c(0),9)
+
+# --- from inside the panel, focus goes back to the script ---
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+eval at(c(0),3)
+eval document.getElementById('comments-panel-close').focus()
+expect document.activeElement === document.getElementById('comments-panel-close')
+key Escape
+wait !shown('comments-panel')
+expect caretIs(c(0),3)
+
+jsclick #btn-file
+jsclick #file-menu [data-file-action="history"]
+wait shown('history-panel') && settled()
+eval at(c(0),2)
+eval document.getElementById('history-close').focus()
+key Escape
+wait !shown('history-panel')
+expect caretIs(c(0),2)
+
+# --- a tag name completion keeps the first press ---
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+eval end(c(0))
+press  [cable t
+wait document.getElementById('tag-ghost').classList.contains('is-visible')
+key Escape
+expect !document.getElementById('tag-ghost').classList.contains('is-visible')
+expect shown('comments-panel')
+key Escape
+wait !shown('comments-panel')
+expect document.activeElement === c(0)
+
+# --- an open tag: the suggestion, then the unfinished tag, then the panel ---
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+eval end(c(2))
+press  prop: cab
+wait document.getElementById('tag-open-ghost').classList.contains('is-visible')
+key Escape
+expect !document.getElementById('tag-open-ghost').classList.contains('is-visible') && c(2).querySelector('.plain-tag-keyword') !== null
+expect shown('comments-panel')
+key Escape
+expect c(2).querySelector('.plain-tag-keyword') === null
+expect shown('comments-panel')
+key Escape
+wait !shown('comments-panel')
+expect document.activeElement === c(2)
+
+# --- Edit tag: Escape acts like Done first ---
+click #rows .row:nth-of-type(2) [data-tag-cat="sound"]
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+expect c(1).querySelector('[data-tag-cat="sound"]').getAttribute('contenteditable') === 'true'
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+expect c(1).querySelector('[data-tag-cat="sound"]').getAttribute('contenteditable') === 'true'
+eval (function(){var tag=c(1).querySelector('[data-tag-cat="sound"]');c(1).focus();var r=document.createRange();r.setStart(tag.firstChild,4);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()
+key Escape
+expect c(1).querySelector('[data-tag-cat="sound"]').getAttribute('contenteditable') === 'false'
+expect shown('comments-panel')
+key Escape
+wait !shown('comments-panel')
+
+# --- the untagged prompt is muted first ---
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+eval end(c(2))
+press  on the cable tray
+wait document.getElementById('tag-suggest').classList.contains('is-visible')
+key Escape
+expect !document.getElementById('tag-suggest').classList.contains('is-visible')
+expect shown('comments-panel')
+key Escape
+wait !shown('comments-panel')
+
+# --- the Find bar takes the first press ---
+jsclick #btn-comments
+wait shown('comments-panel') && settled()
+eval at(c(0),1)
+key ctrl KeyF
+wait shown('findbar')
+key Escape
+wait !shown('findbar')
+expect shown('comments-panel')
+key Escape
+wait !shown('comments-panel')

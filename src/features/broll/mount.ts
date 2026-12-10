@@ -103,6 +103,7 @@ export function mountBroll(mount: { window: Window; ports: BrollPorts }): { defe
       if (event.key !== "Escape" || !ports.hasSelection()) return;
       const p = doc.getElementById("broll-panel");
       if (!p || p.hidden || p.contains(event.target)) return;
+      event.preventDefault();
       ports.clearSelection();
       ports.render();
     });

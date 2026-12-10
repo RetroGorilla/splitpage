@@ -874,6 +874,7 @@ export function onRootKeydown(e: KeyboardEvent): void {
       hideTagGhost();
     }
     if (e.key === "Escape" && shownUntaggedSuggestion()) {
+      e.preventDefault();
       focusMemory().mutePrompt(cellEl);
       hideUntaggedPrompt();
     }

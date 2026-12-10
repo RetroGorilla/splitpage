@@ -6,15 +6,20 @@ import { jsdomWindow } from "../editing/jsdom.mjs";
 import { fakeScreen } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
-const expectedOrder = ["document:mousedown/C", "toolbar:mousedown/B", "window:keydown/B", "writer-bar:mousedown/B", "document:focusin/B", "window:keydown/B"];
+const expectedOrder = ["document:mousedown/C", "toolbar:mousedown/B", "window:keydown/B", "document:focusout/B", "writer-bar:mousedown/B", "document:focusin/B", "window:keydown/B"];
+const SIDE_PANELS = ["comments-panel", "production-panel", "gear-panel", "broll-panel", "history-panel", "beat-panel"];
 
 function harness() {
   const win = jsdomWindow() as unknown as Realm;
   const doc = win.document;
   doc.body.innerHTML = '<div class="toolbar" id="toolbar"><button class="btn"><span id="toolbar-button"></span></button><input id="toolbar-input"></div>' +
     '<div class="row-menu-wrap"><button id="menu-item"></button></div><input id="outside">' +
-    '<div id="production-panel" hidden></div><div id="comment-modal" hidden></div><div id="comments-panel" hidden></div>' +
-    '<div id="beat-panel"><button id="beat-step"></button><button id="beat-back"></button></div>' +
+    '<div id="rows"><div class="cell-editable" id="cell" tabindex="0">The host walks in</div></div>' +
+    '<div id="production-panel" hidden><button id="production-button"></button></div><div id="comment-modal" hidden></div>' +
+    '<div id="comments-panel" hidden><button id="comments-button"></button></div>' +
+    '<div id="gear-panel" hidden><button id="gear-button"></button></div><div id="broll-panel" hidden><button id="broll-button"></button></div>' +
+    '<div id="history-panel" hidden><button id="history-button"></button></div><section id="tagging-help" hidden></section>' +
+    '<div id="beat-panel" hidden><button id="beat-step"></button><button id="beat-back"></button></div>' +
     '<div id="writer"><div id="writer-doc" class="is-flow" tabindex="0"><p class="wr-beat" id="first" tabindex="0"></p><p class="wr-beat" id="second" tabindex="0"></p></div><button id="wr-close"></button>' +
     '<div class="writer-bar" id="writer-bar"><button class="wr-fmt"><span id="writer-button"></span></button><input id="writer-input"></div></div>' +
     '<div class="modal-backdrop" id="modal"><input id="modal-input"></div><div class="toast"><button id="toast-button"></button></div>';
@@ -26,21 +31,22 @@ function harness() {
   doc.querySelector(".toolbar");
   const calls: string[] = [];
   const view = fakeScreen();
-  const state = { selected: false, writer: false, painting: false, ghost: false };
+  const state = { selected: false, writer: false, painting: false, ghost: false, find: false };
   const log = (name: string) => (): void => { calls.push(name); };
   const ports: OverlayPorts = {
     screen: view.screen,
     closeRowMenus: log("close-menus"), selectedKeys: () => state.selected ? ["tag"] : [],
     clearProductionSelection: () => { calls.push("clear-selection"); state.selected = false; },
     renderProduction: log("render"), closeCommentComposer: (cancelled) => { calls.push("composer:" + cancelled); },
-    closeCommentsPanel: log("comments"), writerOpen: () => state.writer,
+    closeSidePanel: (id) => { calls.push("close:" + id); el(id).hidden = true; },
+    findOpen: () => state.find, writerOpen: () => state.writer,
     paintingScreen: () => state.painting, hasTagGhost: () => state.ghost,
     hideTagGhost: () => { calls.push("ghost"); state.ghost = false; }, closeWriter: log("writer"),
     focus: (target) => { calls.push("focus:" + target.id); target.focus(); }
   };
   const order: string[] = [];
   const records = [
-    { id: "document", target: doc as EventTarget, expected: ["mousedown/C", "focusin/B"] },
+    { id: "document", target: doc as EventTarget, expected: ["mousedown/C", "focusout/B", "focusin/B"] },
     { id: "toolbar", target: el("toolbar") as EventTarget, expected: ["mousedown/B"] },
     { id: "window", target: win as EventTarget, expected: ["keydown/B", "keydown/B"] },
     { id: "writer-bar", target: el("writer-bar") as EventTarget, expected: ["mousedown/B"] }
@@ -95,7 +101,7 @@ test("Writer focus yields to the screen overlay in front", () => {
   } finally { owner.dispose(); h.win.close(); }
 });
 
-test("overlay: all six registrations retain target, order, phase and multiplicity across disposal and remount", () => {
+test("overlay: all seven registrations retain target, order, phase and multiplicity across disposal and remount", () => {
   const h = harness();
   let owner = h.begin();
   try {
@@ -153,16 +159,15 @@ test("overlay: Escape clears visible production selection before composer or pan
     h.state.selected = true;
     h.el("production-panel").hidden = false;
     h.el("comment-modal").hidden = false;
-    h.el("comments-panel").hidden = false;
     assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, true);
     assert.deepEqual(h.calls, ["clear-selection", "render"]);
-    h.calls.length = 0;
+    h.calls.length = 0; h.el("production-panel").hidden = true; h.el("comments-panel").hidden = false;
     assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, false);
     assert.deepEqual(h.calls, ["composer:true"]);
     h.calls.length = 0; h.el("comment-modal").hidden = true;
     h.fire(h.win, "keydown", "Escape");
-    assert.deepEqual(h.calls, ["comments"]);
-    h.calls.length = 0; h.el("comments-panel").hidden = true;
+    assert.deepEqual(h.calls, ["close:comments-panel"]);
+    h.calls.length = 0;
     h.fire(h.win, "keydown", "Escape"); h.fire(h.win, "keydown", "Enter");
     assert.deepEqual(h.calls, []);
     assert.equal(later, 5);
@@ -214,6 +219,7 @@ test("overlay: the Writer focus trap lets keyboard focus move through the Beat p
   const owner = h.mount();
   try {
     h.state.writer = true;
+    h.el("beat-panel").hidden = false;
     h.el("beat-step").focus();
     h.el("beat-back").focus();
     assert.deepEqual(h.calls, []);
@@ -288,9 +294,10 @@ test("overlay: every row acts once after remount and retained handlers stop at d
     h.fire(h.el("outside"), "mousedown");
     h.fire(h.el("toolbar-button"), "mousedown");
     h.fire(h.win, "keydown", "Escape");
+    h.fire(h.win, "keydown", "Escape");
     h.fire(h.el("writer-button"), "mousedown");
     h.fire(h.el("outside"), "focusin");
-    assert.deepEqual(h.calls, ["close-menus", "close-menus", "comments", "writer", "close-menus", "focus:writer-doc"]);
+    assert.deepEqual(h.calls, ["close-menus", "close-menus", "close:comments-panel", "writer", "close-menus", "focus:writer-doc"]);
     owner.dispose(); h.calls.length = 0;
     for (const r of h.records) {
       for (const entry of r.held) {
@@ -326,11 +333,11 @@ test("overlay: disposal removes every listener newest first and silences retaine
   }
   const owner = h.mount();
   try {
-    assert.equal(added.length, 6);
+    assert.equal(added.length, 7);
     assert.deepEqual(added.filter((entry) => entry.options === true).map((entry) => [entry.target, entry.type]), [[h.doc, "mousedown"]]);
     owner.dispose();
     owner.dispose();
-    assert.equal(removed.length, 6);
+    assert.equal(removed.length, 7);
     assert.deepEqual(removed, [...added].reverse());
     h.calls.length = 0;
     for (const entry of added) {
@@ -350,5 +357,110 @@ test("overlay: detached targets keep their open-only behavior until disposal", (
     assert.equal(h.fire(button, "mousedown").defaultPrevented, true);
     owner.dispose();
     assert.equal(h.fire(button, "mousedown").defaultPrevented, false);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: Escape from the script closes whichever side panel is open and leaves the caret where it was", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    for (const id of SIDE_PANELS) {
+      h.el(id).hidden = false;
+      h.el("cell").focus();
+      const event = h.fire(h.el("cell"), "keydown", "Escape");
+      assert.equal(event.defaultPrevented, true, id);
+      assert.deepEqual(h.calls, ["close:" + id], id);
+      assert.equal(h.el(id).hidden, true, id);
+      assert.equal(h.doc.activeElement, h.el("cell"), id);
+      h.calls.length = 0;
+    }
+    h.fire(h.el("cell"), "keydown", "Escape");
+    assert.deepEqual(h.calls, []);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: whatever is nearer keeps Escape and the panel closes on the next press", () => {
+  const h = harness();
+  const owner = h.mount();
+  const nearer: [string, () => void, () => void][] = [
+    ["a handler that used the press", () => { h.el("cell").addEventListener("keydown", (event) => { event.preventDefault(); }, { once: true }); }, () => {}],
+    ["a handler that stopped the press", () => { h.el("cell").addEventListener("keydown", (event) => { event.stopPropagation(); }, { once: true }); }, () => {}],
+    ["the Find bar", () => { h.state.find = true; }, () => { h.state.find = false; }],
+    ["the tagging reference", () => { h.el("tagging-help").hidden = false; }, () => { h.el("tagging-help").hidden = true; }],
+    ...(["loading", "dialog", "launcher", "tour", "newtab", "prompter", "shotlist"] as const).map((blocker): [string, () => void, () => void] =>
+      [blocker, () => { h.view.state[blocker] = true; }, () => { h.view.state[blocker] = false; }])
+  ];
+  try {
+    for (const id of SIDE_PANELS) {
+      for (const [name, open, close] of nearer) {
+        h.el(id).hidden = false;
+        h.el("cell").focus();
+        open();
+        h.fire(h.el("cell"), "keydown", "Escape");
+        assert.deepEqual(h.calls, [], id + " under " + name);
+        assert.equal(h.el(id).hidden, false, id + " under " + name);
+        close();
+        h.fire(h.el("cell"), "keydown", "Escape");
+        assert.deepEqual(h.calls, ["close:" + id], id + " after " + name);
+        h.calls.length = 0;
+      }
+    }
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: Escape from a focused toast or during composition leaves the panel open", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    h.el("comments-panel").hidden = false;
+    h.fire(h.el("toast-button"), "keydown", "Escape");
+    const composing = new h.win.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape", isComposing: true });
+    h.el("cell").dispatchEvent(composing);
+    assert.deepEqual(h.calls, []);
+    assert.equal(h.el("comments-panel").hidden, false);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: closing a panel from inside it puts focus and the selection back in the script", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    for (const id of SIDE_PANELS) {
+      h.el(id).hidden = false;
+      const cell = h.el("cell");
+      cell.focus();
+      const range = h.doc.createRange();
+      range.setStart(cell.firstChild as Text, 4);
+      range.setEnd(cell.firstChild as Text, 8);
+      h.win.getSelection()?.removeAllRanges();
+      h.win.getSelection()?.addRange(range);
+      const inside = h.el(id).querySelector("button") as HTMLElement;
+      inside.focus();
+      h.win.getSelection()?.removeAllRanges();
+      h.fire(inside, "keydown", "Escape");
+      assert.deepEqual(h.calls, ["close:" + id, "focus:cell"], id);
+      assert.equal(h.doc.activeElement, cell, id);
+      const back = h.win.getSelection()?.getRangeAt(0);
+      assert.equal(back?.startOffset, 4, id);
+      assert.equal(back?.endOffset, 8, id);
+      h.calls.length = 0;
+    }
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: beside the Writer one Escape closes the panel and the next closes the Writer", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    h.state.writer = true;
+    h.el("beat-panel").hidden = false;
+    h.el("writer-doc").focus();
+    h.calls.length = 0;
+    h.fire(h.el("writer-doc"), "keydown", "Escape");
+    assert.deepEqual(h.calls, ["close:beat-panel"]);
+    assert.equal(h.doc.activeElement, h.el("writer-doc"));
+    h.calls.length = 0;
+    h.fire(h.el("writer-doc"), "keydown", "Escape");
+    assert.deepEqual(h.calls, ["writer"]);
   } finally { owner.dispose(); h.win.close(); }
 });

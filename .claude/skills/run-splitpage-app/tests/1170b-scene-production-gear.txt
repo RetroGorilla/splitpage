@@ -32,7 +32,7 @@ eval (document.getElementById('production-panel').hidden && window.__desktopTest
 jsclick #production-list .tag-scene-group:nth-child(2) .tag-entity:first-child .tag-entity-head
 jsclick #production-list .tag-scene-group:nth-child(2) .tag-entity:first-child [data-action="tag-person-new"]
 expect document.activeElement === document.querySelector('#production-list .tag-scene-group:nth-child(2) .tag-entity:first-child .tag-person-input')
-eval document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+eval document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
 expect document.activeElement === document.querySelector('#production-list .tag-scene-group:nth-child(2) .tag-entity:first-child [data-action="tag-person-new"]')
 jsclick #production-list .tag-scene-group:nth-child(2) .tag-entity:first-child [data-action="tag-person-new"]
 eval document.querySelector('#production-list .tag-scene-group:nth-child(2) .tag-entity:first-child .tag-person-input').value='Alice'

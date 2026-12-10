@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EVERY_OVERLAY, OPENS_A_DIALOG, availableUnless, everyOverlayBut, firstRefusal, inFront } from "../../src/application/screen.ts";
+import { EVERY_OVERLAY, OPENS_A_DIALOG, availableUnless, escapeClosesSidePanel, everyOverlayBut, firstRefusal, inFront } from "../../src/application/screen.ts";
 import type { Blocker, Overlay, ScreenState } from "../../src/application/screen.ts";
 
 function screenWith(...open: Blocker[]): ScreenState {
@@ -103,4 +103,17 @@ test("firstRefusal gives the screen's answer when it refuses and the action's ow
   assert.equal(firstRefusal(refused, own), refused);
   assert.equal(firstRefusal({ enabled: true }, own), own);
   assert.deepEqual(firstRefusal({ enabled: true }, { enabled: true, checked: true }), { enabled: true, checked: true });
+});
+
+test("Escape reaches a side panel only when nothing nearer is open or has used the press", () => {
+  const clear = { screen: screenWith(), used: false, composing: false, nearerOpen: false };
+  assert.equal(escapeClosesSidePanel(clear), true);
+  assert.equal(escapeClosesSidePanel({ ...clear, screen: screenWith("writer") }), true);
+  for (const blocker of ALL.filter((b) => b !== "writer")) {
+    assert.equal(escapeClosesSidePanel({ ...clear, screen: screenWith(blocker) }), false, blocker);
+    assert.equal(escapeClosesSidePanel({ ...clear, screen: screenWith(blocker, "writer") }), false, blocker + " over the writer");
+  }
+  assert.equal(escapeClosesSidePanel({ ...clear, used: true }), false);
+  assert.equal(escapeClosesSidePanel({ ...clear, composing: true }), false);
+  assert.equal(escapeClosesSidePanel({ ...clear, nearerOpen: true }), false);
 });
