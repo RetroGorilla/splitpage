@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changeTaggedSpan, nameRunAround, taggedSpanAt, taggedSpanCovering, tagWordAt, tagWordAtCaret, untaggedStretch } from "../../../src/core/production/tag-word.ts";
+import { changeTaggedSpan, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAt, tagWordAtCaret, untaggedStretch } from "../../../src/core/production/tag-word.ts";
 import type { TaggedSpan } from "../../../src/core/production/tag-word.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
 import { projection, withTagStack } from "../../../src/core/text/runs.ts";
@@ -242,4 +242,40 @@ test("a change that would rewrite a tag holding another tag, or put a tag inside
   assert.equal(changeTaggedSpan(NESTED, spanAt(NESTED, 5), KITCHEN, null), null);
   assert.equal(changeTaggedSpan(NESTED, spanAt(NESTED, 10), CAST, null), null);
   assert.equal(changeTaggedSpan(NESTED, { from: 3, to: 17, depth: 0, id: CAST }, "t:prop:x", null), null, "a stale span changes nothing");
+});
+
+test("a span that is only part of the found tag changes nothing", () => {
+  const cell = [T("catcat", { tag: "t:prop:cat" })];
+  assert.equal(changeTaggedSpan(cell, { from: 3, to: 6, depth: 0, id: "t:prop:cat" }, "t:sound:cat", null), null);
+  assert.equal(changeTaggedSpan(cell, { from: 0, to: 3, depth: 0, id: "t:prop:cat" }, "t:sound:cat", null), null);
+  assert.deepEqual(tagChangeBlock(cell, { from: 3, to: 6, depth: 0, id: "t:prop:cat" }, "t:sound:cat", null), { reason: "stale" });
+});
+
+const LOC = "t:location:Maya's drip kitchen", NOISE = "t:sound:kitchen noise", DROP = "t:sound:drip drop";
+const DRIPS = [T("in "), stacked("Maya's ", [LOC]), stacked("drip", [LOC, NOISE, DROP]), stacked(" kitchen", [LOC, NOISE]), T(" now")];
+
+test("a rewrite is refused under a ruled tag at any depth above, and over a tag at any depth below", () => {
+  const drip = spanAt(DRIPS, 12);
+  assert.deepEqual(drip, { from: 10, to: 14, depth: 2, id: DROP });
+  assert.deepEqual(tagChangeBlock(DRIPS, drip, "t:prop:drip drop", "drip drop"), { reason: "around", id: LOC });
+  assert.equal(changeTaggedSpan(DRIPS, drip, "t:prop:drip drop", "drip drop"), null);
+  assert.equal(tagChangeBlock(DRIPS, drip, "t:vfx:drip drop", null), null, "keeping the words is fine under a ruled tag");
+  const location = taggedSpanCovering(DRIPS, 3, 22);
+  assert.ok(location);
+  assert.deepEqual(tagChangeBlock(DRIPS, location, "t:prop:kitchen", "kitchen"), { reason: "inside", id: NOISE });
+  const deep = [T("at "), stacked("Maya", ["t:sound:noise", "t:vfx:steam", "t:cast:Maya"]), stacked("'s steam", ["t:sound:noise", "t:vfx:steam"]), stacked(" kitchen", ["t:sound:noise"])];
+  const outer = taggedSpanCovering(deep, 3, 23);
+  assert.ok(outer);
+  assert.deepEqual(tagChangeBlock(deep, outer, "t:gear:noise", "noise"), { reason: "inside", id: "t:vfx:steam" });
+  assert.equal(changeTaggedSpan(deep, outer, "t:gear:noise", "noise"), null);
+});
+
+test("a tag can't move inside the same item, and a ruled tag can't keep words that differ from its name", () => {
+  const cell = [T("hear "), stacked("Maya", ["t:sound:Maya", "t:cast:Maya"]), stacked(" sighs", ["t:sound:Maya"])];
+  assert.deepEqual(tagChangeBlock(cell, spanAt(cell, 6), "t:sound:Maya", null), { reason: "same-item", id: "t:sound:Maya" });
+  assert.equal(changeTaggedSpan(cell, spanAt(cell, 6), "t:sound:Maya", null), null);
+  const mugs = [T("the "), T("mugs", { tag: "t:sound:clink" })];
+  assert.deepEqual(tagChangeBlock(mugs, spanAt(mugs, 6), "t:prop:blue mug", null), { reason: "words" });
+  assert.equal(changeTaggedSpan(mugs, spanAt(mugs, 6), "t:prop:blue mug", null), null);
+  assert.equal(tagChangeBlock(mugs, spanAt(mugs, 6), "t:prop:Mugs", null), null, "letter case alone is fine");
 });

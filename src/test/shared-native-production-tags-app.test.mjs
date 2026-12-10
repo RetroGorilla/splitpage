@@ -436,6 +436,37 @@ test("the toolbar still refuses a caret outside a word, linked words, a caret in
   assert.equal(native.commands.undo().kind, "unchanged");
 });
 
+test("the change field never opens in a shared script: a whole tag in Audio by the keys, and a tag in the Writer's Visual box by the button and the keys", async t => {
+  const { native, peer } = await start(t, "see " + hat, { rows: [{ id: "r1", audioText: "hear " + hat, visualText: "see " + hat }] });
+  t.mock.method(notices, "show", () => {});
+  const before = native.encodeState();
+  const keys = cell => cell.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", ctrlKey: true, shiftKey: true }));
+  const audio = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  audio.focus();
+  setCellSelection(audio, 5, 8);
+  keys(audio);
+  assert.equal(document.querySelector(".tag-field"), null, "Audio, whole tag, keys");
+  writerControls().openWriter();
+  try {
+    writerControls().writerFlowControl().openVisual("r1");
+    const box = document.querySelector(".wr-flow-visual-text");
+    for (const [from, to] of [[4, 7], [5, 5]]) {
+      for (const route of ["button", "keys"]) {
+        box.focus();
+        setCellSelection(box, from, to);
+        if (route === "button") document.querySelector(".wr-flow-visual-tag").click();
+        else keys(box);
+        assert.equal(document.querySelector(".tag-field"), null, `Writer box ${from}-${to} ${route}`);
+      }
+    }
+  } finally {
+    writerControls().closeWriter();
+  }
+  assert.deepEqual(notices.show.mock.calls.map(call => call.arguments), Array(5).fill(["This is not available in a shared session yet.", "warn"]));
+  assert.deepEqual(native.encodeState(), before);
+  await exchange(native, peer);
+});
+
 const BLUE_MUG = { productionTags: [{ id: "t_mug", name: "blue mug", cat: "prop" }] };
 
 test("the shared tag field rewrites the selected words to the picked item's name in one undo step that only its author can undo", async t => {

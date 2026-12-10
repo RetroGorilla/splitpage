@@ -742,6 +742,7 @@ for (const field of ["visualText", "audioText"]) {
       const cell = changeFixture(field, "see " + pentax + " and " + tagSpan("gear", "Pentax K1000", "Pentax K1000"));
       const before = currentDocument().rows[0][field];
       const known = items();
+      const tagsBefore = JSON.stringify(currentDocument().productionTags);
       assert.ok(known.includes("gear:Pentax K1000"));
       const toasts = notice();
       caret(cell, cell.querySelector(".tag-anchor strong").firstChild, 2);
@@ -763,6 +764,7 @@ for (const field of ["visualText", "audioText"]) {
       assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort(), "the old item stays and the new one is added");
       undoOwner().undo();
       assert.equal(currentDocument().rows[0][field], before);
+      assert.equal(JSON.stringify(currentDocument().productionTags), tagsBefore, "undo takes the new item out again");
       assert.equal(notice(), toasts, "undoing it shows no notice");
       undoOwner().redo();
       assert.equal(currentDocument().rows[0][field], changed);
@@ -784,6 +786,23 @@ test("changing a Music/SFX tag into Prop rewrites its words to the name, and one
   assert.equal(currentDocument().rows[0].audioText, before);
   undoOwner().redo();
   assert.equal(currentDocument().rows[0].audioText, changed);
+});
+
+test("a rewrite inside a comment that runs past the tag keeps the comment over the whole range, and undo restores it", () => {
+  const cell = changeFixture("audioText", 'hear <span class="cmt-anchor" data-cmt="c1">the ' + tagSpan("sound", "rain on umbrella", "Rain") + " falls</span> now");
+  const before = currentDocument().rows[0].audioText;
+  caret(cell, cell.querySelector(".tag-anchor").firstChild, 2);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
+  const holder = document.createElement("div");
+  holder.innerHTML = currentDocument().rows[0].audioText;
+  assert.equal(holder.textContent, "hear the rain on umbrella falls now");
+  const comments = Array.from(holder.querySelectorAll('[data-cmt="c1"]'));
+  assert.equal(comments.map(node => node.textContent).join(""), "the rain on umbrella falls", "the comment still covers the words before, the tag and the words after");
+  assert.equal(holder.querySelector('.tag-anchor[data-tag-cat="prop"]').closest('[data-cmt="c1"]') !== null ||
+    holder.querySelector('.tag-anchor[data-tag-cat="prop"] [data-cmt="c1"]') !== null, true, "the whole tag is under the comment");
+  undoOwner().undo();
+  assert.equal(currentDocument().rows[0].audioText, before);
 });
 
 test("Enter on the current category and Esc leave the script and the undo list as they were", () => {

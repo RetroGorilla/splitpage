@@ -1,7 +1,9 @@
 import { explode, implode, replaceText } from "../text/edits.ts";
 import type { Char, TextChar, TextSpan } from "../text/edits.ts";
-import { normalizeCell, projection, tagStack, withTagStack } from "../text/runs.ts";
+import { normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
+import { isRuledTagCategory } from "../document/tags.ts";
+import { tagPickOutcome } from "./tag-field.ts";
 import { foldCaseKeepLength, foldedName } from "./tags.ts";
 
 const WORD_RE = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu;
@@ -119,15 +121,41 @@ export function taggedSpanCovering(cell: readonly Run[], from: number, to: numbe
   return null;
 }
 
+export type TagChangeBlock =
+  | { readonly reason: "around" | "inside" | "same-item"; readonly id: string }
+  | { readonly reason: "stale" | "words" };
+
+function blockIn(chars: readonly Char[], span: TaggedSpan, toId: string, name: string | null): TagChangeBlock | null {
+  const found = spanOf(chars, span.from, span.depth);
+  if (!found || found.id !== span.id || found.from !== span.from || found.to !== span.to) return { reason: "stale" };
+  for (let i = span.from; i < span.to; i++) {
+    if (stackAt(chars, i).some((id, depth) => id === toId && depth !== span.depth)) return { reason: "same-item", id: toId };
+  }
+  if (name === null) {
+    const target = tagNameOf(toId);
+    const words = projection(implode(chars.slice(span.from, span.to)));
+    return target && tagPickOutcome(words, target.cat, target.name) === "rewrite" ? { reason: "words" } : null;
+  }
+  const around = stackAt(chars, span.from).slice(0, span.depth).find(id => isRuledTagCategory(tagNameOf(id)?.cat));
+  if (around !== undefined) return { reason: "around", id: around };
+  for (let i = span.from; i < span.to; i++) {
+    const inner = stackAt(chars, i)[span.depth + 1];
+    if (inner !== undefined) return { reason: "inside", id: inner };
+  }
+  return null;
+}
+
+export function tagChangeBlock(cell: readonly Run[], span: TaggedSpan, toId: string, name: string | null): TagChangeBlock | null {
+  return blockIn(explode(cell), span, toId, name);
+}
+
 export function changeTaggedSpan(cell: readonly Run[], span: TaggedSpan, toId: string, name: string | null): Run[] | null {
   const chars = explode(cell);
-  const found = spanOf(chars, span.from, span.depth);
-  if (!found || found.id !== span.id || found.to !== span.to) return null;
+  if (blockIn(chars, span, toId, name)) return null;
   const cache = new Map<Marks, Marks>();
   for (let i = span.from; i < span.to; i++) {
     const c = chars[i] as TextChar;
     const stack = tagStack(c.marks);
-    if (stack.some((id, depth) => id === toId && depth !== span.depth) || (name !== null && stack.length > span.depth + 1)) return null;
     let marks = cache.get(c.marks);
     if (!marks) {
       marks = withTagStack(c.marks, stack.map((id, depth) => depth === span.depth ? toId : id));

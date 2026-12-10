@@ -8,8 +8,8 @@ import { holdsMedia, namedTagId, projection, tagNameOf, tagStack, withTagStack }
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
-import { changeTaggedSpan, nameRunAround, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
-import type { TaggedSpan } from "../../core/production/tag-word.ts";
+import { changeTaggedSpan, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import type { TagChangeBlock, TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
@@ -159,6 +159,7 @@ function heldTag(cellEl: Element, range: Range, opened: Element | null): Element
 
 function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
+  if (refusedShared(cellEl)) return null;
   if (given.shared() && !occurrence?.drafting(cellEl) && given.openShared(cellEl)) return null;
   const field = cellEl.getAttribute("data-field");
   const beat = cellEl.matches("#writer-doc .wr-beat");
@@ -320,16 +321,45 @@ function tagRange(cellEl: HTMLElement, from: number, to: number): Range {
   return range;
 }
 
-function changeKeepsWords(span: TaggedSpan, cell: readonly Run[]): string | null {
-  const stacks = sliceCell(cell, span.from, span.to).map(run => tagStack(run.marks));
-  const outer = tagNameOf(stacks[0]?.[span.depth - 1]);
-  if (outer && isRuledTagCategory(outer.cat)) return "would change the " + (tagCategory(outer.cat)?.label ?? "") + " around it";
-  const inner = tagNameOf(stacks.flatMap(stack => stack.slice(span.depth + 1))[0]);
-  return inner ? "would change the " + (tagCategory(inner.cat)?.label ?? "") + " inside it" : null;
+function blockText(block: TagChangeBlock): string {
+  if (block.reason === "stale") return "no longer matches the script";
+  if (block.reason === "words") return "would make the words differ from the item's name";
+  const label = tagCategory(tagNameOf(block.id)?.cat)?.label ?? "";
+  if (block.reason === "same-item") return "would put it inside the same " + label + " item";
+  return "would change the " + label + (block.reason === "around" ? " around it" : " inside it");
+}
+
+function changeTarget(cat: TagCategoryId, name: string, words: string, current: { cat: string; name: string }): { id: string; shown: string; outcome: ReturnType<typeof tagChangeOutcome> } {
+  const shown = registryEntryOf(tagPorts().document.current(), cat, name)?.name || name;
+  return { id: namedTagId(cat, shown), shown, outcome: tagChangeOutcome(words, current, cat, shown) };
+}
+
+function sharedTagTarget(cellEl: HTMLElement): boolean {
+  const given = tagPorts();
+  const sel = window.getSelection();
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  if (!range || !cellEl.contains(range.startContainer)) return false;
+  const cell = given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true });
+  if (!range.collapsed) return wholeTagSelected(cellEl, projection(cell), cell) !== null;
+  const node = range.startContainer;
+  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  const at = domToPos(cellEl, node, range.startOffset);
+  if (at === null || element?.closest("a")) return false;
+  const word = tagWordAtCaret(cell, at, []);
+  if (word && typeof word !== "string") return false;
+  return word !== "link" && (word === "tagged" || isInsideTagOrLink(element)) && taggedSpanAt(cell, at) !== null;
+}
+
+function refusedShared(cellEl: HTMLElement): boolean {
+  const given = tagPorts();
+  if (!given.shared() || occurrence?.drafting(cellEl) || !sharedTagTarget(cellEl)) return false;
+  given.sharedCommands.refuseUnsupported();
+  return true;
 }
 
 function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSpan, back: Range): TagCaretRefusal | null {
   const given = tagPorts();
+  if (given.shared()) { given.sharedCommands.refuseUnsupported(); return null; }
   if (cellEl.querySelector("[data-tag-editing]")) return "tag-editing";
   if (cellEl.matches("#writer-doc .wr-beat")) return "tag-writer";
   if (holdsMedia(cell)) return "tag-media";
@@ -351,7 +381,15 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
     close: restore => { if (tagField?.handle === handle) closeTagField(restore); },
     memory: tagFieldMemory,
     clock: () => Date.now()
-  }, { words, others: 0, inside: null, keepWords: changeKeepsWords(span, cell), anchor: () => saved.getBoundingClientRect(), current: { cat, name } });
+  }, {
+    words, others: 0, inside: null, keepWords: null, anchor: () => saved.getBoundingClientRect(), current: { cat, name },
+    refuses: pick => {
+      const target = changeTarget(pick.cat, cappedText(pick.name, 80), words, { cat, name });
+      if (target.outcome === "unchanged") return null;
+      const block = tagChangeBlock(cell, span, target.id, target.outcome === "rewrite" ? target.shown : null);
+      return block ? blockText(block) : null;
+    }
+  });
   if (!handle) return "elsewhere";
   tagField = { cellEl, stored: null, range: saved, back, html: cellEl.innerHTML, cell, text, from: span.from, to: span.to, words, whole: false, alone: true, handle, change: span };
   showTagFieldOpen(cellEl, saved);
@@ -367,17 +405,19 @@ function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
   const notices = given.occurrence.notices;
   const name = cappedText(pick.name, 80);
   if (isBlankTagName(name)) { notices.show("Give the label a name first.", "warn"); return false; }
-  const shown = registryEntryOf(given.document.current(), pick.cat, name)?.name || name;
-  const outcome = tagChangeOutcome(open.words, before, pick.cat, shown);
-  if (outcome === "unchanged") { closeTagField(true); return true; }
+  const { id, shown, outcome } = changeTarget(pick.cat, name, open.words, before);
+  if (outcome === "unchanged") { closeTagField(true); return false; }
   // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
   if (isRuledTagCategory(pick.cat) && Array.from(open.words).length > 80 && tagPickOutcome(cappedText(open.words, 80), pick.cat, shown) !== "rewrite") {
     notices.show("That is too long to be a tag's name.", "warn");
     return false;
   }
-  if (!open.cellEl.isConnected || projection(given.text.fromHtml(given.text.storedHtmlFromDom(open.cellEl.innerHTML), { media: true })) !== open.text) {
+  const rewrite = outcome === "rewrite" ? shown : null;
+  const now = open.cellEl.isConnected ? given.text.fromHtml(given.text.storedHtmlFromDom(open.cellEl.innerHTML), { media: true }) : null;
+  const block = now && projection(now) === open.text ? tagChangeBlock(now, span, id, rewrite) : { reason: "stale" as const };
+  if (block) {
     closeTagField(false);
-    notices.show("That tag changed. Click in it and press Tag again.", "warn");
+    notices.show(block.reason === "stale" ? "That tag changed. Click in it and press Tag again." : "That tag can't change: it " + blockText(block) + ".", "warn");
     return false;
   }
   closeTagField(false);
@@ -386,13 +426,13 @@ function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
   given.undo.breakCoalescing();
   const done = given.cells.edit(cellEl, function (cell) {
     if (projection(cell) !== open.text) return null;
-    const next = changeTaggedSpan(cell, span, namedTagId(pick.cat, shown), outcome === "rewrite" ? shown : null);
+    const next = changeTaggedSpan(cell, span, id, rewrite);
     if (!next) return null;
     const end = span.to + projection(next).length - open.text.length;
     return { cell: next, sel: { from: end, to: end }, records: { tags: [{ cat: pick.cat, name: shown }] } };
   });
   given.undo.breakCoalescing();
-  if (!done) { notices.show("Could not change that tag.", "warn"); return true; }
+  if (!done) { notices.show("Could not change that tag.", "warn"); return false; }
   plainTaggedListeners.slice().forEach(listener => { listener(); });
   return true;
 }
@@ -509,6 +549,7 @@ function openedPath(opened: Element): string[] {
 
 function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null {
   if (categoryCaret?.cellEl === cellEl) { cancelCategory(); return null; }
+  if (refusedShared(cellEl)) return null;
   if (tagPorts().shared()) return openCategoryAtCaret(cellEl, marks);
   const refusal = openWordAtCaret(cellEl);
   const strip = cellEl.getAttribute("data-field") === "visualText" && !cellEl.matches("#writer-doc .wr-beat");
@@ -517,6 +558,7 @@ function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null 
 
 function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
+  if (refusedShared(cellEl)) return null;
   if (given.shared()) return !occurrence?.drafting(cellEl) && given.openShared(cellEl) ? null : "elsewhere";
   if (plainTagOpen()) return "open";
   const sel = window.getSelection();
