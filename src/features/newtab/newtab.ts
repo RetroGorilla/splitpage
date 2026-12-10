@@ -126,7 +126,8 @@ function openPasteAsNewDocument() {
   ports.importText({
     intoNewDocument: function (rows, scan) {
       if (activeMount !== mounted) return;
-      const next = ports.prepareDocument({ schema: SCHEMA_VERSION, title: "Untitled Script", rows: rows });
+      const next = ports.prepareDocument({ schema: SCHEMA_VERSION, title: "Untitled Script", rows: rows,
+        wordsPerMinute: ports.preferences.defaultWpm() });
       scan(next);
       adoptNewDocument(next, "newtab paste: a new document from pasted text");
     }

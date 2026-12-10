@@ -79,6 +79,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
       normalizeImportedRows: (rows, sanitize) => normalizeImportedRows(rows as Parameters<typeof normalizeImportedRows>[0], sanitize)
     },
     text,
+    preferences: preferenceValues,
     resumeNeeded: (handle) => { menu().showResumeBanner(handle); },
     desktop: {
       running: presence.running,

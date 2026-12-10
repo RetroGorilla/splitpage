@@ -112,7 +112,7 @@ test("shared reload refuses the project and import routes before conflict, desti
     lastFile: { permitted: () => true, load: unused("last file"), remember: unused("remember"), forget: unused("forget") }, syncIdentity: unused("identity"), stamps: { stampRow: unused("stamp") },
     notices: { ...notices.notices, busy: { begin: unused("busy"), end: unused("end busy") } }, resetProductionPanel: unused("reset"), panels: { close: unused("panel") }, undo: { flush: unused("flush") },
     imports: { parseProjectFileState: unused("parse"), docxToRows: unused("docx"), csvToRows: unused("csv"), detectTwoColumnFormat: unused("detect"), parseImportRows: unused("rows"), normalizeImportedRows: unused("normalize") },
-    text: { sanitizeHtml: unused("sanitize") }, resumeNeeded: unused("resume"), desktop: { running: unused("desktop"), openFileDialog: unused("dialog"), routeOpen: unused("route"), openFailed: unused("open failed") },
+    text: { sanitizeHtml: unused("sanitize") }, preferences: { defaultWpm: unused("reading speed") }, resumeNeeded: unused("resume"), desktop: { running: unused("desktop"), openFileDialog: unused("dialog"), routeOpen: unused("route"), openFailed: unused("open failed") },
     files: { read: unused("read"), text: unused("read text"), permission: unused("permission"), openPicker: null, desktopHandle: unused("handle"), checkConflict: unused("conflict"), createWritable: unused("writer") },
     chooseFallback: unused("fallback")
   };

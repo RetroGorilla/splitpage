@@ -231,7 +231,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   } else {
     resetProductionPanelState();
     documentTransitions().open({
-      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, rows: newRows } },
+      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
       reason: "loadFileIntoEditor: the imported document as it was just read",
       keep: "Before opening " + (file as LocalFileData).name,
       destination: NO_DESTINATION,

@@ -166,12 +166,28 @@ test("paste scans its migrated document before adoption and dropped files keep t
     const rows = [{ id: "p", audioText: "Pasted" }];
     paste.intoNewDocument(rows, (doc) => { h.calls.push(["scan", doc]); });
     assert.deepEqual(h.calls.map((call) => call[0]), ["migrateRows", "scan", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity"]);
-    assert.deepEqual(h.calls[0], ["migrateRows", { schema: 2, title: "Untitled Script", rows: [{ id: "p", audioText: "Pasted" }] }]);
+    assert.deepEqual(h.calls[0], ["migrateRows", { schema: 2, title: "Untitled Script", rows: [{ id: "p", audioText: "Pasted" }], wordsPerMinute: 180 }]);
     const file = new win.File(["Document"], "Doc.txt");
     const drop = new win.Event("drop", { bubbles: true, cancelable: true });
     Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [file] } });
     win.document.getElementById("newtab-page")?.dispatchEvent(drop);
     assert.deepEqual(h.calls.at(-1), ["openDocument", { kind: "file", file, handle: null }]);
+  } finally { mounted.dispose(); }
+});
+
+test("a script pasted as a new document is timed at the reading speed set for new scripts", async () => {
+  page();
+  const h = harness();
+  const mounted = startNewTab(h.ports);
+  try {
+    await settled();
+    click("paste");
+    const paste = h.pasted();
+    assert.ok(paste);
+    paste.intoNewDocument([{ id: "p", audioText: "Pasted" }], () => {});
+    const arrival = h.arrivals.at(-1);
+    assert.ok(arrival && "document" in arrival.from);
+    assert.equal(arrival.from.document.wordsPerMinute, 180);
   } finally { mounted.dispose(); }
 });
 
