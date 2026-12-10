@@ -158,6 +158,24 @@
   .tag-field-chip[data-tag-cat="vfx"] { --tag-color: var(--tag-vfx); --tag-tint: var(--tag-vfx-tint); }
   .tag-field-chip[data-tag-cat="sound"] { --tag-color: var(--tag-sound); --tag-tint: var(--tag-sound-tint); }
   .tag-field-chip[data-tag-cat="gear"] { --tag-color: var(--tag-gear); --tag-tint: var(--tag-gear-tint); }
+  .tag-field-cats { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; }
+  .tag-field-cats[hidden] { display: none; }
+  .tag-field-kind {
+    display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 8px;
+    border: 1px solid transparent; border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--text-dim); font: 450 13px/1 var(--font-body); cursor: pointer; text-align: left;
+  }
+  .tag-field-kind:hover { background: var(--hover); color: var(--text); }
+  .tag-field-kind.is-on { border-color: var(--tag-color); background: var(--tag-tint); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--tag-color); }
+  .tag-field-kind.is-blocked { opacity: 0.55; cursor: default; }
+  .tag-field-now { margin-left: auto; font-size: 11px; font-weight: 450; color: var(--text-faint); }
+  .tag-field-kind[data-tag-cat="prop"] { --tag-color: var(--tag-prop); --tag-tint: var(--tag-prop-tint); }
+  .tag-field-kind[data-tag-cat="location"] { --tag-color: var(--tag-location); --tag-tint: var(--tag-location-tint); }
+  .tag-field-kind[data-tag-cat="cast"] { --tag-color: var(--tag-cast); --tag-tint: var(--tag-cast-tint); }
+  .tag-field-kind[data-tag-cat="vfx"] { --tag-color: var(--tag-vfx); --tag-tint: var(--tag-vfx-tint); }
+  .tag-field-kind[data-tag-cat="sound"] { --tag-color: var(--tag-sound); --tag-tint: var(--tag-sound-tint); }
+  .tag-field-kind[data-tag-cat="gear"] { --tag-color: var(--tag-gear); --tag-tint: var(--tag-gear-tint); }
+  .tag-field.is-change .tag-field-outcome:empty { display: none; }
   .tag-field-empty { padding: 10px 10px 6px; font-size: 12.5px; color: var(--text-faint); }
   .tag-field-foot { border-top: 1px solid var(--border); background: var(--surface-2); padding: 7px 10px 8px; font-size: 12.5px; line-height: 18px; color: var(--text-dim); }
   .tag-field-outcome { min-height: 18px; }
@@ -170,7 +188,7 @@
   .tag-field-keys { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; color: var(--text-faint); font-size: 11.5px; }
   .tag-field-keys kbd { font: 11px/16px var(--font-display); color: var(--text); padding: 0 4px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); }
   @media (hover: none), (pointer: coarse) {
-    .tag-field-row, .tag-field-chip { min-height: 44px; }
+    .tag-field-row, .tag-field-chip, .tag-field-kind { min-height: 44px; }
     .tag-field-input, .tag-field-ghost { font-size: 16px; }
     .tag-field-keys { display: none; }
   }

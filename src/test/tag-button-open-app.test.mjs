@@ -670,9 +670,7 @@ test("typing a keyword right after a word still starts no tag", () => {
 
 for (const [label, html, target, offset, audio, message] of [
   ["Audio outside a word", "", null, 6, true, /Put the cursor in a word, or select the words you want to tag\./],
-  ["a link", '<a href="https://example.com">Link</a>', "a", 0, false, /inside a link/],
-  ["a tag", '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>', ".tag-anchor", 0, false,
-    /That word is already tagged\. Select the tag and choose Edit tag to change it\./]
+  ["a link", '<a href="https://example.com">Link</a>', "a", 0, false, /inside a link/]
 ]) {
   test(`Tag still refuses a collapsed caret in ${label} and says why`, () => {
     const h = fixture(html, "Audio ");
@@ -713,6 +711,132 @@ for (const audio of [false, true]) {
     assert.equal(currentDocument().rows[0][field], tagged);
   });
 }
+
+const tagSpan = (cat, name, inner) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${inner}</span>`;
+
+function changeFixture(field, text) {
+  fixture();
+  const other = field === "visualText" ? "audioText" : "visualText";
+  loadTestDocument(migrateRows({
+    schema: 2, title: "Tag change",
+    rows: [{ id: "r1", [field]: text, [other]: "Other ", status: "todo" }],
+    comments: [{ id: "c1", rowId: "r1", field, anchorId: "c1", quotedText: "", kind: "anchor", text: "note", replies: [] }]
+  }));
+  undoOwner().flush();
+  return document.querySelector(`#rows .${field === "visualText" ? "visual" : "audio"}-cell .cell-editable`);
+}
+
+function changeShown() {
+  const field = document.querySelector(".tag-field.is-change");
+  return field ? { cat: field.querySelector(".tag-field-kind.is-on")?.getAttribute("data-tag-cat"), name: fieldInput().value } : null;
+}
+
+function items() {
+  return currentDocument().productionTags.map(tag => tag.cat + ":" + tag.name).sort();
+}
+
+for (const field of ["visualText", "audioText"]) {
+  for (const route of ["button", "keys"]) {
+    test(`Tag (${route}) in a ${field} tag changes its category in one undo step that restores it exactly`, () => {
+      const pentax = '<span class="cmt-anchor" data-cmt="c1">' + tagSpan("gear", "Pentax K1000", "<strong>Pentax</strong> K1000") + "</span>";
+      const cell = changeFixture(field, "see " + pentax + " and " + tagSpan("gear", "Pentax K1000", "Pentax K1000"));
+      const before = currentDocument().rows[0][field];
+      const known = items();
+      const tagsBefore = JSON.stringify(currentDocument().productionTags);
+      assert.ok(known.includes("gear:Pentax K1000"));
+      const toasts = notice();
+      caret(cell, cell.querySelector(".tag-anchor strong").firstChild, 2);
+      if (route === "button") cell.closest(".field-wrap").querySelector(".tb-tag").click();
+      else press(cell, "L", { ctrlKey: true, shiftKey: true });
+      assert.deepEqual(changeShown(), { cat: "gear", name: "Pentax K1000" });
+      const steps = undoOwner().sizes().undo;
+      if (route === "button") document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
+      else {
+        press(fieldInput(), "ArrowDown");
+        assert.equal(changeShown()?.cat, "prop", "Down from Gear wraps to Prop");
+        enterInField();
+      }
+      assert.equal(fieldShown(), false);
+      const changed = currentDocument().rows[0][field];
+      assert.equal(changed, before.replace('data-tag-cat="gear"', 'data-tag-cat="prop"'));
+      assert.equal(undoOwner().sizes().undo, steps + 1);
+      assert.equal(notice(), toasts, "a change shows no notice");
+      assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort(), "the old item stays and the new one is added");
+      undoOwner().undo();
+      assert.equal(currentDocument().rows[0][field], before);
+      assert.equal(JSON.stringify(currentDocument().productionTags), tagsBefore, "undo takes the new item out again");
+      assert.equal(notice(), toasts, "undoing it shows no notice");
+      undoOwner().redo();
+      assert.equal(currentDocument().rows[0][field], changed);
+    });
+  }
+}
+
+test("changing a Music/SFX tag into Prop rewrites its words to the name, and one undo gives them back", () => {
+  const cell = changeFixture("audioText", "hear " + tagSpan("sound", "rain on umbrella", "<em>Rain</em>") + " fall");
+  const before = currentDocument().rows[0].audioText;
+  caret(cell, cell.querySelector(".tag-anchor em").firstChild, 2);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+  document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
+  const changed = currentDocument().rows[0].audioText;
+  assert.equal(changed, 'hear <span class="tag-anchor" data-tag-cat="prop" data-tag-name="rain on umbrella" contenteditable="false"><em>rain on umbrella</em></span> fall');
+  assert.ok(items().includes("sound:rain on umbrella"), "the old item stays with no mentions left");
+  undoOwner().undo();
+  assert.equal(currentDocument().rows[0].audioText, before);
+  undoOwner().redo();
+  assert.equal(currentDocument().rows[0].audioText, changed);
+});
+
+test("a rewrite inside a comment that runs past the tag keeps the comment over the whole range, and undo restores it", () => {
+  const cell = changeFixture("audioText", 'hear <span class="cmt-anchor" data-cmt="c1">the ' + tagSpan("sound", "rain on umbrella", "Rain") + " falls</span> now");
+  const before = currentDocument().rows[0].audioText;
+  caret(cell, cell.querySelector(".tag-anchor").firstChild, 2);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
+  const holder = document.createElement("div");
+  holder.innerHTML = currentDocument().rows[0].audioText;
+  assert.equal(holder.textContent, "hear the rain on umbrella falls now");
+  const comments = Array.from(holder.querySelectorAll('[data-cmt="c1"]'));
+  assert.equal(comments.map(node => node.textContent).join(""), "the rain on umbrella falls", "the comment still covers the words before, the tag and the words after");
+  assert.equal(holder.querySelector('.tag-anchor[data-tag-cat="prop"]').closest('[data-cmt="c1"]') !== null ||
+    holder.querySelector('.tag-anchor[data-tag-cat="prop"] [data-cmt="c1"]') !== null, true, "the whole tag is under the comment");
+  undoOwner().undo();
+  assert.equal(currentDocument().rows[0].audioText, before);
+});
+
+test("a change that would join a touching tag of the same item is greyed out and leaves the script as it was", () => {
+  const cell = changeFixture("visualText", "see " + tagSpan("prop", "hat", "hat") + '<span class="cmt-anchor" data-cmt="c1">' + tagSpan("sound", "hat", "hat") + "</span> here");
+  const before = currentDocument().rows[0].visualText;
+  const steps = undoOwner().sizes();
+  caret(cell, cell.querySelectorAll(".tag-anchor")[1].firstChild, 1);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  assert.deepEqual(changeShown(), { cat: "sound", name: "hat" });
+  const prop = document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]');
+  assert.ok(prop.classList.contains("is-blocked"));
+  prop.click();
+  assert.equal(currentDocument().rows[0].visualText, before);
+  assert.deepEqual(undoOwner().sizes(), steps);
+  press(fieldInput(), "Escape");
+});
+
+test("Enter on the current category and Esc leave the script and the undo list as they were", () => {
+  const cell = changeFixture("visualText", "see " + tagSpan("prop", "lamp", "lamp") + " here");
+  const before = currentDocument().rows[0].visualText;
+  const steps = undoOwner().sizes();
+  for (const close of ["Enter", "Escape"]) {
+    const text = cell.querySelector(".tag-anchor").firstChild;
+    caret(cell, text, 1);
+    cell.closest(".field-wrap").querySelector(".tb-tag").click();
+    assert.deepEqual(changeShown(), { cat: "prop", name: "lamp" });
+    press(fieldInput(), close);
+    assert.equal(fieldShown(), false);
+    assert.equal(currentDocument().rows[0].visualText, before);
+    assert.deepEqual(undoOwner().sizes(), steps);
+    assert.equal(window.getSelection().anchorNode, text);
+    assert.equal(window.getSelection().anchorOffset, 1);
+  }
+});
 
 test("Ctrl+Shift+L with the caret in a word opens the field on that word; outside a word it asks for one", () => {
   const { cell } = fixture("Maya's kitchen  here");

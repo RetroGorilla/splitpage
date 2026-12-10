@@ -26,7 +26,7 @@ import { tagCategory } from "../../core/production/looks.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { tagPickOutcome } from "../../core/production/tag-field.ts";
-import { nameRunAround, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import { nameRunAround, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
 import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
@@ -1515,8 +1515,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     let selected = caret;
     if (!caret.range) {
       const word = tagWordAtCaret(scriptCellOf(caret.html ?? ""), caret.offset);
-      if (typeof word === "string") { notices.show(TAG_REFUSAL_NOTICE[word === "link" ? "link" : "tagged-word"], "warn"); return; }
-      if (!word) { session.refuse(UNSUPPORTED); return; }
+      if (word === "link") { notices.show(TAG_REFUSAL_NOTICE.link, "warn"); return; }
+      if (!word || word === "tagged") { session.refuse(UNSUPPORTED); return; }
       setCellSelection(cell, word.from, word.to);
       const picked = structureCaret(cell, true, true);
       if (!picked?.range) {
@@ -1538,6 +1538,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const liveSelection = () => unchanged?.() ? shownVisualSelection(native.resolveTextSelection(range), beat) : null;
     const back = caret.range ? null : caret.before;
     const from = offset + phrase.lead, to = endOffset - phrase.trail;
+    if (taggedSpanCovering(model, from, to)) { session.refuse(UNSUPPORTED); return; }
     const keepWords = keptTagAround(model, from, to);
     const runs = new Map<string, string>();
     const wordsFor = (name: string): string => {

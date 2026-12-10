@@ -136,7 +136,7 @@ export interface SharedTagDraftPorts<Anchor, Before> {
   }, landing: number, before: Before) => void;
 }
 
-export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "word" | "tagged-word" | "elsewhere";
+export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "word" | "tag-editing" | "tag-writer" | "tag-media" | "elsewhere";
 
 export interface PlainTagControl {
   readonly mountEditing: () => () => void;

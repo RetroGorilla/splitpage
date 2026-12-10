@@ -89,6 +89,7 @@ mouse up ({x:5,y:5})
 wait field() === null
 expect snap() === window.before
 eval (function(){ var el=v(0); el.focus(); var tag=el.querySelector('[data-tag-cat="gear"]'); var r=document.createRange(); r.setStart(el.firstChild,el.firstChild.data.indexOf('dusty')); r.setEnd(tag.firstChild,6); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString(); })()
+wait getComputedStyle(v(0).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait toast('That selection touches an existing tag.')
 expect field() === null && snap() === window.before
@@ -140,16 +141,21 @@ wait field() === null
 expect snap() === window.before
 
 eval atEnd(a(0))
+wait getComputedStyle(a(0).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(1) .audio-cell button.tb-tag
 wait toast('Put the cursor in a word, or select the words you want to tag.')
 expect field() === null && snap() === window.before
 
 eval (function(){ var el=v(1); el.focus(); var t=el.querySelector('[data-tag-name="tripod"]').firstChild; var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
 click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
-wait toast('That word is already tagged.')
-expect field() === null && snap() === window.before
+wait field() !== null && field().classList.contains('is-change')
+expect input().value === 'tripod' && document.querySelector('.tag-field-kind.is-on').getAttribute('data-tag-cat') === 'gear'
+key Escape
+wait field() === null
+expect snap() === window.before
 
 eval atEnd(v(0))
+wait getComputedStyle(v(0).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"] .tag-toolbar-picker') !== null
 expect field() === null

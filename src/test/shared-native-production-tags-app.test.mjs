@@ -415,11 +415,11 @@ test("a typed keyword can label existing text, and Escape keeps a later draft li
   assert.match(currentDocument().rows[0].visualText, /next prop: work$/);
 });
 
-test("the toolbar still refuses a caret outside a word, linked words, and a caret in a link or a tag, without a write", async t => {
+test("the toolbar still refuses a caret outside a word, linked words, a caret in a link, and a caret in or a selection of a tag, without a write", async t => {
   const { native, peer } = await start(t, 'red <a href="https://example.com">lamp</a>  ' + hat);
   t.mock.method(notices, "show", () => {});
   const before = native.encodeState();
-  for (const [from, to] of [[9, 9], [0, 8], [6, 6], [11, 11]]) {
+  for (const [from, to] of [[9, 9], [0, 8], [6, 6], [11, 11], [10, 13]]) {
     select(from, to);
     const wrap = visual().closest(".field-wrap");
     wrap.querySelector('[data-cmd="tag"]').click();
@@ -429,11 +429,42 @@ test("the toolbar still refuses a caret outside a word, linked words, and a care
   assert.deepEqual(notices.show.mock.calls.map(call => call.arguments), [
     ["This is not available in a shared session yet.", "warn"], ["This is not available in a shared session yet.", "warn"],
     ["A tag can't start inside a link. Move the cursor outside the link first.", "warn"],
-    ["That word is already tagged. Select the tag and choose Edit tag to change it.", "warn"]
+    ["This is not available in a shared session yet.", "warn"], ["This is not available in a shared session yet.", "warn"]
   ]);
   assert.deepEqual(native.encodeState(), before);
   await exchange(native, peer);
   assert.equal(native.commands.undo().kind, "unchanged");
+});
+
+test("the change field never opens in a shared script: a whole tag in Audio by the keys, and a tag in the Writer's Visual box by the button and the keys", async t => {
+  const { native, peer } = await start(t, "see " + hat, { rows: [{ id: "r1", audioText: "hear " + hat, visualText: "see " + hat }] });
+  t.mock.method(notices, "show", () => {});
+  const before = native.encodeState();
+  const keys = cell => cell.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", ctrlKey: true, shiftKey: true }));
+  const audio = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  audio.focus();
+  setCellSelection(audio, 5, 8);
+  keys(audio);
+  assert.equal(document.querySelector(".tag-field"), null, "Audio, whole tag, keys");
+  writerControls().openWriter();
+  try {
+    writerControls().writerFlowControl().openVisual("r1");
+    const box = document.querySelector(".wr-flow-visual-text");
+    for (const [from, to] of [[4, 7], [5, 5]]) {
+      for (const route of ["button", "keys"]) {
+        box.focus();
+        setCellSelection(box, from, to);
+        if (route === "button") document.querySelector(".wr-flow-visual-tag").click();
+        else keys(box);
+        assert.equal(document.querySelector(".tag-field"), null, `Writer box ${from}-${to} ${route}`);
+      }
+    }
+  } finally {
+    writerControls().closeWriter();
+  }
+  assert.deepEqual(notices.show.mock.calls.map(call => call.arguments), Array(5).fill(["This is not available in a shared session yet.", "warn"]));
+  assert.deepEqual(native.encodeState(), before);
+  await exchange(native, peer);
 });
 
 const BLUE_MUG = { productionTags: [{ id: "t_mug", name: "blue mug", cat: "prop" }] };
