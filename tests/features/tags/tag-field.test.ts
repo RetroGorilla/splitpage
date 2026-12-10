@@ -245,7 +245,7 @@ function controller(html: string, others = 0, field = "visualText") {
     sharedCommands: fakeSharedCommands(),
     labels: labels.labels,
     occurrence: {
-      rename: () => false, commit: () => ({ kind: "noop" }),
+      rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
       session: { epoch: () => 0, subscribe: () => () => {} },
       repaint: () => {}, notices: notices.notices
     }
