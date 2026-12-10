@@ -32,10 +32,10 @@ test("exported command builders and the bulk-row writer cannot escape the classi
       if (builds || exported.name === "createBulkTagRows") builders.push(exported.name);
     }
   }
-  assert.equal(builders.length, 51);
+  assert.equal(builders.length, 66);
   assert.deepEqual(builders.sort(), builderOperationCoverage.map(row => row[0]).sort());
   for (const row of builderOperationCoverage) assert.ok(["serve", "serve pending composition", "refuse", "could not classify"].includes(row.shared), row[0]);
-  assert.deepEqual(["field-record", "text-mark", "structure"].map(group => builderOperationCoverage.filter(row => row[1] === group).length), [26, 12, 13]);
+  assert.deepEqual(["field-record", "text-mark", "structure"].map(group => builderOperationCoverage.filter(row => row[1] === group).length), [41, 12, 13]);
 });
 
 test("Stage 0: 24 flow operations retain the 22 known, one surface-built and one lost-intent classes", () => {
