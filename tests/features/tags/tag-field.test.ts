@@ -46,7 +46,7 @@ function view(items: readonly TagFieldItem[], req: TagFieldRequest) {
   const rows = () => Array.from(handle.element.querySelectorAll<HTMLElement>(".tag-field-row"));
   const on = () => rows().findIndex(row => row.classList.contains("is-on"));
   const ghost = () => (handle.element.querySelector(".tag-field-ghost") as HTMLElement).textContent ?? "";
-  const outcome = () => (handle.element.querySelector(".tag-field-outcome") as HTMLElement).textContent ?? "";
+  const outcome = () => handle.element.querySelector(".tag-field-outcome")?.textContent ?? null;
   return { ...fake, handle, input, rows, on, ghost, outcome };
 }
 
@@ -75,11 +75,11 @@ test("arrows wrap around the rows", options, () => {
   const v = view(MUGS, request("mugs"));
   type(v.input, "mug");
   const count = v.rows().length;
-  assert.equal(count, 3);
+  assert.equal(count, 2 + TAG_CATEGORIES.length);
   assert.equal(v.on(), 0);
   press(v.input, "ArrowUp");
   assert.equal(v.on(), count - 1);
-  assert.ok(v.rows()[count - 1]?.classList.contains("tag-field-new"));
+  assert.equal(v.rows()[count - 1]?.getAttribute("data-tag-cat"), "gear");
   press(v.input, "ArrowDown");
   assert.equal(v.on(), 0);
   for (let i = 0; i < count; i++) press(v.input, "ArrowDown");
@@ -99,29 +99,12 @@ test("Tab completes the grey completion and Enter tags with that name", options,
   assert.deepEqual(v.closed, [false]);
 });
 
-test("Tab on the new row steps the category and the pick uses it", options, () => {
-  const v = view([], request("coffee grinder"));
-  const picked = () => v.handle.element.querySelector(".tag-field-chip.is-picked")?.getAttribute("data-tag-cat");
-  assert.equal(v.on(), 0);
-  assert.equal(picked(), "prop");
-  const at = TAG_CATEGORIES.findIndex(c => c.id === "prop");
-  const next = TAG_CATEGORIES[(at + 1) % TAG_CATEGORIES.length]?.id;
-  press(v.input, "Tab");
-  assert.equal(picked(), next);
-  press(v.input, "Tab", true);
-  assert.equal(picked(), "prop");
-  press(v.input, "Tab");
-  press(v.input, "Enter");
-  assert.deepEqual(v.applied, [{ pick: { cat: next, name: "coffee grinder" }, all: false }]);
-  assert.equal(v.ports.memory.lastCat, next);
-});
-
-test("the new row starts on the category used last", options, () => {
+test("the category rows start on the category used last", options, () => {
   win.document.body.innerHTML = "";
   const fake = fakeTagFieldPorts([]);
   fake.ports.memory.lastCat = "gear";
   const handle = openTagField(win.document, fake.ports, request("light stand"));
-  assert.equal(handle?.element.querySelector(".tag-field-chip.is-picked")?.getAttribute("data-tag-cat"), "gear");
+  assert.equal(handle?.element.querySelector(".tag-field-row.is-on")?.getAttribute("data-tag-cat"), "gear");
 });
 
 test("Backspace removes only the grey completion", options, () => {
@@ -146,7 +129,7 @@ test("Enter without typing never picks a different name", options, () => {
 
 test("Enter without typing joins the item that has the same name", options, () => {
   const v = view([{ cat: "gear", name: "Tripod", mentions: 2 }, { cat: "gear", name: "tripod head", mentions: 4 }], request("tripod"));
-  assert.match(v.outcome(), /Only the letter case differs/);
+  assert.equal(v.rows()[v.on()]?.querySelector(".tag-sample")?.textContent, "Tripod");
   press(v.input, "Enter");
   assert.deepEqual(v.applied, [{ pick: { cat: "gear", name: "Tripod" }, all: false }]);
 });
@@ -180,7 +163,6 @@ test("the rewrite is shown before Enter", options, () => {
   const v = view(MUGS, request("mugs"));
   type(v.input, "blue");
   assert.match(v.rows()[0]?.textContent ?? "", /mugs→blue mug/);
-  assert.match(v.outcome(), /The script will read blue mug\./);
   const sfx = view([{ cat: "sound", name: "rain on umbrella", mentions: 1 }], request("Rain"));
   type(sfx.input, "rain");
   assert.match(sfx.rows()[0]?.textContent ?? "", /words stay/);
@@ -210,10 +192,10 @@ test("a rewrite inside an outer ruled tag is greyed out and never applied", opti
   assert.ok(blocked.classList.contains("is-blocked"));
   assert.equal(blocked.getAttribute("aria-disabled"), "true");
   assert.match(blocked.textContent ?? "", /would change the Location around it/);
+  assert.equal(blocked.title, "This would change the Location around it.");
   assert.notEqual(v.on(), 0);
-  press(v.input, "ArrowUp");
+  for (let i = 0; i < v.rows().length && v.on() !== 0; i++) press(v.input, "ArrowUp");
   assert.equal(v.on(), 0);
-  assert.equal(v.outcome(), "This would change the Location around it.");
   press(v.input, "Enter");
   blocked.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
   assert.deepEqual(v.applied, []);
@@ -249,7 +231,7 @@ test("changing a tag opens with no title: the name box and the six categories, t
   assert.deepEqual(v.buttons().filter(button => button.querySelector(".tag-field-now")).map(button => button.getAttribute("data-tag-cat")), ["gear"]);
   assert.equal(v.cats().hidden, false);
   assert.equal(v.list().hidden, true);
-  assert.equal(v.outcome(), "");
+  assert.equal(v.outcome(), null);
   assert.deepEqual(v.keys(), ["↑↓ category", "Enter change", "Esc cancel"]);
   assert.equal((v.handle.element.querySelector(".tag-field-all") as HTMLElement).hidden, true);
 });
@@ -269,7 +251,7 @@ test("Down and Up step the category and wrap, Tab and the side arrows leave it, 
     assert.equal(event.defaultPrevented, key === "Tab", key + (shift ? " with Shift" : "") + (key === "Tab" ? " stays in the field" : " is left to the box"));
     assert.equal(v.highlighted(), step(-1), key + " never changes the category");
   }
-  assert.equal(v.outcome(), "", "no outcome line on another category either");
+  assert.equal(v.outcome(), null, "no outcome line on another category either");
   for (let i = 0; i < TAG_CATEGORIES.length; i++) press(v.input, "ArrowDown");
   assert.equal(v.highlighted(), step(-1), "Down wraps around");
   press(v.input, "Enter");
@@ -440,7 +422,7 @@ test("one pick is one cell edit between two undo breaks", options, () => {
     assert.equal(projection(change.cell), "We see the blue mug on the shelf");
     assert.deepEqual(change.records?.tags, [{ cat: "prop", name: "blue mug" }]);
     assert.equal(win.document.querySelector(".tag-field"), null);
-    assert.ok(h.shown.some(notice => notice.message === "Labelled as blue mug"));
+    assert.deepEqual(h.shown, [], "tagging shows no notice");
   } finally {
     h.control.dispose();
   }
@@ -472,8 +454,9 @@ test("inside an opened Location the rewrite is greyed out and the script stays",
     type(fieldInput(), "blue");
     const row = win.document.querySelector(".tag-field-row") as HTMLElement;
     assert.ok(row.classList.contains("is-blocked"));
-    press(fieldInput(), "ArrowUp");
-    assert.equal(win.document.querySelector(".tag-field-row.is-on")?.getAttribute("data-index"), "0");
+    const onIndex = () => win.document.querySelector(".tag-field-row.is-on")?.getAttribute("data-index");
+    for (let i = 0; i < 8 && onIndex() !== "0"; i++) press(fieldInput(), "ArrowUp");
+    assert.equal(onIndex(), "0");
     press(fieldInput(), "Enter");
     assert.equal(h.changes.length, 0);
     assert.equal(h.cell.innerHTML, before);
@@ -494,8 +477,7 @@ test("Audio words around a whole tag are wrapped in the cell, keeping the tag in
     selected.addRange(range);
     assert.equal(h.control.openField(h.cell), null);
     assert.equal(fieldInput().value, "rain on the umbrella roof");
-    press(fieldInput(), "ArrowUp");
-    (win.document.querySelector('.tag-field-chip[data-tag-cat="sound"]') as HTMLElement).click();
+    (win.document.querySelector('.tag-field-new[data-tag-cat="sound"]') as HTMLElement).click();
     assert.equal(h.changes.length, 1);
     assert.equal(h.labels.length, 0);
     const change = h.changes[0] as CellEditResult;
@@ -530,7 +512,7 @@ for (const selection of ["partial-end", "partial-start", "enclosing", "inside", 
       assert.equal(!!win.document.querySelector(".tag-field.is-change"), selection === "inside", "only the whole tag opens the change");
       if (selection === "enclosing") {
         type(fieldInput(), "rainy roof");
-        assert.match(win.document.querySelector(".tag-field-outcome")?.textContent ?? "", /would change the Prop inside it/);
+        assert.equal(win.document.querySelector('.tag-field-new[data-tag-cat="prop"]')?.getAttribute("title"), "This would change the Prop inside it.");
       }
       assert.equal(cell.innerHTML, before);
       assert.equal(h.changes.length, 0);
@@ -806,7 +788,7 @@ for (const [label, from, to] of [["a picked word", 11, 11], ["a selection", 11, 
       assert.equal(from === to ? h.control.openAtCaret(h.cell, {}) : h.control.openField(h.cell), null);
       assert.equal(fieldInput().value, "coffee");
       type(fieldInput(), "coffee grinder");
-      assert.match(win.document.querySelector(".tag-field-outcome")?.textContent ?? "", /and tags the words\.$/);
+      assert.equal(win.document.querySelector(".tag-field-row.is-on .tag-field-old"), null, "the row shows no rewrite");
       press(fieldInput(), "Enter");
       assert.equal(h.changes.length, 1);
       const change = h.changes[0] as CellEditResult;
@@ -843,7 +825,7 @@ test("a run stops at a tag edge, so the picked name is written as usual", option
     caretAt(h.cell.firstChild as Node, 6);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
     type(fieldInput(), "coffee grinder");
-    assert.match(win.document.querySelector(".tag-field-outcome")?.textContent ?? "", /the script will read coffee grinder\.$/);
+    assert.equal(win.document.querySelector(".tag-field-row.is-on")?.getAttribute("data-tag-cat"), "prop");
     press(fieldInput(), "Enter");
     const change = h.changes[0] as CellEditResult;
     assert.equal(projection(change.cell), "the coffee grinder grinder");
@@ -917,7 +899,7 @@ test("moving into Cast, Prop, Gear or Location rewrites words that read differen
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(h.control.openWordAtCaret(h.cell), null);
     assert.deepEqual(changeField(), { cat: "sound", name: "rain on umbrella" });
-    assert.equal(win.document.querySelector(".tag-field-outcome")?.textContent, "");
+    assert.equal(win.document.querySelector(".tag-field-outcome"), null);
     (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
     const change = h.changes[0] as CellEditResult;
     assert.equal(projection(change.cell), "now rain on umbrella falls");
@@ -1092,11 +1074,11 @@ test("a ruled tag two levels up still greys out a rewrite, by the buttons, the i
     mug?.click();
     assert.equal(h.changes.length, 0);
     type(fieldInput(), "drip drops");
-    (win.document.querySelector('.tag-field-chip[data-tag-cat="prop"]') as HTMLElement).click();
+    (win.document.querySelector('.tag-field-new[data-tag-cat="prop"]') as HTMLElement).click();
     press(fieldInput(), "Enter");
     assert.equal(h.changes.length, 0, "no route rewrites the words under the Location");
     assert.ok(win.document.querySelector(".tag-field"), "the field stays open");
-    (win.document.querySelector('.tag-field-chip[data-tag-cat="vfx"]') as HTMLElement).click();
+    (win.document.querySelector('.tag-field-new[data-tag-cat="vfx"]') as HTMLElement).click();
     assert.equal(projection((h.changes[0] as CellEditResult).cell), "in Maya's drip kitchen now", "a pick that keeps the words still works");
   } finally {
     h.control.dispose();
@@ -1135,7 +1117,7 @@ test("a tag inside the same item is greyed out, and a refused change leaves the 
     select(h.cell.lastChild as Node, 6, 11);
     assert.equal(h.control.openField(h.cell), null);
     type(fieldInput(), "zzz");
-    assert.equal(win.document.querySelector(".tag-field-chip.is-picked")?.getAttribute("data-tag-cat"), "prop", "the refused category is not remembered");
+    assert.equal(win.document.querySelector(".tag-field-row.is-on")?.getAttribute("data-tag-cat"), "prop", "the refused category is not remembered");
   } finally {
     h.control.dispose();
   }
@@ -1159,7 +1141,7 @@ test("a change that would join a touching tag is greyed out by the buttons, the 
     row?.click();
     assert.equal(h.changes.length, 0);
     type(fieldInput(), "HAT");
-    (win.document.querySelector('.tag-field-chip[data-tag-cat="prop"]') as HTMLElement).click();
+    (win.document.querySelector('.tag-field-new[data-tag-cat="prop"]') as HTMLElement).click();
     press(fieldInput(), "Enter");
     assert.equal(h.changes.length, 0, "no route joins the two tags");
     assert.ok(win.document.querySelector(".tag-field"), "the field stays open");
@@ -1200,6 +1182,187 @@ test("a tag that changed in place with the same words is stale, and nothing is w
     assert.equal(h.changes.length, 0);
     assert.equal(h.breaks(), breaks);
     assert.deepEqual(h.shown.map(n => n.message), ["That tag changed. Click in it and press Tag again."]);
+  } finally {
+    h.control.dispose();
+  }
+});
+
+const ORDER = ["prop", "location", "cast", "vfx", "sound", "gear"];
+const WRAPS = ["[ ]", "{ }", "^ ^", "~ ~", "| |", "< >"];
+const LABELS = ["Prop", "Location", "Cast", "VFX", "Music/SFX", "Gear"];
+
+function rowKey(row: Element): string {
+  return row.classList.contains("tag-field-new") ? "new " + row.getAttribute("data-tag-cat") : row.querySelector(".tag-sample")?.textContent ?? "";
+}
+
+function keyLine(root: Element): string[] {
+  return Array.from(root.querySelectorAll(".tag-field-keys > span")).map(key => key.textContent ?? "");
+}
+
+function markOf(el: Element | null): { icon: string | null; label: string; wrap: string; dot: boolean } {
+  const icon = el?.querySelector(".tag-cat-icon")?.getAttribute("data-tag-cat") ?? null;
+  const wrap = el?.querySelector(".tag-cat-wrap")?.textContent ?? "";
+  const label = (el?.querySelector(".tag-cat-label")?.textContent ?? "").trim();
+  return { icon, label, wrap, dot: !!el?.querySelector(".tag-cat-dot") };
+}
+
+function openWith(items: readonly TagFieldItem[], req: TagFieldRequest, lastCat: TagFieldItem["cat"]) {
+  win.document.body.innerHTML = "";
+  const fake = fakeTagFieldPorts(items);
+  fake.ports.memory.lastCat = lastCat;
+  const handle = openTagField(win.document, fake.ports, req);
+  assert.ok(handle);
+  const input = handle.element.querySelector(".tag-field-input") as HTMLInputElement;
+  const rows = () => Array.from(handle.element.querySelectorAll<HTMLElement>(".tag-field-row"));
+  const on = () => rows().find(row => row.classList.contains("is-on"));
+  return { ...fake, handle, input, rows, on };
+}
+
+test("one list: matching items first, then a New heading and one row per category, Prop to Gear", options, () => {
+  const v = view(MUGS, request("mugs"));
+  type(v.input, "mug");
+  assert.deepEqual(v.rows().map(rowKey), ["mug", "blue mug", ...ORDER.map(cat => "new " + cat)]);
+  const list = v.handle.element.querySelector(".tag-field-list") as HTMLElement;
+  const heading = list.querySelector(".tag-field-sub") as HTMLElement;
+  assert.equal(heading.textContent, "New “mug”");
+  assert.equal(heading.nextElementSibling, v.rows()[2], "the heading sits right above the category rows");
+  assert.equal(heading.getAttribute("role"), "presentation");
+  assert.equal(v.handle.element.querySelector(".tag-field-chip"), null, "no category buttons inside a row");
+  for (const row of v.rows()) assert.equal(row.getAttribute("role"), "option");
+  assert.deepEqual(v.rows().slice(2).map(row => row.getAttribute("aria-label")), LABELS.map(label => "New " + label + " “mug”"));
+});
+
+test("with no exact match the highlight starts on the category row used last", options, () => {
+  const v = openWith([{ cat: "cast", name: "light stand operator", mentions: 1 }], request("light stand"), "gear");
+  assert.equal(rowKey(v.on() as Element), "new gear");
+  assert.equal(v.input.getAttribute("aria-activedescendant"), (v.on() as HTMLElement).id);
+  press(v.input, "Enter");
+  assert.deepEqual(v.applied, [{ pick: { cat: "gear", name: "light stand" }, all: false }]);
+  const exact = openWith([{ cat: "gear", name: "Light stand", mentions: 1 }], request("light stand"), "prop");
+  assert.equal(rowKey(exact.on() as Element), "Light stand", "an exact name wins over the last category");
+});
+
+test("Up and Down move through items and category rows and wrap; Left and Right stay in the text box", options, () => {
+  const v = view(MUGS, request("mugs"));
+  type(v.input, "mug");
+  const count = v.rows().length;
+  assert.equal(count, 8);
+  assert.equal(v.on(), 0);
+  assert.equal(press(v.input, "ArrowUp").defaultPrevented, true);
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "new gear", "Up from the first row wraps to the last category");
+  press(v.input, "ArrowDown");
+  assert.equal(v.on(), 0, "Down from the last row wraps to the first");
+  press(v.input, "ArrowDown");
+  press(v.input, "ArrowDown");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "new prop");
+  for (const key of ["ArrowLeft", "ArrowRight"]) {
+    assert.equal(press(v.input, key).defaultPrevented, false, key + " is left to the text box");
+    assert.equal(rowKey(v.rows()[v.on()] as Element), "new prop", key + " never moves the highlight");
+  }
+});
+
+test("Tab fills in an item's name and does nothing on a category row; Enter and a click apply a category row", options, () => {
+  const v = view(MUGS, request("mugs"));
+  type(v.input, "mu");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "blue mug");
+  assert.deepEqual(keyLine(v.handle.element), ["↑↓ choose", "Tab complete", "Enter tag", "Esc cancel"]);
+  assert.equal(press(v.input, "Tab").defaultPrevented, true);
+  assert.equal(v.input.value, "blue mug");
+  const fresh = view([], request("coffee grinder"));
+  assert.equal(rowKey(fresh.rows()[fresh.on()] as Element), "new prop");
+  assert.deepEqual(keyLine(fresh.handle.element), ["↑↓ choose", "Enter tag", "Esc cancel"]);
+  for (const shift of [false, true]) {
+    assert.equal(press(fresh.input, "Tab", shift).defaultPrevented, true, "Tab stays in the field");
+    assert.equal(fresh.input.value, "coffee grinder");
+    assert.equal(rowKey(fresh.rows()[fresh.on()] as Element), "new prop", (shift ? "Shift+Tab" : "Tab") + " leaves the category alone");
+  }
+  press(fresh.input, "ArrowDown");
+  press(fresh.input, "Enter");
+  assert.deepEqual(fresh.applied, [{ pick: { cat: "location", name: "coffee grinder" }, all: false }]);
+  assert.equal(fresh.ports.memory.lastCat, "location");
+  const click = view([], request("coffee grinder"));
+  (click.handle.element.querySelector('.tag-field-new[data-tag-cat="vfx"]') as HTMLElement).click();
+  assert.deepEqual(click.applied, [{ pick: { cat: "vfx", name: "coffee grinder" }, all: false }]);
+});
+
+test("an empty box lists nothing, and nothing similar lists only the category rows, with no help or no-match line", options, () => {
+  const v = view(MUGS, request("mugs"));
+  type(v.input, "");
+  assert.equal(v.rows().length, 0);
+  assert.equal((v.handle.element.querySelector(".tag-field-list") as HTMLElement).hidden, true);
+  assert.equal(v.handle.element.querySelector(".tag-field-empty"), null);
+  assert.doesNotMatch(v.handle.element.textContent ?? "", /Type a name|No items yet/);
+  type(v.input, "coffee grinder");
+  assert.deepEqual(v.rows().map(rowKey), ORDER.map(cat => "new " + cat));
+  assert.equal(v.handle.element.querySelector(".tag-field-empty"), null);
+  assert.doesNotMatch(v.handle.element.textContent ?? "", /No item matches/);
+  const two = view([{ cat: "prop", name: "smugness", mentions: 2 }], request("x"));
+  type(two.input, "ug");
+  assert.deepEqual(two.rows().map(rowKey), ORDER.map(cat => "new " + cat), "two letters never match inside a name");
+});
+
+test("no outcome line under the list, in the field or the change view; the row's arrow is the only sign of a rewrite", options, () => {
+  const v = view(MUGS, request("mugs"));
+  type(v.input, "blue");
+  assert.match(v.rows()[0]?.textContent ?? "", /mugs→blue mug/);
+  assert.equal(v.handle.element.querySelector(".tag-field-outcome"), null);
+  assert.doesNotMatch(v.handle.element.textContent ?? "", /The script will read|Enter tags|Enter adds/);
+  const change = view(PENTAX, request("Pentax K1000", { current: { cat: "gear", name: "Pentax K1000" } }));
+  press(change.input, "ArrowDown");
+  assert.equal(change.handle.element.querySelector(".tag-field-outcome"), null);
+});
+
+test("a greyed-out row gives its reason as title text, item rows and category rows alike", options, () => {
+  const v = view(MUGS, request("mugs", { inside: { cat: "location", name: "kitchen" }, keepWords: "would change the Location around it" }));
+  type(v.input, "blue");
+  const blocked = v.rows().filter(row => row.classList.contains("is-blocked"));
+  assert.deepEqual(blocked.map(rowKey), ["blue mug", "new prop", "new location", "new cast", "new gear"]);
+  for (const row of blocked) {
+    assert.equal(row.getAttribute("aria-disabled"), "true");
+    assert.equal(row.title, "This would change the Location around it.");
+  }
+  assert.ok(!(v.rows()[v.on()] as HTMLElement).classList.contains("is-blocked"), "the highlight starts on a row that can be used");
+  (v.handle.element.querySelector('.tag-field-new[data-tag-cat="prop"]') as HTMLElement).click();
+  assert.deepEqual(v.applied, []);
+});
+
+test("tagging controls show a category by icon, label and wrap symbol, never a dot", options, () => {
+  const v = view(MUGS, request("mugs"));
+  type(v.input, "mug");
+  assert.equal(v.handle.element.querySelector(".tag-cat-dot"), null);
+  assert.deepEqual(markOf(v.rows()[0]?.querySelector(".tag-field-cat") ?? null), { icon: "prop", label: "Prop", wrap: "[ ]", dot: false });
+  assert.deepEqual(v.rows().slice(2).map(row => markOf(row)), ORDER.map((cat, i) => ({ icon: cat, label: LABELS[i], wrap: WRAPS[i], dot: false })));
+  const change = view(PENTAX, request("Pentax K1000", { current: { cat: "gear", name: "Pentax K1000" } }));
+  assert.equal(change.handle.element.querySelector(".tag-cat-dot"), null);
+  assert.deepEqual(Array.from(change.handle.element.querySelectorAll(".tag-field-kind")).map(button => markOf(button)),
+    ORDER.map((cat, i) => ({ icon: cat, label: LABELS[i], wrap: WRAPS[i], dot: false })));
+});
+
+test("the category strip for a caret outside a word shows icon, label and wrap symbol", options, () => {
+  const h = controller("Before  after");
+  try {
+    h.cell.focus();
+    caretAt(h.cell.firstChild as Node, 7);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    const strip = win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]') as HTMLElement;
+    assert.equal(strip.querySelector(".tag-cat-dot"), null);
+    assert.deepEqual(Array.from(strip.querySelectorAll(".tag-toolbar-choice")).map(choice => markOf(choice)),
+      ORDER.map((cat, i) => ({ icon: cat, label: LABELS[i], wrap: WRAPS[i], dot: false })));
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("tagging from the field shows no notice, one mention or a run around it", options, () => {
+  const h = controller("We see the mugs on the shelf");
+  try {
+    h.cell.focus();
+    select(h.cell.firstChild as Node, 11, 15);
+    assert.equal(h.control.openField(h.cell), null);
+    type(fieldInput(), "blue");
+    press(fieldInput(), "Enter");
+    assert.equal(h.changes.length, 1);
+    assert.deepEqual(h.shown, []);
   } finally {
     h.control.dispose();
   }

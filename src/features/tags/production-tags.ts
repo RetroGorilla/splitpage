@@ -7,7 +7,6 @@ import type { TextSpan } from "../../core/text/edits.ts";
 import type { DeepReadonly, DocumentView, Stamp } from "../../application/session/document-session.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 
-type TagShortcut = { open: string; close: string; cat: TagCategoryId; inner?: true };
 type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">;
 type TagListItem = { name: string; mentions: number; recent: number };
 type TagGhostState = {
@@ -22,6 +21,8 @@ type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
   (...args: TagReadonlyArgs<Parameters<TagProductionOwner[K]>>) => ReturnType<TagProductionOwner[K]>;
 import { plainTagOpen, tagPickMemory } from "./plain-tags.ts";
 import { tagListItemHtml, tagListMentions, tagListNameHtml, tagListNewHtml } from "./tag-field.ts";
+import { TAG_SHORTCUTS } from "./category-mark.ts";
+import type { TagShortcut } from "./category-mark.ts";
 import type { TypedTagListKeys } from "../common/tag-completion-keys.ts";
 import type { TypedTagRow } from "../../core/production/tag-field.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
@@ -93,14 +94,6 @@ export function tagIconCss() {
 }
 
 
-const TAG_SHORTCUTS: readonly TagShortcut[] = [
-  { open: "[", close: "]", cat: "prop" },
-  { open: "{", close: "}", cat: "location" },
-  { open: "^", close: "^", cat: "cast", inner: true },
-  { open: "~", close: "~", cat: "vfx" },
-  { open: "|", close: "|", cat: "sound", inner: true },
-  { open: "<", close: ">", cat: "gear" }
-];
 const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
 const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
 
@@ -387,21 +380,17 @@ function typedListItems(cat: TagCategoryId): TagListItem[] {
 }
 
 function typedListHtml(g: TagGhostState) {
-  const label = escapeHtml(tagCategory(g.cat)?.label ?? "");
   const rows = g.rows.map(function (row, i) {
     return row.kind === "item"
       ? tagListItemHtml(i, i === g.hi, g.cat, tagListNameHtml(g.cat, row.item.name, g.phrase), tagListMentions(row.item.mentions))
       : tagListNewHtml(i, i === g.hi, tagCategory(g.cat)?.label ?? "", row.name);
   }).join("");
   const on = g.rows[g.hi];
-  const outcome = on?.kind === "item"
-    ? 'Enter inserts <span class="tag-sample" data-tag-cat="' + g.cat + '">' + escapeHtml(on.item.name) + "</span> as " + label + "."
-    : "Enter adds a new " + label + " <em>" + escapeHtml(on?.name ?? "") + "</em> and inserts it.";
   const close = (TAG_SHORTCUTS.find(function (r) { return r.cat === g.cat; }) as TagShortcut).close;
   const keys = ["<kbd>↑</kbd><kbd>↓</kbd> choose", on?.kind === "item" ? "<kbd>Enter</kbd> or <kbd>Tab</kbd> tag" : "<kbd>Enter</kbd> tag",
     "<kbd>" + escapeHtml(close) + "</kbd> keep what you typed", "<kbd>Esc</kbd> close the list"];
-  return '<ul class="tag-field-list" role="listbox">' + rows + '</ul><div class="tag-field-foot"><div class="tag-field-outcome">' + outcome +
-    '</div><div class="tag-field-keys">' + keys.map(function (k) { return "<span>" + k + "</span>"; }).join("") + "</div></div>";
+  return '<ul class="tag-field-list" role="listbox">' + rows + '</ul><div class="tag-field-foot"><div class="tag-field-keys">' +
+    keys.map(function (k) { return "<span>" + k + "</span>"; }).join("") + "</div></div>";
 }
 
 function placeTypedList(el: HTMLElement, caret: DOMRect) {
@@ -719,20 +708,17 @@ function occurrenceFieldHtml(doc: DocumentView | null, target: TagOccurrenceTarg
 
 export function tagEveryMention(phrase: string, cat: string, name: string): number {
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return 0;
-  const shown = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   const n = (readSession as NonNullable<typeof readSession>)(function (doc) { return allOccurrencesTagged(doc, phrase, cat, name).hits; });
   (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-all-occurrences", function (doc) {
     return allOccurrencesTagged(doc, phrase, cat, name).rewrites;
   }, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
-  (showToast as NonNullable<typeof showToast>)("Labelled " + n + " mention" + (n === 1 ? "" : "s") + " of " + shown, "ok");
   return n;
 }
 
 export function tagOneOccurrence(target: TagOccurrenceTarget, cat: string, name: string): boolean {
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return false;
-  const shown = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
   const cellEl = occurrenceCell(target);
   if (!cellEl) { (showToast as NonNullable<typeof showToast>)("That beat is no longer here.", "warn"); return false; }
   const idx = (readSession as NonNullable<typeof readSession>)(function (doc) { return rowIndexOf(doc, target.rowId); });
@@ -751,7 +737,6 @@ export function tagOneOccurrence(target: TagOccurrenceTarget, cat: string, name:
   }
   (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-occurrence", tagged, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
-  (showToast as NonNullable<typeof showToast>)("Labelled as " + shown, "ok");
   return true;
 }
 

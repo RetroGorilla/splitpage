@@ -12,7 +12,7 @@ expect Array.from(document.querySelectorAll('.tag-field-row .tag-sample')).some(
 press mug
 wait top0().querySelector('.tag-field-old') !== null
 expect top0().querySelector('.tag-field-old').textContent === 'mugs' && top0().querySelector('.tag-sample').textContent === 'blue mug'
-expect document.querySelector('.tag-field-outcome').textContent.indexOf('The script will read') !== -1
+expect document.querySelector('.tag-field-outcome') === null && top0().classList.contains('is-on')
 shot 325-field-rewrite-light
 eval document.documentElement.setAttribute('data-theme','dark')
 shot 325-field-rewrite-dark
@@ -50,18 +50,20 @@ expect F.state().rows[1].audioText.indexOf('Maya Lopez</span> says the light met
 eval pick(v(3),'coffee grinder')
 click #rows .row:nth-of-type(4) .visual-cell button.tb-tag
 wait field() !== null
-expect document.querySelector('.tag-field-empty').textContent === 'No item matches “coffee grinder”.'
-expect document.querySelector('.tag-field-new').classList.contains('is-on')
-expect document.querySelector('.tag-field-chip.is-picked').getAttribute('data-tag-cat') === 'cast'
+expect document.querySelector('.tag-field-empty') === null && document.querySelector('.tag-field-sub').textContent === 'New “coffee grinder”'
+expect document.querySelectorAll('.tag-field-row').length === 6 && document.querySelector('.tag-field-row.is-on').classList.contains('tag-field-new')
+expect document.querySelector('.tag-field-row.is-on').getAttribute('data-tag-cat') === 'cast'
 key Tab
-expect document.querySelector('.tag-field-chip.is-picked').getAttribute('data-tag-cat') !== 'cast'
-key shift Tab
-expect document.querySelector('.tag-field-chip.is-picked').getAttribute('data-tag-cat') === 'cast'
+expect document.querySelector('.tag-field-row.is-on').getAttribute('data-tag-cat') === 'cast' && input().value === 'coffee grinder'
+key ArrowDown
+expect document.querySelector('.tag-field-row.is-on').getAttribute('data-tag-cat') === 'vfx'
+key ArrowUp
+expect document.querySelector('.tag-field-row.is-on').getAttribute('data-tag-cat') === 'cast'
 shot 325-field-new-light
 eval document.documentElement.setAttribute('data-theme','dark')
 shot 325-field-new-dark
 eval document.documentElement.setAttribute('data-theme','light')
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait field() === null
 expect v(3).querySelector('[data-tag-cat="prop"][data-tag-name="coffee grinder"]').textContent === 'coffee grinder'
 
@@ -89,6 +91,7 @@ mouse up ({x:5,y:5})
 wait field() === null
 expect snap() === window.before
 eval (function(){ var el=v(0); el.focus(); var tag=el.querySelector('[data-tag-cat="gear"]'); var r=document.createRange(); r.setStart(el.firstChild,el.firstChild.data.indexOf('dusty')); r.setEnd(tag.firstChild,6); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString(); })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 wait getComputedStyle(v(0).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait toast('That selection touches an existing tag.')
@@ -99,6 +102,7 @@ wait toast('A tag stays inside one box.')
 expect field() === null && snap() === window.before
 
 eval (function(){ window.at=function(el,word,k){var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);var t;el.focus();while((t=w.nextNode())){var i=t.data.indexOf(word);if(i>=0&&!t.parentElement.closest('.tag-anchor')){var r=document.createRange();r.setStart(t,i+k);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);window.caretNode=t;window.caretAt=i+k;return true;}}return false;}; window.atEnd=function(el){el.focus();var r=document.createRange();r.setStart(el.lastChild,el.lastChild.data.length);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;}; window.before=snap(); return at(v(0),'coffee',3); })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait field() !== null
 expect input().value === 'coffee' && document.querySelector('.tag-field-title').textContent.indexOf('coffee') !== -1
@@ -108,20 +112,22 @@ wait field() === null
 expect snap() === window.before && getSelection().isCollapsed && getSelection().anchorNode === window.caretNode && getSelection().anchorOffset === window.caretAt
 
 eval (function(){ window.v0=F.state().rows[0].visualText; window.a2=F.state().rows[2].audioText; return at(v(0),'coffee',0); })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait field() !== null
 press coffee steam
 key ArrowUp
 wait document.querySelector('.tag-field-new.is-on') !== null
-expect document.querySelector('.tag-field-outcome').textContent.indexOf('and tags the words.') !== -1
+expect document.querySelector('.tag-field-outcome') === null && document.querySelector('.tag-field-sub').textContent === 'New “coffee steam”'
 shot 325-word-run-light
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait field() === null
 expect v(0).querySelector('[data-tag-cat="prop"][data-tag-name="coffee steam"]').textContent === 'coffee steam' && v(0).textContent.indexOf('Two mugs of coffee steam beside it.') !== -1
 key ctrl KeyZ
 wait F.state().rows[0].visualText === window.v0
 
 eval at(a(2),'toothpick',4)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 wait getComputedStyle(a(2).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(3) .audio-cell button.tb-tag
 wait field() !== null
@@ -141,12 +147,14 @@ wait field() === null
 expect snap() === window.before
 
 eval atEnd(a(0))
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 wait getComputedStyle(a(0).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(1) .audio-cell button.tb-tag
 wait toast('Put the cursor in a word, or select the words you want to tag.')
 expect field() === null && snap() === window.before
 
 eval (function(){ var el=v(1); el.focus(); var t=el.querySelector('[data-tag-name="tripod"]').firstChild; var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
 wait field() !== null && field().classList.contains('is-change')
 expect input().value === 'tripod' && document.querySelector('.tag-field-kind.is-on').getAttribute('data-tag-cat') === 'gear'
@@ -155,6 +163,7 @@ wait field() === null
 expect snap() === window.before
 
 eval atEnd(v(0))
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 wait getComputedStyle(v(0).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"] .tag-toolbar-picker') !== null

@@ -13,8 +13,8 @@ click #rows .row:nth-of-type(3) .visual-cell .tb-tag
 expect tt(2).getAttribute('aria-expanded') === 'true'
 expect document.querySelector('.tag-field') === null
 expect tp().querySelectorAll('.tag-toolbar-choice').length === 6
-expect tp().querySelector('[data-tag-cat="prop"] code').textContent === '[]'
-expect tp().querySelector('[data-tag-cat="location"] code').textContent === '{}'
+expect tp().querySelector('[data-tag-cat="prop"] .tag-cat-wrap').textContent === '[ ]' && tp().querySelector('[data-tag-cat="prop"] .tag-cat-icon') !== null
+expect tp().querySelector('[data-tag-cat="location"] .tag-cat-wrap').textContent === '{ }' && tp().querySelector('.tag-cat-dot') === null
 eval finish()
 expect tr(tt(2)).x === window.buttonBefore.x && tr(tt(2)).y === window.buttonBefore.y
 expect tr(tp().querySelector('.tag-toolbar-hint')).y < tr(tp().querySelector('.tag-toolbar-choices')).y
@@ -40,7 +40,7 @@ expect tt(2).getAttribute('aria-expanded') === 'false'
 expect document.querySelector('.tag-field') === null
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
 wait document.querySelector('.tag-field') !== null
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait document.querySelector('.tag-field') === null
 expect tc(2).querySelector('.tag-anchor strong').textContent === 'Cable tray'
 expect tc(2).textContent === 'Cable tray and power strip.'

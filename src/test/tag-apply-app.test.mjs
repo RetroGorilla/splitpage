@@ -76,8 +76,7 @@ function fillField(cat, name, all = false) {
   input.value = name;
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
   tagField().querySelector(".tag-field-all input").checked = all;
-  for (let i = 0; i < 8 && !tagField().querySelector(".tag-field-new.is-on"); i++) fieldKey("ArrowUp");
-  tagField().querySelector(`.tag-field-chip[data-tag-cat="${cat}"]`).click();
+  tagField().querySelector(`.tag-field-new[data-tag-cat="${cat}"]`).click();
 }
 
 function applyIn(cell, [node, from, to], cat, name, all = false) {
@@ -123,17 +122,15 @@ test("tagging Audio words as a differently named Prop writes the item's spelling
   assert.deepEqual(currentDocument().productionTags.map((t) => t.name), ["Blue mug"]);
 });
 
-test("the notice names the item's stored spelling when the typed name differs from it only in letter case", { timeout: 10000 }, () => {
+test("tagging shows no notice, one mention or every mention, and the item keeps its stored spelling", { timeout: 10000 }, () => {
   load([["r1", "Maya picks up the cup. Another cup."]], [{ cat: "prop", name: "Blue mug" }]);
   applyIn(audioCell(), textAt(audioCell(), "cup"), "prop", "blue MUG");
-  assert.match(notice(), /Labelled as Blue mug/);
-  assert.doesNotMatch(notice(), /blue MUG/);
+  assert.doesNotMatch(notice(), /Labelled|Tagged/);
+  assert.deepEqual(labels(currentDocument().rows[0].audioText), [["prop", "Blue mug", "Blue mug"]]);
   load([["r1", "a cup and a Cup"]], [{ cat: "prop", name: "Blue mug" }]);
   applyIn(audioCell(), textAt(audioCell(), "cup"), "prop", "BLUE mug", true);
-  assert.match(notice(), /Labelled 2 mentions of Blue mug/);
-  load([["r1", "the BLUE MUG here"]], [{ cat: "prop", name: "blue mug" }]);
-  applyIn(audioCell(), textAt(audioCell(), "BLUE MUG"), "prop", "BLUE MUG");
-  assert.match(notice(), /Labelled as blue mug/);
+  assert.doesNotMatch(notice(), /Labelled|Tagged/);
+  assert.equal(labels(currentDocument().rows[0].audioText).length, 2);
 });
 
 test("the sound twin: tagging Audio words as a differently named Music/SFX item keeps the words", () => {
@@ -200,7 +197,7 @@ test("Label every matching mention rewrites each differing mention in both colum
   oneStep(() => applyIn(audioCell(), textAt(audioCell(), "cup"), "prop", "blue mug", true));
   const all = currentDocument().rows.flatMap((r) => [r.visualText, r.audioText]).flatMap(labels);
   assert.deepEqual(all, [["prop", "blue mug", "blue mug"], ["prop", "blue mug", "blue mug"], ["prop", "blue mug", "blue mug"], ["prop", "blue mug", "blue mug"]]);
-  assert.match(notice(), /Labelled 4 mentions of blue mug/);
+  assert.doesNotMatch(notice(), /Labelled/);
 });
 
 test("the sound twin of Label every matching mention keeps every mention's words", () => {

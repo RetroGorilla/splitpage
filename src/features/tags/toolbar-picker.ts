@@ -1,10 +1,7 @@
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
-
-const SYNTAX: Readonly<Record<string, string>> = {
-  prop: "[]", location: "{}", cast: "^^", vfx: "~~", sound: "||", gear: "<>"
-};
+import { tagCategoryMarkHtml } from "./category-mark.ts";
 
 export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) => void, cancel: (restore: boolean) => void): (() => void) | null {
   const toolbar = cell.closest(".field-wrap, .wr-flow-visual-box")?.querySelector<HTMLElement>(".mini-toolbar");
@@ -22,9 +19,8 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
     picker.setAttribute("aria-label", "Tag category");
     picker.innerHTML = '<div class="tag-toolbar-hint">Or type <code>prop: name</code> + <kbd>Tab</kbd></div>' +
       '<div class="tag-toolbar-choices">' + TAG_CATEGORIES.map(cat =>
-        '<button type="button" class="tag-toolbar-choice" data-tag-cat="' + cat.id + '" style="--dot:' + cat.color +
-        '" aria-label="Tag as ' + escapeHtml(cat.label) + '"><span class="tag-toolbar-label"><span class="tag-cat-dot" aria-hidden="true"></span>' +
-        escapeHtml(cat.label) + '</span><code>' + escapeHtml(SYNTAX[cat.id] || "") + '</code></button>').join("") + '</div>';
+        '<button type="button" class="tag-toolbar-choice" data-tag-cat="' + cat.id + '" aria-label="Tag as ' + escapeHtml(cat.label) +
+        '"><span class="tag-toolbar-label">' + tagCategoryMarkHtml(cat.id) + '</span></button>').join("") + '</div>';
     toolbar.appendChild(picker);
   }
   const panel = picker;

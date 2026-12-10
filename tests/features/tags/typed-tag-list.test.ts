@@ -107,6 +107,21 @@ test("typing [blu lists only Props, in the script first, the first one highlight
   } finally { h.dispose(); }
 });
 
+test("the typed list shows the category by icon, label and wrap symbol, and has no outcome line", () => {
+  const h = harness();
+  try {
+    h.type("Grab the ^Bl");
+    const list = document.getElementById("tag-ghost") as HTMLElement;
+    const cat = list.querySelector(".tag-field-row .tag-field-cat") as HTMLElement;
+    assert.equal(cat.querySelector(".tag-cat-icon")?.getAttribute("data-tag-cat"), "cast");
+    assert.equal(cat.querySelector(".tag-cat-label")?.textContent, "Cast");
+    assert.equal(cat.querySelector(".tag-cat-wrap")?.textContent, "^ ^");
+    assert.equal(list.querySelector(".tag-cat-dot"), null);
+    assert.equal(list.querySelector(".tag-field-outcome"), null);
+    assert.doesNotMatch(list.textContent ?? "", /Enter inserts|Enter adds/);
+  } finally { h.dispose(); }
+});
+
 test("Down and Up move the highlight round the list, and Enter tags with the highlighted name in one edit", () => {
   const h = harness();
   try {

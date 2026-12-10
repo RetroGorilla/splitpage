@@ -10,7 +10,7 @@ key shift End
 click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
 wait Q('.tag-field .tag-field-input')?.value==='Lamp'
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat=prop]
+click .tag-field .tag-field-new[data-tag-cat=prop]
 wait Q('.tag-field')===null
 wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]')&&S.read().app.productionTags.some(t=>t.cat==='prop'&&t.name==='Lamp')
 key ctrl KeyZ

@@ -18,7 +18,7 @@ click #rows .row:nth-of-type(1) .tb-tag
 wait document.querySelector('.tag-field') !== null
 expect document.querySelector('.tag-field-inside').textContent === 'inside Music/SFX · Weather'
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait document.querySelector('.tag-field') === null
 expect outer(0).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 expect outer(0).getAttribute('contenteditable') === 'true'
@@ -69,7 +69,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 click #rows .row:nth-of-type(2) .tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="cast"]
+click .tag-field .tag-field-new[data-tag-cat="cast"]
 wait document.querySelector('.tag-field') === null
 expect c(1).querySelector('[data-tag-cat="sound"] [data-tag-cat="cast"] [data-tag-cat="prop"]').textContent === 'umbrella'
 click #tag-edit-action
@@ -83,7 +83,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 click #rows .row:nth-of-type(3) .tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="location"]
+click .tag-field .tag-field-new[data-tag-cat="location"]
 wait document.querySelector('.tag-field') === null
 expect c(2).querySelector('[data-tag-cat="location"] [data-tag-cat="sound"]') !== null
 eval (function(){window.writerGlide=function(){return document.querySelector('#writer .writer-scroll').getAnimations().find(a=>a.id==='flow-stage');};document.getElementById('btn-write').click();return Promise.resolve().then(function(){var a=writerGlide();a.pause();a.currentTime=0;return true;});})()
@@ -99,7 +99,7 @@ eval writerGlide().finish()
 wait !writerGlide()
 shot 1201-writer-field
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait document.querySelector('.tag-field') === null
 expect v().querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'
 expect v().querySelector('[data-tag-cat="sound"]').dataset.tagName === 'Weather'

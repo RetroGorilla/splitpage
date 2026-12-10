@@ -7,7 +7,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="sound"]
+click .tag-field .tag-field-new[data-tag-cat="sound"]
 wait document.querySelector('.tag-field') === null
 expect cell(0).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'
 expect cell(0).querySelectorAll('.tag-anchor').length === 2
@@ -16,7 +16,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 click #rows .row:nth-of-type(2) .visual-cell button.tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="sound"]
+click .tag-field .tag-field-new[data-tag-cat="sound"]
 wait document.querySelector('.tag-field') === null
 expect cell(1).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'
 eval (function(){var c=cell(2);c.focus();var r=document.createRange();r.selectNodeContents(c);var s=getSelection();s.removeAllRanges();s.addRange(r);U.flush();window.before=snap();window.steps=U.sizes().undo;return s.toString();})()
@@ -24,7 +24,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 click #rows .row:nth-of-type(3) .visual-cell button.tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="sound"]
+click .tag-field .tag-field-new[data-tag-cat="sound"]
 wait document.querySelector('.tag-field') === null
 expect cell(2).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'
 eval (function(){var c=cell(3);c.focus();var r=document.createRange();r.selectNode(c.querySelector('.tag-anchor'));var s=getSelection();s.removeAllRanges();s.addRange(r);U.flush();window.before=snap();return s.toString();})()
@@ -50,7 +50,7 @@ eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnima
 click #rows .row:nth-of-type(4) .visual-cell button.tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="sound"]
+click .tag-field .tag-field-new[data-tag-cat="sound"]
 wait document.querySelector('.tag-field') === null
 expect cell(3).querySelectorAll('.tag-anchor').length === 2
 expect cell(3).querySelector('[data-tag-cat="sound"]').textContent === 'rain'
