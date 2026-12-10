@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_MARKS } from "../../../src/core/document/gallery.ts";
 import {
-  MAX_THUMBNAILS, THUMBNAIL_NAME_MAX, THUMBNAIL_NOTE_MAX, TITLE_MAX,
+  MAX_THUMBNAILS, STORED_THUMBNAILS_MAX, THUMBNAIL_NAME_MAX, THUMBNAIL_NOTE_MAX, TITLE_MAX,
   layerShown, normalizePackaging
 } from "../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../src/core/document/packaging.ts";
@@ -42,11 +42,14 @@ test("normalizePackaging keeps a clean value as it is, and an empty one goes", (
   assert.equal(normalizePackaging([]), undefined);
 });
 
-test("thumbnails: at most ten, each needs an id and a picture, and ids are unique", () => {
+test("thumbnails: adding stops at ten, a file keeps up to the stored bound, each needs an id and a picture, ids unique", () => {
   const many = Array.from({ length: 12 }, (_, i) => thumb("k" + i.toString(16)));
   const kept = normalizePackaging({ thumbnails: many }) as Packaging;
   assert.equal(MAX_THUMBNAILS, 10);
-  assert.deepEqual(kept.thumbnails.map((t) => t.id), many.slice(0, 10).map((t) => t.id));
+  assert.equal(STORED_THUMBNAILS_MAX, 100);
+  assert.deepEqual(kept.thumbnails.map((t) => t.id), many.map((t) => t.id));
+  const hostile = Array.from({ length: STORED_THUMBNAILS_MAX + 5 }, (_, i) => thumb("k" + i.toString(16)));
+  assert.equal((normalizePackaging({ thumbnails: hostile }) as Packaging).thumbnails.length, STORED_THUMBNAILS_MAX);
   const odd = normalizePackaging({ thumbnails: [
     thumb("k1"), thumb("k1", { name: "Second" }), { id: "k2", imageRef: { sha256: "nope" } }, { imageRef: pic("a") },
     null, "x", thumb("k<3>", { imageRef: pic("3") })
@@ -155,6 +158,15 @@ test("merge: each side's additions are kept, theirs first, and a removal wins on
   assert.deepEqual(out.titles, [{ id: "t5", text: "Five" }, { id: "t4", text: "Four" }]);
 });
 
+test("merge: going past ten thumbnails keeps both sides' additions", () => {
+  const base = pack({ thumbnails: Array.from({ length: 8 }, (_, i) => thumb("kb" + i)) });
+  const mine = pack({ thumbnails: [...base.thumbnails, thumb("km1"), thumb("km2")] });
+  const theirs = pack({ thumbnails: [...base.thumbnails, thumb("kt1"), thumb("kt2")] });
+  const ids = (mergePackaging(base, mine, theirs) as Packaging).thumbnails.map((t) => t.id);
+  assert.equal(ids.length, 12);
+  for (const id of ["km1", "km2", "kt1", "kt2"]) assert.ok(ids.includes(id), id + " survives the merge");
+});
+
 test("merge: the side that changed a field wins, and with no base theirs wins", () => {
   const base = pack({ thumbnails: [thumb("k1", { name: "Base", note: "Base" })], titles: [{ id: "t1", text: "Base" }] });
   const mine = pack({ thumbnails: [thumb("k1", { name: "Mine", note: "Base", favourite: true })], titles: [{ id: "t1", text: "Base" }] });
@@ -209,8 +221,8 @@ test("merge: pairs follow their thumbnail and title, and the merged list is norm
   assert.deepEqual(out.pairs, [], "a pair whose thumbnail the other side removed is dropped");
   const full = Array.from({ length: 6 }, (_, i) => thumb("km" + i));
   const other = Array.from({ length: 6 }, (_, i) => thumb("kt" + i));
-  const capped = mergePackaging(pack(), pack({ thumbnails: full }), pack({ thumbnails: other })) as Packaging;
-  assert.deepEqual(capped.thumbnails.map((t) => t.id), [...other, ...full.slice(0, 4)].map((t) => t.id));
+  const both = mergePackaging(pack(), pack({ thumbnails: full }), pack({ thumbnails: other })) as Packaging;
+  assert.deepEqual(both.thumbnails.map((t) => t.id), [...other, ...full].map((t) => t.id));
 });
 
 function opened(packaging?: unknown) {

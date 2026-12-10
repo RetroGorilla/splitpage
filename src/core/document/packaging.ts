@@ -39,6 +39,7 @@ export interface Packaging {
 }
 
 export const MAX_THUMBNAILS = 10;
+export const STORED_THUMBNAILS_MAX = 100;
 export const TITLE_MAX = 100;
 export const THUMBNAIL_NAME_MAX = 200;
 export const THUMBNAIL_NOTE_MAX = 2000;
@@ -130,7 +131,8 @@ function uniqueById<T extends { id: string }>(items: readonly (T | null)[]): T[]
 
 export function normalizePackaging(v: unknown): Packaging | undefined {
   if (!isObject(v)) return undefined;
-  const thumbnails = uniqueById(listOf(v.thumbnails).map(normalizeThumbnail)).slice(0, MAX_THUMBNAILS);
+  // why: MAX_THUMBNAILS limits adding only; a merge can go past it and must never drop someone's thumbnail.
+  const thumbnails = uniqueById(listOf(v.thumbnails).map(normalizeThumbnail)).slice(0, STORED_THUMBNAILS_MAX);
   const titles = uniqueById(listOf(v.titles).map(function (t): PackagingTitle | null {
     const id = cleanId(t.id), text = titleText(t.text);
     return id && text ? { id: id, text: text } : null;
