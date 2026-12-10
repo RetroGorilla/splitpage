@@ -63,7 +63,7 @@ import { queueAutoSave } from "./save-owners.ts";
 import { bulkTagRows } from "./production-index.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { saves as portSaves } from "./ports/saving.ts";
-import { onRootClick, routeRootClick, routeRootMouseDown } from "./editor.ts";
+import { onRootClick, routeRootClick, routeRootMouseDown, scrolledToCaret } from "./editor.ts";
 import { changes, preferenceValues } from "./ports/preferences.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
 import { sharedSession } from "./session-owner.ts";
@@ -126,7 +126,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       clearProductionSelection: clearProductionSelection,
       disarmBulkDelete: disarmBulkDelete,
       hideTagGhost: hideTagGhost,
-      hideTagGhostForScroll: hideTagGhostForScroll,
+      hideTagGhostForScroll: function (scrolled) { if (!scrolledToCaret(scrolled)) hideTagGhostForScroll(scrolled); },
       hideUntaggedPrompt: hideUntaggedPrompt,
       renderProduction: renderProduction,
       bulkDeleteSelected: bulkDeleteSelected,
