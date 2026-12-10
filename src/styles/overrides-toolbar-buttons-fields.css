@@ -8,6 +8,8 @@
     margin: 0;
     padding: 0 1px;
     width: max-content;
+    --caret-x: -4px;
+    --caret-y: 0px;
   }
   #rows .mini-toolbar[data-caret-placed] { left: var(--caret-x); top: var(--caret-y); bottom: auto; }
   #rows .mini-toolbar[data-typing]:not([data-tags-open="true"]) { visibility: hidden; }
