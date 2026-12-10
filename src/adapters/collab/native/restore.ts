@@ -82,7 +82,8 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     const oldVector = Y.encodeStateVector(temporary);
     requireCompleteState(temporary, oldSnapshot, oldVector);
 
-    const registries = [roots.tags, roots.shots, roots.people];
+    // why: an empty packaging root means the old version read packaging from meta.extra, so its new records must go
+    const registries = [roots.tags, roots.shots, roots.people, ...roots.packaging.size ? [roots.packaging] : []];
     const retainedRoots = [roots.beats, roots.visuals, roots.tagKeys, ...registries];
     const priorKeys = new Map<unknown, ReadonlySet<string>>(retainedRoots.map(root => [root, new Set(root.keys())]));
     const retained = new Set<unknown>();

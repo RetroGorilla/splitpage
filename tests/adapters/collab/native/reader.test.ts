@@ -380,3 +380,17 @@ test("stacked headings above one row save only the heading directly above it and
     }
   } finally { left.doc.destroy(); right.doc.destroy(); }
 });
+
+test("the packaging root wins over meta.extra, and a damaged packaging value is a reader problem", () => {
+  const picture = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const script = convertedScript(small({ R1: "Hello" }, { packaging: { thumbnails: [{ id: "K1", imageRef: picture, name: "Root", note: "", layers: {} }], titles: [], pairs: [] } }));
+  try {
+    script.doc.transact(() => { script.roots.meta.set("extra", JSON.stringify({ packaging: { thumbnails: [], titles: [{ id: "T1", text: "Stale" }], pairs: [] } })); });
+    assert.deepEqual(script.reader.document().packaging?.thumbnails.map(item => item.name), ["Root"]);
+    assert.deepEqual(script.reader.document().packaging?.titles, []);
+    assert.deepEqual(script.reader.problems(), []);
+    script.doc.transact(() => { script.roots.packaging.get("thumb:K1")?.set("name", "{not json"); });
+    assert.deepEqual(script.reader.problems().map(problem => [problem.kind, problem.where]), [["bad-value", "packaging/thumb:K1/name"]]);
+    assert.equal(script.reader.document().packaging?.thumbnails[0]?.name, "");
+  } finally { script.doc.destroy(); }
+});

@@ -129,8 +129,8 @@ const WRITERS = {
     reason: "The command's own write: its field name or its content is the command's argument."
   },
   "packaging-layer-rev": {
-    family: "other", shared: "not applicable",
-    reason: "A packaging layer's own version (rev), not the save rev the scan matches by name. Setting a person's marks writes it with the marks, in the command's own packaging change; the normaliser keeps the stored whole number (0 when missing, rebased when past the safe range). Shared: the marks command is refused in a shared session and the normaliser is a load repair, so nothing writes it into shared state yet."
+    family: "other", shared: "operation",
+    reason: "A packaging layer's own version (rev), not the save rev the scan matches by name. Setting a person's marks writes it with the marks, in the command's own packaging change; the normaliser keeps the stored whole number (0 when missing, rebased when past the safe range). Shared: the native marks command writes the rev inside that person's own layer key on the thumbnail record, a record-set the command states; the normaliser stays a load repair."
   },
   "shared-execute": {
     family: "other", shared: "operation",
@@ -146,7 +146,7 @@ const WRITERS = {
   },
   "stored-read": {
     family: "other", shared: "derivation",
-    reason: "The projection shows stored fields and records as they are: docId, paragraphsDecided, paragraphStart, gallery and joined fields, sections and the record collections with their replies."
+    reason: "The projection shows stored fields and records as they are: docId, paragraphsDecided, paragraphStart, gallery and joined fields, sections, the record collections with their replies, and packaging records with each person's layer."
   },
   "paragraph-start": {
     family: "other", shared: "undetermined",
@@ -327,6 +327,7 @@ const COMPUTED: readonly Site[] = [
   ["core/collab/projection/gallery.ts#projectSharedGroupGallery", "open 2", "stored-read"],
   ["core/collab/projection/joins.ts#projectSharedJoinedFields", "open 1", "stored-read"],
   ["core/collab/projection/joins.ts#projectSharedSections", "open 1", "stored-read"],
+  ["core/collab/projection/packaging.ts#thumbnailOf", "open 2", "stored-read"],
   ["core/document/broll.ts#newBrollShot", "brollShots 1", "record-stated"],
   ["core/text/steps.ts#applyStep", "open 2", "standalone-door"],
   ["features/clipboard/beat-clip.ts#insertBeats", "open 1", "record-with-text"]
@@ -394,8 +395,8 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
 
 const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
   "derivation": 6,
-  "operation": 11,
-  "not applicable": 11,
+  "operation": 12,
+  "not applicable": 10,
   "undetermined": 4
 };
 

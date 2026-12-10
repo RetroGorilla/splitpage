@@ -19,6 +19,7 @@ import { compareNativeOfflineNotice } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
 import { moveNativeBlocks } from "./move-commands.ts";
+import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
@@ -441,6 +442,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     setField: bind(setNativeField, writing),
     clearField: bind(clearNativeField, writing),
     changeRegistry: bind(changeNativeRegistry, writing),
+    changePackaging: bind(changeNativePackaging, writing),
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
     createReply: bind((script, comment: string, reply: NativeNewReply) => createNativeReply(script, comment, reply, body), adding),

@@ -4,7 +4,7 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
-import { convertToNativeScript, NATIVE_SEGMENT_BEATS } from "../../../../src/adapters/collab/native/convert.ts";
+import { convertToNativeScript, NATIVE_SEGMENT_BEATS, nativeInitialRank } from "../../../../src/adapters/collab/native/convert.ts";
 import { nativeBlockOf } from "../../../../src/adapters/collab/native/inline.ts";
 import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
@@ -419,4 +419,28 @@ test("initial conversion refuses a press and an edit from a pre-registered befor
     assert.ok(script.reader.rows().length);
     assert.deepEqual(history.undo(), { kind: "unchanged" });
   } finally { history.destroy(); doc.destroy(); }
+});
+
+test("conversion writes each packaging item as its own ranked record, each layer and cleared value under its own key", () => {
+  const picture = { sha256: "c".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const pen = { kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.2, 0.2] };
+  const packaging = {
+    thumbnails: [{ id: "K1", imageRef: picture, name: "Cover", note: "n", favourite: true,
+      layers: { ada: { by: "Ada", rev: 2, marks: [pen] }, bo: { by: "Bo", rev: 1, marks: [pen] } }, cleared: { bo: 1 } }],
+    titles: [{ id: "T1", text: "One" }, { id: "T2", text: "Two" }],
+    pairs: [{ id: "P1", thumb: "K1", title: "T2" }]
+  };
+  const script = convertedScript(migrateRows({ schema: 2, title: "T", docId: "d", rev: 0, rows: [{ id: "R1", audioText: "a" }], packaging }));
+  try {
+    const root = script.roots.packaging;
+    assert.deepEqual(root.get("thumb:K1")?.toJSON(), {
+      imageRef: JSON.stringify(picture), name: '"Cover"', note: '"n"', favourite: "true",
+      ['layer:"ada"']: JSON.stringify({ by: "Ada", rev: 2, marks: [pen] }), ['layer:"bo"']: JSON.stringify({ by: "Bo", rev: 1, marks: [pen] }),
+      ['cleared:"bo"']: "1", rank: nativeInitialRank(0)
+    });
+    assert.deepEqual([root.get("title:T1")?.get("rank"), root.get("title:T2")?.get("rank")], [nativeInitialRank(0), nativeInitialRank(1)]);
+    assert.deepEqual(root.get("pair:P1")?.toJSON(), { thumb: '"K1"', title: '"T2"', rank: nativeInitialRank(0) });
+    assert.equal(String(script.roots.meta.get("extra")).includes("packaging"), false);
+    assert.deepEqual(script.reader.document().packaging, packaging);
+  } finally { script.doc.destroy(); }
 });

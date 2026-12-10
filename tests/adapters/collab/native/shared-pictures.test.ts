@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import "../../../../src/test/_project-file-services-started.mjs";
+import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
+import { changeNativePackaging } from "../../../../src/adapters/collab/native/packaging.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
 import { startSharedPictures } from "../../../../src/adapters/collab/native/shared-pictures.ts";
 import { IDLE_COLLABORATION_SNAPSHOT } from "../../../../src/application/collaboration/state.ts";
@@ -129,6 +131,38 @@ test("a guest tracks and requires a packaging thumbnail, and its saved copy inli
   assert.ok(thumbnail);
   assert.match(String(thumbnail.visualImage), /^data:image\/png;base64,/);
   assert.equal(thumbnail.imageRef, undefined);
+});
+
+test("a thumbnail added in the shared session is required by a guest, inlined in its saved copy, and tracked after removal", { timeout: 5000 }, async t => {
+  const cover = Uint8Array.from([...png, 1]);
+  const coverRef = imageRecordOf(cover);
+  assert.ok(coverRef);
+  const document = migrateRows({ schema: 2, title: "T", docId: "d", rev: 0, rows: [{ id: "R1", audioText: "Hello", visualText: "" }] });
+  const owner = convertedScript(document, 1), guest = joinedScript(owner, 2);
+  t.after(() => { owner.doc.destroy(); guest.doc.destroy(); });
+  const added = changeNativePackaging(owner, { kind: "addThumbnail", imageRef: coverRef, name: "Cover" });
+  assert.ok("created" in added);
+  Y.applyUpdate(guest.doc, Y.encodeStateAsUpdate(owner.doc), "peer");
+  const references = guest.reader.pictureReferences();
+  assert.deepEqual(references.required, [coverRef.sha256]);
+
+  setBackend({ ...createMemoryBlobBackend(), persistent: true });
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => new Response(cover.slice(), { status: 200 }));
+  const worker = startSharedPictures(http, blobStore, () => {});
+  t.after(worker.stop);
+  worker.track(references.tracked);
+  for (let i = 0; i < 250 && !worker.ready(references.required); i++) await delay(10, undefined, { signal: t.signal });
+  assert.ok(worker.ready(references.required));
+  const captured = buildExportDocument(enterSharedDocument(guest.reader.document()), "2026-01-01T00:00:00Z", {
+    production: [], commentNumbers: {}, broll: []
+  });
+  assert.deepEqual(fileImagesMissing(captured), []);
+  const saved = JSON.parse(buildSplitpageFile(captured)) as { packaging: { thumbnails: Record<string, unknown>[] } };
+  assert.equal(saved.packaging.thumbnails[0]?.id, added.created);
+  assert.match(String(saved.packaging.thumbnails[0]?.visualImage), /^data:image\/png;base64,/);
+
+  assert.equal(changeNativePackaging(owner, { kind: "removeThumbnail", id: added.created }).kind, "written");
+  assert.deepEqual(owner.reader.pictureReferences(), { required: [], tracked: [coverRef.sha256] });
 });
 
 test("only positive relay picture evidence survives the transfer, and reconnect clears it", { timeout: 5000 }, async t => {

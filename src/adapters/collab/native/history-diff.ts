@@ -36,6 +36,7 @@ interface ProjectedCut {
   readonly ranks: ReadonlyMap<string, string>;
   readonly spans: ReadonlyMap<string, readonly NativeSpanPlace[]>;
   readonly tags: Readonly<Record<string, TagName>>;
+  readonly packaging: string;
   readonly hashes: readonly string[];
 }
 
@@ -223,6 +224,7 @@ function projectCut(doc: Y.Doc): ProjectedCut {
       ranks,
       spans,
       tags,
+      packaging: JSON.stringify(document.packaging ?? null),
       hashes: reader.pictureReferences().required
     };
   });
@@ -672,7 +674,7 @@ export function diffNativeSnapshots(
   const title = before.title === after.title
     ? { changed: false, text: after.title }
     : { changed: true, text: after.title, parts: diffText(before.title, after.title) };
-  const hasChanges = title.changed || entries.some(entry => entry.status !== "unchanged");
+  const hasChanges = title.changed || before.packaging !== after.packaging || entries.some(entry => entry.status !== "unchanged");
   const hashes = [...new Set([...after.hashes, ...before.hashes])];
   const mergedTags = { ...before.tags, ...after.tags };
   const tags = Object.keys(mergedTags).length ? mergedTags : undefined;

@@ -264,6 +264,36 @@ test("control: comparing a cut with itself shows no changes", () => {
   ]);
 });
 
+test("a packaging-only change counts as a change and lists its thumbnail picture", () => {
+  const picture = { sha256: "e".repeat(64), width: 1280, height: 720, mime: "image/png" };
+  const added = runCase(null, session => {
+    written(session.commands.changePackaging({ kind: "addThumbnail", imageRef: picture, name: "Cover" }));
+  });
+  assert.equal(added.hasChanges, true);
+  assert.equal(added.title.changed, false);
+  assert.ok(beatsOf(added).every(beat => beat.status === "unchanged"));
+  const renamed = runCase(session => {
+    written(session.commands.changePackaging({ kind: "addTitle", text: "First" }));
+  }, session => {
+    const id = session.document().packaging?.titles[0]?.id;
+    assert.ok(id);
+    written(session.commands.changePackaging({ kind: "editTitle", id, text: "Second" }));
+  });
+  assert.equal(renamed.hasChanges, true);
+  const before = new Y.Doc({ gc: false }), after = new Y.Doc({ gc: false });
+  declareNativeRoots(before);
+  declareNativeRoots(after);
+  Y.applyUpdate(before, baseline);
+  const edit = openNativeSession({ kind: "state", state: baseline }, {
+    actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
+  });
+  written(edit.commands.changePackaging({ kind: "addThumbnail", imageRef: picture }));
+  Y.applyUpdate(after, edit.encodeState());
+  edit.close();
+  try { assert.deepEqual(diffNativeSnapshots(before, after).hashes, [picture.sha256]); }
+  finally { before.destroy(); after.destroy(); }
+});
+
 test("aligned narration uses Yjs paired delta identity for repeated characters", () => {
   const firstDeleted = runCase(
     session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },

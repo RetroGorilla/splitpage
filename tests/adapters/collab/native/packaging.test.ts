@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { changeNativePackaging } from "../../../../src/adapters/collab/native/packaging.ts";
+import type { NativePackagingChange } from "../../../../src/adapters/collab/native/packaging.ts";
+import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
+import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
+import { decodeNativeValue, encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
+import { layerShown } from "../../../../src/core/document/packaging.ts";
+import type { Packaging } from "../../../../src/core/document/packaging.ts";
+import { convertedScript, joinedScript } from "./helpers.ts";
+import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
+
+const picture = (ch: string) => ({ sha256: ch.repeat(64), width: 1280, height: 720, mime: "image/png" });
+const pen = (x: number) => ({ kind: "pen" as const, color: "#e5383b", width: 0.01, points: [x, 0.1, 0.25, 0.3] });
+const seeded: Packaging = {
+  thumbnails: [
+    { id: "K1", imageRef: picture("a"), name: "First", note: "", layers: { ada: { by: "Ada", rev: 1, marks: [pen(0.1)] } } },
+    { id: "K2", imageRef: picture("b"), name: "Second", note: "", layers: {} },
+    { id: "K3", imageRef: picture("c"), name: "Third", note: "", layers: {} }
+  ],
+  titles: [{ id: "T1", text: "One" }, { id: "T2", text: "Two" }],
+  pairs: [{ id: "P1", thumb: "K1", title: "T1" }]
+};
+const source = () => registrySource({ packaging: structuredClone(seeded) });
+
+function packagingOf(script: NativeScript): Packaging | undefined {
+  return script.reader.document().packaging;
+}
+
+function write(script: NativeScript, change: NativePackagingChange): string | undefined {
+  const outcome = changeNativePackaging(script, change);
+  assert.equal(outcome.kind, "written", JSON.stringify(change));
+  return "created" in outcome ? outcome.created : undefined;
+}
+
+function thumb(script: NativeScript, id: string) {
+  return packagingOf(script)?.thumbnails.find(item => item.id === id);
+}
+
+test("conversion writes the packaging root and keeps packaging out of meta.extra", () => {
+  const script = convertedScript(source());
+  try {
+    assert.deepEqual(packagingOf(script), seeded);
+    const extra = decodeNativeValue(script.roots.meta.get("extra"))?.value as Record<string, unknown>;
+    assert.equal(Object.hasOwn(extra, "packaging"), false);
+    assert.deepEqual([...script.roots.packaging.keys()].sort(),
+      ["pair:P1", "thumb:K1", "thumb:K2", "thumb:K3", "title:T1", "title:T2"]);
+    const again = convertedScript(registryReload(script.reader.document()), 3);
+    try { assert.deepEqual(packagingOf(again), seeded); } finally { again.doc.destroy(); }
+  } finally { script.doc.destroy(); }
+});
+
+test("concurrent thumbnail adds both survive in both delivery orders", () => {
+  registryCopies((left, right, settle) => {
+    const one = write(left, { kind: "addThumbnail", imageRef: picture("d"), name: "Left" });
+    const two = write(right, { kind: "addThumbnail", imageRef: picture("e"), name: "Right" });
+    assert.ok(one && two && one !== two);
+    settle();
+    assert.deepEqual(packagingOf(left)?.thumbnails.map(item => item.name).sort(), ["First", "Left", "Right", "Second", "Third"]);
+  }, undefined, source());
+});
+
+test("edits on different fields of one thumbnail all survive", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "renameThumbnail", id: "K2", name: "Renamed" });
+    write(right, { kind: "thumbnailNote", id: "K2", note: "Brighter" });
+    write(right, { kind: "favourite", id: "K2", on: true });
+    settle();
+    const k2 = thumb(left, "K2");
+    assert.deepEqual([k2?.name, k2?.note, k2?.favourite], ["Renamed", "Brighter", true]);
+  }, undefined, source());
+});
+
+test("two people marking the same thumbnail keep both layers", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "layerMarks", id: "K2", person: "Ada", marks: [pen(0.2)] });
+    write(right, { kind: "layerMarks", id: "K2", person: "Bo", marks: [pen(0.3)] });
+    settle();
+    const k2 = thumb(left, "K2");
+    assert.deepEqual(Object.keys(k2?.layers ?? {}).sort(), ["ada", "bo"]);
+    assert.ok(layerShown(k2, "Ada") && layerShown(k2, "Bo"));
+  }, undefined, source());
+});
+
+test("a clear racing a new mark leaves the new mark shown", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "clearLayer", id: "K1", person: "Ada" });
+    write(right, { kind: "layerMarks", id: "K1", person: "Ada", marks: [pen(0.4)] });
+    settle();
+    const k1 = thumb(left, "K1");
+    assert.ok(layerShown(k1, "Ada"));
+    assert.deepEqual(k1?.layers.ada?.marks, [pen(0.4)]);
+  }, undefined, source());
+});
+
+test("a removal racing an edit removes the thumbnail, and undoing the removal shows the edit", () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      write(left, { kind: "removeThumbnail", id: "K2" });
+      write(right, { kind: "renameThumbnail", id: "K2", name: "Kept edit" });
+      write(right, { kind: "removeTitle", id: "T1" });
+      settle();
+      assert.equal(thumb(left, "K2"), undefined);
+      assert.deepEqual(packagingOf(left)?.pairs, []);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.equal(thumb(left, "K2")?.name, "Kept edit");
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+  const script = convertedScript(source());
+  try { assert.equal(changeNativePackaging(script, { kind: "renameThumbnail", id: "K9", name: "x" }).kind, "refused"); }
+  finally { script.doc.destroy(); }
+});
+
+test("reorders converge, and a single reorder lands where it was dropped", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "moveThumbnail", id: "K1", to: 2 });
+    write(right, { kind: "moveThumbnail", id: "K3", to: 0 });
+    write(right, { kind: "moveTitle", id: "T2", to: 0 });
+    settle();
+    const order = packagingOf(left)?.thumbnails.map(item => item.id);
+    assert.deepEqual(order?.slice().sort(), ["K1", "K2", "K3"]);
+    assert.ok(order && order.indexOf("K3") < order.indexOf("K2") && order.indexOf("K2") < order.indexOf("K1"));
+    assert.deepEqual(packagingOf(left)?.titles.map(item => item.id), ["T2", "T1"]);
+  }, undefined, source());
+});
+
+test("pairs: a pair added twice shows once, and a pair to a removed title is dropped", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "addPair", thumb: "K2", title: "T1" });
+    write(right, { kind: "addPair", thumb: "K2", title: "T1" });
+    write(left, { kind: "addPair", thumb: "K3", title: "T2" });
+    write(right, { kind: "removeTitle", id: "T2" });
+    settle();
+    assert.deepEqual(packagingOf(left)?.pairs.map(pair => [pair.thumb, pair.title]), [["K1", "T1"], ["K2", "T1"]]);
+  }, undefined, source());
+});
+
+test("undo and redo restore each packaging operation", () => {
+  const changes: NativePackagingChange[] = [
+    { kind: "addThumbnail", imageRef: picture("f"), name: "New" },
+    { kind: "removeThumbnail", id: "K3" },
+    { kind: "moveThumbnail", id: "K1", to: 1 },
+    { kind: "renameThumbnail", id: "K1", name: "Changed" },
+    { kind: "thumbnailNote", id: "K1", note: "A note" },
+    { kind: "favourite", id: "K1", on: true },
+    { kind: "favourite", id: "K1", on: false },
+    { kind: "layerMarks", id: "K1", person: "Bo", marks: [pen(0.5)] },
+    { kind: "layerMarks", id: "K1", person: "Bo", marks: [] },
+    { kind: "clearLayer", id: "K1", person: "Ada" },
+    { kind: "unclearLayer", id: "K1", person: "Ada" },
+    { kind: "addTitle", text: "Three" },
+    { kind: "editTitle", id: "T1", text: "Uno" },
+    { kind: "removeTitle", id: "T2" },
+    { kind: "moveTitle", id: "T1", to: 1 },
+    { kind: "addPair", thumb: "K2", title: "T1" },
+    { kind: "removePair", id: "P1" }
+  ];
+  const script = convertedScript(source()), undo = openNativeUndo(script);
+  try {
+    for (const change of changes) {
+      const before = packagingOf(script);
+      undo.stopCapturing();
+      write(script, change);
+      const after = packagingOf(script);
+      assert.notDeepEqual(after, before, change.kind);
+      assert.equal(undo.undo().kind, "written", change.kind);
+      assert.deepEqual(packagingOf(script), before, change.kind);
+      assert.equal(undo.redo().kind, "written", change.kind);
+      assert.deepEqual(packagingOf(script), after, change.kind);
+    }
+  } finally { undo.destroy(); script.doc.destroy(); }
+});
+
+test("edits reload from the packaging root on a fresh copy", () => {
+  const script = convertedScript(source());
+  try {
+    write(script, { kind: "layerMarks", id: "K2", person: "Bo", marks: [pen(0.6)] });
+    write(script, { kind: "editTitle", id: "T2", text: "Changed" });
+    const fresh = joinedScript(script, 7);
+    try {
+      assert.deepEqual(readNativeOnce(fresh.roots, reader => reader.document().packaging), packagingOf(script));
+      assert.equal(thumb(fresh, "K2")?.layers.bo?.marks.length, 1);
+    } finally { fresh.doc.destroy(); }
+  } finally { script.doc.destroy(); }
+});
+
+test("a script converted before the packaging root reads meta.extra, and its first edit moves packaging into the root", () => {
+  const script = convertedScript(registrySource());
+  const undo = openNativeUndo(script);
+  try {
+    script.doc.transact(() => { script.roots.meta.set("extra", encodeNativeValue({ packaging: seeded })); });
+    assert.equal(script.roots.packaging.size, 0);
+    assert.deepEqual(packagingOf(script), seeded);
+    write(script, { kind: "renameThumbnail", id: "K1", name: "Moved" });
+    assert.equal(thumb(script, "K1")?.name, "Moved");
+    assert.equal(script.roots.packaging.size, 6);
+    assert.equal(undo.undo().kind, "written");
+    assert.deepEqual(packagingOf(script), seeded);
+    assert.equal(script.roots.packaging.size, 6);
+    const peer = joinedScript(script, 5);
+    try { assert.deepEqual(packagingOf(peer), seeded); } finally { peer.doc.destroy(); }
+  } finally { undo.destroy(); script.doc.destroy(); }
+});
+
+test("removing every packaging record reads as no packaging, not the old meta.extra copy", () => {
+  const script = convertedScript(registrySource());
+  try {
+    script.doc.transact(() => { script.roots.meta.set("extra", encodeNativeValue({ packaging: { thumbnails: [], titles: [{ id: "T1", text: "Old" }], pairs: [] } })); });
+    write(script, { kind: "removeTitle", id: "T1" });
+    assert.equal(packagingOf(script), undefined);
+    assert.deepEqual(script.reader.pictureReferences().required, []);
+  } finally { script.doc.destroy(); }
+});
+
+test("adding a thumbnail stops at the add limit and refuses a malformed picture", () => {
+  const script = convertedScript(source());
+  try {
+    for (const ch of "def0123") write(script, { kind: "addThumbnail", imageRef: picture(ch) });
+    assert.equal(packagingOf(script)?.thumbnails.length, 10);
+    assert.equal(changeNativePackaging(script, { kind: "addThumbnail", imageRef: picture("4") }).kind, "unchanged");
+    assert.equal(changeNativePackaging(script, { kind: "addThumbnail", imageRef: { sha256: "nope" } }).kind, "unchanged");
+    assert.equal(changeNativePackaging(script, { kind: "addTitle", text: "x".repeat(101) }).kind, "written");
+    assert.equal(packagingOf(script)?.titles.at(-1)?.text.length, 100);
+  } finally { script.doc.destroy(); }
+});

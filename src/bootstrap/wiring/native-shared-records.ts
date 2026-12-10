@@ -1,4 +1,5 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
+import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
 import type { NativeRecordOutcome } from "../../adapters/collab/native/record-values.ts";
 import type { NativeTextRange } from "../../adapters/collab/native/text-commands.ts";
 import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/values.ts";
@@ -232,8 +233,72 @@ export function createNativeEditorRecords(
     }
   }
 
+  function changePackaging(change: NativePackagingChange): RecordCommandRun {
+    return run("edit", () => commands.changePackaging(change));
+  }
+
+  function createPackaging(change: NativePackagingChange): { readonly run: RecordCommandRun; readonly id: string } {
+    let id = "";
+    const result = run("edit", () => {
+      const outcome = commands.changePackaging(change);
+      if ("created" in outcome) id = outcome.created;
+      return outcome;
+    });
+    return { run: result, id };
+  }
+
+  async function addThumbnails(files: readonly File[]): Promise<readonly string[]> {
+    const owner = session();
+    if (!owner) { refuse("closed", owner); return []; }
+    try {
+      const urls = await Promise.all(files.map(file => compressImageFile(file, 1280, 0.78)));
+      const refs = urls.map((url, index) => {
+        const ref = pictures.internDataUrl(url);
+        if (!ref) throw new Error("not a picture the registry takes");
+        return { ref, name: files[index]?.name ?? "" };
+      });
+      if (!await storePictures(refs.map(({ ref }) => ref.sha256))) {
+        notices.show("Could not store the picture, so it was not added.", "warn");
+        return [];
+      }
+      if (session() !== owner) {
+        notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
+        return [];
+      }
+      const ids: string[] = [];
+      for (const { ref, name } of refs) {
+        const added = createPackaging({ kind: "addThumbnail", imageRef: ref, name });
+        if (!added.id) break;
+        ids.push(added.id);
+      }
+      return ids;
+    } catch {
+      notices.show("Could not use that image.", "error");
+      return [];
+    }
+  }
+
+  const packaging = {
+    addThumbnails,
+    removeThumbnail: (id: string) => changePackaging({ kind: "removeThumbnail", id }),
+    moveThumbnail: (id: string, to: number) => changePackaging({ kind: "moveThumbnail", id, to }),
+    renameThumbnail: (id: string, name: string) => changePackaging({ kind: "renameThumbnail", id, name }),
+    setThumbnailNote: (id: string, note: string) => changePackaging({ kind: "thumbnailNote", id, note }),
+    setFavourite: (id: string, on: boolean) => changePackaging({ kind: "favourite", id, on }),
+    setLayerMarks: (id: string, person: string, marks: unknown) => changePackaging({ kind: "layerMarks", id, person, marks }),
+    clearLayer: (id: string, person: string) => changePackaging({ kind: "clearLayer", id, person }),
+    unclearLayer: (id: string, person: string) => changePackaging({ kind: "unclearLayer", id, person }),
+    addTitle: (text: string) => createPackaging({ kind: "addTitle", text }),
+    editTitle: (id: string, text: string) => changePackaging({ kind: "editTitle", id, text }),
+    removeTitle: (id: string) => changePackaging({ kind: "removeTitle", id }),
+    moveTitle: (id: string, to: number) => changePackaging({ kind: "moveTitle", id, to }),
+    addPair: (thumb: string, title: string) => createPackaging({ kind: "addPair", thumb, title }),
+    removePair: (id: string) => changePackaging({ kind: "removePair", id })
+  };
+
   return {
     registry,
+    packaging,
     beatField: (rowId: string, field: "status" | "lengthSeconds", value: RowStatusId | number | null) => run("edit", () => {
       const target = { kind: "editor-beat" as const, id: rowId, field };
       return value === null ? commands.clearField(target) : commands.setField(target, value);
