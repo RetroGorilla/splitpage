@@ -50,7 +50,7 @@ expect tc(2).querySelector('.tag-anchor') === null
 expect tc(2).querySelector('strong').textContent === 'Cable tray'
 caret #rows .row:nth-of-type(5) .visual-cell .cell-editable
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
-press x
+press ..
 expect getComputedStyle(bar(4)).visibility === 'hidden'
 key ArrowLeft
 wait getComputedStyle(bar(4)).visibility === 'visible'

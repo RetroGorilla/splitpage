@@ -16,6 +16,7 @@ const { openWriter, closeWriter, writerFlowControl } = await import("../features
 after(closeApp);
 
 function fixture(visualText = "Before  after", audioText = "Audio ") {
+  document.querySelector(".tag-field .tag-field-input")?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
   closeWriter();
   currentPlainTags().cancelCategory();
   currentPlainTags().cancel();
@@ -180,8 +181,12 @@ function snapshot(cell) {
   return { html: cell.innerHTML, doc: currentDocument().rows[0].visualText, steps: undoOwner().sizes(), node: sel.anchorNode, offset: sel.anchorOffset };
 }
 
-function pickProp({ button, cell }) {
-  button.click();
+function openStrip(cell, marks = {}) {
+  assert.equal(currentPlainTags().openCategoryAtCaret(cell, marks), null);
+}
+
+function pickProp({ cell }, marks = {}) {
+  openStrip(cell, marks);
   pickCategory(cell, "prop");
 }
 
@@ -192,12 +197,31 @@ const STUCK = [
 ];
 
 for (const [label, html, node, offset, tail] of STUCK) {
-  test(`Tag opens the category menu ${label}, adds no space and writes nothing until a name is typed`, () => {
+  test(`Tag ${label} selects the word and opens the tag field without writing anything`, () => {
+    const h = fixture(html);
+    caret(h.cell, node(h.cell), offset);
+    const before = snapshot(h.cell);
+    h.button.click();
+    assert.equal(fieldShown(), true);
+    assert.equal(fieldInput().value, "Words");
+    assert.equal(h.button.getAttribute("aria-expanded"), "true");
+    assert.notEqual(picker(h.cell)?.getAttribute("aria-hidden"), "false");
+    assert.equal(h.cell.innerHTML, before.html);
+    assert.equal(currentDocument().rows[0].visualText, before.doc);
+    assert.deepEqual(undoOwner().sizes(), before.steps);
+    key(fieldInput(), "Escape");
+    assert.equal(fieldShown(), false);
+    assert.equal(window.getSelection().isCollapsed, true);
+    assert.equal(window.getSelection().anchorNode, before.node);
+    assert.equal(window.getSelection().anchorOffset, before.offset);
+  });
+
+  test(`the category strip opened ${label} adds no space and writes nothing until a name is typed`, () => {
     const h = fixture(html);
     caret(h.cell, node(h.cell), offset);
     const plain = h.cell.textContent;
     const before = snapshot(h.cell);
-    h.button.click();
+    openStrip(h.cell);
     assert.equal(fieldShown(), false);
     assert.equal(h.button.getAttribute("aria-expanded"), "true");
     pickCategory(h.cell, "prop");
@@ -214,7 +238,7 @@ for (const [label, html, node, offset, tail] of STUCK) {
 
 for (const [label, html, node, offset] of STUCK) {
   for (const end of ["Escape", "blur", "caret moved away"]) {
-    test(`Tag ${label}: ${end} with nothing typed leaves the cell exactly as it was`, () => {
+    test(`The category strip ${label}: ${end} with nothing typed leaves the cell exactly as it was`, () => {
       const h = fixture(html);
       caret(h.cell, node(h.cell), offset);
       const before = snapshot(h.cell);
@@ -236,7 +260,7 @@ for (const [label, html, node, offset] of STUCK) {
 }
 
 for (const end of ["Escape", "blur"]) {
-  test(`Tag inside a word: ${end} with a name typed removes only the keyword and keeps the typed words`, () => {
+  test(`The category strip inside a word: ${end} with a name typed removes only the keyword and keeps the typed words`, () => {
     const h = fixture("Words");
     caret(h.cell, h.cell.firstChild, 2);
     pickProp(h);
@@ -252,7 +276,7 @@ for (const end of ["Escape", "blur"]) {
   });
 }
 
-test("Tag after a word: moving the caret away with a name typed never leaves the keyword stuck to the word", () => {
+test("The category strip after a word: moving the caret away with a name typed never leaves the keyword stuck to the word", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 5);
   pickProp(h);
@@ -262,12 +286,12 @@ test("Tag after a word: moving the caret away with a name typed never leaves the
   assert.equal(currentDocument().rows[0].visualText, "WordsLamp");
 });
 
-test("Tag after a word with Bold pending: Escape removes the keyword and its empty bold wrapper", () => {
+test("The category strip after a word with Bold pending: Escape removes the keyword and its empty bold wrapper", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 5);
   const before = snapshot(h.cell);
   h.cell.closest(".field-wrap").querySelector('[data-cmd="bold"]').click();
-  pickProp(h);
+  pickProp(h, { b: true });
   assert.equal(h.cell.querySelector(".plain-tag-keyword").closest("strong, b") !== null, true);
   key(h.cell, "Escape");
   currentPlainTags().refresh();
@@ -277,7 +301,7 @@ test("Tag after a word with Bold pending: Escape removes the keyword and its emp
   h.cell.closest(".field-wrap").querySelector('[data-cmd="bold"]').click();
 });
 
-test("Tag after a word: Tab with a name typed still makes the tag and keeps the word", () => {
+test("The category strip after a word: Tab with a name typed still makes the tag and keeps the word", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 5);
   pickProp(h);
@@ -287,7 +311,63 @@ test("Tag after a word: Tab with a name typed still makes the tag and keeps the 
   assert.equal(currentPlainTags().isOpen(), false);
 });
 
-test("Tag inside a word: the name goes between the halves and nothing is lost or reordered", () => {
+test("The category strip inside a word: Enter with nothing typed cancels and breaks the line at the caret", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  press(h.cell, "Enter");
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "Wo<br>rds");
+});
+
+test("The category strip inside a word: Enter after a name keeps the name and breaks the line after it", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  type(h.cell, "Lamp");
+  press(h.cell, "Enter");
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "WoLamp<br>rds");
+});
+
+test("The category strip inside a word: Bold then Escape with nothing typed leaves the words and undo as they were", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  press(h.cell, "b", { ctrlKey: true });
+  key(h.cell, "Escape");
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "Words");
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+});
+
+test("The category strip inside a word: Alt+Enter with nothing typed splits the row at the caret", () => {
+  const h = fixture("Words");
+  caret(h.cell, h.cell.firstChild, 2);
+  const before = snapshot(h.cell);
+  pickProp(h);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  press(h.cell, "Enter", { altKey: true });
+  currentPlainTags().refresh();
+  assert.equal(currentPlainTags().isOpen(), false);
+  assert.equal(currentDocument().rows[0].visualText, "Wo");
+  assert.equal(currentDocument().rows[1]?.visualText, "rds");
+});
+
+test("The category strip inside a word: the name goes between the halves and nothing is lost or reordered", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -295,10 +375,10 @@ test("Tag inside a word: the name goes between the halves and nothing is lost or
   key(h.cell, "Tab");
   assert.match(currentDocument().rows[0].visualText, /^Wo<span[^>]*data-tag-name="Lamp"[^>]*>Lamp<\/span>rds$/);
 });
-test("Tag inside a word: Tab with no name typed tags the rest of the line, as an open keyword before text does", () => {
-  const { cell, button } = fixture("Words more<br>next line");
+test("The category strip inside a word: Tab with no name typed tags the rest of the line, as an open keyword before text does", () => {
+  const { cell } = fixture("Words more<br>next line");
   caret(cell, cell.firstChild, 2);
-  button.click();
+  openStrip(cell);
   pickCategory(cell, "prop");
   key(cell, "Tab");
   assert.match(currentDocument().rows[0].visualText, /^Wo<span[^>]*data-tag-name="rds more"[^>]*>[^<]*<\/span><br>next line$/);
@@ -402,7 +482,7 @@ for (const pick of [false, true]) {
     caret(h.cell, h.cell, 0);
     type(h.cell, "Words");
     if (pick) pickProp(h);
-    else h.button.click();
+    else openStrip(h.cell);
     key(document.activeElement, "Escape");
     type(h.cell, "Lamp");
     undoOwner().undo();
@@ -504,7 +584,7 @@ function never(text) {
   assert.doesNotMatch(text, /plain-tag-keyword/);
 }
 
-test("Tag in a word: Backspace with nothing typed cancels, is swallowed and leaves the cell as it was", () => {
+test("The category strip in a word: Backspace with nothing typed cancels, is swallowed and leaves the cell as it was", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   const before = snapshot(h.cell);
@@ -518,7 +598,7 @@ test("Tag in a word: Backspace with nothing typed cancels, is swallowed and leav
   assert.deepEqual(undoOwner().sizes(), before.steps);
 });
 
-test("Tag in a word: Backspace after a name was typed is left to the browser", () => {
+test("The category strip in a word: Backspace after a name was typed is left to the browser", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -536,7 +616,7 @@ test("a typed keyword's Backspace with nothing typed still cancels and is not sw
   assert.equal(currentPlainTags().isOpen(), false);
 });
 
-test("Tag in a word: no edit while the tag is open ever stores the keyword", () => {
+test("The category strip in a word: no edit while the tag is open ever stores the keyword", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -552,7 +632,7 @@ test("Tag in a word: no edit while the tag is open ever stores the keyword", () 
   assert.equal(h.cell.querySelector(".plain-tag-keyword"), null);
 });
 
-test("Tag in a word: undo and redo of the tag never hold the keyword", () => {
+test("The category strip in a word: undo and redo of the tag never hold the keyword", () => {
   const h = fixture("Words");
   caret(h.cell, h.cell.firstChild, 2);
   pickProp(h);
@@ -570,7 +650,7 @@ test("Tag in a word: undo and redo of the tag never hold the keyword", () => {
   assert.equal(currentDocument().rows[0].visualText, "Words");
 });
 
-test("Tag after typing: the name does not merge into the typing before it", () => {
+test("The category strip after typing: the name does not merge into the typing before it", () => {
   const h = fixture("");
   caret(h.cell, h.cell, 0);
   type(h.cell, "Words");
@@ -589,9 +669,10 @@ test("typing a keyword right after a word still starts no tag", () => {
 });
 
 for (const [label, html, target, offset, audio, message] of [
-  ["Audio", "", null, 0, true, /Visual column/],
+  ["Audio outside a word", "", null, 6, true, /Put the cursor in a word, or select the words you want to tag\./],
   ["a link", '<a href="https://example.com">Link</a>', "a", 0, false, /inside a link/],
-  ["a tag", '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>', ".tag-anchor", 0, false, /Select the tag and choose Edit tag first\./]
+  ["a tag", '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>', ".tag-anchor", 0, false,
+    /That word is already tagged\. Select the tag and choose Edit tag to change it\./]
 ]) {
   test(`Tag still refuses a collapsed caret in ${label} and says why`, () => {
     const h = fixture(html, "Audio ");
@@ -608,6 +689,44 @@ for (const [label, html, target, offset, audio, message] of [
     assert.doesNotMatch(notice(), /Select the words/);
   });
 }
+
+for (const audio of [false, true]) {
+  test(`Tag with the caret in a ${audio ? "Audio" : "Visual"} word selects the word and tags it in one undoable edit`, () => {
+    const h = fixture("We see the mugs here", "Audio mugs here");
+    const cell = audio ? document.querySelector('#rows .audio-cell .cell-editable') : h.cell;
+    const field = audio ? "audioText" : "visualText";
+    const before = currentDocument().rows[0][field];
+    caret(cell, cell.firstChild, audio ? 8 : 13);
+    const steps = undoOwner().sizes().undo;
+    cell.closest(".field-wrap").querySelector(".tb-tag").click();
+    assert.equal(fieldShown(), true);
+    assert.equal(fieldInput().value, "mugs");
+    assert.notEqual(picker(cell)?.getAttribute("aria-hidden"), "false");
+    enterInField();
+    assert.equal(fieldShown(), false);
+    const tagged = currentDocument().rows[0][field];
+    assert.match(tagged, /<span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs"[^>]*>mugs<\/span> here$/);
+    assert.equal(undoOwner().sizes().undo, steps + 1);
+    undoOwner().undo();
+    assert.equal(currentDocument().rows[0][field], before);
+    undoOwner().redo();
+    assert.equal(currentDocument().rows[0][field], tagged);
+  });
+}
+
+test("Ctrl+Shift+L with the caret in a word opens the field on that word; outside a word it asks for one", () => {
+  const { cell } = fixture("Maya's kitchen  here");
+  caret(cell, cell.firstChild, 2);
+  press(cell, "L", { ctrlKey: true, shiftKey: true });
+  assert.equal(fieldInput().value, "Maya");
+  key(fieldInput(), "Escape");
+  assert.equal(window.getSelection().anchorOffset, 2);
+  caret(cell, cell.firstChild, 15);
+  press(cell, "L", { ctrlKey: true, shiftKey: true });
+  assert.equal(fieldShown(), false);
+  assert.notEqual(picker(cell)?.getAttribute("aria-hidden"), "false");
+  assert.match(notice(), /Put the cursor in a word, or select the words you want to tag\./);
+});
 
 test("Tag says an open tag is in progress when one is already open", () => {
   const { cell, button } = fixture("Before ");
@@ -651,9 +770,10 @@ test("the toolbar tags only the selected occurrence and preserves its formatting
 });
 
 test("clicking back in the editor dismisses the picker and releases its arrow keys", () => {
-  const { cell, button } = fixture("Before after");
-  caret(cell, cell.firstChild, 3);
+  const { cell, button } = fixture("Before  after");
+  caret(cell, cell.firstChild, 7);
   button.click();
+  assert.equal(button.getAttribute("aria-expanded"), "true");
   cell.click();
   assert.equal(button.getAttribute("aria-expanded"), "false");
   cell.focus();
@@ -661,7 +781,7 @@ test("clicking back in the editor dismisses the picker and releases its arrow ke
   cell.dispatchEvent(event);
   assert.equal(event.defaultPrevented, false);
   assert.equal(document.activeElement, cell);
-  assert.equal(currentDocument().rows[0].visualText, "Before after");
+  assert.equal(currentDocument().rows[0].visualText, "Before  after");
 });
 
 test("formatting dismisses the tag field before changing the selected words", () => {

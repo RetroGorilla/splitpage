@@ -20,7 +20,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
   return plainTags.replace(() => {
     const ports: PlainTagPorts = {
       document: portDocument, cells: portCells, undo: undoControl, text: portText, panels: panelControl,
-      production: productionOwner, sharedCommands: sharedCommandGuard(sharedSession, notices),
+      production: productionOwner, sharedCommands: sharedCommandGuard(sharedSession, notices), shared: sharedSession,
       labels: { count: countPhraseMatches, everywhere: tagEveryMention, occurrence: tagOneOccurrence },
       occurrence: {
         rename: renameEditedOccurrence,

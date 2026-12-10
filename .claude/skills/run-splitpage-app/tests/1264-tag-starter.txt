@@ -28,7 +28,7 @@ expect visible() && Math.abs(s().getBoundingClientRect().left-getSelection().get
 key Escape
 expect !visible() && !c().querySelector('.plain-tag-keyword')
 key ctrl KeyA
-press Existing
+press Existing.
 eval c().closest('.field-wrap').querySelector('.tb-tag').click(); document.querySelector('#rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="prop"]').click(); true
 expect visible() && s().dataset.cat === 'prop'
 key Escape
