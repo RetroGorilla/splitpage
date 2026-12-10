@@ -117,7 +117,7 @@ function fieldToolbar(cellEl: Element): HTMLElement | null {
   return cellEl.closest(".field-wrap, .wr-flow-visual-box")?.querySelector<HTMLElement>(".mini-toolbar") ?? null;
 }
 
-function showFieldOpen(cellEl: Element, range: Range | null): void {
+export function showTagFieldOpen(cellEl: Element, range: Range | null): void {
   const toolbar = fieldToolbar(cellEl);
   cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", !!range);
   toolbar?.setAttribute("data-tags-open", range ? "true" : "false");
@@ -138,7 +138,7 @@ function closeTagField(restore: boolean): void {
   if (!open) return;
   tagField = null;
   open.handle.close(false);
-  showFieldOpen(open.cellEl, null);
+  showTagFieldOpen(open.cellEl, null);
   if (!restore || !open.cellEl.isConnected || open.cellEl.innerHTML !== open.html) return;
   editableHost(open.cellEl).focus({ preventScroll: true });
   const sel = window.getSelection();
@@ -157,6 +157,7 @@ function heldTag(cellEl: Element, range: Range, opened: Element | null): Element
 
 function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
+  if (given.shared() && !occurrence?.drafting(cellEl) && given.openShared(cellEl)) return null;
   const field = cellEl.getAttribute("data-field");
   const beat = cellEl.matches("#writer-doc .wr-beat");
   if ((field !== "visualText" && field !== "audioText") || (!beat && !cellEl.closest("#rows, .wr-flow-visual-box"))) return "elsewhere";
@@ -232,7 +233,7 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   });
   if (!handle) return "elsewhere";
   tagField = { cellEl, stored, range: saved, back: null, html: cellEl.innerHTML, cell, text, from, to, words, whole, alone, handle };
-  showFieldOpen(cellEl, saved);
+  showTagFieldOpen(cellEl, saved);
   return null;
 }
 
@@ -417,7 +418,7 @@ function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null 
 
 function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
-  if (given.shared()) return "elsewhere";
+  if (given.shared()) return !occurrence?.drafting(cellEl) && given.openShared(cellEl) ? null : "elsewhere";
   if (plainTagOpen()) return "open";
   const sel = window.getSelection();
   const caret = sel?.rangeCount ? sel.getRangeAt(0) : null;

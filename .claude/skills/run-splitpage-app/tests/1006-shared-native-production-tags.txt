@@ -1,6 +1,6 @@
 open
 wait document.querySelector('#rows .row')
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=(s)=>document.querySelector(s);window.V=(id)=>Q('#rows .cell-editable[data-field="visualText"][data-id="'+id+'"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Shared Visual labels',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Lamp'},{id:'r2',audioText:'Another beat',visualText:''}]})],'shared-labels.splitpage'))
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=(s)=>document.querySelector(s);window.V=(id)=>Q('#rows .cell-editable[data-field="visualText"][data-id="'+id+'"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Shared Visual labels',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Lamp'},{id:'r2',audioText:'Another beat',visualText:''},{id:'r3',audioText:'Third beat',visualText:'Grab the mugs'}]})],'shared-labels.splitpage'));window.toNew=function(){var i=Q('.tag-field-input');for(var n=0;n<8&&!Q('.tag-field-new.is-on');n++)i.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));return !!Q('.tag-field-new.is-on');};window.fieldTo=function(v){var i=Q('.tag-field-input');i.value=v;i.setSelectionRange(v.length,v.length);i.dispatchEvent(new Event('input',{bubbles:true}));return true;};true
 wait F.state().title==='Shared Visual labels'
 eval S.enter()
 wait S.read().peer!==null&&same()
@@ -8,8 +8,10 @@ caret #rows .visual-cell .cell-editable[data-id=r1]
 key Home
 key shift End
 click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
-wait Q('#rows .tag-toolbar-picker[aria-hidden=false]')
-click #rows .tag-toolbar-picker[aria-hidden=false] [data-tag-cat=prop]
+wait Q('.tag-field .tag-field-input')?.value==='Lamp'
+expect toNew()
+click .tag-field .tag-field-chip[data-tag-cat=prop]
+wait Q('.tag-field')===null
 wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]')&&S.read().app.productionTags.some(t=>t.cat==='prop'&&t.name==='Lamp')
 key ctrl KeyZ
 wait same()&&!V('r1').querySelector('.tag-anchor')&&S.read().app.productionTags.length===1
@@ -49,4 +51,14 @@ key ctrl KeyZ
 wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]')?.textContent==='Lamp'&&V('r1').textContent.replace(/​/g,'')==='Lamp here'&&S.read().peer.productionTags.some(t=>t.cat==='prop'&&t.name==='Lamp')&&S.read().app.rows[0].audioText==='Hello there'
 key ctrl+shift KeyZ
 wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Torch]')&&V('r1').textContent.replace(/​/g,'')==='Torch here'&&!S.read().peer.productionTags.some(t=>t.name==='Lamp')
+eval (function(){var c=V('r3');c.focus();var r=document.createRange();r.setStart(c.firstChild,11);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()
+key ctrl+shift KeyL
+wait Q('.tag-field .tag-field-input')?.value==='mugs'
+eval fieldTo('Torch')
+wait Q('.tag-field .tag-field-row.is-on:not(.tag-field-new)')
+key Enter
+wait Q('.tag-field')===null&&same()&&V('r3').textContent.replace(/​/g,'')==='Grab the Torch'&&V('r3').querySelector('.tag-anchor[data-tag-cat=prop][data-tag-name=Torch]')
+caret #rows .visual-cell .cell-editable[data-id=r3]
+key ctrl KeyZ
+wait same()&&V('r3').textContent.replace(/​/g,'')==='Grab the mugs'&&!V('r3').querySelector('.tag-anchor')
 eval S.leave().ok
