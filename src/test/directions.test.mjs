@@ -338,7 +338,7 @@ test("a direction over a line break reopens from .docx as one direction, round t
   }
 });
 
-test("a Word file's Audio lines that open with a direction keep main's cue reading: the stacked Markdown's rule is not applied", async () => {
+test("a Word file's Audio line whose SFX: sits in a direction is not a cue, so its words stay spoken; a bare SFX: line is one", async () => {
   const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
   const p = (t) => '<w:p><w:r><w:t xml:space="preserve">' + t + "</w:t></w:r></w:p>";
@@ -346,7 +346,8 @@ test("a Word file's Audio lines that open with a direction keep main's cue readi
   const file = zipWrite([{ name: "word/document.xml", data: strBytes(W(p("((SFX: tap)) Hello audience.") + lines("Hi.", "((SFX: boom))") + p("SFX: boom"))) }]);
   const rows = (await docxToRows(new File([file], "mine.docx"))).rows;
   const CUE = (inner) => `<span class="audio-cue">${inner}</span>`;
-  assert.deepEqual(rows.map((r) => r.audioText), [CUE(DIR("SFX: tap") + " Hello audience."), "Hi.<br>" + CUE(DIR("SFX: boom")), CUE("SFX: boom")]);
+  assert.deepEqual(rows.map((r) => r.audioText), [DIR("SFX: tap") + " Hello audience.", "Hi.<br>" + DIR("SFX: boom"), CUE("SFX: boom")]);
+  assert.equal(spokenText(fromHtml(rows[0].audioText)), "Hello audience.");
 });
 
 test("the other exports print it as (beat); the stacked Markdown as ((beat)), so it reopens as one", () => {
