@@ -4,12 +4,14 @@ import * as Y from "yjs";
 import { changeNativeTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeTagChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, deleteNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { isRuledTagCategory } from "../../../../src/core/document/tags.ts";
 import { foldedName } from "../../../../src/core/production/tags.ts";
-import { changeTaggedSpan, taggedSpanCovering } from "../../../../src/core/production/tag-word.ts";
+import { changeTaggedSpan } from "../../../../src/core/production/tag-word.ts";
+import { sliceCell } from "../../../../src/core/text/edits.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { namedTagId, projection, tagNameOf, tagStack, withTagStack } from "../../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../../src/core/text/runs.ts";
@@ -43,18 +45,24 @@ function names(script: NativeScript): string[] {
   return script.reader.document().productionTags.flatMap(entry => entry ? [entry.cat + ":" + entry.name] : []).sort();
 }
 
-function change(script: NativeScript, from: number, to: number, value: NativeTagChange, cell: Cell = "visual") {
-  const anchored = anchorNativeText(script, { beat: "R1", cell }, from, to);
-  assert.equal(anchored.kind, "anchored");
-  return anchored.kind === "anchored" ? changeNativeTag(script, anchored.range, value) : null;
+type TagPick = Omit<NativeTagChange, "start" | "end" | "depth"> & { readonly depth?: number };
+
+function depthIn(runs: readonly Run[], from: number, value: TagPick): number {
+  return value.depth ?? Math.max(0, tagStack(sliceCell(runs, from, from + 1)[0]?.marks ?? {}).indexOf(value.id));
 }
 
-function unshared(html: string, from: number, to: number, value: NativeTagChange): string {
-  const runs = scriptCellOf(html), span = taggedSpanCovering(runs, from, to);
-  assert.ok(span);
-  const next = changeTaggedSpan(runs, span, namedTagId(value.cat, value.name), value.completion ?? null);
+function change(script: NativeScript, from: number, to: number, value: TagPick, cell: Cell = "visual") {
+  return changeNativeTag(script, { beat: "R1", cell }, { ...value, start: from, end: to, depth: depthIn(cellOf(script, cell), from, value) });
+}
+
+function unsharedRuns(runs: readonly Run[], from: number, to: number, value: TagPick): string {
+  const next = changeTaggedSpan(runs, { from, to, depth: depthIn(runs, from, value), id: value.id }, namedTagId(value.cat, value.name), value.completion ?? null);
   assert.ok(next);
   return toHtml(next);
+}
+
+function unshared(html: string, from: number, to: number, value: TagPick): string {
+  return unsharedRuns(scriptCellOf(html), from, to, value);
 }
 
 function ruledTagsReadTheirNames(script: NativeScript, cell: Cell = "visual"): void {
@@ -65,20 +73,33 @@ function ruledTagsReadTheirNames(script: NativeScript, cell: Cell = "visual"): v
 }
 
 const LAMP = tag("prop", "Lamp", "Lamp");
-const TO_GEAR: NativeTagChange = { from: namedTagId("prop", "Lamp"), cat: "gear", name: "Lamp", words: "Lamp" };
+const TO_GEAR: TagPick = { id: namedTagId("prop", "Lamp"), cat: "gear", name: "Lamp", words: "Lamp" };
 const RAIN = tag("sound", "rain on umbrella", "<em>Rain</em>");
-const RAIN_TO_PROP: NativeTagChange = { from: namedTagId("sound", "rain on umbrella"), cat: "prop", name: "rain on umbrella", words: "Rain", completion: "rain on umbrella" };
+const RAIN_TO_PROP: TagPick = { id: namedTagId("sound", "rain on umbrella"), cat: "prop", name: "rain on umbrella", words: "Rain", completion: "rain on umbrella" };
+const VFX_LAMP = tag("vfx", "red lamp", LAMP);
+const PROP_AROUND_VFX = tag("prop", "Lamp", tag("vfx", "red lamp", "Lamp"));
+const THREE_LEVELS = tag("vfx", "red lamp", tag("prop", "Lamp", tag("sound", "click", "Lamp")));
+const VFX_TO_SOUND: TagPick = { id: namedTagId("vfx", "red lamp"), cat: "sound", name: "red lamp", words: "Lamp" };
+const CLICK_TO_VFX: TagPick = { id: namedTagId("sound", "click"), cat: "vfx", name: "click", words: "Lamp" };
 
 for (const cell of ["visual", "narration"] as const) {
   for (const [name, html, from, to, value] of [
     ["a ruled tag to another category", "Bring " + LAMP + " here", 6, 10, TO_GEAR],
     ["a Music/SFX tag to Prop, rewriting its words", "hear " + RAIN + " fall", 5, 9, RAIN_TO_PROP],
     ["a tag inside a comment and bold", 'see <span class="cmt-anchor" data-cmt="c1">' + tag("gear", "Pentax K1000", "<strong>Pentax</strong> K1000") + "</span> now", 4, 16,
-      { from: namedTagId("gear", "Pentax K1000"), cat: "prop", name: "Pentax K1000", words: "Pentax K1000" }],
+      { id: namedTagId("gear", "Pentax K1000"), cat: "prop", name: "Pentax K1000", words: "Pentax K1000" }],
     ["a rewrite inside a comment that runs past the tag", 'hear <span class="cmt-anchor" data-cmt="c1">the ' + tag("sound", "rain on umbrella", "Rain") + " falls</span> now", 9, 13, RAIN_TO_PROP],
     ["the tag inside another tag", "see " + tag("vfx", "red lamp", "red " + LAMP) + " now", 8, 12, TO_GEAR],
     ["the tag around another tag, keeping the words", "see " + tag("vfx", "red lamp", "red " + LAMP) + " now", 4, 12,
-      { from: namedTagId("vfx", "red lamp"), cat: "sound", name: "red lamp", words: "red Lamp" }]
+      { id: namedTagId("vfx", "red lamp"), cat: "sound", name: "red lamp", words: "red Lamp" }],
+    ["the inner of two tags on the same letters", "see " + VFX_LAMP + " now", 4, 8, TO_GEAR],
+    ["the outer of two tags on the same letters", "see " + VFX_LAMP + " now", 4, 8, VFX_TO_SOUND],
+    ["the outer of two tags on the same letters, nested the other way", "see " + PROP_AROUND_VFX + " now", 4, 8, TO_GEAR],
+    ["the inner of two tags on the same letters, nested the other way", "see " + PROP_AROUND_VFX + " now", 4, 8, VFX_TO_SOUND],
+    ["the outer of three tags on the same letters", "see " + THREE_LEVELS + " now", 4, 8, VFX_TO_SOUND],
+    ["the middle of three tags on the same letters", "see " + THREE_LEVELS + " now", 4, 8, TO_GEAR],
+    ["the inner of three tags on the same letters", "see " + THREE_LEVELS + " now", 4, 8, CLICK_TO_VFX],
+    ["a rewrite inside another tag on the same letters", "hear " + tag("vfx", "red lamp", tag("sound", "rain on umbrella", "Rain")) + " fall", 5, 9, RAIN_TO_PROP]
   ] as const) {
     test(`changing ${name} in the ${cell} cell gives every copy the unshared result in one step only its author can undo`, TIMEOUT, () => {
       const expected = unshared(html, from, to, value), original = toHtml(scriptCellOf(html));
@@ -106,15 +127,82 @@ for (const cell of ["visual", "narration"] as const) {
   }
 }
 
+for (const [name, value] of [["the tag a co-writer's tag is on", TO_GEAR], ["the co-writer's tag on the same letters", VFX_TO_SOUND]] as const) {
+  test(`changing ${name} keeps the nesting both copies show, whichever writer is first in client order`, TIMEOUT, () => {
+    for (const changer of ["left", "right"] as const) {
+      registryCopies((left, right, settle) => {
+        const [changing, tagging] = changer === "left" ? [left, right] : [right, left];
+        const around = anchorNativeText(tagging, { beat: "R1", cell: "visual" }, 6, 10);
+        assert.equal(around.kind === "anchored" && formatNativeText(tagging, around.range, { kind: "tag", id: VFX_TO_SOUND.id, on: true }).kind, "written");
+        settle();
+        const expected = unsharedRuns(cellOf(changing), 6, 10, value);
+        assert.equal(change(changing, 6, 10, value)?.kind, "written");
+        settle();
+        for (const copy of [left, right]) assert.equal(shown(copy), expected);
+      }, undefined, source("Bring " + LAMP + " here"));
+    }
+  });
+}
+
+const STEPS = registrySource({ rows: [
+  { id: "R1", audioText: "hear " + tag("sound", "footstep", "Step "), visualText: "see " + tag("sound", "footstep", "Step ") },
+  { id: "R2", audioText: tag("sound", "footstep", "Step") + " now", visualText: tag("sound", "footstep", "Step") + " now" }
+], comments: [] });
+const STEP: TagPick = { id: namedTagId("sound", "footstep"), cat: "vfx", name: "footstep", words: "Step Step" };
+
+for (const [cell, at, words] of [["narration", 5, "Step Step"], ["visual", 10, "Step"]] as const) {
+  for (const value of [{ ...STEP, words }, { ...STEP, words, cat: "prop", name: "Torch", completion: "Torch" }] as const) {
+    test(`a tag ending in the joined row of the ${cell} cell changes to ${value.cat} as one tag in one step`, TIMEOUT, () => {
+      registryCopies((left, right, settle) => {
+        const mine = openNativeUndo(left);
+        try {
+          assert.equal(joinNativeRow(left, "R2", "R1", "").kind, "written");
+          mine.clear();
+          settle();
+          const original = shown(left, cell), expected = unsharedRuns(cellOf(left, cell), at, at + words.length, value);
+          assert.deepEqual(labels(left, cell).at(-1), [words, "t:sound:footstep"]);
+          assert.equal(change(left, at, at + words.length, value, cell)?.kind, "written");
+          settle();
+          for (const copy of [left, right]) assert.equal(shown(copy, cell), expected);
+          assert.deepEqual(labels(left, cell).at(-1), [value.completion ?? words, "t:" + value.cat + ":" + value.name]);
+          assert.equal(mine.undo().kind, "written");
+          settle();
+          for (const copy of [left, right]) assert.equal(shown(copy, cell), original);
+          assert.ok(names(left).includes(value.cat + ":" + value.name), "Undo keeps the Production entry");
+        } finally { mine.destroy(); }
+      }, undefined, STEPS, true);
+    });
+  }
+}
+
+for (const value of [TO_GEAR, { ...TO_GEAR, cat: "cast", name: "Ann", completion: "Ann" }] as const) {
+  test(`a change to a new ${value.cat} item reaches a co-writer as one update that holds both the entry and the tag`, TIMEOUT, () => {
+    registryCopies((left, right) => {
+      assert.ok(!names(left).includes(value.cat + ":" + value.name));
+      const updates: Uint8Array[] = [];
+      const listen = (update: Uint8Array) => { updates.push(update); };
+      left.doc.on("update", listen);
+      assert.equal(change(left, 6, 10, value)?.kind, "written");
+      left.doc.off("update", listen);
+      assert.equal(updates.length, 1);
+      Y.applyUpdate(right.doc, updates[0] as Uint8Array, "peer");
+      assert.ok(names(right).includes(value.cat + ":" + value.name));
+      assert.deepEqual(labels(right), [[value.completion ?? "Lamp", "t:" + value.cat + ":" + value.name]]);
+      assert.equal(shown(right), shown(left));
+    }, undefined, source("Bring " + LAMP + " here"));
+  });
+}
+
 test("a change that the tag rules block, a range that is not one whole tag, or a stale tag id writes nothing", TIMEOUT, () => {
   const html = "see " + tag("prop", "hat", "hat") + tag("sound", "hat", "hat") + " and " + LAMP;
   registryCopies(left => {
     const before = Y.encodeStateAsUpdate(left.doc);
     for (const [from, to, value] of [
-      [7, 10, { from: namedTagId("sound", "hat"), cat: "prop", name: "hat", words: "hat" }],
+      [7, 10, { id: namedTagId("sound", "hat"), cat: "prop", name: "hat", words: "hat" }],
       [15, 18, { ...TO_GEAR, words: "Lam" }],
       [16, 19, { ...TO_GEAR, words: "amp" }],
-      [15, 19, { ...TO_GEAR, from: namedTagId("prop", "Lantern") }],
+      [15, 19, { ...TO_GEAR, id: namedTagId("prop", "Lantern") }],
+      [15, 19, { ...TO_GEAR, depth: 1 }],
       [15, 19, { ...TO_GEAR, cat: "prop" }],
       [15, 19, { ...TO_GEAR, cat: "cast", name: "Ann", completion: null }]
     ] as const) {
@@ -130,7 +218,7 @@ function typeAt(script: NativeScript, at: number, marks: Marks = {}): void {
   assert.equal(caret.kind === "anchored" && typeNativeText(script, caret.range, "X", marks).kind, "written");
 }
 
-const ANN: NativeTagChange = { ...TO_GEAR, cat: "cast", name: "Ann", completion: "Ann" };
+const ANN: TagPick = { ...TO_GEAR, cat: "cast", name: "Ann", completion: "Ann" };
 
 for (const [name, at] of [["before", 6], ["after", 10]] as const) {
   test(`race: a co-writer types ${name} the tag while it is rewritten; the copies agree, the letter stays outside and the tag reads its name`, TIMEOUT, () => {
@@ -172,7 +260,7 @@ for (const value of [TO_GEAR, ANN]) {
     for (const changer of ["left", "right"] as const) {
       registryCopies((left, right, settle) => {
         const [changing, typing] = changer === "left" ? [left, right] : [right, left];
-        typeAt(typing, 8, withTagStack({}, [TO_GEAR.from]));
+        typeAt(typing, 8, withTagStack({}, [TO_GEAR.id]));
         assert.equal(change(changing, 6, 10, value)?.kind, "written");
         settle();
         // why: kept words take the peer's letter into the tag as typing into it would; a rewrite leaves the letter plain
@@ -213,7 +301,7 @@ for (const value of [TO_GEAR, { ...TO_GEAR, cat: "cast", name: "Ann", completion
       assert.equal(change(left, 6, 10, value)?.kind, "written");
       const theirs = anchorNativeText(right, { beat: "R1", cell: "visual" }, 6, 10);
       assert.equal(theirs.kind, "anchored");
-      assert.equal(theirs.kind === "anchored" && formatNativeText(right, theirs.range, { kind: "tag", id: TO_GEAR.from, on: false }).kind, "written");
+      assert.equal(theirs.kind === "anchored" && formatNativeText(right, theirs.range, { kind: "tag", id: TO_GEAR.id, on: false }).kind, "written");
       settle();
       const words = value.completion ?? "Lamp";
       assert.equal(projection(cellOf(left)), "Bring " + words + " here");

@@ -1630,15 +1630,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const row = documentReader.read(doc => doc?.rows.find(item => item.id === beat));
     const html = visual ? native.document().rows.find(item => item.id === beat)?.visualText : native.narrationHtml(beat);
     if (!row || html == null || row[visual ? "visualText" : "audioText"] !== html || projection(scriptCellOf(html)) !== change.text) return "stale";
-    const { from, to, id } = change.span, words = change.text.slice(from, to);
+    const { from, to, id, depth } = change.span, words = change.text.slice(from, to), cellOf = visual ? "visual" : "narration";
     const at = visual ? native.visualCaret : native.narrationCaret;
-    const start = at(beat, from, true), end = at(beat, to);
-    if (!start || !end || start.beat !== end.beat) { refuseCommand(UNSUPPORTED); return "refused"; }
-    const target = { beat: start.beat, cell: visual ? "visual" : "narration" } as const;
-    const anchored = native.commands.anchorText(target, start.offset, end.offset);
-    if (anchored.kind === "refused") { refuseCommand(anchored.reason); return "refused"; }
-    const step = native.commands.changeTag.withSelection(anchored.range, anchored.range,
-      { from: id, cat: change.cat, name: change.name, words, completion: change.completion });
+    const anchor = (offset: number, right = false) => {
+      const point = at(beat, offset, right), anchored = point && native.commands.anchorText({ beat: point.beat, cell: cellOf }, point.offset);
+      return anchored?.kind === "anchored" ? anchored.range : null;
+    };
+    const head = anchor(from, true), tail = anchor(to);
+    const step = native.commands.changeTag.withSelection(head && tail ? { anchor: head, head: tail } : null, { beat, cell: cellOf },
+      { id, start: from, end: to, depth, cat: change.cat, name: change.name, words, completion: change.completion });
     if (step.result.kind === "refused") {
       if (step.result.reason === "range") return "stale";
       refuseCommand(step.result.reason);
@@ -1647,7 +1647,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (step.result.kind !== "written") return "stale";
     const landing = from + (change.completion ?? words).length;
     const point = at(beat, landing);
-    const after = point && native.commands.anchorText({ ...target, beat: point.beat }, point.offset);
+    const after = point && native.commands.anchorText({ beat: point.beat, cell: cellOf }, point.offset);
     if (after?.kind === "anchored") step.recordAfter(after.range);
     publish();
     const fresh = surface.cell(beat);

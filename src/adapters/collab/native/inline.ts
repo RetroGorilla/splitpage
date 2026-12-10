@@ -169,16 +169,16 @@ function clockOf(doc: Y.Doc): number {
 }
 
 // why: design decision 3: a fresh key per tag application, named by its writer and that writer's clock
-function mintKey(doc: Y.Doc, id: string): string {
-  return "t:" + id + APPLICATION + doc.clientID.toString(36) + "." + clockOf(doc).toString(36);
+function mintKey(doc: Y.Doc, id: string, ahead = 0): string {
+  return "t:" + id + APPLICATION + doc.clientID.toString(36) + "." + (clockOf(doc) + ahead).toString(36);
 }
 
 function chain(marks: Marks, depth: number): string {
   return JSON.stringify([marks.cue ?? false, marks.cmt ?? [], marks.dir ?? false, marks.href ?? "", tagStack(marks).slice(0, depth + 1)]);
 }
 
-export function nativeTagKey(doc: Y.Doc, id: string): string {
-  return mintKey(doc, id);
+export function nativeTagKey(doc: Y.Doc, id: string, ahead = 0): string {
+  return mintKey(doc, id, ahead);
 }
 
 // why: an application continues only where the cell's HTML keeps that tag element open, so nesting round-trips;

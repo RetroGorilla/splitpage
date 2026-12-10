@@ -1,20 +1,20 @@
 import { cueShortcutRange } from "../../../core/text/cues.ts";
-import { cleanMarks, namedTagId, tagNameOf, withTagStack } from "../../../core/text/runs.ts";
+import { cleanMarks, namedTagId, normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks } from "../../../core/text/runs.ts";
 import { firstReplacementMarks, marksAt, setMark, sliceCell } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
-import { changeTaggedSpan, taggedSpanCovering } from "../../../core/production/tag-word.ts";
+import { changeTaggedSpan } from "../../../core/production/tag-word.ts";
 import { nativeCellView, nativeItemLength, nativeMarkName, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
-import type { NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
-import { planNativeProductionTag, writeNativeTagEntries } from "./registry-commands.ts";
+import type { NativeCellView, NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
+import { planNativeProductionTag, writeAtomicNativeTagEntry, writeNativeTagEntries } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
-import type { NativeLivePiece, NativeRefusal, NativeTextRange } from "./text-commands.ts";
+import { nativeAvailability, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
+import type { NativeLivePiece, NativeRefusal, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export type NativePlainMark = "b" | "i" | "u" | "s" | "hl" | "dir" | "cue";
@@ -41,7 +41,10 @@ export interface NativeVisualLabel {
 }
 
 export interface NativeTagChange {
-  readonly from: string;
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+  readonly depth: number;
   readonly cat: TagCategoryId;
   readonly name: string;
   readonly words: string;
@@ -230,65 +233,155 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
   });
 }
 
-function changedAttributes(item: NativeDeltaItem, cleared: ReadonlySet<string>, key: string): Record<string, unknown> {
-  const kept = Object.entries(item.attributes ?? {}).filter(([name]) => !cleared.has(name));
-  return { ...Object.fromEntries(kept), [key]: true };
+interface ChangedPiece {
+  readonly piece: NativeLivePiece;
+  readonly from: number;
+  readonly until: number;
+  readonly replaced: ReadonlyMap<string, readonly string[]>;
+  readonly view: NativeCellView;
+  readonly shown: readonly [number, number];
 }
 
-function changedItems(items: readonly NativeDeltaItem[], from: number, until: number, cleared: ReadonlySet<string>, key: string,
-  completion: string | null): NativeDeltaItem[] {
-  const out: NativeDeltaItem[] = [];
+function keyStretches(items: readonly NativeDeltaItem[]): Map<string, [number, number]> {
+  const stretches = new Map<string, [number, number]>();
+  let offset = 0;
+  for (const item of items) {
+    const end = offset + nativeItemLength(item);
+    for (const [key, value] of Object.entries(item.attributes ?? {})) {
+      if (value !== true || !key.startsWith("t:")) continue;
+      const stretch = stretches.get(key);
+      if (stretch) stretch[1] = end; else stretches.set(key, [offset, end]);
+    }
+    offset = end;
+  }
+  return stretches;
+}
+
+// why: a fresh key on the same letters as another application is ordered against it by writer and clock alone, so every
+// application on exactly these letters is written again, innermost first, to keep the nesting the unshared change gives
+function replacedKeys(items: readonly NativeDeltaItem[], from: number, until: number, removed: string): Map<string, string[]> {
+  const replaced = new Map<string, string[]>(), stretches = keyStretches(items);
+  for (const key of [...nativeRangeUnits(items, from, until, null, {}).keys].sort()) {
+    const name = nativeMarkName(key), stretch = stretches.get(key);
+    if (!name.startsWith("t:") || name !== removed && (stretch?.[0] !== from || stretch[1] !== until)) continue;
+    replaced.set(name, [...replaced.get(name) ?? [], key]);
+  }
+  return replaced;
+}
+
+function keptOf(item: NativeDeltaItem, replaced: ReadonlyMap<string, readonly string[]>): Record<string, unknown> {
+  const old = new Set([...replaced.values()].flat());
+  return Object.fromEntries(Object.entries(item.attributes ?? {}).filter(([key]) => !old.has(key)));
+}
+
+function keptAttributes(items: readonly NativeDeltaItem[], from: number, replaced: ReadonlyMap<string, readonly string[]>): Record<string, unknown> {
+  let offset = 0;
+  for (const item of items) {
+    offset += nativeItemLength(item);
+    if (offset > from && typeof item.insert === "string") return keptOf(item, replaced);
+  }
+  return {};
+}
+
+function changedItems(items: readonly NativeDeltaItem[], from: number, until: number, replaced: ReadonlyMap<string, readonly string[]>,
+  keys: ReadonlyMap<string, string>, completion: string | null | undefined): NativeDeltaItem[] {
+  const out: NativeDeltaItem[] = [], fresh = Object.fromEntries([...replaced.keys()].flatMap(name => {
+    const key = keys.get(name);
+    return key ? [[key, true]] : [];
+  }));
   let offset = 0, named = false;
   for (const item of items) {
     const start = offset, end = offset + nativeItemLength(item);
     offset = end;
     if (end <= from || start >= until || typeof item.insert !== "string") { out.push(item); continue; }
-    const value = item.insert, attributes = changedAttributes(item, cleared, key);
+    const value = item.insert, attributes = { ...keptOf(item, replaced), ...fresh };
     if (start < from) out.push({ ...item, insert: value.slice(0, from - start) });
     if (completion === null) out.push({ ...item, insert: value.slice(Math.max(from, start) - start, Math.min(until, end) - start), attributes });
-    else if (!named) { out.push({ ...item, insert: completion, attributes }); named = true; }
+    else if (completion !== undefined && !named) { out.push({ ...item, insert: completion, attributes }); named = true; }
     if (end > until) out.push({ ...item, insert: value.slice(until - start) });
   }
   return out;
 }
 
-export function changeNativeTag(script: NativeScript, range: NativeTextRange, change: NativeTagChange): NativeRecordOutcome {
+function changedPieces(script: NativeScript, target: NativeTextTarget, start: number, end: number, removed: string): ChangedPiece[] | null {
+  const pieces = nativeFlowPieces(script, target.beat, false, start, end, target.cell === "visual");
+  if (!pieces) return null;
+  const changed: ChangedPiece[] = [];
+  for (const piece of pieces) {
+    const from = piece.from - piece.start, until = piece.until - piece.start, view = nativeCellView(piece.items);
+    const shown = nativeShownSpan(view, from, until);
+    if (!shown || view.unknown) return null;
+    if (shown[1] > shown[0]) changed.push({ piece, from, until, view, shown, replaced: replacedKeys(piece.items, from, until, removed) });
+  }
+  return changed;
+}
+
+function readTagChange(value: NativeTagChange) {
+  const { id, start, end, depth, cat, name, words, completion = null } = value;
+  if (typeof id !== "string" || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(depth) ||
+    start < 0 || end <= start || depth < 0 || !tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" ||
+    words.length !== end - start || completion !== null && (typeof completion !== "string" || !completion)) return null;
+  const added = tagChange(namedTagId(cat, name), true), removed = tagChange(id, false);
+  if (!added?.tag || !removed?.tag || added.tag === removed.tag) return null;
+  return { span: { from: start, to: end, depth, id: removed.tag }, cat, name, words, completion, added: added.tag, removed: removed.key };
+}
+
+export function changeNativeTag(script: NativeScript, target: NativeTextTarget, change: NativeTagChange): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
-    const snapshot = nativeRangeSnapshot(range), input = copyArgument(() => ({ ...change }));
+    const input = copyArgument(() => ({ target: { ...target }, change: { ...change } }));
     const size = script.sizeRefusal?.(true);
     if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-    if (!snapshot || snapshot.target.cell !== "visual" && snapshot.target.cell !== "narration") return refuseRecord("range");
-    if (!input) return refuseRecord("value");
-    const { from: old, cat, name, words, completion = null } = input.value;
-    if (typeof old !== "string" || !tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" || !words ||
-      completion !== null && (typeof completion !== "string" || !completion)) return refuseRecord("value");
-    const added = tagChange(namedTagId(cat, name), true), removed = tagChange(old, false);
-    if (!added?.tag || !removed?.tag || added.tag === removed.tag) return refuseRecord("value");
-    const live = nativeLiveRange(script, snapshot);
-    if (typeof live === "string") return refuseRecord(live);
-    const from = live.from - live.start, until = live.until - live.start;
-    const view = nativeCellView(live.items), shown = nativeShownSpan(view, from, until);
-    if (live.pieces.length !== 1 || !shown || view.unknown || view.text.slice(shown[0], shown[1]) !== words) return refuseRecord("range");
-    const span = taggedSpanCovering(view.runs, shown[0], shown[1]);
-    const expected = span?.id === removed.tag ? changeTaggedSpan(view.runs, span, added.tag, completion) : null;
-    if (!expected) return refuseRecord("range");
-    const cleared = new Set(seenApplications(nativeRangeUnits(live.items, from, until, null, {}).keys, removed.key));
-    const key = nativeTagKey(script.doc, added.tag), changed = changedItems(live.items, from, until, cleared, key, completion);
-    // why: the stored applications must read back as the unshared change would, or nesting on the same letters could flip
-    if (toHtml(nativeRunsOf(changed)) !== toHtml(expected)) return refuseRecord("range");
-    const named = completion === null ? null : changed.find(item => item.insert === completion && item.attributes?.[key] === true);
+    const { beat, cell } = input?.value.target ?? {};
+    if (typeof beat !== "string" || cell !== "visual" && cell !== "narration") return refuseRecord("range");
+    const checked = input && readTagChange(input.value.change);
+    if (!checked) return refuseRecord("value");
+    const { span, cat, name, words, completion, added, removed } = checked;
+    const row = script.reader.row(beat), runs = cell === "visual" ? row?.visual : row?.narration;
+    if (!runs) return refuseRecord("missing");
+    const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
+    const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
+    if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
+    const stack = tagStack(sliceCell(runs, span.from, span.from + 1)[0]?.marks ?? {});
+    const depthOf = (name: string) => name === removed ? span.depth : stack.indexOf(name.slice(2));
+    const order = [...new Set(pieces.flatMap(({ replaced }) => [...replaced.keys()]))].sort((a, b) => depthOf(b) - depthOf(a));
+    const idOf = (name: string) => name === removed ? added : name.slice(2);
+    const ahead = new Map(order.map((name, index) => [name, nativeTagKey(script.doc, idOf(name), index)]));
+    let at = span.from;
+    for (const [index, { piece, from, until, view, shown, replaced }] of pieces.entries()) {
+      const rewritten = completion === null ? null : index === 0 ? completion : undefined;
+      const length = rewritten === null ? shown[1] - shown[0] : rewritten?.length ?? 0;
+      const wanted = normalizeCell([...sliceCell(view.runs, 0, shown[0]), ...sliceCell(expected, at, at + length), ...sliceCell(view.runs, shown[1])]);
+      at += length;
+      // why: the stored applications must read back as the unshared change would, or nesting on the same letters could flip
+      if (toHtml(nativeRunsOf(changedItems(piece.items, from, until, replaced, ahead, rewritten))) !== toHtml(wanted)) return refuseRecord("range");
+    }
     const record = planNativeProductionTag(script, cat, name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
-    if (record) writeNativeTagEntries(script, record);
     script.doc.transact(() => {
-      if (named && completion !== null) {
-        live.text.insert(live.from, completion, { ...named.attributes });
-        live.text.delete(live.from + completion.length, live.until - live.from);
-      } else live.text.format(live.from, live.until - live.from, { ...Object.fromEntries([...cleared].map(name => [name, null])), [key]: true });
+      if (record) writeAtomicNativeTagEntry(script, record);
+      const nulls = (keys: readonly string[] | undefined) => Object.fromEntries((keys ?? []).map(key => [key, null]));
+      if (completion === null) {
+        for (const name of order) {
+          const key = nativeTagKey(script.doc, idOf(name));
+          for (const { piece, replaced } of pieces) {
+            if (replaced.has(name)) piece.text.format(piece.from, piece.until - piece.from, { ...nulls(replaced.get(name)), [key]: true });
+          }
+        }
+        return;
+      }
+      for (const { piece } of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
+      const [first] = pieces as [ChangedPiece];
+      const base = keptAttributes(first.piece.items, first.from, first.replaced);
+      order.filter(name => first.replaced.has(name)).forEach((name, index) => {
+        const key = nativeTagKey(script.doc, idOf(name));
+        if (index === 0) first.piece.text.insert(first.piece.from, completion, { ...base, [key]: true });
+        else first.piece.text.format(first.piece.from, completion.length, { [key]: true });
+      });
+      first.piece.text.delete(first.piece.from + completion.length, first.piece.until - first.piece.from);
     }, script.origin);
     return RECORD_WRITTEN;
   });
