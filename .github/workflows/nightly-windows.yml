@@ -48,9 +48,6 @@ jobs:
         working-directory: desktop
         run: npm run fetch-electron
 
-      - name: Install relay dependencies
-        working-directory: collab-server
-        run: npm ci
 
       - name: Desktop smoke (dev target)
         working-directory: desktop
