@@ -22,6 +22,7 @@ import { mountEditorToolbar } from "../../features/editing/toolbar.ts";
 import type { EditorToolbarPorts } from "../../features/editing/toolbar.ts";
 import { mountCaretToolbar } from "../../features/editing/caret-toolbar.ts";
 import type { CaretToolbarPorts } from "../../features/editing/caret-toolbar.ts";
+import { caretScrollAmount } from "../../features/editing/caret-scroll.ts";
 import { mountClipboardRoutes } from "../../features/clipboard/routes.ts";
 import { mountMediaRoutes } from "../../features/media/routes.ts";
 import type { MediaRoutePorts } from "../../features/media/routes.ts";
@@ -244,15 +245,28 @@ function nearestScrollAncestor(el: Element): Element {
   return document.scrollingElement || document.documentElement;
 }
 
+let caretScroll: { readonly scroller: Element; readonly top: number } | null = null;
+
 function keepCaretInView(cellEl: Element): void {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return;
-  let rect = sel.getRangeAt(0).getBoundingClientRect();
-  if (!rect || (!rect.width && !rect.height)) rect = cellEl.getBoundingClientRect();
-  const margin = 32;
-  if (rect.top >= margin && rect.bottom <= window.innerHeight - margin) return;
-  const delta = (rect.top + rect.bottom) / 2 - window.innerHeight / 2;
-  nearestScrollAncestor(cellEl).scrollBy({ top: delta, behavior: "smooth" });
+  const delta = caretScrollAmount(sel.getRangeAt(0).getBoundingClientRect(), () => cellEl.getBoundingClientRect(), window.innerHeight);
+  if (!delta) return;
+  const scroller = nearestScrollAncestor(cellEl);
+  const before = scroller.scrollTop;
+  // why: an instant scroll is done before the typed list is placed and is reported as one scroll event,
+  // which scrolledToCaret can tell from a scroll the person makes
+  scroller.scrollBy({ top: delta, behavior: "instant" });
+  if (scroller.scrollTop !== before) caretScroll = { scroller, top: scroller.scrollTop };
+}
+
+export function scrolledToCaret(scrolled: EventTarget | null): boolean {
+  const kept = caretScroll;
+  if (!kept) return false;
+  const page = kept.scroller === (document.scrollingElement || document.documentElement);
+  if (scrolled !== (page ? document : kept.scroller)) return false;
+  caretScroll = null;
+  return kept.scroller.scrollTop === kept.top;
 }
 
 function onDraftUndoKey(e: KeyboardEvent, box: Element): boolean {

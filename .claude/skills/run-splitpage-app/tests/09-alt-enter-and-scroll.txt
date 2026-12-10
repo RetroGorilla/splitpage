@@ -93,4 +93,30 @@ sleep 1200
 expect getSelection().getRangeAt(0).getBoundingClientRect().top >= 0
 expect getSelection().getRangeAt(0).getBoundingClientRect().bottom <= innerHeight
 
+# --- a letter typed at the bottom edge moves the page only to the margin ----
+# The letter that opens the typed tag list is also the one that scrolls the
+# caret back inside the 32 px margin. The page moves by that small amount, not
+# half a screen, and the list stays open, under or over the caret.
+eval window.F=window.__splitpageFormats; F.openFile(new File([JSON.stringify({schema:5,title:'Caret edge',paragraphsDecided:true,productionTags:[{id:'t_ann',cat:'cast',name:'Ann',notes:'',status:'needed',owner:''}],rows:Array.from({length:30},function(_,i){return {id:'r'+i,visualText:'Beat '+i,audioText:'Line '+i};})})],'edge.splitpage'))
+wait F.state().title === 'Caret edge'
+eval window.ghost=function(){return document.getElementById('tag-ghost');}; window.edgeCell=function(){return document.querySelector('#rows .cell-editable[data-id="r12"][data-field="visualText"]');}; window.caretBox=function(){return getSelection().getRangeAt(0).getClientRects()[0];}; window.scroller=function(){for(var n=edgeCell().parentElement;n&&n!==document.body;n=n.parentElement){if(/(auto|scroll)/.test(getComputedStyle(n).overflowY)&&n.scrollHeight>n.clientHeight)return n;}return document.scrollingElement;}; true
+eval (function(){var c=edgeCell();c.focus();var r=document.createRange();r.selectNodeContents(c);r.collapse(false);var s=getSelection();s.removeAllRanges();s.addRange(r);return true;})()
+press  ^
+sleep 300
+eval (function(){var s=scroller();s.scrollTop+=caretBox().bottom-(innerHeight-20);return {scroller:s.id||s.tagName,bottom:caretBox().bottom,innerHeight:innerHeight};})()
+sleep 300
+eval window.edgeTop=scroller().scrollTop; window.edgeBottom=caretBox().bottom; [edgeTop, edgeBottom, innerHeight]
+expect Math.abs(edgeBottom - (innerHeight - 20)) < 1
+press A
+sleep 400
+eval [scroller().scrollTop - edgeTop, caretBox().bottom, ghost().getBoundingClientRect().top, ghost().getBoundingClientRect().bottom]
+expect ghost().classList.contains('is-visible')
+expect scroller().scrollTop - edgeTop > 0 && scroller().scrollTop - edgeTop < 30
+expect Math.abs(caretBox().bottom - (innerHeight - 32)) < 1
+expect (function(){var c=caretBox(),g=ghost().getBoundingClientRect();return Math.abs(g.top-(c.bottom+4))<1||Math.abs(g.bottom-(c.top-4))<1;})()
+# a scroll the person makes still closes the list
+eval scroller().scrollTop -= 60; true
+sleep 300
+expect !ghost().classList.contains('is-visible')
+
 quit
