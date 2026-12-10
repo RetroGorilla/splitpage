@@ -178,7 +178,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
           title: (ctx.doc.title || "Untitled Script") + " — SplitShare",
           description: exportMetaLine(exportFacts(ctx.doc, exportServices()))
         }, ctx.assets),
-        diagnostics: { imagesLeftOut: ctx.assets.missing.length }
+        diagnostics: { imagesLeftOut: sharePictures(ctx.doc).filter(sha => ctx.assets.missing.includes(sha)).length }
       };
     } },
   { id: "splitpage", action: "export-splitpage", card: "splitpage", name: "Splitpage script", menuLabel: "Splitpage script (.splitpage)", pictureRefs: documentPictures,

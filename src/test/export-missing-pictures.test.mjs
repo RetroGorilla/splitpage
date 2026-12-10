@@ -68,6 +68,27 @@ test("the export dialog names the plain Markdown file when none of the pictures 
   assert.doesNotMatch(exportSummary("export-pdf"), /\bincluded\b/);
 });
 
+test("SplitShare counts no left-out image for a packaging thumbnail it does not carry; the .splitpage copy does", { timeout: 5000 }, async () => {
+  const { exportFormats } = await import("../bootstrap/wiring/export-registry.ts");
+  const { captureExportDocument } = await import("../bootstrap/wiring/export-capture.ts");
+  const { exportAssetsNow } = await import("../adapters/formats/export-assets.ts");
+  async function leftOut(id, rowPicture) {
+    const seed = JSON.parse(scriptJson(rowPicture ? intern(pictureBytes(49)) : null));
+    seed.packaging = { thumbnails: [{ id: "k1", imageRef: intern(pictureBytes(48)), name: "", note: "", layers: {} }] };
+    loadTestDocument(migrateRows(seed));
+    setBackend(createMemoryBackend());
+    blobsTestControls().forgetMemory();
+    const doc = captureExportDocument();
+    const made = await exportFormats.byId(id).build({
+      doc, options: {}, assets: exportAssetsNow(doc), ports: { standaloneHtml: () => "" }
+    }, "Pictures");
+    return made.diagnostics.imagesLeftOut;
+  }
+  assert.equal(await leftOut("html", false), 0);
+  assert.equal(await leftOut("html", true), 1, "a lost beat picture is still counted");
+  assert.equal(await leftOut("splitpage", false), 1, "the .splitpage copy carries packaging, so its thumbnail counts");
+});
+
 test("a picture that arrives after the dialog opened counts at once, and the name matches the file again", { timeout: 5000 }, async () => {
   const { exportFileNameFor, openExportDialog, closeExportDialog } = await import("../bootstrap/wiring/file-menu-export-controls.ts");
   const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");
