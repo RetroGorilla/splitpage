@@ -18,7 +18,7 @@ key Escape
 eval W.place({anchor:{kind:'beat',rowId:'b',offset:8},head:{kind:'beat',rowId:'b',offset:13}})
 click .writer-bar [data-cmd="tag"]
 wait document.querySelector('.tag-field') !== null
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait !!document.querySelector('#writer-doc .tag-anchor[data-tag-name="delta"]')
 expect document.querySelector('#writer-doc .tag-anchor').getBoundingClientRect().width > 0 && document.querySelector('.wr-beat[data-id="a"]').classList.contains('is-filmed')
 eval W.place({anchor:{kind:'beat',rowId:'a',offset:0},head:{kind:'beat',rowId:'a',offset:0}})

@@ -35,10 +35,24 @@ test("within a group, items in the script come first, then recent ones, then by 
   assert.ok(compareTagSuggestions(item("prop", "zebra", 1), item("prop", "apple", 0, 9)) < 0, "in the script beats recent");
 });
 
-test("the list stops at the limit, and an empty query lists only items in the script or tagged recently", () => {
+test("the list stops at the limit", () => {
   const many = Array.from({ length: 9 }, (_, i) => item("gear", "lens " + i, i));
   assert.equal(names(many, "lens").length, 6);
-  assert.deepEqual(names([item("prop", "kettle"), item("prop", "cup", 2), item("cast", "Sam", 0, 1)], " "), ["cup", "Sam"]);
+});
+
+test("an empty query suggests nothing, not even items in the script", () => {
+  const items = [item("prop", "kettle"), item("prop", "cup", 2), item("cast", "Sam", 0, 1)];
+  assert.deepEqual(names(items, ""), []);
+  assert.deepEqual(names(items, "  "), []);
+});
+
+test("a match inside a name needs three letters typed; word starts and near matches need fewer", () => {
+  const items = [item("prop", "smugness", 4), item("prop", "ugly vase"), item("prop", "mug")];
+  assert.deepEqual(names(items, "ug"), ["ugly vase"], "two letters find a word start, never the middle of smugness");
+  assert.equal(tagMatchGroup("smugness", "ug"), null);
+  assert.equal(tagMatchGroup("smugness", "mug"), "inside");
+  assert.deepEqual(names(items, "mug"), ["mug", "smugness"]);
+  assert.deepEqual(names([item("prop", "mug")], "mugs"), ["mug"], "a near match stays");
 });
 
 test("the shared tie-break is today's completion order: more mentions, then the shorter name, then A to Z", () => {

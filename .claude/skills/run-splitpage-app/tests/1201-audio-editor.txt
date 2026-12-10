@@ -12,7 +12,7 @@ expect getSelection().toString() === 'umbrella'
 click #rows .row:nth-of-type(1) .audio-cell .tb-tag
 wait document.querySelector('.tag-field') !== null
 expect toNew()
-click .tag-field .tag-field-chip[data-tag-cat="gear"]
+click .tag-field .tag-field-new[data-tag-cat="gear"]
 wait document.querySelector('.tag-field') === null
 expect a(0).querySelector('[data-tag-cat="sound"] [data-tag-cat="gear"]').textContent === 'umbrella'
 expect F.state().productionTags.find(function(t){return t.id==='t_weather';}).notes === 'Keep' && F.state().productionTags.find(function(t){return t.id==='t_weather';}).status === 'have'

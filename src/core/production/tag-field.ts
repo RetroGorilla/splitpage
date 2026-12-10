@@ -28,6 +28,7 @@ export interface TypedTagChoices<T extends TagSuggestionStanding> {
 const GROUP_ORDER: readonly TagMatchGroup[] = ["same", "word", "inside", "near"];
 const WORD_BREAK = /[\s\-']+/;
 const NEAR_WORD_MIN = 3;
+const INSIDE_MIN = 3;
 
 export function compareTagSuggestions(a: TagSuggestionStanding, b: TagSuggestionStanding): number {
   if ((a.mentions > 0) !== (b.mentions > 0)) return a.mentions > 0 ? -1 : 1;
@@ -45,7 +46,7 @@ export function tagMatchGroup(name: string, query: string): TagMatchGroup | null
   if (n === q) return "same";
   const words = n.split(WORD_BREAK);
   if (n.startsWith(q) || words.some(word => word.startsWith(q))) return "word";
-  if (n.includes(q)) return "inside";
+  if (Array.from(q).length >= INSIDE_MIN && n.includes(q)) return "inside";
   const typedWords = q.split(" ");
   if (words.some(word => word.length >= NEAR_WORD_MIN && typedWords.some(typed => typed.startsWith(word)))) return "near";
   return null;
@@ -53,14 +54,10 @@ export function tagMatchGroup(name: string, query: string): TagMatchGroup | null
 
 export function rankTagSuggestions<T extends TagSuggestionStanding>(items: readonly T[], query: string, limit: number): RankedTagSuggestion<T>[] {
   const ranked: RankedTagSuggestion<T>[] = [];
-  if (!normalizeTagName(query)) {
-    items.forEach(item => { if (item.mentions > 0 || (item.recent ?? 0) > 0) ranked.push({ item, group: "word" }); });
-  } else {
-    items.forEach(item => {
-      const group = tagMatchGroup(item.name, query);
-      if (group) ranked.push({ item, group });
-    });
-  }
+  items.forEach(item => {
+    const group = tagMatchGroup(item.name, query);
+    if (group) ranked.push({ item, group });
+  });
   ranked.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || compareTagSuggestions(a.item, b.item));
   return ranked.slice(0, limit);
 }

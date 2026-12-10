@@ -30,7 +30,7 @@ expect document.querySelector('.tag-field-input').value == red mug
 expect document.querySelector('.tag-field-all span').textContent.indexOf('other 2 mentions') !== -1
 expect !document.querySelector('.tag-field-all').hidden
 eval (function(){ var i = document.querySelector('.tag-field-input'); i.value = 'Red mug'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tag-field-all input').checked = true; return true; })()
-jsclick .tag-field .tag-field-chip[data-tag-cat="prop"]
+jsclick .tag-field .tag-field-new[data-tag-cat="prop"]
 sleep 500
 expect document.querySelector('.tag-field') === null
 expect spans('Red mug') === 3
@@ -61,14 +61,14 @@ jsclick #rows .row:nth-of-type(1) .audio-cell .mini-toolbar button[data-cmd="tag
 wait document.querySelector('.tag-field') !== null
 # a name with no visible characters is a blank name (#298): the field asks for one and changes nothing
 eval (function(){ var i = document.querySelector('.tag-field-input'); i.value = '​ ‍'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
-jsclick .tag-field .tag-field-chip[data-tag-cat="prop"]
+jsclick .tag-field .tag-field-new[data-tag-cat="prop"]
 sleep 300
 expect Array.from(document.querySelectorAll('.toast')).some(function (t) { return t.textContent === 'Give the label a name first.'; })
 expect document.querySelector('.tag-field') !== null
 expect snap() === window.__before
 expect U.sizes().undo === window.__n
 eval (function(){ var i = document.querySelector('.tag-field-input'); i.value = 'Red'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
-jsclick .tag-field .tag-field-chip[data-tag-cat="prop"]
+jsclick .tag-field .tag-field-new[data-tag-cat="prop"]
 sleep 500
 # "Red Mug" comes first in the cell; the second "red" was the one selected
 expect spans('Red') === 1

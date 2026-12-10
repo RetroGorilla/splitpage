@@ -301,7 +301,6 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
   given.undo.breakCoalescing();
   if (!done) { notices.show("Could not find that text any more.", "warn"); return true; }
   if (!occurrence?.drafting(cellEl)) plainTaggedListeners.slice().forEach(listener => { listener(); });
-  notices.show("Labelled as " + shown, "ok");
   return true;
 }
 

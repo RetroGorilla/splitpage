@@ -11,6 +11,7 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
+const { tagPickMemory } = await import("../features/tags/plain-tags.ts");
 const { openWriter, closeWriter, writerFlowControl } = await import("../features/writer/writer.ts");
 
 after(closeApp);
@@ -35,7 +36,7 @@ function enterInField(init = {}) {
   fieldInput().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", ...init }));
 }
 
-function tagFieldAs(category) { document.querySelector(`.tag-field .tag-field-chip[data-tag-cat="${category}"]`).click(); }
+function tagFieldAs(category) { document.querySelector(`.tag-field .tag-field-new[data-tag-cat="${category}"]`).click(); }
 
 function caret(cell, node, offset) {
   cell.focus();
@@ -195,6 +196,87 @@ const STUCK = [
   ["inside a word", "Words", (cell) => cell.firstChild, 2, "rds"],
   ["inside bold text", "<b>Words</b>", (cell) => cell.querySelector("b, strong").firstChild, 5, ""]
 ];
+
+function fieldRows() {
+  return [...document.querySelectorAll(".tag-field .tag-field-row")].map((row) =>
+    (row.classList.contains("is-on") ? ">" : "") + (row.classList.contains("tag-field-new") ? "new " + row.getAttribute("data-tag-cat") : row.querySelector(".tag-sample").textContent));
+}
+
+function fieldKeys() { return [...document.querySelectorAll(".tag-field .tag-field-keys > span")].map((k) => k.textContent); }
+
+function typeInField(value) {
+  fieldInput().value = value;
+  fieldInput().dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+test("the Tag field is one list: items, then New and the six categories with icon and wrap symbol, the last used highlighted", () => {
+  fixture("We see the mugs here");
+  tagPickMemory().lastCat = "prop";
+  loadTestDocument(migrateRows({ schema: 2, title: "Tag button", rows: [{ id: "r1", visualText: "We see the mugs here", audioText: "", status: "todo" }],
+    productionTags: [{ id: "t_mug", cat: "prop", name: "blue mug" }] }));
+  const cell = document.querySelector('#rows .visual-cell .cell-editable');
+  caret(cell, cell.firstChild, 13);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  assert.equal(fieldInput().value, "mugs");
+  assert.deepEqual(fieldRows(), ["blue mug", ">new prop", "new location", "new cast", "new vfx", "new sound", "new gear"]);
+  assert.equal(document.querySelector(".tag-field .tag-field-sub").textContent, "New “mugs”");
+  assert.equal(document.querySelector(".tag-field .tag-field-outcome"), null);
+  assert.equal(document.querySelector(".tag-field .tag-cat-dot"), null);
+  assert.deepEqual([...document.querySelectorAll(".tag-field .tag-field-new")].map((row) => row.querySelector(".tag-cat-wrap").textContent),
+    ["[ ]", "{ }", "^ ^", "~ ~", "| |", "< >"]);
+  assert.ok(document.querySelector('.tag-field .tag-field-new[data-tag-cat="cast"] .tag-cat-icon[data-tag-cat="cast"]'));
+  assert.deepEqual(fieldKeys(), ["↑↓ choose", "Enter tag", "Esc cancel"]);
+  key(fieldInput(), "Tab");
+  assert.equal(fieldInput().value, "mugs", "Tab on a category row does nothing");
+  key(fieldInput(), "ArrowUp");
+  assert.equal(fieldRows()[0], ">blue mug");
+  assert.deepEqual(fieldKeys(), ["↑↓ choose", "Tab complete", "Enter tag", "Esc cancel"]);
+  key(fieldInput(), "ArrowUp");
+  assert.equal(fieldRows().at(-1), ">new gear", "Up wraps to the last category");
+  typeInField("");
+  assert.deepEqual(fieldRows(), [], "an empty box lists nothing");
+  assert.doesNotMatch(document.querySelector(".tag-field").textContent, /Type a name|No item/);
+  key(fieldInput(), "Escape");
+});
+
+test("Enter on a category row tags with it, remembers it, and shows no notice", () => {
+  const { cell, button } = fixture("We see the coffee grinder");
+  tagPickMemory().lastCat = "prop";
+  caret(cell, cell.firstChild, 13);
+  const toasts = notice();
+  button.click();
+  key(fieldInput(), "ArrowDown");
+  assert.equal(fieldRows().find((row) => row.startsWith(">")), ">new location");
+  key(fieldInput(), "Enter");
+  assert.equal(fieldShown(), false);
+  assert.match(currentDocument().rows[0].visualText, /data-tag-cat="location" data-tag-name="coffee"/);
+  assert.equal(notice(), toasts, "tagging shows no notice");
+  try {
+    const again = fixture("A kettle whistle");
+    caret(again.cell, again.cell.firstChild, 4);
+    again.button.click();
+    assert.equal(fieldRows().find((row) => row.startsWith(">")), ">new location", "the field starts on the category used last");
+    key(fieldInput(), "Escape");
+  } finally {
+    tagPickMemory().lastCat = "prop";
+  }
+});
+
+test("a name of only invisible characters still offers the categories, and Enter refuses it with the blank-name notice", { timeout: 5000 }, () => {
+  const { cell, button } = fixture("We see the coffee grinder");
+  tagPickMemory().lastCat = "prop";
+  caret(cell, cell.firstChild, 13);
+  button.click();
+  const before = { doc: currentDocument().rows[0].visualText, steps: undoOwner().sizes() };
+  typeInField(String.fromCharCode(0x200b, 0x20, 0x200d));
+  assert.equal(fieldRows().find((row) => row.startsWith(">")), ">new prop");
+  enterInField();
+  assert.match(notice(), /Give the label a name first\./);
+  assert.equal(fieldShown(), true);
+  assert.equal(currentDocument().rows[0].visualText, before.doc);
+  assert.deepEqual(undoOwner().sizes(), before.steps);
+  key(fieldInput(), "Escape");
+});
 
 for (const [label, html, node, offset, tail] of STUCK) {
   test(`Tag ${label} selects the word and opens the tag field without writing anything`, () => {

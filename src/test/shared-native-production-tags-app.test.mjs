@@ -20,6 +20,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { applyGearQuickAdd, openGearPanel } from "../features/tags/panels.ts";
+import { tagPickMemory } from "../features/tags/plain-tags.ts";
 import { nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollIntoView = () => {};
@@ -79,11 +80,16 @@ function fieldType(value) {
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
+function fieldToItem(name) {
+  const sample = () => document.querySelector(".tag-field .tag-field-row.is-on .tag-sample")?.textContent;
+  for (let step = 0; step < 12 && sample() !== name; step++) fieldKey("ArrowUp");
+  assert.equal(sample(), name, "Up reaches " + name);
+}
+
 function asNew(cat) {
-  const chip = () => document.querySelector(`.tag-field .tag-field-chip[data-tag-cat="${cat}"]`);
-  for (let step = 0; step < 10 && !chip(); step++) fieldKey("ArrowDown");
-  assert.ok(chip(), "the new item row offers the category");
-  chip().click();
+  const row = document.querySelector(`.tag-field .tag-field-new[data-tag-cat="${cat}"]`);
+  assert.ok(row, "the list offers the category");
+  row.click();
 }
 
 function shownVisual() {
@@ -469,6 +475,45 @@ test("the change field never opens in a shared script: a whole tag in Audio by t
 
 const BLUE_MUG = { productionTags: [{ id: "t_mug", name: "blue mug", cat: "prop" }] };
 
+test("the shared tag field is the same one list: items, New and six categories with icon and wrap symbol, the same keys, no notice", async t => {
+  const { native, peer } = await start(t, "Grab the mugs here", BLUE_MUG);
+  const show = t.mock.method(notices, "show", () => {});
+  tagPickMemory().lastCat = "prop";
+  t.after(() => { tagPickMemory().lastCat = "prop"; });
+  select(9, 13);
+  tagButton();
+  const rows = () => [...document.querySelectorAll(".tag-field .tag-field-row")].map(row =>
+    (row.classList.contains("is-on") ? ">" : "") + (row.classList.contains("tag-field-new") ? "new " + row.dataset.tagCat : row.querySelector(".tag-sample").textContent));
+  const keyLine = () => [...document.querySelectorAll(".tag-field .tag-field-keys > span")].map(k => k.textContent);
+  assert.deepEqual(rows(), ["blue mug", ">new prop", "new location", "new cast", "new vfx", "new sound", "new gear"]);
+  assert.deepEqual([...document.querySelectorAll(".tag-field .tag-field-new .tag-cat-wrap")].map(w => w.textContent), ["[ ]", "{ }", "^ ^", "~ ~", "| |", "< >"]);
+  assert.equal(document.querySelector(".tag-field .tag-cat-dot"), null);
+  assert.equal(document.querySelector(".tag-field .tag-field-outcome"), null);
+  assert.deepEqual(keyLine(), ["↑↓ choose", "Enter tag", "Esc cancel"]);
+  assert.equal(fieldKey("Tab"), false, "Tab stays in the field");
+  assert.equal(fieldInput().value, "mugs", "Tab on a category row does nothing");
+  assert.equal(fieldKey("ArrowLeft"), true, "Left is the text box's");
+  fieldKey("ArrowDown");
+  assert.equal(rows().find(row => row.startsWith(">")), ">new location");
+  fieldType("");
+  assert.deepEqual(rows(), [], "an empty box lists nothing");
+  fieldType("mugs");
+  assert.equal(rows().find(row => row.startsWith(">")), ">new prop", "with no exact name the highlight stays on the category used last");
+  fieldKey("ArrowUp");
+  assert.equal(rows().find(row => row.startsWith(">")), ">blue mug", "Up reaches the similar item");
+  assert.equal(fieldKey("Tab", { shiftKey: true }), false, "Shift+Tab stays in the field");
+  assert.equal(fieldInput().value, "mugs", "Shift+Tab fills in nothing");
+  fieldKey("ArrowDown");
+  fieldKey("ArrowDown");
+  assert.equal(rows().find(row => row.startsWith(">")), ">new location");
+  fieldKey("Enter");
+  assert.equal(document.querySelector(".tag-field"), null);
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["location", "mugs", "mugs"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "tagging shows no notice");
+  assert.equal(tagPickMemory().lastCat, "location");
+});
+
 test("the shared tag field rewrites the selected words to the picked item's name in one undo step that only its author can undo", async t => {
   const { native, peer } = await start(t, "Grab the mugs here", BLUE_MUG);
   const show = t.mock.method(notices, "show", () => {});
@@ -480,13 +525,15 @@ test("the shared tag field rewrites the selected words to the picked item's name
   assert.equal(visual().closest(".field-wrap").querySelector('[data-cmd="tag"]').getAttribute("aria-expanded"), "true");
   assert.equal(document.querySelector(".tag-field-all").hidden, true);
   fieldType("blue");
-  assert.match(document.querySelector(".tag-field-outcome").textContent, /The script will read blue mug\./);
+  fieldToItem("blue mug");
+  assert.match(document.querySelector(".tag-field-row.is-on").textContent, /mugs→blue mug/);
+  assert.equal(document.querySelector(".tag-field-outcome"), null);
   assert.equal(updates.length, 0);
   fieldKey("Enter");
   stop();
   assert.equal(document.querySelector(".tag-field"), null);
   assert.equal(updates.length, 1);
-  assert.deepEqual(show.mock.calls.at(-1).arguments, ["Labelled as blue mug", "ok"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "tagging shows no notice");
   await exchange(native, peer);
   assert.equal(shownVisual(), "Grab the blue mug here");
   assert.deepEqual(tags(), [["prop", "blue mug", "blue mug"]]);
@@ -514,6 +561,7 @@ async function rewriteMugs(native, peer) {
   select(9, 13);
   tagButton();
   fieldType("blue");
+  fieldToItem("blue mug");
   fieldKey("Enter");
   assert.equal(document.querySelector(".tag-field"), null);
   await exchange(native, peer);
@@ -554,6 +602,7 @@ for (const [name, from, to] of [["the words", 9, 13], ["part of the words", 10, 
     assert.ok(document.querySelector(".tag-field"), "the field stays open through the co-writer's comment");
     const expected = unsharedRewrite(currentDocument().rows[0].visualText, 9, 13);
     fieldType("blue");
+    fieldToItem("blue mug");
     fieldKey("Enter");
     await exchange(native, peer);
     assert.equal(currentDocument().rows[0].visualText, expected);
@@ -570,8 +619,10 @@ test("in the shared field a rewrite over words that hold a tag is greyed out, an
   const row = document.querySelector(".tag-field-row");
   assert.ok(row.classList.contains("is-blocked"));
   assert.match(row.textContent, /would change the Prop inside it/);
-  fieldKey("ArrowUp");
-  assert.equal(document.querySelector(".tag-field-row.is-on")?.dataset.index, "0");
+  assert.equal(row.title, "This would change the Prop inside it.");
+  const onIndex = () => document.querySelector(".tag-field-row.is-on")?.dataset.index;
+  for (let step = 0; step < 8 && onIndex() !== "0"; step++) fieldKey("ArrowUp");
+  assert.equal(onIndex(), "0");
   fieldKey("Enter");
   assert.ok(document.querySelector(".tag-field"), "a greyed pick does nothing");
   fieldType("red lamp");
@@ -674,6 +725,7 @@ test("two people tagging the same shared words at once agree on the text and tag
   select(9, 13);
   tagButton();
   fieldType("blue");
+  fieldToItem("blue mug");
   const theirs = peer.commands.anchorText(target, 9, 13);
   assert.equal(theirs.kind, "anchored");
   assert.equal(peer.commands.labelVisual(theirs.range, { cat: "prop", name: "blue mug", words: "mugs", completion: "blue mug" }).kind, "written");
@@ -864,7 +916,8 @@ test("an item a co-writer adds while the field is open is listed, and the highli
   assert.ok(highlighted()?.classList.contains("tag-field-new"), "the new item row stays highlighted");
   const listed = [...document.querySelectorAll(".tag-field-row .tag-sample")].map(row => [row.dataset.tagCat, row.textContent]);
   assert.deepEqual(listed, [["gear", "Lamp"]]);
-  fieldKey("ArrowUp");
+  for (let step = 0; step < 8 && highlighted()?.classList.contains("tag-field-new"); step++) fieldKey("ArrowUp");
+  assert.equal(highlighted()?.querySelector(".tag-sample")?.textContent, "Lamp");
   fieldKey("Enter");
   await exchange(native, peer);
   assert.deepEqual(tags(), [["gear", "Lamp", "Lamp"]]);

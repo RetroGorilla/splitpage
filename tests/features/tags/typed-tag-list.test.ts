@@ -100,10 +100,40 @@ test("typing [blu lists only Props, in the script first, the first one highlight
   const h = harness();
   try {
     h.type("Grab the [b");
-    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “b”"]);
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New “b”"]);
     h.type("lu");
-    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blu”"]);
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New “blu”"]);
     assert.equal(h.cell.textContent, "Grab the [blu", "the list never changes the text while it is open");
+  } finally { h.dispose(); }
+});
+
+test("the typed list's New row shows the same category mark as its item rows", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    h.type("Grab the [b");
+    const list = document.getElementById("tag-ghost") as HTMLElement;
+    const row = list.querySelector(".tag-field-new") as HTMLElement;
+    const cat = row.querySelector(".tag-field-cat") as HTMLElement;
+    assert.equal(cat.querySelector(".tag-cat-icon")?.getAttribute("data-tag-cat"), "prop");
+    assert.equal(cat.querySelector(".tag-cat-label")?.textContent, "Prop");
+    assert.equal(cat.querySelector(".tag-cat-wrap")?.textContent, "[ ]");
+    assert.equal(row.querySelector(".tag-field-name")?.textContent, "+New “b”");
+    assert.equal(row.getAttribute("aria-label"), "New Prop “b”");
+  } finally { h.dispose(); }
+});
+
+test("the typed list shows the category by icon, label and wrap symbol, and has no outcome line", () => {
+  const h = harness();
+  try {
+    h.type("Grab the ^Bl");
+    const list = document.getElementById("tag-ghost") as HTMLElement;
+    const cat = list.querySelector(".tag-field-row .tag-field-cat") as HTMLElement;
+    assert.equal(cat.querySelector(".tag-cat-icon")?.getAttribute("data-tag-cat"), "cast");
+    assert.equal(cat.querySelector(".tag-cat-label")?.textContent, "Cast");
+    assert.equal(cat.querySelector(".tag-cat-wrap")?.textContent, "^ ^");
+    assert.equal(list.querySelector(".tag-cat-dot"), null);
+    assert.equal(list.querySelector(".tag-field-outcome"), null);
+    assert.doesNotMatch(list.textContent ?? "", /Enter inserts|Enter adds/);
   } finally { h.dispose(); }
 });
 
@@ -112,10 +142,10 @@ test("Down and Up move the highlight round the list, and Enter tags with the hig
   try {
     h.type("Grab the [blu");
     assert.equal(h.press("ArrowUp").defaultPrevented, true);
-    assert.deepEqual(h.rows(), ["blue mug", "blue mug rack", ">+New Prop “blu”"]);
+    assert.deepEqual(h.rows(), ["blue mug", "blue mug rack", ">+New “blu”"]);
     h.press("ArrowDown");
     h.press("ArrowDown");
-    assert.deepEqual(h.rows(), ["blue mug", ">blue mug rack", "+New Prop “blu”"]);
+    assert.deepEqual(h.rows(), ["blue mug", ">blue mug rack", "+New “blu”"]);
     const ran = h.ran.length;
     assert.equal(h.press("Enter").defaultPrevented, true);
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug rack"));
@@ -132,7 +162,7 @@ test("Tab tags with the highlighted name, and Enter on the New row tags exactly 
     assert.equal(h.press("Tab").defaultPrevented, true);
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug"));
     h.type(" then [bluish lamp");
-    assert.deepEqual(h.rows(), [">+New Prop “bluish lamp”"]);
+    assert.deepEqual(h.rows(), [">+New “bluish lamp”"]);
     h.press("Enter");
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug") + " then " + tag("prop", "bluish lamp"));
   } finally { h.dispose(); }
@@ -144,7 +174,7 @@ test("Tab on the New row adds no item, leaves the text, closes the list and is t
     try {
       h.type(reach === "no match" ? "Grab the [zeb" : "Grab the [blu");
       if (reach === "arrowed to it") h.press("ArrowUp");
-      assert.match(h.rows().find(row => row.startsWith(">")) ?? "", /^>\+New Prop/, reach);
+      assert.match(h.rows().find(row => row.startsWith(">")) ?? "", /^>\+New “/, reach);
       assert.equal(h.keys(), "↑↓ choose|Enter tag|] keep what you typed|Esc close the list", reach);
       const html = h.cell.innerHTML, stored = h.stored(), ran = h.ran.length;
       assert.equal(h.press("Tab").defaultPrevented, false, reach);
@@ -154,7 +184,7 @@ test("Tab on the New row adds no item, leaves the text, closes the list and is t
       assert.equal(h.ran.length, ran, reach);
       assert.equal(h.press("Enter").defaultPrevented, false, reach + ": the closed list no longer takes Enter");
       h.type("r");
-      assert.match(h.rows().at(-1) ?? "", /^>?\+New Prop/, reach + ": the next letter opens the list again");
+      assert.match(h.rows().at(-1) ?? "", /^>?\+New “/, reach + ": the next letter opens the list again");
     } finally { h.dispose(); }
   }
 });
@@ -205,7 +235,7 @@ test("Esc closes the list, leaves the cell as typing left it, and the closing sy
     h.type("]");
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue"));
     h.type(" [blu");
-    assert.equal(h.rows().at(-1), "+New Prop “blu”", "the next wrap opens the list again");
+    assert.equal(h.rows().at(-1), "+New “blu”", "the next wrap opens the list again");
   } finally { h.dispose(); }
 });
 
@@ -215,7 +245,7 @@ test("a symbol followed by a space, or ^ and | glued to a word, never open the l
     h.type("x^Bl");
     assert.deepEqual(h.rows(), []);
     h.type(" ^Bl");
-    assert.deepEqual(h.rows(), [">Blue Maya", "+New Cast “Bl”"]);
+    assert.deepEqual(h.rows(), [">Blue Maya", "+New “Bl”"]);
     h.type(" [ blu");
     assert.deepEqual(h.rows(), []);
   } finally { h.dispose(); }
@@ -232,9 +262,9 @@ test("a scroll that cannot carry the caret keeps the list open, and one that can
     document.body.append(panel);
     h.type("Grab the [blu");
     hideTagGhostForScroll(document);
-    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blu”"], "the page scrolling behind a fixed box");
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New “blu”"], "the page scrolling behind a fixed box");
     hideTagGhostForScroll(panel);
-    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blu”"], "a panel that does not hold the cell");
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New “blu”"], "a panel that does not hold the cell");
     assert.equal(h.press("Tab").defaultPrevented, true);
     assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug"));
     h.type(" and [blu");
@@ -242,7 +272,7 @@ test("a scroll that cannot carry the caret keeps the list open, and one that can
     assert.deepEqual(h.rows(), [], "the fixed box's own scroll");
     assert.equal(h.press("Enter").defaultPrevented, false);
     h.type("e");
-    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blue”"], "the next letter opens it again at the caret");
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New “blue”"], "the next letter opens it again at the caret");
     box.style.position = "";
     hideTagGhostForScroll(document);
     assert.deepEqual(h.rows(), [], "the page scrolling a cell in its flow");

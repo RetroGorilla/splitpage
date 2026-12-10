@@ -26,7 +26,7 @@ function suggestions(query) {
   input.value = query;
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
   const rows = Array.from(document.querySelectorAll(".tag-field-row:not(.tag-field-new)"))
-    .map((row) => [row.querySelector(".tag-field-cat").textContent, row.querySelector(".tag-sample").textContent]);
+    .map((row) => [row.querySelector(".tag-field-cat .tag-cat-label").textContent, row.querySelector(".tag-sample").textContent]);
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   return rows;
 }

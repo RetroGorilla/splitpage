@@ -606,7 +606,7 @@ test("the Tag button's category menu shows each category's wrap, and typing that
   setCellSelection(el, 0, 0);
   const wrap = el.closest(".field-wrap");
   wrap.querySelector('[data-cmd="tag"]').click();
-  const shown = [...wrap.querySelectorAll(".tag-toolbar-choice")].map((b) => [b.getAttribute("data-tag-cat"), b.querySelector("code").textContent]);
+  const shown = [...wrap.querySelectorAll(".tag-toolbar-choice")].map((b) => [b.getAttribute("data-tag-cat"), b.querySelector(".tag-cat-wrap").textContent.replace(" ", "")]);
   key(el, "Escape");
   assert.deepEqual(shown.map(([cat]) => cat), ["prop", "location", "cast", "vfx", "sound", "gear"]);
   for (const [cat, pair] of shown) {

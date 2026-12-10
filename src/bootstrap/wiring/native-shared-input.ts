@@ -1591,9 +1591,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       closeTagField(false);
       const completion = outcome === "rewrite" ? shown : null;
       const landing = labelFrom + (completion ?? words).length;
-      if (labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, backward ?? range)) {
-        notices.show("Labelled as " + shown, "ok");
-      }
+      labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, backward ?? range);
       return true;
     };
     const viewedEntries = productionOwner().entries as (doc: ReturnType<typeof documentReader.current>) => ReturnType<ProductionIndexOwner["entries"]>;

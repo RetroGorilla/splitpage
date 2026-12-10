@@ -96,7 +96,7 @@ for (const [what, c] of CASES) {
     input.value = c.typed(80);
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     document.querySelector(".tag-field .tag-field-all input").checked = true;
-    document.querySelector('.tag-field .tag-field-chip[data-tag-cat="prop"]').click();
+    document.querySelector('.tag-field .tag-field-new[data-tag-cat="prop"]').click();
     assert.ok(currentDocument().productionTags.some((t) => t.name === c.kept(80)), JSON.stringify(currentDocument().productionTags.map((t) => t.name)));
     assert.equal(currentDocument().rows[0].audioText.split('data-tag-name="' + c.kept(80) + '"').length, 3);
   });

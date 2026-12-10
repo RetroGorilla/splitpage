@@ -9,7 +9,7 @@ eval window.select=(n,m)=>W.place({anchor:{kind:'beat',rowId:'a',offset:n},head:
 click .writer-bar [data-cmd="tag"]
 wait document.querySelector('.tag-field') !== null
 expect document.querySelector('.tag-field-input').value === 'Alpha'
-click .tag-field .tag-field-chip[data-tag-cat="prop"]
+click .tag-field .tag-field-new[data-tag-cat="prop"]
 wait F.state().rows[0].audioText.includes('tag-anchor')
 expect F.state().rows[0].audioText.startsWith('Alpha bravo <span') && F.state().rows[0].audioText.includes('data-tag-cat="prop"')
 expect document.activeElement.id === 'writer-doc'
