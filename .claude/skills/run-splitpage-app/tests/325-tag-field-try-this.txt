@@ -121,6 +121,7 @@ key ctrl KeyZ
 wait F.state().rows[0].visualText === window.v0
 
 eval at(a(2),'toothpick',4)
+wait getComputedStyle(a(2).closest('.field-wrap').querySelector('.mini-toolbar')).visibility === 'visible'
 click #rows .row:nth-of-type(3) .audio-cell button.tb-tag
 wait field() !== null
 expect input().value === 'toothpick' && top0().querySelector('.tag-sample').textContent === 'toothpick' && top0().classList.contains('is-on')
