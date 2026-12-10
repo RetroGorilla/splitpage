@@ -60,6 +60,10 @@ function fieldOf(script: NativeScript, row: string, beat: string, visual: boolea
   return heldTags(runs) ? { places, runs, row, visual } : null;
 }
 
+function joinedRow(script: NativeScript, occurrence: TagRenameOccurrence): boolean {
+  return script.reader.rowMembers(occurrence.rowId).length !== 1;
+}
+
 function rowFields(script: NativeScript, row: string, visual: boolean): Field[] {
   return script.reader.rowMembers(row).flatMap(member => fieldOf(script, row, member.id, visual) ?? []);
 }
@@ -244,6 +248,8 @@ function keptOccurrence(fields: readonly Field[], cells: (readonly Run[])[], occ
 export function planNativeTagRenameText(script: NativeScript, registry: RegistryList, cat: string, oldName: string, name: string,
   occurrence?: TagRenameOccurrence): NativeTagRenameText | { readonly blocked: TagRenameBlock } | Refusal {
   if (occurrence && addsLabels(occurrence)) return "text";
+  // why: the reader shows joined beats with a separator, so mentions counted across the join would not be the user's
+  if (occurrence && joinedRow(script, occurrence)) return "range";
   const fields: Field[] = [];
   for (const row of script.reader.rows()) {
     for (const member of script.reader.rowMembers(row.id)) {
@@ -276,6 +282,7 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
 export function planNativeTagOccurrenceText(script: NativeScript, cat: string, name: string, occurrence: TagRenameOccurrence):
   readonly (() => void)[] | Refusal {
   if (addsLabels(occurrence)) return "text";
+  if (joinedRow(script, occurrence)) return "range";
   const fields = rowFields(script, occurrence.rowId, occurrence.field === "visualText");
   const found = editedOccurrence(fields.flatMap(field => field.runs), cat, name, occurrence.ordinal, occurrence.edited);
   if (!found) return "range";

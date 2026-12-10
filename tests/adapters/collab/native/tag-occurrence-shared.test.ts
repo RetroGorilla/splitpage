@@ -3,6 +3,7 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import type { TagRenameOccurrence } from "../../../../src/application/commands/tag-rewrites.ts";
@@ -153,6 +154,61 @@ test("finishing without a rename writes only that mention: a case-only change ke
         for (const copy of [left, right]) assert.deepEqual(copy.reader.document(), before);
       } finally { undo.destroy(); }
     }, undefined, source(), true);
+  }
+});
+
+const NOTE = { id: "c1", author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", rowId: "W1", field: "audioText", anchorId: "c1", body: "note",
+  quotedText: "Hat", resolved: false, resolvedAt: null, resolvedBy: null, replies: [] };
+const WRAPS = [
+  ["comment", '<span class="cmt-anchor" data-cmt="c1">', "</span>"],
+  ["link", '<a href="https://example.com/" target="_blank" rel="noopener">', "</a>"],
+  ["direction", '<span class="stage-dir">', "</span>"]
+] as const;
+
+test("a case-only or formatting-only finish keeps the comment, link or direction around the mention, as the single-user finish does", TIMEOUT, () => {
+  for (const [kind, open, close] of WRAPS) {
+    for (const [edited, inner] of [
+      [plain("HAT"), "HAT"],
+      [[{ text: "Hat", marks: { b: true } }], "<strong>Hat</strong>"],
+      [[{ text: "hAt", marks: { i: true } }], "<em>hAt</em>"]
+    ] as const) {
+      const rows = [{ id: "W1", visualText: "Shot", audioText: "Say " + open + span("prop", "Hat", "Hat") + close + " to " + span("prop", "Hat", "Hat") }];
+      const expected = toHtml(cells("Say " + open + span("prop", "Hat", inner) + close + " to " + span("prop", "Hat", "Hat")));
+      registryCopies((left, right, settle) => {
+        const undo = openNativeUndo(left);
+        try {
+          const before = left.reader.document();
+          written(keep(left, "prop", "Hat", occurrence("W1", "audioText", 0, "Hat", edited)));
+          settle();
+          for (const copy of [left, right]) assert.equal(toHtml(cellOf(copy, "W1", false)), expected, kind + " " + inner);
+          assert.equal(undo.undo().kind, "written");
+          settle();
+          for (const copy of [left, right]) assert.deepEqual(copy.reader.document(), before);
+        } finally { undo.destroy(); }
+      }, undefined, registrySource({ rows, comments: [NOTE], productionTags: [...registrySource().productionTags, ...EXTRA_TAGS] }), true);
+    }
+  }
+});
+
+test("in a row with joined beats a finish is refused and writes nothing, so it never changes a mention the author did not choose", TIMEOUT, () => {
+  const hat = span("prop", "Hat", "Hat");
+  for (const [glue, a, b, finishes] of [
+    [" ", "x " + hat, hat + " y " + hat, [
+      ["keep", 1, plain("HAT")], ["rename", 1, [{ text: "Cap", marks: { b: true } }]], ["rename", 2, [{ text: "Cap", marks: { b: true } }]]
+    ]],
+    ["", "x " + span("prop", "Hat", "Ha"), span("prop", "Hat", "t") + " y", [["rename", 0, [{ text: "Cap", marks: { b: true } }]]]]
+  ] as const) {
+    const rows = [{ id: "A", visualText: a, audioText: "One" }, { id: "B", visualText: b, audioText: "Two" }];
+    registryCopies(left => {
+      declareNativeRoots(left.doc).beats.get("B")?.set("joined", { into: "A", glue });
+      assert.equal(left.reader.rowMembers("A").length, 2);
+      for (const [how, ordinal, edited] of finishes) {
+        const before = Y.encodeStateAsUpdate(left.doc), occurred = occurrence("A", "visualText", ordinal, "Hat", edited);
+        const result = how === "keep" ? keep(left, "prop", "Hat", occurred) : finish(left, "t_hat", "Cap", occurred);
+        assert.deepEqual(result, { kind: "refused", reason: "range" }, how + " " + ordinal + " " + JSON.stringify(glue));
+        assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
+      }
+    }, undefined, registrySource({ rows, productionTags: [...registrySource().productionTags, ...EXTRA_TAGS] }));
   }
 });
 

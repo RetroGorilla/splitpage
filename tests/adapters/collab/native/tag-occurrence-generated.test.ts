@@ -7,20 +7,31 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { occurrenceNameEdit } from "../../../../src/core/production/tag-rename.ts";
-import { projection } from "../../../../src/core/text/runs.ts";
+import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { convertedScript, edit, joinedScript } from "./helpers.ts";
 import { registryReload, registrySource } from "./registry-harness.ts";
 
-type Token = { readonly plain: string } | { readonly mention: number; readonly words: string };
+type Wrap = "href" | "dir" | "cmt";
+
+type Token = { readonly plain: string } | { readonly mention: number; readonly words: string; readonly wrap?: Wrap };
 
 interface ModelCell { readonly beat: string; readonly visual: boolean; readonly tokens: readonly Token[] }
 
 const CELLS: readonly ModelCell[] = [
-  { beat: "G1", visual: true, tokens: [{ plain: "Bring " }, { mention: 0, words: "Hat" }, { plain: " and " }, { mention: 1, words: "hat" }, { plain: " here" }] },
-  { beat: "G1", visual: false, tokens: [{ plain: "Wear " }, { mention: 2, words: "Hat" }, { plain: " now" }] },
-  { beat: "G2", visual: true, tokens: [{ plain: "" }, { mention: 3, words: "HAT" }, { plain: " on Lamp" }] }
+  { beat: "G1", visual: true, tokens: [{ plain: "Bring " }, { mention: 0, words: "Hat", wrap: "href" }, { plain: " and " }, { mention: 1, words: "hat" }, { plain: " here" }] },
+  { beat: "G1", visual: false, tokens: [{ plain: "Wear " }, { mention: 2, words: "Hat", wrap: "dir" }, { plain: " now" }] },
+  { beat: "G2", visual: true, tokens: [{ plain: "" }, { mention: 3, words: "HAT", wrap: "cmt" }, { plain: " on Lamp" }] }
 ];
+
+const WRAPPED: Record<Wrap, readonly [string, string]> = {
+  href: ['<a href="https://example.com/" target="_blank" rel="noopener">', "</a>"],
+  dir: ['<span class="stage-dir">', "</span>"],
+  cmt: ['<span class="cmt-anchor" data-cmt="c1">', "</span>"]
+};
+
+const NOTE = { id: "c1", author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", rowId: "G2", field: "visualText", anchorId: "c1", body: "note",
+  quotedText: "HAT", resolved: false, resolvedAt: null, resolvedBy: null, replies: [] };
 
 const MENTIONS = [0, 1, 2, 3].map(mention => {
   const cell = CELLS.find(entry => entry.tokens.some(token => "mention" in token && token.mention === mention)) as ModelCell;
@@ -43,7 +54,11 @@ function span(words: string): string {
 }
 
 function html(cell: ModelCell): string {
-  return cell.tokens.map(token => "plain" in token ? token.plain : span(token.words)).join("");
+  return cell.tokens.map(token => {
+    if ("plain" in token) return token.plain;
+    const [open, close] = token.wrap ? WRAPPED[token.wrap] : ["", ""];
+    return open + span(token.words) + close;
+  }).join("");
 }
 
 function source() {
@@ -52,6 +67,7 @@ function source() {
   return registrySource({
     rows: [{ id: "G1", audioText: audio1, visualText: visual1 }, { id: "G2", audioText: "Plain words", visualText: (visual2 as string).replace(" on Lamp",
       ' on <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>') }],
+    comments: [NOTE],
     productionTags: [...base.productionTags, { id: "t_hat", cat: "prop", name: "Hat" }]
   });
 }
@@ -129,6 +145,7 @@ interface OccurrenceTally { renames: number; keeps: number; unchanged: number; t
   coRenames: number; merges: number; exactUndo: number }
 
 function history(seed: number, copyCount: number, reverse: boolean, tally: OccurrenceTally, fault: Fault = "none"): void {
+  const start = seed;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
   const base = convertedScript(source());
   const copies = Array.from({ length: copyCount }, (_, index) => joinedScript(base, [4, 9, 12][index] as number));
@@ -181,7 +198,7 @@ function history(seed: number, copyCount: number, reverse: boolean, tally: Occur
     }
     const updates = copies.map((copy, index) => Y.encodeStateAsUpdate(copy.doc, vectors[index]));
     for (const update of reverse ? [...updates].reverse() : updates) for (const copy of copies) Y.applyUpdate(copy.doc, update, "peer");
-    const label = `seed ${seed} copies ${copyCount} ${reverse ? "reverse" : "forward"}`;
+    const label = `seed ${start} ${JSON.stringify(plan.author)} copies ${copyCount} ${reverse ? "reverse" : "forward"}`;
     check(copies, plan, false, label);
     if (!plan.author) return;
     const vector = Y.encodeStateVector(author.doc);
@@ -213,6 +230,23 @@ function check(copies: readonly NativeScript[], plan: Plan, undone: boolean, lab
     const shown = projection(cellOf(copies[0] as NativeScript, cell)), expected = expectedTexts(cell, plan, undone);
     assert.ok(expected.includes(shown), `${label}: ${cell.beat} ${cell.visual ? "visual" : "narration"} reads ${JSON.stringify(shown)}, ` +
       `expected one of ${JSON.stringify(expected.slice(0, 12))}`);
+  }
+  for (const cell of CELLS) {
+    const chars = cellOf(copies[0] as NativeScript, cell).flatMap(run => run.atom ? [] : [...run.text].map(() => run.marks));
+    for (const token of cell.tokens) {
+      if (!("mention" in token) || !token.wrap) continue;
+      const wrap = token.wrap, at = chars.flatMap((marks, index) => marks[wrap] ? [index] : []);
+      const emptied = plan.author?.mention === token.mention && plan.author.rename === null && plan.author.words === "";
+      const where = `${label}: the ${wrap} around mention ${token.mention}`;
+      const raced = emptied && (plan.rewrites.get(token.mention) ?? []).length > 0;
+      // why: deleting every letter of a formatted stretch lets Yjs drop its format while a co-writer rewrites inside it;
+      // a plain delete racing the same rewrite does this on main too
+      if (!raced) assert.equal(at.length > 0, undone || !emptied, where + " is kept unless the mention was emptied");
+      const from = at[0] ?? 0, to = (at.at(-1) ?? -1) + 1, tagged = (index: number) => tagStack(chars[index] ?? {}).some(id => id.startsWith("t:prop:"));
+      assert.equal(at.length, to - from, where + " is one stretch");
+      for (let index = from; index < to; index++) assert.ok(tagged(index), where + " covers only the mention");
+      if (at.length) assert.ok(!tagged(from - 1) && !tagged(to), where + " covers the whole mention");
+    }
   }
   const hat = document.productionTags.find(tag => tag?.id === "t_hat");
   if (plan.merged) assert.equal(hat, undefined, label + " the merged item is removed");

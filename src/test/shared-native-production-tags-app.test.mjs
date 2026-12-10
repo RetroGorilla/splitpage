@@ -28,12 +28,16 @@ const visual = () => document.querySelector('#rows .cell-editable[data-id="r1"][
 const tick = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const target = { beat: "r1", cell: "visual" };
 
-async function start(t, visualText) {
+function adoptScript(visualText, extra) {
+  adoptReplacement(migrateRows({ schema: 2, title: "Shared tags", paragraphsDecided: true,
+    rows: [{ id: "r1", audioText: "Narration", visualText }], ...extra }));
+}
+
+async function start(t, visualText, extra = {}) {
   const fixture = nativeEntrySwitchFixture();
   const { errors } = fixture;
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
-  adoptReplacement(migrateRows({ schema: 2, title: "Shared tags", paragraphsDecided: true,
-    rows: [{ id: "r1", audioText: "Narration", visualText }] }));
+  adoptScript(visualText, extra);
   undoOwner().flush();
   writerControls().openWriter();
   let native;
@@ -94,9 +98,33 @@ function editMention(index, words) {
   const edit = document.getElementById("tag-edit-action");
   edit.click();
   assert.equal(tag.getAttribute("contenteditable"), "true");
-  tag.textContent = words;
-  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words }));
+  tag.innerHTML = words;
+  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: tag.textContent }));
   return edit;
+}
+
+const COMMENTED = { comments: [{ id: "c1", author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", rowId: "r1", field: "visualText",
+  anchorId: "c1", body: "note", quotedText: "Hat", resolved: false, resolvedAt: null, resolvedBy: null, replies: [] }] };
+const hat = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Hat">Hat</span>';
+
+for (const [kind, visualText, extra] of [
+  ["comment", 'Say <span class="cmt-anchor" data-cmt="c1">' + hat + "</span> to " + hat, COMMENTED],
+  ["link", 'Say <a href="https://example.com/" target="_blank" rel="noopener">' + hat + "</a> to " + hat, {}],
+  ["direction", 'Say <span class="stage-dir">' + hat + "</span> to " + hat, {}]
+]) {
+  for (const words of ["HAT", "<b>Hat</b>", "<i>hAt</i>"]) {
+    test(`a shared ${kind}ed mention finished as ${words} matches the single-user result`, { timeout: 10000 }, async t => {
+      adoptScript(visualText, extra);
+      undoOwner().flush();
+      editMention(0, words).click();
+      const single = currentDocument().rows[0].visualText;
+      assert.notEqual(single, visualText);
+      const { native, peer } = await start(t, visualText, extra);
+      editMention(0, words).click();
+      await exchange(native, peer);
+      assert.equal(currentDocument().rows[0].visualText, single);
+    });
+  }
 }
 
 test("finishing an edited ruled mention in a shared script renames the item and every mention on every copy, and one Undo restores them", { timeout: 10000 }, async t => {
