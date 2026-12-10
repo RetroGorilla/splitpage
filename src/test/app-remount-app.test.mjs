@@ -111,6 +111,10 @@ const RESOURCE_ROWS = {
     "#doc-title mouseenter/B", "window resize/B", "window resize/B", "window scroll/B"
   ],
   cellReach: ["#rows mousedown/B"],
+  titleUndo: [
+    "#doc-title keydown/B", "#writer-title keydown/B", "#doc-title beforeinput/B", "#writer-title beforeinput/B",
+    "#doc-title blur/B", "#writer-title blur/B"
+  ],
   tagOccurrence: ["document mousedown/C", "document click/B", "document selectionchange/B"],
   prompterFocus: ["document focusin/B"],
   prompterMicrophone: ["#pp-mic change/B"],
