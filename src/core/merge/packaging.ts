@@ -36,20 +36,24 @@ function mergeById<T extends Keyed>(base: readonly T[] | null, mine: readonly T[
   return out;
 }
 
-function mergeLayer(base: PackagingLayer | undefined, mine: PackagingLayer | undefined, theirs: PackagingLayer | undefined,
-  hasBase: boolean): PackagingLayer | undefined {
-  if (!hasBase) return theirs ?? mine;
-  if (same(mine, base)) return theirs;
-  if (same(theirs, base)) return mine;
-  if (!mine || !theirs) return mine ?? theirs;
+function newerLayer(mine: PackagingLayer | undefined, theirs: PackagingLayer | undefined): PackagingLayer | undefined {
+  if (!mine || !theirs) return theirs ?? mine;
   return mine.rev > theirs.rev ? mine : theirs;
 }
 
+function mergeLayer(base: PackagingLayer | undefined, mine: PackagingLayer | undefined, theirs: PackagingLayer | undefined,
+  hasBase: boolean): PackagingLayer | undefined {
+  if (!hasBase) return newerLayer(mine, theirs);
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base)) return mine;
+  if (!mine || !theirs) return mine ?? theirs;
+  return newerLayer(mine, theirs);
+}
+
 function mergeCleared(base: number | undefined, mine: number | undefined, theirs: number | undefined, hasBase: boolean): number | undefined {
-  if (!hasBase) return theirs ?? mine;
-  if (mine === base) return theirs;
-  if (theirs === base) return mine;
-  if (mine === undefined || theirs === undefined) return mine ?? theirs;
+  if (hasBase && mine === base) return theirs;
+  if (hasBase && theirs === base) return mine;
+  if (mine === undefined || theirs === undefined) return theirs ?? mine;
   return Math.max(mine, theirs);
 }
 

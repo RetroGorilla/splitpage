@@ -196,6 +196,26 @@ test("merge: each person's layer merges on its own", () => {
   assert.deepEqual(Object.keys(erased?.layers ?? {}), ["bo"], "a layer erased on one side and untouched on the other goes");
 });
 
+test("merge with no common ancestor: the higher layer rev and cleared value win, and theirs wins a tie", () => {
+  const layer = (rev: number, x: number) => ({ by: "Ada", rev, marks: [pen(x)] });
+  const side = (rev: number, x: number, cleared?: number) => pack({ thumbnails: [thumb("k1", {
+    layers: { ada: layer(rev, x) }, ...(cleared === undefined ? {} : { cleared: { ada: cleared } })
+  })] });
+  const unrelated = pack({ titles: [{ id: "t1", text: "Other" }] });
+  for (const base of [undefined, unrelated]) {
+    const newerMine = (mergePackaging(base, side(8, 0.5, 6), side(3, 0.2, 2)) as Packaging).thumbnails[0];
+    assert.deepEqual(newerMine?.layers.ada, layer(8, 0.5), "my newer marks beat older marks on disk");
+    assert.deepEqual(newerMine?.cleared, { ada: 6 });
+    const newerTheirs = (mergePackaging(base, side(3, 0.2, 2), side(8, 0.5, 6)) as Packaging).thumbnails[0];
+    assert.deepEqual(newerTheirs?.layers.ada, layer(8, 0.5));
+    assert.deepEqual(newerTheirs?.cleared, { ada: 6 });
+    const tie = (mergePackaging(base, side(4, 0.2), side(4, 0.7)) as Packaging).thumbnails[0];
+    assert.deepEqual(tie?.layers.ada, layer(4, 0.7), "a tie goes to theirs");
+    const one = (mergePackaging(base, side(4, 0.2, 1), pack({ thumbnails: [thumb("k1")] })) as Packaging).thumbnails[0];
+    assert.deepEqual([one?.layers.ada, one?.cleared], [layer(4, 0.2), { ada: 1 }], "a layer on one side only is kept");
+  }
+});
+
 test("merge: a clear racing a new mark leaves the new mark showing", () => {
   const base = pack({ thumbnails: [thumb("k1", { layers: { ada: { by: "Ada", rev: 2, marks: [pen()] } } })] });
   const cleared = pack({ thumbnails: [thumb("k1", { layers: { ada: { by: "Ada", rev: 2, marks: [pen()] } }, cleared: { ada: 2 } })] });
