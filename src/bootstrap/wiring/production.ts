@@ -28,6 +28,7 @@ import {
   acceptTagGhost,
   acceptUntaggedMention,
   hideTagGhost,
+  hideTagGhostForScroll,
   hideUntaggedPrompt
 } from "../../features/tags/production-tags.ts";
 import { tagKey } from "../../core/document/tags.ts";
@@ -125,6 +126,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       clearProductionSelection: clearProductionSelection,
       disarmBulkDelete: disarmBulkDelete,
       hideTagGhost: hideTagGhost,
+      hideTagGhostForScroll: hideTagGhostForScroll,
       hideUntaggedPrompt: hideUntaggedPrompt,
       renderProduction: renderProduction,
       bulkDeleteSelected: bulkDeleteSelected,

@@ -95,4 +95,24 @@ key ArrowLeft
 wait document.activeElement === v() && getSelection().isCollapsed && getSelection().anchorOffset === 3
 wait !ghost().classList.contains('is-visible')
 expect clean(v()) === '[umb'
+key End
+press  [umb
+wait ghost().classList.contains('is-visible') && on() === 'umbrella'
+eval window.__top = document.scrollingElement.scrollTop; window.scrollTo(0, window.__top > 200 ? 0 : 400); true
+expect document.scrollingElement.scrollTop !== window.__top
+sleep 100
+expect ghost().classList.contains('is-visible') && on() === 'umbrella'
+key Tab
+expect v().querySelectorAll('[data-tag-cat="prop"]').length === 1 && clean(v()) === '[umb umbrella'
+eval document.querySelector('.wr-flow-visual-close').click(); true
+eval window.__scrolledAt = performance.now(); window.addEventListener('scroll', function () { window.__scrolledAt = performance.now(); }, true); true
+click #btn-split
+wait !W.on() && performance.now() - window.__scrolledAt > 400
+eval window.a1 = [].map.call(document.querySelectorAll('#rows .row .audio-cell .cell-editable'), function (c) { return c; }).sort(function (x, y) { return Math.abs(x.getBoundingClientRect().top - innerHeight / 2) - Math.abs(y.getBoundingClientRect().top - innerHeight / 2); })[0]; a1.focus({ preventScroll: true }); var r = document.createRange(); r.selectNodeContents(a1); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); true
+press  [umb
+wait ghost().classList.contains('is-visible') && on() === 'umbrella'
+eval window.__at = a1.getBoundingClientRect().top; window.scrollBy(0, window.scrollY > 200 ? -120 : 120); true
+expect a1.getBoundingClientRect().top !== window.__at
+sleep 100
+expect !ghost().classList.contains('is-visible')
 quit
