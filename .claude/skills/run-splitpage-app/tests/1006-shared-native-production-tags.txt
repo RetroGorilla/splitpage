@@ -61,4 +61,13 @@ wait Q('.tag-field')===null&&same()&&V('r3').textContent.replace(/​/g,'')==='G
 caret #rows .visual-cell .cell-editable[data-id=r3]
 key ctrl KeyZ
 wait same()&&V('r3').textContent.replace(/​/g,'')==='Grab the mugs'&&!V('r3').querySelector('.tag-anchor')
+eval (function(){var t=V('r1').querySelector('.tag-anchor[data-tag-name=Torch]');V('r1').focus();var r=document.createRange();r.setStart(t.firstChild,2);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()
+click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
+wait Q('.tag-field.is-change .tag-field-kind.is-on[data-tag-cat=prop]')&&Q('.tag-field .tag-field-input').value==='Torch'
+click .tag-field .tag-field-kind[data-tag-cat=gear]
+wait Q('.tag-field')===null&&same()&&V('r1').querySelector('.tag-anchor[data-tag-cat=gear][data-tag-name=Torch]')&&!V('r1').querySelector('.tag-anchor[data-tag-cat=prop]')&&S.read().peer.productionTags.some(t=>t.cat==='gear'&&t.name==='Torch')
+expect V('r1').textContent.replace(/​/g,'')==='Torch here'
+caret #rows .visual-cell .cell-editable[data-id=r1]
+key ctrl KeyZ
+wait same()&&V('r1').querySelector('.tag-anchor[data-tag-cat=prop][data-tag-name=Torch]')&&S.read().peer.productionTags.some(t=>t.cat==='gear'&&t.name==='Torch')
 eval S.leave().ok

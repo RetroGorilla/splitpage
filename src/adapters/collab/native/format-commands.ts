@@ -1,19 +1,20 @@
 import { cueShortcutRange } from "../../../core/text/cues.ts";
-import { cleanMarks, namedTagId, tagNameOf, withTagStack } from "../../../core/text/runs.ts";
-import type { Marks } from "../../../core/text/runs.ts";
+import { cleanMarks, namedTagId, normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
+import type { Marks, Run } from "../../../core/text/runs.ts";
 import { firstReplacementMarks, marksAt, setMark, sliceCell } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
-import { nativeCellView, nativeMarkName, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
-import type { NativeRangeUnits } from "./inline.ts";
-import { planNativeProductionTag, writeNativeTagEntries } from "./registry-commands.ts";
+import { changeTaggedSpan } from "../../../core/production/tag-word.ts";
+import { nativeCellView, nativeItemLength, nativeMarkName, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import type { NativeCellView, NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
+import { planNativeProductionTag, writeAtomicNativeTagEntry, writeNativeTagEntries } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
-import type { NativeLivePiece, NativeRefusal, NativeTextRange } from "./text-commands.ts";
+import { nativeAvailability, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
+import type { NativeLivePiece, NativeRefusal, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export type NativePlainMark = "b" | "i" | "u" | "s" | "hl" | "dir" | "cue";
@@ -36,6 +37,17 @@ export interface NativeVisualLabel {
   readonly name: string;
   readonly words: string;
   readonly prefix?: string;
+  readonly completion?: string | null;
+}
+
+export interface NativeTagChange {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+  readonly depth: number;
+  readonly cat: TagCategoryId;
+  readonly name: string;
+  readonly words: string;
   readonly completion?: string | null;
 }
 
@@ -216,6 +228,149 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
         live.text.delete(end, words.length);
       } else if (plan) plan();
       if (prefix) live.text.delete(live.from, prefix.length);
+    }, script.origin);
+    return RECORD_WRITTEN;
+  });
+}
+
+interface ChangedPiece {
+  readonly piece: NativeLivePiece;
+  readonly from: number;
+  readonly until: number;
+  readonly cleared: ReadonlySet<string>;
+  readonly view: NativeCellView;
+  readonly shown: readonly [number, number];
+}
+
+function keptOf(item: NativeDeltaItem, cleared: ReadonlySet<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(item.attributes ?? {}).filter(([key]) => !cleared.has(key)));
+}
+
+function keptAttributes(items: readonly NativeDeltaItem[], from: number, cleared: ReadonlySet<string>): Record<string, unknown> {
+  let offset = 0;
+  for (const item of items) {
+    offset += nativeItemLength(item);
+    if (offset > from && typeof item.insert === "string") return keptOf(item, cleared);
+  }
+  return {};
+}
+
+function changedItems(items: readonly NativeDeltaItem[], from: number, until: number, cleared: ReadonlySet<string>, key: string,
+  completion: string | null | undefined): NativeDeltaItem[] {
+  const out: NativeDeltaItem[] = [];
+  let offset = 0, named = false;
+  for (const item of items) {
+    const start = offset, end = offset + nativeItemLength(item);
+    offset = end;
+    if (end <= from || start >= until || typeof item.insert !== "string") { out.push(item); continue; }
+    const value = item.insert, attributes = { ...keptOf(item, cleared), [key]: true };
+    if (start < from) out.push({ ...item, insert: value.slice(0, from - start) });
+    if (completion === null) out.push({ ...item, insert: value.slice(Math.max(from, start) - start, Math.min(until, end) - start), attributes });
+    else if (completion !== undefined && !named) { out.push({ ...item, insert: completion, attributes }); named = true; }
+    if (end > until) out.push({ ...item, insert: value.slice(until - start) });
+  }
+  return out;
+}
+
+function changedPieces(script: NativeScript, target: NativeTextTarget, start: number, end: number, removed: string): ChangedPiece[] | null {
+  const pieces = nativeFlowPieces(script, target.beat, false, start, end, target.cell === "visual");
+  if (!pieces) return null;
+  const changed: ChangedPiece[] = [];
+  for (const piece of pieces) {
+    const from = piece.from - piece.start, until = piece.until - piece.start, view = nativeCellView(piece.items);
+    const shown = nativeShownSpan(view, from, until);
+    if (!shown || view.unknown) return null;
+    const cleared = new Set(seenApplications(nativeRangeUnits(piece.items, from, until, null, {}).keys, removed));
+    if (shown[1] > shown[0]) changed.push({ piece, from, until, view, shown, cleared });
+  }
+  return changed;
+}
+
+function readingUnits(runs: readonly Run[]): { readonly unit: string; readonly stack: readonly string[] }[] {
+  return runs.flatMap(run => {
+    if (run.atom) return [{ unit: toHtml([run]), stack: [] }];
+    const plain = toHtml([{ text: "x", marks: withTagStack(run.marks, []) }]);
+    return Array.from({ length: run.text.length }, (_, at) => ({ unit: run.text.charAt(at) + plain, stack: tagStack(run.marks) }));
+  });
+}
+
+// why: tags on exactly the same letters may nest either way in a shared script, as the writers' keys order them; text,
+// other marks, the tags on each letter and the nesting of tags with different extents must match the unshared change
+function sameReading(actual: readonly Run[], wanted: readonly Run[]): boolean {
+  const read = (runs: readonly Run[]) => {
+    const units = readingUnits(runs);
+    const extent = (at: number, id: string) => {
+      let from = at, to = at + 1;
+      while (from > 0 && units[from - 1]?.stack.includes(id)) from--;
+      while (to < units.length && units[to]?.stack.includes(id)) to++;
+      return from + ":" + to;
+    };
+    return units.map(({ unit, stack }, at) => {
+      const groups: string[][] = [];
+      let last = "";
+      for (const id of stack) {
+        const here = extent(at, id);
+        if (here === last) groups.at(-1)?.push(id); else groups.push([id]);
+        last = here;
+      }
+      return JSON.stringify([unit, groups.map(group => group.sort())]);
+    }).join("\n");
+  };
+  return read(actual) === read(wanted);
+}
+
+function readTagChange(value: NativeTagChange) {
+  const { id, start, end, depth, cat, name, words, completion = null } = value;
+  if (typeof id !== "string" || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(depth) ||
+    start < 0 || end <= start || depth < 0 || !tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" ||
+    words.length !== end - start || completion !== null && (typeof completion !== "string" || !completion)) return null;
+  const added = tagChange(namedTagId(cat, name), true), removed = tagChange(id, false);
+  if (!added?.tag || !removed?.tag || added.tag === removed.tag) return null;
+  return { span: { from: start, to: end, depth, id: removed.tag }, cat, name, words, completion, added: added.tag, removed: removed.key };
+}
+
+export function changeNativeTag(script: NativeScript, target: NativeTextTarget, change: NativeTagChange): NativeRecordOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refuseRecord(unavailable);
+  return withNativeCommand(script, () => {
+    const input = copyArgument(() => ({ target: { ...target }, change: { ...change } }));
+    const size = script.sizeRefusal?.(true);
+    if (size) return refuseRecord(size);
+    if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
+    const { beat, cell } = input?.value.target ?? {};
+    if (typeof beat !== "string" || cell !== "visual" && cell !== "narration") return refuseRecord("range");
+    const checked = input && readTagChange(input.value.change);
+    if (!checked) return refuseRecord("value");
+    const { span, cat, name, words, completion, added, removed } = checked;
+    const row = script.reader.row(beat), runs = cell === "visual" ? row?.visual : row?.narration;
+    if (!runs) return refuseRecord("missing");
+    const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
+    const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
+    if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
+    const key = nativeTagKey(script.doc, added);
+    let at = span.from;
+    for (const [index, { piece, from, until, view, shown, cleared }] of pieces.entries()) {
+      const rewritten = completion === null ? null : index === 0 ? completion : undefined;
+      const length = rewritten === null ? shown[1] - shown[0] : rewritten?.length ?? 0;
+      const wanted = normalizeCell([...sliceCell(view.runs, 0, shown[0]), ...sliceCell(expected, at, at + length), ...sliceCell(view.runs, shown[1])]);
+      at += length;
+      if (!sameReading(nativeRunsOf(changedItems(piece.items, from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
+    }
+    const record = planNativeProductionTag(script, cat, name);
+    if (record && typeof record !== "function") return record;
+    script.prepareWrite?.();
+    script.doc.transact(() => {
+      if (record) writeAtomicNativeTagEntry(script, record);
+      if (completion === null) {
+        for (const { piece, cleared } of pieces) {
+          piece.text.format(piece.from, piece.until - piece.from, { ...Object.fromEntries([...cleared].map(old => [old, null])), [key]: true });
+        }
+        return;
+      }
+      for (const { piece } of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
+      const [first] = pieces as [ChangedPiece];
+      first.piece.text.insert(first.piece.from, completion, { ...keptAttributes(first.piece.items, first.from, first.cleared), [key]: true });
+      first.piece.text.delete(first.piece.from + completion.length, first.piece.until - first.piece.from);
     }, script.origin);
     return RECORD_WRITTEN;
   });

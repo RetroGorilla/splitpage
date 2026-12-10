@@ -28,6 +28,7 @@ import type { PreferenceChanges, Preferences } from "../../application/preferenc
 import type { registryCompletion } from "../../core/production/records.ts";
 import type { CellPoints } from "../../core/text/selection.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
+import type { TaggedSpan } from "../../core/production/tag-word.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { TableColumnLayouts } from "../../application/preferences/table-column-layout.ts";
@@ -89,6 +90,16 @@ export interface TagSelectionLabels {
   readonly occurrence: (target: TagOccurrenceTarget, cat: TagCategoryId, name: string) => boolean;
 }
 
+export interface SharedTagChange {
+  readonly text: string;
+  readonly span: TaggedSpan;
+  readonly cat: TagCategoryId;
+  readonly name: string;
+  readonly completion: string | null;
+}
+
+export type SharedTagChangeResult = "written" | "stale" | "refused";
+
 export interface PlainTagPorts {
   readonly panels: Pick<SidePanels, "closeIfOverlayingScript">;
   readonly document: Pick<DocumentReader, "current">;
@@ -99,6 +110,7 @@ export interface PlainTagPorts {
   readonly sharedCommands: SharedCommandGuard;
   readonly shared: () => boolean;
   readonly openShared: (cellEl: HTMLElement) => boolean;
+  readonly changeShared: (cellEl: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
   readonly labels: TagSelectionLabels;
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
@@ -144,6 +156,7 @@ export interface PlainTagControl {
   readonly openCategoryAtCaret: (cellEl: HTMLElement, marks: Marks) => TagCaretRefusal | null;
   readonly openWordAtCaret: (cellEl: HTMLElement) => TagCaretRefusal | null;
   readonly openField: (cellEl: HTMLElement) => TagCaretRefusal | null;
+  readonly openSharedChange: (cellEl: HTMLElement) => TagCaretRefusal | null | undefined;
   readonly chooseCategory: (cat: string | null) => boolean;
   readonly cancelCategory: () => boolean;
   readonly maybeOpen: (e: { inputType?: string; data?: string | null }, cellEl: Element) => void;

@@ -18,6 +18,7 @@ import { documentReader } from "./ports/document.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import type { FindNativeAccess } from "../../features/find/ports.ts";
 import type { FlowWriterPorts } from "../../features/writer/ports.ts";
+import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
 import type { createNativePresenceCarets } from "./native-presence-carets.ts";
 
 interface NativeWriterPaintBinding {
@@ -94,6 +95,7 @@ export interface SharedEditorBackend {
   };
   readonly hasWriterPreview?: (beat: string) => boolean;
   readonly tagVisual?: (cell: Element) => boolean;
+  readonly changeTag?: (cell: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
   readonly bindWriterPaint?: (root: HTMLElement) => NativeWriterPaintBinding | undefined;
   readonly structure?: (intent: DocumentStructureIntent) => CommandOutcome;
   readonly presenceCarets?: ReturnType<typeof createNativePresenceCarets>;
@@ -129,6 +131,10 @@ export function hasNativeWriterPreview(beat: string): boolean {
 
 export function tagNativeVisual(cell: Element): boolean {
   return running?.backend.tagVisual?.(cell) ?? false;
+}
+
+export function changeSharedTag(cell: HTMLElement, change: SharedTagChange): SharedTagChangeResult {
+  return running?.backend.changeTag?.(cell, change) ?? "refused";
 }
 
 export function bindNativeWriterPaint(root: HTMLElement): NativeWriterPaintBinding | undefined {

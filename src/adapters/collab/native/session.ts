@@ -12,7 +12,7 @@ import {
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "./comment-commands.ts";
 import { convertToNativeScript } from "./convert.ts";
 import type { NativeConversionPorts } from "./convert.ts";
-import { formatNativeCue, formatNativeText, labelNativeVisual } from "./format-commands.ts";
+import { changeNativeTag, formatNativeCue, formatNativeText, labelNativeVisual } from "./format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "./heading-commands.ts";
 import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat } from "./insert-commands.ts";
 import { compareNativeOfflineNotice } from "./offline-notice.ts";
@@ -424,6 +424,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     formatText: bind(formatNativeText, adding),
     formatCue: bind(formatNativeCue, adding),
     labelVisual: bind(labelNativeVisual, adding),
+    changeTag: bind(changeNativeTag, adding),
     bulkTagVisual: bind(bulkTagNativeVisual, adding),
     splitRow: bind(splitNativeRow, adding, true, "split"),
     deleteAndSplit: bindCompound(deleteAndSplitNativeRow, "split"),
