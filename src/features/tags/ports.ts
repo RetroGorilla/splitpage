@@ -62,6 +62,7 @@ export interface TagSheetFiles {
 
 export interface TagSheetPorts {
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
+  readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
   readonly columns: TableColumnLayouts;
