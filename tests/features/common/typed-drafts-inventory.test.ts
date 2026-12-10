@@ -51,10 +51,15 @@ const HELPER_BOX: Record<string, string> = {
 };
 const NOT_TEXT = new Set(["checkbox", "radio", "file", "hidden", "range", "color", "button", "submit", "reset", "image"]);
 
+const SHARED_SOURCES: Partial<Record<Feature, readonly string[]>> = {
+  gallery: ["src/features/common/mark-editor.ts"]
+};
+
 function sources(feature: Feature): { name: string; text: string }[] {
   const dir = "src/features/" + feature + "/";
-  return readdirSync(dir).filter(name => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+  const own = readdirSync(dir).filter(name => name.endsWith(".ts") && !name.endsWith(".test.ts"))
     .map(name => ({ name, text: readFileSync(dir + name, "utf8") }));
+  return [...own, ...(SHARED_SOURCES[feature] ?? []).map(path => ({ name: path, text: readFileSync(path, "utf8") }))];
 }
 
 function attribute(attrs: string, name: string): string | null {

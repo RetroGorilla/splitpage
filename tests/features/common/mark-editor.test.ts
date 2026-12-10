@@ -37,7 +37,7 @@ function memory(): MarkToolMemory {
 }
 
 function surfaceOf(w: number, h: number) {
-  return { w, h, family: "sans-serif", measure: recordingContext([]) };
+  return { w, h, family: "sans-serif", ruler: recordingContext([]) };
 }
 
 const frames = new Map<number, FrameRequestCallback>();

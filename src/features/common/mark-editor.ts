@@ -24,7 +24,7 @@ export interface MarkSurface {
   readonly w: number;
   readonly h: number;
   readonly family: string;
-  readonly measure: CanvasRenderingContext2D;
+  readonly ruler: CanvasRenderingContext2D;
 }
 
 export interface MarkEditorElements {
@@ -190,10 +190,10 @@ export function drawText(ctx: CanvasRenderingContext2D, m: LabelMark, W: number,
 export function textBounds(m: LabelMark, surface: MarkSurface): { x: number; y: number; w: number; h: number } {
   const W = surface.w, H = surface.h;
   const px = m.size * W;
-  surface.measure.font = markFont(px, surface.family);
+  surface.ruler.font = markFont(px, surface.family);
   const lines = m.text.split("\n");
   let w = px * 0.5;
-  lines.forEach(function (line) { w = Math.max(w, surface.measure.measureText(line).width); });
+  lines.forEach(function (line) { w = Math.max(w, surface.ruler.measureText(line).width); });
   return { x: m.x * W, y: m.y * H, w: w, h: lines.length * px * TEXT_LINE };
 }
 
@@ -279,7 +279,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
 
   function surface(): MarkSurface {
     if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
-    return { w: (s as Session).w, h: (s as Session).h, family: uiFont(), measure: measureCtx as CanvasRenderingContext2D };
+    return { w: (s as Session).w, h: (s as Session).h, family: uiFont(), ruler: measureCtx as CanvasRenderingContext2D };
   }
 
   function fontsReady() {
