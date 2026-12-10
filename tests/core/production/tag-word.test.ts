@@ -279,3 +279,37 @@ test("a tag can't move inside the same item, and a ruled tag can't keep words th
   assert.equal(changeTaggedSpan(mugs, spanAt(mugs, 6), "t:prop:blue mug", null), null);
   assert.equal(tagChangeBlock(mugs, spanAt(mugs, 6), "t:prop:Mugs", null), null, "letter case alone is fine");
 });
+
+test("a change that would join a touching tag of the same item at the same depth is refused", () => {
+  const hats = [T("see "), T("hat", { tag: "t:prop:hat" }), T("hat", { tag: "t:sound:hat" }), T(" here")];
+  const second = spanAt(hats, 8);
+  assert.deepEqual(second, { from: 7, to: 10, depth: 0, id: "t:sound:hat" });
+  assert.deepEqual(tagChangeBlock(hats, second, "t:prop:hat", null), { reason: "joins", id: "t:prop:hat" });
+  assert.equal(changeTaggedSpan(hats, second, "t:prop:hat", null), null);
+  const before = [T("hat", { tag: "t:sound:hat" }), T("hat", { tag: "t:prop:hat", cmt: ["c1"] })];
+  assert.deepEqual(tagChangeBlock(before, spanAt(before, 1), "t:prop:hat", null), { reason: "joins", id: "t:prop:hat" });
+  const boom = [T("boom", { tag: "t:sound:boom" }), T("hat", { tag: "t:prop:hat" })];
+  assert.deepEqual(tagChangeBlock(boom, spanAt(boom, 1), "t:prop:hat", "hat"), { reason: "joins", id: "t:prop:hat" });
+  assert.equal(changeTaggedSpan(boom, spanAt(boom, 1), "t:prop:hat", "hat"), null);
+  const apart = [T("hat", { tag: "t:sound:hat" }), T(" "), T("hat", { tag: "t:prop:hat" })];
+  assert.equal(tagChangeBlock(apart, spanAt(apart, 1), "t:prop:hat", null), null, "a space between them keeps them apart");
+});
+
+test("a rewrite is refused unless the words it leaves match the target item's name", () => {
+  const cell = [T("the "), T("cap", { tag: "t:sound:clink" }), T(" now")];
+  const span = spanAt(cell, 5);
+  assert.deepEqual(tagChangeBlock(cell, span, "t:prop:blue mug", "red cap"), { reason: "words" });
+  assert.equal(changeTaggedSpan(cell, span, "t:prop:blue mug", "red cap"), null);
+  assert.deepEqual(tagChangeBlock(cell, span, "t:prop:blue mug", ""), { reason: "words" });
+  assert.equal(changeTaggedSpan(cell, span, "t:prop:blue mug", ""), null);
+  const zw = "blue" + String.fromCharCode(0x200b) + " mug";
+  assert.deepEqual(tagChangeBlock(cell, span, "t:prop:" + zw, zw), { reason: "words" }, "cleaning would leave words unequal to the name");
+  assert.equal(changeTaggedSpan(cell, span, "t:prop:" + zw, zw), null);
+  assert.equal(projection(change(cell, span, "t:prop:blue mug", "blue mug")), "the blue mug now");
+});
+
+test("the same item is found by category and folded name, not only the exact id", () => {
+  const cell = [T("hear "), stacked("Maya", ["t:sound:maya", "t:cast:Maya"]), stacked(" sighs", ["t:sound:maya"])];
+  assert.deepEqual(tagChangeBlock(cell, spanAt(cell, 6), "t:sound:Maya", null), { reason: "same-item", id: "t:sound:Maya" });
+  assert.equal(changeTaggedSpan(cell, spanAt(cell, 6), "t:sound:Maya", null), null);
+});

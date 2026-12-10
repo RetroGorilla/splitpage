@@ -325,6 +325,7 @@ function blockText(block: TagChangeBlock): string {
   if (!("id" in block)) return block.reason === "stale" ? "no longer matches the script" : "would make the words differ from the item's name";
   const label = tagCategory(tagNameOf(block.id)?.cat)?.label ?? "";
   if (block.reason === "same-item") return "would put it inside the same " + label + " item";
+  if (block.reason === "joins") return "would join the " + label + " tag next to it";
   return "would change the " + label + (block.reason === "around" ? " around it" : " inside it");
 }
 

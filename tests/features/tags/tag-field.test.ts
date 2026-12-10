@@ -344,7 +344,7 @@ test("inside a ruled tag the categories that would rewrite are greyed out and sk
 
 const rich = createRichText({ DOMParser: win.DOMParser, images: { known: () => null, fromDataUrl: () => null }, ids: { id: () => "unused", docId: () => "unused" } });
 
-function controller(html: string, others = 0, field = "visualText", shared = false, openShared: (cell: HTMLElement) => boolean = () => false, writer = false, box = false) {
+function controller(html: string, others = 0, field = "visualText", shared = false, openShared: (cell: HTMLElement) => boolean = () => false, writer = false, box = false, items: readonly string[] = []) {
   win.document.body.innerHTML = (writer
     ? '<div id="writer-doc"><span class="wr-beat" data-field="audioText" data-id="r1" contenteditable="true">' + html + "</span></div>"
     : box ? '<div class="wr-flow-visual-box"><div class="wr-flow-visual-text" data-field="visualText" data-id="r1" contenteditable="true">' + html + "</div></div>"
@@ -356,7 +356,7 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
   const notices = fakeNotices();
   const labels = fakeTagSelectionLabels(others);
   const text = fakeTextServices(win.document).text;
-  const entries = [{ cat: { id: "prop" }, name: "blue mug", mentions: [1, 2, 3] }];
+  const entries = [{ cat: { id: "prop" }, name: "blue mug", mentions: [1, 2, 3] }, ...items.map(name => ({ cat: { id: "prop" }, name, mentions: [1] }))];
   const ports: PlainTagPorts = {
     panels: fakeSidePanels().sidePanels,
     document: fakeDocument(null).document,
@@ -1136,6 +1136,33 @@ test("a tag inside the same item is greyed out, and a refused change leaves the 
     assert.equal(h.control.openField(h.cell), null);
     type(fieldInput(), "zzz");
     assert.equal(win.document.querySelector(".tag-field-chip.is-picked")?.getAttribute("data-tag-cat"), "prop", "the refused category is not remembered");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("a change that would join a touching tag is greyed out by the buttons, the item rows and the New row", options, () => {
+  const h = controller("see " + tagHtml("prop", "hat", "hat") + tagHtml("sound", "hat", "hat") + " here", 0, "visualText", false, () => false, false, false, ["hat"]);
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelectorAll(".tag-anchor")[1] as HTMLElement).firstChild as Node, 1);
+    assert.equal(h.control.openAtCaret(h.cell, {}), null);
+    assert.deepEqual(changeField(), { cat: "sound", name: "hat" });
+    const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
+    assert.ok(prop.classList.contains("is-blocked"));
+    assert.equal(prop.title, "This would join the Prop tag next to it.");
+    prop.click();
+    assert.equal(h.changes.length, 0);
+    type(fieldInput(), "hat");
+    const row = Array.from(win.document.querySelectorAll<HTMLElement>(".tag-field-row")).find(r => /hat/.test(r.textContent ?? "") && /Prop/.test(r.textContent ?? ""));
+    assert.ok(row?.classList.contains("is-blocked"));
+    row?.click();
+    assert.equal(h.changes.length, 0);
+    type(fieldInput(), "HAT");
+    (win.document.querySelector('.tag-field-chip[data-tag-cat="prop"]') as HTMLElement).click();
+    press(fieldInput(), "Enter");
+    assert.equal(h.changes.length, 0, "no route joins the two tags");
+    assert.ok(win.document.querySelector(".tag-field"), "the field stays open");
   } finally {
     h.control.dispose();
   }

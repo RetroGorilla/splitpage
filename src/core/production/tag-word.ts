@@ -122,20 +122,45 @@ export function taggedSpanCovering(cell: readonly Run[], from: number, to: numbe
 }
 
 export type TagChangeBlock =
-  | { readonly reason: "around" | "inside" | "same-item"; readonly id: string }
+  | { readonly reason: "around" | "inside" | "same-item" | "joins"; readonly id: string }
   | { readonly reason: "stale" | "words" };
+
+function sameItem(id: string | undefined, toId: string): boolean {
+  if (id === undefined) return false;
+  if (id === toId) return true;
+  const a = tagNameOf(id);
+  const b = tagNameOf(toId);
+  return !!a && !!b && a.cat === b.cat && foldedName(a.name) === foldedName(b.name);
+}
+
+function joinsNeighbour(chars: readonly Char[], span: TaggedSpan, toId: string): string | null {
+  const above = stackAt(chars, span.from).slice(0, span.depth);
+  for (const at of [span.from - 1, span.to]) {
+    if (at < 0 || at >= chars.length) continue;
+    const stack = stackAt(chars, at);
+    const id = stack[span.depth];
+    if (sameItem(id, toId) && id !== undefined && above.every((outer, depth) => stack[depth] === outer)) return id;
+  }
+  return null;
+}
 
 function blockIn(chars: readonly Char[], span: TaggedSpan, toId: string, name: string | null): TagChangeBlock | null {
   const found = spanOf(chars, span.from, span.depth);
   if (!found || found.id !== span.id || found.from !== span.from || found.to !== span.to) return { reason: "stale" };
   for (let i = span.from; i < span.to; i++) {
-    if (stackAt(chars, i).some((id, depth) => id === toId && depth !== span.depth)) return { reason: "same-item", id: toId };
+    if (stackAt(chars, i).some((id, depth) => depth !== span.depth && sameItem(id, toId))) return { reason: "same-item", id: toId };
   }
+  const joined = joinsNeighbour(chars, span, toId);
+  if (joined !== null) return { reason: "joins", id: joined };
+  const target = tagNameOf(toId);
   if (name === null) {
-    const target = tagNameOf(toId);
     const words = projection(implode(chars.slice(span.from, span.to)));
     return target && tagPickOutcome(words, target.cat, target.name) === "rewrite" ? { reason: "words" } : null;
   }
+  const before = projection(implode(chars));
+  const after = projection(replaceText(implode(chars), span.from, span.to, name));
+  const words = after.slice(span.from, after.length - (before.length - span.to));
+  if (!target || !words || tagPickOutcome(words, target.cat, target.name) === "rewrite") return { reason: "words" };
   const around = stackAt(chars, span.from).slice(0, span.depth).find(id => isRuledTagCategory(tagNameOf(id)?.cat));
   if (around !== undefined) return { reason: "around", id: around };
   for (let i = span.from; i < span.to; i++) {

@@ -805,6 +805,21 @@ test("a rewrite inside a comment that runs past the tag keeps the comment over t
   assert.equal(currentDocument().rows[0].audioText, before);
 });
 
+test("a change that would join a touching tag of the same item is greyed out and leaves the script as it was", () => {
+  const cell = changeFixture("visualText", "see " + tagSpan("prop", "hat", "hat") + '<span class="cmt-anchor" data-cmt="c1">' + tagSpan("sound", "hat", "hat") + "</span> here");
+  const before = currentDocument().rows[0].visualText;
+  const steps = undoOwner().sizes();
+  caret(cell, cell.querySelectorAll(".tag-anchor")[1].firstChild, 1);
+  cell.closest(".field-wrap").querySelector(".tb-tag").click();
+  assert.deepEqual(changeShown(), { cat: "sound", name: "hat" });
+  const prop = document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]');
+  assert.ok(prop.classList.contains("is-blocked"));
+  prop.click();
+  assert.equal(currentDocument().rows[0].visualText, before);
+  assert.deepEqual(undoOwner().sizes(), steps);
+  press(fieldInput(), "Escape");
+});
+
 test("Enter on the current category and Esc leave the script and the undo list as they were", () => {
   const cell = changeFixture("visualText", "see " + tagSpan("prop", "lamp", "lamp") + " here");
   const before = currentDocument().rows[0].visualText;
