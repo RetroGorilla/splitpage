@@ -10,7 +10,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { ROOT_CLICK_ORDER, ROOT_MOUSEDOWN_ORDER, createRootRouter } from "../../features/routing/root-router.ts";
 import type { RootClickSlot, RootMouseDownSlot, RootRoute } from "../../features/routing/root-router.ts";
 import { createCellEditing } from "../../application/editing/cell-editing.ts";
-import { wholeFieldText } from "./ports/editing.ts";
+import { undoControl, wholeFieldText } from "./ports/editing.ts";
 import { capabilities, entryCapabilities } from "./ports/capabilities.ts";
 import { caretTextOffset, placeCaretAtTextOffset } from "../../features/common/caret.ts";
 import { createCellPage, isDraftBox, isScriptCell } from "../../features/editing/cell-page.ts";
@@ -641,7 +641,10 @@ export function mountTitlesFeature(): ReturnType<typeof mountTitleRoutes> {
           const doc = liveDocument.current();
           return doc ? doc.title || "" : null;
         },
-        pageTitle: syncPageTitle
+        pageTitle: syncPageTitle,
+        undo: undoControl,
+        gesture: undoGesture,
+        step: function (dir) { undoRoutes.owner()?.step(dir); }
       }
     });
   });

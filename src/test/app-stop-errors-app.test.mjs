@@ -148,7 +148,13 @@ test("two throwing disposers are both reported, each cuts only its own feature s
     "document mouseup/B": 1,
     "window dragover/B": 1,
     "#doc-title input/B": 1,
-    "#writer-title input/B": 1
+    "#writer-title input/B": 1,
+    "#doc-title keydown/B": 1,
+    "#writer-title keydown/B": 1,
+    "#doc-title beforeinput/B": 1,
+    "#writer-title beforeinput/B": 1,
+    "#doc-title blur/B": 1,
+    "#writer-title blur/B": 1
   }, "only the listeners of the two disposers that threw survive");
 
   const wiring = await rewireApp();
