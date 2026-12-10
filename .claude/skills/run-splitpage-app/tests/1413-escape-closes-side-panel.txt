@@ -142,3 +142,19 @@ wait !shown('findbar')
 expect shown('comments-panel')
 key Escape
 wait !shown('comments-panel')
+
+# --- typed text in a panel's form is never lost to Escape ---
+jsclick #btn-broll
+wait shown('broll-panel') && settled()
+eval (function(){var b=document.getElementById('broll-add-input');b.focus();b.value='Park';b.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'Park'}));return true;})()
+key Escape
+expect shown('broll-panel') && document.getElementById('broll-add-input').value === 'Park'
+eval (function(){var b=document.getElementById('broll-add-input');b.value='';b.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));return true;})()
+key Escape
+wait !shown('broll-panel')
+
+jsclick #btn-gear
+wait shown('gear-panel') && settled()
+eval (function(){var b=document.getElementById('gear-quickadd-input');b.focus();b.value='Drone';b.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'Drone'}));return true;})()
+key Escape
+expect shown('gear-panel') && document.getElementById('gear-quickadd-input').value === 'Drone'

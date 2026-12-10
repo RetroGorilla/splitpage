@@ -14,11 +14,11 @@ function install() {
   return owner;
 }
 
-test("overlay app: six registrations retain order, phase and multiplicity through disposal and remount", () => {
+test("overlay app: seven registrations retain order, phase and multiplicity through disposal and remount", () => {
   mountOverlayFeature().dispose();
   const order = [];
   const records = [
-    ["document", document, ["mousedown/C", "focusin/B"]],
+    ["document", document, ["mousedown/C", "focusout/B", "focusin/B"]],
     ["toolbar", document.querySelector(".toolbar"), ["mousedown/B"]],
     ["window", window, ["keydown/B", "keydown/B"]],
     ["writer-bar", document.querySelector(".writer-bar"), ["mousedown/B"]]
@@ -45,7 +45,7 @@ test("overlay app: six registrations retain order, phase and multiplicity throug
   let owner;
   try {
     owner = install();
-    const expectedOrder = ["document:mousedown/C", "toolbar:mousedown/B", "window:keydown/B", "writer-bar:mousedown/B", "document:focusin/B", "window:keydown/B"];
+    const expectedOrder = ["document:mousedown/C", "toolbar:mousedown/B", "window:keydown/B", "document:focusout/B", "writer-bar:mousedown/B", "document:focusin/B", "window:keydown/B"];
     assert.deepEqual(order, expectedOrder);
     for (const r of records) { assert.deepEqual(r.added, r.expected, r.id); assert.equal(r.active.length, r.expected.length, r.id); }
     owner.dispose(); owner.dispose();

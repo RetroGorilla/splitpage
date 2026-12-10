@@ -464,3 +464,26 @@ test("overlay: beside the Writer one Escape closes the panel and the next closes
     assert.deepEqual(h.calls, ["writer"]);
   } finally { owner.dispose(); h.win.close(); }
 });
+
+test("overlay: Escape from a panel field that holds typed text and did not use the press keeps the panel open", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    for (const id of SIDE_PANELS) {
+      h.el(id).insertAdjacentHTML("beforeend", '<input class="add"><textarea class="note"></textarea><div class="reply" contenteditable="true" tabindex="0"></div>');
+      h.el(id).hidden = false;
+      const fields = [h.el(id).querySelector("input.add"), h.el(id).querySelector("textarea.note"), h.el(id).querySelector(".reply")] as HTMLElement[];
+      for (const field of fields) {
+        if (field.matches("input, textarea")) (field as HTMLInputElement).value = "Park"; else field.textContent = "First";
+        field.focus();
+        h.fire(field, "keydown", "Escape");
+        assert.deepEqual(h.calls, [], id + " " + field.className);
+        assert.equal(h.el(id).hidden, false, id + " " + field.className);
+        if (field.matches("input, textarea")) (field as HTMLInputElement).value = "  "; else field.textContent = "";
+      }
+      h.fire(fields[0] as HTMLElement, "keydown", "Escape");
+      assert.deepEqual(h.calls, ["close:" + id], id + " with the field empty");
+      h.calls.length = 0;
+    }
+  } finally { owner.dispose(); h.win.close(); }
+});

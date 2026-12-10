@@ -63,6 +63,13 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
     selection?.addRange(spot.range);
   }
   life.release(() => { scriptSpot = null; });
+  function holdsTypedText(panel: HTMLElement, target: EventTarget | null): boolean {
+    const field = target as HTMLElement | null;
+    if (!field || typeof field.nodeType !== "number" || !panel.contains(field)) return false;
+    if (field.matches?.("input, textarea")) return (field as HTMLInputElement).value.trim() !== "";
+    const box = field.closest?.('[contenteditable="true"], [contenteditable=""]');
+    return !!box && panel.contains(box) && (box.textContent ?? "").trim() !== "";
+  }
   listen(doc, "mousedown", function (e) {
     if (!e.target?.closest?.(".row-menu-wrap")) ports.closeRowMenus();
   }, true);
@@ -87,7 +94,8 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
           screen: ports.screen(),
           used: e.defaultPrevented,
           composing: e.isComposing,
-          nearerOpen: ports.findOpen() || doc.getElementById("tagging-help")?.hidden === false || !!e.target?.closest?.(".toast")
+          nearerOpen: ports.findOpen() || doc.getElementById("tagging-help")?.hidden === false || !!e.target?.closest?.(".toast") ||
+            holdsTypedText(panel, e.target)
         })) return;
         e.preventDefault();
         const fromPanel = panel.contains(doc.activeElement);
