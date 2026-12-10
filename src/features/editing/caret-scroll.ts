@@ -10,9 +10,13 @@ export interface CaretRect extends CaretEdges {
 
 const CARET_MARGIN = 32;
 
-export function caretScrollAmount(caret: CaretRect, cell: () => CaretEdges, viewHeight: number): number {
+export function caretScrollAmount(caret: CaretRect, cell: () => CaretEdges, viewHeight: number, chrome: () => number): number {
   const box = caret.width || caret.height ? caret : cell();
-  const top = CARET_MARGIN, bottom = viewHeight - CARET_MARGIN;
+  const middle = viewHeight / 2, bottom = viewHeight - CARET_MARGIN;
+  // why: chrome over the top counts for at most half the window, so only a box that can reach
+  // the upper half once its bottom is in view needs it measured
+  const reach = box.top - Math.max(0, box.bottom - bottom);
+  const top = CARET_MARGIN + (reach < middle ? Math.min(Math.max(0, chrome()), Math.max(0, middle - CARET_MARGIN)) : 0);
   const above = box.top < top, below = box.bottom > bottom;
   if (above === below) return 0;
   // why: a box taller than the room shows its near edge, as scrollIntoView's "nearest" does,

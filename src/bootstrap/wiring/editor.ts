@@ -245,28 +245,52 @@ function nearestScrollAncestor(el: Element): Element {
   return document.scrollingElement || document.documentElement;
 }
 
-let caretScroll: { readonly scroller: Element; readonly top: number } | null = null;
+function pageScroller(): Element {
+  return document.scrollingElement || document.documentElement;
+}
+
+function chromeBottom(): number {
+  return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+}
+
+let caretScroll: { readonly scroller: Element; readonly top: number; readonly left: number; readonly frame: number } | null = null;
+
+function forgetCaretScroll(): void {
+  const kept = caretScroll;
+  caretScroll = null;
+  if (kept) window.cancelAnimationFrame(kept.frame);
+}
 
 function keepCaretInView(cellEl: Element): void {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return;
-  const delta = caretScrollAmount(sel.getRangeAt(0).getBoundingClientRect(), () => cellEl.getBoundingClientRect(), window.innerHeight);
-  if (!delta) return;
+  const caret = sel.getRangeAt(0).getBoundingClientRect();
+  let cellBox: DOMRect | null = null;
+  let chrome: number | null = null;
+  const cell = (): DOMRect => cellBox ??= cellEl.getBoundingClientRect();
+  const underChrome = caretScrollAmount(caret, cell, window.innerHeight, () => chrome ??= chromeBottom());
+  const plain = chrome === null ? underChrome : caretScrollAmount(caret, cell, window.innerHeight, () => 0);
+  if (!underChrome && !plain) return;
   const scroller = nearestScrollAncestor(cellEl);
+  // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own margins, as before
+  const delta = scroller === pageScroller() ? underChrome : plain;
+  if (!delta) return;
   const before = scroller.scrollTop;
   // why: an instant scroll is done before the typed list is placed and is reported as one scroll event,
   // which scrolledToCaret can tell from a scroll the person makes
   scroller.scrollBy({ top: delta, behavior: "instant" });
-  if (scroller.scrollTop !== before) caretScroll = { scroller, top: scroller.scrollTop };
+  if (scroller.scrollTop === before) return;
+  forgetCaretScroll();
+  // why: scroll events are dispatched before animation frame callbacks, so an unclaimed record ends with its frame
+  const frame = window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
+  caretScroll = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft, frame };
 }
 
 export function scrolledToCaret(scrolled: EventTarget | null): boolean {
   const kept = caretScroll;
-  if (!kept) return false;
-  const page = kept.scroller === (document.scrollingElement || document.documentElement);
-  if (scrolled !== (page ? document : kept.scroller)) return false;
-  caretScroll = null;
-  return kept.scroller.scrollTop === kept.top;
+  if (!kept || scrolled !== (kept.scroller === pageScroller() ? document : kept.scroller)) return false;
+  forgetCaretScroll();
+  return kept.scroller.scrollTop === kept.top && kept.scroller.scrollLeft === kept.left;
 }
 
 function onDraftUndoKey(e: KeyboardEvent, box: Element): boolean {
@@ -299,7 +323,7 @@ const editorToolbarPorts: EditorToolbarPorts = {
 };
 
 const caretToolbarPorts: CaretToolbarPorts = {
-  chromeBottom: function () { return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0; },
+  chromeBottom: chromeBottom,
   narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; },
   typedListOpen: function () { return !!tagGhost; }
 };
@@ -546,7 +570,7 @@ function notAttachableText(names: readonly string[]): string {
 export function mountRowsEditingFeature(): ReturnType<typeof mountRowsEditor> {
   return rowsEditor.replace(function () {
     return mountRowsEditor({ window: window, rows: document.getElementById("rows") as Element, addBar: document.querySelector(".add-row-bar"), ports: rowsEditorPorts });
-  });
+  }, () => [() => forgetCaretScroll]);
 }
 
 export const stopRowsEditingFeature = rowsEditor.stop;

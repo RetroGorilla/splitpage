@@ -398,9 +398,11 @@ session's reconciliation (invariant #18) — one undo entry. A cell still holdin
 
 `keepCaretInView(cellEl)` is a near-always-no-op scroll (only fires outside a
 32px viewport margin), and then moves only until the caret sits on the margin
-(`caretScrollAmount` in `src/features/editing/caret-scroll.ts`). It scrolls at
-once, so the typed tag list is placed after it, and `scrolledToCaret` lets that
-list ignore this one scroll while any other scroll still closes it.
+(`caretScrollAmount` in `src/features/editing/caret-scroll.ts`). When the page
+scrolls, the top margin starts 32px under the sticky top bar (`chromeBottom`).
+It scrolls at once, so the typed tag list is placed after it, and
+`scrolledToCaret` lets that list ignore this one scroll, within its frame, while
+any other scroll still closes it.
 **Scroll to the caret's own rect, never the cell's**
 — `scrollIntoView({block:"center"})` centres the *element*, which can leave
 the caret off-screen on a cell taller than the viewport. Walks the nearest

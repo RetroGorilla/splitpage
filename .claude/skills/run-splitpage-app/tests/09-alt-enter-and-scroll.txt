@@ -119,4 +119,24 @@ eval scroller().scrollTop -= 60; true
 sleep 300
 expect !ghost().classList.contains('is-visible')
 
+# --- at the top edge the caret comes out below the top bar, not behind it ---
+# The top bar stays over the top of the page, so the top margin is 32 px
+# under its bottom. The row-1 checks above scroll to 0 and could not show it.
+eval window.topCell=function(){return document.querySelector('#rows .cell-editable[data-id="r14"][data-field="visualText"]');}; window.barBottom=function(){return document.querySelector('.topbar').getBoundingClientRect().bottom;}; window.atCaret=function(){var c=caretBox();return document.elementFromPoint(c.left+1,(c.top+c.bottom)/2);}; true
+eval (function(){var c=topCell();c.focus();var r=document.createRange();r.selectNodeContents(c);r.collapse(false);var s=getSelection();s.removeAllRanges();s.addRange(r);return true;})()
+press  ^
+sleep 300
+eval (function(){var s=scroller();s.scrollTop+=caretBox().top-10;return {top:caretBox().top,bar:barBottom()};})()
+sleep 300
+eval window.edgeTop=scroller().scrollTop; [caretBox().top, barBottom(), atCaret() && atCaret().closest('.topbar') !== null]
+expect Math.abs(caretBox().top - 10) < 1 && barBottom() > 40
+press A
+sleep 400
+eval [edgeTop - scroller().scrollTop, caretBox().top, barBottom(), atCaret() && (atCaret().className || atCaret().tagName)]
+expect ghost().classList.contains('is-visible')
+expect caretBox().top >= barBottom()
+expect Math.abs(caretBox().top - (barBottom() + 32)) < 1
+expect atCaret() !== null && atCaret().closest('.topbar') === null
+expect (function(){var c=caretBox(),g=ghost().getBoundingClientRect();return Math.abs(g.top-(c.bottom+4))<1||Math.abs(g.bottom-(c.top-4))<1;})()
+
 quit
