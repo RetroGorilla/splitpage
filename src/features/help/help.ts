@@ -86,7 +86,7 @@ function injectTaggingHelpGuideLink() {
   a.textContent = "Open the full guide";
   listeners.push(addListener(a, "click", function (e) {
     e.preventDefault();
-    openHelp("help-tagging-and-the-production-breakdown");
+    openHelp("help-tagging-and-breakdown");
   }));
   wrap.appendChild(a);
   body.appendChild(wrap);
@@ -106,32 +106,32 @@ const TOUR_STEPS: HelpTourStep[] = [
     selector: "#rows .row:first-of-type",
     title: "Two columns",
     body: "The left column is what the viewer sees. The right is what gets said out loud.",
-    slug: "help-tagging-and-the-production-breakdown"
+    slug: "help-write-a-script"
   },
   {
     selector: ".visual-cell .cell-editable",
     title: "Tag shortcuts",
     body: "Type [prop], {location}, ^cast^, ~vfx~, |sfx| or <gear> in a visual note and the closing character makes the tag.",
-    slug: "help-tagging-and-the-production-breakdown",
+    slug: "help-tagging-and-breakdown",
     showTaggingHelp: true
   },
   {
     selector: "#btn-comments",
     title: "Leave a comment",
     body: "Select some text in the script, then Comment — it stays anchored to that exact phrase.",
-    slug: "help-writing-and-planning"
+    slug: "help-comment-and-review"
   },
   {
     selector: "#btn-save",
     title: "Save",
     body: "Save writes a Markdown file by default — readable anywhere a document opens.",
-    slug: "help-reopening-a-saved-project"
+    slug: "help-saving-your-script"
   },
   {
     selector: "#btn-command",
     title: "Present",
     body: "Search runs any command. Present opens the teleprompter, with Follow My Voice to scroll it as you read aloud.",
-    slug: "help-writing-and-planning"
+    slug: "help-presenting"
   }
 ];
 
@@ -280,6 +280,7 @@ export function startHelp(given: HelpPorts): HelpMount {
   (function wireHelpModal() {
     const modal = document.getElementById("help-modal");
     const toc = document.getElementById("help-toc");
+    const body = document.getElementById("help-body");
     if (!modal) return;
 
     const closeBtn = document.getElementById("help-close");
@@ -289,14 +290,14 @@ export function startHelp(given: HelpPorts): HelpMount {
       if ((e.target as HTMLElement).id === "help-modal") closeHelp();
     }));
 
-    if (toc) {
-      listeners.push(addListener(toc, "click", function (e) {
-        const a = (e.target as HTMLElement).closest('a[href^="#"]');
-        if (!a) return;
-        e.preventDefault();
-        scrollHelpTo((a.getAttribute("href") as string).slice(1));
-      }));
-    }
+    const onAnchorClick = function (e: Event) {
+      const a = (e.target as HTMLElement).closest('a[href^="#"]');
+      if (!a) return;
+      e.preventDefault();
+      scrollHelpTo((a.getAttribute("href") as string).slice(1));
+    };
+    if (toc) listeners.push(addListener(toc, "click", onAnchorClick));
+    if (body) listeners.push(addListener(body, "click", onAnchorClick));
 
     listeners.push(addListener(window, "keydown", function (e) {
       if ((e as KeyboardEvent).key === "Escape" && !modal.hidden) { e.preventDefault(); closeHelp(); }
