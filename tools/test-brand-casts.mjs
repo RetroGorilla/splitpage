@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BRAND_HOME, BRAND_PRODUCER, brandForgeries } from "./brand-casts.mjs";
+import { importsOf } from "./code-map.mjs";
 import { REPO } from "./source-scan.mjs";
 import { compileFixtures } from "./ts-fixtures.mjs";
 import { typecheck } from "./typecheck.mjs";
@@ -253,7 +254,12 @@ try {
   put("tsconfig.one.json", JSON.stringify({ compilerOptions: options, include: ["types/*.d.ts", "src/core/**/*.ts"] }));
   put("tsconfig.two.json", JSON.stringify({ compilerOptions: options, include: ["types/*.d.ts", "src/use/**/*.ts"] }));
   put("types/json.d.ts", readFileSync(join(REPO, "types/json.d.ts"), "utf8"));
-  put(BRAND_HOME, readFileSync(join(REPO, BRAND_HOME), "utf8"));
+  const closure = new Set([BRAND_HOME]);
+  for (const path of closure) {
+    const text = readFileSync(join(REPO, path), "utf8");
+    put(path, text);
+    for (const dep of importsOf(path, text)) if (dep !== BRAND_PRODUCER) closure.add(dep);
+  }
   put(BRAND_PRODUCER, [
     'import type { ValidatedDocument } from "./document/validated.ts";',
     "export function migrateRows(raw: unknown): ValidatedDocument { return raw as ValidatedDocument; }",

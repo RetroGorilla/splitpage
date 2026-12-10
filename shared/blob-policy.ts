@@ -36,6 +36,14 @@ function refsInHtml(html: unknown, add: (sha: unknown) => void) {
 }
 
 function refsIn(state: unknown) {
+  return collectRefs(state, true);
+}
+
+function scriptRefsIn(state: unknown) {
+  return collectRefs(state, false);
+}
+
+function collectRefs(state: unknown, packaging: boolean) {
   const out: string[] = [];
   const seen: Record<string, true | undefined> = Object.create(null);
   function add(sha: unknown) {
@@ -68,6 +76,12 @@ function refsIn(state: unknown) {
     (Array.isArray((c as BlobPolicyFields).replies) ? (c as BlobPolicyFields).replies as unknown[] : []).forEach(function (rep) {
       if (rep && typeof rep === "object") refsInHtml((rep as BlobPolicyFields).body, add);
     });
+  });
+  const pack = packaging ? (state as BlobPolicyFields).packaging : null;
+  const thumbnails: unknown[] = pack && typeof pack === "object" && Array.isArray((pack as BlobPolicyFields).thumbnails)
+    ? (pack as BlobPolicyFields).thumbnails as unknown[] : [];
+  thumbnails.forEach(function (t) {
+    if (t && typeof t === "object") addRecord((t as BlobPolicyFields).imageRef);
   });
   return out;
 }
@@ -207,5 +221,6 @@ export {
   isSha256Hex,
   normalizeImageRef,
   refsIn,
+  scriptRefsIn,
   sniffImageMime
 };

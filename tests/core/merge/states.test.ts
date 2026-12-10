@@ -39,20 +39,27 @@ function doc(over?: Partial<MergeDoc>): ValidatedDocument {
   }, over || {}));
 }
 
+const PIC = { sha256: "a".repeat(64), width: 1280, height: 720, mime: "image/png" };
+const packed = (name: string, titles: { id: string; text: string }[]) => ({
+  thumbnails: [{ id: "k1", imageRef: PIC, name: name, note: "", layers: {} }], titles: titles, pairs: []
+});
+
+const ABSENT = ["sections", "packaging"];
+
 const shot = { id: "b1", name: "Gulls", desc: "", status: "unshot", reshoot: false, notes: "", owner: "", audioRef: "", location: "", props: [], origin: "list" };
 const kettle = { id: "t_kettle", cat: "prop", name: "Kettle", owner: "", notes: "", status: "needed" };
 
 function everyField() {
   const scenes = [{ id: "s1", name: "Opening", firstSceneId: "r1" }];
-  const base = doc({ sections: scenes });
+  const base = doc({ sections: scenes, packaging: packed("Base", []) });
   const mine = doc({
-    sections: scenes,
+    sections: scenes, packaging: packed("Mine", []),
     title: "Mine title", docId: DOC_MINE, rows: [row("r1", ONE_M, { updatedBy: "Mine" })], comments: [cm("cM")],
     people: [{ id: "p1", name: "Sam" }], productionTags: [kettle], wordsPerMinute: 180, rev: 9, lastEditedBy: "Mine", lastEditedAt: NEW,
     personColors: { Sam: "#CBA1FA" }, targetSeconds: 420
   });
   const theirs = doc({
-    sections: scenes,
+    sections: scenes, packaging: packed("Base", [{ id: "t1", text: "Theirs" }]),
     rows: [row("r1", ONE_T, { updatedBy: "Theirs" })], people: [{ id: "p2", name: "Ada" }], brollShots: [shot],
     rev: 6, lastEditedBy: "Theirs", lastEditedAt: NEW, schema: SCHEMA_VERSION + 1
   });
@@ -88,17 +95,18 @@ test("every strategy merges its field, in the table's order", () => {
     targetSeconds: 420,
     sections: [{ id: "s1", name: "Opening", firstSceneId: "r1" }],
     paragraphsDecided: true,
+    packaging: packed("Mine", [{ id: "t1", text: "Theirs" }]),
     schema: SCHEMA_VERSION
   });
   assert.deepEqual(r.conflicts, []);
   assert.deepEqual(r.stats, { rowsFromThem: 0, rowsFromMe: 1, rowsAddedByMe: 0, rowsAddedByThem: 0 });
 });
 
-test("person colours, target length, sections and paragraph decisions that no side has leave no key behind", () => {
+test("person colours, target length, sections, paragraph decisions and packaging that no side has leave no key behind", () => {
   const strip = (d: ValidatedDocument) => { delete d.personColors; delete d.targetSeconds; delete d.paragraphsDecided; return d; };
   const { decode } = fakeDecoder(CELLS);
   const r = mergeStateFields(strip(doc()), strip(doc()), strip(doc()), fakePorts(decode));
-  assert.deepEqual(Object.keys(r.merged), STATE_FIELDS.map((f) => f.key).filter((k) => !["personColors", "targetSeconds", "sections", "paragraphsDecided"].includes(k)));
+  assert.deepEqual(Object.keys(r.merged), STATE_FIELDS.map((f) => f.key).filter((k) => !["personColors", "targetSeconds", "sections", "paragraphsDecided", "packaging"].includes(k)));
 });
 
 test("file naming metadata survives merge, including version removal from either side", () => {
@@ -180,7 +188,7 @@ test("INV-04: a field added to a copy of the table with a per-key strategy merge
   const theirs = doc({ probeChanged: "base", probeTheirs: "theirs", probeCount: 7, probeColors: { Ada: "#64D1D7" }, probeSchema: 99 });
   const { decode } = fakeDecoder(CELLS);
   const r = mergeStateFields(base, mine, theirs, fakePorts(decode, { fields: fields }));
-  assert.deepEqual(Object.keys(r.merged), fields.map((f) => f.key).filter(key => key !== "sections"));
+  assert.deepEqual(Object.keys(r.merged), fields.map((f) => f.key).filter(key => !ABSENT.includes(key)));
   assert.deepEqual(added.map((f) => r.merged[f.key]),
     ["mine", "fallback", "theirs", 8, { Ada: "#64D1D7", Bo: "#73D4AC" }, SCHEMA_VERSION]);
   assert.ok(Object.isFrozen(STATE_FIELDS));
@@ -190,8 +198,8 @@ test("INV-04: a field added to a copy of the table with a per-key strategy merge
 test("a table passed in is used as given, and core's table is the default", () => {
   const { decode } = fakeDecoder(CELLS);
   const fields = STATE_FIELDS.filter((f) => f.key !== "title" && f.key !== "schema");
-  assert.deepEqual(Object.keys(mergeStateFields(doc(), doc(), doc(), fakePorts(decode, { fields: fields })).merged), fields.map((f) => f.key).filter(key => key !== "sections"));
-  assert.deepEqual(Object.keys(mergeStateFields(doc(), doc(), doc(), fakePorts(decode)).merged), STATE_FIELDS.map((f) => f.key).filter(key => key !== "sections"));
+  assert.deepEqual(Object.keys(mergeStateFields(doc(), doc(), doc(), fakePorts(decode, { fields: fields })).merged), fields.map((f) => f.key).filter(key => !ABSENT.includes(key)));
+  assert.deepEqual(Object.keys(mergeStateFields(doc(), doc(), doc(), fakePorts(decode)).merged), STATE_FIELDS.map((f) => f.key).filter(key => !ABSENT.includes(key)));
 });
 
 test("productionTags is merged once by id: a rename on my side and a status on theirs both land", () => {

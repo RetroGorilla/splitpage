@@ -696,6 +696,7 @@ const DOCUMENT_CHANGES: Record<string, (d: Record<string, unknown> & Doc) => voi
   targetSeconds: (d) => { d.targetSeconds = 120; },
   sections: (d) => { d.sections = [{ id: "s1", name: "Kitchen", firstSceneId: "b" }]; },
   paragraphsDecided: (d) => { d.paragraphsDecided = true; },
+  packaging: (d) => { d.packaging = { thumbnails: [{ id: "th1", imageRef: picture, name: "Hero", note: "", layers: {} }], titles: [{ id: "ti1", text: "A title" }], pairs: [] }; },
   schema: (d) => { d.schema = 3; }
 };
 const BEAT_CHANGES: Record<string, (r: Record<string, unknown>) => void> = {

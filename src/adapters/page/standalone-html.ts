@@ -25,6 +25,7 @@ function migrateRows(raw: Parameters<typeof migrateRowsCore>[0]) {
 
 export function standaloneHtmlFor(doc: ExportDocument, head?: Parameters<typeof withPageHead>[1] | null, assets?: ExportAssets | null) {
   const copy = migrateRows(cloneState(doc.document));
+  delete (copy as Partial<Pick<typeof copy, "packaging">>).packaging;
   inlineStateImages(copy, null, assets ? function (sha: string) {
     const held = assets.picture(sha);
     return held && held.mime ? "data:" + held.mime + ";base64," + base64Encode(held.bytes) : null;

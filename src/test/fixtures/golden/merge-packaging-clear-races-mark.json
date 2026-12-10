@@ -1,0 +1,344 @@
+{
+  "inputs": {
+    "base": {
+      "schema": 2,
+      "title": "Lighthouse",
+      "docId": "d11111111111111111111111111111111",
+      "rows": [
+        {
+          "id": "r1",
+          "status": "todo",
+          "visualText": "",
+          "audioText": "Hello there.",
+          "imageRef": null,
+          "updatedAt": "2026-02-01T09:00:00.000Z",
+          "updatedBy": "Base Writer"
+        }
+      ],
+      "comments": [],
+      "people": [],
+      "productionTags": [],
+      "brollShots": [],
+      "wordsPerMinute": 150,
+      "rev": 4,
+      "lastEditedBy": "Base Writer",
+      "lastEditedAt": "2026-02-01T09:00:00.000Z",
+      "packaging": {
+        "thumbnails": [
+          {
+            "id": "k1",
+            "imageRef": {
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            },
+            "name": "",
+            "note": "",
+            "layers": {
+              "sam": {
+                "by": "Sam",
+                "rev": 1,
+                "marks": [
+                  {
+                    "kind": "pen",
+                    "color": "#e5383b",
+                    "width": 0.01,
+                    "points": [
+                      0.1,
+                      0.1,
+                      0.25,
+                      0.3
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "k2",
+            "imageRef": {
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            },
+            "name": "",
+            "note": "",
+            "layers": {}
+          }
+        ],
+        "titles": [
+          {
+            "id": "t1",
+            "text": "One"
+          }
+        ],
+        "pairs": [
+          {
+            "id": "p1",
+            "thumb": "k2",
+            "title": "t1"
+          }
+        ]
+      }
+    },
+    "mine": {
+      "schema": 2,
+      "title": "Lighthouse",
+      "docId": "d11111111111111111111111111111111",
+      "rows": [
+        {
+          "id": "r1",
+          "status": "todo",
+          "visualText": "",
+          "audioText": "Hello there.",
+          "imageRef": null,
+          "updatedAt": "2026-02-01T09:00:00.000Z",
+          "updatedBy": "Base Writer"
+        }
+      ],
+      "comments": [],
+      "people": [],
+      "productionTags": [],
+      "brollShots": [],
+      "wordsPerMinute": 150,
+      "rev": 4,
+      "lastEditedBy": "Base Writer",
+      "lastEditedAt": "2026-02-01T09:00:00.000Z",
+      "packaging": {
+        "thumbnails": [
+          {
+            "id": "k1",
+            "imageRef": {
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            },
+            "name": "",
+            "note": "",
+            "layers": {
+              "sam": {
+                "by": "Sam",
+                "rev": 1,
+                "marks": [
+                  {
+                    "kind": "pen",
+                    "color": "#e5383b",
+                    "width": 0.01,
+                    "points": [
+                      0.1,
+                      0.1,
+                      0.25,
+                      0.3
+                    ]
+                  }
+                ]
+              }
+            },
+            "cleared": {
+              "sam": 1
+            }
+          },
+          {
+            "id": "k2",
+            "imageRef": {
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            },
+            "name": "",
+            "note": "",
+            "layers": {}
+          }
+        ],
+        "titles": [
+          {
+            "id": "t1",
+            "text": "One"
+          },
+          {
+            "id": "tM",
+            "text": "Mine title"
+          }
+        ],
+        "pairs": [
+          {
+            "id": "p1",
+            "thumb": "k2",
+            "title": "t1"
+          }
+        ]
+      }
+    },
+    "theirs": {
+      "schema": 2,
+      "title": "Lighthouse",
+      "docId": "d11111111111111111111111111111111",
+      "rows": [
+        {
+          "id": "r1",
+          "status": "todo",
+          "visualText": "",
+          "audioText": "Hello there.",
+          "imageRef": null,
+          "updatedAt": "2026-02-01T09:00:00.000Z",
+          "updatedBy": "Base Writer"
+        }
+      ],
+      "comments": [],
+      "people": [],
+      "productionTags": [],
+      "brollShots": [],
+      "wordsPerMinute": 150,
+      "rev": 4,
+      "lastEditedBy": "Base Writer",
+      "lastEditedAt": "2026-02-01T09:00:00.000Z",
+      "packaging": {
+        "thumbnails": [
+          {
+            "id": "k1",
+            "imageRef": {
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "width": 640,
+              "height": 360,
+              "mime": "image/png"
+            },
+            "name": "",
+            "note": "",
+            "layers": {
+              "sam": {
+                "by": "Sam",
+                "rev": 2,
+                "marks": [
+                  {
+                    "kind": "pen",
+                    "color": "#e5383b",
+                    "width": 0.01,
+                    "points": [
+                      0.1,
+                      0.1,
+                      0.25,
+                      0.3
+                    ]
+                  },
+                  {
+                    "kind": "pen",
+                    "color": "#e5383b",
+                    "width": 0.01,
+                    "points": [
+                      0.1,
+                      0.1,
+                      0.25,
+                      0.3
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "titles": [
+          {
+            "id": "t1",
+            "text": "One, theirs"
+          }
+        ],
+        "pairs": []
+      }
+    }
+  },
+  "inputsUntouched": true,
+  "merged": {
+    "title": "Lighthouse",
+    "docId": "d11111111111111111111111111111111",
+    "rows": [
+      {
+        "id": "r1",
+        "status": "todo",
+        "visualText": "",
+        "audioText": "Hello there.",
+        "imageRef": null,
+        "updatedAt": "2026-02-01T09:00:00.000Z",
+        "updatedBy": "Base Writer"
+      }
+    ],
+    "comments": [],
+    "people": [],
+    "productionTags": [],
+    "brollShots": [],
+    "wordsPerMinute": 150,
+    "rev": 5,
+    "lastEditedBy": "Base Writer",
+    "lastEditedAt": "2026-02-01T09:00:00.000Z",
+    "packaging": {
+      "thumbnails": [
+        {
+          "id": "k1",
+          "imageRef": {
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "width": 640,
+            "height": 360,
+            "mime": "image/png"
+          },
+          "name": "",
+          "note": "",
+          "layers": {
+            "sam": {
+              "by": "Sam",
+              "rev": 2,
+              "marks": [
+                {
+                  "kind": "pen",
+                  "color": "#e5383b",
+                  "width": 0.01,
+                  "points": [
+                    0.1,
+                    0.1,
+                    0.25,
+                    0.3
+                  ]
+                },
+                {
+                  "kind": "pen",
+                  "color": "#e5383b",
+                  "width": 0.01,
+                  "points": [
+                    0.1,
+                    0.1,
+                    0.25,
+                    0.3
+                  ]
+                }
+              ]
+            }
+          },
+          "cleared": {
+            "sam": 1
+          }
+        }
+      ],
+      "titles": [
+        {
+          "id": "t1",
+          "text": "One, theirs"
+        },
+        {
+          "id": "tM",
+          "text": "Mine title"
+        }
+      ],
+      "pairs": []
+    },
+    "schema": 2
+  },
+  "conflicts": [],
+  "stats": {
+    "rowsFromThem": 0,
+    "rowsFromMe": 0,
+    "rowsAddedByMe": 0,
+    "rowsAddedByThem": 0
+  }
+}

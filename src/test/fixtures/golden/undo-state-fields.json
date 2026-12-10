@@ -11,7 +11,8 @@
     "wordsPerMinute",
     "targetSeconds",
     "sections",
-    "paragraphsDecided"
+    "paragraphsDecided",
+    "packaging"
   ],
   "notUndone": [
     "docId",
@@ -351,6 +352,24 @@
       "changedBetween": {
         "doc": [
           "paragraphsDecided"
+        ],
+        "rowFields": [],
+        "structure": false
+      }
+    },
+    {
+      "key": "packaging",
+      "edit": "a title added",
+      "undoEntries": 1,
+      "steps": [
+        "docField:packaging"
+      ],
+      "undo": "applied",
+      "restored": true,
+      "restamped": false,
+      "changedBetween": {
+        "doc": [
+          "packaging"
         ],
         "rowFields": [],
         "structure": false

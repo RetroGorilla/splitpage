@@ -24,6 +24,7 @@ import {
   legacyMdToHtml,
   plainName,
   plainText,
+  safeImageSrc,
   settledNames,
   storedImageHtml,
   textOf,
@@ -190,6 +191,18 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
     }
   });
   return wanted;
+}
+
+function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string): void {
+  objectsIn(p.thumbnails).forEach(function (t) {
+    const legacy = safeImageSrc(t.visualImage);
+    const ref = legacy ? images.fromDataUrl(legacy) : null;
+    if (ref) t.imageRef = ref;
+    delete t.visualImage;
+    if (!cleanId(t.id)) t.id = mint("pk");
+  });
+  objectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
+  objectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
 }
 
 export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedGallery = !!ports.onGalleryOverflow): ValidatedDocument {
@@ -407,6 +420,8 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, savedReaders, shotIds, function (html) {
     return toPlainText(readers.cellOf(html || ""));
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
+
+  if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id);
 
   if (duplicateRowIds.size && Array.isArray(s.sections)) {
     s.sections.filter(isObject).forEach(function (scene) {

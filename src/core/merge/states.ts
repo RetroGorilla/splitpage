@@ -8,6 +8,7 @@ import type { ListMerger, PersonEntry, PersonList, PersonSurvives, TagEntry, Tag
 import { conflictComment, mergeComments, mergeRows } from "./rows.ts";
 import type { MergeComment, MergeConflict, MergeRow, MergeStats, RowSide } from "./rows.ts";
 import { mergeChangedSideWins, mergeMaxPlusOne, mergeTargetLength, mergeTheirsWins, mergeTitle } from "./scalars.ts";
+import { mergePackaging } from "./packaging.ts";
 import { listShapedSide } from "./shape.ts";
 import { mergeSceneLayout } from "./scenes.ts";
 import type { DocumentScene } from "../document/scenes.ts";
@@ -90,6 +91,10 @@ const STRATEGY_TABLE: Record<StrategyId, FieldStrategy> = {
   },
   "true-if-either": function (f, run) {
     if (run.mine[f.key] === true || run.theirs[f.key] === true) run.out[f.key] = true;
+  },
+  "packaging": function (f, run) {
+    const merged = mergePackaging(run.base ? run.base[f.key] ?? {} : undefined, run.mine[f.key], run.theirs[f.key]);
+    if (merged) run.out[f.key] = merged;
   },
   "constant": function (f, run) { run.out[f.key] = SCHEMA_VERSION; }
 };

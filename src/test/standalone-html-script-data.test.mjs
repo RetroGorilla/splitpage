@@ -41,6 +41,21 @@ for (const title of ["a <!--<script b", "Understanding <!--<script> tags -->", "
   });
 }
 
+test("a SplitShare export carries no packaging", () => {
+  loadTestDocument(migrateRows({
+    docId: "d" + "7".repeat(32), title: "Packaged", titleOrigin: "user",
+    rows: [{ id: "r1", status: "todo", visualText: "Wide", audioText: "Spoken line" }],
+    packaging: { thumbnails: [{ id: "k1", imageRef: { sha256: "c".repeat(64), width: 8, height: 8, mime: "image/png" }, name: "Red" }],
+      titles: [{ id: "t1", text: "A packaged title" }], pairs: [{ id: "p1", thumb: "k1", title: "t1" }] }
+  }));
+  confirmSavedNow();
+  const html = standaloneHtmlFor(captureExportDocument(), { title: "Packaged SplitShare", description: "A script" });
+  const data = JSON.parse(new window.DOMParser().parseFromString(html, "text/html").getElementById("state-data").textContent);
+  assert.equal("packaging" in data, false);
+  assert.equal(html.includes("A packaged title"), false);
+  assert.equal(html.includes("c".repeat(64)), false);
+});
+
 test("opening a standalone app reports links dropped at the file ceiling", async () => {
   const state = document.getElementById("state-data");
   const before = state.textContent;

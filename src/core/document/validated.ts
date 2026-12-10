@@ -1,3 +1,5 @@
+import type { Packaging } from "./packaging.ts";
+
 declare const validated: unique symbol;
 
 export type DocumentRow = {
@@ -64,6 +66,7 @@ export type DocumentShape = {
   schema: number;
   targetSeconds?: number | undefined;
   paragraphsDecided?: true | undefined;
+  packaging?: Packaging | undefined;
   rows: DocumentRow[];
   comments: DocumentComment[];
   people: { id: string; name: string; [key: string]: unknown }[];

@@ -1393,7 +1393,8 @@ export class NativeScriptReader {
 
   pictureReferences() {
     const byRow = this.pictureRefsByRow ??= new WeakMap();
-    const required = new Set(refsIn({ comments: this.collect(null).comments }));
+    const { comments: collected, packaging } = this.collect(null);
+    const required = new Set(refsIn({ comments: collected, packaging }));
     for (const row of this.rows()) {
       let refs = byRow.get(row);
       if (!refs) {
