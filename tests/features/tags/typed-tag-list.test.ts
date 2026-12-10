@@ -9,7 +9,7 @@ import { createWholeFieldTextCommit } from "../../../src/application/editing/who
 import type { Command, CommandOutcome } from "../../../src/application/session/document-session.ts";
 import { createProductionIndex } from "../../../src/application/production/production-index.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
-import { maybeAutoTagShortcut, startProductionTags, tagGhost, tagGhostKeys, updateTagGhost } from "../../../src/features/tags/production-tags.ts";
+import { hideTagGhostForScroll, maybeAutoTagShortcut, startProductionTags, tagGhost, tagGhostKeys, updateTagGhost } from "../../../src/features/tags/production-tags.ts";
 import { typedTagListKeydown } from "../../../src/features/common/tag-completion-keys.ts";
 import { tagPickMemory } from "../../../src/features/tags/plain-tags.ts";
 import { fakeCapabilities, fakeDocument, fakeEdits, fakeNotices, fakeStandaloneGallery, fakeStandaloneRecords } from "../fakes.ts";
@@ -185,6 +185,34 @@ test("a symbol followed by a space, or ^ and | glued to a word, never open the l
     assert.deepEqual(h.rows(), [">Blue Maya", "+New Cast “Bl”"]);
     h.type(" [ blu");
     assert.deepEqual(h.rows(), []);
+  } finally { h.dispose(); }
+});
+
+test("a scroll that cannot carry the caret keeps the list open, and one that can closes it", () => {
+  const h = harness();
+  try {
+    const box = document.createElement("div");
+    box.style.position = "fixed";
+    h.cell.before(box);
+    box.append(h.cell);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    h.type("Grab the [blu");
+    hideTagGhostForScroll(document);
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blu”"], "the page scrolling behind a fixed box");
+    hideTagGhostForScroll(panel);
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blu”"], "a panel that does not hold the cell");
+    assert.equal(h.press("Tab").defaultPrevented, true);
+    assert.equal(h.stored(), "Grab the " + tag("prop", "blue mug"));
+    h.type(" and [blu");
+    hideTagGhostForScroll(box);
+    assert.deepEqual(h.rows(), [], "the fixed box's own scroll");
+    assert.equal(h.press("Enter").defaultPrevented, false);
+    h.type("e");
+    assert.deepEqual(h.rows(), [">blue mug", "blue mug rack", "+New Prop “blue”"], "the next letter opens it again at the caret");
+    box.style.position = "";
+    hideTagGhostForScroll(document);
+    assert.deepEqual(h.rows(), [], "the page scrolling a cell in its flow");
   } finally { h.dispose(); }
 });
 

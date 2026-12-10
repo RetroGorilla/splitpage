@@ -48,7 +48,8 @@ function harness() {
     setTagOwner: log("owner"), setTagNotes: log("notes"), queueAutoSave: log("autosave"), sessionShared: () => false,
     acceptTagGhost: log("ghost"), acceptUntaggedMention: log("suggest"),
     armBulkDelete: log("arm-bulk"), clearProductionSelection: log("clear"),
-    disarmBulkDelete: log("disarm-bulk"), hideTagGhost: log("hide-ghost"), hideUntaggedPrompt: log("hide-suggest"),
+    disarmBulkDelete: log("disarm-bulk"), hideTagGhost: log("hide-ghost"), hideTagGhostForScroll: (scrolled) => { calls.push("scroll-ghost:" + (scrolled as Element).id); },
+    hideUntaggedPrompt: log("hide-suggest"),
     bulkDeleteSelected: log("delete-bulk"), bulkAddPerson: log("bulk-person"), closeGearPanel: log("close-gear"),
     closeProductionPanel: log("close-production"), openProductionPanel: log("open-production"),
     renderGearList: log("gear-render"), applyGearQuickAdd: log("quickadd"), closePlainTag: log("close-plain"),
@@ -213,6 +214,9 @@ test("tags: input Escape excludes selection clearing, captured scroll refreshes"
   assert.deepEqual(h.calls, ["renaming:null", "render"]);
   h.calls.length = 0;
   h.el("production-list").dispatchEvent(new h.win.Event("scroll"));
+  assert.deepEqual(h.calls, ["scroll-ghost:production-list", "hide-suggest", "refresh-plain"]);
+  h.calls.length = 0;
+  h.win.dispatchEvent(new h.win.Event("resize"));
   assert.deepEqual(h.calls, ["hide-ghost", "hide-suggest", "refresh-plain"]);
   owner.dispose();
   h.win.close();

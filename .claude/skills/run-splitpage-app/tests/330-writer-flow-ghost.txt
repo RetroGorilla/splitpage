@@ -38,7 +38,10 @@ expect document.getElementById('tag-ghost').classList.contains('is-visible')
 key Enter
 expect F.state().rows.length === 2 && F.state().rows[1].audioText.split('data-tag-name="Camera"').length === 3
 expect !document.getElementById('tag-ghost').classList.contains('is-visible')
+eval window.__caretOwed = false; document.getElementById('writer-doc').addEventListener('input', function () { window.__caretOwed = true; }); document.addEventListener('selectionchange', function () { window.__caretOwed = false; }); true
 press  [Cam
+# why: the Writer rebuilds the list on the selectionchange that typing queues; Down must land after it
+wait !window.__caretOwed && document.querySelector('#tag-ghost .tag-field-new .tag-field-name').textContent.indexOf('Cam') !== -1
 key ArrowDown
 expect document.querySelector('#tag-ghost .tag-field-row.is-on').classList.contains('tag-field-new')
 key Enter

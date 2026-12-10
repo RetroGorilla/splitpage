@@ -345,6 +345,21 @@ export function hideTagGhost() {
   if (el) el.classList.remove("is-visible");
 }
 
+function scrollMovesCell(scrolled: EventTarget | null, cellEl: Element) {
+  const scroller = scrolled && (scrolled as Node).nodeType === 1 ? scrolled as Element : null;
+  if (scroller && !scroller.contains(cellEl)) return false;
+  for (let at: Element | null = cellEl; at && at !== scroller; at = at.parentElement) {
+    if (getComputedStyle(at).position === "fixed") return false;
+  }
+  return true;
+}
+
+export function hideTagGhostForScroll(scrolled: EventTarget | null) {
+  const g = tagGhost;
+  // why: a scroll that cannot carry the caret, like the table behind the fixed Writer, leaves the list where it belongs
+  if (g && scrollMovesCell(scrolled, g.cellEl)) hideTagGhost();
+}
+
 export function dismissTagGhost() {
   const g = tagGhost;
   if (g) dismissedWrap = { cellEl: g.cellEl, openAt: g.openAt, before: g.node.data.slice(0, g.openAt + 1) };
