@@ -67,8 +67,9 @@ test("every CSS variable has a CSS definition or a runtime assignment", () => {
     "src/features/panels/side-panels.ts",
     "src/features/panels/script-place.ts",
     "src/features/file-menu/export-dialog.ts",
-    "src/features/gallery/annotate.ts"
-  ]) addRuntimeDefinitions(new URL(file, repoUrl), definitions);
+    "src/features/gallery/annotate.ts",
+    "src/features/common/mark-editor.ts"
+  ])addRuntimeDefinitions(new URL(file, repoUrl), definitions);
   for (const rule of rules) {
     for (const { property } of rule.declarations) if (property.startsWith("--")) definitions.add(property);
   }
