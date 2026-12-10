@@ -9,6 +9,8 @@
     padding: 0 1px;
     width: max-content;
   }
+  #rows .mini-toolbar[data-caret-placed] { left: var(--caret-x); top: var(--caret-y); bottom: auto; }
+  #rows .mini-toolbar[data-typing]:not([data-tags-open="true"]) { visibility: hidden; }
 }
 .modal-header h2 { font-family: var(--font-body); font-size: 18px; line-height: 24px; font-weight: 700; margin: 0; color: var(--text); }
 .export-head h2 { font-family: var(--font-body); font-size: 18px; line-height: 24px; font-weight: 700; margin: 0; color: var(--text); }

@@ -1,0 +1,220 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mountCaretToolbar, toolbarSpot, typingAfter } from "../../../src/features/editing/caret-toolbar.ts";
+import { jsdomWindow } from "./jsdom.mjs";
+
+type Realm = Window & typeof globalThis;
+
+const ROOM = { left: 0, top: 60, right: 1200, bottom: 800 };
+
+test("caret toolbar: it sits above the words, 8 px clear, starting 6 px left of them", () => {
+  assert.deepEqual(toolbarSpot({ left: 300, top: 400, bottom: 420 }, 200, 36, ROOM), { left: 294, top: 356, below: false });
+});
+
+test("caret toolbar: with no room under the top bar it goes below the words", () => {
+  assert.deepEqual(toolbarSpot({ left: 300, top: 100, bottom: 160 }, 200, 36, ROOM), { left: 294, top: 168, below: true });
+  assert.deepEqual(toolbarSpot({ left: 300, top: 112, bottom: 132 }, 200, 36, ROOM), { left: 294, top: 68, below: false }, "exactly enough room stays above");
+});
+
+test("caret toolbar: with room neither above nor below it stays above", () => {
+  assert.deepEqual(toolbarSpot({ left: 300, top: 90, bottom: 780 }, 200, 36, ROOM), { left: 294, top: 46, below: false });
+});
+
+test("caret toolbar: it is clamped inside the window on the left and the right", () => {
+  assert.equal(toolbarSpot({ left: 2, top: 400, bottom: 420 }, 200, 36, ROOM).left, 8);
+  assert.equal(toolbarSpot({ left: 1150, top: 400, bottom: 420 }, 200, 36, ROOM).left, 992);
+  assert.equal(toolbarSpot({ left: 500, top: 400, bottom: 420 }, 1300, 36, ROOM).left, 8, "wider than the window keeps its start in view");
+});
+
+test("caret toolbar: typing hides it until a click, a navigation key, a selection or another cell", () => {
+  const a = "r1\nvisualText";
+  const typed = typingAfter<string>(null, { kind: "typed", cell: a });
+  assert.equal(typed, a);
+  assert.equal(typingAfter(typed, { kind: "selection", cell: a, collapsed: true }), a, "the caret moving with the letters keeps it hidden");
+  assert.equal(typingAfter(typed, { kind: "key", key: "a" }), a);
+  assert.equal(typingAfter(typed, { kind: "key", key: "Enter" }), a);
+  assert.equal(typingAfter(typed, { kind: "key", key: "Shift" }), a);
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]) {
+    assert.equal(typingAfter(typed, { kind: "key", key }), null, key);
+  }
+  assert.equal(typingAfter(typed, { kind: "pointer" }), null);
+  assert.equal(typingAfter(typed, { kind: "selection", cell: a, collapsed: false }), null);
+  assert.equal(typingAfter(typed, { kind: "selection", cell: "r2\nvisualText", collapsed: true }), null);
+  assert.equal(typingAfter(typed, { kind: "selection", cell: null, collapsed: true }), null);
+  assert.equal(typingAfter<string>(null, { kind: "selection", cell: a, collapsed: true }), null);
+});
+
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON() { return this; } } as DOMRect;
+}
+
+function page(options: { narrow?: boolean } = {}) {
+  const win = jsdomWindow() as unknown as Realm;
+  const doc = win.document;
+  doc.body.innerHTML = '<div class="topbar"></div><div id="rows">' +
+    '<div class="field-wrap" id="wrap1"><div class="mini-toolbar" id="bar1"><button data-cmd="bold">B</button></div>' +
+    '<div class="cell-editable" contenteditable="true" data-id="r1" data-field="visualText" id="cell1">Cable tray and power strip.</div></div>' +
+    '<div class="field-wrap" id="wrap2"><div class="mini-toolbar" id="bar2"></div>' +
+    '<div class="cell-editable" contenteditable="true" data-id="r2" data-field="visualText" id="cell2">Second</div></div></div>';
+  const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement;
+  const frames: FrameRequestCallback[] = [];
+  win.requestAnimationFrame = (run: FrameRequestCallback): number => { frames.push(run); return frames.length; };
+  win.cancelAnimationFrame = (): void => { frames.length = 0; };
+  Object.defineProperty(win, "innerHeight", { configurable: true, value: 800 });
+  Object.defineProperty(doc.documentElement, "clientWidth", { configurable: true, value: 1200 });
+  let reads = 0;
+  byId("wrap1").getBoundingClientRect = () => { reads++; return rect(100, 300, 500, 80); };
+  byId("cell1").getBoundingClientRect = () => { reads++; return rect(100, 340, 500, 40); };
+  Object.defineProperty(byId("bar1"), "offsetWidth", { configurable: true, value: 200 });
+  Object.defineProperty(byId("bar1"), "offsetHeight", { configurable: true, value: 36 });
+  let lineTop = 340;
+  win.Range.prototype.getClientRects = function () { reads++; return [rect(250, lineTop, 0, 20)] as unknown as DOMRectList; };
+  win.Range.prototype.getBoundingClientRect = function () { reads++; return rect(250, lineTop, 0, 20); };
+  const dispose = mountCaretToolbar({
+    window: win,
+    rows: byId("rows"),
+    ports: { chromeBottom: () => 60, narrow: () => !!options.narrow }
+  });
+  function caret(id: string, at: number): void {
+    const cell = byId(id);
+    cell.focus();
+    const range = doc.createRange();
+    range.setStart(cell.firstChild as Node, at);
+    range.collapse(true);
+    const selection = win.getSelection() as Selection;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    doc.dispatchEvent(new win.Event("selectionchange"));
+  }
+  function select(id: string, from: number, to: number): void {
+    const cell = byId(id);
+    const range = doc.createRange();
+    range.setStart(cell.firstChild as Node, from);
+    range.setEnd(cell.firstChild as Node, to);
+    const selection = win.getSelection() as Selection;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    doc.dispatchEvent(new win.Event("selectionchange"));
+  }
+  function type(id: string): void {
+    byId(id).dispatchEvent(new win.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "x" }));
+    doc.dispatchEvent(new win.Event("selectionchange"));
+  }
+  function runFrames(): number {
+    const before = reads;
+    frames.splice(0).forEach(run => { run(0); });
+    return reads - before;
+  }
+  return {
+    win, doc, byId, frames, dispose, caret, select, type, runFrames,
+    reads: () => reads,
+    moveLine: (top: number) => { lineTop = top; }
+  };
+}
+
+test("caret toolbar mount: a selection change places the toolbar above the caret at once, relative to its field", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  assert.equal(p.frames.length, 0, "a selection change does not wait for a frame");
+  const bar = p.byId("bar1");
+  assert.equal(bar.style.getPropertyValue("--caret-x"), "144px");
+  assert.equal(bar.style.getPropertyValue("--caret-y"), "-4px");
+  assert.equal(bar.hasAttribute("data-caret-placed"), true);
+  assert.equal(bar.hasAttribute("data-caret-below"), false);
+  p.dispose();
+});
+
+test("caret toolbar mount: scrolls and resizes within a frame place once", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.win.dispatchEvent(new p.win.Event("scroll"));
+  p.win.dispatchEvent(new p.win.Event("scroll"));
+  p.win.dispatchEvent(new p.win.Event("resize"));
+  assert.equal(p.frames.length, 1);
+  assert.ok(p.runFrames() > 0);
+  p.dispose();
+});
+
+test("caret toolbar mount: near the top bar it goes below the words and says so for the category strip", () => {
+  const p = page();
+  p.moveLine(70);
+  p.caret("cell1", 3);
+  p.runFrames();
+  const bar = p.byId("bar1");
+  assert.equal(bar.style.getPropertyValue("--caret-y"), "-202px");
+  assert.equal(bar.hasAttribute("data-caret-below"), true);
+  p.moveLine(400);
+  p.win.dispatchEvent(new p.win.Event("scroll"));
+  p.runFrames();
+  assert.equal(bar.hasAttribute("data-caret-below"), false, "a scroll places it again");
+  p.dispose();
+});
+
+test("caret toolbar mount: typing hides it and reads no layout; a click, an arrow key or a selection brings it back", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.runFrames();
+  const bar = p.byId("bar1");
+  const before = p.reads();
+  for (let i = 0; i < 5; i++) p.type("cell1");
+  p.win.dispatchEvent(new p.win.Event("scroll"));
+  p.win.dispatchEvent(new p.win.Event("resize"));
+  assert.equal(bar.hasAttribute("data-typing"), true);
+  assert.equal(p.frames.length, 0, "no placement is scheduled while typing");
+  assert.equal(p.reads(), before, "typing reads no layout");
+  p.byId("cell1").dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  assert.equal(bar.hasAttribute("data-typing"), false);
+  assert.ok(p.reads() > before, "coming back places it at once, where the caret now is");
+  p.type("cell1");
+  p.moveLine(500);
+  p.byId("cell1").dispatchEvent(new p.win.MouseEvent("mousedown", { bubbles: true }));
+  assert.equal(bar.hasAttribute("data-typing"), false, "a click");
+  assert.equal(bar.style.getPropertyValue("--caret-y"), "156px");
+  p.type("cell1");
+  p.select("cell1", 0, 5);
+  assert.equal(bar.hasAttribute("data-typing"), false, "a selection");
+  p.type("cell1");
+  p.caret("cell2", 2);
+  assert.equal(bar.hasAttribute("data-typing"), false, "another cell");
+  p.dispose();
+});
+
+test("caret toolbar mount: an open category strip keeps its toolbar where it is", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.runFrames();
+  const bar = p.byId("bar1");
+  bar.setAttribute("data-tags-open", "true");
+  p.moveLine(70);
+  p.win.dispatchEvent(new p.win.Event("resize"));
+  assert.equal(p.runFrames(), 0);
+  assert.equal(bar.style.getPropertyValue("--caret-y"), "-4px");
+  p.dispose();
+});
+
+test("caret toolbar mount: phones keep the strip above the box", () => {
+  const p = page({ narrow: true });
+  p.byId("bar1").setAttribute("data-caret-below", "");
+  const before = p.reads();
+  p.caret("cell1", 5);
+  p.win.dispatchEvent(new p.win.Event("resize"));
+  p.runFrames();
+  assert.equal(p.reads(), before, "nothing is measured");
+  assert.equal(p.byId("bar1").hasAttribute("data-caret-placed"), false);
+  assert.equal(p.byId("bar1").hasAttribute("data-caret-below"), false);
+  p.dispose();
+});
+
+test("caret toolbar mount: dispose removes its listeners, its frame and the typing mark", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.type("cell1");
+  assert.equal(p.byId("bar1").hasAttribute("data-typing"), true);
+  p.dispose();
+  p.dispose();
+  assert.equal(p.byId("bar1").hasAttribute("data-typing"), false);
+  p.caret("cell1", 3);
+  p.type("cell1");
+  assert.equal(p.frames.length, 0);
+  assert.equal(p.byId("bar1").hasAttribute("data-typing"), false);
+});

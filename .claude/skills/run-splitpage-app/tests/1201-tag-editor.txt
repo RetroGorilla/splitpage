@@ -62,15 +62,18 @@ eval c(1).focus();var r=document.createRange();r.selectNodeContents(outer(1));ge
 press [umbrella]
 expect outer(1).textContent === 'umbrella' && outer(1).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 eval c(1).focus();var r=document.createRange();r.selectNodeContents(outer(1));getSelection().removeAllRanges();getSelection().addRange(r);true
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(2) .tb-tag
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="cast"]
 expect c(1).querySelector('[data-tag-cat="sound"] [data-tag-cat="cast"] [data-tag-cat="prop"]').textContent === 'umbrella'
 click #tag-edit-action
 eval (function(){var el=c(2);el.focus();var r=document.createRange();r.setStart(el.firstChild,0);r.setEnd(outer(2).firstChild,4);getSelection().removeAllRanges();getSelection().addRange(r);window.before=F.state().rows[2].visualText;return true;})()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(3) .tb-tag
 expect document.querySelector('#rows [data-tags-open="true"]') === null
 expect F.state().rows[2].visualText === window.before
 eval (function(){var el=c(2);el.focus();var r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(3) .tb-tag
 click #rows [data-tags-open="true"] .tag-toolbar-choice[data-tag-cat="location"]
 expect c(2).querySelector('[data-tag-cat="location"] [data-tag-cat="sound"]') !== null
