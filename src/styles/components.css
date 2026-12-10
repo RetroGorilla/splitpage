@@ -61,6 +61,7 @@
   text-overflow: ellipsis;
 }
 .doc-title:hover { border-color: var(--border); }
+.doc-title::placeholder { color: var(--text-faint); opacity: 1; }
 .title-version {
   flex: 0 1 auto;
   min-width: 0;
