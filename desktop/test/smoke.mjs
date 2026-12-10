@@ -2,7 +2,6 @@
 
 import { execFileSync, fork, spawn } from "node:child_process";
 import crypto from "node:crypto";
-import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -848,7 +847,9 @@ async function crashApp(app) {
 function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch {} }
 
 let totalChecks = 0, passedChecks = 0;
-let groupsRun = 0;
+let groupsRun = 0, groupsRegistered = 0, groupsStarted = 0, groupsSkipped = 0;
+let currentGroup = null;
+const groupsWithoutChecks = [];
 const groupNames = new Set();
 const failureLines = [];
 const skippedLines = [];
@@ -2889,6 +2890,40 @@ function collaborationBuild(target) {
   return { collabUi: setting.collabUi === true, testRelay: setting.collabUi === true && setting.testRelay === true };
 }
 
+const TEST_RELAY = fileURLToPath(new URL("../../tests/adapters/collab/native/server-process.ts", import.meta.url));
+const RELAY_MODULES = path.join(DESKTOP_DIR, "..", "collab-server", "node_modules");
+
+function forkTestRelay(env) {
+  const relay = fork(TEST_RELAY, { env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  let stderr = "";
+  relay.stderr.on("data", chunk => { if (stderr.length < 8000) stderr += chunk; });
+  const started = new Promise((resolve, reject) => {
+    const settle = () => {
+      clearTimeout(timer);
+      relay.off("message", onMessage);
+      relay.off("close", onClose);
+      relay.off("error", onError);
+    };
+    const fail = reason => {
+      settle();
+      const missing = fs.existsSync(RELAY_MODULES) ? "" : " collab-server/node_modules is missing: run `npm ci` in collab-server/.";
+      const lines = stderr.trim().split(/\r?\n/).filter(Boolean);
+      const output = lines.find(line => /^\w*Error\b/.test(line)) || lines.slice(-3).join(" | ");
+      reject(new Error("The test relay did not start: " + reason + "." + missing + (output ? " Relay stderr: " + output : "")));
+    };
+    const onMessage = message => { settle(); resolve(message); };
+    const onClose = (code, signal) => fail("it exited with " + (signal || "code " + code) + " before it reported its port");
+    const onError = error => fail(error.message);
+    // why: AbortSignal.timeout's timer does not hold the event loop, so a relay that died let the smoke exit 0 mid-run.
+    const timer = setTimeout(() => fail("it reported no port within 10 s"), 10_000);
+    relay.on("message", onMessage);
+    relay.on("close", onClose);
+    relay.on("error", onError);
+  });
+  started.catch(() => {});
+  return { relay, started };
+}
+
 async function caseRelayOwnerSetup(target) {
   const tag = target.name + " relay owner setup";
   const secret = crypto.randomBytes(32).toString("base64url");
@@ -2961,19 +2996,16 @@ async function caseRelayAccountEnrolment(target) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-account-"));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-account-relay-"));
   const secret = crypto.randomBytes(32).toString("base64url");
-  const relay = fork(fileURLToPath(new URL("../../tests/adapters/collab/native/server-process.ts", import.meta.url)), {
-    env: {
-      ...process.env, SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
-      SPLITPAGE_DEPLOYMENT_ID: "desktop-accounts", SPLITPAGE_MANAGEMENT_SECRET: secret
-    },
-    stdio: ["ignore", "ignore", "ignore", "ipc"]
+  const { relay, started } = forkTestRelay({
+    SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
+    SPLITPAGE_DEPLOYMENT_ID: "desktop-accounts", SPLITPAGE_MANAGEMENT_SECRET: secret
   });
   let app;
   let code;
   const openSettings = "document.getElementById('btn-file').click(); document.getElementById('menu-settings').click()";
   const enrolled = "document.querySelector('#settings-account-name')?.textContent==='Signed in as Desktop account'";
   try {
-    const [port] = await once(relay, "message", { signal: AbortSignal.timeout(10000) });
+    const port = await started;
     if (!Number.isInteger(port)) throw new Error("The account relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
     const manage = (pathname, payload) => fetch(address + "/api/" + pathname, {
@@ -3047,12 +3079,9 @@ async function caseShareScript(target, fixturesDir) {
   const original = fs.readFileSync(fixture);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-share-relay-"));
   const secret = crypto.randomBytes(32).toString("base64url");
-  const relay = fork(fileURLToPath(new URL("../../tests/adapters/collab/native/server-process.ts", import.meta.url)), {
-    env: {
-      ...process.env, SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
-      SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
-    },
-    stdio: ["ignore", "ignore", "ignore", "ipc"]
+  const { relay, started } = forkTestRelay({
+    SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
+    SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
   });
   let app, setup, second, guest, restarted, legacy;
   const password = "Desktop share " + crypto.randomUUID();
@@ -3138,7 +3167,7 @@ async function caseShareScript(target, fixturesDir) {
     return new URL(await evalPage(cdp, "document.querySelector('#share-script-link input').value"));
   }
   try {
-    const [port] = await once(relay, "message", { signal: AbortSignal.timeout(10_000) });
+    const port = await started;
     if (typeof port !== "number") throw new Error("The test relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
     app = await launchApp(target, { label: "share-script", fixtures: [fixture], dialogs: [copyPath, "cancel", "confirm"] });
@@ -3304,7 +3333,12 @@ async function caseShareScript(target, fixturesDir) {
       button.click();
       return true;
     })()`);
-    await poll(guestPage, `window.splitpageDesktop.__testShell('videoFileOpens', null).then(files => files.includes(${JSON.stringify(fs.realpathSync(clip))}))`);
+    const openedClip = fs.realpathSync.native(clip);
+    await poll(guestPage, `window.splitpageDesktop.__testShell('videoFileOpens', null).then(files => files.includes(${JSON.stringify(openedClip)}))`)
+      .catch(async (e) => {
+        const opened = await evalPage(guestPage, "window.splitpageDesktop.__testShell('videoFileOpens', null)").catch(() => null);
+        throw new Error(e.message + "; expected " + JSON.stringify(openedClip) + ", the app opened " + JSON.stringify(opened));
+      });
     // why: The shell records Open before the gallery refreshes. The file must still exist during that refresh.
     const refreshedClipOpen = JSON.stringify(clipOpen + ":not([data-smoke-opened])");
     await poll(guestPage, `!!document.querySelector(${refreshedClipOpen})`);
@@ -3699,12 +3733,9 @@ async function caseSharedTabRestore(target, fixturesDir) {
   const fixture = writeFixture(fixturesDir, "share-original.splitpage", "Sharing fixture", [["Original visual", "Original narration"]]);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-share-relay-"));
   const secret = crypto.randomBytes(32).toString("base64url");
-  const relay = fork(fileURLToPath(new URL("../../tests/adapters/collab/native/server-process.ts", import.meta.url)), {
-    env: {
-      ...process.env, SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
-      SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
-    },
-    stdio: ["ignore", "ignore", "ignore", "ipc"]
+  const { relay, started } = forkTestRelay({
+    SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
+    SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
   });
   let app, setup, standalone;
   let ownerProfile;
@@ -3717,7 +3748,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     return window.splitpageDesktop.routeOpen({ kind: 'shared', fileId: recent.fileId });
   })()`;
   try {
-    const [port] = await once(relay, "message", { signal: AbortSignal.timeout(10_000) });
+    const port = await started;
     if (typeof port !== "number") throw new Error("The test relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
     app = await launchApp(target, { label: "share-script", fixtures: [fixture] });
@@ -7535,7 +7566,8 @@ function casePackageVariant(target) {
 async function runTargetSuite(target, groupFilter) {
   console.log(`\n==== target: ${target.name} (${target.exe})${target.hookFree ? " — hook-free groups only" : ""} ====`);
   if (target.variant) casePackageVariant(target);
-  const fixturesDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-"));
+  // why: main records paths through the native realpath, which expands 8.3 short names such as RUNNER~1.
+  const fixturesDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-")));
   const hookFree = { hookFree: true };
   const groups = [
     ["open/boot/security", () => caseBootAndSecurity(target), hookFree],
@@ -7646,22 +7678,30 @@ async function runTargetSuite(target, groupFilter) {
   hookFreeRun = !!target.hookFree;
   try {
     groups.forEach(([name]) => groupNames.add(name));
+    groupsRegistered += groups.length;
     for (const [name, fn, opts] of groups) {
       if (groupFilter && !name.toLowerCase().includes(groupFilter)) continue;
       groupsRun++;
       if (opts && opts.windowsOnly && !IS_WINDOWS) {
+        groupsSkipped++;
         skip(target.name + ": " + name + " (group)", WINDOWS_ONLY + " — " + opts.windowsOnly);
         continue;
       }
       if (target.hookFree && !(opts && opts.hookFree)) {
+        groupsSkipped++;
         skip(target.name + ": " + name + " (group)", HOOK_GROUP);
         continue;
       }
+      groupsStarted++;
+      currentGroup = target.name + ": " + name;
+      const checksBefore = totalChecks;
       try {
         await fn();
       } catch (e) {
         record(target.name + ": " + name + " (group)", false, "uncaught exception: " + (e && e.message ? e.message : String(e)));
       }
+      if (totalChecks === checksBefore) groupsWithoutChecks.push(currentGroup);
+      currentGroup = null;
     }
   } finally {
     hookFreeRun = false;
@@ -7672,6 +7712,14 @@ async function runTargetSuite(target, groupFilter) {
 async function main() {
   const { exe, onlyTarget, onlyGroup, hookFree } = parseCliArgs(process.argv.slice(2));
   const groupFilter = onlyGroup ? onlyGroup.toLowerCase() : null;
+  // why: every finished run ends in process.exit, so an emptied event loop means a step awaited something that died.
+  process.once("beforeExit", () => {
+    console.log("");
+    console.log("INCOMPLETE RUN - the smoke stopped " + (currentGroup ? "during " + JSON.stringify(currentGroup) : "between groups") +
+      " with nothing left to wait for: " + groupsStarted + " of " + groupsRegistered + " groups started, " +
+      passedChecks + "/" + totalChecks + " desktop checks passed");
+    process.exit(1);
+  });
   let targets = resolveTargets(exe);
   if (onlyTarget) targets = targets.filter((t) => t.name === onlyTarget);
   targets.forEach((t) => { t.hookFree = hookFree || t.variant === "release"; });
@@ -7731,15 +7779,24 @@ async function main() {
     unexpectedForceKills.forEach((l) => console.log("  - " + l));
     console.log("");
   }
+  if (groupsWithoutChecks.length) {
+    console.log(`NO CHECKS (${groupsWithoutChecks.length}) — these groups ran and recorded nothing:`);
+    groupsWithoutChecks.forEach((l) => console.log("  - " + l));
+    console.log("");
+  }
+  console.log(`GROUPS - ${groupsStarted} of ${groupsRegistered} ran, ${groupsSkipped} skipped` +
+    (groupFilter ? `, ${groupsRegistered - groupsRun} left out by --only-group` : "") +
+    `, ${groupsWithoutChecks.length} recorded no check`);
+  const groupNote = ` in ${groupsStarted} of ${groupsRegistered} groups`;
   const skipNote = (skippedLines.length ? `, ${skippedLines.length} skipped` : "") +
     (groupFilter ? ` — PARTIAL RUN, --only-group ${JSON.stringify(onlyGroup)}` : "");
   if (passedChecks === totalChecks) {
-    console.log(`ALL PASS - ${passedChecks}/${totalChecks} desktop checks${skipNote}`);
+    console.log(`ALL PASS - ${passedChecks}/${totalChecks} desktop checks${groupNote}${skipNote}`);
     process.exit(0);
   } else {
     console.log(`FAILURES (${totalChecks - passedChecks}):`);
     failureLines.forEach((l) => console.log("  - " + l));
-    console.log(`${passedChecks}/${totalChecks} desktop checks passed${skipNote}`);
+    console.log(`${passedChecks}/${totalChecks} desktop checks passed${groupNote}${skipNote}`);
     process.exit(1);
   }
 }
