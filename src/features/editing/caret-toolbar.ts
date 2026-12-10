@@ -95,6 +95,8 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   let typing: string | null = null;
   let hidden: Element | null = null;
   let frame = 0;
+  let keyFrame = false;
+  let keyPlaced: readonly [Node | null, number, Node | null, number] | null = null;
 
   function scriptCell(target: EventTarget | null): HTMLElement | null {
     if (!(target instanceof win.Element)) return null;
@@ -124,23 +126,36 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     place();
   }
 
-  function schedule(): void {
-    if (frame || typeof win.requestAnimationFrame !== "function") return;
-    frame = win.requestAnimationFrame(place);
+  function selectionNow(): readonly [Node | null, number, Node | null, number] | null {
+    const selection = win.getSelection();
+    return selection ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset] : null;
   }
 
-  function place(): void {
+  function schedule(): void {
+    if (frame || typeof win.requestAnimationFrame !== "function") return;
+    frame = win.requestAnimationFrame(onFrame);
+  }
+
+  function onFrame(): void {
+    const forKey = keyFrame;
+    const placed = place();
+    keyPlaced = placed && forKey ? selectionNow() : null;
+  }
+
+  function place(): boolean {
     if (frame && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(frame);
     frame = 0;
-    if (typing !== null) return;
+    keyFrame = false;
+    keyPlaced = null;
+    if (typing !== null) return false;
     const cell = scriptCell(doc.activeElement);
     const bar = cell && toolbarOf(cell);
     const wrap = cell?.parentElement;
-    if (!cell || !bar || !wrap || bar.getAttribute("data-tags-open") === "true") return;
-    if (ports.narrow()) { bar.removeAttribute("data-caret-below"); return; }
+    if (!cell || !bar || !wrap || bar.getAttribute("data-tags-open") === "true") return false;
+    if (ports.narrow()) { bar.removeAttribute("data-caret-below"); return false; }
     const selection = win.getSelection();
     const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
-    if (!range || !cell.contains(range.startContainer)) return;
+    if (!range || !cell.contains(range.startContainer)) return false;
     const anchor = caretAnchor(range, cell);
     const origin = wrap.getBoundingClientRect();
     const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight,
@@ -149,6 +164,13 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
     bar.toggleAttribute("data-caret-below", spot.below);
     bar.setAttribute("data-caret-placed", "");
+    return true;
+  }
+
+  function scheduleForKey(): void {
+    if (typing !== null) return;
+    keyFrame = true;
+    schedule();
   }
 
   function onBeforeInput(e: Event): void {
@@ -159,10 +181,14 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   }
 
   function onKeyDown(e: Event): void {
-    if (typing === null) return;
     const key = (e as KeyboardEvent).key;
+    if (typing === null) {
+      if (NAVIGATION.test(key)) scheduleForKey();
+      return;
+    }
     if ((key === "ArrowUp" || key === "ArrowDown") && ports.typedListOpen()) return;
     settle(typingAfter(typing, { kind: "key", key }));
+    scheduleForKey();
   }
 
   function onMouseDown(): void {
@@ -171,8 +197,12 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
 
   function onSelectionChange(): void {
     const cell = scriptCell(doc.activeElement);
+    const done = keyPlaced;
+    const now = done && selectionNow();
+    keyPlaced = null;
     if (typing === null) {
-      if (cell) place();
+      // why: the browser fires selectionchange after the frame; placing again here would cost a second frame
+      if (cell && !(done && now && done.every((part, i) => part === now[i]))) place();
       return;
     }
     const selection = win.getSelection();
