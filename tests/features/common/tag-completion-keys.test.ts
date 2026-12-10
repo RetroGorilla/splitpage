@@ -45,11 +45,13 @@ test("Backspace checks empty caret before cancellation and consumes only a succe
   assert.deepEqual(calls, []);
 });
 
-function listKeys(calls: string[], accepted: boolean) {
+function listKeys(calls: string[], accepted: boolean, onItem = true) {
   return {
     move: (step: number) => { calls.push("move " + step); },
     accept: () => { calls.push("accept"); return accepted; },
-    dismiss: () => { calls.push("dismiss"); }
+    dismiss: () => { calls.push("dismiss"); },
+    highlightsItem: () => onItem,
+    close: () => { calls.push("close"); }
   };
 }
 
@@ -59,6 +61,15 @@ test("the typed list's Tab and Enter accept only for the owning cell and prevent
     assert.equal(typedTagListKeydown(event, owns, listKeys(calls, accepted)), owns && accepted);
     assert.deepEqual(calls, !owns ? [] : accepted ? ["accept", "prevent"] : ["accept"]);
   }
+});
+
+test("Tab on the New row closes the list and leaves Tab to the editor, while Enter there still accepts", () => {
+  const tab = setup("Tab");
+  assert.equal(typedTagListKeydown(tab.event, true, listKeys(tab.calls, true, false)), false);
+  assert.deepEqual(tab.calls, ["close"]);
+  const enter = setup("Enter");
+  assert.equal(typedTagListKeydown(enter.event, true, listKeys(enter.calls, true, false)), true);
+  assert.deepEqual(enter.calls, ["accept", "prevent"]);
 });
 
 test("the typed list's arrows move the highlight, Escape dismisses, and other keys pass through", () => {

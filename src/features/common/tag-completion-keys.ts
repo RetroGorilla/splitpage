@@ -27,6 +27,8 @@ export interface TypedTagListKeys {
   readonly move: (step: number) => void;
   readonly accept: () => boolean;
   readonly dismiss: () => void;
+  readonly highlightsItem: () => boolean;
+  readonly close: () => void;
 }
 
 export function typedTagListKeydown(event: KeyboardEvent, ownsList: boolean, list: TypedTagListKeys): boolean {
@@ -36,6 +38,8 @@ export function typedTagListKeydown(event: KeyboardEvent, ownsList: boolean, lis
     list.move(event.key === "ArrowDown" ? 1 : -1);
     return true;
   }
+  // why: on the New row Tab keeps its job without a completion, such as finishing an open VFX: tag around the wrap
+  if (event.key === "Tab" && !list.highlightsItem()) { list.close(); return false; }
   if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
     if (!list.accept()) return false;
     event.preventDefault();

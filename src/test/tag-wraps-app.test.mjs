@@ -235,6 +235,54 @@ test("Tab after [dial |up completes the open prop tag, not a |sfx| tag inside it
   assert.equal(field("r1", "visualText"), tag("prop", "dial |upbeat| now"));
 });
 
+async function typedListBox(where, column) {
+  await open([{ id: "r1", visualText: "", audioText: "" }]);
+  if (where === "split") return cellOf("r1", column);
+  writer.openWriter();
+  if (column === "audioText") return document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
+  writer.writerFlowControl().openVisual("r1");
+  return document.querySelector('.wr-flow-visual-text[data-id="r1"]');
+}
+
+function withCaretRects(fn) {
+  const proto = window.Range.prototype;
+  const rects = proto.getClientRects;
+  proto.getClientRects = () => [{ left: 40, right: 40, top: 100, bottom: 118, width: 0, height: 18 }];
+  try { return fn(); } finally { proto.getClientRects = rects; }
+}
+
+const typedListShown = () => document.getElementById("tag-ghost").classList.contains("is-visible");
+
+for (const where of ["split", "writer"]) {
+  test(`in the ${where} view's Visual, Tab on the typed list's New row finishes the open VFX: tag around it and adds no Prop`, async () => {
+    const el = await typedListBox(where, "visualText");
+    withCaretRects(() => {
+      type(el, "VFX: glow [zeb");
+      assert.ok(typedListShown(), "the list offers New Prop");
+      assert.equal(key(el, "Tab").defaultPrevented, true, "the open VFX: tag takes Tab");
+    });
+    assert.deepEqual([...el.querySelectorAll(".tag-anchor")].map((a) => [a.getAttribute("data-tag-cat"), a.textContent]), [["vfx", "glow [zeb"]]);
+    assert.equal(el.querySelector(".plain-tag-keyword"), null);
+    assert.deepEqual(records(), [["vfx", "glow [zeb"]]);
+  });
+
+  for (const column of ["visualText", "audioText"]) {
+    test(`in the ${where} view's ${column}, Tab on the typed list's New row with nothing around it adds no item and leaves the text`, async () => {
+      const el = await typedListBox(where, column);
+      const tab = withCaretRects(() => {
+        type(el, "Grab the [zeb");
+        assert.ok(typedListShown(), "the list offers New Prop");
+        return key(el, "Tab");
+      });
+      assert.equal(tab.defaultPrevented, false, "Tab is the editor's, as with no completion");
+      assert.equal(typedListShown(), false);
+      assert.equal(el.querySelector(".tag-anchor"), null);
+      assert.deepEqual(records(), []);
+      assert.equal(el.textContent, "Grab the [zeb");
+    });
+  }
+}
+
 test("[dial |up|] with the closing bracket right after the pipe makes one prop tag, and one Ctrl+Z gives the typed text back", async () => {
   await open([{ id: "r1", visualText: "", audioText: "" }]);
   type(cellOf("r1", "visualText"), "[dial |up|]");
