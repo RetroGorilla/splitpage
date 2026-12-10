@@ -10,6 +10,7 @@ import type { CapabilityPort } from "../session/ports.ts";
 import type { SessionMergeOwner } from "../session/session-merge-ports.ts";
 import type { SidePanels } from "../side-panels.ts";
 import type { TextServices } from "../text/services.ts";
+import type { Preferences } from "../preferences/preferences.ts";
 import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort } from "./ports.ts";
 import type { DocumentSource } from "./sources.ts";
 import type { Transitions } from "./transitions.ts";
@@ -59,6 +60,7 @@ export interface LocalFilesOwnerPorts {
   readonly undo: Pick<UndoControl, "flush">;
   readonly imports: LocalFileImports;
   readonly text: Pick<TextServices, "sanitizeHtml">;
+  readonly preferences: Pick<Preferences, "defaultWpm">;
   readonly resumeNeeded: (handle: LocalFileReference) => void;
   readonly desktop: {
     readonly running: () => boolean;
