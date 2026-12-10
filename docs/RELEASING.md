@@ -150,7 +150,10 @@ CI run (the `verify-ci` job; see
 does the two builds below, `verify-dist`, and `SHA256SUMS.txt`. With the
 `GITHUB_TOKEN` it opens a **draft** release in this repository with the four
 files, marked pre-release for a version with a `-` in it; review it and press
-Publish.
+Publish. The release notes are the version's `## <version> — <date>` section
+of `CHANGELOG.md` at the tagged commit, so rename `## Unreleased` to it before
+tagging; a pre-release with no section of its own uses `## Unreleased`. A tag
+whose section is missing or empty fails before anything is built.
 
 **By hand.** When it's time to cut a new release for users to update to, build the two pieces
 separately — the portable zip from `tools/package.mjs`, and the Electron installers

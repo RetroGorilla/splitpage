@@ -58,6 +58,20 @@ jobs:
             exit 1
           fi
 
+      - name: Release notes from CHANGELOG.md
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node tools/release-notes.mjs --version "$VERSION" --sha "$GITHUB_SHA" --out release-notes/notes.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.ref_type == 'tag'
+        with:
+          name: splitpage-release-notes-${{ steps.version.outputs.version }}
+          path: release-notes/
+          if-no-files-found: error
+
       - name: Install build dependencies
         run: npm ci
 
@@ -103,6 +117,11 @@ jobs:
           name: splitpage-release-${{ needs.build.outputs.version }}
           path: release
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: splitpage-release-notes-${{ needs.build.outputs.version }}
+          path: notes
+
       - name: Draft the release on splitpage
         shell: bash
         env:
@@ -115,6 +134,6 @@ jobs:
             --repo RetroGorilla/splitpage \
             --draft "${pre[@]}" \
             --title "Splitpage $VERSION" \
-            --notes "Built from RetroGorilla/splitpage at ${GITHUB_SHA} by the Release workflow. What's new is in the changelog: https://github.com/RetroGorilla/splitpage/blob/v${VERSION}/CHANGELOG.md" \
+            --notes-file notes/notes.md \
             release/*
           echo "Draft release v$VERSION created on RetroGorilla/splitpage — review it and press Publish."
