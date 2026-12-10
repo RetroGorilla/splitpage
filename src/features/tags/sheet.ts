@@ -110,7 +110,10 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       render(host, ctx) {
         lastCtx = ctx;
         const docId = ports.document.current()?.docId ?? null;
-        if (draft && draft.docId !== docId) draft = null;
+        if (draft && draft.docId !== docId) {
+          if (ports.sessions.switching()) draft.docId = docId;
+          else draft = null;
+        }
         const items = visible(ctx, opts.pool());
         shown = new Set(items.map(item => item.key));
         const root = freshRoot(host, "tag-sheet-" + id);

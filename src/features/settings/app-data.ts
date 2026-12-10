@@ -7,7 +7,14 @@ type DataError = Error & { code: string; secretKey?: string | null | undefined; 
 import type { AppDataPorts } from "./ports.ts";
 import { LEGACY_SNAPSHOTS_KEY } from "../../application/recovery/legacy-snapshots.ts";
 import { settingsAppData } from "../../application/preferences/preferences.ts";
+import type { PreferenceName, PrompterFlag } from "../../application/preferences/preferences.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
+import { applyTagIcons, applyTheme } from "./appearance.ts";
+
+const PROMPTER_SWITCHES: readonly (readonly [PrompterFlag, keyof AppDataPorts["prompter"]])[] = [
+  ["prompterMirror", "mirror"], ["prompterFlip", "flip"], ["prompterSceneMode", "beatMode"]
+];
+const REPAINTED_PREFS: readonly PreferenceName[] = ["clock", "personColor", "commentAuthor"];
 
 export function mountAppData(ports: AppDataPorts) {
 
@@ -289,8 +296,22 @@ function appDataMergePrefs(prefs: Parameters<AppDataPorts["preferences"]["appDat
       ports.commentSorting.choose(ports.preferences.commentsSort());
     }
     if (written.indexOf("writerSize") !== -1) ports.writer.setSize(ports.writer.size(), false);
+    appDataApplyPrefs(written, appDataIsPlainObject(prefs) ? prefs : {});
   } catch (e) {}
   return written;
+}
+
+function appDataApplyPrefs(written: readonly string[], prefs: Record<string, unknown>) {
+  if (written.indexOf("theme") !== -1) applyTheme(window, ports.preferences.theme());
+  if (written.indexOf("tagIcons") !== -1) applyTagIcons(window, ports.preferences.tagIcons());
+  if (written.indexOf("hideShot") !== -1) ports.hideShot(ports.preferences.hideShot());
+  PROMPTER_SWITCHES.forEach(function ([name, control]) {
+    if (written.indexOf(name) !== -1) ports.prompter[control](ports.preferences.prompterFlag(name));
+  });
+  REPAINTED_PREFS.forEach(function (name) {
+    const value = prefs[name];
+    if (written.indexOf(name) !== -1) ports.repaint(name, typeof value === "string" ? value : null);
+  });
 }
 
 function appDataPlural(n: number, one: string, many: string) {

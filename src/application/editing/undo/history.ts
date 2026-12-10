@@ -535,6 +535,22 @@ function onlyCell(steps: readonly Step[]): string | null {
   return s.op === "rowField" && TEXT_KEYS[s.key] ? s.rowId + "\u0000" + s.key : null;
 }
 
+const TITLE_GROUP = "\u0000title";
+
+function titleTyping(steps: readonly Step[]): boolean {
+  const s = steps[0];
+  if (!s || s.op !== "docField" || s.key !== "title") return false;
+  return steps.every(function (t, i) { return i === 0 || (t.op === "docField" && t.key === "titleOrigin"); });
+}
+
+function plainTitle(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function typingGroup(steps: readonly Step[]): string | null {
+  return onlyCell(steps) || (titleTyping(steps) ? TITLE_GROUP : null);
+}
+
 function insertedText(a: string, b: string): string {
   let p = 0;
   while (p < a.length && p < b.length && a[p] === b[p]) p++;
@@ -588,20 +604,22 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
 
   function record(steps: Step[], now: number, selection?: FlowSelectionPair): void {
     if (!steps.length) return;
-    const cell = onlyCell(steps);
+    const cell = typingGroup(steps);
+    const title = cell === TITLE_GROUP;
     const last = done[done.length - 1];
     if (undone.length) park(last);
     const first = steps[0] as RowFieldStep;
-    const from = cell ? projectionOf(runs, first.before) : "", to = cell ? projectionOf(runs, first.after) : "";
+    const from = !cell ? "" : title ? plainTitle(first.before) : projectionOf(runs, first.before);
+    const to = !cell ? "" : title ? plainTitle(first.after) : projectionOf(runs, first.after);
     const ins = cell ? insertedText(from, to) : "";
-    if (!selection && !last?.selection && cell && last && last.cell === cell && now - last.at < COALESCE_MS) {
+    if (!selection && !last?.selection && cell && last && last.cell === cell && now - last.at < COALESCE_MS && (!title || steps.length === 1)) {
       const startsWord = /\S/.test(ins) && last.endsInSpace;
       if (!startsWord) {
         const lastStep = last.steps[0] as RowFieldStep;
         lastStep.after = first.after;
         last.at = now;
         if (ins) last.endsInSpace = /\s$/.test(ins);
-        if (last.from === to && cosmetic(runs, lastStep)) {
+        if (last.from === to && (title ? last.steps.length === 1 : cosmetic(runs, lastStep))) {
           dropFrom(done.length - 1);
           if (current && last === current.top) current.lost = below();
           unpark();

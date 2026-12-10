@@ -167,6 +167,7 @@ function omitDirectionRuns(runs: ExportRun[]): ExportRun[] {
 }
 
 const CUE_STYLE = "SplitpageCue";
+const CUE_DIRECTION_STYLE = "SplitpageCueDirection";
 const CUE_COLOR = "AB413E";
 const CUE_SIZE = 18;
 
@@ -234,7 +235,7 @@ function docxRunsXml(html: unknown, rels: Relationships, opts?: RunOptions): str
       p.bdr = PRINT_COLORS.broll;
       text = CHIP_PAD + text + CHIP_PAD;
     } else if (r.dir) {
-      p.style = DIRECTION_STYLE;
+      p.style = r.cue ? CUE_DIRECTION_STYLE : DIRECTION_STYLE;
       if (!r.href) p.color = DIRECTION_COLOR;
     } else if (r.cue) {
       p.style = CUE_STYLE;
@@ -939,7 +940,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
   function runToHtml(rEl: Element, href: string | null | undefined): string {
     if (isDroppedRun(rEl)) return "";
     const props = rEl.getElementsByTagNameNS(W_NS, "rPr")[0];
-    let b = false, i = false, u = false, s = false, mark = false, dir = false, chip = false;
+    let b = false, i = false, u = false, s = false, mark = false, dir = false, cue = false, chip = false;
     if (props) {
       b = docxFlag(props, "b");
       i = docxFlag(props, "i");
@@ -948,6 +949,8 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       mark = docxFlag(props, "highlight");
       const rsv = runStyleName(rEl);
       if (rsv === DIRECTION_STYLE.toLowerCase()) { dir = true; i = false; }
+      if (rsv === CUE_DIRECTION_STYLE.toLowerCase()) { dir = true; i = false; cue = true; }
+      if (rsv === CUE_STYLE.toLowerCase()) cue = true;
       if (rsv === BROLL_STYLE.toLowerCase()) { b = false; chip = true; }
       if (u && own && colouredUnderline(props)) u = false;
     }
@@ -967,6 +970,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
     if (i) piece = "<em>" + piece + "</em>";
     if (b) piece = "<strong>" + piece + "</strong>";
     if (dir) piece = '<span class="stage-dir">' + piece + "</span>";
+    if (cue) piece = '<span class="audio-cue">' + piece + "</span>";
     const safe = href ? safeHref(href) : null;
     if (safe) piece = '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener">' + piece + "</a>";
     return piece;
@@ -1159,6 +1163,8 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 
   const bodyEl = xml.getElementsByTagNameNS(W_NS, "body")[0];
   if (!bodyEl) throw new Error("no-body");
+  const styleBytes = await zip.get("word/styles.xml");
+  const marksEveryCue = !!styleBytes && new TextDecoder().decode(styleBytes).indexOf('w:styleId="' + CUE_DIRECTION_STYLE + '"') !== -1;
 
   let blocks = Array.from(bodyEl.children).filter(function (n) {
     return n.localName === "p" || n.localName === "tbl";
@@ -1308,22 +1314,39 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     }
     (pendingLinks || []).forEach(function (l) { more.push({ links: [Object.assign({}, l, { poster: true })] }); });
     if (more.length) row.moreImages = more;
-    row.audioText = audioDirectionsHtml(row.audioText);
+    row.audioText = audioDirectionsHtml(row.audioText, { markedOnly: marksEveryCue });
     row.visualText = noDirectionsHtml(row.visualText);
   }
 
   return { title: title, rows: rows, looseText: "" };
 }
 
-export function audioDirectionsHtml(html: string): string {
+export function audioDirectionsHtml(html: string, word?: { markedOnly: boolean }): string {
   if (!html) return html;
   const dirs = html.indexOf("((") !== -1 || html.indexOf("stage-dir") !== -1;
-  const cues = /(sfx|music)[ \t\u00a0]*:/i.test(html);
+  const cues = /(sfx|music)[ \t\u00a0]*:/i.test(html) || (!!word && html.indexOf("audio-cue") !== -1);
   if (!dirs && !cues) return html;
   let c = exportServices().fromHtml(html);
   if (dirs) c = importDirections(c);
-  if (cues) c = importCues(c);
+  if (cues) c = word ? importCues(c, true, wordCueLines(html, word.markedOnly)) : importCues(c);
   return toHtml(c);
+}
+
+function wordCueLines(html: string, markedOnly: boolean): (boolean | undefined)[] {
+  const unmarked = markedOnly ? false : undefined;
+  const lines: (boolean | undefined)[] = [unmarked];
+  const root = exportServices().inertBody(html);
+  if (!(root instanceof Element)) throw new Error("Export inertBody must return an element");
+  (function walk(node: Node, cue: boolean): void {
+    node.childNodes.forEach(function (child) {
+      if (child.nodeType === 3) { if (cue && child.nodeValue) lines[lines.length - 1] = true; return; }
+      if (child.nodeType !== 1) return;
+      const el = child as Element;
+      if (el.tagName === "BR") { lines.push(unmarked); return; }
+      walk(el, cue || el.classList.contains("audio-cue"));
+    });
+  })(root, false);
+  return lines;
 }
 
 function noDirectionsHtml(html: string): string {
@@ -1379,9 +1402,9 @@ function stylesXml(): string {
   const font = function (which: string) {
     return '<w:rFonts w:asciiTheme="' + which + 'HAnsi" w:hAnsiTheme="' + which + 'HAnsi" w:cstheme="' + which + 'HAnsi"/>';
   };
-  const charStyle = function (id: string, name: string, rPr: string) {
+  const charStyle = function (id: string, name: string, rPr: string, basedOn?: string) {
     return '<w:style w:type="character" w:customStyle="1" w:styleId="' + id + '"><w:name w:val="' + name + '"/>' +
-      "<w:rPr>" + rPr + "</w:rPr></w:style>";
+      (basedOn ? '<w:basedOn w:val="' + basedOn + '"/>' : "") + "<w:rPr>" + rPr + "</w:rPr></w:style>";
   };
   const paraStyle = function (id: string, name: string, pPr: string, rPr: string, custom?: boolean) {
     return '<w:style w:type="paragraph"' + (custom ? ' w:customStyle="1"' : "") + ' w:styleId="' + id + '"><w:name w:val="' + name + '"/>' +
@@ -1408,6 +1431,7 @@ function stylesXml(): string {
       '<w:sz w:val="24"/><w:szCs w:val="24"/>', true) +
     charStyle(DIRECTION_STYLE, "Stage direction", '<w:i/><w:color w:val="' + DIRECTION_COLOR + '"/>') +
     charStyle(CUE_STYLE, "Sound cue", '<w:color w:val="' + CUE_COLOR + '"/><w:sz w:val="' + CUE_SIZE + '"/>') +
+    charStyle(CUE_DIRECTION_STYLE, "Sound cue direction", '<w:sz w:val="' + CUE_SIZE + '"/>', DIRECTION_STYLE) +
     charStyle(TAG_STYLE, "Production tag", '<w:u w:val="single"/>') +
     charStyle(MARKER_STYLE, "Comment marker", '<w:b/><w:color w:val="' + C.audio + '"/><w:position w:val="6"/>' +
       '<w:sz w:val="' + MARKER_SIZE + '"/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="' + C.audio + '"/>') +

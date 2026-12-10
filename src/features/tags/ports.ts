@@ -20,6 +20,7 @@ import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import type { TagPanelState } from "../../application/tag-panel-state.ts";
 import type { TagPanelCommands } from "../../application/tag-panel-commands.ts";
 import type { TagRenameOccurrence } from "../../application/commands/tag-rewrites.ts";
+import type { TagRef } from "../../application/commands/production-records.ts";
 import type { BulkTagRows } from "../../application/commands/bulk-tags.ts";
 import type { Marks } from "../../core/text/runs.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
@@ -62,6 +63,7 @@ export interface TagSheetFiles {
 
 export interface TagSheetPorts {
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
+  readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
   readonly columns: TableColumnLayouts;
@@ -98,6 +100,7 @@ export interface PlainTagPorts {
   readonly labels: TagSelectionLabels;
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
+    readonly keepShared: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun | null;
     readonly commit: WholeFieldTextCommit["commit"];
     readonly session: Pick<CommonDocumentSession, "epoch" | "subscribe">;
     readonly repaint: () => void;

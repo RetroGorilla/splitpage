@@ -140,6 +140,10 @@ export interface Preferences {
   readonly appDataImport: (incoming: unknown, extra: readonly AppDataPref[]) => string[];
 }
 
+export function preferenceKey(name: PreferenceName): string {
+  return KEYS[name];
+}
+
 function isFlag(value: string): boolean {
   return value === "0" || value === "1";
 }

@@ -32,8 +32,19 @@ function setup() {
     preferences: {
       appDataExport: (extra) => { note("preferences.export", extra); return {}; },
       appDataImport: (incoming, extra) => { note("preferences.import", incoming, extra); return ["commentsSort", "writerSize"]; },
-      commentsSort: () => { note("preferences.commentsSort"); return "recent"; }
+      commentsSort: () => { note("preferences.commentsSort"); return "recent"; },
+      theme: () => "dark",
+      tagIcons: () => true,
+      hideShot: () => true,
+      prompterFlag: (name) => name !== "prompterFlip"
     },
+    hideShot: (on) => { note("hideShot.apply", on); },
+    prompter: {
+      mirror: (on) => { note("prompter.mirror", on); },
+      flip: (on) => { note("prompter.flip", on); },
+      beatMode: (on) => { note("prompter.beatMode", on); }
+    },
+    repaint: (name, value) => { note("repaint", name, value); },
     desktop: () => false,
     launchFacts: { appVersion: () => "desktop-version" },
     commentSorting: { choose: (mode) => { note("comments.choose", mode); return "recent"; } },
@@ -378,6 +389,55 @@ test("app data import preserves each history, preference and writer call and arg
     assert.deepEqual(shown, [["Imported 1 version-history snapshot across 1 document and your preferences.", "ok"]]);
   } finally {
     mounted.dispose();
+  }
+});
+
+const VISIBLE_PREFS = {
+  theme: "dark", tagIcons: "1", clock: "24", personColor: "#73D4AC", commentAuthor: "Ada", hideShot: "1",
+  prompterMirror: "1", prompterFlip: "0", prompterSceneMode: "1", videoThumbs: "0", rundownMin: "1", scriptScale: "1.5"
+};
+
+test("app data import applies the visible settings it wrote at once, and leaves zoom and rundown for the next start", async () => {
+  const { ports, calls } = setup();
+  const root = document.documentElement;
+  root.removeAttribute("data-theme");
+  root.removeAttribute("data-tag-icons");
+  const mounted = mountAppData({ ...ports, preferences: { ...ports.preferences, appDataImport: () => Object.keys(VISIBLE_PREFS) } });
+  try {
+    await probe().importText(JSON.stringify({ format: "splitpage-app-data", version: 1, history: { docs: [], older: [] }, prefs: VISIBLE_PREFS }));
+    assert.equal(root.getAttribute("data-theme"), "dark");
+    assert.equal(root.hasAttribute("data-tag-icons"), true);
+    const applied = calls.filter((call) => call.name !== "history.import").map((call) => [call.name, ...call.args]);
+    assert.deepEqual(applied, [
+      ["hideShot.apply", true],
+      ["prompter.mirror", true],
+      ["prompter.flip", false],
+      ["prompter.beatMode", true],
+      ["repaint", "clock", "24"],
+      ["repaint", "personColor", "#73D4AC"],
+      ["repaint", "commentAuthor", "Ada"]
+    ]);
+  } finally {
+    mounted.dispose();
+    root.removeAttribute("data-theme");
+    root.removeAttribute("data-tag-icons");
+  }
+});
+
+test("app data import applies nothing it did not write", async () => {
+  const { ports, calls } = setup();
+  const root = document.documentElement;
+  root.setAttribute("data-theme", "light");
+  root.removeAttribute("data-tag-icons");
+  const mounted = mountAppData({ ...ports, preferences: { ...ports.preferences, appDataImport: () => [] } });
+  try {
+    await probe().importText(JSON.stringify({ format: "splitpage-app-data", version: 1, history: { docs: [], older: [] }, prefs: VISIBLE_PREFS }));
+    assert.equal(root.getAttribute("data-theme"), "light");
+    assert.equal(root.hasAttribute("data-tag-icons"), false);
+    assert.deepEqual(calls.map((call) => call.name), ["history.import"]);
+  } finally {
+    mounted.dispose();
+    root.removeAttribute("data-theme");
   }
 });
 

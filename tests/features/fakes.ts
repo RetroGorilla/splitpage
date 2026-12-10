@@ -519,6 +519,7 @@ export function fakeDocument<Current extends DocumentView = DocumentView>(initia
   let epoch = 0;
   const changes = listenerSet<SessionListener>();
   const replaced = listenerSet<() => void>();
+  let switching = false;
   const refreshes = listenerSet<(jobs: ReadonlySet<string>) => void>();
   const numbering = createNumberingReader();
   const document: DocumentReader<Current> = {
@@ -532,11 +533,20 @@ export function fakeDocument<Current extends DocumentView = DocumentView>(initia
   };
   return {
     document,
+    sessions: { switching: () => switching },
     lifetime: { epoch: () => epoch },
     replace: (doc: Current | null): void => {
       held = doc;
       epoch++;
       for (const listener of [...replaced.listeners]) listener();
+    },
+    switchSession: (doc: Current | null, during: () => void): void => {
+      switching = true;
+      try {
+        held = doc;
+        epoch++;
+        during();
+      } finally { switching = false; }
     },
     refresh: (jobs: readonly string[]): void => {
       for (const listener of [...refreshes.listeners]) listener(new Set(jobs));

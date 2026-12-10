@@ -31,4 +31,22 @@ key ctrl KeyZ
 wait same()&&V('r2').textContent==='GeAr: camera'&&S.read().app.productionTags.length===2
 key ctrl+shift KeyZ
 wait same()&&V('r2').querySelector('.tag-anchor[data-tag-name=camera]')&&S.read().app.productionTags.length===2
+wait Q('#rows .row[data-id=r1]').getAnimations().length===0
+click #rows .row[data-id=r1] .visual-cell .tag-anchor[data-tag-name=Lamp]
+wait !Q('#tag-edit-action').hidden
+click #tag-edit-action
+wait V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]').getAttribute('contenteditable')==='true'
+eval (function(){var t=V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]');V('r1').focus();var r=document.createRange();r.selectNodeContents(t);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()
+press Torch
+eval S.nativePeer.hold();S.nativePeer.type('r1',4,' here','visualText');S.nativePeer.type('r1',5,' there');true
+click #tag-edit-action
+wait V('r1').querySelector('.tag-anchor[data-tag-name=Torch]')&&S.read().app.productionTags.some(t=>t.cat==='prop'&&t.name==='Torch')
+eval S.nativePeer.deliver();true
+wait same()&&V('r1').textContent.replace(/​/g,'')==='Torch here'&&S.read().app.rows[0].audioText==='Hello there'
+expect V('r1').querySelector('.tag-anchor[data-tag-name=Torch]').textContent==='Torch'&&!S.read().peer.productionTags.some(t=>t.name==='Lamp')&&S.read().peer.productionTags.length===2
+caret #rows .visual-cell .cell-editable[data-id=r1]
+key ctrl KeyZ
+wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Lamp]')?.textContent==='Lamp'&&V('r1').textContent.replace(/​/g,'')==='Lamp here'&&S.read().peer.productionTags.some(t=>t.cat==='prop'&&t.name==='Lamp')&&S.read().app.rows[0].audioText==='Hello there'
+key ctrl+shift KeyZ
+wait same()&&V('r1').querySelector('.tag-anchor[data-tag-name=Torch]')&&V('r1').textContent.replace(/​/g,'')==='Torch here'&&!S.read().peer.productionTags.some(t=>t.name==='Lamp')
 eval S.leave().ok

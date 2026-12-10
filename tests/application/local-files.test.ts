@@ -49,6 +49,7 @@ function harness() {
       parseImportRows: () => [], normalizeImportedRows: () => []
     },
     text: { sanitizeHtml: (html) => String(html) },
+    preferences: { defaultWpm: () => 150 },
     resumeNeeded: () => { log.push("banner"); },
     desktop: { running: () => false, openFileDialog: async () => null, routeOpen: async () => null as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["routeOpen"]>>>, openFailed: () => { log.push("openFailed"); } },
     files: {
@@ -272,6 +273,53 @@ test("a desktop file that cannot be read after a this-tab answer reports that th
   try {
     await assert.rejects(h.owner.openLocalFile(), /EBUSY/);
     assert.deepEqual(h.log, ["route", "read", "openFailed"]);
+  } finally { stop(); }
+});
+
+for (const name of ["Notes.txt", "Notes.md", "Notes.docx", "Notes.csv"]) test(name + " opened as a new document is timed at the reading speed set for new scripts", async () => {
+  const h = harness(), opened: unknown[] = [];
+  const row = { id: "r", visualText: "", audioText: "Words", imageRef: null };
+  const stop = h.owner.startLocalFiles({ ...h.ports,
+    preferences: { defaultWpm: () => 200 },
+    transitions: { open: (opening) => { opened.push(opening.from); return h.ports.transitions.open(opening); } },
+    imports: { ...h.ports.imports, parseProjectFileState: async () => null, normalizeImportedRows: () => [{ ...row }],
+      csvToRows: () => [{ ...row }], docxToRows: async () => ({ title: null, rows: [{ ...row }], looseText: "" }) },
+    files: { ...h.ports.files, text: async () => "Words" } });
+  try {
+    await h.owner.projectFileSource().open({ kind: "file", file: { ...h.file, name } });
+    assert.equal(opened.length, 1);
+    assert.equal((opened[0] as { raw: { wordsPerMinute?: number } }).raw.wordsPerMinute, 200);
+  } finally { stop(); }
+});
+
+test("a project file keeps the reading speed it stores", async () => {
+  const h = harness(), opened: unknown[] = [];
+  const stored = migrateRows({ title: "Stored", rows: [], wordsPerMinute: 170 }, fakeMigration().ports);
+  const stop = h.owner.startLocalFiles({ ...h.ports,
+    preferences: { defaultWpm: () => 200 },
+    transitions: { open: (opening) => { opened.push(opening.from); return h.ports.transitions.open(opening); } },
+    imports: { ...h.ports.imports, parseProjectFileState: async () => ({ state: stored, kind: "md", docIdEmbedded: true }) } });
+  try {
+    await h.owner.projectFileSource().open({ kind: "file", file: { ...h.file, name: "Stored.md" } });
+    assert.equal(opened.length, 1);
+    assert.equal((opened[0] as { document: { wordsPerMinute: number } }).document.wordsPerMinute, 170);
+  } finally { stop(); }
+});
+
+test("reloading an imported file from disk leaves the open script's reading speed alone", async () => {
+  const h = harness(), reloaded: unknown[] = [];
+  const handle = { name: "Notes.txt" };
+  h.location.setHome("import", { name: "Notes.txt", handle, format: "txt", dirty: false, lastModified: null });
+  const stop = h.owner.startLocalFiles({ ...h.ports,
+    preferences: { defaultWpm: () => 200 },
+    session: { ...h.ports.session, noteReload: (content) => { reloaded.push(content); } },
+    imports: { ...h.ports.imports, parseProjectFileState: async () => null,
+      normalizeImportedRows: () => [{ id: "r", visualText: "", audioText: "Words", imageRef: null }] },
+    files: { ...h.ports.files, read: async () => ({ ...h.file, name: "Notes.txt" }), text: async () => "Words" } });
+  try {
+    await h.owner.reloadFileFromDisk();
+    assert.equal(reloaded.length, 1);
+    assert.equal("wordsPerMinute" in (reloaded[0] as object), false);
   } finally { stop(); }
 });
 

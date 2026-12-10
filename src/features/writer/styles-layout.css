@@ -18,6 +18,7 @@
     padding: var(--space-6) var(--space-8);
   }
   .writer-title:hover { border-color: var(--border); }
+  .writer-title::placeholder { color: var(--text-faint); opacity: 1; }
   .writer-title:focus { outline: none; border-color: var(--audio); background: var(--bg); }
   .writer-stats {
     display: flex; align-items: center; gap: var(--space-16);

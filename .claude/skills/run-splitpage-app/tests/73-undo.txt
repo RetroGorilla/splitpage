@@ -68,10 +68,70 @@ eval document.activeElement.blur()
 key ctrl KeyZ
 wait F.state().rows[0].status === window.__st
 
-# --- a text box of its own keeps its own undo ---------------------------------
-eval window.__sizesBefore = JSON.stringify(U.sizes())
-eval (function(){ var t = document.getElementById('doc-title'); t.focus(); return true; })()
+# --- the title undoes like a script cell, about a word at a time (2026-12-09) --
+eval (function(){ var t = document.getElementById('doc-title'); t.focus(); t.value = 'T'; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); t.setSelectionRange(1, 1); t.blur(); t.focus(); t.setSelectionRange(1, 1); return F.state().title; })()
+press  new title
+sleep 100
+expect F.state().title === 'T new title'
 key ctrl KeyZ
-sleep 200
-expect JSON.stringify(U.sizes()) === window.__sizesBefore
+wait F.state().title === 'T new '
+expect document.getElementById('doc-title').value === 'T new '
+expect document.title.indexOf('T new ') === 0
+key ctrl KeyZ
+wait F.state().title === 'T '
+key ctrl KeyZ
+wait F.state().title === 'T'
+key ctrl+shift KeyZ
+wait F.state().title === 'T '
+key ctrl+shift KeyZ
+wait F.state().title === 'T new '
+key ctrl KeyY
+wait F.state().title === 'T new title'
+expect document.title.indexOf('T new title') === 0
+sleep 1100
+press s
+sleep 1100
+press !
+key ctrl KeyZ
+wait F.state().title === 'T new titles'
+key ctrl KeyZ
+wait F.state().title === 'T new title'
+key ctrl KeyZ
+wait F.state().title === 'T new '
+
+# --- the 300-character cap and angle brackets are unchanged ---------------------
+eval (function(){ var t = document.getElementById('doc-title'); t.value = 'a<b>' + 'x'.repeat(294); t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); t.setSelectionRange(298, 298); return F.state().title.length; })()
+press yzw
+sleep 100
+expect F.state().title === 'a<b>' + 'x'.repeat(294) + 'yz'
+key ctrl KeyZ
+wait F.state().title === 'a<b>' + 'x'.repeat(294)
+eval document.activeElement.blur()
+
+# --- the Writer's title groups the same way ------------------------------------
+click #btn-write
+wait !document.getElementById('writer').hidden
+eval (function(){ var t = document.getElementById('writer-title'); t.focus(); t.value = 'W'; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); t.blur(); t.focus(); t.setSelectionRange(1, 1); return F.state().title; })()
+press  is here
+sleep 100
+expect F.state().title === 'W is here'
+key ctrl KeyZ
+wait F.state().title === 'W is '
+expect document.getElementById('writer-title').value === 'W is '
+key ctrl KeyZ
+wait F.state().title === 'W '
+key ctrl KeyY
+wait F.state().title === 'W is '
+jsclick #wr-close
+wait document.getElementById('writer').hidden
+
+# --- the title box has no undo of its own: Ctrl+Z there is the document's ------
+eval window.__st = F.state().rows[0].status
+jsclick #rows .row [data-action="cycle-status"]
+wait F.state().rows[0].status !== window.__st
+eval (function(){ var t = document.getElementById('doc-title'); t.focus(); window.__titleBefore = F.state().title; window.__undoBefore = U.sizes().undo; return document.activeElement === t; })()
+key ctrl KeyZ
+wait F.state().rows[0].status === window.__st
+expect U.sizes().undo === window.__undoBefore - 1
+expect F.state().title === window.__titleBefore
 quit

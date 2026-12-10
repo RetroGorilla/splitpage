@@ -123,6 +123,59 @@ test("history: typing coalesces into one entry per word, per cell, per pause", (
   assert.equal(h.sizes().redo, 0);
 });
 
+test("history: the title's typing groups like a cell's: a word, a pause, a break, another field", () => {
+  const h = createUndoHistory(cellRuns);
+  const t = (b, a) => [{ op: "docField", key: "title", before: b, after: a }];
+  h.record([...t("T", "Tn"), { op: "docField", key: "titleOrigin", before: "file", after: "user" }], 0);
+  h.record(t("Tn", "Tne"), 100);
+  assert.equal(h.sizes().undo, 1, "the first keystroke and the origin change start the group the rest joins");
+  h.record(t("Tne", "Tnew"), 200);
+  h.record(t("Tnew", "Tnew "), 300);
+  assert.equal(h.sizes().undo, 1, "a word and the space after it");
+  h.record(t("Tnew ", "Tnew t"), 400);
+  h.record(t("Tnew t", "Tnew ti"), 500);
+  assert.equal(h.sizes().undo, 2, "the next word starts a new entry");
+  h.record(t("Tnew ti", "Tnew t"), 600);
+  assert.equal(h.sizes().undo, 2, "a deletion inside the burst joins it, as in a cell");
+  h.record(t("Tnew t", "Tnew tx"), 5000);
+  assert.equal(h.sizes().undo, 3, "a pause starts a new entry");
+  h.breakCoalescing();
+  h.record(t("Tnew tx", "Tnew txy"), 5100);
+  assert.equal(h.sizes().undo, 4, "a break starts a new entry");
+  h.record([{ op: "rowField", rowId: "r1", key: "audioText", before: "", after: "a" }], 5200);
+  h.record(t("Tnew txy", "Tnew txyz"), 5300);
+  assert.equal(h.sizes().undo, 6, "typing in a cell between ends the title's group");
+
+  const live = doc([row("r1", "a")], { title: "Tnew txyz", titleOrigin: "user" });
+  for (const want of ["Tnew txy", "Tnew txy", "Tnew tx", "Tnew t", "Tnew ", "T"]) {
+    assert.equal(h.undo(live).ok, true);
+    assert.equal(live.title, want);
+  }
+  assert.equal(live.titleOrigin, "file", "the first group puts the origin back with the words");
+  assert.equal(h.undo(live).empty, true);
+  for (const want of ["Tnew ", "Tnew t", "Tnew tx"]) {
+    assert.equal(h.redo(live).ok, true);
+    assert.equal(live.title, want);
+  }
+  assert.equal(live.titleOrigin, "user");
+});
+
+test("history: title typing that comes back to where its entry began drops the entry", () => {
+  const h = createUndoHistory(cellRuns);
+  const t = (b, a) => [{ op: "docField", key: "title", before: b, after: a }];
+  h.record(t("A", "AB"), 0);
+  h.record(t("AB", "A"), 100);
+  assert.deepEqual(h.sizes(), { undo: 0, redo: 0 });
+});
+
+test("history: a title change that is not typing alone never joins a typing group", () => {
+  const h = createUndoHistory(cellRuns);
+  h.record([{ op: "docField", key: "title", before: "A", after: "AB" }], 0);
+  h.record([{ op: "docField", key: "title", before: "AB", after: "ABC" }, { op: "docField", key: "titleVersion", before: undefined, after: "v2" }], 100);
+  h.record([{ op: "docField", key: "title", before: "ABC", after: "ABCD" }, { op: "docField", key: "titleOrigin", before: "user", after: "file" }], 200);
+  assert.equal(h.sizes().undo, 3);
+});
+
 test("forget (design D4): a merge that changed a cell drops the entries for it, and only them", () => {
   const h = createUndoHistory(cellRuns);
   h.record([{ op: "rowField", rowId: "r1", key: "audioText", before: "a", after: "A" }], 0);

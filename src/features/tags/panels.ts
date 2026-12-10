@@ -1618,11 +1618,7 @@ function runTagRename(
   let planned: TagRenamePlan | null = null;
   const edit = tagEditPorts as RemoveTagPorts & RenameTagPorts;
   const sharedRename = (): boolean => {
-    if (occurrence) {
-      p.shared.refused({ kind: "rejected", reason: "not shared" });
-      return recordRename(RECORD_REFUSED);
-    }
-    const run: SharedTagRenameRun = (native as RegistryEditor).renameTag(item.id, clean);
+    const run: SharedTagRenameRun = (native as RegistryEditor).renameTag(item.id, clean, occurrence);
     planned = { rewrites: [], updated: run.updated ?? 0, blocked: run.blocked ?? null, cascade: run.cascade ?? [] };
     return recordRename(run);
   };

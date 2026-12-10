@@ -162,6 +162,27 @@ const kept = [
     reset: () => find("#workspace .broll-sheet-add-input") === null
   },
   {
+    name: "the People add form",
+    arrange: () => { openWorkspace("production", "people"); click('#workspace [data-add="start"]'); type("#workspace .sheet-person-name", "Sam"); },
+    held: () => find("#workspace .sheet-person-name")?.value === "Sam",
+    reset: () => find("#workspace [data-add-form]") === null
+  },
+  {
+    name: "the Packing add form",
+    arrange: () => { openWorkspace("production", "packing"); click('#workspace [data-add="start"]'); type("#workspace .sheet-add-name", "Tripod"); },
+    held: () => find("#workspace .sheet-add-name")?.value === "Tripod",
+    reset: () => find("#workspace [data-add-form]") === null
+  },
+  {
+    name: "the Post add form",
+    arrange: () => {
+      openWorkspace("post", "vfx"); click('#workspace [data-add="start"]');
+      type("#workspace .sheet-add-name", "Lower third"); type("#workspace .sheet-add-path", "gfx/lower.png");
+    },
+    held: () => find("#workspace .sheet-add-name")?.value === "Lower third" && find("#workspace .sheet-add-path")?.value === "gfx/lower.png",
+    reset: () => find("#workspace [data-add-form]") === null
+  },
+  {
     name: "a B-roll inspector note draft",
     arrange: () => { openBroll(); click('#workspace tr.srow[data-id="b1"] .broll-sheet-c-desc'); type("#workspace .broll-insp-notes", "Inspector draft"); },
     held: () => find("#workspace .broll-insp-notes")?.value === "Inspector draft",

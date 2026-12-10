@@ -130,6 +130,14 @@ test("coming in with directions kept as directions: a line whose SFX: sits in a 
   assert.ok(toHtml(importCues(cell)).startsWith(CUE(DIR("SFX: tap") + " Hello.")));
 });
 
+test("coming in with lines marked: a marked line is a cue past a direction, a line marked false never is", () => {
+  const DIR = (inner) => `<span class="stage-dir">${inner}</span>`;
+  const cell = fromHtml(DIR("SFX: door") + " slam<br>SFX: boom<br>" + DIR("SFX: tap") + " Hello.<br>Music: on");
+  assert.equal(toHtml(importCues(cell, true, [true, false])),
+    CUE(DIR("SFX: door") + " slam") + "<br>SFX: boom<br>" + DIR("SFX: tap") + " Hello.<br>" + CUE("Music: on"));
+  assert.equal(toHtml(importCues(fromHtml("Hello SFX: x"), true, [true])), "Hello SFX: x");
+});
+
 test("the Visual column has none: a pasted one is its words", () => {
   assert.deepEqual(flattenCues(fromHtml(CUE("SFX: a"))), [T("SFX: a")]);
 });

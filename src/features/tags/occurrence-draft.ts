@@ -70,7 +70,7 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
     stack.unshift(namedTagId(at.getAttribute("data-tag-cat") || "", at.getAttribute("data-tag-name") || ""));
     if (at !== tag && isRuledTagCategory(at.getAttribute("data-tag-cat"))) inRuled = true;
   }
-  const { rename, commit, repaint, notices, session } = ports.occurrence;
+  const { rename, keepShared, commit, repaint, notices, session } = ports.occurrence;
   const epoch = session.epoch();
 
   const apply = (current: NonNullable<typeof doc>, inner: ReturnType<typeof ports.text.fromHtml>, crossedMedia: boolean, html: string): void => {
@@ -97,6 +97,14 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
         return;
       }
       if (rename(key, edit.name, { rowId, field, ordinal, before, edited: inner })) repaint();
+      return;
+    }
+    const kept = isRuledTagCategory(cat) ? keepShared({ cat, name }, { rowId, field, ordinal, before, edited: inner }) : null;
+    if (kept) {
+      if (kept.changed) {
+        ports.undo.breakCoalescing();
+        repaint();
+      }
       return;
     }
     const runs = ports.text.fromHtml(ports.text.storedHtmlFromDom(html), { media: true });

@@ -3,7 +3,7 @@ import { clickProductionOutline, changeProductionOutline, revealProductionItem }
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armPersonDelete, bulkDeleteSelected, startTagPanels, IS_TOUCH, openProductionPanel, saveTagRename, setTagNotes, tagAllMentions } from "../../../src/features/tags/panels.ts";
+import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armPersonDelete, bulkDeleteSelected, startTagPanels, IS_TOUCH, openProductionPanel, renameEditedOccurrence, saveTagRename, setTagNotes, tagAllMentions } from "../../../src/features/tags/panels.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import type { TagPanelPorts } from "../../../src/features/tags/ports.ts";
 import { createProductionSelection } from "../../../src/application/editing/production-selection.ts";
@@ -24,7 +24,7 @@ import { owned } from "../../../src/features/routing/owned.ts";
 import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { sharedCommandGuard } from "../../../src/bootstrap/wiring/ports/shared-command-notices.ts";
 import { fakeReplica, sharedHarness } from "../../application/session/shared-session-support.ts";
-import { RECORD_REFUSED } from "../../../src/application/commands/shared-records.ts";
+import { RECORD_CHANGED, RECORD_REFUSED } from "../../../src/application/commands/shared-records.ts";
 import type { RegistryEditor } from "../../../src/application/commands/registry-editor.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 
@@ -253,6 +253,22 @@ test("in a shared script a rename still goes to the shared registry only, which 
     assert.deepEqual(asked, [["t_0", "Blue hat"]]);
     assert.deepEqual(h.ran, [], "no local rename command, so no words are rewritten");
     assert.deepEqual(h.shown(), []);
+  } finally { h.mounted.dispose(); }
+});
+
+test("in a shared script finishing an edited mention passes the occurrence to the shared rename and shows the single-user notice", () => {
+  const asked: unknown[][] = [];
+  const native = { renameTag: (id: string | null, name: string, occurrence: unknown) => {
+    asked.push([id, name, occurrence]);
+    return { ...RECORD_CHANGED, updated: 2, cascade: [] };
+  } } as unknown as RegistryEditor;
+  const h = renameFixture([[tagged("prop", "Hat", "Hat"), { text: " and ", marks: {} }, tagged("prop", "Hat", "hat")]], [{ cat: "prop", name: "Hat" }], native);
+  try {
+    const occurrence = { rowId: "r0", field: "visualText", ordinal: 1, before: [{ text: "hat", marks: {} }], edited: [{ text: "Cap", marks: {} }] } as const;
+    assert.equal(renameEditedOccurrence(h.keyOf("prop", "Hat"), "Cap", occurrence), true);
+    assert.deepEqual(asked, [["t_0", "Cap", occurrence]]);
+    assert.deepEqual(h.ran, [], "the shared registry writes the words, not a local command");
+    assert.deepEqual(h.shown(), [["Renamed to Cap and updated 2 mentions", "ok"]]);
   } finally { h.mounted.dispose(); }
 });
 

@@ -43,6 +43,9 @@ eval document.querySelector('#beat-panel-body .sk-row').focus(); true
 sleep 100
 expect inBeat()
 key Escape
+wait document.getElementById('beat-panel').hidden
+expect W.on() && document.getElementById('writer').contains(document.activeElement)
+key Escape
 wait !W.on()
 expect getComputedStyle(document.documentElement).overflowY !== 'hidden'
 quit
