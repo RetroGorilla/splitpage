@@ -28,6 +28,10 @@ const ASSET_HOST = "https://release-assets.githubusercontent.com/github-producti
 const signed = (id) => ASSET_HOST + id
   + "?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-11-06T19%3A23%3A10Z&rscd=attachment%3B+filename%3DSHA256SUMS.txt&sig=a%2Fb%3D";
 
+const waiters = new Set();
+// why: wake waiters only after the step that changed something has run on to its next await
+const changed = () => setImmediate(() => { for (const wake of [...waiters]) wake(); });
+
 const PAYLOAD = Buffer.from("test installer");
 const DIGEST = crypto.createHash("sha256").update(PAYLOAD).digest("hex");
 
@@ -72,6 +76,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
               assert.equal(locked, true);
               if (options.readError) throw new Error("injected read failure");
               const gate = options.pace?.(attempt, index);
+              changed();
               if (gate) await Promise.race([gate, untilAborted(init?.signal)]);
               if (index >= chunks.length) return { done: true };
               reads++;
@@ -88,6 +93,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
   let finishQuit, guard = null;
   const follow = async (start, check, init) => {
     requests.push(start);
+    changed();
     for (let url = start, hops = 0; hops < 5; hops++) {
       let cancel = false;
       if (check) check({ url }, (r) => { cancel = !!r.cancel; });
@@ -112,6 +118,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
         const part = buf.subarray(0, options.writeLimit ?? buf.length);
         const result = await handle.write(part);
         writes.push(Buffer.from(part.subarray(0, result.bytesWritten)));
+        changed();
         return result;
       } };
     } }, path, crypto, Buffer, URL, Date, AbortController,
@@ -639,12 +646,17 @@ for (const [label, options] of [
 
 const PENDING = Symbol("pending");
 async function settled(promise) {
-  let timer;
-  const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(PENDING), 2000); });
-  try { return await Promise.race([promise, deadline]); } finally { clearTimeout(timer); }
+  let idle;
+  // why: every timer the download uses is faked, so once the event loop has nothing left to run
+  // the promise can never settle, however slow the machine is
+  const drained = new Promise((resolve) => { idle = () => resolve(PENDING); process.once("beforeExit", idle); });
+  try { return await Promise.race([promise, drained]); } finally { process.off("beforeExit", idle); }
 }
 async function until(ready, what) {
-  for (let turn = 0; turn < 200 && !ready(); turn++) await new Promise((resolve) => setImmediate(resolve));
+  let wake;
+  try {
+    await settled(new Promise((resolve) => { wake = () => { if (ready()) resolve(); }; waiters.add(wake); wake(); }));
+  } finally { waiters.delete(wake); }
   assert.ok(ready(), what);
 }
 const TEN_MINUTES = 10 * 60_000;
