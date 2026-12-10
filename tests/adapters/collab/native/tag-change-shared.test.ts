@@ -144,6 +144,20 @@ for (const [name, value] of [["the tag a co-writer's tag is on", TO_GEAR], ["the
   });
 }
 
+test("race, as built: a co-writer removes the outer of two tags on the same letters while the inner one changes; the outer tag stays", TIMEOUT, () => {
+  for (const changer of ["left", "right"] as const) {
+    registryCopies((left, right, settle) => {
+      const [changing, removing] = changer === "left" ? [left, right] : [right, left];
+      assert.equal(change(changing, 4, 8, TO_GEAR)?.kind, "written");
+      const outer = anchorNativeText(removing, { beat: "R1", cell: "visual" }, 4, 8);
+      assert.equal(outer.kind === "anchored" && formatNativeText(removing, outer.range, { kind: "tag", id: VFX_TO_SOUND.id, on: false }).kind, "written");
+      settle();
+      // why: the change writes the outer application again to keep it outside, and the removal cleared only the one it saw
+      assert.deepEqual(labels(left), [["Lamp", "t:vfx:red lamp > t:gear:Lamp"]]);
+    }, undefined, source("see " + VFX_LAMP + " now"));
+  }
+});
+
 const STEPS = registrySource({ rows: [
   { id: "R1", audioText: "hear " + tag("sound", "footstep", "Step "), visualText: "see " + tag("sound", "footstep", "Step ") },
   { id: "R2", audioText: tag("sound", "footstep", "Step") + " now", visualText: tag("sound", "footstep", "Step") + " now" }
