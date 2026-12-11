@@ -13,7 +13,7 @@ import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { nativeAvailability, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
+import { nativeAvailability, nativeBeatCells, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
 import type { NativeLivePiece, NativeRefusal, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
 
@@ -233,13 +233,65 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
   });
 }
 
+interface HiddenApplication {
+  readonly from: number;
+  readonly until: number;
+  readonly keys: readonly string[];
+}
+
 interface ChangedPiece {
   readonly piece: NativeLivePiece;
   readonly from: number;
   readonly until: number;
   readonly cleared: ReadonlySet<string>;
+  readonly hidden: readonly HiddenApplication[];
   readonly view: NativeCellView;
   readonly shown: readonly [number, number];
+}
+
+// why: an application of the changed tag that reaches under a crossing tag is cleared there too, or it would
+// show on those letters once its shown part changes (#2139)
+function hiddenApplications(items: readonly NativeDeltaItem[], view: NativeCellView, from: number, until: number,
+  cleared: ReadonlySet<string>): HiddenApplication[] {
+  const hidden: HiddenApplication[] = [];
+  let offset = 0, unit = 0;
+  for (const item of items) {
+    const start = offset, end = offset + nativeItemLength(item);
+    offset = end;
+    while (unit < view.ends.length && (view.ends[unit] ?? 0) <= start) unit++;
+    const shownKeys = unit < view.ends.length && (view.ends[unit] ?? 0) <= end ? view.lefts[unit]?.keys ?? [] : [];
+    const keys = [...cleared].filter(key => item.attributes?.[key] === true && !shownKeys.includes(key));
+    if (!keys.length) continue;
+    for (const [left, right] of [[start, Math.min(end, from)], [Math.max(start, until), end]] as const) {
+      if (right > left) hidden.push({ from: left, until: right, keys });
+    }
+  }
+  return hidden;
+}
+
+function withoutHidden(items: readonly NativeDeltaItem[], hidden: readonly HiddenApplication[]): NativeDeltaItem[] {
+  if (!hidden.length) return [...items];
+  const out: NativeDeltaItem[] = [];
+  let offset = 0;
+  for (const item of items) {
+    const start = offset, end = offset + nativeItemLength(item);
+    offset = end;
+    const here = hidden.filter(stretch => stretch.from < end && stretch.until > start);
+    const without = (keys: readonly string[]) => keptOf(item, new Set(keys));
+    if (!here.length) out.push(item);
+    else if (typeof item.insert !== "string") out.push({ ...item, attributes: without(here.flatMap(stretch => stretch.keys)) });
+    else {
+      const value = item.insert;
+      const cuts = [...new Set([start, end, ...here.flatMap(stretch => [stretch.from, stretch.until])])]
+        .filter(at => at >= start && at <= end).sort((a, b) => a - b);
+      for (let index = 1; index < cuts.length; index++) {
+        const left = cuts[index - 1] as number, right = cuts[index] as number;
+        const inside = here.find(stretch => stretch.from <= left && stretch.until >= right);
+        out.push({ ...item, insert: value.slice(left - start, right - start), ...inside ? { attributes: without(inside.keys) } : {} });
+      }
+    }
+  }
+  return out;
 }
 
 function keptOf(item: NativeDeltaItem, cleared: ReadonlySet<string>): Record<string, unknown> {
@@ -281,7 +333,8 @@ function changedPieces(script: NativeScript, target: NativeTextTarget, start: nu
     const shown = nativeShownSpan(view, from, until);
     if (!shown || view.unknown) return null;
     const cleared = new Set(seenApplications(nativeRangeUnits(piece.items, from, until, null, {}).keys, removed));
-    if (shown[1] > shown[0]) changed.push({ piece, from, until, view, shown, cleared });
+    const hidden = hiddenApplications(piece.items, view, from, until, cleared);
+    if (shown[1] > shown[0]) changed.push({ piece, from, until, view, shown, cleared, hidden });
   }
   return changed;
 }
@@ -319,6 +372,32 @@ function sameReading(actual: readonly Run[], wanted: readonly Run[]): boolean {
   return read(actual) === read(wanted);
 }
 
+function rewrittenAt(completion: string | null, index: number): string | null | undefined {
+  return completion === null ? null : index === 0 ? completion : undefined;
+}
+
+function changedCell(cell: { readonly text: unknown; readonly start: number; readonly items: readonly NativeDeltaItem[] },
+  pieces: readonly ChangedPiece[], key: string, completion: string | null): NativeDeltaItem[] {
+  const mine = [...pieces.entries()].filter(([, { piece }]) => piece.text === cell.text && piece.start === cell.start);
+  let items = withoutHidden(cell.items, mine.flatMap(([, { hidden }]) => hidden));
+  for (const [index, { from, until, cleared }] of mine.reverse()) items = changedItems(items, from, until, cleared, key, rewrittenAt(completion, index));
+  return items;
+}
+
+// why: the reader orders a row's tags over all its members' items, so a tag running across joined rows nests by its
+// extent in the row, not in one stored piece (#2140)
+function changedRow(script: NativeScript, beat: string, visual: boolean, pieces: readonly ChangedPiece[], key: string,
+  completion: string | null): Run[] {
+  const members = script.reader.rowMembers(beat), items: NativeDeltaItem[] = [];
+  for (const member of members.length ? members : [{ id: beat, glue: "", visualGlue: "" }]) {
+    const own = nativeBeatCells(script, member.id, visual).flatMap(cell => changedCell(cell, pieces, key, completion));
+    const glue = visual ? member.visualGlue : member.glue;
+    if (items.length && own.length && glue) items.push({ insert: glue });
+    items.push(...own);
+  }
+  return nativeRunsOf(items);
+}
+
 function readTagChange(value: NativeTagChange) {
   const { id, start, end, depth, cat, name, words, completion = null } = value;
   if (typeof id !== "string" || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(depth) ||
@@ -349,18 +428,24 @@ export function changeNativeTag(script: NativeScript, target: NativeTextTarget, 
     if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
     const key = nativeTagKey(script.doc, added);
     let at = span.from;
-    for (const [index, { piece, from, until, view, shown, cleared }] of pieces.entries()) {
-      const rewritten = completion === null ? null : index === 0 ? completion : undefined;
+    for (const [index, { piece, from, until, view, shown, cleared, hidden }] of pieces.entries()) {
+      const rewritten = rewrittenAt(completion, index);
       const length = rewritten === null ? shown[1] - shown[0] : rewritten?.length ?? 0;
       const wanted = normalizeCell([...sliceCell(view.runs, 0, shown[0]), ...sliceCell(expected, at, at + length), ...sliceCell(view.runs, shown[1])]);
       at += length;
-      if (!sameReading(nativeRunsOf(changedItems(piece.items, from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
+      if (!sameReading(nativeRunsOf(changedItems(withoutHidden(piece.items, hidden), from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
     }
+    if (!sameReading(changedRow(script, beat, cell === "visual", pieces, key, completion), expected)) return refuseRecord("range");
     const record = planNativeProductionTag(script, cat, name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
     script.doc.transact(() => {
       if (record) writeAtomicNativeTagEntry(script, record);
+      for (const { piece, hidden } of pieces) {
+        for (const stretch of hidden) {
+          piece.text.format(piece.start + stretch.from, stretch.until - stretch.from, Object.fromEntries(stretch.keys.map(old => [old, null])));
+        }
+      }
       if (completion === null) {
         for (const { piece, cleared } of pieces) {
           piece.text.format(piece.from, piece.until - piece.from, { ...Object.fromEntries([...cleared].map(old => [old, null])), [key]: true });
