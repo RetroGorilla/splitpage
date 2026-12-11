@@ -554,10 +554,12 @@ function renderBulkTagRow() {
   const runtime = ports as FindRuntimePorts;
   const needle = bulkTagNeedle();
   const rows = runtime.document.current()?.rows ?? [], matchCase = runtime.options.matchesCase();
-  const plan = runtime.bulkTag(rows, needle, (bulkTagCat as string), needle, matchCase, true);
-  const why = bulkTagRefusal(needle, plan);
   const native = writerFind ? null : runtime.native?.();
-  bulkTagPreview = native && !why ? { native, needle, matchCase, plan, apply: native.captureBulkTags(rows, needle, matchCase) } : null;
+  const counted = runtime.bulkTag(rows, needle, (bulkTagCat as string), needle, matchCase, true);
+  const apply = native && !isBlankTagName(needle) && needle.length <= 80 ? native.captureBulkTags(rows, needle, matchCase) : null;
+  const plan = apply ? { ...counted, hits: apply.hits, skipped: counted.skipped + Math.max(0, counted.hits - apply.hits) } : counted;
+  const why = bulkTagRefusal(needle, plan);
+  bulkTagPreview = native && apply && !why ? { native, needle, matchCase, plan, apply } : null;
   const ask = (document.getElementById("find-tag-ask") as HTMLElement);
   const go = (document.getElementById("find-tag-go") as HTMLButtonElement);
   const cat = tagCategory(bulkTagCat) || (TAG_CATEGORIES[0] as NonNullable<ReturnType<typeof tagCategory>>);
@@ -631,12 +633,14 @@ export function runBulkTag() {
   const cat = tagCategory(bulkTagCat) || (TAG_CATEGORIES[0] as NonNullable<ReturnType<typeof tagCategory>>);
   const preview = native && bulkTagPreview?.native === native && bulkTagPreview.needle === needle && bulkTagPreview.matchCase === matchCase
     ? bulkTagPreview : null;
-  const done = preview?.plan ?? runtime.bulkTag(doc.rows, needle, cat.id, needle, matchCase, true);
+  const counted = preview?.plan ?? runtime.bulkTag(doc.rows, needle, cat.id, needle, matchCase, true);
+  const apply = native ? preview?.apply ?? native.captureBulkTags(doc.rows, needle, matchCase) : null;
+  const done = apply && !preview ? { ...counted, hits: apply.hits, skipped: counted.skipped + Math.max(0, counted.hits - apply.hits) } : counted;
   const why = bulkTagRefusal(needle, done);
   if (why) { runtime.notices.show(why, "warn"); return; }
   let hits = done.hits;
-  if (native) {
-    const applied = (preview?.apply ?? native.captureBulkTags(doc.rows, needle, matchCase))(cat.id);
+  if (apply) {
+    const applied = apply(cat.id);
     if (applied === null) return;
     if (!applied) {
       refreshBulkTagRow();

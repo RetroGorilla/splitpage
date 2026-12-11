@@ -104,6 +104,18 @@ export function createNativeEditorRecords(
     return { run: result, id };
   }
 
+  function tagCaptured(capture: () => ReturnType<typeof native.captureTagRanges>, cat: string, name: string) {
+    let hits = 0;
+    const result = writeRegistry(() => {
+      const receipt = capture();
+      if (!receipt) return { kind: "refused", reason: "value" };
+      const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
+      if (outcome.kind === "written") hits = outcome.hits;
+      return outcome;
+    });
+    return { run: result, hits };
+  }
+
   const registry: RegistryEditor = {
     canonicalTagId: id => native.tagGroup(id)?.[0] ?? id,
     shotUnmergedEdits: id => native.shotAlternatives()?.get(id) ?? [],
@@ -159,17 +171,9 @@ export function createNativeEditorRecords(
     },
     keepTagOccurrence: ({ cat, name }, occurrence) => changeRegistry({ kind: "occurrence", cat, name, occurrence }),
     removeTags: ids => changeRegistry({ kind: "remove", collection: "tags", ids }),
-    tagMentions: ({ cat, name }) => {
-      let hits = 0;
-      const result = writeRegistry(() => {
-        const receipt = native.captureBulkTags(native.document().rows, name, false);
-        if (!receipt) return { kind: "refused", reason: "value" };
-        const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
-        if (outcome.kind === "written") hits = outcome.hits;
-        return outcome;
-      });
-      return { run: result, hits };
-    },
+    tagMentions: ({ cat, name }) => tagCaptured(() => native.captureBulkTags(native.document().rows, name, false), cat, name),
+    untaggedMentionCount: name => native.isClosingOrClosed() ? 0 : native.captureBulkTags(native.document().rows, name, false)?.hits ?? 0,
+    tagPhraseMentions: (phrase, { cat, name }) => tagCaptured(() => native.captureTagMentions(native.document().rows, phrase), cat, name),
     untagMentions: (tags, removed) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, attribution: editAttribution() }),
     gear: raw => {
       const names = new Map<string, string>();

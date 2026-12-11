@@ -1,0 +1,32 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=(s)=>document.querySelector(s);window.V=(id)=>Q('#rows .cell-editable[data-field="visualText"][data-id="'+id+'"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.cells=d=>d.rows.map(r=>[r.visualText,r.audioText]);window.count=d=>cells(d).flat().join(' ').split('data-tag-name="cup"').length-1;window.pick=function(id,from,to){var c=V(id);c.focus();var n=document.createTreeWalker(c,NodeFilter.SHOW_TEXT).nextNode();var r=document.createRange();r.setStart(n,from);r.setEnd(n,to);var s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Shared other mentions',paragraphsDecided:true,rows:[{id:'r1',audioText:'A cup',visualText:'Grab the cup here'},{id:'r2',audioText:'the Cup and cups',visualText:'cup'}]})],'shared-other-mentions.splitpage'))
+wait F.state().title==='Shared other mentions'
+eval window.before=cells(F.state())
+eval pick('r1',9,12)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
+wait Q('.tag-field .tag-field-input')?.value==='cup'
+expect !Q('.tag-field-all').hidden&&Q('.tag-field-all').textContent.startsWith('Also tag the other 3 mentions')
+key shift Enter
+wait Q('.tag-field')===null&&count(F.state())===4
+eval window.standalone=cells(F.state());document.activeElement.blur();true
+key ctrl KeyZ
+wait JSON.stringify(cells(F.state()))===JSON.stringify(before)
+eval S.enter()
+wait S.read().peer!==null&&same()
+eval pick('r1',9,12)
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
+click #rows .row[data-id=r1] .visual-cell [data-cmd=tag]
+wait Q('.tag-field .tag-field-input')?.value==='cup'
+expect !Q('.tag-field-all').hidden&&Q('.tag-field-all').textContent.startsWith('Also tag the other 3 mentions')
+key shift Enter
+wait Q('.tag-field')===null&&count(S.read().app)===4&&same()
+expect JSON.stringify(cells(S.read().app))===JSON.stringify(standalone)
+expect S.read().app.productionTags.filter(t=>t.name==='cup').length===1
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait JSON.stringify(cells(S.read().app))===JSON.stringify(before)&&same()
+expect S.read().app.productionTags.filter(t=>t.name==='cup').length===1
+key ctrl KeyY
+wait JSON.stringify(cells(S.read().app))===JSON.stringify(standalone)&&same()
