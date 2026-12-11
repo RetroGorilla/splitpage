@@ -10,6 +10,10 @@ What changed for a person using Splitpage, newest first. The format follows
   and the box no longer loses the keyboard, when the sheet redraws, for
   example after a co-writer's edit. The same holds for the sheet's add-shot
   box.
+- In a shared script, changing a tag's category no longer fails with "That
+  tag changed" when the tag partly runs under another tag. A change that
+  would flip how two tags nest across joined Audio rows is refused instead of
+  written; remove the tag and tag the words again.
 
 ## 0.8.0 — 2026-12-10
 
