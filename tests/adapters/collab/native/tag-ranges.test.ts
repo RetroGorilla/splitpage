@@ -478,6 +478,54 @@ for (const { label, rows, phrase, at: [beat, offset], tagged } of PICTURED) {
   });
 }
 
+function seeded(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("for generated joined rows and separators, every caller is offered exactly the mentions it then writes, and tagging changes no letter", () => {
+  const words = ["red", "cup", "red cup", "a red", "cup on", "lid", "Red Cup", ""];
+  const glues = [" ", "", " red ", " cup ", " red cup ", "x", ", ", " a "];
+  let offered = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const random = seeded(seed), pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)] as T;
+    const rows: Row[] = Array.from({ length: 2 + Math.floor(random() * 3) }, (_, index) => ({ id: "G" + index, visualText: pick(words), audioText: pick(words) }));
+    for (const kind of ["field", "visual"] as const) {
+      const [writer, peer] = pair(rows);
+      try {
+        for (const [index, row] of rows.entries()) {
+          if (index) assert.equal(writer.commands.joinRow(row.id, rows[index - 1]?.id ?? "", pick(glues)).kind, "written");
+        }
+        const beats = declareNativeRoots(writer.ydoc).beats;
+        writer.ydoc.transact(() => {
+          for (const row of rows.slice(1)) {
+            const record = beats.get(row.id), join = nativeJoinOf(record);
+            if (record && join) writeNativeSeparator(record, join, true, pick([...glues, "\n"]));
+          }
+        });
+        const before = texts(writer), plain = before.map(([, visual, audio]) => [plainText(visual), plainText(audio)]);
+        const receipt = kind === "field" ? writer.captureTagMentions(writer.document().rows, "red cup") : writer.captureBulkTags(writer.document().rows, "red cup", false);
+        assert.ok(receipt);
+        const outcome = writer.commands.tagRanges(receipt, "prop", "red cup");
+        const label = `seed ${seed}, ${kind}: ${JSON.stringify(plain)}`;
+        assert.deepEqual(outcome, receipt.hits ? { kind: "written", hits: receipt.hits } : { kind: "unchanged" }, label);
+        assert.deepEqual(texts(writer).map(([, visual, audio]) => [plainText(visual), plainText(audio)]), plain, label);
+        offered += receipt.hits;
+        noticeDeliver(writer, peer);
+        assert.deepEqual(peer.document(), writer.document(), label);
+        if (receipt.hits) assert.equal(writer.commands.undo().kind, "written", label);
+        assert.deepEqual(texts(writer), before, label);
+      } finally { writer.close(); peer.close(); }
+    }
+  }
+  assert.ok(offered > 60);
+});
+
 const SAME_MOMENT: Row[] = [{ id: "J1", visualText: "red", audioText: "the red" }, { id: "J2", visualText: "cup", audioText: "cup now" }];
 
 function plainText(html: string): string {

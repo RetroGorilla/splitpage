@@ -15,6 +15,7 @@ export interface RegistryEditor {
   readonly keepTagOccurrence: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun;
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;
   readonly tagMentions: (tag: TagRef) => RegistryTagging;
+  readonly untaggedMentionCount: (name: string) => number;
   readonly tagPhraseMentions: (phrase: string, tag: TagRef) => RegistryTagging;
   readonly untagMentions: (tags: readonly TagRef[], removed: readonly string[]) => RecordCommandRun;
   readonly gear: (raw: string) => RecordCommandRun;

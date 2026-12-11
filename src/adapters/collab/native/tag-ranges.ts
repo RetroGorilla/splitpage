@@ -75,7 +75,7 @@ export function captureNativeTagRanges(script: NativeScript, targets: readonly N
     const visual = cell === "visual";
     const first = script.reader.projectedCaret(row, from, visual, true), last = script.reader.projectedCaret(row, to, visual);
     if (!first || !last) continue;
-    if (first.beat !== last.beat) {
+    if (first.beat !== last.beat || script.reader.projectedSeams(row, visual).some(seam => seam.glue && from < seam.end && to > seam.start)) {
       const joined = captureNativeJoinedRange(script, row, visual, from, to);
       if (joined) kept.push({ row, cell, locate: () => joined.locate() });
       continue;
@@ -85,8 +85,10 @@ export function captureNativeTagRanges(script: NativeScript, targets: readonly N
     const intact = captureNativeTextIdentity(script, anchor.range);
     if (intact) kept.push({ row, cell, range: anchor.range, intact });
   }
-  const receipt = Object.freeze({ hits: kept.length });
-  captured.set(receipt, { doc: script.doc, targets: kept, check });
+  // why: the hits a caller offers are the ranges a write would take now, so the count shown is the count written
+  const context = planContext(), writable = kept.filter(target => planTarget(script, target, check, COUNTING_TAG, context));
+  const receipt = Object.freeze({ hits: writable.length });
+  captured.set(receipt, { doc: script.doc, targets: writable, check });
   return receipt;
 }
 
@@ -121,7 +123,8 @@ interface PlannedRange {
 
 interface GlueWrite {
   readonly at: NativeLivePiece;
-  readonly runs: readonly Run[];
+  readonly runs: readonly [before: readonly Run[], inside: readonly Run[], after: readonly Run[]];
+  readonly outer: readonly [number, number];
   readonly left: NativeLeft | null;
 }
 
@@ -150,57 +153,70 @@ function selectable(selected: readonly Run[]): boolean {
   return !selected.some(run => run.marks.tag || run.marks.href || run.atom && !isMediaRun(run));
 }
 
-function planJoined(script: NativeScript, target: JoinedTarget, request: Request, tag: string, taken: Taken): PlannedRange | null {
+function planJoined(script: NativeScript, target: JoinedTarget, check: NativeTagRangeCheck, tag: string, taken: Taken): PlannedRange | null {
   const located = target.locate(), runs = rowRuns(script, target.row, target.cell);
-  if (!located || !runs || !request.check(runs, located.start, located.end)) return null;
+  if (!located || !runs || !check(runs, located.start, located.end)) return null;
   const { start, end } = located, visual = target.cell === "visual", selected = sliceCell(runs, start, end);
   const crossed = script.reader.projectedSeams(target.row, visual).filter(seam => seam.glue && start < seam.end && end > seam.start);
   if (!selectable(selected) || crossed.length && selected.some(run => run.marks.cmt?.length)) return null;
   const seams: GlueWrite[] = [];
   for (const seam of crossed) {
-    const at = seam.start >= start && seam.end <= end ? nativeFlowPieces(script, target.row, false, seam.start, seam.start, visual) : null;
-    const point = at?.length === 1 ? at[0] : null;
+    const at = nativeFlowPieces(script, target.row, false, seam.start, seam.start, visual), point = at?.length === 1 ? at[0] : null;
     if (!point) return null;
-    seams.push({ at: point, runs: sliceCell(runs, seam.start, seam.end), left: nativeLeftAt(nativeCellView(point.items), point.from - point.start) });
+    const from = Math.max(start, seam.start), to = Math.min(end, seam.end);
+    seams.push({ at: point, left: nativeLeftAt(nativeCellView(point.items), point.from - point.start), outer: [seam.start, seam.end],
+      runs: [sliceCell(runs, seam.start, from), sliceCell(runs, from, to), sliceCell(runs, to, seam.end)] });
   }
   const live = nativeFlowPieces(script, target.row, false, start, end, visual);
   const pieces = live && plannedPieces(live, tag), first = pieces?.[0];
+  const points = seams.map(({ at }) => at);
+  if (points.some(at => taken.some(other => other.text === at.text && other.from === at.from && other.until === at.from))) return null;
   if (!pieces || !first || !claim(taken, pieces)) return null;
+  for (const { text, from } of points) taken.push({ text, from, until: from });
   return { row: target.row, cell: target.cell, field: target.cell + ":" + target.row, pieces, shown: [start, end], selected,
     words: projection(selected.filter(run => !isMediaRun(run))), whole: !selected.some(run => run.atom), marks: marksAt(runs, start + 1),
     left: nativeLeftAt(nativeCellView(first.items), first.from - first.start), glued: seams.length > 0, seams };
 }
 
+const COUNTING_TAG = namedTagId("prop", "counting");
+
+interface PlanContext {
+  readonly runsOf: Map<string, readonly Run[] | null>;
+  readonly views: Map<readonly NativeDeltaItem[], NativeCellView>;
+  readonly taken: Taken;
+}
+
+function planContext(): PlanContext {
+  return { runsOf: new Map(), views: new Map(), taken: [] };
+}
+
+function planTarget(script: NativeScript, target: Target, check: NativeTagRangeCheck, tag: string, { runsOf, views, taken }: PlanContext): PlannedRange | null {
+  if ("locate" in target) return planJoined(script, target, check, tag, taken);
+  if (!target.intact()) return null;
+  const snapshot = nativeRangeSnapshot(target.range);
+  const live = snapshot && nativeLiveRange(script, snapshot);
+  if (!live || typeof live === "string" || live.pieces.length !== 1) return null;
+  const view = views.get(live.items) ?? nativeCellView(live.items);
+  views.set(live.items, view);
+  const span = nativeShownSpan(view, live.from - live.start, live.until - live.start);
+  if (!span || view.unknown || span[1] <= span[0]) return null;
+  const shown = shownRowSpan(script, target, live.text, live.from, live.until, span);
+  const key = target.cell + ":" + target.row;
+  if (!runsOf.has(key)) runsOf.set(key, rowRuns(script, target.row, target.cell));
+  const runs = runsOf.get(key);
+  if (!shown || !runs || !check(runs, shown[0], shown[1])) return null;
+  const selected = sliceCell(view.runs, span[0], span[1]);
+  if (!selectable(selected)) return null;
+  const pieces = plannedPieces(live.pieces, tag);
+  if (!pieces || !claim(taken, pieces)) return null;
+  return { row: target.row, cell: target.cell, field: key, pieces, shown, selected, words: projection(selected.filter(run => !isMediaRun(run))),
+    whole: live.until - live.from === span[1] - span[0] && !selected.some(run => run.atom), marks: marksAt(view.runs, span[0] + 1),
+    left: nativeLeftAt(view, live.from - live.start), glued: false, seams: [] };
+}
+
 function planRanges(script: NativeScript, request: Request, tag: string): PlannedRange[] {
-  const runsOf = new Map<string, readonly Run[] | null>();
-  const views = new Map<readonly NativeDeltaItem[], NativeCellView>();
-  const taken: Taken = [];
-  return request.targets.flatMap(target => {
-    if ("locate" in target) {
-      const joined = planJoined(script, target, request, tag, taken);
-      return joined ? [joined] : [];
-    }
-    if (!target.intact()) return [];
-    const snapshot = nativeRangeSnapshot(target.range);
-    const live = snapshot && nativeLiveRange(script, snapshot);
-    if (!live || typeof live === "string" || live.pieces.length !== 1) return [];
-    const view = views.get(live.items) ?? nativeCellView(live.items);
-    views.set(live.items, view);
-    const span = nativeShownSpan(view, live.from - live.start, live.until - live.start);
-    if (!span || view.unknown || span[1] <= span[0]) return [];
-    const shown = shownRowSpan(script, target, live.text, live.from, live.until, span);
-    const key = target.cell + ":" + target.row;
-    if (!runsOf.has(key)) runsOf.set(key, rowRuns(script, target.row, target.cell));
-    const runs = runsOf.get(key);
-    if (!shown || !runs || !request.check(runs, shown[0], shown[1])) return [];
-    const selected = sliceCell(view.runs, span[0], span[1]);
-    if (!selectable(selected)) return [];
-    const pieces = plannedPieces(live.pieces, tag);
-    if (!pieces || !claim(taken, pieces)) return [];
-    return [{ row: target.row, cell: target.cell, field: key, pieces, shown, selected, words: projection(selected.filter(run => !isMediaRun(run))),
-      whole: live.until - live.from === span[1] - span[0] && !selected.some(run => run.atom), marks: marksAt(view.runs, span[0] + 1),
-      left: nativeLeftAt(view, live.from - live.start), glued: false, seams: [] }];
-  });
+  const context = planContext();
+  return request.targets.flatMap(target => planTarget(script, target, request.check, tag, context) ?? []);
 }
 
 function rewrittenRanges(planned: readonly PlannedRange[], cat: string, name: string) {
@@ -211,9 +227,10 @@ function rewrittenRanges(planned: readonly PlannedRange[], cat: string, name: st
   return planned.filter(range => !refused.has(range.field)).map(range => ({ ...range, rewrite: differs(range.words) }));
 }
 
-function cutSeparators(script: NativeScript, range: PlannedRange, separators: NativeSeparatorEdits, inserting: boolean): string | null {
+function cutSeparators(script: NativeScript, range: PlannedRange, separators: NativeSeparatorEdits, inserting: boolean,
+  [from, to]: readonly [number, number] = range.shown): string | null {
   const own: NativeSeparatorEdits = new Map();
-  const prefix = planNativeSeparatorEdit(script, own, range.row, range.cell === "visual", range.shown[0], range.shown[1], inserting);
+  const prefix = planNativeSeparatorEdit(script, own, range.row, range.cell === "visual", from, to, inserting);
   if (prefix === null) return null;
   for (const [key, edit] of own) {
     const known = separators.get(key);
@@ -227,18 +244,20 @@ function replacementRuns(script: NativeScript, range: ReturnType<typeof rewritte
   separators: NativeSeparatorEdits): readonly NativePreparedRun[] | null | undefined {
   if (!range.rewrite) return undefined;
   const runs: Run[] = [{ text: name, marks: withTagStack(range.marks, [id]) }];
-  if (range.pieces.length === 1) return prepareNativeRuns(runs);
+  if (range.pieces.length === 1 && !range.seams.length) return prepareNativeRuns(runs);
   const prefix = cutSeparators(script, range, separators, true);
   return prefix === null ? null : prepareNativeRuns(prefix ? [{ text: prefix, marks: {} }, ...runs] : runs);
 }
 
-// why: a separator holds no marks, so its text is written tagged at the end of the beat before it and it is cut;
+// why: a separator holds no marks, so its text moves to the end of the beat before it with the matched part tagged;
 // letters and pictures stay put, so it reads as one tag, as unshared, and Undo only removes what was added
 function glueRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges>[number], id: string,
   separators: NativeSeparatorEdits): readonly (readonly NativePreparedRun[] | null)[] | null {
   if (range.rewrite || !range.seams.length) return [];
-  if (cutSeparators(script, range, separators, false) === null) return null;
-  return range.seams.map(seam => prepareNativeRuns(seam.runs.map(run => ({ ...run, marks: withTagStack(run.marks, [id]) }))));
+  const outer = [Math.min(range.shown[0], ...range.seams.map(seam => seam.outer[0])), Math.max(range.shown[1], ...range.seams.map(seam => seam.outer[1]))] as const;
+  if (cutSeparators(script, range, separators, false, outer) === null) return null;
+  return range.seams.map(({ runs: [before, inside, after] }) =>
+    prepareNativeRuns([...before, ...inside.map(run => ({ ...run, marks: withTagStack(run.marks, [id]) })), ...after]));
 }
 
 export function tagNativeRanges(script: NativeScript, receipt: NativeTagRanges, cat: string, name: string, stamp?: NativeEditStamp) {

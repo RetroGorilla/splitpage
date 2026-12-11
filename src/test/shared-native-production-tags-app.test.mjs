@@ -19,7 +19,10 @@ import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
-import { applyGearQuickAdd, openGearPanel } from "../features/tags/panels.ts";
+import { applyGearQuickAdd, openGearPanel, openProductionPanel } from "../features/tags/panels.ts";
+import { closeFindBar, findQueryChanged, openBulkTag, openFindBar, pickBulkTagCat, runBulkTag } from "../features/find/find.ts";
+import { tagFieldOccurrences } from "../features/tags/production-tags.ts";
+import { nativeJoinOf, writeNativeSeparator } from "../adapters/collab/native/join-separators.ts";
 import { tagPickMemory } from "../features/tags/plain-tags.ts";
 import { nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
@@ -1027,6 +1030,61 @@ test("Shift+Enter tags a joined Audio mention with a picture in it around the pi
   await exchange(native, peer);
   assert.deepEqual(cellsOf(currentDocument()), before);
 });
+
+for (const side of ["start", "end"]) {
+  for (const path of ["field", "production", "find"]) {
+    test(`a mention using the ${side} of an edited separator is offered and written as many times by the ${path}, as unshared tags it`, async t => {
+      tagPickMemory().lastCat = "prop";
+      t.after(() => { tagPickMemory().lastCat = "prop"; closeFindBar(); });
+      const visualJoin = path !== "field", separator = side === "start" ? " red " : " cup ";
+      const [first, second] = side === "start" ? ["prefix", "cup"] : ["red", "suffix"];
+      const rows = [
+        { id: "r1", visualText: visualJoin ? first : "red cup", audioText: first },
+        { id: "r2", visualText: visualJoin ? second : "tail", audioText: second }
+      ];
+      const { native, peer } = await start(t, "", { rows, productionTags: path === "production" ? [{ id: "t1", cat: "prop", name: "red cup" }] : [] });
+      assert.equal(native.commands.joinRow("r2", "r1", visualJoin ? " " : separator).kind, "written");
+      if (visualJoin) {
+        const record = native.ydoc.getMap("beats").get("r2");
+        native.ydoc.transact(() => writeNativeSeparator(record, nativeJoinOf(record), true, separator));
+      }
+      await exchange(native, peer);
+      const before = cellsOf(currentDocument());
+      const solo = (html, on) => on ? tagFieldOccurrences(html, "red cup", "prop", "red cup", false) : { html, hits: 0 };
+      const expected = before.map(([id, visual, audio]) => [id, solo(visual, true), solo(audio, path === "field")]);
+      let offered;
+      if (path === "field") {
+        select(0, 7);
+        tagButton();
+        offered = Number(/tag all (\d+)/.exec(document.querySelector(".tag-field-keys").textContent)?.[1]);
+        fieldKey("Enter", { shiftKey: true });
+      } else if (path === "production") {
+        openProductionPanel();
+        document.querySelector('#production-modes [data-group="cat"]').click();
+        let button = document.querySelector('[data-action="tag-all-mentions"][data-key="prop red cup"]');
+        if (!button) {
+          document.querySelector('[data-action="tag-expand"][data-key="prop red cup"]').click();
+          button = document.querySelector('[data-action="tag-all-mentions"][data-key="prop red cup"]');
+        }
+        offered = Number(/Tag all (\d+) mention/.exec(button.textContent)?.[1]);
+        button.click();
+      } else {
+        openFindBar();
+        document.getElementById("find-input").value = "red cup";
+        findQueryChanged();
+        openBulkTag();
+        pickBulkTagCat("prop");
+        offered = Number(/Tag (\d+) mention/.exec(document.getElementById("find-tag-ask").textContent)?.[1]);
+        runBulkTag();
+      }
+      await exchange(native, peer);
+      const written = expected.reduce((sum, [, visual, audio]) => sum + visual.hits + audio.hits, 0);
+      assert.equal(offered, path === "field" ? 2 : 1);
+      assert.equal(written, offered);
+      assert.deepEqual(cellsOf(currentDocument()), expected.map(([id, visual, audio]) => [id, visual.html, audio.html]));
+    });
+  }
+}
 
 test("a selection around another tag offers no other mentions, in a shared script as in one that is not shared", async t => {
   const visualText = "Grab the " + lamp("cup") + " and the cup";
