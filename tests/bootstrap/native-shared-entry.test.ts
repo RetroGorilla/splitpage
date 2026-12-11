@@ -290,7 +290,7 @@ test("a native press refused by admission, the typing buffer or the session writ
   let admission: { kind: "rejected"; reason: string } | null = { kind: "rejected", reason: "held-for-test" }, held: string | null = "buffer";
   const publish = t.mock.fn(), pressed = t.mock.fn(() => held);
   const input = { beforePress: pressed, show: t.mock.fn(), endGroup: t.mock.fn() };
-  const route = nativeUndoRoute({ native, admission: { admit: () => admission }, input: () => input, publish });
+  const route = nativeUndoRoute({ native, admission: { admit: () => admission }, input: () => input, publish, warn: () => { assert.fail("no notice expected"); } });
   const typed = native.encodeState();
   assert.deepEqual(route.actions.undo(), { ok: false, reason: "held-for-test" });
   assert.equal(pressed.mock.callCount(), 0);
@@ -319,7 +319,7 @@ test("a native press whose admission fails throws that error before flushing or 
   assert.equal(native.commands.typeText(at.range, "!", {}).kind, "written");
   const failure = new Error("admission failed"), publish = t.mock.fn();
   const input = { beforePress: t.mock.fn(() => null), show: t.mock.fn(), endGroup: t.mock.fn() };
-  const route = nativeUndoRoute({ native, admission: { admit: () => ({ kind: "failed", error: failure }) }, input: () => input, publish });
+  const route = nativeUndoRoute({ native, admission: { admit: () => ({ kind: "failed", error: failure }) }, input: () => input, publish, warn: () => { assert.fail("no notice expected"); } });
   assert.throws(() => route.actions.undo(), failure);
   assert.equal(input.beforePress.mock.callCount(), 0);
   assert.equal(publish.mock.callCount(), 0);

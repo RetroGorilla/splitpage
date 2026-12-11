@@ -579,7 +579,7 @@ test("native peer undo and redo publish two independent steps and empty history 
   assert.equal(app.commands.undo().kind, "unchanged");
 });
 
-test("native history can pass a spent step silently and an all-spent press writes nothing", async t => {
+test("native history warns once for each press that passes a spent step, and an all-spent press writes nothing", async t => {
   const app = await enterNative(t), peer = replica(t, app), local = stream(app), remote = stream(peer);
   const shown = t.mock.method(notices, "show");
   assert.equal(type(app, "r2", 5, "!").kind, "written");
@@ -607,7 +607,11 @@ test("native history can pass a spent step silently and an all-spent press write
   assert.equal(local.length, 0);
   assertCopies(initial, app, peer);
   assert.deepEqual([currentDocument(), app.document(), peer.document()].map(doc => doc.rows[1].lengthSeconds), [20, 20, 20]);
-  assert.equal(shown.mock.callCount(), 0);
+  assert.deepEqual(shown.mock.calls.map(call => call.arguments), [
+    ["That step could not be undone because someone else changed it.", "warn"],
+    ["That step could not be undone because someone else changed it.", "warn"],
+    ["That step could not be redone because someone else changed it.", "warn"]
+  ]);
 });
 
 test("native peer format attempts end typing capture even when refused or unchanged", async t => {

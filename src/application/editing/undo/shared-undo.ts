@@ -13,7 +13,7 @@ export interface SharedUndoPorts {
 }
 
 export type SharedUndoOutcome =
-  | { readonly ok: true; readonly effective: true; readonly label: string; readonly selection: SharedUndoSelection | null }
+  | { readonly ok: true; readonly effective: true; readonly label: string; readonly selection: SharedUndoSelection | null; readonly passedUsedUp?: true }
   | { readonly ok: true; readonly effective: false; readonly label: string; readonly selection: null; readonly reason: "used-up" }
   | { readonly ok: false; readonly empty: true }
   | { readonly ok: false; readonly reason: string; readonly skipped?: true };
