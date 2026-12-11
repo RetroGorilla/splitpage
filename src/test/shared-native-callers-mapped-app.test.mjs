@@ -1002,7 +1002,10 @@ const nativeCallerWrites = new Map([
   ["status chip", () => assert.equal(app().rows[0].status, "ready")],
   ["Filmed", () => assert.equal(app().rows[0].status, "shot")],
   ["Filmed box", () => assert.equal(app().rows[0].status, "shot")],
-  ["read-time", () => assert.equal(app().rows[0].lengthSeconds, 42)]
+  ["read-time", () => assert.equal(app().rows[0].lengthSeconds, 42)],
+  ["rundown target", () => assert.equal(app().targetSeconds, 90)],
+  ["title target", () => assert.equal(app().targetSeconds, 120)],
+  ["title WPM", () => assert.equal(app().wordsPerMinute, 180)]
 ]);
 const listenerWarning = ["Held by the listener.", "warn"];
 

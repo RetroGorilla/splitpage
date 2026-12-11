@@ -6,6 +6,7 @@ import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/v
 import type { GalleryEdit } from "../../application/commands/gallery.ts";
 import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter } from "../../application/commands/comments.ts";
+import type { DocumentSetting } from "../../application/commands/document-settings.ts";
 import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
@@ -315,6 +316,7 @@ export function createNativeEditorRecords(
       const target = { kind: "editor-beat" as const, id: rowId, field };
       return value === null ? commands.clearField(target) : commands.setField(target, value);
     }, undefined, true),
+    documentSetting: (setting: DocumentSetting) => run("edit", () => commands.setMeta(setting)),
     gallery: (rowId: string, message: string, edit: GalleryEdit) => gallery(rowId, message, edit),
     storePicture: async (picture: ImageRef) => await storePictures([picture.sha256]) ? picture : null,
     addPictures,

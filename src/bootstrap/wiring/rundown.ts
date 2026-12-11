@@ -6,6 +6,7 @@ import { changes as portChanges } from "./ports/preferences.ts";
 import { edits as portEdits } from "./ports/editing.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { screen as portScreen } from "./ports/screen.ts";
+import { nativeDocumentSetting } from "./ports/shared-commands.ts";
 import { workspaceScopePort } from "./ports/workspace.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { rundownMinimizeActions as minimizeDefinitions, rundownBeatActions as beatDefinitions } from "../../features/rundown/actions.ts";
@@ -42,7 +43,8 @@ export function mountTargetFeature(): TargetMount {
     const ports: TargetPorts = {
       document: portDocument,
       edits: portEdits,
-      notices: portNotices
+      notices: portNotices,
+      documentSetting: nativeDocumentSetting
     };
     const mounted: TargetMount = mountTarget(ports);
     return mounted;
