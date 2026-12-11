@@ -53,6 +53,7 @@ export type DocumentStructureIntent =
   | { readonly kind: "add-heading"; readonly id: string; readonly beat: string; readonly name: string }
   | { readonly kind: "rename-heading"; readonly id: string; readonly name: string }
   | { readonly kind: "move-heading"; readonly id: string; readonly target: string; readonly after: boolean }
+  | { readonly kind: "join-beats"; readonly id: string }
   | { readonly kind: "move-beat"; readonly id: string; readonly target: string; readonly after: boolean; readonly intoScene?: string }
   | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 };
 
