@@ -136,10 +136,10 @@ function view() {
   return { doc: shape(app()), caret: caret(), shown: heading("s1")?.textContent ?? null };
 }
 
-function standalone(run) {
+function standalone(run, source = SOURCE) {
   const writer = writerControls();
   writer.closeWriter();
-  adoptReplacement(migrateRows(structuredClone(SOURCE)));
+  adoptReplacement(migrateRows(structuredClone(source)));
   writer.openWriter();
   const show = [];
   const actual = notices.show;
@@ -153,11 +153,11 @@ function standalone(run) {
   }
 }
 
-async function enter(t, { edit = true } = {}) {
+async function enter(t, { edit = true, source = SOURCE } = {}) {
   const writer = writerControls();
   writer.closeWriter();
   const fixture = entrySwitchFixture();
-  adoptReplacement(migrateRows(structuredClone(SOURCE)));
+  adoptReplacement(migrateRows(structuredClone(source)));
   const show = t.mock.method(notices, "show", () => {});
   const ports = { ...fixture.ports, common: { ...fixture.ports.common,
     edit: () => edit ? fixture.ports.common.edit() : { allowed: false, reason: "Editing is paused." }
@@ -275,6 +275,59 @@ test("Writer: Undo and Redo after naming an emptied heading put the caret where 
   assert.deepEqual(f.notices(), expected.notices);
   land(f);
 });
+
+function paste(text) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { types: ["text/plain"], getData: type => type === "text/plain" ? text : "" } });
+  root().dispatchEvent(event);
+}
+
+const RETYPED = [
+  { name: "the same one-letter name", heading: "A", text: "A" },
+  { name: "a name that starts with the old one-letter name", heading: "A", text: "AB" },
+  { name: "the old name letter by letter", heading: "Two", text: "Two" },
+  { name: "the same one-letter name by paste", heading: "A", text: "A", paste: true },
+  { name: "the old name by paste", heading: "Two", text: "Two", paste: true }
+];
+
+for (const retyped of RETYPED) {
+  test(`Writer: ${retyped.name} in an emptied heading ends the empty state at once, as typing does in standalone`, async t => {
+    const source = { ...SOURCE, sections: [{ id: "s1", name: retyped.heading, firstSceneId: "r2" }] };
+    const oneStep = retyped.text.length === 1;
+    const script = (mode, pasted = false) => {
+      select(beatPos("r3", 0), beatPos("r3", 5));
+      assert.equal(keydown("b", { ctrlKey: true }), true);
+      mode.empty("s1");
+      if (pasted) paste(retyped.text);
+      else mode.type("s1", retyped.text.slice(0, 1));
+      const first = view();
+      if (!pasted) mode.type("s1", retyped.text.slice(1));
+      const typed = view();
+      select(beatPos("r1", 2));
+      const left = view();
+      if (!oneStep) return { states: [typed, left] };
+      undoKey();
+      const undone = view();
+      undoKey(true);
+      return { states: [first, typed, left, undone, view()] };
+    };
+    const expected = standalone(mode => script(mode), source).states;
+    const f = await enter(t, { source });
+    const actual = script(shared, retyped.paste);
+    assert.deepEqual(actual.states, expected.states);
+    assert.equal(flow().heldEmptyHeadings().size, 0);
+    await agree(f);
+    if (retyped.paste && !oneStep) {
+      undoKey();
+      assert.deepEqual(names(app()), [retyped.heading]);
+      assert.equal(view().shown, retyped.heading);
+      undoKey(true);
+      assert.deepEqual(view().doc, expected.states[1].doc);
+      await agree(f);
+    }
+    land(f);
+  });
+}
 
 test("Writer: an emptied heading stays while the caret is in it and takes a new name, as in standalone", async t => {
   const script = mode => { mode.empty("s1"); mode.type("s1", "New"); select(beatPos("r1", 0)); return [view()]; };

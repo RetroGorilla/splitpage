@@ -1923,6 +1923,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     }
     const data = (event as ClipboardEvent).clipboardData;
     if (!data) { session.refuse(UNSUPPORTED); return; }
+    const emptied = event.type === "paste" ? emptiedEntry(id) : null;
+    if (emptied) { pasteIntoEmptied(id, emptied, range, data.getData("text/plain")); return; }
     if (event.type === "cut") {
       if (isCollapsed(range)) return;
       applyWriterFlow(range, (doc, ports) => {
@@ -2127,20 +2129,47 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       control?.place({ anchor: at, head: at });
       return;
     }
-    const typed = emptied && native.commands.anchorText(target, Math.min(offset, previousName.length));
-    if (typed?.kind === "refused") { session.refuse(typed.reason); return; }
-    const edit = emptied ? null : native.commands.anchorText(target, range.from, range.to);
-    if (edit?.kind === "refused") { session.refuse(edit.reason); return; }
-    const step = typed && emptied ? native.commands.renameHeading.withSelection(typed.range, emptied.range, name)
-      : edit ? native.commands.renameHeading.withSelection(before.range, edit.range, text) : null;
-    if (!step) return;
+    if (emptied) { nameEmptiedHeading(id, emptied.range, name, offset, previousName.length); return; }
+    const edit = native.commands.anchorText(target, range.from, range.to);
+    if (edit.kind === "refused") { session.refuse(edit.reason); return; }
+    const step = native.commands.renameHeading.withSelection(before.range, edit.range, text);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     const after = native.commands.anchorText(target, offset);
     if (after.kind === "anchored") step.recordAfter(after.range);
-    emptiedHeadings.delete(id);
-    control?.holdEmptyHeading(id, null);
     publish();
+    writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
+  }
+
+  function pasteIntoEmptied(id: string, emptied: { readonly shown: string; readonly range: NativeTextRange }, range: FlowRange, text: string): void {
+    const refusal = admissionRefusal();
+    if (refusal) { refuseCommand(refusal); return; }
+    const stored = storedSceneName(native.document(), id);
+    const from = Math.min(range.anchor.offset, range.head.offset), to = Math.max(range.anchor.offset, range.head.offset);
+    const name = emptied.shown.slice(0, from) + text + emptied.shown.slice(to), at = headingPos(id, from + text.length);
+    if (!text) return;
+    if (stored === null || /[\r\n]/.test(text) || cleanText(text) !== text || [...name].length > 200) { session.refuse(UNSUPPORTED); return; }
+    if (name.trim()) { nameEmptiedHeading(id, emptied.range, name, from + text.length, stored.length); return; }
+    writerControls()?.writerFlowControl()?.holdEmptyHeading(id, name);
+    writerControls()?.restoreWriterPaint();
+    writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
+  }
+
+  function nameEmptiedHeading(id: string, emptied: NativeTextRange, name: string, offset: number, stored: number): void {
+    const target = { beat: id, cell: "name" } as const, at = headingPos(id, offset);
+    const typed = native.commands.anchorText(target, Math.min(offset, stored));
+    if (typed.kind === "refused") { session.refuse(typed.reason); return; }
+    const step = native.commands.renameHeading.withSelection(typed.range, emptied, name);
+    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+    const written = step.result.kind === "written";
+    if (written) {
+      const after = native.commands.anchorText(target, offset);
+      if (after.kind === "anchored") step.recordAfter(after.range);
+    }
+    emptiedHeadings.delete(id);
+    writerControls()?.writerFlowControl()?.holdEmptyHeading(id, null);
+    if (written) publish();
+    else writerControls()?.restoreWriterPaint();
     writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
   }
 
