@@ -21,6 +21,7 @@ import type { NativePendingEditsData } from "./pending-edits.ts";
 import { moveNativeBlocks } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
+import { setNativeMeta } from "./meta-commands.ts";
 import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -440,6 +441,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     restoreHeading: bind(restoreNativeHeading, adding),
     moveBlocks: bind(moveNativeBlocks, adding),
     setField: bind(setNativeField, writing),
+    setMeta: bind(setNativeMeta, writing),
     clearField: bind(clearNativeField, writing),
     changeRegistry: bind(changeNativeRegistry, writing),
     changePackaging: bind(changeNativePackaging, writing),

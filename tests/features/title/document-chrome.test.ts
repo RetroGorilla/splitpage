@@ -23,7 +23,7 @@ function setup() {
       nameOf: () => "commentAuthor"
     },
     personColors: { personColor: () => PERSON_COLORS[0] ?? "" },
-    edits: edits.edits, notices: notices.notices
+    edits: edits.edits, notices: notices.notices, documentSetting: () => null
   };
   const owner: DocumentChromeControl = startDocumentChrome(ports);
   return { owner, edits, notices, name: () => name, colour: () => colour };

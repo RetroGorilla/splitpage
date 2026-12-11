@@ -1,0 +1,51 @@
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.total=()=>document.getElementById('runtime-total').textContent;window.words=n=>Array.from({length:n},(_,i)=>'word'+i).join(' ');F.openFile(new File([JSON.stringify({schema:2,title:'Shared target and pace',wordsPerMinute:150,rows:[{id:'r1',audioText:words(60),visualText:''},{id:'r2',audioText:'Other',visualText:''}]})],'shared-target-wpm.splitpage'))
+wait F.state().title === 'Shared target and pace'
+eval S.enter()
+wait S.read().peer && agree()
+wait document.getElementById('runtime-total') && total() !== ''
+eval window.atStart=total();true
+click #runtime-chip
+wait document.getElementById('wpm-editor')
+eval document.getElementById('wpm-input').value='300';true
+click #wpm-save
+wait S.read().app.wordsPerMinute===300 && S.read().peer.wordsPerMinute===300 && agree()
+wait total() !== atStart
+eval window.atFast=total();true
+expect document.querySelectorAll('.toast.warn').length === 0
+click #runtime-chip
+wait document.getElementById('target-input')
+eval document.getElementById('target-input').value='2:00';true
+click #target-save
+wait S.read().app.targetSeconds===120 && S.read().peer.targetSeconds===120 && agree()
+wait document.querySelector('#runtime-slot .rd-length-of') && document.querySelector('#runtime-slot .rd-length-of').textContent===' / 2:00'
+expect window.__targetTest.set(90) === true
+wait S.read().app.targetSeconds===90 && agree()
+wait document.querySelector('#runtime-slot .rd-length-of').textContent===' / 1:30'
+expect document.querySelectorAll('.toast.warn').length === 0
+eval S.nativePeer.type('r2',5,'!').kind
+wait S.read().app.rows[1].audioText==='Other!' && agree()
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.targetSeconds===120 && agree()
+key ctrl KeyZ
+wait S.read().app.targetSeconds===undefined && agree()
+wait document.querySelector('#runtime-slot .rd-length-of')===null
+key ctrl KeyZ
+wait S.read().app.wordsPerMinute===150 && agree()
+wait total()===atStart
+expect S.read().app.rows[1].audioText==='Other!'
+key ctrl KeyY
+wait S.read().app.wordsPerMinute===300 && agree()
+wait total()===atFast
+eval S.nativePeer.setting({field:'wordsPerMinute',value:150}).kind
+wait S.read().app.wordsPerMinute===150 && agree()
+wait total()===atStart
+eval S.nativePeer.hold('updates');window.__targetTest.set(45)
+eval S.nativePeer.setting({field:'targetSeconds',value:75}).kind
+expect S.read().app.targetSeconds===45 && S.read().peer.targetSeconds===75
+eval S.nativePeer.release('forward').length
+wait agree() && [45,75].includes(S.read().app.targetSeconds)
+expect S.read().app.rows[1].audioText==='Other!'

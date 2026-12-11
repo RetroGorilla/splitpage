@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { WPM_MAX, WPM_MIN, wordsPerMinuteCommand } from "../../application/commands/document-settings.ts";
+import { WPM_MAX, WPM_MIN, wordsPerMinuteCommand, wordsPerMinuteSetting } from "../../application/commands/document-settings.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { getSavedAuthorName } from "../../application/comment-author.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
@@ -194,7 +194,8 @@ function openClockPopover(focusOn: string) {
       input.select();
       return;
     }
-    runDocumentEdit(wordsPerMinuteCommand(wpm));
+    const setting = wordsPerMinuteSetting(wpm);
+    if (!setting || !ports.documentSetting(setting)) runDocumentEdit(wordsPerMinuteCommand(wpm));
     closeAnchorPopover();
   }
   (document.getElementById("wpm-save") as HTMLElement).addEventListener("click", commit);
