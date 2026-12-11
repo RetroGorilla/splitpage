@@ -968,6 +968,33 @@ for this format.
 `t:<tagId>`, U+001F, then the writer's client id and clock, fresh per application (E3b). Keys build up where a tag
 is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 
+### Gallery items prepared for format 2
+
+Format 1 is still the only live format. It reads and writes the single `gallery` value above.
+The [format 2 codec](../../src/adapters/collab/native/gallery-items.ts) is exercised only by tests.
+It neither upgrades a stored script nor changes the standalone file fields. The upgrade route is undecided.
+
+An empty gallery needs no keys. Each initial component has a flat `g:<id>` key on the beat where it
+was created. The ID starts with its kind, followed by the client ID, starting clock and an ordinal
+in base 36 separated by hyphens. Use one encoder for every beat prepared together before a write.
+The value is a JSON tuple of rank, parent ID (or null) and payload. Rank ties sort by ID.
+
+| Kind | Payload and relationship |
+| --- | --- |
+| `p` | Original picture reference and name as a pair. A thumbnail names its video as parent. |
+| `v` | Poster link. Its rank orders the tile and preserves the poster's position among its links. |
+| `l` | One ordinary link to a picture or video. A links-only head needs no parent. |
+| `f` | One attachment. Its initial cover anchors link order. It follows the cover independently of the picture. |
+
+The initial annotation has key `g:a:<picture-id>:0` and stores the flattened reference and marks as a pair.
+Locations stay local. The reader returns component sources separately from file fields. The core fold
+keeps all picture and link contributors and identifies which source supplied the name and annotation.
+A repeated poster can contribute a link to the video and a thumbnail to a different visible picture.
+
+Later commands will change ownership independently of the birth beat. Join will assign the items it
+sees to the visible upper beat. Split will leave them there. A peer's unseen addition stays with its
+own beat. No command, ownership transfer, relay gate or version switch is enabled by this codec.
+
 ## 2. What each command writes
 
 Each command is one transaction, with one accepted exception. A command that creates a Production tag entry
