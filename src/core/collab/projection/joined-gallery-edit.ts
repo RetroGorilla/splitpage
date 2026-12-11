@@ -1,9 +1,6 @@
 import { galleryItemKey, isOtherFileLink, rowSlots, setRowSlots, videoLinkKey } from "../../document/gallery.ts";
 import type { GalleryRow, Slot, VideoLink } from "../../document/gallery.ts";
 
-export const JOINED_GALLERY_ORDER_NOTICE =
-  "In a shared script, a picture can only move among the pictures of its own joined beat. Split the beats apart to move it further.";
-
 type GalleryBag = Readonly<Record<string, unknown>>;
 
 interface Source {
@@ -13,8 +10,6 @@ interface Source {
 }
 
 type Entry = { readonly source: Source } | { readonly slot: Slot };
-
-const GALLERY_FIELDS = ["imageRef", "imageName", "imageAnnotation", "imageLinks", "moreImages"] as const;
 
 function itemKey(slot: Pick<Slot, "ref" | "links">): string {
   return galleryItemKey({ imageRef: slot.ref, links: slot.links });
@@ -43,7 +38,7 @@ function galleryOf(slots: Slot[], files: readonly VideoLink[]): Record<string, u
   const row: GalleryRow = { imageRef: null };
   setRowSlots(row, slots);
   const gallery: Record<string, unknown> = {};
-  for (const field of GALLERY_FIELDS) if (row[field] !== undefined) gallery[field] = row[field];
+  for (const field of ["imageRef", "imageName", "imageAnnotation", "imageLinks", "moreImages"] as const) if (row[field] !== undefined) gallery[field] = row[field];
   return gallery;
 }
 

@@ -6,10 +6,11 @@ import { VIEWER_READ_ONLY } from "../../../application/collaboration/state.ts";
 import { SHARED_SESSION_DISABLED } from "../../../application/session/ports.ts";
 import { REWRITE_CELL_CHANGED } from "../../../application/commands/document-edit.ts";
 import { GALLERY_JOIN_REFUSALS } from "../../../core/document/gallery.ts";
-import { JOINED_GALLERY_ORDER_NOTICE } from "../../../core/collab/projection/joined-gallery-edit.ts";
 import { NATIVE_GALLERY_ORDER } from "../../../adapters/collab/native/record-commands.ts";
 
 export const NATIVE_REMOVED_TYPING = "native-removed-typing";
+export const JOINED_GALLERY_ORDER_NOTICE =
+  "In a shared script, a picture can only move among the pictures of its own joined beat. Split the beats apart to move it further.";
 
 export function sharedCommandRefusalNotice(notices: Pick<NoticePort, "show">): NonNullable<SharedSessionPorts["refused"]> {
   return reason => {

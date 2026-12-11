@@ -9,7 +9,7 @@ import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { rowSlots } from "../core/document/gallery.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
-import { JOINED_GALLERY_ORDER_NOTICE } from "../core/collab/projection/joined-gallery-edit.ts";
+import { JOINED_GALLERY_ORDER_NOTICE } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
