@@ -8,6 +8,7 @@ import { personColors } from "./ports/person-colors.ts";
 import { notices } from "./ports/effects.ts";
 import { chromePreferences } from "./ports/preferences.ts";
 import { screen } from "./ports/screen.ts";
+import { nativeDocumentSetting } from "./ports/shared-commands.ts";
 
 const chrome = owned<DocumentChromeControl>();
 export function titleChromeControls(): DocumentChromeControl {
@@ -19,7 +20,7 @@ export function mountTitleChromeFeature(): DocumentChromeControl {
   return chrome.replace(() => {
     const ports: DocumentChromePorts = {
       document: documentReader, edits, personColors, notices,
-      preferences: chromePreferences
+      preferences: chromePreferences, documentSetting: nativeDocumentSetting
     };
     return startDocumentChrome(ports);
   });

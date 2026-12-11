@@ -19,6 +19,7 @@ import { withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { planNativeTagOccurrenceText, planNativeTagRenameText } from "./tag-rename-text.ts";
+import { planNativeUntagText } from "./untag-text.ts";
 import { prepareNativeRuns } from "./inline.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
@@ -60,6 +61,8 @@ export type NativeRegistryChange =
       readonly ownerName?: string; readonly cycle?: true }
   | { readonly kind: "cycleTagStatus"; readonly ids: readonly string[] }
   | { readonly kind: "remove" | "restore"; readonly collection: Collection; readonly ids: readonly string[] }
+  | { readonly kind: "untag"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly ids: readonly string[];
+      readonly attribution?: NativeEditStamp }
   | { readonly kind: "move"; readonly collection: Collection; readonly id: string; readonly before: string | null }
   | { readonly kind: "addProp" | "removeProp"; readonly id: string; readonly prop: string }
   | { readonly kind: "moveProp"; readonly id: string; readonly prop: string; readonly before: string | null }
@@ -648,6 +651,19 @@ function removeOrRestore(script: NativeScript, collection: Collection, ids: read
   return planWrites(writes);
 }
 
+// why: removing a tag's labels from the script, and deleting the entries with them, is one write and one Undo step
+function untag(script: NativeScript, tags: unknown, ids: unknown, attribution: unknown): RegistryPlan {
+  const items = Array.isArray(tags) && tags.length ? tags.flatMap(tag => recordBag(tag) && tagCategoryId(tag.cat) && trimmed(tag.name, 80)
+    ? [{ cat: String(tag.cat), name: tag.name }] : []) : [];
+  const removed = listOf(ids, nativeRecordId), encoded = attribution === undefined ? undefined : encodeNativeEditStamp(attribution as NativeEditStamp);
+  if (!items.length || items.length !== (tags as unknown[]).length || !removed || encoded === null) return refuseRecord("value");
+  const removal = removed.length ? removeOrRestore(script, "tags", removed, false) : planWrites([]);
+  if (!("writes" in removal)) return removal;
+  const text = planNativeUntagText(script, items);
+  const stamps = encoded ? text.rows.map(row => () => writeNativeEditStamp(script, row, encoded)) : [];
+  return planWrites([...removal.writes, ...text.writes, ...stamps]);
+}
+
 function move(root: Root, id: string, before: string | null, canonical?: (id: string) => string): RegistryPlan {
   const stored = slots(root, false);
   const order = canonical ? stored?.filter(entry => entry.id === canonical(entry.id)) : stored;
@@ -767,6 +783,7 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
     return names ? gear(script, names, entries) : refuseRecord("value");
   }
   if (kind === "updateTags") return updateTags(script, change.tags, fields, ownerName, change.cycle, entries);
+  if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution);
   if (kind === "occurrence") {
     const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
     if (!occurrence || !isRuledTagCategory(cat) || !trimmed(name, 80)) return refuseRecord("value");
@@ -796,7 +813,8 @@ export function changeNativeRegistry(script: NativeScript, change: NativeRegistr
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const input = copyArgument(() => copyRegistryChange(change))?.value;
-    const size = script.sizeRefusal?.(recordBag(input) && input.kind !== "remove" && input.kind !== "restore" && input.kind !== "removeProp");
+    const size = script.sizeRefusal?.(recordBag(input) && input.kind !== "remove" && input.kind !== "restore" && input.kind !== "removeProp"
+      && input.kind !== "untag");
     if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!recordBag(input)) return refuseRecord("value");

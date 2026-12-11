@@ -5,7 +5,7 @@ import type { CommandOutcome, DocumentStructureIntent } from "../../application/
 import type { ReportPort } from "../../application/session/ports.ts";
 import { changesBetween } from "../../application/session/projection-changes.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
-import { sceneBeforeBeat, sceneFirstBeatId, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
+import { sceneBeforeBeat, sceneFirstBeatId, sceneGroups, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
@@ -41,6 +41,24 @@ function movePlacement(doc: SceneDocument, intent: MoveIntent) {
   return { target, previous: rows[index - 1]?.id ?? null, drop };
 }
 
+type SceneMoveIntent = Extract<DocumentStructureIntent, { kind: "move-heading" }>;
+function scenePlacement(doc: SceneDocument, intent: SceneMoveIntent) {
+  const groups = sceneGroups(doc);
+  const moving = groups.find(group => group.scene.id === intent.id), target = groups.find(group => group.scene.id === intent.target);
+  if (!moving || !target) return null;
+  const first = sceneFirstBeatId(moving.scene);
+  if (moving === target) return { first, previous: null, drop: null, same: true };
+  const moved = new Set(doc.rows.slice(moving.start, moving.end).map(row => row.id));
+  const rows = doc.rows.filter(row => !moved.has(row.id));
+  const anchor = doc.rows[intent.after ? target.end - 1 : target.start]?.id;
+  const at = rows.findIndex(row => row.id === anchor);
+  if (at < 0) return null;
+  const index = at + (intent.after ? 1 : 0), next = rows[index];
+  const heading = next ? sceneBeforeBeat(doc, next.id) : undefined;
+  if (next && !heading) return null;
+  return { first, previous: rows[index - 1]?.id ?? null, drop: heading?.id ?? null, same: false };
+}
+
 export function createNativeEditorStructure({ native, session, input, publish, report }: NativeStructurePorts) {
   function anchor(beat: string, offset: number, cell: "narration" | "visual" = "narration") {
     const result = native.commands.anchorText({ beat, cell }, offset);
@@ -58,9 +76,10 @@ export function createNativeEditorStructure({ native, session, input, publish, r
     const owner = session(), typing = input();
     if (!owner || !typing) return { kind: "rejected", reason: "closed" };
     try {
-      const moving = intent.kind === "move-beat" || intent.kind === "swap-beats";
+      const moving = intent.kind === "move-beat" || intent.kind === "swap-beats" || intent.kind === "move-heading";
       const inserting = intent.kind === "insert-beat";
-      const shown = moving ? documentReader.read(doc => doc && movePlacement(doc, intent)) : null;
+      const shown = intent.kind === "move-beat" || intent.kind === "swap-beats" ? documentReader.read(doc => doc && movePlacement(doc, intent)) : null;
+      const shownScene = intent.kind === "move-heading" ? documentReader.read(doc => doc && scenePlacement(doc, intent)) : null;
       const shownInsert = inserting ? documentReader.current() : null;
       const menu = inserting && !intent.focus && intent.id !== null ? typing.takeInsertMenuSelection() : null;
       const captured = moving || inserting ? menu?.narration ?? typing.captureMoveSelection() : null;
@@ -157,6 +176,15 @@ export function createNativeEditorStructure({ native, session, input, publish, r
           if (!shown.target) return { kind: "noop" };
           after ??= anchor(intent.id, 0);
           step = native.commands.moveBlocks.withSelection(after, [{ kind: "beat", id: intent.id }], live.drop);
+          break;
+        }
+        case "move-heading": {
+          const live = scenePlacement(before, intent);
+          if (!shownScene || !live || shownScene.same !== live.same || shownScene.previous !== live.previous
+            || shownScene.drop !== live.drop) return owner.refuse(UNAVAILABLE);
+          if (live.same) return { kind: "noop" };
+          after ??= anchor(live.first, 0);
+          step = native.commands.moveHeading.withSelection(after, intent.id, live.drop === null ? null : { kind: "heading", id: live.drop });
           break;
         }
       }

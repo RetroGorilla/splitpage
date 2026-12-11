@@ -1,4 +1,5 @@
 import type { ActionRegistry } from "../../application/actions.ts";
+import type { SharedDocumentSetting } from "../../application/commands/shared-values.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
 import type { RowDrag } from "../../application/editing/row-drag.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
@@ -31,6 +32,7 @@ export interface TargetPorts {
   readonly document: Pick<DocumentReader, "current">;
   readonly edits: Pick<DocumentEdits, "edit" | "run">;
   readonly notices: Pick<NoticePort, "show">;
+  readonly documentSetting: SharedDocumentSetting;
 }
 
 export interface TargetMount {

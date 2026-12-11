@@ -7,6 +7,7 @@ import type { GalleryEdit } from "../../application/commands/gallery.ts";
 import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
+import type { DocumentSetting } from "../../application/commands/document-settings.ts";
 import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
@@ -74,6 +75,7 @@ export function createNativeEditorRecords(
   }
 
   const commands = native.commands;
+  const editAttribution = () => ({ by: actor, at: new Date(now()).toISOString() });
   function conflictCellChanged(id: string): boolean {
     const shown = documentReader.current(), latest = native.document();
     const comment = latest.comments.find(item => item.id === id);
@@ -157,6 +159,18 @@ export function createNativeEditorRecords(
     },
     keepTagOccurrence: ({ cat, name }, occurrence) => changeRegistry({ kind: "occurrence", cat, name, occurrence }),
     removeTags: ids => changeRegistry({ kind: "remove", collection: "tags", ids }),
+    tagMentions: ({ cat, name }) => {
+      let hits = 0;
+      const result = writeRegistry(() => {
+        const receipt = native.captureBulkTags(native.document().rows, name, false);
+        if (!receipt) return { kind: "refused", reason: "value" };
+        const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
+        if (outcome.kind === "written") hits = outcome.hits;
+        return outcome;
+      });
+      return { run: result, hits };
+    },
+    untagMentions: (tags, removed) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, attribution: editAttribution() }),
     gear: raw => {
       const names = new Map<string, string>();
       for (const line of raw.split(/\r\n|\r|\n/)) {
@@ -327,6 +341,7 @@ export function createNativeEditorRecords(
       const target = { kind: "editor-beat" as const, id: rowId, field };
       return value === null ? commands.clearField(target) : commands.setField(target, value);
     }, undefined, true),
+    documentSetting: (setting: DocumentSetting) => run("edit", () => commands.setMeta(setting)),
     gallery: (rowId: string, message: string, edit: GalleryEdit) => gallery(rowId, message, edit),
     storePicture: async (picture: ImageRef) => await storePictures([picture.sha256]) ? picture : null,
     addPictures,
@@ -366,7 +381,7 @@ export function createNativeEditorRecords(
         const pending = settle();
         if (pending) return { kind: "refused", reason: pending };
         return commands.restoreConflict(id, value.kind === "title" ? value : { kind: "text", runs: scriptCellOf(value.html) },
-          { at: new Date(now()).toISOString(), by: actor });
+          editAttribution());
       }, done, true),
       remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))
     } satisfies CommentRecordWriter
