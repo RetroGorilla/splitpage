@@ -6,6 +6,7 @@ import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { workspacePort } from "./ports/workspace.ts";
+import { writerControls } from "./writer.ts";
 
 function hasCaption(html: string): boolean {
   const template = document.createElement("template");
@@ -15,6 +16,12 @@ function hasCaption(html: string): boolean {
 
 export function mountNativeRecordEvents(records: NativeEditorRecords): () => void {
   function comment(event: MouseEvent): void {
+    if (event.target instanceof Element && event.target.closest('#writer .wr-fmt[data-cmd="comment"]')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      writerControls()?.writerFlowControl()?.comment();
+      return;
+    }
     const button = event.target instanceof Element && event.target.closest('#rows .mini-toolbar button[data-cmd="comment"]');
     if (!button) return;
     event.preventDefault();
