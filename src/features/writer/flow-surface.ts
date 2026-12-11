@@ -78,6 +78,8 @@ export interface Surface {
   readonly format: (mark: MarkName) => void;
   readonly pendingMarks: () => Marks | null;
   readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
+  readonly holdEmptyHeading: (id: string, name: string | null) => void;
+  readonly heldEmptyHeadings: () => ReadonlyMap<string, string>;
   readonly apply: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null) => FlowOutcome;
   readonly toOwnBeat: (range: FlowRange) => string | null;
   readonly domRange: (range: FlowRange) => Range | null;
@@ -124,6 +126,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   const headingCandidates = new Set<string>();
   const headingLineEnds = new WeakMap<Element, number>();
   const emptyHeadings = new Map<string, string>();
+  const heldHeadings = new Map<string, string>();
   let lastBeat: string | null = null;
   let painting = false;
   let repaintOwed = false;
@@ -247,8 +250,12 @@ export function createSurface(ports: SurfacePorts): Surface {
           el.setAttribute("data-scene", block.scene.id);
         }
         keptHeads.delete(block.scene.id);
-        const name = emptyHeadings.get(block.scene.id) ?? block.scene.name;
-        if (el.textContent !== name) el.textContent = name;
+        const name = emptyHeadings.get(block.scene.id) ?? heldHeadings.get(block.scene.id) ?? block.scene.name;
+        if (el.textContent !== name || !name && !el.firstChild) {
+          el.textContent = name;
+          // why: an empty block has no line box, so the browser cannot place the caret or type into it without one
+          if (!name) el.append(document.createElement("br"));
+        }
         const sceneTag = numbering.beats[block.scene.firstSceneId]?.scene.letter ?? "";
         if (el.getAttribute("data-letter") !== sceneTag) el.setAttribute("data-letter", sceneTag);
         cursor = place(root, el, cursor);
@@ -1331,8 +1338,9 @@ export function createSurface(ports: SurfacePorts): Surface {
     place,
     restoreAfterReplay: range => {
       pendingHeading = null;
-      if (emptyHeadings.size) {
+      if (emptyHeadings.size || heldHeadings.size) {
         emptyHeadings.clear();
+        heldHeadings.clear();
         paint();
       }
       place(range, true);
@@ -1345,6 +1353,11 @@ export function createSurface(ports: SurfacePorts): Surface {
       pending = null;
       return held?.pos.kind === "beat" && held.pos.rowId === beat && held.pos.offset === offset ? held.marks : null;
     },
+    holdEmptyHeading: (id, name) => {
+      if (name === null) heldHeadings.delete(id);
+      else heldHeadings.set(id, name);
+    },
+    heldEmptyHeadings: () => heldHeadings,
     apply,
     toOwnBeat,
     domRange,

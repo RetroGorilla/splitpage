@@ -339,6 +339,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     format,
     formatAtCaret: surface.format,
     takeTypingMarks: surface.takeTypingMarks,
+    holdEmptyHeading: surface.holdEmptyHeading,
+    heldEmptyHeadings: surface.heldEmptyHeadings,
     marks,
     beforeReplay,
     afterReplay,
