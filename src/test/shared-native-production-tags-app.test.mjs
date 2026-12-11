@@ -1000,6 +1000,34 @@ test("Shift+Enter tags an Audio mention that runs across a joined row's beats, a
   assert.deepEqual(results[1], results[0]);
 });
 
+test("Shift+Enter tags a joined Audio mention with a picture in it around the picture, and writes as many mentions as the field offers", async t => {
+  tagPickMemory().lastCat = "prop";
+  t.after(() => { tagPickMemory().lastCat = "prop"; });
+  const { native, peer } = await start(t, "", { rows: [{ id: "r1", visualText: "red cup", audioText: "red" }, { id: "r2", visualText: "cup", audioText: "cup" }] });
+  const at = native.commands.anchorText({ beat: "r2", cell: "narration" }, 0);
+  assert.equal(at.kind, "anchored");
+  const ref = { sha256: "c".repeat(64), width: 10, height: 10, mime: "image/png" };
+  assert.equal(native.commands.replaceText(at.range, [{ atom: "image", ref, text: "", marks: {} }]).kind, "written");
+  assert.equal(native.commands.joinRow("r2", "r1", " ").kind, "written");
+  await exchange(native, peer);
+  const before = cellsOf(currentDocument());
+  assert.match(before[0][2], /^red <img[^>]*>cup$/);
+  select(0, 7);
+  tagButton();
+  const offered = Number(/tag all (\d+)/.exec(document.querySelector(".tag-field-keys").textContent)?.[1]);
+  fieldKey("Enter", { shiftKey: true });
+  assert.equal(document.querySelector(".tag-field"), null);
+  await exchange(native, peer);
+  const [[, visual, audio]] = cellsOf(currentDocument());
+  const label = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="red cup" contenteditable="false">';
+  assert.equal(offered, 2);
+  assert.equal(visual, label + "red cup</span><br>cup");
+  assert.match(audio, new RegExp("^" + label + "red </span><img[^>]*>" + label + "cup</span>$"));
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(cellsOf(currentDocument()), before);
+});
+
 test("a selection around another tag offers no other mentions, in a shared script as in one that is not shared", async t => {
   const visualText = "Grab the " + lamp("cup") + " and the cup";
   for (const shared of [false, true]) {

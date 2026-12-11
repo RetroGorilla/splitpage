@@ -111,7 +111,7 @@
     {
       "label": "a used-up step shows no message",
       "file": "src/application/editing/undo/shared-undo-notice.ts",
-      "find": "if (outcome.ok) return outcome.effective ? null : USED_UP[direction];",
+      "find": "if (outcome.ok) return outcome.effective && !(\"passedUsedUp\" in outcome && outcome.passedUsedUp) ? null : USED_UP[direction];",
       "replace": "if (outcome.ok) return null;",
       "tests": [
         "tests/application/editing/undo/shared-undo-notice.test.ts"
