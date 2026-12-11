@@ -1,6 +1,6 @@
 import { cappedText } from "../../../core/document/text-policy.ts";
-import { bulkTagOccurrences, isBlankTagName } from "../../../core/production/tags.ts";
-import { isMediaRun } from "../../../core/text/runs.ts";
+import { bulkTagOccurrences, isBlankTagName, tagOccurrences } from "../../../core/production/tags.ts";
+import { isMediaRun, projection } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { refuseRecord } from "./record-values.ts";
 import type { NativeScript } from "./script.ts";
@@ -14,7 +14,7 @@ type ShownRow = { readonly id: string; readonly visualText?: string | null | und
 
 const needles = new WeakMap<NativeTagRanges, string>();
 
-function visualMatches(runs: readonly Run[], needle: string, matchCase: boolean) {
+function cellMatches(runs: readonly Run[], needle: string, matchCase: boolean) {
   if (!runs.some(isMediaRun)) return bulkTagOccurrences(runs, needle, matchCase).found;
   const visible: Run[] = [], offsets: number[] = [];
   let offset = 0;
@@ -34,16 +34,50 @@ export function captureNativeBulkTags(script: NativeScript, rows: readonly Shown
   const targets = rows.flatMap(shown => {
     const row = script.reader.row(shown.id);
     if (!row || row.visualText !== (shown.visualText ?? "")) return [];
-    return visualMatches(row.visual, needle, matchCase).map(({ from, to }) => ({ row: row.id, cell: "visual" as const, from, to }));
+    return cellMatches(row.visual, needle, matchCase).map(({ from, to }) => ({ row: row.id, cell: "visual" as const, from, to }));
   });
-  const matched = new WeakMap<readonly Run[], ReadonlyMap<number, number>>();
-  const receipt = captureNativeTagRanges(script, targets, (runs, from, to) => {
-    let hits = matched.get(runs);
-    if (!hits) { hits = new Map(visualMatches(runs, needle, matchCase).map(hit => [hit.from, hit.to])); matched.set(runs, hits); }
-    return hits.get(from) === to;
-  });
+  const receipt = captureNativeTagRanges(script, targets, matchCheck(needle, matchCase));
   if (receipt) needles.set(receipt, cappedText(needle, 80));
   return receipt;
+}
+
+function matchCheck(needle: string, matchCase: boolean) {
+  const matched = new WeakMap<readonly Run[], ReadonlyMap<number, number>>();
+  return (runs: readonly Run[], from: number, to: number) => {
+    let hits = matched.get(runs);
+    if (!hits) { hits = new Map(cellMatches(runs, needle, matchCase).map(hit => [hit.from, hit.to])); matched.set(runs, hits); }
+    return hits.get(from) === to;
+  };
+}
+
+// why: an unshared script tags the other mentions in any letter case in both columns, so this does too
+export function captureNativeTagMentions(script: NativeScript, rows: readonly Pick<ShownRow, "id">[], phrase: string): NativeTagRanges | null {
+  const needle = typeof phrase === "string" ? phrase.trim() : "";
+  if (nativeAvailability(script) || !needle || !nativeWellFormed(needle)) return null;
+  const targets = rows.flatMap(shown => {
+    const row = script.reader.row(shown.id);
+    if (!row) return [];
+    return (["visual", "narration"] as const).flatMap(cell => cellMatches(cell === "visual" ? row.visual : row.narration, needle, false)
+      .map(({ from, to }) => ({ row: row.id, cell, from, to })));
+  });
+  return captureNativeTagRanges(script, targets, matchCheck(needle, false));
+}
+
+// why: solo tags the first untagged whole-word mention inside the selection; this picks the same letters
+export function captureNativeTagOccurrence(script: NativeScript, target: {
+  readonly row: string; readonly cell: "visual" | "narration"; readonly words: string; readonly text: string; readonly from: number; readonly to: number;
+}): NativeTagRanges | null {
+  const words = typeof target?.words === "string" ? target.words : "";
+  if (nativeAvailability(script) || !words || !nativeWellFormed(words) || !nativeWellFormed(target.row)) return null;
+  const within = (cell: readonly Run[]) => projection(cell) === target.text
+    ? tagOccurrences(cell, words).find(hit => hit.from >= target.from && hit.to <= target.to) ?? null : null;
+  const read = script.reader.row(target.row);
+  const runs = !read ? null : target.cell === "visual" ? read.visual : target.cell === "narration" ? read.narration : null;
+  const hit = runs && within(runs);
+  return captureNativeTagRanges(script, hit ? [{ row: target.row, cell: target.cell, from: hit.from, to: hit.to }] : [], (cell, from, to) => {
+    const live = within(cell);
+    return live?.from === from && live.to === to;
+  });
 }
 
 export function bulkTagNativeVisual(script: NativeScript, receipt: NativeTagRanges, cat: string, stamp?: NativeEditStamp) {

@@ -1,0 +1,80 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=(s)=>document.querySelector(s);window.json=JSON.stringify;window.same=()=>json(S.read().app)===json(S.read().peer);window.A=()=>S.read().peer?S.read().app:F.state();window.cells=d=>d.rows.map(r=>[r.id,r.visualText,r.audioText]);window.named=(d,n)=>json(cells(d)).split('data-tag-name=\\"'+n+'\\"').length-1;window.input=()=>Q('.tag-field .tag-field-input')?.value;window.pick=function(c,word){c.focus();var w=document.createTreeWalker(c,NodeFilter.SHOW_TEXT),n;while((n=w.nextNode())&&n.data.indexOf(word)<0);var i=n.data.indexOf(word);getSelection().setBaseAndExtent(n,i,n,i+word.length);document.dispatchEvent(new Event('selectionchange'));return true;};window.frames=()=>new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});});window.beat=(id,from,to)=>{Q('#writer-doc').focus();W.place({anchor:{kind:'beat',rowId:id,offset:from},head:{kind:'beat',rowId:id,offset:to}});return true};window.doc=()=>new File([JSON.stringify({schema:2,title:'Shared tag field places',paragraphsDecided:true,rows:[{id:'r1',audioText:'Grab the mugs here',visualText:'A wide lamp shot'},{id:'r2',audioText:'Rain on the roof',visualText:'Rain again'},{id:'r3',audioText:'rain falls',visualText:'Wide'}]})],'shared-tag-field-places.splitpage');true
+eval F.openFile(doc())
+wait F.state().title==='Shared tag field places'
+eval window.before=cells(F.state());pick(Q('#rows .cell-editable[data-field="audioText"][data-id="r1"]'),'mugs')
+eval frames()
+click #rows .row[data-id=r1] .audio-cell [data-cmd=tag]
+wait input()==='mugs'
+click .tag-field .tag-field-new[data-tag-cat="prop"]
+wait Q('.tag-field')===null&&named(A(),'mugs')===1
+click #btn-write
+wait W.on()
+eval beat('r2',0,4)
+eval frames()
+click .writer-bar .wr-fmt[data-cmd="tag"]
+wait input()==='Rain'
+expect !Q('.tag-field-all').hidden&&Q('.tag-field-all').textContent.startsWith('Also tag the other 2 mentions')
+jsclick .tag-field-all input
+click .tag-field .tag-field-new[data-tag-cat="sound"]
+wait Q('.tag-field')===null&&named(A(),'Rain')===3
+eval W.openVisual('r1');true
+wait Q('.wr-flow-visual-box:not([hidden]) .wr-flow-visual-text[data-id="r1"]')
+eval pick(Q('.wr-flow-visual-text[data-id="r1"]'),'lamp')
+eval frames()
+click .wr-flow-visual-box .wr-flow-visual-tag
+wait input()==='lamp'
+click .tag-field .tag-field-new[data-tag-cat="location"]
+wait Q('.tag-field')===null&&named(A(),'lamp')===1
+jsclick #wr-close
+wait !W.on()
+eval window.standalone=cells(F.state());window.entries=json(F.state().productionTags.map(t=>[t.cat,t.name]).sort());true
+expect json(standalone)!==json(before)&&entries===json([['location','lamp'],['prop','mugs'],['sound','Rain']])
+eval F.openFile(doc())
+wait F.state().title==='Shared tag field places'&&json(cells(F.state()))===json(before)&&F.state().productionTags.length===0
+eval S.enter()
+wait S.read().peer!==null&&same()
+eval pick(Q('#rows .cell-editable[data-field="audioText"][data-id="r1"]'),'mugs')
+eval frames()
+click #rows .row[data-id=r1] .audio-cell [data-cmd=tag]
+wait input()==='mugs'
+click .tag-field .tag-field-new[data-tag-cat="prop"]
+wait Q('.tag-field')===null&&named(S.read().app,'mugs')===1&&same()
+click #btn-write
+wait W.on()
+eval beat('r2',0,4)
+eval frames()
+click .writer-bar .wr-fmt[data-cmd="tag"]
+wait input()==='Rain'
+expect !Q('.tag-field-all').hidden&&Q('.tag-field-all').textContent.startsWith('Also tag the other 2 mentions')
+jsclick .tag-field-all input
+click .tag-field .tag-field-new[data-tag-cat="sound"]
+wait Q('.tag-field')===null&&named(S.read().app,'Rain')===3&&same()
+eval W.openVisual('r1');true
+wait Q('.wr-flow-visual-box:not([hidden]) .wr-flow-visual-text[data-id="r1"]')
+eval pick(Q('.wr-flow-visual-text[data-id="r1"]'),'lamp')
+eval frames()
+click .wr-flow-visual-box .wr-flow-visual-tag
+wait input()==='lamp'
+click .tag-field .tag-field-new[data-tag-cat="location"]
+wait Q('.tag-field')===null&&named(S.read().app,'lamp')===1&&same()
+jsclick #wr-close
+wait !W.on()
+expect json(cells(S.read().app))===json(standalone)&&json(S.read().app.productionTags.map(t=>[t.cat,t.name]).sort())===entries
+expect Q('#toast-host .toast.warn:not(.is-leaving)')===null
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait named(S.read().app,'lamp')===0&&named(S.read().app,'Rain')===3&&same()
+key ctrl KeyZ
+wait named(S.read().app,'Rain')===0&&named(S.read().app,'mugs')===1&&same()
+key ctrl KeyZ
+wait json(cells(S.read().app))===json(before)&&same()
+expect json(S.read().app.productionTags.map(t=>[t.cat,t.name]).sort())===entries
+key ctrl KeyY
+key ctrl KeyY
+key ctrl KeyY
+wait json(cells(S.read().app))===json(standalone)&&same()
+eval S.leave()
+wait S.read().peer===null
+quit

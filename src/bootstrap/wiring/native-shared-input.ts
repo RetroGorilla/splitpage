@@ -17,14 +17,14 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { breakLine, deleteRange, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
-import { cellLength, cleanText, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
+import { cellLength, cleanText, holdsMedia, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
-import { isBlankTagName } from "../../core/production/tags.ts";
+import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagPickOutcome } from "../../core/production/tag-field.ts";
 import { nameRunAround, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
@@ -36,6 +36,7 @@ import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
+import { tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
 import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { openTagField } from "../../features/tags/tag-field.ts";
@@ -61,7 +62,7 @@ import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -1515,6 +1516,26 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     return "would change the " + (tagCategory(tag?.cat)?.label ?? "") + (around ? " around it" : " inside it");
   }
 
+  function otherMentions(model: readonly Run[], words: string, from: number, to: number): number {
+    const media = holdsMedia(model);
+    const counted = tagOccurrences(model, words).some(span => span.from >= from && span.to <= to && (media || span.from === from));
+    return Math.max(0, (native.captureTagMentions(native.document().rows, words)?.hits ?? 0) - (counted ? 1 : 0));
+  }
+
+  // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
+  function nameTooLong(cat: TagFieldPick["cat"], words: string, shown: string): boolean {
+    if (!isRuledTagCategory(cat) || Array.from(words).length <= 80 || tagPickOutcome(cappedText(words, 80), cat, shown) === "rewrite") return false;
+    notices.show("That is too long to be a tag's name.", "warn");
+    return true;
+  }
+
+  function applyEverywhere(pick: TagFieldPick, name: string, words: string): boolean {
+    if (nameTooLong(pick.cat, words, registryEntryOf(native.document(), pick.cat, name)?.name || name)) return false;
+    closeTagField(false);
+    tagEveryMention(words, pick.cat, name);
+    return true;
+  }
+
   function pickVisualTag(cell: HTMLElement): void {
     closeTagField(false);
     typedTag.cancel();
@@ -1524,16 +1545,17 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (change) notices.show(TAG_REFUSAL_NOTICE[change], "warn");
       return;
     }
-    const caret = structureCaret(cell, true, true);
+    const caret = structureCaret(cell, true, true, true);
     if (!caret) return;
     let selected = caret;
-    if (!caret.range) {
+    const collapsed = caret.offset === caret.endOffset;
+    if (collapsed) {
       const word = tagWordAtCaret(scriptCellOf(caret.html ?? ""), caret.offset);
       if (word === "link") { notices.show(TAG_REFUSAL_NOTICE.link, "warn"); return; }
       if (!word || word === "tagged") { session.refuse(UNSUPPORTED); return; }
       setCellSelection(cell, word.from, word.to);
-      const picked = structureCaret(cell, true, true);
-      if (!picked?.range) {
+      const picked = structureCaret(cell, true, true, true);
+      if (!picked?.range && !picked?.joined) {
         const fresh = visualTextSurface.cell(caret.beat);
         if (fresh) visualTextSurface.place(fresh, caret.beat, caret.offset, caret.offset, false);
         return;
@@ -1541,16 +1563,22 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       selected = picked;
     }
     const { beat, offset, endOffset, html, range, backward } = selected;
-    if (!range) { session.refuse(UNSUPPORTED); return; }
+    // why: words across joined members are tagged as one through the joined-range write, as Tag all mentions does
+    const across = !range && selected.joined ? native.captureJoinedRange(beat, true, offset, endOffset) : null;
+    if (!range && !across) { session.refuse(UNSUPPORTED); return; }
     const model = scriptCellOf(html ?? "");
     const phrase = plainTagPhrase(projection(model).slice(offset, endOffset));
     if (!phrase || sliceCell(model, offset, endOffset).some(run => run.atom || run.marks.href)) {
       session.refuse(UNSUPPORTED);
       return;
     }
-    const unchanged = native.captureTextIdentity(range);
-    const liveSelection = () => unchanged?.() ? shownVisualSelection(native.resolveTextSelection(range), beat) : null;
-    const back = caret.range ? null : caret.before;
+    const unchanged = range && native.captureTextIdentity(range);
+    const liveSelection = () => {
+      const at = across?.locate();
+      if (across) return at ? { from: at.start, to: at.end } : null;
+      return range && unchanged?.() ? shownVisualSelection(native.resolveTextSelection(range), beat) : null;
+    };
+    const back = collapsed ? caret.before : null;
     const from = offset + phrase.lead, to = endOffset - phrase.trail;
     if (taggedSpanCovering(model, from, to)) { session.refuse(UNSUPPORTED); return; }
     const keepWords = keptTagAround(model, from, to);
@@ -1579,11 +1607,12 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const live = liveSelection();
       if (live) visualTextSurface.place(fresh, beat, backward ? live.to : live.from, backward ? live.from : live.to, false);
     };
-    const apply = (pick: TagFieldPick): boolean => {
+    const apply = (pick: TagFieldPick, all: boolean): boolean => {
       const name = cappedText(pick.name, 80);
       if (isBlankTagName(name)) { notices.show("Give the label a name first.", "warn"); return false; }
       const refusal = admissionRefusal();
       if (refusal) { closeTagField(false); refuseCommand(refusal); return false; }
+      if (all) return applyEverywhere(pick, name, phrase.text);
       const live = liveSelection(), shownHtml = native.document().rows.find(row => row.id === beat)?.visualText;
       const current = shownHtml === undefined ? null : scriptCellOf(shownHtml);
       const start = live ? Math.min(live.from, live.to) + phrase.lead : 0, end = live ? Math.max(live.from, live.to) - phrase.trail : 0;
@@ -1597,15 +1626,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const labelFrom = run ? run.from : start, labelTo = run ? run.to : end;
       const words = projection(current).slice(labelFrom, labelTo);
       const outcome = tagPickOutcome(words, pick.cat, shown);
-      // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
-      if (isRuledTagCategory(pick.cat) && Array.from(words).length > 80 && tagPickOutcome(cappedText(words, 80), pick.cat, shown) !== "rewrite") {
-        notices.show("That is too long to be a tag's name.", "warn");
-        return false;
-      }
+      if (nameTooLong(pick.cat, words, shown)) return false;
       closeTagField(false);
       const completion = outcome === "rewrite" ? shown : null;
       const landing = labelFrom + (completion ?? words).length;
-      labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, backward ?? range);
+      if (range) {
+        labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, backward ?? range);
+        return true;
+      }
+      if (tagOneOccurrence({ rowId: beat, field: "visualText", words, cellText: projection(current), from: labelFrom, to: labelTo }, pick.cat, name)) {
+        const fresh = visualTextSurface.cell(beat), after = native.document().rows.find(row => row.id === beat)?.visualText;
+        const end = projection(scriptCellOf(after ?? "")).length;
+        if (fresh) visualTextSurface.place(fresh, beat, Math.min(landing, end), Math.min(landing, end), false);
+      }
       return true;
     };
     const viewedEntries = productionOwner().entries as (doc: ReturnType<typeof documentReader.current>) => ReturnType<ProductionIndexOwner["entries"]>;
@@ -1616,7 +1649,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       memory: tagPickMemory(),
       clock: now
     }, {
-      words: phrase.text, others: 0, inside: null, keepWords, wordsFor,
+      words: phrase.text, others: keepWords ? 0 : otherMentions(model, phrase.text, from, to), inside: null, keepWords, wordsFor,
       anchor: () => (saved.startContainer.isConnected ? saved : marked())?.getBoundingClientRect() ?? null
     });
     if (!handle) return;
@@ -1768,7 +1801,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const at = doc.rows.findIndex(row => row.id === caret.beat);
     const lower = doc.rows[at + (direction === 1 ? 1 : 0)];
     const upper = doc.rows[at + (direction === -1 ? -1 : 0)];
-    if (!upper || !lower || sceneBeforeBeat(doc, lower.id)) { session.refuse(UNSUPPORTED); return; }
+    const scene = lower && sceneBeforeBeat(doc, lower.id);
+    if (scene && caret.surface === writerNarration) {
+      const own = direction === -1 ? lower : upper;
+      if (!own || caret.offset !== (direction === -1 ? 0 : cellLength(scriptCellOf(own.audioText)))) { session.refuse(STALE); return; }
+      const point = headingPos(scene.id, direction === -1 ? scene.name.length : 0);
+      writerControls()?.writerFlowControl()?.place({ anchor: point, head: point });
+      return;
+    }
+    if (!upper || !lower || scene) { session.refuse(UNSUPPORTED); return; }
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
     if (caret.offset !== (direction === -1 ? 0 : length)) { session.refuse(STALE); return; }
@@ -2471,6 +2512,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (target?.closest(ROW_MENU_BUTTON)) insertMenuSelection = captureInsertMenuSelection() ?? insertMenuSelection;
       else if (!target?.closest("#rows .row-menu")) insertMenuSelection = null;
       if (!button) return;
+      // why: Tag on narration opens the standalone tag field, which writes through the shared records once typing is in
+      if (button.getAttribute("data-cmd") === "tag" && narration) {
+        if (beforePress()) { event.preventDefault(); event.stopImmediatePropagation(); }
+        return;
+      }
     } else if (!cell && !(event.type === "drop" && target?.closest("#rows .visual-cell"))) return;
     if (key) {
       const imeKey = key.isComposing || key.keyCode === 229, undoing = undoGesture(key);
@@ -2998,7 +3044,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     finish,
     beforePeerTagPaint,
     tagVisual: (cell: Element): boolean => {
-      if (!(cell instanceof HTMLElement) || visualTextSurface.cellAt(cell) !== cell || !cell.closest("#rows")) return false;
+      if (!(cell instanceof HTMLElement) || visualTextSurface.cellAt(cell) !== cell) return false;
       pickVisualTag(cell);
       return true;
     },

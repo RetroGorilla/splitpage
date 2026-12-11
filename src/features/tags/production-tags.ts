@@ -709,6 +709,11 @@ function occurrenceFieldHtml(doc: DocumentView | null, target: Pick<TagOccurrenc
 }
 
 export function tagEveryMention(phrase: string, cat: string, name: string): number {
+  const native = recordEdits?.shared.native?.();
+  if (native) {
+    const spelling = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
+    return native.tagPhraseMentions(String(phrase || "").trim(), { cat: cat, name: spelling }).hits;
+  }
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return 0;
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   const n = (readSession as NonNullable<typeof readSession>)(function (doc) { return allOccurrencesTagged(doc, phrase, cat, name).hits; });
@@ -720,6 +725,13 @@ export function tagEveryMention(phrase: string, cat: string, name: string): numb
 }
 
 export function tagOneOccurrence(target: TagOccurrenceTarget, cat: string, name: string): boolean {
+  const native = recordEdits?.shared.native?.();
+  if (native) {
+    const spelling = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
+    const tagged = native.tagOccurrence(target, { cat: cat, name: spelling });
+    if (!tagged.hits && !tagged.run.held) (showToast as NonNullable<typeof showToast>)("Could not find that text any more.", "warn");
+    return tagged.hits > 0;
+  }
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return false;
   const cellEl = occurrenceCell(target);
   if (!cellEl) { (showToast as NonNullable<typeof showToast>)("That beat is no longer here.", "warn"); return false; }

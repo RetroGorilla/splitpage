@@ -328,6 +328,8 @@ function iconHtml(id: string, cls?: string) {
 
 function untaggedMentionCount(item: PresentedProductionEntry) {
   if (!(ports as TagPanelPorts).document.current() || !item.name) return 0;
+  const native = (ports as TagPanelPorts).shared.native?.();
+  if (native) return native.untaggedMentionCount(item.name);
   return (ports as TagPanelPorts).bulkTag(((ports as TagPanelPorts).document.current() as DocumentView).rows, item.name, item.cat.id, item.name, false, true).hits;
 }
 
