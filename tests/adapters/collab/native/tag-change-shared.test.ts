@@ -263,6 +263,72 @@ for (const [cell, at, words] of [["narration", 5, "Step Step"], ["visual", 10, "
   }
 }
 
+function tagWords(script: NativeScript, from: number, to: number, id: string): void {
+  const range = anchorNativeText(script, { beat: "R1", cell: "visual" }, from, to);
+  assert.equal(range.kind === "anchored" && formatNativeText(script, range.range, { kind: "tag", id, on: true }).kind, "written");
+}
+
+const RIGHT_TO_SOUND: TagPick = { id: namedTagId("vfx", "right"), cat: "sound", name: "right", words: " THREE" };
+
+for (const changer of ["left", "right"] as const) {
+  test(`a tag whose stored range reaches under a crossing tag changes from the ${changer} copy, and its author's Undo brings it back`, TIMEOUT, () => {
+    registryCopies((left, right, settle) => {
+      tagWords(left, 0, 7, namedTagId("sound", "left"));
+      tagWords(right, 4, 13, RIGHT_TO_SOUND.id);
+      settle();
+      const [changing, other] = changer === "left" ? [left, right] : [right, left];
+      const original = shown(changing), originalLabels = labels(changing);
+      assert.deepEqual(originalLabels, [["ONE TWO", "t:sound:left"], [" THREE", "t:vfx:right"]]);
+      const expected = unsharedRuns(cellOf(changing), 7, 13, RIGHT_TO_SOUND);
+      const mine = openNativeUndo(changing);
+      try {
+        assert.equal(change(changing, 7, 13, RIGHT_TO_SOUND)?.kind, "written");
+        settle();
+        for (const copy of [left, right]) assert.equal(shown(copy), expected);
+        assert.deepEqual(labels(left), [["ONE TWO", "t:sound:left"], [" THREE", "t:sound:right"]]);
+        typeAt(other, 13);
+        settle();
+        assert.equal(mine.undo().kind, "written");
+        settle();
+        for (const copy of [left, right]) {
+          assert.equal(projection(cellOf(copy)), "ONE TWO THREEX");
+          assert.deepEqual(labels(copy), originalLabels);
+        }
+        assert.equal(original, shown(changing).replace("X", ""));
+      } finally { mine.destroy(); }
+    }, undefined, source("ONE TWO THREE"), true);
+  });
+}
+
+test("a tag inside a tag that runs across joined Audio rows keeps the unshared nesting after its change, or is refused, whichever writer changes it", TIMEOUT, () => {
+  const document = registrySource({ rows: [
+    { id: "R1", audioText: "hear " + tag("sound", "footstep", "Step "), visualText: "A" },
+    { id: "R2", audioText: tag("sound", "footstep", tag("vfx", "echo", "Step")) + " now", visualText: "B" }
+  ], comments: [] });
+  const ECHO: TagPick = { id: namedTagId("vfx", "echo"), cat: "sound", name: "echo", words: "Step" };
+  for (const [client, outcome] of [[4, "refused"], [30, "written"]] as const) {
+    const seed = convertedScript(document, 20);
+    const joiner = joinedScript(seed, 9), changing = joinedScript(seed, client);
+    const sync = () => {
+      const one = Y.encodeStateAsUpdate(joiner.doc), two = Y.encodeStateAsUpdate(changing.doc);
+      Y.applyUpdate(changing.doc, one, "peer");
+      Y.applyUpdate(joiner.doc, two, "peer");
+      assert.deepEqual(changing.reader.document(), joiner.reader.document());
+    };
+    try {
+      assert.equal(joinNativeRow(joiner, "R2", "R1", "").kind, "written");
+      sync();
+      const original = shown(changing, "narration"), expected = unsharedRuns(cellOf(changing, "narration"), 10, 14, ECHO);
+      assert.deepEqual(labels(changing, "narration"), [["Step ", "t:sound:footstep"], ["Step", "t:sound:footstep > t:vfx:echo"]]);
+      const before = Y.encodeStateAsUpdate(changing.doc);
+      assert.equal(change(changing, 10, 14, ECHO, "narration")?.kind, outcome, `writer ${client}`);
+      sync();
+      if (outcome === "refused") assert.deepEqual(Y.encodeStateAsUpdate(changing.doc), before);
+      for (const copy of [joiner, changing]) assert.equal(shown(copy, "narration"), outcome === "written" ? expected : original, `writer ${client}`);
+    } finally { for (const copy of [seed, joiner, changing]) copy.doc.destroy(); }
+  }
+});
+
 for (const value of [TO_GEAR, { ...TO_GEAR, cat: "cast", name: "Ann", completion: "Ann" }] as const) {
   test(`a change to a new ${value.cat} item reaches a co-writer as one update that holds both the entry and the tag`, TIMEOUT, () => {
     registryCopies((left, right) => {
