@@ -14,6 +14,8 @@ export interface RegistryEditor {
   readonly renameTag: (id: string | null, name: string, occurrence?: TagRenameOccurrence) => SharedTagRenameRun;
   readonly keepTagOccurrence: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun;
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;
+  readonly tagMentions: (tag: TagRef) => RegistryTagging;
+  readonly untagMentions: (tags: readonly TagRef[], removed: readonly string[]) => RecordCommandRun;
   readonly gear: (raw: string) => RecordCommandRun;
   readonly addShot: (name: string) => RegistryCreation;
   readonly shotUnmergedEdits: (id: string) => readonly BrollUnmergedEdit[];
@@ -28,6 +30,11 @@ export interface SharedTagRenameRun extends RecordCommandRun {
   readonly updated?: number;
   readonly blocked?: TagRenameBlock;
   readonly cascade?: readonly TagRenameStep[];
+}
+
+interface RegistryTagging {
+  readonly run: RecordCommandRun;
+  readonly hits: number;
 }
 
 interface RegistryCreation {

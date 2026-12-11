@@ -9,7 +9,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
 import { adoptReplacement, sharedRecoverySession } from "../bootstrap/wiring/session-owner.ts";
 import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armRemoveTag, armPersonDelete, bulkDeleteSelected, changeProductionOutline, clickProductionOutline, openGearPanel,
-  openProductionPanel, renderProduction, saveTagRename, setTagNotes, setTagStatus, toggleCardSelection } from "../features/tags/panels.ts";
+  openProductionPanel, saveTagRename, setTagNotes, setTagStatus, toggleCardSelection } from "../features/tags/panels.ts";
 import { findOrAddPerson, registerProductionTag } from "../features/tags/production-tags.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
@@ -185,14 +185,15 @@ test("a tag derived from cell markup reaches the panel and takes registry edits"
   const typed = hook.read().app.rows[0].audioText;
   assert.notEqual(typed, initial);
   const show = t.mock.method(notices, "show", () => {});
-  const before = hook.read();
+  const before = hook.read().app;
   toggleCardSelection("prop mug");
   bulkDeleteSelected();
   await Promise.resolve();
-  assert.deepEqual(hook.read(), before);
-  renderProduction();
-  assert.equal(tagCard("prop mug").getAttribute("aria-selected"), "true");
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  copies(doc => [doc.rows[0].visualText, tags(doc).length], ["A Mug", 0]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Deleted 1 item and removed 1 label from the script", "ok"]]);
+  key(narration, "z", true);
+  await Promise.resolve();
+  copies(doc => [doc.rows[0].visualText, tags(doc)], [before.rows[0].visualText, tags(before)]);
   key(narration, "z", true);
   await Promise.resolve();
   copies(doc => [doc.rows[0].audioText, tag(doc, "Mug").notes], [typed, tag(unedited, "Mug").notes]);
@@ -687,7 +688,7 @@ for (const caller of heldOwnerCalls) for (const [admission, order] of [["held", 
   });
 }
 
-test("removing a tag's labels from the panel is refused even with no mentions", async t => {
+test("removing a tag's labels from the panel with no mentions reports none removed and writes nothing", async t => {
   await enter(t, { productionTags: [{ cat: "prop", name: "Lens" }] });
   production();
   const before = hook.read();
@@ -696,7 +697,7 @@ test("removing a tag's labels from the panel is refused even with no mentions", 
   armRemoveTag(button, "prop lens");
   armRemoveTag(button, "prop lens");
   assert.deepEqual(hook.read(), before);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Removed Lens from 0 mentions", "ok"]]);
 });
 
 const prepChoices = [

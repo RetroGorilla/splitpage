@@ -7,6 +7,7 @@ import type { NativeMarkChange } from "../../adapters/collab/native/format-comma
 import type { NativeTextTarget } from "../../adapters/collab/native/text-commands.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
 import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
+import type { DocumentSetting } from "../../application/commands/document-settings.ts";
 
 type Packet = { to: "app" | "peer"; bytes: Uint8Array };
 type ReplayOrder = "forward" | "reverse" | "duplicate";
@@ -122,6 +123,7 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
     },
     field: (target: NativeFieldTarget, value: unknown) => forward(peer.commands.setField(target, value)),
     registry: (change: NativeRegistryChange) => forward(peer.commands.changeRegistry(change)),
+    setting: (setting: DocumentSetting) => forward(peer.commands.setMeta(setting)),
     assignComment: (id: string, name: string) => forward(peer.commands.setCommentAssignee(id, name)),
     packaging: (change: NativePackagingChange) => forward(peer.commands.changePackaging(change)),
     format: (target: NativeTextTarget, from: number, to: number, change: NativeMarkChange) => {

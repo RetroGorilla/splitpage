@@ -1,0 +1,26 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.start=location.href;window.drop=sel=>{const cell=document.querySelector(sel);const dt=new DataTransfer();dt.items.add(new File(['%PDF-1.4'],'notes.pdf',{type:'application/pdf'}));const r=cell.getBoundingClientRect();const o={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+4,clientY:r.top+4};const over=new DragEvent('dragover',o);cell.dispatchEvent(over);const d=new DragEvent('drop',o);cell.dispatchEvent(d);return over.defaultPrevented&&d.defaultPrevented};window.doc=()=>new File([JSON.stringify({schema:2,title:'Non-image drop',paragraphsDecided:true,rows:[{id:'r1',audioText:'Alpha one.',visualText:'Wide'},{id:'r2',audioText:'Beta two.',visualText:'Close'}]})],'drop.splitpage');window.VT='#rows .cell-editable[data-id="r2"][data-field="visualText"]';window.VC='#rows .row[data-id="r2"] .visual-cell';window.AT='#rows .cell-editable[data-id="r2"][data-field="audioText"]';true
+eval F.openFile(doc())
+wait F.state().title === 'Non-image drop'
+expect document.querySelector(VC) !== null
+expect drop(VT)
+expect drop(VC)
+expect location.href === window.start
+eval F.openFile(doc())
+wait F.state().title === 'Non-image drop' && F.state().rows.length === 2
+eval S.enter()
+wait S.read().peer !== null && agree()
+expect drop(VT)
+sleep 300
+expect location.href === window.start && agree()
+expect drop(VC)
+sleep 300
+expect location.href === window.start && agree()
+expect drop(AT)
+sleep 300
+expect location.href === window.start && agree()
+expect S.read().app.rows.map(r=>r.audioText).join('|') === 'Alpha one.|Beta two.'
+eval S.leave()
+wait S.read().peer === null
+quit

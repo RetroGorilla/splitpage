@@ -435,22 +435,56 @@ function runClipboardCommand(cut: boolean) {
   commanded = false;
   if (clipWritten === REFUSED || (ok && clipWritten)) return;
   const ids = selectedBeatIds();
-  if (cut && ids.length && (ports as BeatSelectPorts).sharedCommands.refuseUnsupported()) return;
   if (!ids.length || !navigator.clipboard) { (ports as BeatSelectPorts).notices.show("Could not reach the clipboard.", "warn"); return; }
+  if (cut && (ports as BeatSelectPorts).sharing()) { sharedClipboardCut(ids); return; }
   const nonce = cut ? (ports as BeatSelectPorts).nonce() : null;
   const started = (ports as BeatSelectPorts).document.current();
   const out = buildBeatPayload(started, ids, { cut: nonce });
   const startedId = started ? started.docId : null;
   const epoch = (ports as BeatSelectPorts).lifetime.epoch();
-  const write = typeof ClipboardItem === "function" && navigator.clipboard.write
+  writeClipboard(out).then(function () {
+    if (!cut) announceLeftOut(count(ids.length) + " copied", out.leftOut);
+    else if (sameDocument(started, startedId, epoch)) afterCut({ ids: ids, nonce: nonce, out: out });
+  }, function () { (ports as BeatSelectPorts).notices.show("Could not reach the clipboard.", "warn"); });
+}
+
+function writeClipboard(out: BeatPayload["out"]) {
+  return typeof ClipboardItem === "function" && navigator.clipboard.write
     ? navigator.clipboard.write([new ClipboardItem({
         "text/html": new Blob([out.html], { type: "text/html" }),
         "text/plain": new Blob([out.text], { type: "text/plain" })
       })])
     : navigator.clipboard.writeText(out.text);
-  write.then(function () {
-    if (!cut) announceLeftOut(count(ids.length) + " copied", out.leftOut);
-    else if (sameDocument(started, startedId, epoch)) afterCut({ ids: ids, nonce: nonce, out: out });
+}
+
+function sharedClipboardCut(ids: string[]) {
+  const nonce = (ports as BeatSelectPorts).nonce();
+  let staged: BeatPayload | null = null;
+  // why: the async clipboard cannot be written inside the removal, so a declined removal reads what it would take out,
+  // and the removal after the write goes ahead only if that is still exactly what was copied
+  const read = (ports as BeatSelectPorts).edits.run(removeBeatsCommand(ids, function (live, taken) {
+    staged = { ids: taken, nonce: nonce, out: buildBeatPayload(live, taken, { cut: nonce }) };
+    return false;
+  }));
+  if (read.kind === "failed") throw read.error;
+  const w = staged as BeatPayload | null;
+  const started = (ports as BeatSelectPorts).document.current();
+  if (!w || !started) return;
+  const startedId = started.docId, epoch = (ports as BeatSelectPorts).lifetime.epoch();
+  writeClipboard(w.out).then(function () {
+    const now = (ports as BeatSelectPorts).document.current();
+    if (!now || now.docId !== startedId || (ports as BeatSelectPorts).lifetime.epoch() !== epoch || !(ports as BeatSelectPorts).sharing()) return;
+    let changed = false;
+    const entry = takeOut(w.ids.slice(), function (live, taken) {
+      changed = buildBeatPayload(live, taken, { cut: nonce }).json !== w.out.json;
+      return !changed;
+    });
+    if (entry === REFUSED) {
+      if (changed) (ports as BeatSelectPorts).notices.show(count(w.ids.length) + " copied but not cut, because someone changed them meanwhile.", "warn");
+      return;
+    }
+    setLiveCut(nonce, now.docId);
+    announceCut(w, entry);
   }, function () { (ports as BeatSelectPorts).notices.show("Could not reach the clipboard.", "warn"); });
 }
 

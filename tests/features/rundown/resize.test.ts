@@ -56,7 +56,7 @@ function setup(t: TestContext, doc: ValidatedDocument, labelShown = true) {
     changes: fakePreferenceChanges().changes
   };
   const owner = startRundown(ports);
-  const target = startTarget({ document: source.document, edits: fakeEdits().edits, notices: fakeNotices().notices });
+  const target = startTarget({ document: source.document, edits: fakeEdits().edits, notices: fakeNotices().notices, documentSetting: () => null });
   t.after(() => { target.dispose(); owner.dispose(); });
   const resize = (next: number): void => { width = next; renderRundown(); paintTargetOverlay(); };
   width = 333;

@@ -1,0 +1,33 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.warn=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')!==null;window.clr=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());return true};window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.A=()=>S.read().peer?S.read().app:F.state();window.V='#rows .cell-editable[data-id="r1"][data-field="visualText"]';window.wrap=()=>document.querySelector(V).closest('.field-wrap');window.pop=()=>wrap().querySelector('.link-popover');window.selDesk=()=>{const v=document.querySelector(V);v.focus();const w=document.createTreeWalker(v,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())&&n.data.indexOf('desk')<0);const i=n.data.indexOf('desk');document.getSelection().setBaseAndExtent(n,i,n,i+4);document.dispatchEvent(new Event('selectionchange'));return true};window.linked=href=>A().rows[0].visualText.indexOf('href="'+href+'"')!==-1&&A().rows[0].visualText.indexOf('>desk</a>')!==-1;window.doc=()=>new File([JSON.stringify({schema:2,title:'Link address',paragraphsDecided:true,rows:[{id:'r1',audioText:'Alpha one.',visualText:'Wide <a href="https://example.com/">desk</a> shot'}]})],'link-address.splitpage');true
+eval F.openFile(doc())
+wait F.state().title === 'Link address' && linked('https://example.com/')
+eval clr();selDesk();wrap().querySelector('.mini-toolbar [data-cmd="link"]').click();true
+wait !pop().hidden && document.activeElement === pop().querySelector('input')
+expect pop().querySelector('input').value === ''
+key Enter
+wait pop().hidden
+expect linked('https://example.com/') && !warn()
+eval window.soloKept=A().rows[0].visualText;selDesk();wrap().querySelector('.mini-toolbar [data-cmd="link"]').click();pop().querySelector('input').value='other.example';pop().querySelector('[data-action="link-confirm"]').click();true
+wait linked('https://other.example')
+expect !warn() && A().rows[0].visualText.indexOf('example.com/') === -1
+eval window.soloRelinked=A().rows[0].visualText;F.openFile(doc())
+wait F.state().title === 'Link address' && linked('https://example.com/')
+eval S.enter()
+wait S.read().peer !== null && agree()
+eval clr();selDesk();wrap().querySelector('.mini-toolbar [data-cmd="link"]').click();true
+wait !pop().hidden && document.activeElement === pop().querySelector('input')
+expect pop().querySelector('input').value === ''
+key Enter
+wait pop().hidden
+expect linked('https://example.com/') && !warn() && agree()
+expect S.read().app.rows[0].visualText === window.soloKept
+eval selDesk();wrap().querySelector('.mini-toolbar [data-cmd="link"]').click();true
+wait !pop().hidden
+eval pop().querySelector('input').value='other.example';pop().querySelector('[data-action="link-confirm"]').click();true
+wait linked('https://other.example') && agree()
+expect !warn() && S.read().peer.rows[0].visualText === window.soloRelinked
+eval S.leave()
+wait S.read().peer === null
+quit

@@ -18,6 +18,7 @@ export interface SharedUndoRoute {
   readonly actions: SharedUndoActions;
   readonly breakGroup: SharedUndo["breakGroup"];
   readonly replay?: (direction: UndoDirection) => void;
+  readonly latest?: () => unknown;
 }
 
 let sharedRoute: SharedUndoRoute | null = null;
