@@ -31,8 +31,8 @@
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "    if (!active || !permitted()) return;\n    await openProjectFile",
-      "replace": "    if (!active) return;\n    await openProjectFile"
+      "find": "  if (!active || !permitted()) return;\n  try {\n    await openProjectFile",
+      "replace": "  if (!active) return;\n  try {\n    await openProjectFile"
     },
     {
       "label": "automatic resume omits its check from project and import parsing",
