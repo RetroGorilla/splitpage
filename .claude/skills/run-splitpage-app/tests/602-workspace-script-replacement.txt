@@ -12,6 +12,15 @@ key ctrl KeyA
 type Outgoing edited
 expect outgoing.brollShots[0].notes === 'Outgoing original'
 expect document.activeElement.matches('#workspace .broll-sheet-notes-input')
+sleep 2000
+eval window.noteBox = document.activeElement; document.querySelector('#workspace .broll-sheet-filmed').click(); true
+expect F.state().brollShots[0].status === 'shot'
+expect !noteBox.isConnected
+expect outgoing.brollShots[0].notes === 'Outgoing original'
+expect document.activeElement.matches('#workspace .broll-sheet-notes-input')
+expect document.activeElement.value === 'Outgoing edited'
+expect document.activeElement.selectionStart === 15
+expect document.activeElement.getAttribute('data-unsaved') === 'true'
 eval openScript('Incoming', 'Incoming original')
 wait F.state().title === 'Incoming'
 expect F.state().brollShots[0].notes === 'Incoming original'
@@ -20,6 +29,10 @@ expect outgoing.brollShots[0].notes === 'Outgoing edited'
 click #workspace .broll-sheet-add
 wait !!document.querySelector('#workspace .broll-sheet-add-input')
 type Outgoing shot name
+expect document.activeElement.value === 'Outgoing shot name'
+eval window.addBox = document.activeElement; document.querySelector('#workspace .broll-sheet-filmed').click(); true
+expect !addBox.isConnected
+expect document.activeElement.matches('#workspace .broll-sheet-add-input')
 expect document.activeElement.value === 'Outgoing shot name'
 eval openScript('Next', 'Next original')
 wait F.state().title === 'Next'

@@ -256,6 +256,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     const tableLeft = sameView ? (list.querySelector(".stbl-wrap")?.scrollLeft ?? 0) : 0;
     const active = document.activeElement;
     const listFocus = sameView && active instanceof ownerWindow.HTMLElement && list.contains(active) ? active : null;
+    // why: removing a focused box fires change and focusout while it still counts as attached
+    if (sameView) view?.beforeRedraw?.();
     list.replaceChildren();
     view?.render(list, { query, scope, selectMode: exitSelect !== null, inspectedId: inspection, openInspector, closeInspector, render });
     if (listFocus && list.contains(listFocus) && document.activeElement === document.body) listFocus.focus({ preventScroll: true });

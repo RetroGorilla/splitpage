@@ -13,6 +13,7 @@ import { createBrollShotInspector, shotNumberLabel } from "./sheet-inspector.ts"
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
+import type { TypedSave } from "../common/typed-drafts.ts";
 import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
 
@@ -31,6 +32,7 @@ export interface BrollSheetView {
   readonly label: "B-roll";
   readonly count: () => number;
   readonly render: (host: HTMLElement, ctx: BrollSheetRenderContext) => void;
+  readonly beforeRedraw: () => void;
   readonly hasItem: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refreshInspector: (host: HTMLElement, id: string) => void;
@@ -191,6 +193,14 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     syncNote(input, id, input.value, false);
   }
 
+  function noteSave(id: string): TypedSave {
+    return (text, quiet) => {
+      const run = writers.setNotes(id, text, quiet);
+      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      return heldWrite(run);
+    };
+  }
+
   function commitNote(input: HTMLTextAreaElement): void {
     const id = input.getAttribute("data-id") ?? "";
     if (input.value === input.defaultValue) {
@@ -198,11 +208,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       input.removeAttribute("data-unsaved");
       return;
     }
-    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, (text, quiet) => {
-      const run = writers.setNotes(id, text, quiet);
-      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
-      return heldWrite(run);
-    });
+    const wrote = drafts.submit(NOTES_BOX, id, input.value, noteSave(id));
     if (isHeld(wrote)) {
       input.setAttribute("data-unsaved", "true");
       syncNote(input, id, input.value, false);
@@ -238,7 +244,12 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const row = Array.from(root.querySelectorAll<HTMLElement>("tr.srow")).find(r =>
       r.getAttribute("data-id") === focus.id && r.getAttribute("data-group") === focus.group);
     const box = row?.querySelector<HTMLTextAreaElement>(".broll-sheet-notes-input");
-    if (!box) { noteFocus = null; return; }
+    if (!box) {
+      noteFocus = null;
+      const text = drafts.draft(NOTES_BOX, focus.id);
+      if (text !== null && !writers.entry(focus.id)) drafts.submit(NOTES_BOX, focus.id, text, noteSave(focus.id));
+      return;
+    }
     box.focus();
     box.setSelectionRange(Math.min(focus.start, box.value.length), Math.min(focus.end, box.value.length));
   }
@@ -433,12 +444,16 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     });
   }
 
-  function render(host: HTMLElement, c: BrollSheetRenderContext): void {
+  function beforeRedraw(): void {
     if (noteFocus) {
       noteFocus.start = noteFocus.el.selectionStart ?? noteFocus.start;
       noteFocus.end = noteFocus.el.selectionEnd ?? noteFocus.end;
     }
     disposeRender();
+  }
+
+  function render(host: HTMLElement, c: BrollSheetRenderContext): void {
+    beforeRedraw();
     ctx = c;
     const all = writers.entries();
     const live = new Set(all.map(e => e.id));
@@ -481,6 +496,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     label: "B-roll",
     count: () => writers.entries().filter(e => e.status !== "shot").length,
     render,
+    beforeRedraw,
     hasItem: (id, scope) => writers.entries().some(e => e.id === id && inScope(e, scope)),
     inspectItem: (host, id) => inspector.inspectItem(host, id),
     refreshInspector: (host, id) => inspector.refresh(host, id),

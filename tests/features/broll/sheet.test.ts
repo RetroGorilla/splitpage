@@ -688,6 +688,60 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
     host.remove();
   }
 });
+test("b-roll sheet in the workspace shell: a redraw that removes the focused box keeps the unsaved note, the caret and the add form", () => {
+  const f = fixture();
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
+  const list = f.q(host, ".sheet-list");
+  const clear = list.replaceChildren.bind(list);
+  list.replaceChildren = (...nodes: (Node | string)[]) => {
+    const active = win.document.activeElement;
+    if (active && list.contains(active)) {
+      f.fire(active, "change");
+      active.dispatchEvent(new win.FocusEvent("focusout", { bubbles: true }));
+    }
+    clear(...nodes);
+  };
+  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
+  try {
+    box("gulls").focus();
+    f.type(box("gulls"), "Wide lens, low tide");
+    box("gulls").setSelectionRange(4, 4);
+    shell.render();
+    const again = box("gulls");
+    assert.equal(f.stored("gulls").notes, "Wide lens", "a redraw does not save the note");
+    assert.equal(again.value, "Wide lens, low tide");
+    assert.equal(again.getAttribute("data-unsaved"), "true");
+    assert.equal(win.document.activeElement, again, "the rebuilt box has the keyboard");
+    assert.equal(again.selectionStart, 4);
+    assert.equal(f.notices.shown.length, 0);
+
+    f.fire(again, "change");
+    assert.equal(f.stored("gulls").notes, "Wide lens, low tide", "the person's own change still saves");
+
+    (f.q(host, ".broll-sheet-add") as HTMLButtonElement).click();
+    const add = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
+    add.focus();
+    f.type(add, "Harbour at dusk");
+    shell.render();
+    const addAgain = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
+    assert.equal(addAgain.value, "Harbour at dusk");
+    assert.equal(win.document.activeElement, addAgain);
+
+    box("kite").focus();
+    f.type(box("kite"), "Kite line snapped");
+    f.doc.brollShots = f.doc.brollShots.filter(r => r.id !== "kite");
+    shell.render();
+    assert.equal(host.querySelector('.broll-sheet-notes-input[data-id="kite"]'), null);
+    assert.deepEqual(f.notices.shown.map(n => n.message), ["The shot was removed, so its note was not saved."],
+      "a shot gone in the redraw says its note was not saved, as before");
+  } finally {
+    shell.dispose();
+    host.remove();
+  }
+});
+
 test("b-roll sheet: a beat or scene filter keeps only the shots attached to those beats", () => {
   const f = fixture();
   const shown = (): string[] => [...new Set(f.rows().map(r => r.getAttribute("data-id") ?? ""))].sort();
