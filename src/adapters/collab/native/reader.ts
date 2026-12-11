@@ -106,6 +106,12 @@ export interface NativeRankedBlock {
   readonly bound: string | null;
 }
 
+export interface NativeJoinedGallery {
+  readonly members: readonly string[];
+  readonly current: Readonly<Record<string, unknown>>;
+  readonly hidden: boolean;
+}
+
 interface ParsedSpan extends NativeSpanContent { readonly content: string }
 
 interface ParsedSegment {
@@ -749,16 +755,16 @@ export class NativeScriptReader {
     return Object.fromEntries(entries);
   }
 
-  private rowFields(id: string, problems: Problems, replacement?: { beat: string; gallery: Readonly<Record<string, unknown>> }): Record<string, unknown> {
-    const root = this.beatFields(id, null, replacement?.beat === id ? replacement.gallery : undefined), group = this.groups.get(id);
+  private rowFields(id: string, problems: Problems, replacements?: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> {
+    const root = this.beatFields(id, null, replacements?.get(id)), group = this.groups.get(id);
     if (!group || group.length < 2) return root;
     const members = group.map(member => ({
-      id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacement?.beat === member.id ? replacement.gallery : undefined)
+      id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacements?.get(member.id))
     }));
     const { row: projected, overflow, galleries } = projectJoinedFields(root, members);
     // why: previewing a write checks whether the assembled gallery would change on reload; reading keeps only what
     // reload keeps
-    const row = replacement ? projected : normalizeNativeGallery(projected);
+    const row = replacements ? projected : normalizeNativeGallery(projected);
     if (problems) {
       const shown = gallerySlots(row).map(({ slot }) => slot);
       members.forEach((member, index) => {
@@ -1144,7 +1150,28 @@ export class NativeScriptReader {
     this.sync();
     const head = this.groupHeads.get(beat);
     if (head === undefined || (this.groups.get(head)?.length ?? 0) < 2) return null;
-    return nativeGalleryOf(this.rowFields(head, null, { beat, gallery }));
+    return nativeGalleryOf(this.rowFields(head, null, new Map([[beat, gallery]])));
+  }
+
+  joinedGallery(row: string): NativeJoinedGallery | null {
+    this.sync();
+    const group = this.groups.get(row);
+    if (this.groupHeads.get(row) !== row || !group || group.length < 2) return null;
+    const members = group.map(({ id }) => ({ id, fields: this.beatFields(id, null) }));
+    const root = members.find(member => member.id === row);
+    if (!root) return null;
+    const { overflow } = projectJoinedFields(root.fields, members);
+    return Object.freeze({
+      members: Object.freeze(members.map(({ id }) => id)),
+      current: nativeGalleryOf(this.rowFields(row, null)),
+      hidden: overflow.length > 0
+    });
+  }
+
+  previewJoinedGalleries(row: string, galleries: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> | null {
+    this.sync();
+    if (this.groupHeads.get(row) !== row || (this.groups.get(row)?.length ?? 0) < 2) return null;
+    return nativeGalleryOf(this.rowFields(row, null, galleries));
   }
 
   joinGalleryRefusal(upper: string, lower: string): GalleryJoinRefusal | null {

@@ -8,11 +8,15 @@ import {
   refuseRecord, transactRecord, writeRecordFields
 } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
+import type { NativeJoinedGallery } from "./reader.ts";
 import type { NativeScript } from "./script.ts";
 import {
-  NATIVE_GALLERY_FIELDS, NATIVE_GALLERY_KEY, decodeNativeValue, isNativeBeatField, isReservedBeatField, nativeFieldKey, nativeWellFormed,
-  plainRecordArgument, recordBag, sameNativeValue
+  NATIVE_GALLERY_FIELDS, NATIVE_GALLERY_KEY, decodeNativeValue, isNativeBeatField, isReservedBeatField, nativeFieldKey, nativeGalleryOf,
+  nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue
 } from "./values.ts";
+import { planJoinedGalleryEdit } from "../../../core/collab/projection/joined-gallery-edit.ts";
+
+export const NATIVE_GALLERY_ORDER = "gallery-order";
 
 export type NativeFieldTarget = {
   readonly kind: "beat" | "heading";
@@ -75,8 +79,8 @@ function storedGallery(record: Y.Map<unknown>): Readonly<Record<string, unknown>
 }
 
 function addsGalleryContent(script: NativeScript, id: string, after: unknown): boolean {
-  const record = nativeLiveBeatRecord(script, id);
-  const before = record && storedGallery(record);
+  const record = nativeLiveBeatRecord(script, id), row = script.reader.row(id);
+  const before = record && (row && row.members.length > 1 ? nativeGalleryOf(row.fields) : storedGallery(record));
   if (!before || !recordBag(after) || sameNativeValue(before, after)) return false;
   const previous = galleryContents(before), remaining = galleryContents(after);
   return remaining.length >= previous.length || remaining.some(item => !previous.some(old => sameNativeValue(item, old)));
@@ -89,13 +93,45 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
   if (!before) return refuseRecord("stored");
   if (!recordBag(value) || Object.keys(value).some(key => !NATIVE_GALLERY_FIELDS.has(key))) return refuseRecord("value");
   const after = normalizeNativeGallery(value);
-  if (!sameNativeValue(value, after) || growsPastGalleryLimit(before, after)) return refuseRecord("value");
-  const projected = script.reader.previewJoinedGallery(id, before);
-  if (projected && !sameNativeValue(projected, before)) return refuseRecord("value");
-  const next = script.reader.previewJoinedGallery(id, after);
-  if (next && !sameNativeValue(next, after)) return refuseRecord("value");
+  if (!sameNativeValue(value, after)) return refuseRecord("value");
+  const joined = script.reader.joinedGallery(id);
+  if (joined) return replaceJoinedGallery(script, id, joined, after);
+  if (growsPastGalleryLimit(before, after)) return refuseRecord("value");
   if (sameNativeValue(before, after)) return RECORD_UNCHANGED;
   record.set(NATIVE_GALLERY_KEY, encodeNativeGallery(after));
+  return RECORD_WRITTEN;
+}
+
+function replaceJoinedGallery(script: NativeScript, id: string, joined: NativeJoinedGallery, after: Readonly<Record<string, unknown>>): NativeRecordOutcome {
+  if (joined.hidden || growsPastGalleryLimit(joined.current, after)) return refuseRecord("value");
+  const members: { readonly id: string; readonly record: Y.Map<unknown>; readonly stored: Readonly<Record<string, unknown>> }[] = [];
+  for (const member of joined.members) {
+    const record = nativeLiveBeatRecord(script, member);
+    if (!record) return refuseRecord("missing");
+    const stored = storedGallery(record);
+    if (!stored) return refuseRecord("stored");
+    members.push({ id: member, record, stored });
+  }
+  if (sameNativeValue(joined.current, after)) return RECORD_UNCHANGED;
+  // why: each member keeps its own pictures, so a co-writer's edit to another member's gallery and an undo
+  // never meet a picture that moved between members
+  const writes = new Map<string, Readonly<Record<string, unknown>>>();
+  const plan = planJoinedGalleryEdit(members.map(member => member.stored), joined.current, after, galleries => {
+    writes.clear();
+    galleries.forEach((gallery, index) => {
+      const member = members[index];
+      if (!gallery || !member) return;
+      const normalized = normalizeNativeGallery(gallery);
+      if (!sameNativeValue(normalized, member.stored)) writes.set(member.id, normalized);
+    });
+    const projected = writes.size ? script.reader.previewJoinedGalleries(id, writes) : null;
+    return !!projected && sameNativeValue(projected, after);
+  });
+  if (!plan) return refuseRecord(NATIVE_GALLERY_ORDER);
+  for (const member of members) {
+    const gallery = writes.get(member.id);
+    if (gallery) member.record.set(NATIVE_GALLERY_KEY, encodeNativeGallery(gallery));
+  }
   return RECORD_WRITTEN;
 }
 
