@@ -564,8 +564,8 @@
         "src/test/shared-native-typed-boxes-mapped-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  if (held) (ports as TagPanelPorts).view.setTagRenaming(quiet ? renaming : key);",
-      "replace": "  if (held) (ports as TagPanelPorts).view.setTagRenaming(null);"
+      "find": "  if (held) p.view.setTagRenaming(quiet ? renaming : key);",
+      "replace": "  if (held) p.view.setTagRenaming(null);"
     },
     {
       "label": "a refused scene-prep Ready still shows its success notice",
