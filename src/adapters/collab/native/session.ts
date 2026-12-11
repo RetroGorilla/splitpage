@@ -19,7 +19,7 @@ import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat } fr
 import { compareNativeOfflineNotice } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
-import { moveNativeBlocks } from "./move-commands.ts";
+import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
@@ -441,6 +441,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     removeHeading: bind(removeNativeHeading, writing),
     restoreHeading: bind(restoreNativeHeading, adding),
     moveBlocks: bind(moveNativeBlocks, adding),
+    moveHeading: bind(moveNativeHeading, adding),
     setField: bind(setNativeField, writing),
     setMeta: bind(setNativeMeta, writing),
     clearField: bind(clearNativeField, writing),

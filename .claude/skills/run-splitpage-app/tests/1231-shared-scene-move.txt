@@ -1,0 +1,32 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Scene moves',paragraphsDecided:true,rows:[{id:'r1',audioText:'One'},{id:'r2',audioText:'Two'},{id:'r3',audioText:'Three'},{id:'r4',audioText:'Four'}],sections:[{id:'s1',name:'Opening',firstSceneId:'r1'},{id:'s2',name:'Ending',firstSceneId:'r3'}],comments:[]})],'scene-moves.splitpage'))
+wait F.state().title === 'Scene moves'
+eval window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.warn=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')!==null;window.clear=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());return true};window.order=()=>{const d=S.read().app;return d.rows.flatMap(r=>[...(d.sections||[]).filter(s=>s.firstSceneId===r.id).map(s=>'#'+s.id),r.id]).join(',')};window.shown=()=>[...document.querySelectorAll('#rows .section-header[data-section-id], #rows .row[data-id]')].map(e=>e.dataset.sectionId?'#'+e.dataset.sectionId:e.dataset.id).join(',');true
+eval S.enter()
+wait S.read().peer !== null
+eval clear();true
+click #rows .section-header[data-section-id="s2"] .section-more summary
+click #rows .section-header[data-section-id="s2"] [data-section-action="up"]
+wait order() === '#s2,r3,r4,#s1,r1,r2' && agree()
+expect !warn() && shown() === '#s2,r3,r4,#s1,r1,r2'
+caret .cell-editable[data-id="r1"][data-field="audioText"]
+key ctrl KeyZ
+wait order() === '#s1,r1,r2,#s2,r3,r4' && agree()
+key ctrl KeyY
+wait order() === '#s2,r3,r4,#s1,r1,r2' && agree()
+expect !warn() && shown() === '#s2,r3,r4,#s1,r1,r2'
+eval (function(){const dt=new DataTransfer(),grip=document.querySelector('#rows .section-header[data-section-id="s1"] .section-grip'),target=document.querySelector('#rows .section-header[data-section-id="s2"]'),r=target.getBoundingClientRect(),ev=(type,el,y)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+5,clientY:y}));ev('dragstart',grip,0);ev('dragover',target,r.top+2);ev('drop',target,r.top+2);ev('dragend',grip,0);return true})()
+wait order() === '#s1,r1,r2,#s2,r3,r4' && agree()
+expect !warn() && shown() === '#s1,r1,r2,#s2,r3,r4'
+eval S.nativePeer.hold();S.nativePeer.split('r3',2);true
+click #rows .section-header[data-section-id="s2"] .section-more summary
+click #rows .section-header[data-section-id="s2"] [data-section-action="up"]
+wait order() === '#s2,r3,r4,#s1,r1,r2'
+eval S.nativePeer.deliver();true
+wait S.read().app.rows.length === 5 && agree()
+expect !warn() && order().startsWith('#s2,r3,r4,#s1,r1,r2,') && S.read().app.rows.map(r=>r.audioText).join('|') === 'Th|Four|One|Two|ree'
+expect shown() === order()
+eval S.leave()
+wait S.read().peer === null
+expect order().startsWith('#s2,r3,r4,#s1,r1,r2,') && S.read().app.rows.length === 5
