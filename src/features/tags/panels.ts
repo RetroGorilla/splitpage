@@ -341,18 +341,27 @@ function untaggedMentionsHtml(item: PresentedProductionEntry) {
 }
 
 export function tagAllMentions(key: string | null) {
-  if ((ports as TagPanelPorts).sharedCommands.refuseUnsupported()) return;
+  const native = (ports as TagPanelPorts).shared.native?.();
+  if (!native && (ports as TagPanelPorts).sharedCommands.refuseUnsupported()) return;
   const item = findTagByKey(key);
   if (!item) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
-  const done = (ports as TagPanelPorts).bulkTag(jsonRows(), item.name, item.cat.id, item.name, false, true);
-  const tagged = rewrittenCopies(["visualText"], function (rows) { (ports as TagPanelPorts).bulkTag(rows, item.name, item.cat.id, item.name, false, false); });
-  if (!done.hits || !(ports as TagPanelPorts).edits.edit(tagCellsCommand("tag-all-mentions", tagged, tagRef(item), (ports as TagPanelPorts).edits.stamps))) {
+  const hits = native ? native.tagMentions(tagRef(item)) : tagAllMentionsAlone(item);
+  if (hits.run.held) return;
+  if (!hits.hits) {
     (ports as TagPanelPorts).notices.show("No untagged mentions of " + item.name + " left.", "warn");
     return;
   }
   (ports as TagPanelPorts).undo.breakCoalescing();
-  (ports as TagPanelPorts).notices.show("Tagged " + done.hits + " mention" + (done.hits === 1 ? "" : "s") + " of " + item.name, "ok");
+  (ports as TagPanelPorts).notices.show("Tagged " + hits.hits + " mention" + (hits.hits === 1 ? "" : "s") + " of " + item.name, "ok");
+}
+
+function tagAllMentionsAlone(item: PresentedProductionEntry): { readonly run: RecordCommandRun; readonly hits: number } {
+  const p = ports as TagPanelPorts;
+  const hits = p.bulkTag(jsonRows(), item.name, item.cat.id, item.name, false, true).hits;
+  const tagged = rewrittenCopies(["visualText"], function (rows) { p.bulkTag(rows, item.name, item.cat.id, item.name, false, false); });
+  const changed = !!hits && p.edits.edit(tagCellsCommand("tag-all-mentions", tagged, tagRef(item), p.edits.stamps));
+  return { run: NOTHING_RAN, hits: changed ? hits : 0 };
 }
 
 function unmergedTagEditsHtml(item: PresentedProductionEntry): string {
@@ -1080,9 +1089,12 @@ function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolea
   const native = shared.native?.();
   if (!native) return editRecords(build);
   const ids = items.flatMap(item => item.id ? [item.id] : []);
-  if (!rewrites && ids.length === items.length) return native.removeTags(ids);
-  shared.refused({ kind: "rejected", reason: "not shared" });
-  return RECORD_REFUSED;
+  if (ids.length !== items.length) {
+    shared.refused({ kind: "rejected", reason: "not shared" });
+    return RECORD_REFUSED;
+  }
+  const labelled = items.filter(item => !item.orphaned).map(tagRef);
+  return rewrites && labelled.length ? native.untagMentions(labelled, ids) : native.removeTags(ids);
 }
 
 function updateTags(items: readonly PresentedProductionEntry[], change: TagChange, quiet = false) {
@@ -1125,13 +1137,23 @@ export function removeTagLabel(key: string | null): void {
   const item = findTagByKey(key);
   if (!item) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
-  if (sharedRegistryLife()) {
+  const native = (ports as TagPanelPorts).shared.native?.();
+  if (!native && sharedRegistryLife()) {
     (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
     return;
   }
-  const n = removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
+  const n = native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
+  if (n === null) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
   (ports as TagPanelPorts).notices.show("Removed " + item.name + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+}
+
+function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEntry): number | null {
+  const edit = tagEditPorts as RemoveTagPorts, tag = tagRef(item);
+  const n = edit.read(doc => edit.mentions(doc, [tag]));
+  if (!n) return 0;
+  const run = native.untagMentions([tag], []);
+  return run.held ? null : run.changed ? n : 0;
 }
 
 export function deleteTagFromList(key: string | null): void {

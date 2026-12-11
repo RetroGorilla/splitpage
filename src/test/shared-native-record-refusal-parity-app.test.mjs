@@ -13,10 +13,9 @@ import { sharedRecoverySession } from "../bootstrap/wiring/session-owner.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { removeGallerySlot } from "../core/document/gallery.ts";
 import { openCommentsPanel, setCommentFilterMode } from "../features/comments/comments.ts";
-import { selectedKeys } from "../bootstrap/wiring/production-editing-owners.ts";
 import {
   addPersonForTag, applyGearQuickAdd, armDeleteTag, armPersonDelete, armRemoveTag, bulkDeleteSelected, openGearPanel,
-  openProductionPanel, setTagOwner, setTagStatus
+  openProductionPanel, setTagOwner, setTagStatus, tagAllMentions
 } from "../features/tags/panels.ts";
 import {
   $, ADMISSION_HELD, B1, FIRE, M, MUG, REFUSED, SOURCE, adopt, brollButton, brollOpen, brollSelect, clearWarnings,
@@ -30,6 +29,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const menu = '[data-action="comment-menu"][data-id="C1"]';
 const remove = '[data-action="delete-comment"][data-id="C1"]';
 const resolve = '[data-action="toggle-resolve"][data-id="C1"]';
+const MUG_LABEL = words => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">' + words + "</span>";
 
 async function enter(t, source = SOURCE) {
   adopt(source);
@@ -244,25 +244,71 @@ for (const order of ["forward", "reverse"]) {
     });
   }
 
-  for (const [name, key, act] of [
-    ["bulk deletion of a labelled tag", "prop mug", bulkDeleteSelected],
-    ["removal of existing labels", "prop mug", () => twice(armRemoveTag, "prop mug")],
-    ["removal of absent labels", "gear drone", () => twice(armRemoveTag, "gear drone")]
+  for (const [name, act, notice, change] of [
+    ["bulk deletion of a labelled tag", bulkDeleteSelected, "Deleted 1 item and removed 1 label from the script", next => {
+      next.rows[1][2] = "A Mug";
+      next.tags = next.tags.filter(([cat]) => cat !== "prop");
+    }],
+    ["removal of existing labels", () => twice(armRemoveTag, "prop mug"), "Removed Mug from 1 mention", next => { next.rows[1][2] = "A Mug"; }]
   ]) {
-    test("Native tag refusal of " + name + " preserves records and history, " + order, async t => {
+    test("Native tag " + name + " reaches both copies as one write and one Undo step, " + order, async t => {
       const { start, standalone, session } = await enter(t);
-      productionPick(key);
-      const before = snapshot(session);
+      productionPick("prop mug");
       act();
-      assert.deepEqual(noticeCalls, [[REFUSED, "warn"]]);
-      assert.deepEqual(selectedKeys(), [key]);
-      assert.deepEqual(snapshot(session), before);
-      assert.deepEqual(peer.release(order).map(packet => packet.to), ["app", "app"]);
+      assert.deepEqual(noticeCalls, [[notice, "ok"]]);
+      assert.deepEqual(peer.release(order).map(packet => packet.to).sort(), ["app", "app", "peer"]);
+      const expected = withPeer(start);
+      change(expected);
+      await agree(expected, standalone);
+      peer.hold("updates");
+      assert.equal(undo(), true);
+      assert.deepEqual(peer.release(order).map(packet => packet.to), ["peer"]);
       await agree(withPeer(start), standalone);
       await exhausted(session);
-      assert.deepEqual(noticeCalls, [[REFUSED, "warn"]]);
     });
   }
+
+  test("Native Tag all mentions tags each untagged mention for both copies as one write and one Undo step, " + order, async t => {
+    const source = structuredClone(SOURCE);
+    source.rows[1].visualText = "A mug and " + MUG_LABEL("Mug") + ", mugs";
+    const { start, standalone, session } = await enter(t, source);
+    productionCards();
+    expandedCard("#production-panel", "prop mug");
+    $('#production-panel [data-action="tag-all-mentions"][data-key="prop mug"]').click();
+    assert.deepEqual(noticeCalls, [["Tagged 1 mention of Mug", "ok"]]);
+    assert.deepEqual(peer.release(order).map(packet => packet.to).sort(), ["app", "app", "peer"]);
+    const expected = withPeer(start);
+    expected.rows[1][2] = "A " + MUG_LABEL("mug") + " and " + MUG_LABEL("Mug") + ", mugs";
+    await agree(expected, standalone);
+    peer.hold("updates");
+    assert.equal(undo(), true);
+    assert.deepEqual(peer.release(order).map(packet => packet.to), ["peer"]);
+    await agree(withPeer(start), standalone);
+    await exhausted(session);
+  });
+
+  test("Native Tag all mentions with none left says so and writes nothing, " + order, async t => {
+    const { start, standalone, session } = await enter(t);
+    const before = snapshot(session);
+    tagAllMentions("prop mug");
+    assert.deepEqual(noticeCalls, [["No untagged mentions of Mug left.", "warn"]]);
+    assert.deepEqual(snapshot(session), before);
+    assert.deepEqual(peer.release(order).map(packet => packet.to), ["app", "app"]);
+    await agree(withPeer(start), standalone);
+    await exhausted(session);
+  });
+
+  test("Native removal of absent labels reports none removed and writes nothing, " + order, async t => {
+    const { start, standalone, session } = await enter(t);
+    productionPick("gear drone");
+    const before = snapshot(session);
+    twice(armRemoveTag, "gear drone");
+    assert.deepEqual(noticeCalls, [["Removed Drone from 0 mentions", "ok"]]);
+    assert.deepEqual(snapshot(session), before);
+    assert.deepEqual(peer.release(order).map(packet => packet.to), ["app", "app"]);
+    await agree(withPeer(start), standalone);
+    await exhausted(session);
+  });
   for (const action of ["B-roll status", "tag delete"]) {
     test("Native " + action + " refusal leaves no history before keyboard Undo round trip, " + order, async t => {
       const { start, standalone, session } = await enter(t);
