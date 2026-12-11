@@ -145,7 +145,7 @@ test("a ruled rewrite and its new Production entry reach a co-writer as one upda
   assert.deepEqual(peer.document(), writer.document());
 });
 
-test("ranges that are tagged, linked, repeated, or cross joined beats are skipped and the rest are written", t => {
+test("ranges that are tagged, linked, repeated, or overlap another across joined beats are skipped and the rest are written", t => {
   const rows: Row[] = [
     { id: "A", visualText: "cup " + tag("gear", "Cup", "cup") + " " + link("cup"), audioText: "one cup" },
     { id: "B", visualText: "Shot", audioText: "cup two" }
@@ -307,6 +307,95 @@ for (const writerFirst of [true, false]) {
       ["Wide", "A lamp"]
     ]);
   });
+}
+
+function joinedCopies(rows: readonly Row[], glue: string, visualGlue: string): [Copy, Copy] {
+  const [writer, peer] = pair(rows);
+  const [first] = rows;
+  for (const [index, row] of rows.entries()) {
+    if (index) assert.equal(writer.commands.joinRow(row.id, rows[index - 1]?.id ?? "", glue).kind, "written");
+  }
+  if (visualGlue !== "\n") {
+    const visual = String(writer.document().rows[0]?.visualText ?? "");
+    const seams = [...scriptCellOf(visual).map(run => run.atom ? "\u0000" : run.text).join("").matchAll(/\n/g)];
+    const hits = seams.map(({ index }) => ({ row: first?.id ?? "", cell: "visual", start: index, end: index + 1, projected: true }) as const);
+    assert.equal(writer.commands.replaceAll(hits, visualGlue).kind, "written");
+  }
+  noticeDeliver(writer, peer);
+  return [writer, peer];
+}
+
+function letters(copy: Copy): string {
+  return [...copy.document().rows.flatMap(row => [row.visualText, row.audioText])
+    .map(html => scriptCellOf(String(html ?? "")).map(run => run.atom ? "" : run.text).join("")).join("").replace(/\s/g, "")].sort().join("");
+}
+
+const JOINED: { readonly label: string; readonly rows: Row[]; readonly phrase: string; readonly glue: string; readonly visualGlue: string }[] = [
+  { label: "two members joined with a space", phrase: "red cup", glue: " ", visualGlue: " ", rows: [
+    { id: "J1", visualText: "a red", audioText: "the red" }, { id: "J2", visualText: "cup here", audioText: "cup now and a Red Cup" }
+  ] },
+  { label: "three members joined with a space", phrase: "red cup lid", glue: " ", visualGlue: " ", rows: [
+    { id: "J1", visualText: "red", audioText: "a red" }, { id: "J2", visualText: "cup", audioText: "cup" }, { id: "J3", visualText: "lid", audioText: "lid on" }
+  ] },
+  { label: "three members joined with no separator", phrase: "red cup", glue: "", visualGlue: "", rows: [
+    { id: "J1", visualText: "re", audioText: "a red c" }, { id: "J2", visualText: "d c", audioText: "u" }, { id: "J3", visualText: "up", audioText: "p" }
+  ] }
+];
+
+for (const { label, rows, phrase, glue, visualGlue } of JOINED) {
+  test(`every mention across ${label} is tagged in both columns as standalone, and the count offered is the count written`, t => {
+    const [writer, peer] = joinedCopies(rows, glue, visualGlue);
+    t.after(() => { writer.close(); peer.close(); });
+    const before = texts(writer), offered = mentions(writer, phrase).length, expected = standaloneTagged(before, phrase, "prop", phrase);
+    assert.equal(before.length, 1);
+    assert.ok(offered >= 2);
+    let outcome: ReturnType<typeof tagPhrase> | undefined;
+    const updates = updatesOf(writer, () => { outcome = tagPhrase(writer, phrase, "prop", phrase); });
+    assert.deepEqual(outcome, { kind: "written", hits: offered });
+    assert.equal(updates.length, 1);
+    assert.deepEqual(texts(writer), expected);
+    assert.equal(mentions(writer, phrase).length, 0);
+    Y.applyUpdate(peer.ydoc, updates[0] as Uint8Array, "peer");
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(writer.commands.undo().kind, "written");
+    assert.deepEqual(texts(writer), before);
+    assert.equal(writer.commands.redo().kind, "written");
+    assert.deepEqual(texts(writer), expected);
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+  });
+
+  test(`Tag all mentions and Find's tag reach every mention across ${label} too`, t => {
+    const [writer, peer] = joinedCopies(rows, glue, visualGlue);
+    t.after(() => { writer.close(); peer.close(); });
+    const before = texts(writer), offered = mentions(writer, phrase).length;
+    assert.deepEqual(tagEvery(writer, phrase, "prop", phrase), { kind: "written", hits: offered });
+    assert.deepEqual(texts(writer), standaloneTagged(before, phrase, "prop", phrase));
+    const shown = mentions(peer, phrase, ["visual"]).length, receipt = peer.captureBulkTags(peer.document().rows, phrase, false);
+    assert.ok(shown >= 1);
+    assert.equal(receipt?.hits, shown);
+    assert.deepEqual(peer.commands.tagRanges(receipt as NonNullable<typeof receipt>, "prop", phrase), { kind: "written", hits: shown });
+    assert.deepEqual(texts(peer).map(([id, visual]) => [id, visual]), texts(writer).map(([id, visual]) => [id, visual]));
+  });
+
+  for (const writerFirst of [true, false]) {
+    test(`tagging mentions across ${label} while a co-writer unjoins converges with every letter kept, ` +
+      (writerFirst ? "writer" : "co-writer") + " delivered first", t => {
+      const [writer, peer] = joinedCopies(rows, glue, visualGlue);
+      t.after(() => { writer.close(); peer.close(); });
+      const kept = letters(writer), offered = mentions(writer, phrase).length;
+      assert.equal(peer.commands.unjoinRow(rows[1]?.id ?? "").kind, "written");
+      assert.deepEqual(tagPhrase(writer, phrase, "prop", phrase), { kind: "written", hits: offered });
+      if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
+      assert.deepEqual(peer.document(), writer.document());
+      assert.equal(letters(writer), kept);
+      assert.equal(writer.document().rows.length, 2);
+      assert.equal(writer.commands.undo().kind, "written");
+      noticeDeliver(writer, peer);
+      assert.deepEqual(peer.document(), writer.document());
+      assert.equal(letters(writer), kept);
+    });
+  }
 }
 
 type Occurrence = { readonly row: string; readonly cell: Cell; readonly words: string; readonly from: number; readonly to: number };

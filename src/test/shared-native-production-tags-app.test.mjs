@@ -967,6 +967,39 @@ test("Shift+Enter in the shared tag field while a co-writer types in another men
   assert.deepEqual(cellsOf(currentDocument()), [["r1", "Grab the cup here", "A cup"], ["r2", "cup", "So the Cup and cups"]]);
 });
 
+test("Shift+Enter tags an Audio mention that runs across a joined row's beats, and writes as many mentions as the field offers, as unshared", async t => {
+  tagPickMemory().lastCat = "prop";
+  t.after(() => { tagPickMemory().lastCat = "prop"; });
+  const written = () => cellsOf(currentDocument()).flat().join(" ").match(/data-tag-name="red cup"/g)?.length ?? 0;
+  const offered = () => Number(/tag all (\d+)/.exec(document.querySelector(".tag-field-keys").textContent)?.[1]);
+  const results = [];
+  for (const shared of [false, true]) {
+    let native, peer;
+    if (shared) {
+      ({ native, peer } = await start(t, "", { rows: [{ id: "r1", visualText: "red cup", audioText: "red" }, { id: "r2", visualText: "cup", audioText: "cup" }] }));
+      assert.equal(native.commands.joinRow("r2", "r1", " ").kind, "written");
+      await exchange(native, peer);
+    } else adoptScript("", { title: "Not shared", rows: [{ id: "r1", visualText: "red cup<br>cup", audioText: "red cup" }] });
+    const before = cellsOf(currentDocument());
+    assert.deepEqual(before, [["r1", "red cup<br>cup", "red cup"]]);
+    select(0, 7);
+    tagButton();
+    const count = offered();
+    fieldKey("Enter", { shiftKey: true });
+    assert.equal(document.querySelector(".tag-field"), null);
+    if (shared) await exchange(native, peer);
+    assert.equal(count, 2, shared ? "shared" : "not shared");
+    assert.equal(written(), count, shared ? "shared" : "not shared");
+    results.push(cellsOf(currentDocument()));
+    if (shared) {
+      assert.equal(native.commands.undo().kind, "written");
+      await exchange(native, peer);
+      assert.deepEqual(cellsOf(currentDocument()), before);
+    }
+  }
+  assert.deepEqual(results[1], results[0]);
+});
+
 test("a selection around another tag offers no other mentions, in a shared script as in one that is not shared", async t => {
   const visualText = "Grab the " + lamp("cup") + " and the cup";
   for (const shared of [false, true]) {
