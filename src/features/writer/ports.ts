@@ -43,8 +43,6 @@ export interface FlowWriter {
   readonly format: (command: string) => void;
   readonly formatAtCaret: (mark: MarkName) => void;
   readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
-  readonly holdEmptyHeading: (id: string, name: string | null) => void;
-  readonly heldEmptyHeadings: () => ReadonlyMap<string, string>;
   readonly marks: () => Record<string, boolean>;
   readonly beforeReplay: (dir: UndoDirection) => void;
   readonly afterReplay: (steps: readonly unknown[], shared?: SharedReplay) => void;

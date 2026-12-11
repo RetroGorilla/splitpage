@@ -464,7 +464,6 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function trackMovePaint(): void {
     noteHeadingSelection();
     leaveHeadingLine();
-    leaveEmptiedHeadings();
     if (draft?.surface !== writerNarration || draft.composing || stopped) { clearMovePaint(); return; }
     const active = document.activeElement;
     const cells = active && writerSelectionCells(active, document.getSelection());
@@ -653,7 +652,6 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const up = () => {
       draggingHeading = false;
       leaveHeadingLine();
-      leaveEmptiedHeadings();
     };
     const stop = () => {
       if (stopWriterPaint !== stop) return;
@@ -679,10 +677,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       headingCandidate: (beat: string) => headingCandidates.has(beat),
       captureVisualSelection,
       settle: () => !headingComposition && !empty.composing() && (!empty.hasText() || !empty.commit()) && (!draft?.cell.closest("#writer") || !finish()),
-      finish: () => {
-        if (!empty.commit(true) && !finish(undefined, true, true)) leaveHeadingLine(true);
-        leaveEmptiedHeadings(true);
-      },
+      finish: () => { if (!empty.commit(true) && !finish(undefined, true, true)) leaveHeadingLine(true); },
       dispose: stop
     };
   }
@@ -1876,10 +1871,6 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const id = heading.getAttribute("data-scene");
     if (!range || !id || range.anchor.kind !== "heading" || range.head.kind !== "heading" ||
       range.anchor.sceneId !== id || range.head.sceneId !== id) { session.refuse(STALE); return; }
-    if (enter && !line && isCollapsed(range) && writerControls()?.writerFlowControl()?.heldEmptyHeadings().has(id)) {
-      removeEmptiedHeading(id, "below");
-      return;
-    }
     if (line || enter) {
       applyWriterFlow(range, (doc, ports) => line ? lineBreakAt(doc, range, ports)
         : isCollapsed(range) ? enterInHeading(doc, range.head, ports) : enterAt(doc, range, ports));
@@ -1950,54 +1941,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     }
   }
 
-  function removeEmptiedHeading(id: string, landing: "above" | "below" | "keep"): void {
-    const control = writerControls()?.writerFlowControl();
-    const range = control?.selection() ?? null;
-    control?.holdEmptyHeading(id, null);
-    const refusal = admissionRefusal();
-    if (refusal) { refuseCommand(refusal); writerControls()?.restoreWriterPaint(); return; }
-    const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id);
-    const before = native.commands.anchorText({ beat: id, cell: "name" }, 0);
-    if (!scene || before.kind === "refused") { writerControls()?.restoreWriterPaint(); return; }
-    const previous = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1];
-    const keep = landing === "keep" && range && [range.anchor, range.head].every(pos => pos.kind !== "heading" || pos.sceneId !== id);
-    const point = landing === "above" && previous ? beatPos(previous.id, cellLength(scriptCellOf(previous.audioText))) : beatPos(scene.firstSceneId, 0);
-    const after = keep && range ? range : { anchor: point, head: point };
-    const step = native.commands.removeHeading.withSelection(before.range, id);
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); writerControls()?.restoreWriterPaint(); return; }
-    if (step.result.kind === "unchanged") return;
-    step.recordAfter(writerSelection(after));
-    native.endTypingGroup();
-    publish();
-    if (document.activeElement?.id === "writer-doc") control?.place(after, true);
-  }
-
-  function leaveEmptiedHeadings(force = false): void {
-    const control = writerControls()?.writerFlowControl(), emptied = control?.heldEmptyHeadings();
-    if (!control || !emptied?.size || draggingHeading || stopped || draft?.composing || native.isClosingOrClosed()) return;
-    const range = control.selection();
-    if (!force && (!range || document.activeElement?.id !== "writer-doc")) return;
-    for (const id of [...emptied.keys()]) {
-      if (!force && range?.head.kind === "heading" && range.head.sceneId === id) continue;
-      removeEmptiedHeading(id, "keep");
-    }
-  }
-
   function headingInput(event: Event, heading: Element, remove: boolean): void {
     const refusal = admissionRefusal();
     if (refusal) { refuseCommand(refusal); return; }
     if (beforePress()) return;
     const id = heading.getAttribute("data-scene") ?? "";
-    const control = writerControls()?.writerFlowControl(), emptied = control?.heldEmptyHeadings().get(id);
     const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id), previousName = storedSceneName(doc, id);
     const selection = cellSelection(heading);
-    if (!scene || !selection || !heading.isConnected || previousName === null || heading.textContent !== (emptied ?? previousName)) {
+    if (!scene || !selection || !heading.isConnected || previousName === null || heading.textContent !== previousName) {
       session.refuse(STALE);
       return;
     }
-    if (emptied !== undefined && remove) { removeEmptiedHeading(id, "above"); return; }
     const target = { beat: id, cell: "name" } as const;
-    const before = native.commands.anchorText(target, emptied === undefined ? selection.from : 0, emptied === undefined ? selection.to : 0);
+    const before = native.commands.anchorText(target, selection.from, selection.to);
     if (before.kind === "refused") { session.refuse(before.reason); return; }
     if (remove) {
       const index = doc.rows.findIndex(row => row.id === scene.firstSceneId);
@@ -2018,24 +1974,17 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const text = input.inputType === "insertText" || input.inputType === "insertReplacementText" ? input.data ?? input.dataTransfer?.getData("text/plain") ?? ""
       : /^delete(?:Content|Word|SoftLine|HardLine)(?:Backward|Forward)$/.test(input.inputType) ? "" : null;
     if (!range || text === null || input.isComposing || /[\r\n]/.test(text)) { session.refuse(UNSUPPORTED); return; }
-    const painted = emptied ?? previousName, name = painted.slice(0, range.from) + text + painted.slice(range.to);
-    const offset = range.from + text.length, at = headingPos(id, offset);
-    if ([...name].length > 200 || !name.trim() && !control) { session.refuse(UNSUPPORTED); return; }
-    if (!name.trim()) {
-      control?.holdEmptyHeading(id, name);
-      writerControls()?.restoreWriterPaint();
-      control?.place({ anchor: at, head: at });
-      return;
-    }
-    const edit = native.commands.anchorText(target, emptied === undefined ? range.from : 0, emptied === undefined ? range.to : previousName.length);
+    const name = previousName.slice(0, range.from) + text + previousName.slice(range.to);
+    if (!name.trim() || [...name].length > 200) { session.refuse(UNSUPPORTED); return; }
+    const edit = native.commands.anchorText(target, range.from, range.to);
     if (edit.kind === "refused") { session.refuse(edit.reason); return; }
-    const step = native.commands.renameHeading.withSelection(before.range, edit.range, emptied === undefined ? text : name);
+    const step = native.commands.renameHeading.withSelection(before.range, edit.range, text);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
-    const after = native.commands.anchorText(target, offset);
+    const offset = range.from + text.length, after = native.commands.anchorText(target, offset);
     if (after.kind === "anchored") step.recordAfter(after.range);
-    control?.holdEmptyHeading(id, null);
     publish();
+    const at = headingPos(id, offset);
     writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
   }
 
@@ -2377,10 +2326,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       }
       if (writer) {
         lastWriterEnterRefusal = null;
-        if (next && next !== document.body) {
-          leaveHeadingLine(true);
-          leaveEmptiedHeadings(true);
-        }
+        if (next && next !== document.body) leaveHeadingLine(true);
       }
       if (cell) leaveTextCell(cell, next);
       return;

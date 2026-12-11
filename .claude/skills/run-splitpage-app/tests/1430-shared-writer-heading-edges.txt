@@ -14,41 +14,7 @@ expect head().kind === 'heading' && head().offset === 5 && scenes() === 'Title@b
 eval at(bp('a',5))
 key Delete
 expect head().kind === 'heading' && head().offset === 0 && scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
-eval W.place({anchor:hp(0),head:hp(5)})
-key Backspace
-expect shown().textContent === '' && scenes() === 'Title@b' && head().kind === 'heading' && !warn()
-key Backspace
-wait scenes() === '' && agree()
-expect shown() === null && head().rowId === 'a' && head().offset === 5 && texts() === 'a:Above|b:Body'
-key ctrl KeyZ
-wait scenes() === 'Title@b' && agree()
-expect shown().textContent === 'Title'
-eval W.place({anchor:hp(0),head:hp(5)})
-key Backspace
-expect shown().textContent === '' && scenes() === 'Title@b'
-key Enter
-wait scenes() === '' && agree()
-expect head().rowId === 'b' && head().offset === 0 && texts() === 'a:Above|b:Body'
-key ctrl KeyZ
-wait scenes() === 'Title@b' && agree()
-eval W.place({anchor:hp(0),head:hp(5)})
-key Backspace
-expect shown().textContent === '' && scenes() === 'Title@b'
-eval at(bp('a',2))
-wait scenes() === '' && agree()
-expect head().rowId === 'a' && head().offset === 2 && texts() === 'a:Above|b:Body'
-key ctrl KeyZ
-wait scenes() === 'Title@b' && agree()
-eval clr()
-eval W.place({anchor:hp(0),head:hp(5)})
-key Backspace
-expect shown().textContent === '' && scenes() === 'Title@b' && !warn()
-press N
-expect shown().textContent === 'N' && scenes() === 'N@b' && head().kind === 'heading' && head().offset === 1
-type ew name
-wait scenes() === 'New name@b' && agree()
-expect shown().textContent === 'New name' && texts() === 'a:Above|b:Body' && !warn()
-expect W.check().length === 0
+expect agree() && W.check().length === 0
 eval S.leave()
 wait S.read().peer === null
 quit
