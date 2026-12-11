@@ -36,7 +36,7 @@ import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
-import { countPhraseMatches, tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
+import { tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
 import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { openTagField } from "../../features/tags/tag-field.ts";
@@ -62,7 +62,7 @@ import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -1511,7 +1511,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function otherMentions(model: readonly Run[], words: string, from: number, to: number): number {
     const media = holdsMedia(model);
     const counted = tagOccurrences(model, words).some(span => span.from >= from && span.to <= to && (media || span.from === from));
-    return Math.max(0, countPhraseMatches(words) - (counted ? 1 : 0));
+    return Math.max(0, (native.captureTagMentions(native.document().rows, words)?.hits ?? 0) - (counted ? 1 : 0));
   }
 
   // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
@@ -1793,7 +1793,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const at = doc.rows.findIndex(row => row.id === caret.beat);
     const lower = doc.rows[at + (direction === 1 ? 1 : 0)];
     const upper = doc.rows[at + (direction === -1 ? -1 : 0)];
-    if (!upper || !lower || sceneBeforeBeat(doc, lower.id)) { session.refuse(UNSUPPORTED); return; }
+    const scene = lower && sceneBeforeBeat(doc, lower.id);
+    if (scene && caret.surface === writerNarration) {
+      const own = direction === -1 ? lower : upper;
+      if (!own || caret.offset !== (direction === -1 ? 0 : cellLength(scriptCellOf(own.audioText)))) { session.refuse(STALE); return; }
+      const point = headingPos(scene.id, direction === -1 ? scene.name.length : 0);
+      writerControls()?.writerFlowControl()?.place({ anchor: point, head: point });
+      return;
+    }
+    if (!upper || !lower || scene) { session.refuse(UNSUPPORTED); return; }
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
     if (caret.offset !== (direction === -1 ? 0 : length)) { session.refuse(STALE); return; }

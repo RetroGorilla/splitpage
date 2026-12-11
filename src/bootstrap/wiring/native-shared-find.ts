@@ -65,7 +65,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
     cells: scriptCellOf,
     captureBulkTags(rows, needle, matchCase) {
       const captured = native.captureBulkTags(rows, needle, matchCase);
-      return category => {
+      return Object.assign((category: string) => {
         const owner = session(), typing = input();
         if (!owner || !typing || native.isClosingOrClosed()) return null;
         try {
@@ -83,7 +83,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           owner.refuse(UNAVAILABLE);
           return null;
         }
-      };
+      }, { hits: captured?.hits ?? 0 });
     },
     capture(matches) {
       if (native.isClosingOrClosed()) return () => null;

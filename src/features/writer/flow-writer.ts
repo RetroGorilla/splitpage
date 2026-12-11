@@ -1,6 +1,6 @@
 import { standaloneFlowCommand } from "../../application/commands/flow.ts";
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
-import type { Command, CommandOutcome } from "../../application/session/document-session.ts";
+import type { Command, CommandOutcome, DocumentStructureIntent } from "../../application/session/document-session.ts";
 import { beatPos, caretAt, comparePos, isCollapsed, logicalText, orderedRange, withinOneBeat } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import type { FlowDoc, FlowOutcome, FlowRange, FlowRow, FlowSelectionPair } from "../../core/flow/flow.ts";
@@ -57,14 +57,14 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     }));
   }
 
-  function commit(name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null): FlowOutcome {
+  function commit(name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null, structure?: DocumentStructureIntent): FlowOutcome {
     if (!isCurrent() || ports.editingBlocked()) return null;
     let result: FlowOutcome = null;
     const command = standaloneFlowCommand(name, doc => {
       result = operation(doc);
       return result;
     }, ports.text, before);
-    const outcome = runPlanned(command);
+    const outcome = runPlanned(structure ? { ...command, structure } : command);
     const applied = took(outcome);
     return applied || outcome.kind === "noop" ? result : null;
   }

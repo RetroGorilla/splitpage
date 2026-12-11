@@ -27,6 +27,7 @@ await bootApp();
 after(closeApp);
 
 const WARNING = ["This is not available in a shared session yet.", "warn"];
+const KEPT_BOTH = ["Joined the beats and kept both visuals.", "ok"];
 const BROLL = id => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
 const flush = () => window.dispatchEvent(new window.Event("pagehide"));
 const app = () => currentDocument();
@@ -453,25 +454,29 @@ test("writer: replacing bc with Zc by composition retains final c and replays ex
 });
 
 for (const view of ["writer", "writer>split"]) {
-  test(`${view}: Alt+Backspace join refuses once and leaves history untouched`, async t => {
+  test(`${view}: Alt+Backspace at R2:0 joins, keeps both visuals and replays the seam across views`, async t => {
     const f = await enter(t, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]], "writer");
-    const beforeBytes = f.native.encodeState();
     place("writer", "R2", 0, 0);
     assert.equal(keydown(field("writer", "R2"), "Backspace", { altKey: true }), true);
-    await agree(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
-    assert.deepEqual(f.native.encodeState(), beforeBytes);
-    assert.deepEqual(f.notices(), [WARNING]);
-    expectCaret("writer", "R2", 0, 0);
+    await agree(f, [["R1", "abcd efgh", "foo<br>bar"]]);
+    assert.deepEqual(f.notices(), [KEPT_BOTH]);
+    expectCaret("writer", "R1", 5, 5);
 
     if (view === "writer>split") f.writer.closeWriter();
     const at = view === "writer" ? "writer" : "split";
+
+    historyKey(at, "R1", "z", at === "split");
+    await agree(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
     expectCaret(at, "R2", 0, 0);
-    for (const key of ["z", "y", "z"]) {
-      historyKey(at, "R1", key, at === "split");
-      await agree(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
-      expectCaret(at, "R2", 0, 0);
-    }
-    assert.deepEqual(f.notices(), [WARNING]);
+
+    historyKey(at, "R1", "y", at === "split");
+    await agree(f, [["R1", "abcd efgh", "foo<br>bar"]]);
+    expectCaret(at, "R1", 5, 5);
+
+    historyKey(at, "R1", "z", at === "split");
+    await agree(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
+    expectCaret(at, "R2", 0, 0);
+    assert.deepEqual(f.notices(), [KEPT_BOTH]);
     land(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
   });
 
@@ -501,7 +506,7 @@ for (const view of ["writer", "writer>split"]) {
     land(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
   });
 
-  test(`${view}: Enter in R1 then Alt+Backspace refuses join while Enter remains undoable`, async t => {
+  test(`${view}: Enter in R1 then Alt+Backspace joins R2 into the new beat, each one undo step`, async t => {
     const f = await enter(t, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]], "writer");
     place("writer", "R1", 2, 2);
     assert.equal(keydown(field("writer", "R1"), "Enter"), true);
@@ -511,16 +516,18 @@ for (const view of ["writer", "writer>split"]) {
     await agree(f, split);
     expectCaret("writer", created, 0, 0);
 
-    const bytesAfterSplit = f.native.encodeState();
     place("writer", "R2", 0, 0);
     assert.equal(keydown(field("writer", "R2"), "Backspace", { altKey: true }), true);
-    await agree(f, split);
-    assert.deepEqual(f.native.encodeState(), bytesAfterSplit);
-    assert.deepEqual(f.notices(), [WARNING]);
-    expectCaret("writer", "R2", 0, 0);
+    const joined = [["R1", "ab", "foo"], [created, "cd efgh", "bar"]];
+    await agree(f, joined);
+    assert.deepEqual(f.notices(), []);
+    expectCaret("writer", created, 3, 3);
 
     if (view === "writer>split") f.writer.closeWriter();
     const at = view === "writer" ? "writer" : "split";
+
+    historyKey(at, "R1", "z", at === "split");
+    await agree(f, split);
     expectCaret(at, "R2", 0, 0);
 
     historyKey(at, "R1", "z", at === "split");
@@ -531,12 +538,16 @@ for (const view of ["writer", "writer>split"]) {
     await agree(f, split);
     expectCaret(at, created, 0, 0);
 
-    historyKey(at, "R1", "z", at === "split");
-    await agree(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
-    expectCaret(at, "R1", 2, 2);
+    historyKey(at, "R1", "y", at === "split");
+    await agree(f, joined);
+    expectCaret(at, created, 3, 3);
 
-    assert.deepEqual(f.notices(), [WARNING]);
-    land(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
+    historyKey(at, "R1", "z", at === "split");
+    await agree(f, split);
+    expectCaret(at, "R2", 0, 0);
+
+    assert.deepEqual(f.notices(), []);
+    land(f, split);
   });
 
   test(`${view}: Enter in R1 then Backspace at R2:0 joins into new beat and replays history across views`, async t => {

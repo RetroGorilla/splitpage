@@ -10,7 +10,7 @@ import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts"
 import { nativeCellView, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
-import { NATIVE_JOIN, nativeJoinOf } from "./join-separators.ts";
+import { NATIVE_JOIN, nativeJoinOf, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
 import { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
@@ -205,7 +205,13 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     if (sameJoin(nativeJoinOf(lower.record), checked.value)) { outcome = UNCHANGED; return; }
     const galleryRefusal = script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
     if (galleryRefusal) { outcome = refused(galleryRefusal); return; }
+    const spoken = (id: string) => !!script.reader.noticeBeat(id)?.narration.some(run => run.atom || run.text);
+    const carrier = spoken(checked.beat) ? null : script.reader.row(checked.beat)?.members.slice(1).find(spoken);
+    const record = carrier ? script.roots.beats.get(carrier) : null, carried = nativeJoinOf(record);
     lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence: mintNativeId(script.doc, "j") });
+    // why: the reader puts a member's separator only before text, so an empty lower beat passes the glue to the
+    // first member of its row that has text, as standalone glues the joined row's text
+    if (record instanceof Y.Map && carried) writeNativeSeparator(record, carried, false, checked.value.glue);
     outcome = WRITTEN;
   });
   return outcome;

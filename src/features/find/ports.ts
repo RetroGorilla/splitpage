@@ -14,7 +14,7 @@ import type { HeldFocusSelection } from "../common/held-focus.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 
 export type FindNativeReplace = (index: number | null, text: string) => number | null;
-export type FindNativeBulkTag = (category: string) => number | null;
+export type FindNativeBulkTag = ((category: string) => number | null) & { readonly hits: number };
 
 export interface FindNativeAccess {
   readonly cells: TextServices<HTMLElement>["cellOf"];
