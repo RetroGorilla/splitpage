@@ -5,6 +5,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
+import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { rowSlots } from "../core/document/gallery.ts";
@@ -134,4 +135,27 @@ for (const { name, peerGallery, peerShows, outcomes } of [
   const shown = rowSlots(hook.read().app.rows[0]).map(slot => slot.ref?.sha256 === added ? "+" : slot.ref?.sha256.slice(0, 1));
   assert.ok(outcomes.some(outcome => outcome.join() === shown.join()), "the joined row shows " + shown.join());
   assert.equal(pictures.isDurable(added), true);
+});
+
+test("Undo of a joined gallery edit a co-writer has since rewritten keeps their pictures and says the step was skipped", async t => {
+  const show = await enterJoined(t);
+  fakeImageDecoder(t);
+  setBackend({ ...createMemoryBackend(), persistent: true });
+  t.after(() => setBackend(null));
+  await nativeEditorRecords().addPictures("r1", [file()]);
+  const added = hook.read().app.rows[0].moreImages?.at(-1)?.imageRef?.sha256;
+  assert.ok(added);
+  await until(() => gallery(hook.read().peer).length === 4);
+  const { imageRef, imageName, imageLinks, imageAnnotation, moreImages } = structuredClone(hook.read().peer.rows[0]);
+  const rewritten = Object.fromEntries(Object.entries({ imageRef, imageName, imageLinks, imageAnnotation, moreImages: [...moreImages, { imageRef: ref("e") }] })
+    .filter(([, value]) => value !== undefined));
+  assert.equal(hook.nativePeer.field({ kind: "gallery", id: "r1" }, rewritten).kind, "written");
+  await until(() => gallery(hook.read().app).length === 5);
+  const before = gallery(hook.read().app);
+  show.mock.resetCalls();
+  notifiedUndo.undo();
+  await settle();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["That step could not be undone because someone else changed it.", "warn"]]);
+  for (const copy of Object.values(hook.read())) assert.deepEqual(gallery(copy), before);
+  copiesAgree();
 });
