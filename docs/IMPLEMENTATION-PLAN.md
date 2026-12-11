@@ -14,7 +14,7 @@
 
 | Decision | Outcome |
 | --- | --- |
-| Release | 0.7.0, dated 2026-12-02 (`v0.7.0`). `main` is the only long-lived branch. |
+| Release | 0.8.0, dated 2026-12-10 (`v0.8.0`). `main` is the only long-lived branch. |
 | Plugins, SDK, extension runtime | Out of scope |
 | Language for new folders | TypeScript, strict, erasable syntax only (section 3) |
 | Comments | None in authored code, tests, CSS, HTML, scripts or workflow/configuration files, except short reason comments (section 2) |
