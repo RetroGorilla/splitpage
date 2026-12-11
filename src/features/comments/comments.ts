@@ -329,6 +329,11 @@ function commentAssigneeCandidates() {
 export function setCommentAssignee(id: string | null, name: string | null) {
   const idx = findCommentIndex(id);
   if (idx === -1) return;
+  const native = nativeComments();
+  if (native) {
+    if (!native.assign(id as string, name).changed) renderComments();
+    return;
+  }
   editComment(setCommentAssigneeCommand(id as string, name, (ports as CommentsRuntimePorts).edits.stamps.clock));
 }
 
@@ -1165,7 +1170,7 @@ function commentCardHtml(c: CommentRenderRecord, num: number) {
         '</button>' +
         '<span class="ev-field comment-assign">' +
           '<svg class="comment-assign-icon" aria-hidden="true"><use href="#i-person"/></svg>' +
-          '<select class="comment-assignee-select" id="comment-assignee-' + c.id + '" data-id="' + c.id + '" aria-label="Assign this thread to"' + (nativeComments() ? ' disabled' : '') + '>' +
+          '<select class="comment-assignee-select" id="comment-assignee-' + c.id + '" data-id="' + c.id + '" aria-label="Assign this thread to">' +
             commentAssigneeOptionsHtml(c.assignee) +
           '</select>' +
           '<svg class="ev-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>' +
