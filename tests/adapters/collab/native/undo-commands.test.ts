@@ -103,6 +103,48 @@ test("E11: one press passes over a group that removed all it typed", () => {
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
+test("a press reports the spent step it passed over after a peer removed all it typed, and an older step still applies", () => {
+  const { a, b, net } = fixture(), history = openNativeUndo(a);
+  try {
+    assert.equal(typeNativeText(a, caret(a, "A", 0), "x", {}).kind, "written");
+    history.stopCapturing();
+    assert.equal(typeNativeText(a, caret(a, "B", 0), "y", {}).kind, "written");
+    net.settle();
+    const range = anchorNativeText(b, { beat: "B", cell: "narration" }, 0, 1);
+    assert.equal(range.kind, "anchored");
+    assert.equal(deleteNativeText(b, range.range).kind, "written");
+    net.settle();
+    const result = history.undo();
+    assert.deepEqual({ kind: result.kind, spent: "spent" in result && result.spent }, { kind: "written", spent: true });
+    assert.ok(Object.isFrozen(result));
+    net.settle();
+    for (const copy of [a, b]) assert.deepEqual(rowsOf(copy), ["A: a", "B: b"]);
+    assert.equal(history.redo().kind, "written");
+    assert.equal(history.redo().kind, "unchanged");
+    assert.deepEqual(rowsOf(a), ["A: xa", "B: b"]);
+  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("a press whose only step a peer spent changes nothing and says so; an empty press does not", () => {
+  const { a, b, net } = fixture(), history = openNativeUndo(a);
+  try {
+    assert.deepEqual(history.undo(), { kind: "unchanged" });
+    assert.equal(typeNativeText(a, caret(a, "B", 0), "y", {}).kind, "written");
+    net.settle();
+    const range = anchorNativeText(b, { beat: "B", cell: "narration" }, 0, 1);
+    assert.equal(range.kind, "anchored");
+    assert.equal(deleteNativeText(b, range.range).kind, "written");
+    net.settle();
+    const before = stateOf(a), result = history.undo();
+    assert.deepEqual(result, { kind: "unchanged", spent: true });
+    assert.ok(Object.isFrozen(result));
+    assert.deepEqual(stateOf(a), before);
+    assert.equal(history.undoStack.length, 0);
+    assert.deepEqual(history.undo(), { kind: "unchanged" });
+    assert.deepEqual(history.redo(), { kind: "unchanged" });
+  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
+});
+
 test("E14: a press on a cut row changes its stored visual while the outline stays the same", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {

@@ -154,7 +154,9 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     bindWriterPaint: root => input?.bindWriterPaint(root),
     structure: createNativeEditorStructure({ native, session: () => commandSession, input: () => input, publish, report: ports.report }),
     presenceCarets: createNativePresenceCarets(native, (beat, side) => input?.bufferedIn(beat, side) ?? false),
-    undo: admission => nativeUndoRoute({ native, admission, input: () => input, publish: () => { publish(); } }),
+    undo: admission => nativeUndoRoute({
+      native, admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
+    }),
     bind: session => {
       commandSession = session;
       if (!stopRecords) {

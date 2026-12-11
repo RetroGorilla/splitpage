@@ -1,6 +1,7 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeUndoSelection } from "../../adapters/collab/native/text-commands.ts";
 import type { SharedUndoOutcome } from "../../application/editing/undo/shared-undo.ts";
+import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
@@ -19,6 +20,7 @@ export interface NativeUndoRoutePorts {
   readonly admission: Pick<SharedDocumentSession, "admit">;
   readonly input: () => NativeUndoInput | null;
   readonly publish: () => void;
+  readonly warn: (message: string) => void;
 }
 
 interface NativePress {
@@ -31,7 +33,7 @@ declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 const NOTHING: SharedUndoOutcome = Object.freeze({ ok: false, empty: true });
 
-export function nativeUndoRoute({ native, admission, input, publish }: NativeUndoRoutePorts): SharedUndoRoute {
+export function nativeUndoRoute({ native, admission, input, publish, warn }: NativeUndoRoutePorts): SharedUndoRoute {
   function press(direction: UndoDirection): NativePress {
     const refused = admission.admit();
     if (refused?.kind === "failed") throw refused.error;
@@ -41,10 +43,13 @@ export function nativeUndoRoute({ native, admission, input, publish }: NativeUnd
     const result = native.commands[direction]();
     if (result.kind === "refused") return { outcome: { ok: false, reason: result.reason } };
     if (result.kind === "unchanged") {
-      return result.narrationPlacementLost ? { outcome: NOTHING, narrationPlacementLost: true } : { outcome: NOTHING };
+      const nothing = result.spent ? { ok: true, effective: false, label: direction, selection: null, reason: "used-up" } as const : NOTHING;
+      return result.narrationPlacementLost ? { outcome: nothing, narrationPlacementLost: true } : { outcome: nothing };
     }
     publish();
-    const outcome: SharedUndoOutcome = { ok: true, effective: true, label: direction, selection: null };
+    const outcome: SharedUndoOutcome = result.spent
+      ? { ok: true, effective: true, label: direction, selection: null, passedUsedUp: true }
+      : { ok: true, effective: true, label: direction, selection: null };
     if (result.selection) return { outcome, selection: result.selection };
     return result.narrationPlacementLost ? { outcome, narrationPlacementLost: true } : { outcome };
   }
@@ -57,9 +62,11 @@ export function nativeUndoRoute({ native, admission, input, publish }: NativeUnd
     },
     replay: (direction: UndoDirection) => {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
+      let notice: string | null;
       try {
         const writerFocused = document.activeElement?.id === "writer-doc";
-        const { selection, narrationPlacementLost } = press(direction);
+        const { outcome, selection, narrationPlacementLost } = press(direction);
+        notice = sharedUndoNotice(outcome, direction);
         if (selection) {
           input()?.show(selection);
         } else if (writerFocused && narrationPlacementLost) {
@@ -67,6 +74,7 @@ export function nativeUndoRoute({ native, admission, input, publish }: NativeUnd
           else stopNativeCaretWait("writer");
         }
       } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+      if (notice) warn(notice);
     }
   });
 }
