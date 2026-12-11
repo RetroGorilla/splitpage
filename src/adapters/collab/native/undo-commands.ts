@@ -114,8 +114,10 @@ export function openNativeUndo(script: NativeScript) {
       return intended?.head.target.cell === "narration" && !resolveNativeUndoSelection(script, intended, true)
         ? UNCHANGED_UNPLACED : UNCHANGED;
     }
-    const recorded = item ? selectionOf(item) : undefined;
-    if (recorded) inverses[depth]?.meta.set(selectionKey, recorded);
+    const recorded = item ? selectionOf(item) : undefined, inverse = inverses[depth];
+    if (recorded) inverse?.meta.set(selectionKey, recorded);
+    // why: a step keeps its entry number through undo and redo, as a standalone entry moves between its stacks
+    if (item && inverse) entries.set(inverse, entryOf(item));
     const replay = endpointOf(recorded, direction);
     const selection = replay && resolveNativeUndoSelection(script, replay, true);
     const placement = selection ? { selection } : replay?.head.target.cell === "narration" ? { narrationPlacementLost: true as const } : {};
@@ -132,6 +134,10 @@ export function openNativeUndo(script: NativeScript) {
       pending = null;
       manager.stopCapturing();
       manager.clear();
+    },
+    latest(): number | null {
+      const top = manager.undoStack.at(-1);
+      return top ? entryOf(top) : null;
     },
     get undoStack() { return Object.freeze(manager.undoStack.map(entryOf)); },
     get redoStack() { return Object.freeze(manager.redoStack.map(entryOf)); },

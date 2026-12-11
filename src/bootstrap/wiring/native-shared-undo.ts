@@ -15,7 +15,7 @@ export interface NativeUndoInput {
 }
 
 export interface NativeUndoRoutePorts {
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup" | "latestUndoEntry">;
   readonly admission: Pick<SharedDocumentSession, "admit">;
   readonly input: () => NativeUndoInput | null;
   readonly publish: () => void;
@@ -54,6 +54,10 @@ export function nativeUndoRoute({ native, admission, input, publish }: NativeUnd
       const typing = input();
       if (typing) typing.endGroup();
       else native.endTypingGroup();
+    },
+    latest: () => {
+      input()?.beforePress();
+      return native.latestUndoEntry();
     },
     replay: (direction: UndoDirection) => {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");

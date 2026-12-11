@@ -264,6 +264,26 @@ test("an empty redo ends the typing group and outcomes expose only immutable ent
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
+test("latest names the top undo step, which keeps its number through undo and redo", () => {
+  const { a, b } = fixture(), history = openNativeUndo(a);
+  try {
+    assert.equal(history.latest(), null);
+    assert.equal(typeNativeText(a, caret(a, "A", 0), "x", {}).kind, "written");
+    history.stopCapturing();
+    const first = history.latest();
+    assert.equal(typeof first, "number");
+    assert.equal(typeNativeText(a, caret(a, "A", 0), "y", {}).kind, "written");
+    const second = history.latest();
+    assert.notEqual(second, first);
+    assert.equal(history.undo().kind, "written");
+    assert.equal(history.latest(), first);
+    assert.deepEqual(history.redoStack, [second]);
+    assert.equal(history.redo().kind, "written");
+    assert.equal(history.latest(), second);
+    assert.deepEqual(history.undoStack, [first, second]);
+  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
+});
+
 test("E3: bold undo and redo cross a split the undoer has not seen", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {

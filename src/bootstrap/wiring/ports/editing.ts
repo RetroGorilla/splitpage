@@ -34,13 +34,21 @@ export const undoControl: UndoControl = {
   last: () => undoOwner().last()
 };
 
-// why: while shared, Ctrl+Z reaches the shared owner's author-local history and the standalone owner refuses its
-// held document, so a notice offers no standalone entry to undo
+// why: while shared, the standalone owner refuses its held document, so a notice offers the shared owner's latest
+// step and its Undo presses that step as Ctrl+Z does
 export const notifiedUndo: Pick<UndoControl, "breakCoalescing" | "flush" | "last" | "undo"> = {
   breakCoalescing: breakUndoGroup,
   flush: () => { if (!sharedUndoRoute()) undoOwner().flush(); },
-  last: () => sharedUndoRoute() ? null : undoOwner().last(),
-  undo: () => undoOwner().undo()
+  last: () => {
+    const shared = sharedUndoRoute();
+    return shared ? shared.latest?.() ?? null : undoOwner().last();
+  },
+  undo: () => {
+    const shared = sharedUndoRoute();
+    if (!shared) return undoOwner().undo();
+    shared.replay?.("undo");
+    return undefined;
+  }
 };
 
 export const cells: Pick<CellEditing<Element>, "edit" | "open"> = {
