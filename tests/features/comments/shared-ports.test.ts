@@ -6,7 +6,8 @@ import type { CommentStatePorts } from "../../../src/features/comments/ports.ts"
 import type { Command } from "../../../src/application/session/document-session.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { armDeleteComment, closeCommentComposer, openCommentComposer, postComment, postReply, setCommentAssignee, startComments, toggleResolve } from "../../../src/features/comments/comments.ts";
+import { armDeleteComment, closeCommentComposer, openCommentComposer, postComment, postReply, restoreConflictValue, setCommentAssignee, startComments,
+  toggleResolve } from "../../../src/features/comments/comments.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
@@ -14,7 +15,11 @@ const AT = "2026-11-13T10:00:00.000Z";
 const SOURCE: Record<string, unknown> = {
   rows: [{ id: "R1", audioText: 'a<span class="cmt-anchor" data-cmt="C1">bc</span>d', visualText: "" }],
   comments: [{ id: "C1", rowId: "R1", field: "audioText", anchorId: "C1", quotedText: "bc", author: "Ann", body: "note", resolved: false, resolvedBy: null,
-    resolvedAt: null, assignee: "", createdAt: AT, updatedAt: AT, kind: "anchor", replies: [] }]
+    resolvedAt: null, assignee: "", createdAt: AT, updatedAt: AT, kind: "anchor", replies: [] },
+  { id: "C2", rowId: "R1", field: "audioText", anchorId: null, quotedText: "", author: "Ann", body: "<b>mine</b>", resolved: false, createdAt: AT,
+    updatedAt: AT, kind: "conflict", conflictField: "Audio", emptyValue: false, replies: [] },
+  { id: "C3", rowId: null, field: "title", anchorId: null, quotedText: "", author: "Ann", body: "Mine", resolved: false, createdAt: AT,
+    updatedAt: AT, kind: "conflict", conflictField: "Title", emptyValue: false, titleValue: "Mine", replies: [] }]
 };
 const DOC: ValidatedDocument = { ...migrateRows({}, fakeMigration().ports), ...SOURCE };
 
@@ -88,9 +93,16 @@ test("the native comment owner receives each edit without calling a standalone c
     body: () => { assert.fail("unexpected body edit"); },
     resolve: (id, resolved) => { calls.push(["resolve", id, resolved]); return changed; },
     assign: (id, name) => { calls.push(["assign", id, name]); return changed; },
+    restore: (id, value, done) => { calls.push(["restore", id, value, done]); return changed; },
     remove: id => { calls.push(["remove", id]); return changed; }
   }) });
   try {
+    restoreConflictValue("C2");
+    restoreConflictValue("C3");
+    assert.deepEqual(calls.splice(0), [
+      ["restore", "C2", { kind: "text", html: "<b>mine</b>" }, "Restored your version of Audio"],
+      ["restore", "C3", { kind: "title", title: "Mine" }, "Restored your version of the title"]
+    ]);
     toggleResolve("C1");
     setCommentAssignee("C1", "Bob");
     armDeleteComment(document.createElement("button"), "C1");

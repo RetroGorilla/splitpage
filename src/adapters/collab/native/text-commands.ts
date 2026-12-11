@@ -277,6 +277,14 @@ export function anchorNativeText(script: NativeScript, target: NativeTextTarget,
   return { kind: "anchored", range };
 }
 
+export function anchorNativeCell(script: NativeScript, target: NativeTextTarget): NativeAnchoring {
+  const checked = readTarget(target);
+  if (!checked) return { kind: "refused", reason: "range" };
+  const plain = isPlainCell(checked.cell);
+  const length = liveCells(script, checked).reduce((sum, cell) => sum + (plain ? cell.end - cell.start : nativeCellView(cell.items).length), 0);
+  return anchorNativeText(script, checked, 0, length);
+}
+
 function undoEndpoint(target: NativeTextTarget, text: Y.Text, index: number, assoc: number): UndoEndpoint {
   const { type, item } = Y.createRelativePositionFromTypeIndex(text, index, assoc) as PlainPosition;
   return { target, position: Object.freeze({

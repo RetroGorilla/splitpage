@@ -5,9 +5,10 @@ import { nativeLiveBeatRecord } from "./record-commands.ts";
 import { copyArgument, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord, writeRecordFields } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import type { NativeScript } from "./script.ts";
+import type { Run } from "../../../core/text/runs.ts";
 import { planNativeCommentMark } from "./format-commands.ts";
-import { nativeRangeSnapshot } from "./text-commands.ts";
-import type { NativeTextRange } from "./text-commands.ts";
+import { anchorNativeCell, editNativeTitle, nativeAvailability, nativeRangeSnapshot, replaceNativeText } from "./text-commands.ts";
+import type { NativeEditStamp, NativeTextRange } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, nativeFieldKey, nativeWellFormed, plainRecordArgument } from "./values.ts";
 
 export interface NativeCommentTarget {
@@ -37,6 +38,10 @@ export interface NativeCommentResolution {
 export interface NativeCommentBodyPorts {
   readonly sanitize: (html: string) => string;
 }
+
+export type NativeConflictValue =
+  | { readonly kind: "title"; readonly title: string }
+  | { readonly kind: "text"; readonly runs: readonly Run[] };
 
 export type NativeThreadCreation = { readonly kind: "written"; readonly created: string } | Extract<NativeRecordOutcome, { kind: "refused" }>;
 
@@ -196,6 +201,35 @@ export function setNativeCommentAssignee(script: NativeScript, comment: string, 
     if ((decodeNativeValue(found.get(ASSIGNEE))?.value ?? "") === input.assignee) return RECORD_UNCHANGED;
     return writeRecordFields(found, { [ASSIGNEE]: input.assignee });
   });
+}
+
+function storedField(record: Y.Map<unknown>, field: string): unknown {
+  return decodeNativeValue(record.get(nativeFieldKey(field)))?.value;
+}
+
+export function restoreNativeConflict(script: NativeScript, comment: string, value: NativeConflictValue, stamp?: NativeEditStamp): NativeRecordOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refuseRecord(unavailable);
+  const input = copyArgument(() => {
+    if (!plainRecordArgument(value)) throw new TypeError("Expected a plain conflict value");
+    return value.kind === "title" ? { comment, kind: value.kind, title: value.title } : { comment, kind: value.kind, runs: [...value.runs] };
+  })?.value;
+  if (!input || (input.kind !== "title" && input.kind !== "text")) return refuseRecord("value");
+  const found = findRecord(script, { comment: input.comment });
+  if (!found) return refuseRecord("missing");
+  const field = storedField(found, "field"), rowId = storedField(found, "rowId");
+  if (storedField(found, "kind") !== "conflict") return refuseRecord("value");
+  const cell = field === "audioText" ? "narration" : field === "visualText" ? "visual" : field === "title" ? "title" : null;
+  if (!cell || (cell === "title") !== (input.kind === "title")) return refuseRecord("value");
+  if (cell !== "title" && (!nativeRecordId(rowId) || !nativeLiveBeatRecord(script, rowId))) return refuseRecord("missing");
+  const anchored = anchorNativeCell(script, { beat: cell === "title" ? "" : rowId as string, cell });
+  if (anchored.kind === "refused") return anchored;
+  const resolve = () => { found.set("removed", true); };
+  const written = "title" in input
+    ? editNativeTitle(script, anchored.range, input.title, resolve, input.title !== "")
+    : replaceNativeText(script, anchored.range, input.runs, stamp, resolve);
+  if (written.kind === "unchanged") return removeNativeComment(script, { comment: input.comment });
+  return written.kind === "written" ? RECORD_WRITTEN : refuseRecord(written.reason);
 }
 
 export function removeNativeComment(script: NativeScript, target: NativeCommentTarget): NativeRecordOutcome {
