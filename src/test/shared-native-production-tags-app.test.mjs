@@ -598,6 +598,45 @@ test("changing a shared Music/SFX tag into Prop rewrites its words to the name o
   assert.equal(currentDocument().rows[0].visualText, before);
 });
 
+const MEDIA_RUNS = [
+  ["picture", { atom: "image", ref: { sha256: "ab".repeat(32), width: 10, height: 10, mime: "image/png" }, text: "", marks: {} }, /<img class="comment-img" data-blob="(ab)+"/],
+  ["video", { atom: "video", href: "https://youtu.be/abc", host: "youtu.be", text: "", marks: {} }, /<a class="video-embed-card" href="https:\/\/youtu\.be\/abc"/]
+];
+
+for (const [kind, run, card] of MEDIA_RUNS) {
+  test(`in a shared Visual box with a ${kind} Tag changes a tag's category on every copy in one step, the ${kind} untouched, with no notice`, async t => {
+    const { native, peer } = await start(t, "see a " + hat + " now");
+    const anchored = native.commands.anchorText(target, 0);
+    assert.equal(anchored.kind, "anchored");
+    assert.equal(native.commands.replaceText(anchored.range, [run]).kind, "written");
+    await exchange(native, peer);
+    const before = currentDocument().rows[0].visualText;
+    assert.match(before, card);
+    assert.equal(visual().querySelectorAll("img, .video-embed-card").length, 1, "the box shows the " + kind);
+    const show = t.mock.method(notices, "show", () => {});
+    const expected = changedHtml(before, "gear");
+    select(8);
+    tagButton();
+    assert.deepEqual(changeShown(), { cat: "prop", name: "Hat" });
+    pickKind("gear");
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
+    await exchange(native, peer);
+    for (const copy of [currentDocument(), peer.document()]) {
+      assert.equal(copy.rows[0].visualText, expected);
+      assert.ok(copy.productionTags.some(tag => tag.cat === "gear" && tag.name === "Hat"));
+    }
+    assert.equal(visual().querySelectorAll("img, .video-embed-card").length, 1, "the box still shows the " + kind);
+    assert.equal(peer.commands.undo().kind, "unchanged");
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    for (const copy of [currentDocument(), peer.document()]) assert.equal(copy.rows[0].visualText, before, "one Undo restores the tag and keeps the " + kind);
+    assert.ok(currentDocument().productionTags.some(tag => tag.cat === "gear" && tag.name === "Hat"), "Undo keeps the Production entry");
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    for (const copy of [currentDocument(), peer.document()]) assert.equal(copy.rows[0].visualText, expected);
+  });
+}
+
 test("a shared change field is greyed out where the local one is, and a co-writer's edit while it is open is refused with the local notice", async t => {
   const touching = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="hat">hat</span><span class="tag-anchor" data-tag-cat="sound" data-tag-name="hat">hat</span>';
   const { native, peer } = await start(t, "see " + touching + " now");

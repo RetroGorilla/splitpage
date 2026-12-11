@@ -1,6 +1,6 @@
 import { explode, implode, replaceText } from "../text/edits.ts";
 import type { Char, TextChar, TextSpan } from "../text/edits.ts";
-import { normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
+import { isMediaRun, normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
 import type { Marks, Run } from "../text/runs.ts";
 import { isRuledTagCategory } from "../document/tags.ts";
 import { tagPickOutcome } from "./tag-field.ts";
@@ -123,7 +123,21 @@ export function taggedSpanCovering(cell: readonly Run[], from: number, to: numbe
 
 export type TagChangeBlock =
   | { readonly reason: "around" | "inside" | "same-item" | "joins"; readonly id: string }
-  | { readonly reason: "stale" | "words" };
+  | { readonly reason: "stale" | "words" | "media" };
+
+// why: a mention is read with pictures and videos left out, so the letters on the far side of one are its neighbours
+function pastMedia(chars: readonly Char[], at: number, step: 1 | -1): number {
+  while (isMediaRun(chars[at]?.atom)) at += step;
+  return at;
+}
+
+function runsOnPastMedia(chars: readonly Char[], span: TaggedSpan): boolean {
+  const path = stackAt(chars, span.from).slice(0, span.depth + 1);
+  return ([[span.from - 1, -1], [span.to, 1]] as const).some(([at, step]) => {
+    const past = pastMedia(chars, at, step);
+    return past !== at && holds(stackAt(chars, past), path);
+  });
+}
 
 function sameItem(id: string | undefined, toId: string): boolean {
   if (id === undefined) return false;
@@ -135,7 +149,7 @@ function sameItem(id: string | undefined, toId: string): boolean {
 
 function joinsNeighbour(chars: readonly Char[], span: TaggedSpan, toId: string): string | null {
   const above = stackAt(chars, span.from).slice(0, span.depth);
-  for (const at of [span.from - 1, span.to]) {
+  for (const at of [pastMedia(chars, span.from - 1, -1), pastMedia(chars, span.to, 1)]) {
     if (at < 0 || at >= chars.length) continue;
     const stack = stackAt(chars, at);
     const id = stack[span.depth];
@@ -147,6 +161,7 @@ function joinsNeighbour(chars: readonly Char[], span: TaggedSpan, toId: string):
 function blockIn(chars: readonly Char[], span: TaggedSpan, toId: string, name: string | null): TagChangeBlock | null {
   const found = spanOf(chars, span.from, span.depth);
   if (!found || found.id !== span.id || found.from !== span.from || found.to !== span.to) return { reason: "stale" };
+  if (runsOnPastMedia(chars, span)) return { reason: "media" };
   for (let i = span.from; i < span.to; i++) {
     if (stackAt(chars, i).some((id, depth) => depth !== span.depth && sameItem(id, toId))) return { reason: "same-item", id: toId };
   }

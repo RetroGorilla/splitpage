@@ -308,6 +308,37 @@ test("a rewrite is refused unless the words it leaves match the target item's na
   assert.equal(projection(change(cell, span, "t:prop:blue mug", "blue mug")), "the blue mug now");
 });
 
+const PICTURE: Run = { atom: "image", ref: { sha256: "ab".repeat(32) }, text: "", marks: {} };
+const VIDEO: Run = { atom: "video", href: "https://youtu.be/abc", host: "youtu.be", text: "", marks: {} };
+
+for (const [kind, media] of [["picture", PICTURE], ["video", VIDEO]] as const) {
+  test(`in a box with a ${kind} a change and a rewrite leave the ${kind} where it was`, () => {
+    const cell = [media, T("see "), T("Lamp", { tag: "t:prop:Lamp" }), T(" and "), media, T("hear "), T("Rain", { tag: "t:sound:rain on umbrella" })];
+    const lamp = spanAt(cell, 7);
+    assert.deepEqual(lamp, { from: 5, to: 9, depth: 0, id: "t:prop:Lamp" });
+    const changed = change(cell, lamp, "t:gear:Lamp", null);
+    assert.deepEqual(changed, [media, T("see "), T("Lamp", { tag: "t:gear:Lamp" }), T(" and "), media, T("hear "), T("Rain", { tag: "t:sound:rain on umbrella" })]);
+    const rain = spanAt(cell, 21);
+    assert.deepEqual(rain, { from: 20, to: 24, depth: 0, id: "t:sound:rain on umbrella" });
+    const rewritten = change(cell, rain, "t:prop:rain on umbrella", "rain on umbrella");
+    assert.deepEqual(rewritten, [media, T("see "), T("Lamp", { tag: "t:prop:Lamp" }), T(" and "), media, T("hear "), T("rain on umbrella", { tag: "t:prop:rain on umbrella" })]);
+  });
+
+  test(`a tag that runs on past a ${kind} can't change, and a change can't join a tag across one`, () => {
+    const split = [T("cu", { tag: "t:prop:cup" }), media, T("p", { tag: "t:prop:cup" }), T(" now")];
+    for (const at of [1, 3]) {
+      const span = spanAt(split, at);
+      assert.deepEqual(tagChangeBlock(split, span, "t:sound:cup", null), { reason: "media" });
+      assert.equal(changeTaggedSpan(split, span, "t:sound:cup", null), null);
+    }
+    const hats = [T("hat", { tag: "t:prop:hat" }), media, T("hat", { tag: "t:sound:hat" }), T(" here")];
+    assert.deepEqual(tagChangeBlock(hats, spanAt(hats, 5), "t:prop:hat", null), { reason: "joins", id: "t:prop:hat" });
+    assert.equal(changeTaggedSpan(hats, spanAt(hats, 5), "t:prop:hat", null), null);
+    const apart = [T("hat", { tag: "t:prop:hat" }), media, T(" "), T("hat", { tag: "t:sound:hat" })];
+    assert.equal(tagChangeBlock(apart, spanAt(apart, 6), "t:prop:hat", null), null, "a space after the " + kind + " keeps them apart");
+  });
+}
+
 test("the same item is found by category and folded name, not only the exact id", () => {
   const cell = [T("hear "), stacked("Maya", ["t:sound:maya", "t:cast:Maya"]), stacked(" sighs", ["t:sound:maya"])];
   assert.deepEqual(tagChangeBlock(cell, spanAt(cell, 6), "t:sound:Maya", null), { reason: "same-item", id: "t:sound:Maya" });

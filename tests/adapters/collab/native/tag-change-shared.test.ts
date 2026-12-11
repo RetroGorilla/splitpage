@@ -5,7 +5,7 @@ import { changeNativeTag, formatNativeText } from "../../../../src/adapters/coll
 import type { NativeTagChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
-import { anchorNativeText, deleteNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { isRuledTagCategory } from "../../../../src/core/document/tags.ts";
@@ -97,6 +97,8 @@ const VFX_LAMP = tag("vfx", "red lamp", LAMP);
 const PROP_AROUND_VFX = tag("prop", "Lamp", tag("vfx", "red lamp", "Lamp"));
 const THREE_LEVELS = tag("vfx", "red lamp", tag("prop", "Lamp", tag("sound", "click", "Lamp")));
 const VFX_TO_SOUND: TagPick = { id: namedTagId("vfx", "red lamp"), cat: "sound", name: "red lamp", words: "Lamp" };
+const PICTURE: Run = { atom: "image", ref: { sha256: "ab".repeat(32), width: 10, height: 10, mime: "image/png" }, text: "", marks: {} };
+const VIDEO: Run = { atom: "video", href: "https://youtu.be/abc", host: "youtu.be", text: "", marks: {} };
 const CLICK_TO_VFX: TagPick = { id: namedTagId("sound", "click"), cat: "vfx", name: "click", words: "Lamp" };
 
 for (const cell of ["visual", "narration"] as const) {
@@ -146,6 +148,78 @@ for (const cell of ["visual", "narration"] as const) {
     });
   }
 }
+
+// why: a load moves a box's pictures and videos into comments, so a box holds one only after a live edit, and its
+// copies are compared with each other, not with a reload
+function mediaCopies(run: (left: NativeScript, right: NativeScript, settle: () => void) => void, html: string, at: number, media: Run, cell: Cell = "visual"): void {
+  for (const reverse of [false, true]) {
+    const seed = convertedScript(source(html, cell));
+    const range = anchorNativeText(seed, { beat: "R1", cell }, at);
+    assert.equal(range.kind === "anchored" && replaceNativeText(seed, range.range, [media]).kind, "written");
+    const left = joinedScript(seed, 4), right = joinedScript(seed, 9);
+    try {
+      run(left, right, () => {
+        const one = Y.encodeStateAsUpdate(left.doc), two = Y.encodeStateAsUpdate(right.doc);
+        for (const update of reverse ? [two, one] : [one, two]) for (const copy of [left, right]) Y.applyUpdate(copy.doc, update, "peer");
+        assert.deepEqual(right.reader.document(), left.reader.document());
+      });
+    } finally { for (const copy of [seed, left, right]) copy.doc.destroy(); }
+  }
+}
+
+const mediaOf = (runs: readonly Run[]) => runs.flatMap((run, at) => run.atom === "image" || run.atom === "video" ? [[at, toHtml([run])]] : []);
+
+for (const cell of ["visual", "narration"] as const) {
+  for (const [kind, media] of [["picture", PICTURE], ["video", VIDEO]] as const) {
+    for (const [name, html, mediaAt, from, to, value] of [
+      ["a ruled tag", "Bring " + LAMP + " here", 0, 7, 11, TO_GEAR],
+      ["a Music/SFX tag, rewriting its words", "hear " + RAIN + " fall", 9, 5, 9, RAIN_TO_PROP]
+    ] as const) {
+      test(`changing ${name} in a ${cell} box with a ${kind} gives every copy the unshared result, the ${kind} untouched, in one undo step`, TIMEOUT, () => {
+        mediaCopies((left, right, settle) => {
+          const mine = openNativeUndo(left), theirs = openNativeUndo(right);
+          try {
+            const original = shown(left, cell), held = mediaOf(cellOf(left, cell));
+            assert.equal(held.length, 1, "the box holds the " + kind);
+            const expected = unsharedRuns(cellOf(left, cell), from, to, value), before = names(left);
+            assert.equal(change(left, from, to, value, cell)?.kind, "written");
+            settle();
+            for (const copy of [left, right]) {
+              assert.equal(shown(copy, cell), expected);
+              assert.deepEqual(mediaOf(cellOf(copy, cell)), held, "the " + kind + " keeps its place");
+            }
+            assert.ok(names(left).includes(value.cat + ":" + value.name));
+            assert.equal(theirs.undo().kind, "unchanged");
+            assert.equal(mine.undo().kind, "written");
+            settle();
+            for (const copy of [left, right]) {
+              assert.equal(shown(copy, cell), original);
+              assert.deepEqual(mediaOf(cellOf(copy, cell)), held);
+            }
+            assert.deepEqual(names(left), [...new Set([...before, value.cat + ":" + value.name])].sort(), "Undo keeps the Production entries");
+            assert.equal(mine.redo().kind, "written");
+            settle();
+            for (const copy of [left, right]) {
+              assert.equal(shown(copy, cell), expected);
+              assert.deepEqual(mediaOf(cellOf(copy, cell)), held);
+            }
+          } finally { mine.destroy(); theirs.destroy(); }
+        }, html, mediaAt, media, cell);
+      });
+    }
+  }
+}
+
+test("a tag that runs on past a picture is refused in a shared script and every copy keeps the picture and the tag", TIMEOUT, () => {
+  mediaCopies((left, right, settle) => {
+    const original = shown(left);
+    assert.equal(mediaOf(cellOf(left)).length, 1);
+    const result = change(left, 4, 6, { id: namedTagId("prop", "cup"), cat: "sound", name: "cup", words: "cu" });
+    assert.deepEqual(result, { kind: "refused", reason: "range" });
+    settle();
+    for (const copy of [left, right]) assert.equal(shown(copy), original);
+  }, "see " + tag("prop", "cup", "cup") + " now", 6, PICTURE);
+});
 
 for (const [name, value] of [["the tag a co-writer's tag is on", TO_GEAR], ["the co-writer's tag on the same letters", VFX_TO_SOUND]] as const) {
   test(`changing ${name} gives both copies the unshared text and tags on every letter, whichever writer is first in client order`, TIMEOUT, () => {
