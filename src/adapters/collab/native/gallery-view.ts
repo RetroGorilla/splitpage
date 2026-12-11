@@ -1,3 +1,4 @@
+import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
 import { foldGallerySources, isOtherFileLink, videoLinkKey } from "../../../core/document/gallery.ts";
 import type { GalleryItem, SourcedGalleryItem, VideoLink } from "../../../core/document/gallery.ts";
 import { readNativeGalleryItems } from "./gallery-items.ts";
@@ -29,7 +30,9 @@ function activeSeeds(fields: Fields) {
     if (/^g:a:p[0-9a-z]+-[0-9a-z]+-[0-9a-z]+:(0|x[0-9a-z]+-[0-9a-z]+)$/.test(key)) continue;
     if (!/^[pvlf][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(id)) return null;
     switch (key.slice(0, 4)) {
-      case "g:d:": if (value !== true) return null; break;
+      case "g:d:":
+        if (value !== true && !(id.startsWith("v") && typeof value === "string" && /^d[0-9a-z]+-[0-9a-z]+$/.test(value))) return null;
+        break;
       case "g:r:": if (!isValidNativeRank(value)) return null; break;
       case "g:p:": if (!id.startsWith("l") || typeof value !== "string" || !/^[pv][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(value)) return null; break;
       case "g:v:": {
@@ -71,10 +74,33 @@ function activeSeeds(fields: Fields) {
   return seeds;
 }
 
+function separateThumbnails(slots: Slot[], fields: Fields): Slot[] {
+  const first = new Map<string, string>();
+  return slots.flatMap<Slot>(slot => {
+    const poster = slot.item.links?.find(link => link.poster);
+    const video = slot.links.find(source => source.id.startsWith("v"));
+    if (!poster || !video || !slot.picture || !slot.item.imageRef) return [slot];
+    const group = fields.get("g:d:" + video.id);
+    if (group === true) return [slot];
+    // why: an extra thumbnail is a plain picture even if a later replacement matches the video again
+    const seed = tuple(fields.get("g:" + slot.picture.id), 3)?.[2] ?? tuple(fields.get("g:t:" + video.id), 2)?.[1];
+    const sha = Array.isArray(seed) ? normalizeImageRef(seed[0])?.sha256 : undefined;
+    if (!sha) return [slot];
+    const key = String(group ?? "") + ":" + videoLinkKey(poster);
+    if (!first.has(key)) first.set(key, sha);
+    if (first.get(key) === sha) return [slot];
+    const { links, ...item } = slot.item;
+    return [
+      { item: { links: links ?? [] }, links: slot.links },
+      { item, picture: { ...slot.picture, rank: video.rank }, links: [] }
+    ];
+  });
+}
+
 function visibleSlots(slots: Slot[], fields: Fields) {
   const active: (Slot & { rank: string })[] = [], files: { link: VideoLink; source: NativeGallerySource }[] = [];
   const visible = (source: NativeGallerySource) => !fields.has("g:d:" + source.id);
-  for (const slot of slots) {
+  for (const slot of separateThumbnails(slots, fields)) {
     const picture = slot.picture && visible(slot.picture) ? slot.picture : undefined;
     const video = slot.links.find(source => source.id.startsWith("v"));
     const retainedRank = video && !visible(video) ? String(fields.get("g:r:" + video.id) ?? video.rank) : null;
@@ -106,12 +132,14 @@ export function nativeGalleryView(beat: string, fields: Fields) {
   const seeds = activeSeeds(fields), slots = seeds && readNativeGalleryItems(beat, seeds);
   if (!slots) return null;
   const { active, files } = visibleSlots(slots, fields);
+  const originals = new Map(active.map(slot => [slot.picture, slot.item.annotation?.imageRef ?? slot.item.imageRef]));
   const tiles = foldGallerySources(active).map(({ item, pictures, links }) => {
     const posters = links.flat().filter(source => source.id.startsWith("v"));
     const roots = posters.length ? posters : pictures.length ? pictures : links.flat();
     const first = roots[0] as NativeGallerySource;
     const rank = fields.get("g:r:" + first.id) ?? first.rank;
-    return { item, pictures, links, roots, id: first.id, rank: String(rank) };
+    const sources = pictures.map(source => ({ ...source, original: originals.get(source) }));
+    return { item, pictures: sources, links, roots, id: first.id, rank: String(rank) };
   });
   tiles.sort((a, b) => compareNativeRankedIds(a.id, a.rank, b.id, b.rank));
   if (files.length && !tiles.length) {

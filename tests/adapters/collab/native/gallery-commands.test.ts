@@ -15,6 +15,146 @@ const link = { href: "https://example.test/info" };
 const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
 const written = { kind: "written" };
 
+test("an unlinked video does not donate its old thumbnail when added again", limit, t => {
+  const copy = open(seed({ imageRef: image("a"), imageLinks: [poster] }));
+  t.after(copy.close);
+  const token = copy.view().tiles[0]?.links[0];
+  assert.ok(token);
+  assert.deepEqual(copy.edit(token, { kind: "unlink" }), written);
+  assert.deepEqual(copy.edit(copy.view().append, { kind: "video", link: poster, thumbnail: image("b") }), written);
+  assert.deepEqual(copy.items(), [{ imageRef: image("a") }, { imageRef: image("b"), links: [poster] }]);
+});
+
+test("Undo and identical local or remote rewrites invalidate every captured target", limit, t => {
+  const a = open(seed(fixture)), b = open(joinedScript(a.script, 9));
+  t.after(a.close);
+  t.after(b.close);
+  for (const writer of [null, a, b]) {
+    const { tiles, append } = a.view(), first = tiles[0], second = tiles[1];
+    assert.ok(first && second && first.links[0]);
+    if (writer) {
+      const [key, value] = [...writer.keys()][0] as [string, unknown];
+      writer.beat.set(key, value);
+      sync(a, b);
+    } else {
+      assert.deepEqual(perform(a, "replace", 1), written);
+      a.undo.undo();
+    }
+    const bytes = Y.encodeStateAsUpdate(a.script.doc);
+    assert.equal(a.edit(first.target, { kind: "remove" }).kind, "refused");
+    assert.equal(a.edit(first.links[0], { kind: "unlink" }).kind, "refused");
+    assert.equal(a.edit(append, { kind: "add", pictures: [{ ref: image("c"), name: "" }] }).kind, "refused");
+    assert.equal(a.edit(first.target, { kind: "move", to: second.target }).kind, "refused");
+    assert.deepEqual(Y.encodeStateAsUpdate(a.script.doc), bytes);
+    assert.equal(a.undo.undoStack.length, 0);
+  }
+  const tile = a.view().tiles[0];
+  assert.ok(tile);
+  a.beat.set("unrelated", true);
+  assert.deepEqual(a.edit(tile.target, { kind: "remove" }), written);
+});
+
+test("a partial batch keeps every fitting picture and reports duplicate and full indices", limit, t => {
+  const moreImages = Array.from({ length: 59 }, (_, i) => ({ imageRef: { ...image("a"), sha256: i.toString(16).padStart(64, "0") } }));
+  const a = open(seed({ imageRef: image("a"), moreImages }));
+  t.after(a.close);
+  const base = a.keys(), pictures = ["b", "c", "b"].map(c => ({ ref: image(c), name: "" }));
+  const result = a.edit(a.view().append, { kind: "add", pictures });
+  assert.equal(a.items().length, 61);
+  assert.deepEqual(result, { ...written, indices: [60, -1, 60] });
+  assert.deepEqual(a.items().at(-1), { imageRef: image("b") });
+  assert.equal(a.undo.undoStack.length, 1);
+  a.undo.undo();
+  assert.deepEqual(a.keys(), base);
+});
+
+for (const ids of [[4, 9], [9, 4]] as const) {
+  test("a repeated video's extra picture stays separate through replacement and unlink " + ids, limit, t => {
+    const initial = seed({ imageRef: image("c") });
+    const a = open(joinedScript(initial, ids[0])), b = open(joinedScript(initial, ids[1]));
+    t.after(() => initial.doc.destroy());
+    t.after(a.close);
+    t.after(b.close);
+    for (const copy of [a, b]) assert.deepEqual(copy.edit(copy.view().append, {
+      kind: "video", link: poster, thumbnail: image(copy === a ? "a" : "b")
+    }), written);
+    sync(a, b);
+    const extra = a.view().tiles.find(tile => !tile.item.links && tile.item.imageRef?.sha256 !== image("c").sha256);
+    const primary = a.items().find(item => item.links);
+    assert.ok(extra && primary?.imageRef);
+    const before = a.keys();
+    assert.deepEqual(a.edit(extra.target, { kind: "replace", ref: primary.imageRef, name: "extra" }), written);
+    sync(a, b);
+    assert.equal(a.items().length, 3);
+    assert.deepEqual(a.items().find(item => item.links), primary);
+    a.undo.undo();
+    sync(a, b);
+    assert.deepEqual(a.keys(), before);
+    const tiles = a.view().tiles, from = tiles.find(tile => tile.item.links);
+    assert.ok(from && tiles[0]);
+    assert.deepEqual(a.edit(from.target, { kind: "move", to: tiles[0].target }), written);
+    sync(a, b);
+    const video = b.view().tiles.find(tile => tile.item.links)?.links[0];
+    assert.ok(video);
+    const expected = b.items().map(({ imageRef }) => ({ imageRef }));
+    assert.deepEqual(b.edit(video, { kind: "unlink" }), written);
+    sync(a, b);
+    assert.deepEqual(a.items(), expected);
+  });
+
+  test("moving equal additions leaves an editable gap after a peer replacement " + ids, limit, t => {
+    const initial = seed({ imageRef: image("a"), moreImages: [{ imageRef: image("c") }] });
+    const a = open(joinedScript(initial, ids[0])), b = open(joinedScript(initial, ids[1]));
+    t.after(() => initial.doc.destroy());
+    t.after(a.close);
+    t.after(b.close);
+    for (const copy of [a, b]) assert.equal(copy.edit(copy.view().append, {
+      kind: "add", pictures: [{ ref: image("b"), name: "" }]
+    }).kind, "written");
+    const addition = Y.encodeStateAsUpdate(b.script.doc), own = b.view().tiles[2];
+    assert.ok(own);
+    assert.deepEqual(b.edit(own.target, { kind: "replace", ref: image("d"), name: "" }), written);
+    Y.applyUpdate(a.script.doc, addition);
+    const [head, , folded] = a.view().tiles;
+    assert.ok(head && folded);
+    assert.deepEqual(a.edit(folded.target, { kind: "move", to: head.target }), written);
+    sync(a, b);
+    const before = a.items(), [, to, , from] = a.view().tiles;
+    assert.ok(to && from);
+    assert.deepEqual(a.edit(from.target, { kind: "move", to: to.target }), written);
+    sync(a, b);
+    assert.deepEqual(a.items(), [before[0], before[3], before[1], before[2]]);
+    a.undo.undo();
+    sync(a, b);
+    assert.deepEqual(a.items(), before);
+  });
+
+  test("clearing folded annotations restores the displayed original " + ids, limit, t => {
+    const initial = seed({ imageRef: image("a"), moreImages: [{ imageRef: image("b"), links: [link] }] });
+    const a = open(joinedScript(initial, ids[0])), b = open(joinedScript(initial, ids[1]));
+    t.after(() => initial.doc.destroy());
+    t.after(a.close);
+    t.after(b.close);
+    for (const [i, copy] of [a, b].entries()) {
+      const tile = copy.view().tiles[i];
+      assert.ok(tile);
+      assert.deepEqual(copy.edit(tile.target, { kind: "annotate", flat: image("c"), marks }), written);
+    }
+    sync(a, b);
+    const before = a.keys(), folded = a.view().tiles[0];
+    assert.ok(folded);
+    assert.deepEqual(a.edit(folded.target, { kind: "clear" }), written);
+    sync(a, b);
+    assert.deepEqual(a.items(), [{ imageRef: image("a"), links: [link] }]);
+    a.undo.undo();
+    sync(a, b);
+    assert.deepEqual(a.keys(), before);
+    a.undo.redo();
+    sync(a, b);
+    assert.deepEqual(b.items(), [{ imageRef: image("a"), links: [link] }]);
+  });
+}
+
 function seed(fields: Record<string, unknown>) {
   const script = convertedScript(structureScript({ A: "first" }));
   const beat = script.roots.beats.get("A");
@@ -145,8 +285,8 @@ for (const ids of [[4, 9], [9, 4]] as const) test("independent writes and both u
     const a = open(joinedScript(initial, ids[0])), b = open(joinedScript(initial, ids[1]));
     try {
       const base = a.keys(), label = [first, second, reversed].join("/");
-      assert.deepEqual(perform(a, first, 0), written, label);
-      assert.deepEqual(perform(b, second, 1), written, label);
+      assert.deepEqual(perform(a, first, 0), first === "add" ? { ...written, indices: [4] } : written, label);
+      assert.deepEqual(perform(b, second, 1), second === "add" ? { ...written, indices: [4] } : written, label);
       const left = a.keys(), right = b.keys();
       checkDelta(base, left, first, 0);
       checkDelta(base, right, second, 1);
@@ -179,7 +319,7 @@ test("two additions of the same picture keep both source IDs and a folded remova
   t.after(a.close);
   t.after(b.close);
   for (const copy of [a, b]) {
-    assert.deepEqual(copy.edit(copy.view().append, { kind: "add", pictures: [{ ref: image("a"), name: "" }] }), written);
+    assert.deepEqual(copy.edit(copy.view().append, { kind: "add", pictures: [{ ref: image("a"), name: "" }] }), { ...written, indices: [0] });
   }
   sync(a, b);
   const tile = a.view().tiles[0];
@@ -223,7 +363,7 @@ test("one batch fills a links-only head, ignores repeats and restores the exact 
   t.after(copy.close);
   const initial = copy.keys();
   const pictures = ["a", "a", "b"].map(c => ({ ref: image(c), name: "" }));
-  assert.deepEqual(copy.edit(copy.view().append, { kind: "add", pictures }), written);
+  assert.deepEqual(copy.edit(copy.view().append, { kind: "add", pictures }), { ...written, indices: [0, 0, 1] });
   assert.deepEqual(copy.items(), [{ imageRef: image("a"), links: [link] }, { imageRef: image("b") }]);
   assert.equal([...copy.keys().keys()].filter(key => key.startsWith("g:p") && !key.startsWith("g:p:")).length, 2);
   assert.equal(copy.undo.undoStack.length, 1);
@@ -340,7 +480,7 @@ test("moving a third picture between simultaneous additions writes only its own 
   t.after(b.close);
   for (const copy of [a, b]) {
     const ref = image(copy === a ? "b" : "c");
-    assert.deepEqual(copy.edit(copy.view().append, { kind: "add", pictures: [{ ref, name: "" }] }), written);
+    assert.deepEqual(copy.edit(copy.view().append, { kind: "add", pictures: [{ ref, name: "" }] }), { ...written, indices: [1] });
   }
   sync(a, b);
   const [first, second, third] = a.view().tiles;

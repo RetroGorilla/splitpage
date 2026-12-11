@@ -25,6 +25,7 @@ export type NativeGalleryAction =
   | { readonly kind: "move"; readonly to: object };
 
 type Tiles = NonNullable<ReturnType<typeof nativeGalleryView>>;
+const revisions = new WeakMap<object, object>();
 
 function fieldsOf(tiles: Tiles) {
   return projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...tile.item })));
@@ -36,7 +37,16 @@ function captureRecord(script: NativeScript, beat: string) {
   const record = nativeLiveBeatRecord(script, beat);
   if (!record || record.has("gallery")) return null;
   const fields = new Map([...record].filter(([key]) => key.startsWith("g:")));
-  return { beat, record, fields };
+  if (!revisions.has(record)) {
+    revisions.set(record, {});
+    record.observe(event => {
+      for (const key of event.keysChanged) if (key.startsWith("g:") || key === "gallery") {
+        revisions.set(event.target, {});
+        break;
+      }
+    });
+  }
+  return { beat, record, fields, revision: revisions.get(record) };
 }
 
 type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles };
@@ -48,15 +58,16 @@ interface Target {
 
 function current(script: NativeScript, display: Display): boolean {
   const now = captureRecord(script, display.beat);
-  return now?.record === display.record && now.fields.size === display.fields.size &&
+  return now?.record === display.record && now.revision === display.revision && now.fields.size === display.fields.size &&
     [...display.fields].every(([key, value]) => now.fields.get(key) === value);
 }
 
-function plan(script: NativeScript, target: Target, action: NativeGalleryAction, destination?: Target) {
+function plan(script: NativeScript, target: Target, action: NativeGalleryAction, indices: number[], destination?: Target) {
   const { display, at } = target, { tiles, fields, beat } = display;
   const row = fieldsOf(tiles), tile = tiles[at];
   const next = new Map(fields);
-  const hide = (id: string) => next.set("g:d:" + id, true);
+  const group = tile && tile.roots.filter(root => root.id.startsWith("v")).length > 1 ? mintNativeId(script.doc, "d") : true;
+  const hide = (id: string) => next.set("g:d:" + id, id.startsWith("v") ? group : true);
   function remove() {
     if (!tile) return;
     for (const source of tile.pictures) hide(source.id);
@@ -86,7 +97,8 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       for (const { ref, name } of action.pictures) {
         if (!normalizeImageRef(ref) || typeof name !== "string") return null;
         const before = rowSlots(row), index = addGalleryPicture(row, ref, name);
-        if (index < 0) return null;
+        indices.push(index);
+        if (index < 0) continue;
         if (!before[index]?.ref) append({ imageRef: ref, imageName: name }, !!before[index]);
       }
     } else {
@@ -115,8 +127,11 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       if (at === to) return fields;
       if (!moveGallerySlot(row, at, to)) return null;
       const rest = tiles.filter(other => other !== tile);
-      const rank = nativeGalleryRank(script.doc, rest[to - 1]?.rank ?? null, rest[to]?.rank ?? null);
-      for (const root of tile.roots) next.set("g:r:" + root.id, rank);
+      let before = rest[to - 1]?.rank ?? null;
+      for (const root of tile.roots) {
+        before = nativeGalleryRank(script.doc, before, rest[to]?.rank ?? null);
+        next.set("g:r:" + root.id, before);
+      }
       break;
     }
     case "replace":
@@ -143,10 +158,16 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       const original = tile.item.annotation?.imageRef ?? tile.item.imageRef;
       const flat = action.kind === "annotate" ? action.flat : null, marks = action.kind === "annotate" ? action.marks : [];
       if (!original || !annotateGallerySlot(row, at, flat, original, marks)) return null;
+      const annotation = rowSlots(row)[at]?.annotation;
+      const revision = mintNativeId(script.doc, "x");
       for (const picture of tile.pictures) {
-        const key = pictureAnnotationKey(fields, picture.id);
-        if (action.kind === "clear") next.delete(key);
-        else next.set(key, encodeNativeValue([flat, marks]));
+        // why: equal flattened pictures can hide different originals. Clear must restore only the displayed original.
+        if (!sameNativeValue(picture.original, original)) {
+          next.set("g:v:" + picture.id, encodeNativeValue([revision, [original, tile.item.name ?? ""]]));
+        }
+        const key = pictureAnnotationKey(next, picture.id);
+        if (!annotation) next.delete(key);
+        else next.set(key, encodeNativeValue([flat, annotation.marks]));
       }
       break;
     }
@@ -178,7 +199,8 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       }))
     });
   }
-  function edit(key: object, action: NativeGalleryAction): NativeRecordOutcome {
+  function edit(key: object, action: NativeGalleryAction): NativeRecordOutcome & { readonly indices?: readonly number[] } {
+    const indices: number[] = [];
     const result = transactRecord(script, () => copyArgument(() => ({
       target: targets.get(key),
       destination: action.kind === "move" ? targets.get(action.to) : undefined,
@@ -186,7 +208,7 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
     })), input => {
       const { target } = input;
       if (!target || !current(script, target.display)) return refuseRecord("value");
-      const next = copyArgument(() => plan(script, target, input.action, input.destination))?.value;
+      const next = copyArgument(() => plan(script, target, input.action, indices, input.destination))?.value;
       if (!next) return refuseRecord("value");
       const { fields, record } = target.display;
       if (next === fields) return RECORD_UNCHANGED;
@@ -196,7 +218,7 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       return RECORD_WRITTEN;
     }, input => !["remove", "unlink", "clear"].includes(input?.action.kind ?? ""));
     if (result.kind === "written") undo.stopCapturing();
-    return result;
+    return result.kind !== "refused" && indices.length ? { ...result, indices } : result;
   }
   return { read, edit };
 }

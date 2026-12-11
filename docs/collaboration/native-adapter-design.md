@@ -996,20 +996,26 @@ A repeated poster can contribute a link to the video and a thumbnail to a differ
 The [single-beat commands](../../src/adapters/collab/native/gallery-commands.ts) are also test-only.
 The returned view carries opaque targets for append, each tile and each link. A move takes the destination
 from the same view. The target retains the sources as displayed. A command checks the beat record,
-membership and exact gallery keys and values again inside the transaction. Any intervening gallery change
+membership, gallery revision and exact gallery keys and values again inside the transaction. An observer
+advances the revision even for identical rewrites and Undo. Any intervening gallery change
 requires a new view, even when it shows the same pixels. A prose edit alone leaves the target valid.
 The command plans one explicit edit and checks its projection against the standalone operation before writing.
 
 | Independent key | Meaning |
 | --- | --- |
 | `g:r:<id>` | Display rank. New insertions and moves include the client ID in the rank so simultaneous placements leave an editable gap. |
-| `g:d:<id>` | True hides the selected component. Removing a poster link keeps its picture. |
+| `g:d:<id>` | True hides a component. Posters removed together share a deletion ID instead so their extra pictures retain their positions independently of later additions of the same video. |
 | `g:v:<picture-id>` | Replacement revision ID and new picture payload. An absent override exposes the initial value. |
 | `g:a:<picture-id>:<revision>` | Flat reference and marks for that revision only. Clearing deletes this key. |
 | `g:t:<video-id>` | Picture ID and payload for a formerly empty thumbnail. Concurrent fills share one slot. |
 | `g:p:<link-id>` | Parent for a link on a links-only head filled by an addition. |
 
-Each successful action, including a picture batch, uses one tracked transaction with capture boundaries.
+Each picture in a batch returns its standalone index, including repeats and -1 for a full gallery.
+Accepted pictures stay in the batch. Each successful action uses one tracked transaction with capture boundaries.
+Moving a folded tile assigns consecutive distinct ranks so a peer can later separate its sources.
+Clearing a folded annotation restores the displayed original. Contributors with a different original
+get a new picture revision, leaving the earlier annotations available for Undo. When concurrent video
+additions have different thumbnails, the extra picture is treated as a plain tile from its initial value.
 Undo keeps independent peer keys. The existing spent-step behavior applies to overwritten keys. If Undo
 removes an initial component, its peer overrides stay inactive until that component returns.
 
