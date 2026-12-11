@@ -3159,6 +3159,70 @@ for (const [situation, place, act] of outOfScope) {
   });
 }
 
+const USED_UP = direction => ["That step could not be " + direction + " because someone else changed it.", "warn"];
+
+test("Split: Ctrl+Z passing over a step a co-writer removed says so once and undoes the step before it", async t => {
+  const show = await enter(t, twoBeats);
+  views.Split.caret(null, "r1", 5);
+  typeKeys(cell("r1"), "!");
+  await flushed();
+  breakUndoGroup();
+  views.Split.caret(null, "r2", 5);
+  typeKeys(cell("r2"), "?");
+  await flushed();
+  await Promise.resolve();
+  assert.deepEqual([peer(0), peer(1)], ["Hello!", "World?"]);
+  assert.equal(hook.nativePeer.delete("r2", 5, 6).kind, "written");
+  await Promise.resolve();
+  assert.deepEqual([app(0), app(1)], ["Hello!", "World"]);
+  assert.equal(press(cell("r2"), "z"), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [USED_UP("undone")]);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.deepEqual([app(0), app(1)], ["Hello", "World"]);
+  assert.equal(press(cell("r1"), "z", { shiftKey: true }), true);
+  await Promise.resolve();
+  assert.deepEqual([app(0), peer(0)], ["Hello!", "Hello!"]);
+  assert.equal(show.mock.callCount(), 1);
+});
+
+test("Split: Ctrl+Z whose only step a co-writer removed changes nothing and says so; an empty Ctrl+Z stays quiet", async t => {
+  const show = await enter(t, twoBeats);
+  assert.equal(press(cell("r1"), "z"), true);
+  assert.equal(show.mock.callCount(), 0);
+  views.Split.caret(null, "r2", 5);
+  typeKeys(cell("r2"), "?");
+  await flushed();
+  await Promise.resolve();
+  assert.equal(hook.nativePeer.delete("r2", 5, 6).kind, "written");
+  await Promise.resolve();
+  const before = structuredClone(hook.read().app);
+  assert.equal(press(cell("r2"), "z"), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [USED_UP("undone")]);
+  assert.deepEqual(hook.read().app, before);
+  assert.equal(press(cell("r2"), "z"), true);
+  assert.equal(show.mock.callCount(), 1);
+});
+
+test("Split: Ctrl+Shift+Z on a deletion a co-writer already made again changes nothing and says so", async t => {
+  const show = await enter(t, twoBeats);
+  views.Split.caret(null, "r1", 5);
+  assert.equal(deleteIn(cell("r1"), cell("r1"), 3, 5), true);
+  await flushed();
+  assert.equal(app(), "Hel");
+  assert.equal(press(cell("r1"), "z"), true);
+  await Promise.resolve();
+  assert.deepEqual([app(), peer()], ["Hello", "Hello"]);
+  assert.equal(hook.nativePeer.delete("r1", 3, 5).kind, "written");
+  await Promise.resolve();
+  assert.equal(app(), "Hel");
+  assert.equal(press(cell("r1"), "z", { shiftKey: true }), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [USED_UP("redone")]);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(app(), "Hel");
+});
+
 const MOVED_ON = ["Something else has changed since — Ctrl+Z undoes one step at a time.", "warn"];
 const shown = () => documentReader.current().rows.map(row => row.audioText);
 

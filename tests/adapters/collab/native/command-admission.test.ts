@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
-import { removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee } from "../../../../src/adapters/collab/native/comment-commands.ts";
+import {
+  removeNativeComment, reopenNativeComment, resolveNativeComment, restoreNativeConflict, setNativeCommentAssignee
+} from "../../../../src/adapters/collab/native/comment-commands.ts";
+import { nativeRankBetween } from "../../../../src/adapters/collab/native/rank.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { moveNativeBlocks, moveNativeHeading } from "../../../../src/adapters/collab/native/move-commands.ts";
@@ -11,7 +14,8 @@ import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from
 import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import {
-  AUTHOR, COMMENT, REPLY, RESOLUTION, beatField, commentInput, createNativeComment, createNativeReply, recordCopies, replyInput, setNativeCommentBody
+  AUTHOR, COMMENT, REPLY, RESOLUTION, beatField, commentInput, createNativeComment, createNativeReply, fileKey, recordCopies, replyInput,
+  setNativeCommentBody
 } from "./record-harness.ts";
 import { caret, stateOf } from "./structure-harness.ts";
 
@@ -24,6 +28,14 @@ function startingState(): Uint8Array {
     assert.equal(removeNativeHeading(script, "J").kind, "written");
     assert.equal(joinNativeRow(script, "F", "E", " ").kind, "written");
     assert.equal(resolveNativeComment(script, REPLY, RESOLUTION).kind, "written");
+    script.doc.transact(() => {
+      const record = new Y.Map<unknown>(), rank = script.roots.comments.get(COMMENT.comment)?.get("rank");
+      script.roots.comments.set("conflict", record);
+      record.set("rank", nativeRankBetween(typeof rank === "string" ? rank : null, null));
+      for (const [field, value] of Object.entries({ field: "audioText", rowId: "B", kind: "conflict", body: "mine", author: AUTHOR })) {
+        record.set(fileKey(field), JSON.stringify(value));
+      }
+    });
     return Y.encodeStateAsUpdate(script.doc);
   } finally { script.doc.destroy(); }
 }
@@ -62,6 +74,7 @@ function commands(doc: Y.Doc) {
     resolveComment: () => resolveNativeComment(script, COMMENT, RESOLUTION),
     reopenComment: () => reopenNativeComment(script, REPLY),
     setCommentAssignee: () => setNativeCommentAssignee(script, COMMENT.comment, "Bob"),
+    restoreConflict: () => restoreNativeConflict(script, "conflict", { kind: "text", runs: [{ text: "mine", marks: {} }] }),
     removeComment: () => removeNativeComment(script, COMMENT),
     split: () => splitNativeRow(script, audioCaret),
     join: () => joinNativeRow(script, "B", "A", " "),

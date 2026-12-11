@@ -429,8 +429,8 @@ test("the losing move's undo and redo leave the winning rank in place", () => {
       assert.deepEqual(ids(left), winning);
       const rank = propsOf(right).get(moving)?.get("rank"), before = Y.encodeStateAsUpdate(left.doc);
       assert.equal(typeof rank, "string");
-      for (const press of [undo.undo, undo.redo]) {
-        assert.deepEqual(press(), { kind: "unchanged" });
+      for (const [press, outcome] of [[undo.undo, { kind: "unchanged", spent: true }], [undo.redo, { kind: "unchanged" }]] as const) {
+        assert.deepEqual(press(), outcome);
         assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
         settle();
         assert.equal(propsOf(right).get(moving)?.get("rank"), rank);

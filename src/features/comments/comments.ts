@@ -1209,7 +1209,7 @@ function conflictCardHtml(c: CommentRenderRecord) {
       '</ol>' +
       '<div class="comment-actions comment-foot">' +
         '<button type="button" class="btn-outline" data-action="restore-conflict" data-id="' + c.id + '"' +
-          (nativeComments() ? ' disabled' : '') + '>Use my version</button>' +
+          (nativeComments() && c.field === "visualImage" ? ' disabled' : '') + '>Use my version</button>' +
         '<button type="button" class="btn-outline" data-action="toggle-resolve" data-id="' + c.id + '">' +
           (c.resolved ? "Unresolve" : "Keep theirs") + '</button>' +
         commentMoreHtml(c) +
@@ -1224,21 +1224,26 @@ export function restoreConflictValue(commentId: string | null) {
   const ci = findCommentIndex(commentId);
   if (ci === -1) return;
   const c = doc.comments[ci] as CommentRenderRecord;
+  const native = nativeComments();
   if (c.field === "title") {
+    const title: ConflictValue = { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") };
+    if (native) { native.restore(commentId as string, title, "Restored your version of the title"); return; }
     (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
-    (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") }, (ports as CommentsRuntimePorts).edits.stamps));
+    (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, title, (ports as CommentsRuntimePorts).edits.stamps));
     (ports as CommentsRuntimePorts).notices.show("Restored your version of the title", "ok");
     return;
   }
   const ri = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, c.rowId); });
   if (ri === -1) { (ports as CommentsRuntimePorts).notices.show("That beat no longer exists.", "warn"); return; }
 
-  (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
   const value: ConflictValue = c.field === "visualImage"
     ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null) }
     : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
+  const done = "Restored your version of " + (c.conflictField || "the field");
+  if (native) { native.restore(commentId as string, value, done); return; }
+  (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
   (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, value, (ports as CommentsRuntimePorts).edits.stamps));
-  (ports as CommentsRuntimePorts).notices.show("Restored your version of " + (c.conflictField || "the field"), "ok");
+  (ports as CommentsRuntimePorts).notices.show(done, "ok");
 }
 
 export function captureReplyDrafts() {

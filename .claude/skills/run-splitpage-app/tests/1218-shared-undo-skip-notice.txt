@@ -1,0 +1,40 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Shared undo skip',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello'},{id:'r2',audioText:'World'}]})],'shared-undo-skip.splitpage'))
+wait F.state().title === 'Shared undo skip'
+eval S.enter()
+wait S.read().peer !== null
+eval window.both=list=>[S.read().app,S.read().peer].every(doc=>JSON.stringify(doc.rows.map(r=>r.audioText))===JSON.stringify(list));window.live=()=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')];window.toast=text=>live().find(t=>t.textContent.includes(text));window.clear=()=>{live().forEach(t=>t.remove());return true};true
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+press !
+wait both(['Hello!','World'])
+caret #rows .cell-editable[data-id="r2"][data-field="audioText"]
+press ?
+wait both(['Hello!','World?'])
+eval clear();S.nativePeer.delete('r2',5,6).kind
+wait both(['Hello!','World'])
+key ctrl KeyZ
+wait both(['Hello','World'])
+wait toast('That step could not be undone because someone else changed it.')?.classList.contains('warn')
+expect live().length === 1
+key ctrl KeyY
+wait both(['Hello!','World'])
+expect live().length === 1
+eval clear();true
+key ctrl KeyZ
+wait both(['Hello','World'])
+expect live().length === 0
+key ctrl KeyY
+wait both(['Hello!','World'])
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+key Backspace
+wait both(['Hello','World'])
+key ctrl KeyZ
+wait both(['Hello!','World'])
+eval S.nativePeer.delete('r1',5,6).kind
+wait both(['Hello','World'])
+expect live().length === 0
+key ctrl+shift KeyZ
+wait toast('That step could not be redone because someone else changed it.')?.classList.contains('warn')
+expect both(['Hello','World'])
+eval S.leave()

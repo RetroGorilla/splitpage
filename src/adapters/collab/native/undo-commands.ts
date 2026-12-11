@@ -23,12 +23,14 @@ export type NativeUndoOutcome =
     readonly entry: number | null;
     readonly selection?: NativeUndoSelection;
     readonly narrationPlacementLost?: true;
+    readonly spent?: true;
   }
-  | { readonly kind: "unchanged"; readonly narrationPlacementLost?: true }
+  | { readonly kind: "unchanged"; readonly narrationPlacementLost?: true; readonly spent?: true }
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 const UNCHANGED: NativeUndoOutcome = Object.freeze({ kind: "unchanged" });
 const UNCHANGED_UNPLACED: NativeUndoOutcome = Object.freeze({ kind: "unchanged", narrationPlacementLost: true });
+const SPENT = Object.freeze({ spent: true as const });
 // why: entry numbers never repeat across histories, so a notice from an earlier shared session or script can never
 // name a step in the current one
 let nextEntry = 0;
@@ -107,15 +109,20 @@ export function openNativeUndo(script: NativeScript) {
     if (unavailable) return Object.freeze({ kind: "refused", reason: unavailable });
     pending = null;
     manager.stopCapturing();
-    const top = (direction === "undo" ? manager.undoStack : manager.redoStack).at(-1);
+    const steps = direction === "undo" ? manager.undoStack : manager.redoStack;
+    const top = steps.at(-1), waiting = steps.length;
     const intended = top && endpointOf(selectionOf(top), direction);
     const inverses = direction === "undo" ? manager.redoStack : manager.undoStack;
     const depth = inverses.length;
     // why: Yjs must finish the transaction while its undoing or redoing flag is still set
     const { result: item, changed } = observeNativePress(script, manager, () => manager[direction]());
+    // why: Yjs pops a step that no longer changes anything and moves on without saying so; the steps it took off
+    // beyond the one it returns are those spent steps
+    const spent = !disposed && waiting - steps.length > (item ? 1 : 0) ? SPENT : null;
     if (!changed) {
-      return intended?.head.target.cell === "narration" && !resolveNativeUndoSelection(script, intended, true)
+      const unchanged = intended?.head.target.cell === "narration" && !resolveNativeUndoSelection(script, intended, true)
         ? UNCHANGED_UNPLACED : UNCHANGED;
+      return spent ? Object.freeze({ ...unchanged, ...spent }) : unchanged;
     }
     const recorded = item ? selectionOf(item) : undefined, inverse = inverses[depth];
     if (recorded) inverse?.meta.set(selectionKey, recorded);
@@ -124,7 +131,7 @@ export function openNativeUndo(script: NativeScript) {
     const replay = endpointOf(recorded, direction);
     const selection = replay && resolveNativeUndoSelection(script, replay, true);
     const placement = selection ? { selection } : replay?.head.target.cell === "narration" ? { narrationPlacementLost: true as const } : {};
-    return Object.freeze({ kind: "written", entry: item ? entryOf(item) : null, ...placement });
+    return Object.freeze({ kind: "written", entry: item ? entryOf(item) : null, ...placement, ...spent });
   }
 
   return Object.freeze({

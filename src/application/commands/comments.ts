@@ -16,6 +16,7 @@ export interface CommentRecordWriter {
   readonly body: (id: string, reply: string | undefined, html: string) => RecordCommandRun;
   readonly resolve: (id: string, resolved: boolean) => RecordCommandRun;
   readonly assign: (id: string, name: string | null) => RecordCommandRun;
+  readonly restore: (id: string, value: ConflictValue, done: string) => RecordCommandRun;
   readonly remove: (id: string) => RecordCommandRun;
 }
 
