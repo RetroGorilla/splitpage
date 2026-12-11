@@ -2,6 +2,8 @@ open
 wait document.querySelectorAll('#rows .row').length > 1
 eval (function(){ for(var i=0;i<8;i++) document.querySelector('[data-action="add-row"]').click(); document.activeElement.blur(); window.F=window.__splitpageFormats; window.U=window.__undoTest; window.cell=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.st=function(i){return F.state().rows[i].visualText;}; window.noField=function(){return document.querySelector('.tag-field')===null;}; window.kw=function(){return document.querySelectorAll('#rows .plain-tag-keyword').length;}; return true; })()
 caret #rows .row:nth-of-type(3) .visual-cell .cell-editable
+wait !document.querySelector('.topbar').classList.contains('is-condensing')
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(3) .visual-cell button.tb-tag
 wait document.querySelector('#rows [data-tags-open="true"]') !== null
 expect noField() && document.querySelector('#rows .tag-toolbar-picker').getAttribute('role') === 'group'
@@ -177,6 +179,7 @@ wait kw() === 0 && cell(14).querySelector('.tag-anchor[data-tag-cat="prop"]') !=
 key End
 wait shown(cell(14))
 eval (function(){ U.flush(); inTag(cell(14)); window.k={ st: st(14), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(15) .visual-cell button.tb-tag
 wait change() !== null
 expect document.querySelector('.tag-field-input').value === 'Kettle' && kind() === 'prop' && document.querySelector('.tag-field-kind.is-on .tag-field-now') !== null
@@ -199,6 +202,7 @@ wait noField()
 expect st(14) === window.k.st && U.sizes().undo === window.k.steps
 wait shown(cell(14))
 eval inTag(cell(14))
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(15) .visual-cell button.tb-tag
 wait change() !== null
 click .tag-field .tag-field-kind[data-tag-cat="sound"]
@@ -213,6 +217,7 @@ wait st(14) === window.k.st.replace('data-tag-cat="prop"', 'data-tag-cat="sound"
 caret #rows .row:nth-of-type(15) .audio-cell .cell-editable
 press Rain falls
 eval (function(){ var c=audio(14); c.focus(); var r=document.createRange(); r.setStart(c.firstChild,0); r.setEnd(c.firstChild,4); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(15) .audio-cell button.tb-tag
 wait !noField()
 press rain on umbrella
@@ -237,6 +242,7 @@ expect audio(14).querySelector('.tag-anchor[data-tag-cat="sound"]').textContent 
 key End
 wait shown(audio(14))
 eval (function(){ U.flush(); inTag(audio(14)); window.r={ sa: sa(14), steps: U.sizes().undo }; return true; })()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(15) .audio-cell button.tb-tag
 wait change() !== null
 key Enter

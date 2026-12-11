@@ -50,6 +50,13 @@ eval (function(){ var t = document.getElementById('doc-title'); t.value = 'Untit
 expect document.title == Splitpage
 
 # --- fields that had only a placeholder are labelled; the notices close with an icon
-expect ['import-textarea', 'gdoc-url-input', 'tag-name'].every(function(id){ return !!document.getElementById(id).getAttribute('aria-label'); })
+expect ['import-textarea', 'gdoc-url-input'].every(function(id){ return !!document.getElementById(id).getAttribute('aria-label'); })
+wait document.querySelector('#rows .row .visual-cell .cell-editable') !== null
+eval (function(){ var el=document.querySelector('#rows .row .visual-cell .cell-editable'); var w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT); var t; el.focus(); while((t=w.nextNode())){ var m=/[A-Za-z]{3}/.exec(t.data); if(m){ var r=document.createRange(); r.setStart(t,m.index+1); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return true; } } return false; })()
+key ctrl+shift KeyL
+wait document.querySelector('.tag-field-input') !== null
+expect !!document.querySelector('.tag-field-input').getAttribute('aria-label')
+key Escape
+wait document.querySelector('.tag-field') === null
 expect [].every.call(document.querySelectorAll('[data-role="link-input"], [data-role="video-input"]'), function(el){ return !!el.getAttribute('aria-label'); })
 expect document.querySelectorAll('.update-bar-dismiss svg').length == 2
