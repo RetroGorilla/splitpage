@@ -378,7 +378,8 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
   };
   const control = startPlainTags(ports);
   const answerShared = (result: SharedTagChangeResult) => { sharedResult = result; };
-  return { cell, control, changes, sharedChanges, answerShared, breaks: () => breaks, refusals: () => refusals, labels: labels.calls, shown: notices.shown };
+  return { cell, control, changes, sharedChanges, answerShared, breaks: () => breaks, refusals: () => refusals, labels: labels.calls,
+    labelChanges: labels.changes, answerChange: labels.answerChange, shown: notices.shown };
 }
 
 function select(node: Node, from: number, to: number): void {
@@ -999,7 +1000,66 @@ test("a tag that holds another tag greys out the categories that would rewrite i
   }
 });
 
-test("Tag refuses to change a tag while a tag is open with Edit tag, in the Writer's beats and in boxes with a picture or video", options, () => {
+test("in the Writer's beats Tag opens the change field and hands one change of the stored beat to the document, with no notice", options, () => {
+  const html = "now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls";
+  for (const entry of ["caret, keys", "caret, button", "whole tag"] as const) {
+    const beat = controller(html, 0, "audioText", false, () => false, true);
+    try {
+      const tag = beat.cell.querySelector(".tag-anchor") as HTMLElement;
+      beat.cell.focus();
+      if (entry === "whole tag") select(tag.firstChild as Node, 0, 4); else caretAt(tag.firstChild as Node, 2);
+      const result = entry === "caret, keys" ? beat.control.openWordAtCaret(beat.cell) : entry === "caret, button" ? beat.control.openAtCaret(beat.cell, {}) : beat.control.openField(beat.cell);
+      assert.equal(result, null, entry);
+      assert.deepEqual(changeField(), { cat: "sound", name: "rain on umbrella" }, entry);
+      const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
+      assert.equal(prop.classList.contains("is-blocked"), false, entry);
+      prop.click();
+      assert.equal(win.document.querySelector(".tag-field"), null, entry);
+      assert.deepEqual(beat.labelChanges, [{
+        rowId: "r1", field: "audioText", text: "now Rain falls", span: { from: 4, to: 8, depth: 0, id: "t:sound:rain on umbrella" },
+        cat: "prop", name: "rain on umbrella", completion: "rain on umbrella"
+      }], entry);
+      assert.equal(beat.changes.length, 0, entry + ": no edit of the beat's markup");
+      assert.deepEqual(beat.shown, [], entry + ": a change shows no notice");
+    } finally {
+      beat.control.dispose();
+    }
+  }
+  const beat = controller(html, 0, "audioText", false, () => false, true);
+  try {
+    beat.answerChange(false);
+    beat.cell.focus();
+    caretAt((beat.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(beat.control.openWordAtCaret(beat.cell), null);
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
+    assert.equal(beat.labelChanges.length, 1);
+    assert.deepEqual(beat.shown.map(({ message, kind }) => [message, kind]), [["Could not change that tag.", "warn"]]);
+  } finally {
+    beat.control.dispose();
+  }
+});
+
+test("in the Writer's beats the change field greys out what the table's does, and a greyed pick writes nothing", options, () => {
+  const beat = controller("at " + tagHtml("location", "Maya's kitchen", tagHtml("sound", "kettle whistle", "kettle") + "'s kitchen") + " now", 0, "audioText", false, () => false, true);
+  try {
+    beat.cell.focus();
+    caretAt((beat.cell.querySelector(".tag-anchor .tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(beat.control.openWordAtCaret(beat.cell), null);
+    assert.deepEqual(changeField(), { cat: "sound", name: "kettle whistle" });
+    const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
+    assert.ok(prop.classList.contains("is-blocked"));
+    assert.equal(prop.title, "This would change the Location around it.");
+    prop.click();
+    assert.equal(beat.labelChanges.length, 0);
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
+    assert.deepEqual(beat.labelChanges.map(({ span, cat, completion }) => [span, cat, completion]),
+      [[{ from: 3, to: 9, depth: 1, id: "t:sound:kettle whistle" }, "vfx", null]]);
+  } finally {
+    beat.control.dispose();
+  }
+});
+
+test("Tag refuses to change a tag while a tag is open with Edit tag and in boxes with a picture or video", options, () => {
   const opened = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with ' +
     tagHtml("prop", "mugs", "mugs") + "</span> and " + tagHtml("prop", "cup", "cup"));
   try {
@@ -1014,15 +1074,6 @@ test("Tag refuses to change a tag while a tag is open with Edit tag, in the Writ
   } finally {
     opened.control.dispose();
   }
-  const beat = controller(MUGS_TAG, 0, "audioText", false, () => false, true);
-  try {
-    beat.cell.focus();
-    caretAt((beat.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
-    assert.equal(beat.control.openWordAtCaret(beat.cell), "tag-writer");
-    assert.equal(win.document.querySelector(".tag-field"), null);
-  } finally {
-    beat.control.dispose();
-  }
   const media = controller(MUGS_TAG + ' <a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
     '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>');
   try {
@@ -1034,18 +1085,19 @@ test("Tag refuses to change a tag while a tag is open with Edit tag, in the Writ
   } finally {
     media.control.dispose();
   }
-  for (const kind of ["tag-editing", "tag-writer", "tag-media"] as const) assert.ok(TAG_REFUSAL_NOTICE[kind]);
+  for (const kind of ["tag-editing", "tag-media"] as const) assert.ok(TAG_REFUSAL_NOTICE[kind]);
 });
 
 test("in a shared script every entry on a tag opens the change field, and a pick hands one change to the shared command with no notice", options, () => {
   const html = "We see the " + tagHtml("prop", "mugs", "mugs") + ", here";
-  const places = [["table Visual", "visualText", false], ["table Audio", "audioText", false], ["Writer Visual box", "visualText", true]] as const;
-  for (const [place, field, box] of places) {
+  const places = [["table Visual", "visualText", false, false], ["table Audio", "audioText", false, false], ["Writer Visual box", "visualText", false, true],
+    ["Writer beat", "audioText", true, false]] as const;
+  for (const [place, field, writer, box] of places) {
     for (const entry of ["inside", "after", "whole"] as const) {
       const routes = entry === "whole" ? ["selection"] : ["button", "keys"];
       for (const route of routes) {
         const asked: HTMLElement[] = [];
-        const h = controller(html, 0, field, true, cell => { asked.push(cell); return true; }, false, box);
+        const h = controller(html, 0, field, true, cell => { asked.push(cell); return true; }, writer, box);
         const label = place + ", " + entry + ", " + route;
         try {
           const before = h.cell.innerHTML;
@@ -1100,15 +1152,6 @@ test("in a shared script a change that rewrites the words sends the name, a stal
     assert.equal(h.shown.length, 1, "a refused write leaves its notice to the shared command");
   } finally {
     h.control.dispose();
-  }
-  const beat = controller(MUGS_TAG, 0, "audioText", true, () => true, true);
-  try {
-    beat.cell.focus();
-    caretAt((beat.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
-    assert.equal(beat.control.openWordAtCaret(beat.cell), "tag-writer");
-    assert.equal(win.document.querySelector(".tag-field"), null);
-  } finally {
-    beat.control.dispose();
   }
   const media = controller(MUGS_TAG + ' <a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
     '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>', 0, "visualText", true, () => true);

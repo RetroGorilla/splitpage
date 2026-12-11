@@ -1,0 +1,29 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=(s)=>document.querySelector(s);window.B=(id)=>Q('#writer-doc .wr-beat[data-id="'+id+'"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.inTag=function(id,sel){var t=B(id).querySelector(sel).firstChild;Q('#writer-doc').focus();var r=document.createRange();r.setStart(t,2);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Shared Writer tag change',paragraphsDecided:true,rows:[{id:'r1',audioText:'hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella">Rain</span> fall',visualText:'Sky'},{id:'r2',audioText:'Grab the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Torch">Torch</span> now',visualText:''}]})],'shared-writer-tags.splitpage'));true
+wait F.state().title==='Shared Writer tag change'
+eval S.enter()
+wait S.read().peer!==null&&same()
+click #btn-write
+wait W.on()&&B('r2')&&B('r2').querySelector('.tag-anchor[data-tag-cat=prop]')
+eval inTag('r2','.tag-anchor')
+key ctrl+shift KeyL
+wait Q('.tag-field.is-change .tag-field-kind.is-on[data-tag-cat=prop]')&&Q('.tag-field .tag-field-input').value==='Torch'
+click .tag-field .tag-field-kind[data-tag-cat=gear]
+wait Q('.tag-field')===null&&same()&&B('r2').querySelector('.tag-anchor[data-tag-cat=gear][data-tag-name=Torch]')&&S.read().peer.productionTags.some(t=>t.cat==='gear'&&t.name==='Torch')
+expect B('r2').textContent.replace(/​/g,'')==='Grab the Torch now'&&/data-tag-cat="gear" data-tag-name="Torch"/.test(S.read().peer.rows[1].audioText)
+expect Array.from(document.querySelectorAll('#toast-host .toast')).every(function(t){return /^Opened /.test(t.textContent);})
+key ctrl KeyZ
+wait same()&&/data-tag-cat="prop" data-tag-name="Torch"/.test(S.read().peer.rows[1].audioText)&&S.read().peer.productionTags.some(t=>t.cat==='gear'&&t.name==='Torch')
+eval inTag('r1','.tag-anchor')
+key ctrl+shift KeyL
+wait Q('.tag-field.is-change .tag-field-kind.is-on[data-tag-cat=sound]')&&Q('.tag-field .tag-field-input').value==='rain on umbrella'
+key ArrowDown
+key ArrowDown
+key Enter
+wait Q('.tag-field')===null&&same()&&B('r1').querySelector('.tag-anchor[data-tag-cat=prop][data-tag-name="rain on umbrella"]')
+expect B('r1').textContent.replace(/​/g,'')==='hear rain on umbrella fall'&&/>rain on umbrella<\/span> fall$/.test(S.read().peer.rows[0].audioText)
+key ctrl KeyZ
+wait same()&&/data-tag-cat="sound" data-tag-name="rain on umbrella"[^>]*>Rain<\/span> fall$/.test(S.read().peer.rows[0].audioText)
+expect W.check().length===0
+eval S.leave().ok
