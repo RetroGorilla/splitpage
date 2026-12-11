@@ -192,6 +192,114 @@ function sync(a: Copy, b: Copy) {
   assert.deepEqual(a.items(), b.items());
 }
 
+function uniqueRanks(copy: Copy) {
+  const fields = copy.keys(), ranks = new Set<unknown>();
+  for (const [key, seed] of fields) {
+    if (!/^g:p[^:]+$/.test(key) || fields.has("g:d:" + key.slice(2))) continue;
+    const rank = fields.get("g:r:" + key.slice(2)) ?? (JSON.parse(String(seed)) as unknown[])[0];
+    assert.equal(ranks.has(rank), false, "reused rank " + String(rank));
+    ranks.add(rank);
+  }
+}
+
+function move(copy: Copy, from: number, to: number) {
+  const { tiles } = copy.view(), source = tiles[from], destination = tiles[to];
+  assert.ok(source && destination);
+  const expected = tiles.map(tile => tile.item);
+  expected.splice(from, 1);
+  expected.splice(to, 0, source.item);
+  assert.deepEqual(copy.edit(source.target, { kind: "move", to: destination.target }), written);
+  assert.deepEqual(copy.items(), expected);
+  uniqueRanks(copy);
+}
+
+test("a move before a video also avoids the stored rank of its thumbnail", limit, t => {
+  const a = open(seed({}));
+  t.after(a.close);
+  assert.deepEqual(a.edit(a.view().append, { kind: "video", link: poster, thumbnail: image("a") }), written);
+  assert.equal(a.edit(a.view().append, { kind: "add", pictures: [{ ref: image("b"), name: "" }] }).kind, "written");
+  move(a, 1, 0);
+});
+
+test("a move through an existing tied run repairs only the run and the target in one step", limit, t => {
+  const a = open(seed({ imageRef: image("a"), moreImages: ["b", "c", "d", "e"].map(c => ({ imageRef: image(c) })) }));
+  t.after(a.close);
+  const ids = [...a.keys().keys()].map(key => key.slice(2));
+  for (const id of ids.slice(1, 4)) a.beat.set("g:r:" + id, "V0000WV");
+  const before = a.keys();
+  move(a, 4, 2);
+  assert.equal(a.keys().has("g:r:" + ids[0]), false);
+  assert.equal(a.undo.undoStack.length, 1);
+  a.undo.undo();
+  assert.deepEqual(a.keys(), before);
+  a.undo.redo();
+  uniqueRanks(a);
+});
+
+for (const ids of [[4, 9], [9, 4], [4, 9, 12], [12, 9, 4]] as const) {
+  test("interleaved folded neighbours leave every insertion gap editable " + ids, limit, () => {
+    for (const delayed of ["replace", "remove"]) {
+      const initial = seed({ imageRef: image("a"), moreImages: [{ imageRef: image("c") }] });
+      const copies = ids.map(id => open(joinedScript(initial, id)));
+      try {
+        const [a, b, third] = copies;
+        assert.ok(a && b);
+        for (const [i, copy] of copies.entries()) {
+          const pictures = (i === 0 ? "bd" : i === 1 ? "db" : "bed").split("").map(c => ({ ref: image(c), name: "" }));
+          assert.equal(copy.edit(copy.view().append, { kind: "add", pictures }).kind, "written");
+          uniqueRanks(copy);
+        }
+        const adds = Y.encodeStateAsUpdate(b.script.doc), neighbour = b.view().tiles[2];
+        assert.ok(neighbour);
+        assert.deepEqual(b.edit(neighbour.target, delayed === "remove" ? { kind: "remove" }
+          : { kind: "replace", ref: image("f"), name: "" }), written);
+        uniqueRanks(b);
+        Y.applyUpdate(a.script.doc, adds);
+        if (third) Y.applyUpdate(a.script.doc, Y.encodeStateAsUpdate(third.script.doc));
+        const before = a.keys();
+        assert.equal(a.edit(a.view().append, { kind: "add", pictures: [{ ref: image("8"), name: "" }] }).kind, "written");
+        uniqueRanks(a);
+        assert.equal(a.undo.undo().kind, "written");
+        assert.deepEqual(a.keys(), before);
+        move(a, 2, 3);
+        sync(a, b);
+        if (third) sync(a, third);
+        uniqueRanks(a);
+        for (const writer of copies) {
+          function syncAll() {
+            for (const peer of copies) if (peer !== writer) sync(writer, peer);
+          }
+          const base = writer.keys(), count = writer.items().length;
+          for (let from = 0; from <= count; from++) {
+            if (from === count) {
+              assert.equal(writer.edit(writer.view().append, { kind: "add", pictures: [{ ref: image("7"), name: "" }] }).kind, "written");
+              uniqueRanks(writer);
+              syncAll();
+            }
+            for (let to = 0; to < count; to++) {
+              if (from === to) continue;
+              move(writer, from, to);
+              const moved = writer.keys();
+              syncAll();
+              assert.deepEqual(writer.keys(), moved);
+              assert.equal(writer.undo.undo().kind, "written");
+              syncAll();
+              uniqueRanks(writer);
+              if (from < count) assert.deepEqual(writer.keys(), base);
+            }
+          }
+          assert.equal(writer.undo.undo().kind, "written");
+          syncAll();
+          assert.deepEqual(writer.keys(), base);
+        }
+      } finally {
+        for (const copy of copies) copy.close();
+        initial.doc.destroy();
+      }
+    }
+  });
+}
+
 test("equal video and plain pictures only change the clicked source, even after reordering", limit, t => {
   const copy = open(seed({ imageRef: image("a"), moreImages: [{ imageRef: image("a"), links: [poster] }] }));
   t.after(copy.close);

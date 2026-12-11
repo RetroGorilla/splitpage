@@ -1012,7 +1012,11 @@ The command plans one explicit edit and checks its projection against the standa
 
 Each picture in a batch returns its standalone index, including repeats and -1 for a full gallery.
 Accepted pictures stay in the batch. Each successful action uses one tracked transaction with capture boundaries.
-Moving a folded tile assigns consecutive distinct ranks so a peer can later separate its sources.
+For a move, sort every live root by effective rank, including contributors hidden inside folded tiles.
+Reserve the positions of attached pictures and links too. Use the raw gap immediately before the
+next visible tile, or after the final occupied position for an append.
+Assign distinct ranks inside that gap. For a tied run, keep the first rank and space the remaining
+roots before the next distinct rank in the same transaction, preserving display order and one Undo step.
 Clearing a folded annotation restores the displayed original. Contributors with a different original
 get a new picture revision, leaving the earlier annotations available for Undo. When concurrent video
 additions have different thumbnails, the extra picture is treated as a plain tile from its initial value.

@@ -62,6 +62,36 @@ function current(script: NativeScript, display: Display): boolean {
     [...display.fields].every(([key, value]) => now.fields.get(key) === value);
 }
 
+function galleryGap(script: NativeScript, tiles: Tiles, next: Map<string, unknown>, right?: string) {
+  // why: folded neighbours can interleave. Attached pictures and links also reserve positions without moving.
+  const runs = new Map<string, string[]>();
+  for (const tile of tiles) {
+    for (const child of [...tile.pictures, ...tile.links.flat()]) {
+      if (!runs.has(child.rank)) runs.set(child.rank, []);
+    }
+    for (const { id, rank } of tile.roots) {
+      const effective = String(next.get("g:r:" + id) ?? rank);
+      const run = runs.get(effective) ?? [];
+      run.push(id);
+      runs.set(effective, run);
+    }
+  }
+  const ranks = [...runs.keys()].sort();
+  let before: string | null = null;
+  let gap: { before: string | null; after: string } | undefined;
+  for (const [i, rank] of ranks.entries()) {
+    const run = runs.get(rank) ?? [];
+    if (!run.length) before = rank;
+    for (const [j, id] of run.entries()) {
+      const current: string = j === 0 ? rank : nativeGalleryRank(script.doc, before, ranks[i + 1] ?? null);
+      if (j > 0) next.set("g:r:" + id, current);
+      if (id === right) gap = { before, after: current };
+      before = current;
+    }
+  }
+  return gap ?? { before, after: null };
+}
+
 function plan(script: NativeScript, target: Target, action: NativeGalleryAction, indices: number[], destination?: Target) {
   const { display, at } = target, { tiles, fields, beat } = display;
   const row = fieldsOf(tiles), tile = tiles[at];
@@ -78,7 +108,7 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
   if (action.kind === "add" || action.kind === "video") {
     if (at !== -1) return null;
     const encode = nativeGalleryEncoder(script.doc);
-    let rank = tiles.at(-1)?.rank ?? null;
+    let rank = galleryGap(script, tiles, next).before;
     function append(input: Record<string, unknown>, fill: boolean) {
       const entries = encode(input, rank);
       for (const [key, value] of entries) {
@@ -127,9 +157,10 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       if (at === to) return fields;
       if (!moveGallerySlot(row, at, to)) return null;
       const rest = tiles.filter(other => other !== tile);
-      let before = rest[to - 1]?.rank ?? null;
+      const gap = galleryGap(script, tiles, next, rest[to]?.id);
+      let before = gap.before;
       for (const root of tile.roots) {
-        before = nativeGalleryRank(script.doc, before, rest[to]?.rank ?? null);
+        before = nativeGalleryRank(script.doc, before, gap.after);
         next.set("g:r:" + root.id, before);
       }
       break;
