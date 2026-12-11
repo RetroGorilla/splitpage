@@ -812,17 +812,17 @@ test("Use my version on a joined row replaces the whole shown cell as standalone
   }
 });
 
-test("Use my version in Visual sets tag owners and adds people as standalone does, and Undo takes them back with the text", async t => {
+test("Use my version in Visual restores the text and leaves tag owners and people as they were, where standalone sets them", async t => {
   const who = name => `<span class="who-anchor" data-who="${name}" contenteditable="false">@${name}</span>`;
   const tag = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
   const cases = [
-    ["an existing person before a new tag", "Before", `${who("Ann")} ${tag("Mug")}`],
-    ["a new person before a known tag", tag("Cup"), `${who("Bo")} ${tag("Cup")}`],
-    ["a pairing taken away", `${who("Ann")} ${tag("Cup")}`, "Plain words"],
-    ["a pairing moved to another person", `${who("Ann")} ${tag("Cup")}`, `${who("Cy")} ${tag("Cup")} and ${who("Ann")}`]
+    ["an existing person before a new tag", "Before", `${who("Ann")} ${tag("Mug")}`, true],
+    ["a new person before a known tag", tag("Cup"), `${who("Bo")} ${tag("Cup")}`, true],
+    ["a pairing taken away", `${who("Ann")} ${tag("Cup")}`, "Plain words", false],
+    ["a pairing moved to another person", `${who("Ann")} ${tag("Cup")}`, `${who("Cy")} ${tag("Cup")} and ${who("Ann")}`, true]
   ];
   t.after(() => { if (sharedSession()) hook.leave(); });
-  for (const [name, before, mine] of cases) {
+  for (const [name, before, mine, soloChanges] of cases) {
     const seed = migrateRows(structuredClone({ schema: 2, title: "Owners", people: [{ name: "Ann" }],
       rows: [{ id: "r1", audioText: "Words", visualText: before }, { id: "r2", audioText: "Next", visualText: "" }],
       comments: [{ id: "c", rowId: "r1", field: "visualText", kind: "conflict", conflictField: "Visual", author: "Editor", body: mine }] }));
@@ -831,14 +831,19 @@ test("Use my version in Visual sets tag owners and adds people as standalone doe
     adoptReplacement(structuredClone(seed));
     assert.deepEqual(await hook.enter(), { ok: true });
     const entered = outcome(hook.read().app);
+    assert.equal(JSON.stringify({ tags: solo.tags, people: solo.people }) !== JSON.stringify({ tags: entered.tags, people: entered.people }), soloChanges, name);
     restoreConflictValue("c");
     await until(() => agreed() && !hook.read().app.comments.length);
-    assert.deepEqual(outcome(hook.read().app), solo, name);
-    assert.deepEqual(outcome(hook.read().peer), solo, name);
+    for (const copy of [hook.read().app, hook.read().peer]) {
+      const shared = outcome(copy);
+      assert.deepEqual(shared.rows, solo.rows, name);
+      assert.deepEqual(shared.people, entered.people, name);
+      assert.deepEqual(shared.tags.filter(tag => entered.tags.some(kept => kept.name === tag.name)), entered.tags, name);
+      assert.ok(shared.tags.every(tag => entered.tags.some(kept => kept.name === tag.name) || !tag.owner), name);
+    }
     assert.equal(hook.nativePeer.step("undo").kind, "written");
     await until(agreed);
-    const undone = outcome(hook.read().app);
-    assert.deepEqual({ ...undone, tags: undone.tags.filter(tag => entered.tags.some(kept => kept.name === tag.name)) }, entered, name);
+    assert.deepEqual(outcome(hook.read().app), entered, name);
     hook.leave();
     show.mock.restore();
   }

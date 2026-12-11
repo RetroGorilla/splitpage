@@ -378,16 +378,3 @@ Declared limits:
   ids, as the inventory row for `person-from-name` declares.
 - A person's colour is not written here. That is `person-colour`, which is
   undetermined.
-
-## Owners from Use my version
-
-The owner rule stays undetermined for typed text. One shared caller applies its
-option (a) ahead of the decision: "Use my version" on an imported Visual conflict
-card. `sharedOwnersIntroducedByText` in `core/collab/text-records.ts` runs the
-same plan as a normal script (`planOwnerSync`) on the script with the card's cell
-before and after, and returns the people to add and the pairings that come and go.
-The native restore command writes the new people and the tag owners in the same
-write as the cell, so Undo takes them back together. A tag the card brings into the
-script gets its list entry outside Undo, as other shared tag creation does.
-`src/test/shared-native-record-guards-app.test.mjs` compares the result with a
-normal script.

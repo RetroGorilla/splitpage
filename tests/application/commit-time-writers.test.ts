@@ -110,7 +110,7 @@ const WRITERS = {
   },
   "owner-from-name": {
     family: "records", shared: "undetermined",
-    reason: "A tag's owner is set when an @Name is paired with it on a line and cleared when the last pairing goes, by comparing this copy's text before and after. No rule says whether an owner follows the text or is set by an operation. One shared caller applies option (a) ahead of that rule: Use my version on a Visual conflict card, through sharedOwnersIntroducedByText, sets and clears owners and adds the people a normal script adds, in its own native write."
+    reason: "A tag's owner is set when an @Name is paired with it on a line and cleared when the last pairing goes, by comparing this copy's text before and after. No rule says whether an owner follows the text or is set by an operation."
   },
   "broll-key": {
     family: "records", shared: "operation",
@@ -362,7 +362,6 @@ const ENGINES: readonly Site[] = [
   ["bootstrap/wiring/session-owner.ts#createSession", "ReconcilePort.anchors (provided) 1, ReconcilePort.records (provided) 1, syncCommentAnchors 1", "anchor-repair", ...FROM_TEXT],
   ["core/collab/broll-keying.ts#sharedBrollKeying", "planBrollAnchorsInState 1, planBrollRecordsInState 1", "broll-key", "shot-from-line"],
   ["core/collab/text-records.ts#sharedBrollIntroducedByText", "planBrollAnchorsInState 1, planBrollRecordsInState 1", "broll-key", "shot-from-line"],
-  ["core/collab/text-records.ts#sharedOwnersIntroducedByText", "planOwnerSync 1", "person-from-name", "owner-from-name"],
   ["core/collab/text-records.ts#sharedPeopleIntroducedByText", "addPerson 1, planOwnerSync 1", "person-from-name"],
   ["core/migrate.ts#migrateRows", "applyBrollRecords 1, planBrollRecords 1, syncCommentAnchors 1", "file-entry"],
   ["core/production/broll.ts#planBrollAnchors", "planBrollAnchorsInState 1", "broll-key"],
