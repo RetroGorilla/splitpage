@@ -87,10 +87,12 @@ test("the native comment owner receives each edit without calling a standalone c
     reply: (id, reply) => { calls.push(["reply", id, reply.body]); return changed; },
     body: () => { assert.fail("unexpected body edit"); },
     resolve: (id, resolved) => { calls.push(["resolve", id, resolved]); return changed; },
+    assign: (id, name) => { calls.push(["assign", id, name]); return changed; },
     remove: id => { calls.push(["remove", id]); return changed; }
   }) });
   try {
     toggleResolve("C1");
+    setCommentAssignee("C1", "Bob");
     armDeleteComment(document.createElement("button"), "C1");
     openCommentComposer({ id: "C1", rowId: "R1", field: "audioText", quotedText: "bc" });
     closeCommentComposer(true);
@@ -103,7 +105,7 @@ test("the native comment owner receives each edit without calling a standalone c
     assert.ok(panel);
     panel.innerHTML = '<div class="reply-composer" data-for="C1"><input class="reply-name-input" value="Ada"><div class="cell-editable">First</div></div>';
     postReply("C1");
-    assert.deepEqual(calls, [["resolve", "C1", true], ["remove", "C1"], ["cancel", "C1"], ["add", "New note"], ["reply", "C1", "First"]]);
+    assert.deepEqual(calls, [["resolve", "C1", true], ["assign", "C1", "Bob"], ["remove", "C1"], ["cancel", "C1"], ["add", "New note"], ["reply", "C1", "First"]]);
     assert.deepEqual(fake.commands, []);
   } finally { owner.dispose(); }
 });

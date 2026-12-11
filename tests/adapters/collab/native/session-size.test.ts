@@ -374,6 +374,7 @@ test("every adding command refuses in its own shape without transactions or byte
   assertUnwritten(session, () => c.renameHeading(name, "Renamed"), full);
   assertUnwritten(session, () => c.restoreHeading("H2"), full);
   assertUnwritten(session, () => c.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: "A" }), full);
+  assertUnwritten(session, () => c.moveHeading("H1", null), full);
   assertUnwritten(session, () => c.setField(beatField("A", "status"), "ready"), full);
   assertUnwritten(session, () => c.createComment(commentInput("a3")), full);
   assertUnwritten(session, () => c.createReply(second.created, replyInput("reply")), full);

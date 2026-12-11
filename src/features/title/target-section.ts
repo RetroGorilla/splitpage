@@ -1,14 +1,16 @@
 import { parseBeatLength, targetLengthOf } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
-import { targetLengthCommand } from "../../application/commands/document-settings.ts";
+import { targetLengthCommand, targetLengthSetting } from "../../application/commands/document-settings.ts";
 import type { DocumentChromePorts } from "./ports.ts";
 
-type TargetSectionPorts = Pick<DocumentChromePorts, "document" | "edits" | "notices">;
+type TargetSectionPorts = Pick<DocumentChromePorts, "document" | "edits" | "notices" | "documentSetting">;
 
 export const TARGET_PRESETS = [30, 60, 120, 180, 300, 600];
 
 function setTargetLength(ports: TargetSectionPorts, seconds: number | null) {
   if (!ports.document.current()) return false;
+  const native = ports.documentSetting(targetLengthSetting(seconds));
+  if (native) return native.changed;
   return !!ports.edits.edit(targetLengthCommand(seconds));
 }
 

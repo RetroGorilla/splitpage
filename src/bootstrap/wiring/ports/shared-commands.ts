@@ -1,6 +1,6 @@
 import type { SharedGalleryCommands } from "../../../application/commands/gallery.ts";
 import type { EditorRegistryCommands } from "../../../application/commands/registry-editor.ts";
-import type { SharedBeatField } from "../../../application/commands/shared-values.ts";
+import type { SharedBeatField, SharedDocumentSetting } from "../../../application/commands/shared-values.ts";
 import type { CommandOutcome } from "../../../application/session/document-session.ts";
 import type { UndoControl } from "../../../application/editing/undo-control.ts";
 import { nativeEditorRecords } from "../shared-session.ts";
@@ -15,6 +15,8 @@ function refused(outcome: CommandOutcome): void {
 }
 
 export const nativeBeatField: SharedBeatField = (...args) => nativeEditorRecords()?.beatField(...args) ?? null;
+
+export const nativeDocumentSetting: SharedDocumentSetting = setting => nativeEditorRecords()?.documentSetting(setting) ?? null;
 
 export const sharedRecordCommands: EditorRegistryCommands = {
   native: () => nativeEditorRecords()?.registry ?? null,

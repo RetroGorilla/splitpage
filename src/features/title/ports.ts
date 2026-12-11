@@ -1,3 +1,4 @@
+import type { SharedDocumentSetting } from "../../application/commands/shared-values.ts";
 import type { CollaborationReads } from "../../application/collaboration/state.ts";
 import type { SessionListener } from "../../application/session/document-session.ts";
 import type { DocumentEdits } from "../../application/session/document-edits.ts";
@@ -66,6 +67,7 @@ export interface DocumentChromePorts {
   readonly personColors: PersonColorLookup;
   readonly edits: Pick<DocumentEdits, "edit" | "run">;
   readonly notices: Pick<NoticePort, "show">;
+  readonly documentSetting: SharedDocumentSetting;
 }
 
 export interface DocumentChromeControl {

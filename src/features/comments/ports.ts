@@ -37,5 +37,5 @@ export interface CommentStatePorts {
   readonly shots: Pick<ShotHiding, "reveal">;
   readonly pictures: Pick<PictureStore, "imgHtml">;
   readonly clearDraftUndo: (box: HTMLElement) => void;
-  readonly nativeComments?: () => Pick<CommentRecordWriter, "author" | "add" | "cancel" | "reply" | "body" | "resolve" | "remove"> | null;
+  readonly nativeComments?: () => Pick<CommentRecordWriter, "author" | "add" | "cancel" | "reply" | "body" | "resolve" | "assign" | "remove"> | null;
 }

@@ -1,0 +1,39 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Z=String.fromCharCode(8203);window.warn=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')!==null;window.clr=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());return true};window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.menu=()=>document.querySelector('.wr-flow-beat-menu');window.item=a=>menu().querySelector('[data-action="'+a+'"]');window.tick=id=>{const b=document.querySelector('#writer-doc .wr-beat[data-id="'+id+'"]');const r=b.getClientRects()[0];const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);let n=w.nextNode();while(n&&!n.data.split(Z).join(''))n=w.nextNode();let i=0;while(n.data[i]===Z)i++;const g=document.createRange();g.setStart(n,i);g.collapse(true);const e=g.getBoundingClientRect();window.pt={x:(r.left+e.left)/2,y:(r.top+r.bottom)/2};return e.left-r.left>4};window.doc=()=>new File([JSON.stringify({schema:2,title:'Beat menu',paragraphsDecided:true,rows:[{id:'r1',audioText:'Alpha one.',visualText:'Wide shot of desk'},{id:'r2',audioText:'Beta two.',paragraphStart:true}]})],'beat-menu.splitpage');true
+eval F.openFile(doc())
+wait F.state().title === 'Beat menu'
+click #btn-write
+wait W.on()
+expect tick('r2')
+mouse click window.pt
+wait !menu().hidden
+expect !item('back').disabled && item('next').disabled && !item('visual').disabled
+key Escape
+wait menu().hidden
+expect W.on()
+jsclick #wr-close
+wait !W.on()
+eval S.enter()
+wait S.read().peer !== null && agree()
+eval clr()
+click #btn-write
+wait W.on()
+expect tick('r1')
+mouse click window.pt
+wait !menu().hidden
+expect item('back').disabled && !item('next').disabled && !item('visual').disabled
+key Escape
+wait menu().hidden
+expect W.on() && !warn()
+expect tick('r2')
+mouse click window.pt
+wait !menu().hidden
+expect !item('back').disabled && item('next').disabled && !item('visual').disabled
+click .wr-flow-beat-menu [data-action="visual"]
+wait document.querySelector('.wr-flow-visual-box:not([hidden]) .wr-flow-visual-text[data-id="r2"]')
+expect menu().hidden && !warn()
+expect agree() && S.read().app.rows.map(r=>r.audioText).join('|') === 'Alpha one.|Beta two.'
+eval S.leave()
+wait S.read().peer === null
+quit

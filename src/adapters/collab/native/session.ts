@@ -6,8 +6,10 @@ import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "./client-id.ts";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "./bulk-tags.ts";
+import { captureNativeTagRanges, tagNativeRanges } from "./tag-ranges.ts";
 import {
-  createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentBody
+  createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee,
+  setNativeCommentBody
 } from "./comment-commands.ts";
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "./comment-commands.ts";
 import { convertToNativeScript } from "./convert.ts";
@@ -18,9 +20,10 @@ import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat } fr
 import { compareNativeOfflineNotice } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
-import { moveNativeBlocks } from "./move-commands.ts";
+import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
+import { setNativeMeta } from "./meta-commands.ts";
 import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -427,6 +430,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     labelVisual: bind(labelNativeVisual, adding),
     changeTag: bind(changeNativeTag, adding),
     bulkTagVisual: bind(bulkTagNativeVisual, adding),
+    tagRanges: bind(tagNativeRanges, adding),
     splitRow: bind(splitNativeRow, adding, true, "split"),
     deleteAndSplit: bindCompound(deleteAndSplitNativeRow, "split"),
     putBack: bind(putBackNativeBeat, adding),
@@ -439,7 +443,9 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     removeHeading: bind(removeNativeHeading, writing),
     restoreHeading: bind(restoreNativeHeading, adding),
     moveBlocks: bind(moveNativeBlocks, adding),
+    moveHeading: bind(moveNativeHeading, adding),
     setField: bind(setNativeField, writing),
+    setMeta: bind(setNativeMeta, writing),
     clearField: bind(clearNativeField, writing),
     changeRegistry: bind(changeNativeRegistry, writing),
     changePackaging: bind(changeNativePackaging, writing),
@@ -449,6 +455,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     setCommentBody: bind((script, target: NativeCommentTarget, html: string) => setNativeCommentBody(script, target, actor, html, body), adding),
     resolveComment: bind(resolveNativeComment, adding),
     reopenComment: bind(reopenNativeComment, adding),
+    setCommentAssignee: bind(setNativeCommentAssignee, adding),
     removeComment: bind(removeNativeComment, writing),
     undo: () => press("undo"),
     redo: () => press("redo")
@@ -491,6 +498,8 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     },
     captureBulkTags: (rows: Parameters<typeof captureNativeBulkTags>[1], needle: string, matchCase: boolean) =>
       refusal() ? null : captureNativeBulkTags(script, rows, needle, matchCase),
+    captureTagRanges: (targets: Parameters<typeof captureNativeTagRanges>[1], check: Parameters<typeof captureNativeTagRanges>[2]) =>
+      refusal() ? null : captureNativeTagRanges(script, targets, check),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),
     anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
     captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {

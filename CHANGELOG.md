@@ -5,6 +5,15 @@ What changed for a person using Splitpage, newest first. The format follows
 
 ## Unreleased
 
+### Added
+- More of the editor now works in a shared script, for everyone in it and
+  with Undo:
+  - Assign a comment thread to someone.
+  - Set the target length and the reading speed; everyone sees the new
+    target and timings.
+  - Move a scene with **Move scene ↑/↓** or by dragging its header; all its
+    beats move with it.
+
 ### Changed
 - Pressing **Tag** on a tagged word now changes its category or item in
   Writer's beats and in boxes that hold a picture or video, as it does in the

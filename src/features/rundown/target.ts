@@ -2,7 +2,7 @@ import type { TargetPorts } from "./ports.ts";
 import { targetLengthOf } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { onRundownPaint, rundownLayout } from "./rundown.ts";
-import { targetLengthCommand } from "../../application/commands/document-settings.ts";
+import { targetLengthCommand, targetLengthSetting } from "../../application/commands/document-settings.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 let ports: TargetPorts | null = null;
@@ -85,6 +85,8 @@ export function paintTargetOverlay() {
 
 export function setTargetLength(seconds: number | null | undefined) {
   if (!(ports as TargetPorts).document.current()) return false;
+  const native = (ports as TargetPorts).documentSetting(targetLengthSetting(seconds));
+  if (native) return native.changed;
   return !!(ports as TargetPorts).edits.edit(targetLengthCommand(seconds));
 }
 

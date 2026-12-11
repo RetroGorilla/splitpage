@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
-import { removeNativeComment, reopenNativeComment, resolveNativeComment } from "../../../../src/adapters/collab/native/comment-commands.ts";
+import { removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
-import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
+import { moveNativeBlocks, moveNativeHeading } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { clearNativeField, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -53,6 +53,7 @@ function commands(doc: Y.Doc) {
     removeHeading: () => removeNativeHeading(script, "H"),
     restoreHeading: () => restoreNativeHeading(script, "J"),
     move: () => moveNativeBlocks(script, [{ kind: "beat", id: "E" }], { kind: "beat", id: "A" }),
+    moveHeading: () => moveNativeHeading(script, "H", { kind: "beat", id: "A" }),
     setField: () => setNativeField(script, beatField("A", "status"), "ready"),
     clearField: () => clearNativeField(script, beatField("A", "lengthSeconds")),
     createComment: () => createNativeComment(script, commentInput("new-comment")),
@@ -60,6 +61,7 @@ function commands(doc: Y.Doc) {
     setCommentBody: () => setNativeCommentBody(script, COMMENT, AUTHOR, "new body"),
     resolveComment: () => resolveNativeComment(script, COMMENT, RESOLUTION),
     reopenComment: () => reopenNativeComment(script, REPLY),
+    setCommentAssignee: () => setNativeCommentAssignee(script, COMMENT.comment, "Bob"),
     removeComment: () => removeNativeComment(script, COMMENT),
     split: () => splitNativeRow(script, audioCaret),
     join: () => joinNativeRow(script, "B", "A", " "),
