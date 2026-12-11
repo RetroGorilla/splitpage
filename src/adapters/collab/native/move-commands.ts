@@ -161,132 +161,156 @@ export function moveNativeBlocks(script: NativeScript, blocks: readonly NativeMo
   let outcome: NativeMoveOutcome = refused("missing");
   transactNativeCommand(script, () => {
     if (script.closed() || script.reader.isClosed()) { outcome = refused("closed"); return; }
-    const order = script.reader.rankedOrder(), byKey = new Map<string, NativeRankedBlock>(), membersByHead = new Map<string, NativeRankedBlock[]>();
-    for (const entry of order) {
-      byKey.set(blockKey(entry), entry);
-      if (entry.kind === "beat" && entry.head !== null) {
-        const group = membersByHead.get(entry.head) ?? [];
-        group.push(entry);
-        membersByHead.set(entry.head, group);
-      }
-    }
-    const target = copiedDrop.target ? byKey.get(blockKey(copiedDrop.target)) ?? null : null;
-    if (copiedDrop.target && (!target || (target.kind === "beat" && target.head !== target.id) || !liveRecord(script, target))) return;
-    const moving: NativeRankedBlock[] = [], movingRecords: Y.Map<unknown>[] = [], movingKeys = new Set<string>();
-    for (const ref of copiedBlocks) {
-      const entry = byKey.get(blockKey(ref));
-      if (!entry || (entry.kind === "beat" && entry.head !== entry.id)) return;
-      const expanded = entry.kind === "beat" ? membersByHead.get(entry.id) ?? [] : [entry];
-      if (!expanded.length) return;
-      for (const item of expanded) {
-        const record = liveRecord(script, item);
-        if (!record) return;
-        if (!storedRankValid(record)) { outcome = refused("stored"); return; }
-        moving.push(item);
-        movingRecords.push(record);
-        movingKeys.add(blockKey(item));
-      }
-    }
-    if (target && movingKeys.has(blockKey(target))) { outcome = refused("drop"); return; }
-    const remaining = order.filter(entry => !movingKeys.has(blockKey(entry)));
-    const insertAt = target ? remaining.indexOf(target) : remaining.length;
-    if (insertAt < 0) return;
-
-    const writes: PlannedWrite[] = [], toAllocate: BlockSlot[] = [], handledKeys = new Set<string>(movingKeys);
-    const left = insertAt > 0 ? remaining[insertAt - 1] ?? null : null;
-    let leftBound: string | null = null;
-    if (left) {
-      const record = checkedNeighbour(script, left);
-      if (typeof record === "string") { outcome = refused(record); return; }
-      if (left.bound !== null) {
-        leftBound = left.bound;
-        if (!record.has("rank")) { writes.push({ block: left, record, rank: leftBound }); handledKeys.add(blockKey(left)); }
-      } else { toAllocate.push({ block: left, record }); handledKeys.add(blockKey(left)); }
-    }
-    for (let index = 0; index < moving.length; index++) {
-      const block = moving[index], record = movingRecords[index];
-      if (block && record) toAllocate.push({ block, record });
-    }
-    let upper: NativeRankedBlock | null = null, upperRecord: Y.Map<unknown> | null = null;
-    for (let stop = insertAt; stop < remaining.length; stop++) {
-      const entry = remaining[stop];
-      if (!entry) break;
-      const record = checkedNeighbour(script, entry);
-      if (typeof record === "string") { outcome = refused(record); return; }
-      if (entry.bound !== null && (leftBound === null || entry.bound > leftBound)) {
-        upper = entry;
-        upperRecord = record;
-        break;
-      }
-      toAllocate.push({ block: entry, record });
-      handledKeys.add(blockKey(entry));
-    }
-    const rightBound = upper ? upper.bound : null;
-    if (upper && upperRecord && rightBound !== null && !upperRecord.has("rank")) {
-      writes.push({ block: upper, record: upperRecord, rank: rightBound });
-      handledKeys.add(blockKey(upper));
-    }
-
-    // why: a rankless block directly after a moved block inherits that moved block's new rank under rule (e) unless pinned
-    const leadingFollowers: { readonly slot: BlockSlot; readonly remainingAt: number }[] = [];
-    for (let index = 1; index < order.length; index++) {
-      const prev = order[index - 1], current = order[index];
-      if (!prev || !current || !movingKeys.has(blockKey(prev))) continue;
-      const key = blockKey(current);
-      if (handledKeys.has(key)) continue;
-      const record = checkedNeighbour(script, current);
-      if (typeof record === "string") { outcome = refused(record); return; }
-      if (record.has("rank")) continue;
-      if (current.bound !== null) {
-        writes.push({ block: current, record, rank: current.bound });
-        handledKeys.add(key);
-      } else {
-        leadingFollowers.push({ slot: { block: current, record }, remainingAt: remaining.indexOf(current) });
-        handledKeys.add(key);
-      }
-    }
-
-    if (sameSequence(order, remaining, moving, insertAt)) { outcome = UNCHANGED; return; }
-
-    let allocateList = toAllocate;
-    if (leadingFollowers.length) {
-      leadingFollowers.sort((a, b) => a.remainingAt - b.remainingAt);
-      if (leftBound === null) {
-        allocateList = leadingFollowers.map(item => item.slot).concat(toAllocate);
-      } else {
-        const afterLast = (leadingFollowers.at(-1)?.remainingAt ?? -1) + 1;
-        let ceiling: string | null = leftBound;
-        for (let i = afterLast; i < remaining.length; i++) {
-          const bound = remaining[i]?.bound ?? null;
-          if (bound !== null) { ceiling = bound; break; }
-        }
-        let cursor: string | null = null;
-        for (const { slot } of leadingFollowers) {
-          try { cursor = nativeRankBetween(cursor, ceiling); }
-          catch (error) { if (error instanceof NativeRankError) { outcome = refused("stored"); return; } throw error; }
-          writes.push({ ...slot, rank: cursor });
-        }
-      }
-    }
-
-    let cursor = leftBound;
-    for (const slot of allocateList) {
-      try { cursor = nativeRankBetween(cursor, rightBound); }
-      catch (error) { if (error instanceof NativeRankError) { outcome = refused("stored"); return; } throw error; }
-      writes.push({ ...slot, rank: cursor });
-    }
-
-    const overrides = new Map<string, string>();
-    for (const { block, rank } of writes) overrides.set(storedKey(block), rank);
-    if (!matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt)) {
-      outcome = refused("range");
-      return;
-    }
-
-    for (const { record, rank } of writes) {
-      if (!record.has("rank") || record.get("rank") !== rank) record.set("rank", rank);
-    }
-    outcome = WRITTEN;
+    outcome = writeMove(script, copiedBlocks, copiedDrop.target);
   });
   return outcome;
+}
+
+// why: the scene is read inside the transaction, so a beat a peer added to it before this press moves with it
+export function moveNativeHeading(script: NativeScript, id: string, drop: NativeMoveBlock | null): NativeMoveOutcome {
+  const rawDrop = readRawDrop(drop), unavailable = nativeWriteAvailability(script);
+  if (unavailable) return refused(unavailable);
+  if (!nativeWellFormed(id) || !id) return refused("list");
+  const copiedDrop = validateDrop(rawDrop);
+  if (!copiedDrop) return refused("drop");
+  let outcome: NativeMoveOutcome = refused("missing");
+  transactNativeCommand(script, () => {
+    if (script.closed() || script.reader.isClosed()) { outcome = refused("closed"); return; }
+    const order = script.reader.rankedOrder(), at = order.findIndex(entry => entry.kind === "heading" && entry.id === id);
+    if (at < 0) return;
+    const scene: NativeMoveBlock[] = [{ kind: "heading", id }];
+    for (const entry of order.slice(at + 1)) {
+      if (entry.kind === "heading") break;
+      if (entry.head === entry.id) scene.push({ kind: "beat", id: entry.id });
+    }
+    outcome = writeMove(script, scene, copiedDrop.target);
+  });
+  return outcome;
+}
+
+function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[], drop: NativeMoveBlock | null): NativeMoveOutcome {
+  const missing = refused("missing");
+  const order = script.reader.rankedOrder(), byKey = new Map<string, NativeRankedBlock>(), membersByHead = new Map<string, NativeRankedBlock[]>();
+  for (const entry of order) {
+    byKey.set(blockKey(entry), entry);
+    if (entry.kind === "beat" && entry.head !== null) {
+      const group = membersByHead.get(entry.head) ?? [];
+      group.push(entry);
+      membersByHead.set(entry.head, group);
+    }
+  }
+  const target = drop ? byKey.get(blockKey(drop)) ?? null : null;
+  if (drop && (!target || (target.kind === "beat" && target.head !== target.id) || !liveRecord(script, target))) return missing;
+  const moving: NativeRankedBlock[] = [], movingRecords: Y.Map<unknown>[] = [], movingKeys = new Set<string>();
+  for (const ref of copiedBlocks) {
+    const entry = byKey.get(blockKey(ref));
+    if (!entry || (entry.kind === "beat" && entry.head !== entry.id)) return missing;
+    const expanded = entry.kind === "beat" ? membersByHead.get(entry.id) ?? [] : [entry];
+    if (!expanded.length) return missing;
+    for (const item of expanded) {
+      const record = liveRecord(script, item);
+      if (!record) return missing;
+      if (!storedRankValid(record)) return refused("stored");
+      moving.push(item);
+      movingRecords.push(record);
+      movingKeys.add(blockKey(item));
+    }
+  }
+  if (target && movingKeys.has(blockKey(target))) return refused("drop");
+  const remaining = order.filter(entry => !movingKeys.has(blockKey(entry)));
+  const insertAt = target ? remaining.indexOf(target) : remaining.length;
+  if (insertAt < 0) return missing;
+
+  const writes: PlannedWrite[] = [], toAllocate: BlockSlot[] = [], handledKeys = new Set<string>(movingKeys);
+  const left = insertAt > 0 ? remaining[insertAt - 1] ?? null : null;
+  let leftBound: string | null = null;
+  if (left) {
+    const record = checkedNeighbour(script, left);
+    if (typeof record === "string") return refused(record);
+    if (left.bound !== null) {
+      leftBound = left.bound;
+      if (!record.has("rank")) { writes.push({ block: left, record, rank: leftBound }); handledKeys.add(blockKey(left)); }
+    } else { toAllocate.push({ block: left, record }); handledKeys.add(blockKey(left)); }
+  }
+  for (let index = 0; index < moving.length; index++) {
+    const block = moving[index], record = movingRecords[index];
+    if (block && record) toAllocate.push({ block, record });
+  }
+  let upper: NativeRankedBlock | null = null, upperRecord: Y.Map<unknown> | null = null;
+  for (let stop = insertAt; stop < remaining.length; stop++) {
+    const entry = remaining[stop];
+    if (!entry) break;
+    const record = checkedNeighbour(script, entry);
+    if (typeof record === "string") return refused(record);
+    if (entry.bound !== null && (leftBound === null || entry.bound > leftBound)) {
+      upper = entry;
+      upperRecord = record;
+      break;
+    }
+    toAllocate.push({ block: entry, record });
+    handledKeys.add(blockKey(entry));
+  }
+  const rightBound = upper ? upper.bound : null;
+  if (upper && upperRecord && rightBound !== null && !upperRecord.has("rank")) {
+    writes.push({ block: upper, record: upperRecord, rank: rightBound });
+    handledKeys.add(blockKey(upper));
+  }
+
+  // why: a rankless block directly after a moved block inherits that moved block's new rank under rule (e) unless pinned
+  const leadingFollowers: { readonly slot: BlockSlot; readonly remainingAt: number }[] = [];
+  for (let index = 1; index < order.length; index++) {
+    const prev = order[index - 1], current = order[index];
+    if (!prev || !current || !movingKeys.has(blockKey(prev))) continue;
+    const key = blockKey(current);
+    if (handledKeys.has(key)) continue;
+    const record = checkedNeighbour(script, current);
+    if (typeof record === "string") return refused(record);
+    if (record.has("rank")) continue;
+    if (current.bound !== null) {
+      writes.push({ block: current, record, rank: current.bound });
+      handledKeys.add(key);
+    } else {
+      leadingFollowers.push({ slot: { block: current, record }, remainingAt: remaining.indexOf(current) });
+      handledKeys.add(key);
+    }
+  }
+
+  if (sameSequence(order, remaining, moving, insertAt)) return UNCHANGED;
+
+  let allocateList = toAllocate;
+  if (leadingFollowers.length) {
+    leadingFollowers.sort((a, b) => a.remainingAt - b.remainingAt);
+    if (leftBound === null) {
+      allocateList = leadingFollowers.map(item => item.slot).concat(toAllocate);
+    } else {
+      const afterLast = (leadingFollowers.at(-1)?.remainingAt ?? -1) + 1;
+      let ceiling: string | null = leftBound;
+      for (let i = afterLast; i < remaining.length; i++) {
+        const bound = remaining[i]?.bound ?? null;
+        if (bound !== null) { ceiling = bound; break; }
+      }
+      let cursor: string | null = null;
+      for (const { slot } of leadingFollowers) {
+        try { cursor = nativeRankBetween(cursor, ceiling); }
+        catch (error) { if (error instanceof NativeRankError) return refused("stored"); throw error; }
+        writes.push({ ...slot, rank: cursor });
+      }
+    }
+  }
+
+  let cursor = leftBound;
+  for (const slot of allocateList) {
+    try { cursor = nativeRankBetween(cursor, rightBound); }
+    catch (error) { if (error instanceof NativeRankError) return refused("stored"); throw error; }
+    writes.push({ ...slot, rank: cursor });
+  }
+
+  const overrides = new Map<string, string>();
+  for (const { block, rank } of writes) overrides.set(storedKey(block), rank);
+  if (!matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt)) return refused("range");
+
+  for (const { record, rank } of writes) {
+    if (!record.has("rank") || record.get("rank") !== rank) record.set("rank", rank);
+  }
+  return WRITTEN;
 }

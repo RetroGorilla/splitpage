@@ -64,6 +64,7 @@ export function removeSceneCommand(id: string): Command {
 export function moveSceneCommand(id: string, targetId: string, after: boolean): Command {
   return {
     name: "move-section", needs: "edit",
+    structure: { kind: "move-heading", id, target: targetId, after },
     plan(doc, capability) {
       const can = capability.moves();
       if (!can.allowed) return { refused: can.reason };

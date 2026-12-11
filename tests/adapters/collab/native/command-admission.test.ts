@@ -4,7 +4,7 @@ import * as Y from "yjs";
 import { removeNativeComment, reopenNativeComment, resolveNativeComment } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
-import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
+import { moveNativeBlocks, moveNativeHeading } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { clearNativeField, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -53,6 +53,7 @@ function commands(doc: Y.Doc) {
     removeHeading: () => removeNativeHeading(script, "H"),
     restoreHeading: () => restoreNativeHeading(script, "J"),
     move: () => moveNativeBlocks(script, [{ kind: "beat", id: "E" }], { kind: "beat", id: "A" }),
+    moveHeading: () => moveNativeHeading(script, "H", { kind: "beat", id: "A" }),
     setField: () => setNativeField(script, beatField("A", "status"), "ready"),
     clearField: () => clearNativeField(script, beatField("A", "lengthSeconds")),
     createComment: () => createNativeComment(script, commentInput("new-comment")),
