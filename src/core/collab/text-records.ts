@@ -2,7 +2,7 @@ import type { SharedContentRef, SharedJsonFields, SharedRecordCreate } from "./o
 import { normalizeTagName, registryKey } from "../document/tags.ts";
 import type { IdSource } from "../document/ports.ts";
 import { planOwnerSync, snapshotOwners } from "../production/owners.ts";
-import type { OwnerState } from "../production/owners.ts";
+import type { OwnerState, OwnerSyncPlan } from "../production/owners.ts";
 import { addPerson, peopleOf } from "../production/records.ts";
 import type { LiveRecords } from "../production/records.ts";
 import { missingRegistryTags, newRegistryTag } from "../production/tags.ts";
@@ -71,6 +71,18 @@ export function sharedPeopleIntroducedByText(
       target: { collection: "people", record: person.id as SharedContentRef }, fields: { name: person.name } });
   }
   return created;
+}
+
+export function sharedOwnersIntroducedByText(
+  edit: SharedPeopleCellEdit,
+  readers: Pick<ProductionReaders, "whoInField">
+): Pick<OwnerSyncPlan, "people" | "gone" | "added"> {
+  const withCell = (cell: FieldHtml): OwnerState => ({ ...edit.state,
+    rows: edit.state.rows.map(row => row.id === edit.rowId ? { ...row, visualText: cell } : row) });
+  const now = withCell(edit.after);
+  const plan = planOwnerSync(snapshotOwners(withCell(edit.before), readers), now, readers,
+    { rows: now.rows.filter(row => row.id === edit.rowId), removed: [] });
+  return { people: plan.people, gone: plan.gone, added: plan.added };
 }
 
 export interface SharedBrollCellEdit {

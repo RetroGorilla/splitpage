@@ -19,7 +19,7 @@ import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
 import type { NativeOwnerSync, NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
-import { planOwnerSync, snapshotOwners } from "../../core/production/owners.ts";
+import { sharedOwnersIntroducedByText } from "../../core/collab/text-records.ts";
 import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/document/validated.ts";
 import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
@@ -89,10 +89,9 @@ export function createNativeEditorRecords(
 
   function conflictOwners(id: string, html: string): NativeOwnerSync | null {
     const latest = native.document(), comment = latest.comments.find(item => item.id === id);
-    if (comment?.field !== "visualText" || !latest.rows.some(row => row.id === comment.rowId)) return null;
-    const rows = latest.rows.map(row => row.id === comment.rowId ? { ...row, visualText: html } : row);
-    const edited = rows.filter(row => row.id === comment.rowId);
-    const sync = planOwnerSync(snapshotOwners(latest, text.productionReaders), { ...latest, rows }, text.productionReaders, { rows: edited, removed: [] });
+    const row = comment?.field === "visualText" ? latest.rows.find(item => item.id === comment.rowId) : undefined;
+    if (!row) return null;
+    const sync = sharedOwnersIntroducedByText({ rowId: row.id, before: row.visualText, after: html, state: latest }, text.productionReaders);
     return sync.people.length || sync.gone.length || sync.added.length ? { people: sync.people, gone: sync.gone, added: sync.added } : null;
   }
 
