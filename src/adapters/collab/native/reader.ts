@@ -10,6 +10,7 @@ import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
+import { readNativePackaging, readNativePackagingRecords } from "./packaging-records.ts";
 import { compareNativeRankedIds } from "./rank.ts";
 import { NativeRegistryLabels } from "./registry-labels.ts";
 import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
@@ -1313,6 +1314,10 @@ export class NativeScriptReader {
   private collect(problems: Problems): Pick<DocumentShape, "title" | "docId" | "rev" | "schema" | "comments"> & Record<string, unknown> {
     const meta = this.roots.meta, title = meta.get("title");
     const fields = metaFields(meta, problems);
+    // why: packaging lives only in its root; a meta.extra copy from a pre-root conversion is never surfaced
+    const packaging = readNativePackaging(this.roots.packaging, problems);
+    if (packaging) fields.packaging = packaging;
+    else delete fields.packaging;
     const replies = new Map<string, Record<string, unknown>[]>();
     for (const [key, record] of byRank(this.roots.replies)) {
       if (record.get("removed") === true) continue;
@@ -1409,7 +1414,8 @@ export class NativeScriptReader {
       record instanceof Y.Map ? fileFields(record, "comments/" + id, null) : null);
     const replies = Array.from(this.roots.replies, ([id, record]) =>
       record instanceof Y.Map ? fileFields(record, "replies/" + id, null) : null);
-    const retained = refsIn({ rows, comments: [...comments, { replies }] });
+    const thumbnails = readNativePackagingRecords(this.roots.packaging).map(record => ({ imageRef: record.fields.imageRef }));
+    const retained = refsIn({ rows, comments: [...comments, { replies }], packaging: { thumbnails } });
     return { required: [...required], tracked: [...new Set([...required, ...retained])] };
   }
 }

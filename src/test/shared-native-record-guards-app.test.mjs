@@ -424,6 +424,36 @@ for (const backend of ["failed", "memory-only"]) test(`a ${backend} picture stor
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+for (const backend of ["failed", "memory-only"]) test(`a ${backend} picture store leaves no packaging thumbnail`, async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async shas => backend === "failed" ? shas : []);
+  t.mock.method(pictures, "isDurable", () => backend === "failed");
+  const before = hook.read();
+  assert.deepEqual(await nativeEditorRecords().packaging.addThumbnails([file()]), []);
+  assert.match(show.mock.calls.at(-1).arguments[0], /Could not store the picture/);
+  assert.deepEqual(hook.read(), before);
+});
+
+test("a packaging thumbnail is stored durably before its reference reaches both copies", async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const seen = [];
+  t.mock.method(pictures, "isDurable", () => true);
+  t.mock.method(pictures, "persist", async shas => {
+    seen.push([shas.length, hook.read().app.packaging?.thumbnails.length ?? 0]);
+    return [];
+  });
+  const ids = await nativeEditorRecords().packaging.addThumbnails([file()]);
+  assert.equal(ids.length, 1);
+  assert.deepEqual(seen, [[1, 0]]);
+  await until(() => hook.read().peer.packaging?.thumbnails.length === 1);
+  for (const copy of Object.values(hook.read())) assert.deepEqual(copy.packaging.thumbnails.map(item => item.id), ids);
+  assert.deepEqual(show.mock.calls, []);
+  assert.equal(nativeEditorRecords().packaging.renameThumbnail(ids[0], "Cover").changed, true);
+  await until(() => hook.read().peer.packaging?.thumbnails[0]?.name === "Cover");
+});
+
 test("a new picture for a full shared beat is refused on both copies with the beat-full warning", async t => {
   const many = i => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
   const show = await enter(t, [], [{ id: "r1", visualText: "Look", imageRef: many(0),

@@ -5,7 +5,10 @@ import { unmergedTagEdits } from "../../../core/document/tags.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
 import { tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
+import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts";
+import { normalizePackaging } from "../../../core/document/packaging.ts";
 import { encodeNativeGallery, normalizeNativeGallery } from "./gallery.ts";
+import { nativePackagingRecordsOf, writeNativePackagingRecord } from "./packaging-records.ts";
 import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import { NATIVE_FORMAT_VERSION } from "./roots.ts";
@@ -86,7 +89,7 @@ export function nativeBeatEntries(row: Readonly<Bag>): Entries {
 }
 
 function metaEntries(source: Bag): Entries {
-  const extra = Object.fromEntries(present(source, [...COLLECTIONS, "title", ...META_FIELDS]).map(key => [key, source[key]]));
+  const extra = Object.fromEntries(present(source, [...COLLECTIONS, "title", "packaging", ...META_FIELDS]).map(key => [key, source[key]]));
   return [...namedEntries(source, META_FIELDS), ["extra", encodeNativeValue(extra)]];
 }
 
@@ -174,6 +177,9 @@ function write(script: NativeScript, roots: NativeRoots, plan: ReturnType<typeof
   });
   plan.comments.forEach((record, index) => { writeRecord(roots.comments, record.key, record.entries, nativeInitialRank(index)); });
   for (const reply of plan.replies) writeRecord(roots.replies, reply.key, reply.entries, reply.rank, [["commentId", reply.comment]]);
+  for (const group of plan.packaging) {
+    group.forEach(([kind, id, fields], index) => { writeNativePackagingRecord(roots.packaging, sharedPackagingKey(kind, id), fields, nativeInitialRank(index)); });
+  }
 }
 
 function prepare(source: ValidatedDocument, ports: NativeConversionPorts) {
@@ -210,7 +216,8 @@ function prepare(source: ValidatedDocument, ports: NativeConversionPorts) {
       alternatives: unmergedTagEdits(tag.unmergedEdits) })),
     shots: bags(source.brollShots).map(shot => ({ key: String(shot.id), entries: fileEntries(shot, ["id", "props"]),
       props: normalizeBrollProps(shot.props, []) })),
-    comments: comments.map(comment => ({ id: String(comment.id), key: String(comment.id), entries: fileEntries(comment, ["id", "replies"]) })), replies
+    comments: comments.map(comment => ({ id: String(comment.id), key: String(comment.id), entries: fileEntries(comment, ["id", "replies"]) })), replies,
+    packaging: nativePackagingRecordsOf(normalizePackaging(source.packaging))
   };
 }
 

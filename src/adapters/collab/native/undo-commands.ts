@@ -31,9 +31,9 @@ const UNCHANGED: NativeUndoOutcome = Object.freeze({ kind: "unchanged" });
 const UNCHANGED_UNPLACED: NativeUndoOutcome = Object.freeze({ kind: "unchanged", narrationPlacementLost: true });
 
 export function openNativeUndo(script: NativeScript) {
-  const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots } = script.roots;
+  const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging } = script.roots;
   const allowsBrollUndo = nativeBrollUndoFilter(script.doc), allowsTagUndo = nativeTagEntryUndoFilter(script.doc);
-  const manager = new Y.UndoManager([meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots], {
+  const manager = new Y.UndoManager([meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging], {
     trackedOrigins: new Set([script.origin]),
     captureTimeout: Infinity,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)

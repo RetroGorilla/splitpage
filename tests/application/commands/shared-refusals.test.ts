@@ -13,11 +13,6 @@ import { initializeFlowParagraphs, standaloneFlowCommand } from "../../../src/ap
 import { rewriteCellsCommand } from "../../../src/application/commands/document-edit.ts";
 import { deleteTagsCommand, gearQuickAddCommand, renameTagCommand, retagCommand, tagCellsCommand } from "../../../src/application/commands/production-records.ts";
 import { recordCommandRun } from "../../../src/application/commands/shared-records.ts";
-import {
-  addPairCommand, addThumbnailCommand, addTitleCommand, clearLayerCommand, editTitleCommand, moveThumbnailCommand,
-  moveTitleCommand, removePairCommand, removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand,
-  setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand, unclearLayerCommand
-} from "../../../src/application/commands/packaging.ts";
 import { SHARED_SESSION_DISABLED } from "../../../src/application/session/ports.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import { sharedCommandRefusalNotice } from "../../../src/bootstrap/wiring/ports/shared-command-notices.ts";
@@ -39,17 +34,6 @@ const rewrites = () => [{ rowId: "R1", field: "visualText", html: "Changed" }];
 const paragraph = () => {};
 const flowEdit = (doc: FlowDoc) => typeWithMarks(doc, beatPos("R1", 1), "Z", {}, runtime.ports);
 const asCommand = (task: Replay | Stamp): Command => ({ name: task.name, needs: "nothing", plan: doc => task.plan(runtime.load(doc)) });
-const picture = (ch: string) => ({ sha256: ch.repeat(64), width: 1280, height: 720, mime: "image/png" });
-const pen = (x: number) => ({ kind: "pen", color: "#e5383b", width: 0.01, points: [x, 0.1, 0.25, 0.3] });
-const packaging = {
-  thumbnails: [
-    { id: "K1", imageRef: picture("a"), name: "", note: "", layers: { editor: { by: "Editor", rev: 2, marks: [pen(0.1)] }, ada: { by: "Ada", rev: 1, marks: [pen(0.2)] } }, cleared: { ada: 1 } },
-    { id: "K2", imageRef: picture("b"), name: "", note: "", layers: {} }
-  ],
-  titles: [{ id: "T1", text: "First" }, { id: "T2", text: "Second" }],
-  pairs: [{ id: "P1", thumb: "K1", title: "T1" }]
-};
-const newId = (id: string) => ({ id: () => id });
 const factories: Record<string, (doc: DocumentView) => Command> = {
   cellTextCommand: () => cellTextCommand("R1", "audioText", cellRuns([{ text: "Changed", marks: {} }]), text),
   moveBeatCommand: () => moveBeatCommand("R1", "R2", true),
@@ -69,22 +53,7 @@ const factories: Record<string, (doc: DocumentView) => Command> = {
   editStamp: () => asCommand(editStamp({ rev: 7, lastEditedAt: "later", lastEditedBy: "Editor" })),
   documentIdStamp: () => asCommand(documentIdStamp(null, "new-id")),
   initializeFlowParagraphs: () => asCommand(initializeFlowParagraphs(runtime.ports, () => true, paragraph)),
-  standaloneFlowCommand: () => standaloneFlowCommand("type", flowEdit, stamps, caretAt(beatPos("R1", 1))),
-  addThumbnailCommand: () => addThumbnailCommand({ imageRef: picture("c"), name: "New" }, newId("K3")),
-  removeThumbnailCommand: () => removeThumbnailCommand("K2"),
-  moveThumbnailCommand: () => moveThumbnailCommand("K1", 1),
-  renameThumbnailCommand: () => renameThumbnailCommand("K1", "Changed"),
-  setThumbnailNoteCommand: () => setThumbnailNoteCommand("K1", "Changed"),
-  setFavouriteCommand: () => setFavouriteCommand("K1", true),
-  setLayerMarksCommand: () => setLayerMarksCommand("K1", "Editor", [pen(0.5)]),
-  clearLayerCommand: () => clearLayerCommand("K1", "Editor"),
-  unclearLayerCommand: () => unclearLayerCommand("K1", "Ada"),
-  addTitleCommand: () => addTitleCommand("New", newId("T3")),
-  editTitleCommand: () => editTitleCommand("T1", "Changed"),
-  removeTitleCommand: () => removeTitleCommand("T2"),
-  moveTitleCommand: () => moveTitleCommand("T1", 1),
-  addPairCommand: () => addPairCommand("K2", "T2", newId("P2")),
-  removePairCommand: () => removePairCommand("P1")
+  standaloneFlowCommand: () => standaloneFlowCommand("type", flowEdit, stamps, caretAt(beatPos("R1", 1)))
 };
 
 const refused = builderOperationCoverage.filter(row => row[0] !== "createBulkTagRows" && (row.shared === "refuse" || row.shared === "could not classify"));
@@ -96,7 +65,7 @@ test("C5d refusal cases cover the existing builder decision table exactly", () =
 for (const [builder] of refused) {
   test(`rule 73: ${builder} refuses once, preserves the replica document and records no standalone undo`, () => {
     const replica = replicaOf({ title: "Title", rows: [{ id: "R1", audioText: "abc" }, { id: "R2", audioText: "def" }],
-      sections: [{ id: "H1", name: "First", firstSceneId: "R1" }], comments: [{ id: "C1", rowId: "R1", field: "audioText", body: "Conflict" }], packaging });
+      sections: [{ id: "H1", name: "First", firstSceneId: "R1" }], comments: [{ id: "C1", rowId: "R1", field: "audioText", body: "Conflict" }] });
     const notices = fakeNotices();
     const h = sharedHarness(replica.port, { refused: sharedCommandRefusalNotice(notices.notices) });
     try {

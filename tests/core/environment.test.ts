@@ -25,6 +25,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "collab/projection/join-layout.ts": await import("../../src/core/collab/projection/join-layout.ts"),
   "collab/projection/joins.ts": await import("../../src/core/collab/projection/joins.ts"),
   "collab/projection/gallery.ts": await import("../../src/core/collab/projection/gallery.ts"),
+  "collab/projection/packaging.ts": await import("../../src/core/collab/projection/packaging.ts"),
   "collab/projection/broll.ts": await import("../../src/core/collab/projection/broll.ts"),
   "collab/projection/tag-extents.ts": await import("../../src/core/collab/projection/tag-extents.ts"),
   "collab/projection/text.ts": await import("../../src/core/collab/projection/text.ts"),

@@ -17,6 +17,7 @@ export interface NativeRoots {
   readonly tags: Y.Map<Y.Map<unknown>>;
   readonly tagKeys: Y.Map<string>;
   readonly shots: Y.Map<Y.Map<unknown>>;
+  readonly packaging: Y.Map<Y.Map<unknown>>;
   readonly edited: Y.Map<unknown>;
 }
 
@@ -37,6 +38,7 @@ export function declareNativeRoots(doc: Y.Doc): NativeRoots {
     tags: doc.getMap<Y.Map<unknown>>("tags"),
     tagKeys: doc.getMap<string>("tagKeys"),
     shots: doc.getMap<Y.Map<unknown>>("shots"),
+    packaging: doc.getMap<Y.Map<unknown>>("packaging"),
     edited: doc.getMap<unknown>("edited")
   });
 }

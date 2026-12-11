@@ -460,3 +460,32 @@ test("clearing existing Undo and Redo prevents stale writes after restoration an
     assert.equal(cleared.narrationHtml("B"), "x");
   } finally { stale.close(); cleared.close(); }
 });
+
+test("restore keeps packaging like the registries: later records are kept and marked removed, earlier edits come back", () => {
+  const packaging = { thumbnails: [{ id: "K1", imageRef: image("a"), name: "Old", note: "", layers: {} }], titles: [{ id: "T1", text: "Old" }], pairs: [] };
+  const live = open(seed({ packaging }));
+  try {
+    const old = live.encodeState();
+    const added = written(live.commands.changePackaging({ kind: "addThumbnail", imageRef: image("b"), name: "Later" }));
+    written(live.commands.changePackaging({ kind: "renameThumbnail", id: "K1", name: "New" }));
+    written(live.commands.changePackaging({ kind: "layerMarks", id: "K1", person: "Ada", marks: [{ kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.2, 0.2] }] }));
+    assert.ok("created" in added);
+    receive(live, restore(old, live.ydoc));
+    assert.deepEqual(live.document().packaging, packaging);
+    assert.equal(live.ydoc.getMap<Y.Map<unknown>>("packaging").get("thumb:" + added.created)?.get("removed"), true);
+    assert.deepEqual(live.pictureReferences().required, [image("a").sha256]);
+    assert.ok(live.pictureReferences().tracked.includes(image("b").sha256));
+  } finally { live.close(); }
+});
+
+test("restoring a version with no packaging hides the later records and keeps them for undo", () => {
+  const live = open(seed());
+  try {
+    const old = live.encodeState();
+    const added = written(live.commands.changePackaging({ kind: "addTitle", text: "Later" }));
+    assert.ok("created" in added);
+    receive(live, restore(old, live.ydoc));
+    assert.equal(live.document().packaging, undefined);
+    assert.equal(live.ydoc.getMap<Y.Map<unknown>>("packaging").get("title:" + added.created)?.get("removed"), true);
+  } finally { live.close(); }
+});
