@@ -464,6 +464,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   return Object.freeze({
     commands,
     endTypingGroup,
+    latestUndoEntry: (): number | null => undo.latest(),
     clearUndoHistory,
     clearUndoAfterRestore(complete: () => void): void {
       if (closing) return;
