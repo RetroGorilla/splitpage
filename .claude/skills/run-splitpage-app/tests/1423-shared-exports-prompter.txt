@@ -1,0 +1,49 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (async function(){ window.P = (await import('/tests/adapters/print/capture-browser-print.js')).captureBrowserPrint(); return true; })()
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.C=window.__commandTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.warn=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')!==null;window.cmds=q=>C.results(q).flatMap(g=>g.items.map(i=>i.id));window.__files=[];var r=URL.createObjectURL.bind(URL);URL.createObjectURL=function(b){window.__files.push(b);return r(b);};var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)return;return c.apply(this,arguments);};window.last=()=>window.__files[window.__files.length-1];window.xlsx=async()=>{const s=ms=>new Promise(res=>setTimeout(res,ms));const n0=window.__files.length;document.querySelector('#file-menu [data-file-action="export"]').click();await s(100);document.querySelector('.export-card[data-format="csv"] input').click();document.querySelector('input[name="export-choice"][value="xlsx"]').click();document.getElementById('export-go').click();for(let i=0;i<80&&window.__files.length<=n0;i++)await s(50);window.__xlsx=window.__files.length===n0+1?last():null;return true};window.doc=()=>new File([JSON.stringify({schema:2,title:'Shared exports',paragraphsDecided:true,rows:[{id:'r1',audioText:'Alpha bravo charlie.',visualText:'Wide'},{id:'r2',audioText:'Delta echo foxtrot.',visualText:'Close'}]})],'shared-exports.splitpage');true
+expect cmds('recover').length === 0 && cmds('registry').length === 0
+eval F.openFile(doc())
+wait F.state().title === 'Shared exports'
+eval S.enter()
+wait S.read().peer !== null && agree()
+expect cmds('recover').length === 0 && cmds('registry').length === 0
+jsclick #btn-file
+jsclick #file-menu [data-file-action="export-md"]
+wait window.__files.length === 1
+eval (async function(){window.__md = await last().text(); return true;})()
+expect window.__md.indexOf('Alpha bravo charlie.') !== -1 && window.__md.indexOf('Delta echo foxtrot.') !== -1
+jsclick #btn-file
+jsclick #file-menu [data-file-action="export-docx"]
+wait window.__files.length === 2
+expect last().type.indexOf('wordprocessingml') !== -1 && last().size > 5000
+jsclick #btn-file
+jsclick #file-menu [data-file-action="export-csv"]
+wait window.__files.length === 3
+eval (async function(){window.__csv = await last().text(); return true;})()
+expect window.__csv.indexOf('Alpha bravo charlie.') !== -1 && window.__csv.indexOf('Delta echo foxtrot.') !== -1
+jsclick #btn-file
+jsclick #file-menu [data-file-action="export-pdf"]
+wait P.pages.length === 1
+expect P.pages[0].html.indexOf('Alpha bravo charlie.') !== -1 && P.pages[0].html.indexOf('Delta echo foxtrot.') !== -1
+eval xlsx()
+wait window.__xlsx !== undefined
+expect window.__xlsx !== null && window.__xlsx.type.indexOf('spreadsheetml') !== -1 && window.__xlsx.size > 3000
+expect !warn() && S.read().peer !== null && agree()
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+expect document.getElementById('prompter-content').textContent.indexOf('Alpha bravo charlie.') !== -1
+expect document.getElementById('prompter-content').textContent.indexOf('Delta echo foxtrot.') !== -1
+eval S.nativePeer.type('r2',19,' golf');true
+wait S.read().app.rows[1].audioText === 'Delta echo foxtrot. golf' && agree()
+jsclick #pp-close
+wait document.getElementById('prompter').hidden
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+expect document.getElementById('prompter-content').textContent.indexOf('foxtrot. golf') !== -1
+jsclick #pp-close
+wait document.getElementById('prompter').hidden
+expect !warn() && agree()
+eval S.leave()
+wait S.read().peer === null
+quit
