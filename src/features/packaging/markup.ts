@@ -11,12 +11,14 @@ export interface PackagingMarkup {
   readonly isOpen: () => boolean;
   readonly check: () => void;
   readonly replaced: () => void;
+  readonly checkRestore: () => void;
   readonly dispose: () => void;
 }
 
 interface MarkupSession {
   readonly id: string;
   readonly owner: ReturnType<PackagingContext["ports"]["ownership"]["capture"]>;
+  readonly restoredAt: number | null;
   readonly person: string;
   readonly note: string;
   armed: boolean;
@@ -203,6 +205,17 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     ports.notices.show("The script was replaced while you were marking it up, so your marks weren’t saved.", "warn");
   }
 
+  function restoredSince(session: MarkupSession): boolean {
+    const now = ports.collaboration.snapshot().restoredSequence;
+    return now !== null && now !== session.restoredAt;
+  }
+
+  function checkRestore(): void {
+    if (!ed || !restoredSince(ed)) return;
+    close();
+    ports.notices.show("The shared script was restored to an earlier version while you were marking it up, so your marks weren’t saved.", "warn");
+  }
+
   function open(id: string): void {
     const packaging = ctx.packaging();
     const index = packaging ? packaging.thumbnails.findIndex(function (t) { return t.id === id; }) : -1;
@@ -210,7 +223,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed || !thumb) return;
     const person = ports.person();
     const mine = thumb.layers[layerKey(person)];
-    ed = { id, owner: ports.ownership.capture(), person, note: thumb.note, armed: false, armTimer: null, returnFocus: document.activeElement };
+    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, note: thumb.note, armed: false, armTimer: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
     title.textContent = "Mark up thumbnail " + letterFor(index);
     note.value = thumb.note;
@@ -277,11 +290,11 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     ink.finishGesture();
     const session = ed;
     if (!ports.ownership.stillOwns(session.owner)) { replaced(); return; }
+    if (restoredSince(session)) { checkRestore(); return; }
     if (!thumbnail(session.id)) { lost(); return; }
-    if (ink.changed() && !ports.writers.setLayerMarks(session.id, session.person, ink.marks())) return;
-    if (ed !== session) return;
-    const text = note.value;
-    if (text !== session.note && thumbnail(session.id) && !ports.writers.setThumbnailNote(session.id, text)) return;
+    const marks = ink.changed() ? ink.marks() : null;
+    const text = note.value !== session.note ? note.value : null;
+    if ((marks || text !== null) && !ports.writers.saveMarkup(session.id, session.person, marks, text)) return;
     close();
   }
 
@@ -337,6 +350,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
       paintOthers();
     },
     replaced,
+    checkRestore,
     dispose: function () {
       close();
       modal.removeEventListener("click", onClick);

@@ -1,3 +1,4 @@
+import type { CollaborationReads } from "../../application/collaboration/state.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
@@ -12,7 +13,7 @@ export interface PackagingWriters {
   readonly renameThumbnail: (id: string, name: string) => boolean;
   readonly setThumbnailNote: (id: string, note: string) => boolean;
   readonly setFavourite: (id: string, on: boolean) => boolean;
-  readonly setLayerMarks: (id: string, person: string, marks: readonly Mark[]) => boolean;
+  readonly saveMarkup: (id: string, person: string, marks: readonly Mark[] | null, note: string | null) => boolean;
   readonly addTitle: (text: string) => boolean;
   readonly editTitle: (id: string, text: string) => boolean;
   readonly removeTitle: (id: string) => boolean;
@@ -22,7 +23,7 @@ export interface PackagingWriters {
 }
 
 interface PackagingPictures extends Pick<PictureStore, "internDataUrl" | "urlFor" | "ensureBytes"> {
-  readonly store: (picture: ImageRef) => ImageRef | Promise<ImageRef | null>;
+  readonly store: (picture: ImageRef) => Promise<ImageRef | null>;
 }
 
 export interface PackagingPorts {
@@ -33,6 +34,7 @@ export interface PackagingPorts {
   readonly pictures: PackagingPictures;
   readonly compress: (file: Blob, maxDim: number, quality: number) => Promise<string>;
   readonly ownership: Operations;
+  readonly collaboration: Pick<CollaborationReads, "snapshot" | "onChange">;
   readonly notices: Pick<NoticePort, "show">;
   readonly readSeconds: () => number;
 }

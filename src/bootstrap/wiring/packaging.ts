@@ -11,6 +11,7 @@ import { packagingStepActions } from "../../features/packaging/actions.ts";
 import { startPackaging } from "../../features/packaging/mount.ts";
 import type { PackagingMount, PackagingPorts, PackagingWriters } from "../../features/packaging/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
+import { collaborationState } from "./collaboration-owner.ts";
 import { showFlowStep } from "./flow.ts";
 import { documentReader } from "./ports/document.ts";
 import { edits } from "./ports/editing.ts";
@@ -47,7 +48,12 @@ const packagingWriters: PackagingWriters = {
   renameThumbnail: (id, name) => write((p) => p.renameThumbnail(id, name), () => renameThumbnailCommand(id, name)),
   setThumbnailNote: (id, note) => write((p) => p.setThumbnailNote(id, note), () => setThumbnailNoteCommand(id, note)),
   setFavourite: (id, on) => write((p) => p.setFavourite(id, on), () => setFavouriteCommand(id, on)),
-  setLayerMarks: (id, person, marks) => write((p) => p.setLayerMarks(id, person, marks), () => setLayerMarksCommand(id, person, marks)),
+  saveMarkup: (id, person, marks, note) => {
+    const records = nativeEditorRecords()?.packaging;
+    if (records) return records.saveMarkup(id, person, marks, note).changed;
+    if (marks && !run(setLayerMarksCommand(id, person, marks))) return false;
+    return note === null || run(setThumbnailNoteCommand(id, note));
+  },
   addTitle: (value) => write((p) => p.addTitle(value).run, () => addTitleCommand(value, ids)),
   editTitle: (id, value) => write((p) => p.editTitle(id, value), () => editTitleCommand(id, value)),
   removeTitle: (id) => write((p) => p.removeTitle(id), () => removeTitleCommand(id)),
@@ -63,8 +69,7 @@ const packagingPictures: PackagingPorts["pictures"] = {
   store: (picture) => {
     const native = nativeEditorRecords();
     if (native) return native.storePicture(picture);
-    void pictures.persist([picture.sha256]);
-    return picture;
+    return pictures.persist([picture.sha256]).then((missing) => (missing.length ? null : picture));
   }
 };
 
@@ -83,6 +88,7 @@ export function mountPackagingFeature(): PackagingMount {
       pictures: packagingPictures,
       compress: compressImageFile,
       ownership,
+      collaboration: collaborationState(),
       notices,
       readSeconds
     };

@@ -237,6 +237,22 @@ test("leaving a title by pressing another title's remove button writes the edit 
   assert.deepEqual(s.all(".pk-title").map((el) => el.dataset.id), ["T1"]);
 });
 
+test("leaving a title by pressing a kept pair's remove button or the Keep button writes the edit and still runs that button", (t) => {
+  const s = setup(t);
+  const text = s.titleRow("T1").querySelector<HTMLTextAreaElement>(".pk-title-text");
+  const removePair = s.q('.pk-pair[data-id="P1"] [data-act="remove"]');
+  const keepLabel = s.q(".pk-keep").lastChild;
+  assert.ok(text && keepLabel);
+  text.focus();
+  text.value = "Better first title";
+  s.fire(text, "focusout");
+  removePair.click();
+  assert.equal(keepLabel.isConnected, true, "the Keep button's label stays the node that was pressed");
+  assert.deepEqual(s.f.written, [["editTitle", "T1", "Better first title"], ["removePair", "P1"]]);
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), []);
+  assert.equal(s.q(".pk-pairs .pk-empty").textContent, "Keep a pair you like to compare it later.");
+});
+
 test("favourite and remove act on their own thumbnail", (t) => {
   const s = setup(t);
   const star = s.tile("K2").querySelector<HTMLButtonElement>('[data-act="favourite"]');
@@ -392,7 +408,7 @@ test("markup saves the person's marks as their own layer and never touches the p
   note.value = "Text too small";
   s.q('.pk-markup [data-aact="done"]').click();
   assert.equal(modal.hidden, true);
-  assert.deepEqual(s.f.written, [["setLayerMarks", "K2", "Ada", 1], ["setThumbnailNote", "K2", "Text too small"]]);
+  assert.deepEqual(s.f.written, [["saveMarkup", "K2", "Ada", 1, "Text too small"]], "marks and note are one write, so one undo step");
   const saved = s.f.packaging()?.thumbnails[1];
   assert.deepEqual(saved?.imageRef, picture("b"), "the picture itself is unchanged");
   assert.deepEqual(Object.keys(saved?.layers ?? {}), ["ada"]);
@@ -451,6 +467,23 @@ test("a script replaced while a thumbnail is being marked up closes the editor a
   assert.equal(s.q(".pk-markup").hidden, true);
   assert.deepEqual(s.f.written, []);
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The script was replaced while you were marking it up, so your marks weren’t saved."]);
+});
+
+test("a shared version restore while a thumbnail is being marked up closes the editor and keeps the restored layer", async (t) => {
+  const s = setup(t);
+  s.f.collaboration.enter();
+  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  await settle();
+  const box = frame(s, t);
+  pointer(box, "pointerdown", 10);
+  pointer(box, "pointerup", 40);
+  const restored = sample({ thumbnails: [{ id: "K1", imageRef: picture("a"), name: "Face", note: "Restored note", layers: { ada: { by: "Ada", rev: 4, marks: [pen(0.5)] } } }] });
+  s.f.restore(7, restored);
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(s.q(".pk-markup").hidden, true);
+  assert.deepEqual(s.f.written, []);
+  assert.equal(s.f.packaging()?.thumbnails[0]?.layers["ada"]?.rev, 4, "the restored layer is left as restored");
+  assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The shared script was restored to an earlier version while you were marking it up, so your marks weren’t saved."]);
 });
 
 test("markup Done writes nothing once the document it was opened on is no longer the one held", async (t) => {

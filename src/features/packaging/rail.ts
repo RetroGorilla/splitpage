@@ -1,5 +1,5 @@
 import { TITLE_MAX } from "../../core/document/packaging.ts";
-import type { PackagingTitle } from "../../core/document/packaging.ts";
+import type { PackagingPair, PackagingTitle } from "../../core/document/packaging.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { element, icon, iconButton, keepFieldFocus, pairLabel, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
@@ -144,16 +144,27 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     charsOf(row, title.text);
   }
 
-  function pairRow(id: string, label: string, text: string): HTMLElement {
+  function makePairRow(pair: PackagingPair): HTMLElement {
     const row = element(document, "li", "pk-pair");
-    row.dataset.id = id;
+    row.dataset.id = pair.id;
     const load = element(document, "button", "pk-pair-load");
     load.type = "button";
     load.title = "Show this pair in the preview";
-    load.append(element(document, "span", "pk-pair-id", label), element(document, "span", "pk-pair-title", text));
-    row.append(load, iconButton(document, "remove", "i-close", "Remove pair " + label));
+    load.append(element(document, "span", "pk-pair-id"), element(document, "span", "pk-pair-title"));
+    row.append(load, iconButton(document, "remove", "i-close", ""));
     return row;
   }
+
+  function fillPairRow(row: HTMLElement, label: string, text: string): void {
+    const id = row.querySelector(".pk-pair-id"), title = row.querySelector(".pk-pair-title");
+    if (id) id.textContent = label;
+    if (title) title.textContent = text;
+    const remove = row.querySelector('[data-act="remove"]');
+    remove?.setAttribute("aria-label", "Remove pair " + label);
+    remove?.setAttribute("title", "Remove pair " + label);
+  }
+
+  const noPairs = element(document, "li", "pk-empty", "Keep a pair you like to compare it later.");
 
   function render(): void {
     const packaging = ctx.packaging();
@@ -180,7 +191,8 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
       p.classList.toggle("is-empty", !title);
     });
     const kept = !!(packaging && thumb && title && packaging.pairs.some(function (p) { return p.thumb === thumb.id && p.title === title.id; }));
-    keep.replaceChildren(icon(document, kept ? "i-check" : "i-plus"), document.createTextNode(kept ? "Already kept" : "Keep this pair"));
+    const keepText = kept ? "Already kept" : "Keep this pair";
+    if (keep.textContent !== keepText) keep.replaceChildren(icon(document, kept ? "i-check" : "i-plus"), document.createTextNode(keepText));
     keep.disabled = kept || !thumb || !title;
     shuffle.disabled = !packaging || (thumbs.length < 2 && packaging.titles.length < 2);
     if (listed === packaging && listed) {
@@ -197,11 +209,9 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     });
     const pairItems = packaging ? packaging.pairs : [];
     pairCount.textContent = pairItems.length ? String(pairItems.length) : "";
-    pairList.replaceChildren(...pairItems.map(function (p) {
-      const label = packaging ? pairLabel(packaging, p.thumb, p.title) : "";
-      return pairRow(p.id, label, titleOf(p.title)?.text ?? "");
-    }));
-    if (!pairItems.length) pairList.append(element(document, "li", "pk-empty", "Keep a pair you like to compare it later."));
+    reconcile(pairList, pairItems, makePairRow, function (row, p) {
+      fillPairRow(row, packaging ? pairLabel(packaging, p.thumb, p.title) : "", titleOf(p.title)?.text ?? "");
+    }, pairItems.length ? [] : [noPairs]);
   }
 
   function addTitle(): void {

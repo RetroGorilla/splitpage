@@ -6,6 +6,8 @@ import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-own
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
 import { showFlowStep } from "../bootstrap/wiring/flow.ts";
+import { documentReader } from "../bootstrap/wiring/ports/document.ts";
+import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -19,9 +21,9 @@ const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const both = pick => Object.values(hook.read()).map(copy => pick(copy.packaging));
 
-async function until(predicate) {
+async function until(predicate, message = "the expected update reached the copies") {
   for (let tick = 0; tick < 60 && !predicate(); tick++) await settle();
-  assert.ok(predicate(), "the expected update reached the copies");
+  assert.ok(predicate(), message);
 }
 
 function fakeImageDecoder(t) {
@@ -111,6 +113,41 @@ test("Packaging in a shared script writes thumbnails, titles, pairs and layers t
   await until(() => both(p => p.thumbnails[0].name).every(n => n === "Cover"));
   assert.equal(Object.keys(hook.read().app.packaging.thumbnails[0].layers).length, 1, "the peer's layer is not the app's to undo");
   assert.deepEqual(show.mock.calls.filter(call => /not available in a shared session/.test(call.arguments[0])), []);
+});
+
+test("a shared markup Done with marks and a note is one undo step on both copies, and one redo puts both back", async t => {
+  await enter(t);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "isDurable", () => true);
+  t.mock.method(pictures, "persist", async () => []);
+  addFile("Pier.png");
+  await until(() => both(p => p?.thumbnails.length ?? 0).every(n => n === 1));
+  const thumb = hook.read().app.packaging.thumbnails[0].id;
+  const marks = [{ kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.5, 0.5] }];
+  assert.equal(nativeEditorRecords().packaging.saveMarkup(thumb, "Ada", marks, "Crop tighter").changed, true);
+  const marked = p => [Object.keys(p.thumbnails[0].layers).length, p.thumbnails[0].note];
+  await until(() => both(marked).every(([layers, note]) => layers === 1 && note === "Crop tighter"));
+
+  document.activeElement?.blur();
+  history();
+  await until(() => both(marked).every(([layers, note]) => layers === 0 && note === ""), "one Undo takes back the marks and the note");
+  history(true);
+  await until(() => both(marked).every(([layers, note]) => layers === 1 && note === "Crop tighter"), "one Redo puts both back");
+  assert.equal(both(p => p.thumbnails.length).join(), "1,1", "the thumbnail itself stays");
+});
+
+test("a standalone thumbnail whose picture could not be stored is not added, and says so", async t => {
+  adoptReplacement(migrateRows({ title: "Local packaging", rows: [{ id: "r1", audioText: "Hello", visualText: "Look" }] }));
+  const show = t.mock.method(notices, "show", () => {});
+  t.after(() => { showFlowStep("split"); });
+  showFlowStep("packaging");
+  await until(() => !!find("#workspace .pk-board"));
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async shas => shas);
+  addFile("lost.png");
+  await until(() => show.mock.calls.some(call => call.arguments[0] === "Could not store the picture, so it was not added."));
+  await settle();
+  assert.equal(documentReader.current().packaging?.thumbnails?.length ?? 0, 0);
 });
 
 test("a shared thumbnail whose picture could not be stored is not written to either copy", async t => {

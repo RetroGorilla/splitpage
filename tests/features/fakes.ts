@@ -735,9 +735,13 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
   const pictures = fakePictures();
   const notices = fakeNotices();
   const ownership = fakeOwnership();
+  const collaboration = createCollaborationState();
   const ids = { id: (prefix: string): string => prefix + (++nextId) };
   function run(name: string, args: readonly unknown[], command: Command): boolean {
     written.push([name, ...args]);
+    return apply(command);
+  }
+  function apply(command: Command): boolean {
     if (refusing) return false;
     const plan = command.plan(held, capabilities);
     if (!plan || "refused" in plan) return false;
@@ -754,7 +758,11 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
     renameThumbnail: (id, name) => run("renameThumbnail", [id, name], renameThumbnailCommand(id, name)),
     setThumbnailNote: (id, note) => run("setThumbnailNote", [id, note], setThumbnailNoteCommand(id, note)),
     setFavourite: (id, on) => run("setFavourite", [id, on], setFavouriteCommand(id, on)),
-    setLayerMarks: (id, person, marks) => run("setLayerMarks", [id, person, marks.length], setLayerMarksCommand(id, person, marks)),
+    saveMarkup: (id, person, marks, note) => {
+      written.push(["saveMarkup", id, person, marks ? marks.length : null, note]);
+      if (marks && !apply(setLayerMarksCommand(id, person, marks))) return false;
+      return note === null || apply(setThumbnailNoteCommand(id, note));
+    },
     addTitle: (text) => run("addTitle", [text], addTitleCommand(text, ids)),
     editTitle: (id, text) => run("editTitle", [id, text], editTitleCommand(id, text)),
     removeTitle: (id) => run("removeTitle", [id], removeTitleCommand(id)),
@@ -775,18 +783,19 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
       internDataUrl: pictures.pictures.internDataUrl,
       urlFor: (sha) => "blob:" + sha,
       ensureBytes: () => Promise.resolve([]),
-      store: (picture) => { pictures.persisted.push(picture.sha256); return picture; }
+      store: (picture) => { pictures.persisted.push(picture.sha256); return Promise.resolve(picture); }
     },
     compress: (file, maxDim, quality) => {
       compressed.push([(file as File).name, maxDim, quality]);
       return Promise.resolve("data:image/jpeg;base64,AQ==");
     },
     ownership: ownership.ownership,
+    collaboration,
     notices: notices.notices,
     readSeconds: () => 522
   };
   return {
-    ports, written, compressed, notices, ownership, pictures,
+    ports, written, compressed, notices, ownership, pictures, collaboration,
     packaging: (): Packaging | undefined => normalizePackaging(held.packaging),
     refuse: (on: boolean): void => { refusing = on; },
     replace: (next: unknown): void => {
@@ -794,7 +803,14 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
       ownership.replace();
       for (const listener of [...replaced.listeners]) listener();
     },
-    listenerCount: (): number => changes.listeners.size + replaced.listeners.size
+    listenerCount: (): number => changes.listeners.size + replaced.listeners.size,
+    restore: (beforeSequence: number, next: unknown): void => {
+      held = migrateRows({ title: "Script", rows: [], packaging: next }, migration);
+      generation++;
+      const change = { kind: "remote", epoch: 1, generation, changes: { ...NO_CHANGES, docFields: ["packaging"] } } as unknown as SessionChange;
+      for (const listener of [...changes.listeners]) listener(change);
+      collaboration.noteRestore(beforeSequence);
+    }
   };
 }
 

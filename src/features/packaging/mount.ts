@@ -169,6 +169,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     drawn = null;
     refresh();
   });
+  const offRestore = ports.collaboration.onChange(function () { markup?.checkRestore(); });
   document.addEventListener("paste", onPaste);
 
   return {
@@ -190,6 +191,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
       disposed = true;
       offChange();
       offReplaced();
+      offRestore();
       document.removeEventListener("paste", onPaste);
       markup?.dispose();
       markup = null;

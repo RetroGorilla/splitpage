@@ -25,6 +25,7 @@ export type NativePackagingChange =
   | { readonly kind: "thumbnailNote"; readonly id: string; readonly note: unknown }
   | { readonly kind: "favourite"; readonly id: string; readonly on: boolean }
   | { readonly kind: "layerMarks"; readonly id: string; readonly person: string; readonly marks: unknown }
+  | { readonly kind: "markup"; readonly id: string; readonly person: string; readonly marks?: unknown; readonly note?: unknown }
   | { readonly kind: "clearLayer" | "unclearLayer"; readonly id: string; readonly person: string }
   | { readonly kind: "addTitle"; readonly text: unknown }
   | { readonly kind: "editTitle"; readonly id: string; readonly text: unknown }
@@ -42,12 +43,20 @@ const CREATES: Readonly<Record<string, readonly [SharedPackagingKind, string]>> 
 };
 const TARGETS: Readonly<Record<string, SharedPackagingKind>> = {
   removeThumbnail: "thumb", moveThumbnail: "thumb", renameThumbnail: "thumb", thumbnailNote: "thumb", favourite: "thumb",
-  layerMarks: "thumb", clearLayer: "thumb", unclearLayer: "thumb", removeTitle: "title", moveTitle: "title", editTitle: "title",
+  layerMarks: "thumb", markup: "thumb", clearLayer: "thumb", unclearLayer: "thumb", removeTitle: "title", moveTitle: "title", editTitle: "title",
   removePair: "pair"
 };
 
 function listOf(packaging: Packaging | undefined, kind: SharedPackagingKind): readonly { readonly id: string }[] {
   return kind === "thumb" ? packaging?.thumbnails ?? [] : kind === "title" ? packaging?.titles ?? [] : packaging?.pairs ?? [];
+}
+
+function markupEdit(id: string, person: string, input: Input): PackagingEdit {
+  return packaging => {
+    const marked = input.marks !== undefined && setLayerMarks(id, person, input.marks)(packaging);
+    const noted = input.note !== undefined && setThumbnailNote(id, input.note)(packaging);
+    return marked || noted;
+  };
 }
 
 function editOf(input: Input, id: string): PackagingEdit | null {
@@ -60,6 +69,7 @@ function editOf(input: Input, id: string): PackagingEdit | null {
     case "thumbnailNote": return setThumbnailNote(target, input.note);
     case "favourite": return setFavourite(target, input.on === true);
     case "layerMarks": return setLayerMarks(target, person, input.marks);
+    case "markup": return markupEdit(target, person, input);
     case "clearLayer": return clearLayer(target, person);
     case "unclearLayer": return unclearLayer(target, person);
     case "addTitle": return addTitle(id, input.text);
