@@ -493,6 +493,34 @@ for (const inside of [true, false]) {
   });
 }
 
+for (const { label, rows, phrase, glue, visualGlue } of JOINED) {
+  for (const cell of ["visual", "narration"] as const) {
+    for (const writerFirst of [true, false]) {
+      test(`tagging one ${cell} occurrence across ${label} while a co-writer unjoins converges with every letter kept, ` +
+        (writerFirst ? "writer" : "co-writer") + " delivered first", t => {
+        const [writer, peer] = joinedCopies(rows, glue, visualGlue);
+        t.after(() => { writer.close(); peer.close(); });
+        const kept = letters(writer), text = shownText(writer, "J1", cell), from = text.toLowerCase().indexOf(phrase);
+        assert.ok(from >= 0);
+        const before = texts(writer), expected = standaloneOne(before, { row: "J1", cell, words: phrase, from, to: from + phrase.length }, "gear", phrase);
+        assert.equal(peer.commands.unjoinRow(rows[1]?.id ?? "").kind, "written");
+        assert.deepEqual(tagOne(writer, { row: "J1", cell, words: phrase, from, to: from + phrase.length }, "gear", phrase), { kind: "written", hits: 1 });
+        assert.deepEqual(texts(writer), expected);
+        if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
+        assert.deepEqual(peer.document(), writer.document());
+        assert.equal(letters(writer), kept);
+        assert.match(JSON.stringify(texts(writer)), /data-tag-cat=\\"gear\\"/);
+        assert.equal(writer.commands.undo().kind, "written");
+        noticeDeliver(writer, peer);
+        assert.deepEqual(peer.document(), writer.document());
+        assert.doesNotMatch(JSON.stringify(texts(writer)), /data-tag-cat=\\"gear\\"/);
+        assert.equal(letters(writer), kept);
+        assert.equal(writer.document().rows.length, 2);
+      });
+    }
+  }
+}
+
 const UNTAG_ROWS: Row[] = [
   { id: "R1", visualText: tag("prop", "Rope", "the " + tag("prop", "Lamp", "Lamp")) + " and " + tag("prop", "lamp", "old " + tag("prop", "Case", "case")),
     audioText: "A " + tag("prop", "Lamp", "Lamp") + " hums." },

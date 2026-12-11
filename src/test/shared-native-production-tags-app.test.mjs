@@ -1673,6 +1673,92 @@ for (const [label, audioText, from, to] of [
   });
 }
 
+const JOINED_PLACES = {
+  ...PLACES,
+  "Split Visual": { field: "visualText", enter: () => {}, cell: () => visual(), press: () => tagButton() }
+};
+
+const JOINED_TAGS = [
+  { label: "two members joined with a space", phrase: "red cup", glue: " ", members: ["the red", "cup and mugs here"] },
+  { label: "three members joined with a space", phrase: "red cup lid", glue: " ", members: ["a red", "cup", "lid on"] },
+  { label: "three members joined with no separator", phrase: "red cup", glue: "", members: ["a re", "d c", "up now"] }
+];
+
+async function joinedScript(t, field, glue, members) {
+  const rows = members.map((words, index) => ({ id: "r" + (index + 1), audioText: field === "audioText" ? words : "Line " + index,
+    visualText: field === "visualText" ? words : "Shot " + index }));
+  const { native, peer } = await start(t, "", { rows });
+  for (const [index, row] of rows.entries()) {
+    if (index) assert.equal(peer.commands.joinRow(row.id, rows[index - 1].id, glue).kind, "written");
+  }
+  if (field === "visualText" && glue !== "\n") {
+    const seams = [...scriptCellOf(String(peer.document().rows[0].visualText)).map(run => run.text ?? "").join("").matchAll(/\n/g)];
+    const hits = seams.map(({ index }) => ({ row: "r1", cell: "visual", start: index, end: index + 1, projected: true }));
+    assert.equal(peer.commands.replaceAll(hits, glue).kind, "written");
+  }
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows.length, 1);
+  return { native, peer };
+}
+
+function tagJoined(place, phrase, cat) {
+  tagPickMemory().lastCat = "prop";
+  tagPickMemory().recent.clear();
+  const { enter, cell: cellOf } = JOINED_PLACES[place];
+  enter();
+  const opened = (cell => {
+    const text = scriptCellOf(String(currentDocument().rows[0][JOINED_PLACES[place].field])).map(run => run.text ?? "").join("");
+    const from = text.indexOf(phrase);
+    assert.ok(from >= 0);
+    cell.focus();
+    setCellSelection(cell, from, from + phrase.length);
+    JOINED_PLACES[place].press(cell);
+    const value = document.querySelector(".tag-field .tag-field-input")?.value ?? null;
+    if (value !== null) asNew(cat);
+    assert.equal(document.querySelector(".tag-field"), null);
+    return value;
+  });
+  try { return opened(cellOf()); } finally {
+    writerControls().closeWriter();
+    document.activeElement?.blur();
+  }
+}
+
+const joinedTags = () => currentDocument().productionTags.map(tag => [tag.cat, tag.name]);
+
+for (const place of Object.keys(JOINED_PLACES)) {
+  for (const { label, phrase, glue, members } of JOINED_TAGS) {
+    test(`in a shared script the Tag field in ${place} tags words across ${label} as a script that is not shared does, in one Undo step`, async t => {
+      const { field } = JOINED_PLACES[place];
+      const { native, peer } = await joinedScript(t, field, glue, members);
+      const joined = structuredClone(currentDocument().rows), before = cellsOf(currentDocument());
+      const show = t.mock.method(notices, "show", () => {});
+      const opened = tagJoined(place, phrase, "gear");
+      await exchange(native, peer);
+      const shared = cellsOf(currentDocument()), sharedTags = joinedTags();
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "tagging shows no notice");
+      assert.deepEqual(cellsOf(peer.document()), shared);
+      if (opened !== null) {
+        assert.equal(native.commands.undo().kind, "written");
+        await exchange(native, peer);
+        assert.deepEqual(cellsOf(currentDocument()), before);
+        assert.deepEqual(joinedTags(), sharedTags, "Undo keeps the Production entry");
+        assert.equal(native.commands.undo().kind, "unchanged", "one Undo step");
+        assert.equal(native.commands.redo().kind, "written");
+        await exchange(native, peer);
+        assert.deepEqual(cellsOf(currentDocument()), shared);
+        assert.deepEqual(cellsOf(peer.document()), shared);
+      }
+      forceLeaveSharedSession();
+      adoptScript("", { rows: joined });
+      assert.equal(tagJoined(place, phrase, "gear"), opened, "the field opens in both or in neither");
+      assert.deepEqual(cellsOf(currentDocument()), shared);
+      assert.deepEqual(joinedTags(), sharedTags);
+      assert.equal(opened, phrase, "words across members open the field");
+    });
+  }
+}
+
 test("in a shared script a co-writer's edit to the same Audio words while the field is open writes nothing and says so; an edit elsewhere keeps both", async t => {
   const { native, peer } = await start(t, "", { rows: [{ id: "r1", audioText: "Grab the mugs here", visualText: "Wide" },
     { id: "r2", audioText: "Then", visualText: "Wide" }] });

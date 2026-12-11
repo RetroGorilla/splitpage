@@ -36,7 +36,7 @@ import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
-import { countPhraseMatches, tagEveryMention } from "../../features/tags/production-tags.ts";
+import { countPhraseMatches, tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
 import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { openTagField } from "../../features/tags/tag-field.ts";
@@ -1537,16 +1537,17 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (change) notices.show(TAG_REFUSAL_NOTICE[change], "warn");
       return;
     }
-    const caret = structureCaret(cell, true, true);
+    const caret = structureCaret(cell, true, true, true);
     if (!caret) return;
     let selected = caret;
-    if (!caret.range) {
+    const collapsed = caret.offset === caret.endOffset;
+    if (collapsed) {
       const word = tagWordAtCaret(scriptCellOf(caret.html ?? ""), caret.offset);
       if (word === "link") { notices.show(TAG_REFUSAL_NOTICE.link, "warn"); return; }
       if (!word || word === "tagged") { session.refuse(UNSUPPORTED); return; }
       setCellSelection(cell, word.from, word.to);
-      const picked = structureCaret(cell, true, true);
-      if (!picked?.range) {
+      const picked = structureCaret(cell, true, true, true);
+      if (!picked?.range && !picked?.joined) {
         const fresh = visualTextSurface.cell(caret.beat);
         if (fresh) visualTextSurface.place(fresh, caret.beat, caret.offset, caret.offset, false);
         return;
@@ -1554,16 +1555,22 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       selected = picked;
     }
     const { beat, offset, endOffset, html, range, backward } = selected;
-    if (!range) { session.refuse(UNSUPPORTED); return; }
+    // why: words across joined members are tagged as one through the joined-range write, as Tag all mentions does
+    const across = !range && selected.joined ? native.captureJoinedRange(beat, true, offset, endOffset) : null;
+    if (!range && !across) { session.refuse(UNSUPPORTED); return; }
     const model = scriptCellOf(html ?? "");
     const phrase = plainTagPhrase(projection(model).slice(offset, endOffset));
     if (!phrase || sliceCell(model, offset, endOffset).some(run => run.atom || run.marks.href)) {
       session.refuse(UNSUPPORTED);
       return;
     }
-    const unchanged = native.captureTextIdentity(range);
-    const liveSelection = () => unchanged?.() ? shownVisualSelection(native.resolveTextSelection(range), beat) : null;
-    const back = caret.range ? null : caret.before;
+    const unchanged = range && native.captureTextIdentity(range);
+    const liveSelection = () => {
+      const at = across?.locate();
+      if (across) return at ? { from: at.start, to: at.end } : null;
+      return range && unchanged?.() ? shownVisualSelection(native.resolveTextSelection(range), beat) : null;
+    };
+    const back = collapsed ? caret.before : null;
     const from = offset + phrase.lead, to = endOffset - phrase.trail;
     if (taggedSpanCovering(model, from, to)) { session.refuse(UNSUPPORTED); return; }
     const keepWords = keptTagAround(model, from, to);
@@ -1615,7 +1622,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       closeTagField(false);
       const completion = outcome === "rewrite" ? shown : null;
       const landing = labelFrom + (completion ?? words).length;
-      labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, backward ?? range);
+      if (range) {
+        labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, backward ?? range);
+        return true;
+      }
+      if (tagOneOccurrence({ rowId: beat, field: "visualText", words, cellText: projection(current), from: labelFrom, to: labelTo }, pick.cat, name)) {
+        const fresh = visualTextSurface.cell(beat), after = native.document().rows.find(row => row.id === beat)?.visualText;
+        const end = projection(scriptCellOf(after ?? "")).length;
+        if (fresh) visualTextSurface.place(fresh, beat, Math.min(landing, end), Math.min(landing, end), false);
+      }
       return true;
     };
     const viewedEntries = productionOwner().entries as (doc: ReturnType<typeof documentReader.current>) => ReturnType<ProductionIndexOwner["entries"]>;
