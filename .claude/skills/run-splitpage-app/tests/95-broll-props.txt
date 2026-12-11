@@ -110,6 +110,7 @@ expect prop('Drone kit').id === window.__droneId
 expect rec('bs1').props[0].name === 'Drone kit' && rec('bs1').props[0].id === window.__droneId
 jsclick #btn-broll
 wait metaProps('bs1') === 'Fishing nets, Drone kit'
+wait !document.getAnimations().some(function(a){ return a.playState === 'running' && a.effect && a.effect.target && a.effect.target.contains(row('bs5')); })
 
 # ---- 5. and the × takes a hand-added one off ------------------------------
 # (bs1 is open above it, so bs5's line is below the fold: into view first)
