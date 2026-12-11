@@ -4,6 +4,7 @@ import type { NativeRecordOutcome } from "../../adapters/collab/native/record-va
 import type { NativeTextRange } from "../../adapters/collab/native/text-commands.ts";
 import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/values.ts";
 import type { GalleryEdit } from "../../application/commands/gallery.ts";
+import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter } from "../../application/commands/comments.ts";
 import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
@@ -345,6 +346,7 @@ export function createNativeEditorRecords(
       resolve: (id: string, resolved: boolean) => run("edit", () => resolved
         ? commands.resolveComment({ comment: id }, { by: actor, at: new Date(now()).toISOString() })
         : commands.reopenComment({ comment: id })),
+      assign: (id: string, name: string | null) => run("edit", () => commands.setCommentAssignee(id, cappedText(name ?? "", ASSIGNEE_MAX))),
       remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))
     } satisfies CommentRecordWriter
   };

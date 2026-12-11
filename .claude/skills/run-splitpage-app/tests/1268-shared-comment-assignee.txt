@@ -1,0 +1,30 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.who=d=>d.comments[0].assignee||'';window.pick=name=>{const s=document.querySelector('.comment-assignee-select[data-id="c1"]');s.value=name;s.dispatchEvent(new Event('change',{bubbles:true}));return s.value};F.openFile(new File([JSON.stringify({schema:2,title:'Shared comment assignee',rows:[{id:'r1',audioText:'a<span class="cmt-anchor" data-cmt="c1">bc</span>d',visualText:''},{id:'r2',audioText:'Other',visualText:''}],people:[{id:'p1',name:'Bob'},{id:'p2',name:'Cara'}],comments:[{id:'c1',rowId:'r1',field:'audioText',anchorId:'c1',quotedText:'bc',author:'Ann',body:'note',createdAt:'2026-12-10T10:00:00.000Z',replies:[]}]})],'shared-comment-assignee.splitpage'))
+wait F.state().title === 'Shared comment assignee'
+eval S.enter()
+wait S.read().peer && agree()
+jsclick #btn-comments
+wait document.querySelector('.comment-assignee-select[data-id="c1"]') !== null
+expect document.querySelector('.comment-assignee-select[data-id="c1"]').disabled === false
+eval pick('Bob')
+wait who(S.read().app)==='Bob' && who(S.read().peer)==='Bob' && agree()
+wait document.querySelector('.comment-assignee-select[data-id="c1"]').value==='Bob'
+expect document.querySelectorAll('.toast.warn').length === 0
+eval S.nativePeer.type('r2',5,'!')
+wait S.read().app.rows[1].audioText==='Other!' && agree()
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait who(S.read().app)==='' && agree()
+expect S.read().app.rows[1].audioText==='Other!'
+wait document.querySelector('.comment-assignee-select[data-id="c1"]').value===''
+key ctrl KeyY
+wait who(S.read().app)==='Bob' && agree()
+eval S.nativePeer.hold('updates');pick('Cara')
+eval S.nativePeer.assignComment('c1','Dana').kind
+expect who(S.read().app)==='Cara' && who(S.read().peer)==='Dana'
+eval S.nativePeer.release('forward').length
+wait agree() && ['Cara','Dana'].includes(who(S.read().app))
+eval pick('')
+wait who(S.read().app)==='' && agree()
+expect S.read().app.rows[1].audioText==='Other!'

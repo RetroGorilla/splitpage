@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
-import { removeNativeComment, reopenNativeComment, resolveNativeComment } from "../../../../src/adapters/collab/native/comment-commands.ts";
+import { removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
@@ -60,6 +60,7 @@ function commands(doc: Y.Doc) {
     setCommentBody: () => setNativeCommentBody(script, COMMENT, AUTHOR, "new body"),
     resolveComment: () => resolveNativeComment(script, COMMENT, RESOLUTION),
     reopenComment: () => reopenNativeComment(script, REPLY),
+    setCommentAssignee: () => setNativeCommentAssignee(script, COMMENT.comment, "Bob"),
     removeComment: () => removeNativeComment(script, COMMENT),
     split: () => splitNativeRow(script, audioCaret),
     join: () => joinNativeRow(script, "B", "A", " "),
