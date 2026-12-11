@@ -142,7 +142,8 @@ test("a view that owns the screen hides the sheet toolbar and is drawn once whil
 test("a redraw of the same view tells it before the list is cleared; a switch to another view does not", (t) => {
   const f = fixture(t);
   const calls: string[] = [];
-  f.items.beforeRedraw = () => { calls.push("before:" + f.find(".sheet-list").childElementCount); };
+  const log = (entry: string): void => { calls.push(entry); };
+  f.items.beforeRedraw = () => { log("before:" + f.find(".sheet-list").childElementCount); };
   const shell = f.mount();
   assert.deepEqual(calls, [], "the first draw has nothing to redraw");
   shell.render();
@@ -152,6 +153,13 @@ test("a redraw of the same view tells it before the list is cleared; a switch to
   f.ids.production = "items";
   shell.render();
   assert.deepEqual(calls, ["before:1"]);
+
+  f.items.afterRedraw = () => { log("after"); };
+  const draw = f.items.render;
+  f.items.render = () => { throw new Error("redraw failed"); };
+  assert.throws(() => shell.render(), /redraw failed/);
+  f.items.render = draw;
+  assert.deepEqual(calls, ["before:1", "before:1", "after"], "the view hears the redraw is over even when it throws");
 });
 
 test("a render asked for during a press in the sheet waits for the press to end, so the click lands on the row pressed", async (t) => {

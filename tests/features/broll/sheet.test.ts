@@ -742,6 +742,48 @@ test("b-roll sheet in the workspace shell: a redraw that removes the focused box
   }
 });
 
+test("b-roll sheet in the workspace shell: a note whose shot moves to another group keeps its draft and focus, and one cut off by a failed redraw is saved", () => {
+  const f = fixture();
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  let failNext = false;
+  const view: WorkspaceView = {
+    ...f.view,
+    render: (list, ctx) => {
+      if (failNext) { failNext = false; throw new Error("redraw failed"); }
+      f.view.render(list, ctx as BrollSheetRenderContext);
+    }
+  };
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [view] });
+  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
+  try {
+    (f.q(host, '[data-group-by="location"]') as HTMLButtonElement).click();
+    box("gulls").focus();
+    f.type(box("gulls"), "Long lens");
+    box("gulls").setSelectionRange(2, 2);
+    f.stored("gulls").location = "Market";
+    shell.render();
+    const moved = box("gulls");
+    assert.equal(moved.closest("tr.srow")?.getAttribute("data-group"), "l:market");
+    assert.equal(win.document.activeElement, moved, "the box follows its shot into the new group");
+    assert.equal(moved.value, "Long lens");
+    assert.equal(moved.selectionStart, 2);
+    assert.equal(f.stored("gulls").notes, "Wide lens", "the draft is still the person's to finish");
+
+    f.type(moved, "Long lens, slow pan");
+    failNext = true;
+    assert.throws(() => shell.render(), /redraw failed/);
+    assert.equal(f.stored("gulls").notes, "Long lens, slow pan", "a draft the failed redraw cut off is saved, not left behind");
+    assert.equal(f.notices.shown.length, 0);
+    shell.render();
+    assert.equal(box("gulls").value, "Long lens, slow pan");
+    assert.equal(box("gulls").hasAttribute("data-unsaved"), false);
+  } finally {
+    shell.dispose();
+    host.remove();
+  }
+});
+
 test("b-roll sheet: a beat or scene filter keeps only the shots attached to those beats", () => {
   const f = fixture();
   const shown = (): string[] => [...new Set(f.rows().map(r => r.getAttribute("data-id") ?? ""))].sort();
