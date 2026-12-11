@@ -887,6 +887,68 @@ test("a rewrite inside a comment that runs past the tag keeps the comment over t
   assert.equal(currentDocument().rows[0].audioText, before);
 });
 
+const MEDIA = [["picture", '<img class="comment-img" data-blob="' + "cd".repeat(32) + '">'],
+  ["video", '<a class="video-embed-card" href="https://youtu.be/abc" target="_blank" rel="noopener"><span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtu.be</span></a>']];
+
+function mediaBox(field, html, media) {
+  const cell = changeFixture(field, html);
+  cell.focus();
+  cell.innerHTML = media + cell.innerHTML;
+  cell.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "" }));
+  undoOwner().flush();
+  undoOwner().breakCoalescing();
+  return cell;
+}
+
+const mediaIn = html => (html.match(/<img [^>]*>|<a class="video-embed-card".*?<\/a>/g) ?? []).join("");
+
+for (const [kind, media] of MEDIA) {
+  for (const field of ["visualText", "audioText"]) {
+    test(`Tag in a ${field} box with a ${kind} changes the tag's category in one undo step and leaves the ${kind} where it was`, () => {
+      const cell = mediaBox(field, "see " + tagSpan("gear", "Pentax K1000", "Pentax K1000") + " now", media);
+      const before = currentDocument().rows[0][field];
+      const held = mediaIn(before);
+      assert.ok(held, "the box holds the " + kind);
+      const known = items(), toasts = notice();
+      caret(cell, cell.querySelector(".tag-anchor").firstChild, 2);
+      cell.closest(".field-wrap").querySelector(".tb-tag").click();
+      assert.deepEqual(changeShown(), { cat: "gear", name: "Pentax K1000" });
+      const steps = undoOwner().sizes().undo;
+      document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
+      assert.equal(fieldShown(), false);
+      const changed = currentDocument().rows[0][field];
+      assert.equal(changed, before.replace('data-tag-cat="gear"', 'data-tag-cat="prop"'));
+      assert.ok(changed.startsWith(held), "the " + kind + " stays first in the box");
+      assert.equal(undoOwner().sizes().undo, steps + 1);
+      assert.equal(notice(), toasts, "a change shows no notice");
+      assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort());
+      const shown = document.querySelector(`#rows .${field === "visualText" ? "visual" : "audio"}-cell .cell-editable`);
+      assert.equal(shown.querySelectorAll("img, .video-embed-card").length, 1, "the box still shows the " + kind);
+      assert.equal(shown.querySelector(".tag-anchor").getAttribute("data-tag-cat"), "prop");
+      undoOwner().undo();
+      assert.equal(currentDocument().rows[0][field], before);
+      assert.deepEqual(items(), known, "undo takes the new item out again");
+      undoOwner().redo();
+      assert.equal(currentDocument().rows[0][field], changed);
+      assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort());
+    });
+  }
+
+  test(`in a box with a ${kind} changing a Music/SFX tag into Prop rewrites its words and keeps the ${kind}; one undo gives them back`, () => {
+    const cell = mediaBox("visualText", "hear " + tagSpan("sound", "rain on umbrella", "<em>Rain</em>") + " fall", media);
+    const before = currentDocument().rows[0].visualText;
+    caret(cell, cell.querySelector(".tag-anchor em").firstChild, 2);
+    cell.closest(".field-wrap").querySelector(".tb-tag").click();
+    document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
+    const changed = currentDocument().rows[0].visualText;
+    assert.equal(changed, before.slice(0, before.indexOf("hear ")) + 'hear <span class="tag-anchor" data-tag-cat="prop" data-tag-name="rain on umbrella" contenteditable="false"><em>rain on umbrella</em></span> fall');
+    undoOwner().undo();
+    assert.equal(currentDocument().rows[0].visualText, before);
+    undoOwner().redo();
+    assert.equal(currentDocument().rows[0].visualText, changed);
+  });
+}
+
 test("a change that would join a touching tag of the same item is greyed out and leaves the script as it was", () => {
   const cell = changeFixture("visualText", "see " + tagSpan("prop", "hat", "hat") + '<span class="cmt-anchor" data-cmt="c1">' + tagSpan("sound", "hat", "hat") + "</span> here");
   const before = currentDocument().rows[0].visualText;

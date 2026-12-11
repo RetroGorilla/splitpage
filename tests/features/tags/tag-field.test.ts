@@ -1059,7 +1059,12 @@ test("in the Writer's beats the change field greys out what the table's does, an
   }
 });
 
-test("Tag refuses to change a tag while a tag is open with Edit tag and in boxes with a picture or video", options, () => {
+const VIDEO_CARD = '<a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
+  '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>';
+const PICTURE_IMG = '<img class="comment-img" data-blob="' + "ab".repeat(32) + '">';
+const MEDIA_BOXES = [["picture", PICTURE_IMG + " " + MUGS_TAG], ["video", MUGS_TAG + " " + VIDEO_CARD]] as const;
+
+test("Tag refuses to change a tag while a tag is open with Edit tag", options, () => {
   const opened = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with ' +
     tagHtml("prop", "mugs", "mugs") + "</span> and " + tagHtml("prop", "cup", "cup"));
   try {
@@ -1074,18 +1079,56 @@ test("Tag refuses to change a tag while a tag is open with Edit tag and in boxes
   } finally {
     opened.control.dispose();
   }
-  const media = controller(MUGS_TAG + ' <a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
-    '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>');
+  assert.ok(TAG_REFUSAL_NOTICE["tag-editing"]);
+});
+
+for (const [kind, html] of MEDIA_BOXES) {
+  test(`in a box with a ${kind} Tag opens the change field and hands one change of the stored box to the document, with no notice`, options, () => {
+    const at = kind === "picture" ? 13 : 11;
+    for (const entry of ["caret, keys", "caret, button", "whole tag"] as const) {
+      const media = controller(html);
+      try {
+        const before = media.cell.innerHTML;
+        const tag = media.cell.querySelector(".tag-anchor") as HTMLElement;
+        media.cell.focus();
+        if (entry === "whole tag") select(tag.firstChild as Node, 0, 4); else caretAt(tag.firstChild as Node, 1);
+        const result = entry === "caret, keys" ? media.control.openWordAtCaret(media.cell) : entry === "caret, button" ? media.control.openAtCaret(media.cell, {}) : media.control.openField(media.cell);
+        assert.equal(result, null, entry);
+        assert.deepEqual(changeField(), { cat: "prop", name: "mugs" }, entry);
+        (win.document.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement).click();
+        assert.equal(win.document.querySelector(".tag-field"), null, entry);
+        const text = projection(rich.decode(rich.storedHtmlFromDom(before), { media: true }));
+        assert.deepEqual(media.labelChanges, [{
+          rowId: "r1", field: "visualText", text, span: { from: at, to: at + 4, depth: 0, id: "t:prop:mugs" }, cat: "gear", name: "mugs", completion: null
+        }], entry);
+        assert.equal(media.changes.length, 0, entry + ": no edit of the box's markup");
+        assert.deepEqual(media.shown, [], entry + ": a change shows no notice");
+        assert.equal(media.cell.innerHTML, before, entry);
+      } finally {
+        media.control.dispose();
+      }
+    }
+  });
+}
+
+test("a tag that runs on past a picture is greyed out for every other category and changes nothing", options, () => {
+  const media = controller('see <span class="tag-anchor" data-tag-cat="prop" data-tag-name="cup" contenteditable="false">cu</span>' + PICTURE_IMG +
+    '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="cup" contenteditable="false">p</span> now');
   try {
     media.cell.focus();
     caretAt((media.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
-    assert.equal(media.control.openAtCaret(media.cell, {}), "tag-media");
-    assert.equal(win.document.querySelector(".tag-field"), null);
-    assert.equal(media.changes.length, 0);
+    assert.equal(media.control.openAtCaret(media.cell, {}), null);
+    const others = Array.from(win.document.querySelectorAll<HTMLElement>(".tag-field-kind")).filter(button => button.getAttribute("data-tag-cat") !== "prop");
+    assert.ok(others.length > 0);
+    for (const button of others) {
+      assert.ok(button.classList.contains("is-blocked"));
+      assert.equal(button.title, "This would split the tag at the picture or video.");
+    }
+    (others[0] as HTMLElement).click();
+    assert.equal(media.labelChanges.length + media.changes.length, 0);
   } finally {
     media.control.dispose();
   }
-  for (const kind of ["tag-editing", "tag-media"] as const) assert.ok(TAG_REFUSAL_NOTICE[kind]);
 });
 
 test("in a shared script every entry on a tag opens the change field, and a pick hands one change to the shared command with no notice", options, () => {
@@ -1153,16 +1196,22 @@ test("in a shared script a change that rewrites the words sends the name, a stal
   } finally {
     h.control.dispose();
   }
-  const media = controller(MUGS_TAG + ' <a class="video-embed-card" href="https://www.youtube.com/watch?v=abc" target="_blank" rel="noopener">' +
-    '<span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtube.com</span></a>', 0, "visualText", true, () => true);
-  try {
-    media.cell.focus();
-    caretAt((media.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
-    assert.equal(media.control.openAtCaret(media.cell, {}), "tag-media");
-    assert.equal(win.document.querySelector(".tag-field"), null);
-    assert.equal(media.sharedChanges.length + media.refusals(), 0);
-  } finally {
-    media.control.dispose();
+  for (const [kind, html] of MEDIA_BOXES) {
+    const media = controller(html, 0, "visualText", true, () => true);
+    try {
+      media.cell.focus();
+      caretAt((media.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 1);
+      assert.equal(media.control.openAtCaret(media.cell, {}), null, kind);
+      assert.deepEqual(changeField(), { cat: "prop", name: "mugs" }, kind);
+      (win.document.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement).click();
+      const at = kind === "picture" ? 13 : 11;
+      assert.deepEqual(media.sharedChanges.map(({ change }) => [change.span, change.cat, change.completion]),
+        [[{ from: at, to: at + 4, depth: 0, id: "t:prop:mugs" }, "gear", null]], kind);
+      assert.equal(media.refusals() + media.changes.length + media.labelChanges.length, 0, kind);
+      assert.deepEqual(media.shown, [], kind);
+    } finally {
+      media.control.dispose();
+    }
   }
 });
 
