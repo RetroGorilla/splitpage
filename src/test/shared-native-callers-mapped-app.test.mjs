@@ -130,6 +130,7 @@ async function enter(t, { rows = source, people = [], sections = [], wordsPerMin
   const toastHost = document.getElementById("toast-host");
   if (renderNotices) toastHost.replaceChildren();
   const show = renderNotices ? t.mock.method(notices, "show") : t.mock.method(notices, "show", () => {});
+  const showAction = t.mock.method(notices, "showAction");
   let editRefused = false;
   const ports = { ...fixture.ports, common: { ...fixture.ports.common,
     edit: () => editRefused ? { allowed: false, reason: "Editing is paused." } : fixture.ports.common.edit()
@@ -180,7 +181,9 @@ async function enter(t, { rows = source, people = [], sections = [], wordsPerMin
     }
     return calls;
   };
-  return { native, peer, cell, place, root, writer, baseline, errors: fixture.errors, notices: readNotices,
+  const actions = () => showAction.mock.calls.map(call => call.arguments.slice(0, 3));
+  const runAction = index => { showAction.mock.calls[index].arguments[3](); };
+  return { native, peer, cell, place, root, writer, baseline, errors: fixture.errors, notices: readNotices, actions, runAction,
     beforeCommand: listener => commandSession.beforeCommand(listener), hold: () => commandSession.hold("test-held"),
     refuseEdit: () => { editRefused = true; return () => { editRefused = false; }; } };
 }
@@ -544,7 +547,6 @@ for (const command of ["delete", "cut"]) for (const route of ["keyboard", "menu"
         }
         assert.deepEqual(errors, []);
         assert.deepEqual(undoOwner().sizes(), standalone);
-        assert.equal(action.mock.callCount(), 0);
         assert.equal(calls, mode === "hold" ? 0 : 1);
         if (mode === "allowed") {
           assert.equal(document.body.classList.contains("has-scene-selection"), false);
@@ -556,18 +558,22 @@ for (const command of ["delete", "cut"]) for (const route of ["keyboard", "menu"
             assert.match(clipboard.get("text/plain"), /Other[\s\S]*Third/);
             assert.match(clipboard.get("text/html"), /Other[\s\S]*Third/);
           } else assert.equal(clipboard.size, 0);
-          assert.deepEqual(f.notices(), [[command === "cut" ? "2 beats cut." : "2 beats deleted.", "ok"]]);
+          assert.deepEqual(f.notices(), []);
+          assert.equal(action.mock.callCount(), 1);
+          const [message, tone, label, undo] = action.mock.calls[0].arguments;
+          assert.deepEqual([message, tone, label], [command === "cut" ? "2 beats cut." : "2 beats deleted.", "ok", "Undo"]);
           agree(f, ["abcdef"]);
           assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
           assert.deepEqual(f.peer.commands.undo(), { kind: "unchanged" });
-          history(document.body);
+          undo();
           agree(f, ["abcdef", "Other", "Third"]);
           assert.deepEqual(cells(app()), cells(before));
           history(document.body, true);
           agree(f, ["abcdef"]);
-          assert.equal(f.notices().length, 1);
+          assert.deepEqual(f.notices(), []);
           return;
         }
+        assert.equal(action.mock.callCount(), 0);
         assert.equal(document.body.classList.contains("has-scene-selection"), true);
         assert.equal(document.getElementById("scene-selection-style").textContent, selection);
         assert.deepEqual(app(), before);
@@ -622,7 +628,8 @@ test("Split: cutting a selected joined row copies and removes only its head", as
   assert.doesNotMatch(clipboard.get("text/plain"), /Third/);
   assert.doesNotMatch(clipboard.get("text/html"), /Third|Final/);
   agree(f, ["abcdef", "Third"]);
-  assert.deepEqual(f.notices(), [["1 beat cut.", "ok"]]);
+  assert.deepEqual(f.notices(), []);
+  assert.deepEqual(f.actions(), [["1 beat cut.", "ok", "Undo"]]);
   history(document.body);
   agree(f, ["abcdef", "Other Third"]);
   assert.deepEqual(app(), joined);
@@ -788,7 +795,8 @@ test("Split: Ctrl+A from a Split button makes Split the origin for keys after a 
   assert.deepEqual(selectedIds(), ["r1", "r3"]);
   assert.equal(key(document.body, "Delete"), true);
   agree(f, []);
-  assert.deepEqual(f.notices(), [["2 beats deleted.", "ok"]]);
+  assert.deepEqual(f.notices(), []);
+  assert.deepEqual(f.actions(), [["2 beats deleted.", "ok", "Undo"]]);
 });
 
 test("Split: a selected beat cut copies no paragraph break a peer's heading removal at admission took away", async t => {
@@ -877,45 +885,158 @@ test("Split: a selected beat cut copies a peer edit that arrives at admission", 
   agree(f, ["abcdef"]);
   history(document.body);
   agree(f, ["abcdef", "Other!", "Third"]);
-  assert.deepEqual(f.notices(), [["2 beats cut.", "ok"]]);
+  assert.deepEqual(f.notices(), []);
+  assert.deepEqual(f.actions(), [["2 beats cut.", "ok", "Undo"]]);
 });
 
+function asyncClipboard(t, outcome = "written") {
+  const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const item = Object.getOwnPropertyDescriptor(window, "ClipboardItem");
+  delete window.ClipboardItem;
+  const texts = [];
+  let finish = () => {};
+  const write = text => new Promise((resolve, reject) => {
+    texts.push(text);
+    finish = () => { if (outcome === "written") resolve(); else reject(new Error("denied")); };
+  });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: () => write(null), writeText: write } });
+  t.after(() => {
+    if (exec) Object.defineProperty(document, "execCommand", exec); else delete document.execCommand;
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete navigator.clipboard;
+    if (item) Object.defineProperty(window, "ClipboardItem", item);
+  });
+  return { texts, finish: async () => { finish(); await new Promise(resolve => setImmediate(resolve)); } };
+}
+
+function cutBeats(f, route) {
+  if (route === "keyboard") { assert.equal(key(document.body, "x", { ctrlKey: true }), true); return; }
+  f.cell("r2").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  document.querySelector('#scene-menu [data-scene-action="cut"]').click();
+}
+
 for (const route of ["keyboard", "menu"]) {
-  test(`Split: a selected beat cut through ${route} refuses before the async clipboard when copy is unavailable`, async t => {
+  test(`Split: a selected beat cut through ${route} writes the async clipboard and removes the beats when copy is unavailable`, async t => {
     const f = await enter(t);
-    const before = structuredClone(app()), native = f.native.encodeState();
-    const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
-    Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
-    let writes = 0;
-    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
-      write: () => { writes++; return Promise.resolve(); },
-      writeText: () => { writes++; return Promise.resolve(); }
-    } });
-    t.after(() => {
-      if (exec) Object.defineProperty(document, "execCommand", exec); else delete document.execCommand;
-      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete navigator.clipboard;
-    });
+    const before = structuredClone(app());
+    const clip = asyncClipboard(t);
     document.activeElement?.blur();
     selectBeats("r2", "r3");
     let calls = 0;
     const stop = f.beforeCommand(() => { calls++; return true; });
     try {
-      if (route === "keyboard") assert.equal(key(document.body, "x", { ctrlKey: true }), true);
-      else {
-        f.cell("r2").dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-        document.querySelector('#scene-menu [data-scene-action="cut"]').click();
-      }
-      await new Promise(resolve => setImmediate(resolve));
+      cutBeats(f, route);
+      assert.equal(clip.texts.length, 1);
+      assert.match(clip.texts[0], /Other[\s\S]*Third/);
+      agree(f, ["abcdef", "Other", "Third"]);
+      await clip.finish();
     } finally { stop(); }
-    assert.equal(writes, 0);
-    assert.equal(calls, 0);
-    assert.deepEqual(f.notices(), [warning]);
+    assert.equal(calls, 2);
+    assert.deepEqual(f.notices(), []);
+    assert.deepEqual(f.actions(), [["2 beats cut.", "ok", "Undo"]]);
+    assert.deepEqual(selectedIds(), []);
+    agree(f, ["abcdef"]);
+    assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+    assert.deepEqual(f.peer.commands.undo(), { kind: "unchanged" });
+    history(document.body);
+    agree(f, ["abcdef", "Other", "Third"]);
+    assert.deepEqual(cells(app()), cells(before));
+    history(document.body, true);
+    agree(f, ["abcdef"]);
+    assert.deepEqual(f.notices(), []);
+  });
+}
+
+test("Split: an async clipboard cut leaves the beats when a peer changes one before the write finishes", async t => {
+  const f = await enter(t);
+  const clip = asyncClipboard(t);
+  document.activeElement?.blur();
+  selectBeats("r2", "r3");
+  cutBeats(f, "keyboard");
+  delivery(f.native, "forward", ...packets(f.peer, () => edit(f.peer, "r2", 5, 5, "!")));
+  await clip.finish();
+  assert.doesNotMatch(clip.texts[0], /Other!/);
+  assert.deepEqual(f.notices(), [["2 beats copied but not cut, because someone changed them meanwhile.", "warn"]]);
+  assert.deepEqual(f.actions(), []);
+  assert.deepEqual(selectedIds(), ["r2", "r3"]);
+  agree(f, ["abcdef", "Other!", "Third"]);
+  assert.deepEqual(f.native.commands.undo(), { kind: "unchanged" });
+});
+
+test("Split: an async clipboard cut goes ahead past a peer edit to another beat, and its Undo keeps that edit", async t => {
+  const f = await enter(t);
+  const clip = asyncClipboard(t);
+  document.activeElement?.blur();
+  selectBeats("r2", "r3");
+  cutBeats(f, "menu");
+  delivery(f.native, "forward", ...packets(f.peer, () => edit(f.peer, "r1", 0, 0, "Y")));
+  await clip.finish();
+  assert.deepEqual(f.actions(), [["2 beats cut.", "ok", "Undo"]]);
+  agree(f, ["Yabcdef"]);
+  f.runAction(0);
+  agree(f, ["Yabcdef", "Other", "Third"]);
+  assert.deepEqual(f.notices(), []);
+});
+
+for (const mode of ["capability", "hold", "denied"]) {
+  test(`Split: an async clipboard cut changes nothing when ${mode === "denied" ? "the write is denied" : "the removal is refused, " + mode}`, async t => {
+    const f = await enter(t);
+    const before = structuredClone(app()), native = f.native.encodeState();
+    const clip = asyncClipboard(t, mode === "denied" ? "denied" : "written");
+    document.activeElement?.blur();
+    selectBeats("r2", "r3");
+    const release = mode === "capability" ? f.refuseEdit() : mode === "hold" ? f.hold() : () => {};
+    try {
+      cutBeats(f, "keyboard");
+      await clip.finish();
+    } finally { release(); }
+    assert.equal(clip.texts.length, mode === "denied" ? 1 : 0);
+    assert.deepEqual(f.notices(), [mode === "denied" ? ["Could not reach the clipboard.", "warn"] : warning]);
+    assert.deepEqual(f.actions(), []);
     assert.deepEqual(selectedIds(), ["r2", "r3"]);
     assert.deepEqual(app(), before);
     assert.deepEqual(f.native.encodeState(), native);
   });
 }
+
+test("Split: the shared delete notice's Undo refuses once a later local step is made, as standalone does", async t => {
+  const f = await enter(t);
+  document.activeElement?.blur();
+  selectBeats("r2", "r3");
+  assert.equal(key(document.body, "Delete"), true);
+  agree(f, ["abcdef"]);
+  assert.equal(input(f.place("r1", 0), "insertText", "X"), true);
+  f.runAction(0);
+  assert.deepEqual(f.notices(), [["Something else has changed since — Ctrl+Z undoes one step at a time.", "warn"]]);
+  agree(f, ["Xabcdef"]);
+  history(f.cell("r1"));
+  agree(f, ["abcdef"]);
+  history(f.cell("r1"));
+  agree(f, ["abcdef", "Other", "Third"]);
+});
+
+test("Split: the shared delete notice's Undo takes back only that removal past a peer edit and after undo and redo", async t => {
+  const f = await enter(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  assert.equal(key(document.body, "Delete"), true);
+  selectBeats("r3");
+  assert.equal(key(document.body, "Delete"), true);
+  agree(f, ["abcdef"]);
+  assert.deepEqual(f.actions(), [["1 beat deleted.", "ok", "Undo"], ["1 beat deleted.", "ok", "Undo"]]);
+  history(document.body);
+  agree(f, ["abcdef", "Third"]);
+  history(document.body, true);
+  agree(f, ["abcdef"]);
+  delivery(f.native, "forward", ...packets(f.peer, () => edit(f.peer, "r1", 0, 0, "Y")));
+  await Promise.resolve();
+  f.runAction(1);
+  agree(f, ["Yabcdef", "Third"]);
+  f.runAction(0);
+  agree(f, ["Yabcdef", "Other", "Third"]);
+  assert.deepEqual(f.notices(), []);
+});
 
 for (const order of ["at admission", "before the press"]) {
   test(`Split: a peer removal of one selected beat ${order} keeps the surviving beat selected`, async t => {
@@ -931,7 +1052,8 @@ for (const order of ["at admission", "before the press"]) {
       assert.equal(document.body.classList.contains("has-scene-selection"), true);
       assert.equal(key(document.body, "Delete"), true);
       agree(f, ["abcdef"]);
-      assert.deepEqual(f.notices(), [["1 beat deleted.", "ok"]]);
+      assert.deepEqual(f.notices(), []);
+      assert.deepEqual(f.actions(), [["1 beat deleted.", "ok", "Undo"]]);
     } else {
       let calls = 0;
       const stop = f.beforeCommand(() => {
@@ -948,7 +1070,8 @@ for (const order of ["at admission", "before the press"]) {
       assert.equal(document.body.classList.contains("has-scene-selection"), true);
       assert.equal(key(document.body, "Delete"), true);
       agree(f, ["abcdef"]);
-      assert.deepEqual(f.notices(), [warning, ["1 beat deleted.", "ok"]]);
+      assert.deepEqual(f.notices(), [warning]);
+      assert.deepEqual(f.actions(), [["1 beat deleted.", "ok", "Undo"]]);
     }
     history(document.body);
     agree(f, ["abcdef", "Other"]);
@@ -1002,7 +1125,10 @@ const nativeCallerWrites = new Map([
   ["status chip", () => assert.equal(app().rows[0].status, "ready")],
   ["Filmed", () => assert.equal(app().rows[0].status, "shot")],
   ["Filmed box", () => assert.equal(app().rows[0].status, "shot")],
-  ["read-time", () => assert.equal(app().rows[0].lengthSeconds, 42)]
+  ["read-time", () => assert.equal(app().rows[0].lengthSeconds, 42)],
+  ["rundown target", () => assert.equal(app().targetSeconds, 90)],
+  ["title target", () => assert.equal(app().targetSeconds, 120)],
+  ["title WPM", () => assert.equal(app().wordsPerMinute, 180)]
 ]);
 const listenerWarning = ["Held by the listener.", "warn"];
 

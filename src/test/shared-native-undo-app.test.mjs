@@ -23,6 +23,7 @@ import { mountNativeSharedInput } from "../bootstrap/wiring/native-shared-input.
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
+import { selectBeats } from "../features/clipboard/beat-select.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -1493,6 +1494,94 @@ for (const [route, move] of [
   await Promise.resolve();
   assert.deepEqual(rowOrder(), ["r1", "r3", "r2"]);
   assert.deepEqual(hook.read().peer, hook.read().app);
+});
+
+const twoScenes = () => [{ id: "s1", name: "One", firstSceneId: "r1" }, { id: "s2", name: "Two", firstSceneId: "r3" }];
+const sceneOrder = (doc = hook.read().app) => doc.rows.flatMap(row =>
+  [...(doc.sections ?? []).filter(scene => scene.firstSceneId === row.id).map(scene => "#" + scene.id), row.id]);
+const sceneMenu = (id, action) => () => document.querySelector('.section-header[data-section-id="' + id + '"] [data-section-action="' + action + '"]').click();
+
+function dragScene(source, destination, clientY) {
+  const grip = document.querySelector('.section-header[data-section-id="' + source + '"] .section-grip');
+  const target = document.querySelector('.section-header[data-section-id="' + destination + '"]');
+  const drag = (node, type) => node.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }));
+  drag(grip, "dragstart");
+  drag(target, "drop");
+}
+
+for (const [route, move, moved] of [
+  ["menu Up", sceneMenu("s2", "up"), ["#s2", "r3", "r4", "#s1", "r1", "r2"]],
+  ["menu Down", sceneMenu("s1", "down"), ["#s2", "r3", "r4", "#s1", "r1", "r2"]],
+  ["drag above", () => dragScene("s2", "s1", -1), ["#s2", "r3", "r4", "#s1", "r1", "r2"]],
+  ["drag below", () => dragScene("s1", "s2", 200), ["#s2", "r3", "r4", "#s1", "r1", "r2"]]
+]) test("Split: a scene " + route + " moves the heading and its beats as in standalone, in one native undo step", async t => {
+  adoptReplacement(migrateRows({ schema: 2, title: "Standalone scenes", rows: fourBeats(), sections: twoScenes() }));
+  move();
+  const standalone = documentReader.current();
+  assert.deepEqual(sceneOrder(standalone), moved);
+  const show = await enter(t, fourBeats(), undefined, twoScenes());
+  const original = hook.read().app;
+  move();
+  assert.deepEqual(sceneOrder(), moved);
+  assert.deepEqual(hook.read().app.sections, standalone.sections);
+  assert.deepEqual(hook.read().app.rows.map(row => [row.id, row.audioText, row.paragraphStart]),
+    standalone.rows.map(row => [row.id, row.audioText, row.paragraphStart]));
+  await Promise.resolve();
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  views.Split.caret(null, "r1", 0);
+  assert.equal(press(cell(), "z"), true);
+  assert.deepEqual(sceneOrder(), sceneOrder(original));
+  assert.equal(press(cell(), "y"), true);
+  assert.deepEqual(sceneOrder(), moved);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(show.mock.callCount(), 0);
+});
+
+test("Split: a scene move carries a co-writer's beat added before the press; one added at the same moment stays where it was added", async t => {
+  const show = await enter(t, fourBeats(), undefined, twoScenes());
+  assert.equal(hook.nativePeer.split("r4", 2).kind, "written");
+  await Promise.resolve();
+  const [added] = rowOrder().filter(id => !/^r\d$/.test(id));
+  assert.ok(added);
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.split("r3", 2).kind, "written");
+  sceneMenu("s2", "up")();
+  hook.nativePeer.deliver();
+  await Promise.resolve();
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  const order = sceneOrder(), [held] = rowOrder().filter(id => !/^r\d$/.test(id) && id !== added);
+  assert.ok(held);
+  assert.deepEqual(order, ["#s2", "r3", "r4", added, "#s1", "r1", "r2", held]);
+  assert.equal(show.mock.callCount(), 0);
+});
+
+test("Split: a scene move and a co-writer's beat move out of it keep the beat once on both copies", async t => {
+  const show = await enter(t, fourBeats(), undefined, twoScenes());
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.moveBeat("r4", { kind: "heading", id: "s2" }).kind, "written");
+  sceneMenu("s2", "up")();
+  hook.nativePeer.deliver();
+  await Promise.resolve();
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.deepEqual(sceneOrder().filter(id => id !== "r4"), ["#s2", "r3", "#s1", "r1", "r2"]);
+  assert.deepEqual(rowOrder().toSorted(), ["r1", "r2", "r3", "r4"]);
+  assert.equal(show.mock.callCount(), 0);
+});
+
+test("Split: a scene move refuses an unseen change to its destination and moves once the change is shown", async t => {
+  const show = await enter(t, fourBeats(), undefined, twoScenes());
+  assert.equal(hook.nativePeer.moveBeat("r4", { kind: "heading", id: "s2" }).kind, "written");
+  sceneMenu("s1", "down")();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+  await Promise.resolve();
+  assert.deepEqual(sceneOrder(), ["#s1", "r1", "r2", "r4", "#s2", "r3"]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  sceneMenu("s1", "down")();
+  assert.deepEqual(sceneOrder(), ["#s2", "r3", "#s1", "r1", "r2", "r4"]);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(show.mock.callCount(), 1);
 });
 
 test("Writer: Alt+Down with a cross-beat selection in standalone", t => {
@@ -3132,4 +3221,69 @@ test("Split: Ctrl+Shift+Z on a deletion a co-writer already made again changes n
   await Promise.resolve();
   assert.deepEqual(hook.read().app, hook.read().peer);
   assert.equal(app(), "Hel");
+});
+
+const MOVED_ON = ["Something else has changed since — Ctrl+Z undoes one step at a time.", "warn"];
+const shown = () => documentReader.current().rows.map(row => row.audioText);
+
+function deleteNotice(t, id = "r2") {
+  const action = t.mock.method(notices, "showAction");
+  document.activeElement?.blur();
+  selectBeats(id);
+  assert.equal(press(document.body, "Delete", { ctrlKey: false }), true);
+  assert.deepEqual(action.mock.calls.map(call => call.arguments.slice(0, 3)), [["1 beat deleted.", "ok", "Undo"]]);
+  action.mock.restore();
+  return action.mock.calls[0].arguments[3];
+}
+
+async function typeFirst(text) {
+  views.Split.caret(null, "r1", 0);
+  typeKeys(cell("r1"), text);
+  await flushed();
+}
+
+for (const later of ["another shared script", "the same shared script entered again"]) {
+  test(`Split: a shared delete notice's Undo clicked in ${later} warns and leaves its first step alone`, async t => {
+    await enter(t, twoBeats);
+    const undo = deleteNotice(t);
+    const snapshot = hook.snapshot();
+    assert.equal(hook.leave().ok, true);
+    const show = later === "another shared script" ? await enter(t, [{ id: "r1", audioText: "Other" }])
+      : t.mock.method(notices, "show", () => {});
+    if (later !== "another shared script") {
+      assert.deepEqual(await hook.enterFrom(snapshot), { ok: true });
+      t.after(cleanSession);
+    }
+    const before = app();
+    await typeFirst("X");
+    undo();
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
+    await Promise.resolve();
+    assert.deepEqual([app(), peer()], ["X" + before, "X" + before]);
+  });
+}
+
+test("Split: a shared delete notice's Undo clicked after leaving warns and leaves the standalone copy alone", async t => {
+  await enter(t, twoBeats);
+  const undo = deleteNotice(t);
+  assert.equal(hook.leave().ok, true);
+  const show = t.mock.method(notices, "show", () => {});
+  views.Split.caret(null, "r1", 0);
+  editSplitText(0, 0, "X");
+  undo();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
+  assert.deepEqual(shown(), ["XHello"]);
+});
+
+test("Split: a standalone delete notice's Undo clicked after sharing warns and leaves the shared script alone", async t => {
+  adoptReplacement(migrateRows({ schema: 2, title: "Native script", rows: structuredClone(twoBeats) }));
+  const undo = deleteNotice(t);
+  const show = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(cleanSession);
+  await typeFirst("X");
+  undo();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
+  await Promise.resolve();
+  assert.deepEqual([app(), peer()], ["XHello", "XHello"]);
 });

@@ -306,6 +306,44 @@ test("an empty redo ends the typing group and outcomes expose only immutable ent
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
+test("latest names the top undo step, which keeps its number through undo and redo", () => {
+  const { a, b } = fixture(), history = openNativeUndo(a);
+  try {
+    assert.equal(history.latest(), null);
+    assert.equal(typeNativeText(a, caret(a, "A", 0), "x", {}).kind, "written");
+    history.stopCapturing();
+    const first = history.latest();
+    assert.equal(typeof first, "number");
+    assert.equal(typeNativeText(a, caret(a, "A", 0), "y", {}).kind, "written");
+    const second = history.latest();
+    assert.notEqual(second, first);
+    assert.equal(history.undo().kind, "written");
+    assert.equal(history.latest(), first);
+    assert.deepEqual(history.redoStack, [second]);
+    assert.equal(history.redo().kind, "written");
+    assert.equal(history.latest(), second);
+    assert.deepEqual(history.undoStack, [first, second]);
+  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("entry numbers never repeat across histories, so one history's step never names another's", () => {
+  const first = fixture(), second = fixture();
+  const histories = [openNativeUndo(first.a), openNativeUndo(first.a), openNativeUndo(second.a)];
+  try {
+    const latest = histories.map((history, index) => {
+      const script = index === 2 ? second.a : first.a;
+      assert.equal(typeNativeText(script, caret(script, "A", 0), "x", {}).kind, "written");
+      for (const other of histories) other.stopCapturing();
+      return history.latest();
+    });
+    assert.equal(new Set(latest).size, 3);
+    assert.ok(latest.every(entry => typeof entry === "number"));
+  } finally {
+    for (const history of histories) history.destroy();
+    for (const { a, b } of [first, second]) { a.doc.destroy(); b.doc.destroy(); }
+  }
+});
+
 test("E3: bold undo and redo cross a split the undoer has not seen", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {

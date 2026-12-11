@@ -2,26 +2,48 @@ import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
+import type { DocumentSetting } from "../../../src/application/commands/document-settings.ts";
 import type { TargetPorts } from "../../../src/features/rundown/ports.ts";
 import { startTarget as mountOverlay, paintTargetOverlay } from "../../../src/features/rundown/target.ts";
 import { startTargetSection as mountTarget } from "../../../src/features/title/target-section.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeDocument, fakeEdits, fakeNotices } from "../fakes.ts";
 
-function setup(targetSeconds: number | null = null) {
+function setup(targetSeconds: number | null = null, shared = false) {
   document.body.innerHTML = '<div id="rundown-overlay"></div><div id="popover"></div>';
   const doc = migrateRows({ title: "Target", targetSeconds, rows: [{ id: "r1", visualText: "", audioText: "" }] }, fakeMigration().ports);
   const edits = fakeEdits();
   const notices = fakeNotices();
+  const settings: DocumentSetting[] = [];
   const ports: TargetPorts = {
     document: fakeDocument(doc).document,
     edits: edits.edits,
-    notices: notices.notices
+    notices: notices.notices,
+    documentSetting: setting => {
+      if (!shared) return null;
+      settings.push(setting);
+      return { changed: true, held: false };
+    }
   };
   const overlay = mountOverlay(ports);
   const section = mountTarget(ports);
-  return { edits, notices, owner: { ...section, dispose: () => { section.dispose(); overlay.dispose(); } } };
+  return { edits, notices, settings, owner: { ...section, dispose: () => { section.dispose(); overlay.dispose(); } } };
 }
+
+test("target: in a shared script the preset, the typed length and No target reach the native setting and run no standalone edit", () => {
+  const { edits, settings, owner } = setup(120, true);
+  const wrap = popover(owner.section.html());
+  owner.section.wire(wrap, () => {});
+  (wrap.querySelector('[data-target-seconds="60"]') as HTMLElement).click();
+  (wrap.querySelector("#target-input") as HTMLInputElement).value = "1:30";
+  (wrap.querySelector("#target-save") as HTMLElement).click();
+  (wrap.querySelector("#target-clear") as HTMLElement).click();
+  assert.deepEqual(settings, [
+    { field: "targetSeconds", value: 60 }, { field: "targetSeconds", value: 90 }, { field: "targetSeconds", value: null }
+  ]);
+  assert.deepEqual(edits.ran, []);
+  owner.dispose();
+});
 
 function popover(html: string): HTMLElement {
   const wrap = document.getElementById("popover") as HTMLElement;

@@ -15,6 +15,19 @@ export const WPM_MIN = 60;
 
 export const WPM_MAX = 400;
 
+export type DocumentSetting =
+  | { readonly field: "targetSeconds"; readonly value: number | null }
+  | { readonly field: "wordsPerMinute"; readonly value: number };
+
+export function targetLengthSetting(seconds: number | null | undefined): DocumentSetting {
+  return { field: "targetSeconds", value: seconds == null ? null : targetLengthOf({ targetSeconds: seconds }) };
+}
+
+export function wordsPerMinuteSetting(value: number): DocumentSetting | null {
+  const wpm = Math.round(value);
+  return isFinite(wpm) && wpm >= WPM_MIN && wpm <= WPM_MAX ? { field: "wordsPerMinute", value: wpm } : null;
+}
+
 export function targetLengthCommand(seconds: number | null | undefined): Command {
   const after = seconds == null ? null : targetLengthOf({ targetSeconds: seconds });
   return {
