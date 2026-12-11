@@ -904,6 +904,82 @@ test("the shared tag field rewrites the selected words to the picked item's name
   assert.equal(shownVisual(), "Grab the blue mug here");
 });
 
+const mentions = () => [
+  { id: "r1", audioText: "A cup", visualText: "Grab the cup here" },
+  { id: "r2", audioText: "the Cup and cups", visualText: "cup" }
+];
+const cellsOf = doc => doc.rows.map(row => [row.id, row.visualText, row.audioText]);
+
+function tagWithOthers() {
+  select(9, 12);
+  tagButton();
+  const all = document.querySelector(".tag-field-all");
+  assert.equal(all.hidden, false);
+  assert.match(all.textContent, /^Also tag the other 3 mentions of .cup.$/);
+  assert.match(document.querySelector(".tag-field-keys").textContent, /tag all 4/);
+  fieldKey("Enter", { shiftKey: true });
+  assert.equal(document.querySelector(".tag-field"), null);
+}
+
+test("Shift+Enter in the shared tag field tags the other mentions in both columns as a script that is not shared does, in one step only its author can undo", async t => {
+  tagPickMemory().lastCat = "prop";
+  t.after(() => { tagPickMemory().lastCat = "prop"; });
+  adoptScript("", { title: "Not shared", rows: mentions() });
+  tagWithOthers();
+  const unshared = cellsOf(currentDocument());
+  assert.equal(unshared.flat().join(" ").match(/data-tag-name="cup"/g)?.length, 4);
+  const { native, peer } = await start(t, "", { rows: mentions() });
+  const show = t.mock.method(notices, "show", () => {});
+  const before = cellsOf(currentDocument());
+  const updates = [];
+  const stop = native.subscribeLocalUpdates(bytes => updates.push(bytes));
+  tagWithOthers();
+  stop();
+  assert.equal(updates.length, 1);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "tagging shows no notice");
+  await exchange(native, peer);
+  assert.deepEqual(cellsOf(currentDocument()), unshared);
+  assert.deepEqual(currentDocument().productionTags.map(tag => [tag.cat, tag.name]), [["prop", "cup"]]);
+  assert.equal(peer.commands.undo().kind, "unchanged");
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(cellsOf(currentDocument()), before);
+  assert.deepEqual(currentDocument().productionTags.map(tag => [tag.cat, tag.name]), [["prop", "cup"]]);
+  assert.equal(native.commands.redo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(cellsOf(currentDocument()), unshared);
+});
+
+test("Shift+Enter in the shared tag field while a co-writer types in another mention keeps both edits on both copies, and Undo leaves the co-writer's", async t => {
+  tagPickMemory().lastCat = "prop";
+  t.after(() => { tagPickMemory().lastCat = "prop"; });
+  const { native, peer } = await start(t, "", { rows: mentions() });
+  const at = peer.commands.anchorText({ beat: "r2", cell: "narration" }, 0);
+  assert.equal(at.kind, "anchored");
+  assert.equal(peer.commands.typeText(at.range, "So ", {}).kind, "written");
+  tagWithOthers();
+  await exchange(native, peer);
+  const tagged = cellsOf(currentDocument());
+  assert.equal(tagged[1][2], 'So the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="cup" contenteditable="false">Cup</span> and cups');
+  assert.equal(tagged.flat().join(" ").match(/data-tag-name="cup"/g)?.length, 4);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(cellsOf(currentDocument()), [["r1", "Grab the cup here", "A cup"], ["r2", "cup", "So the Cup and cups"]]);
+});
+
+test("a selection around another tag offers no other mentions, in a shared script as in one that is not shared", async t => {
+  const visualText = "Grab the " + lamp("cup") + " and the cup";
+  for (const shared of [false, true]) {
+    if (shared) await start(t, visualText);
+    else adoptScript(visualText);
+    select(5, 12);
+    tagButton();
+    assert.equal(document.querySelector(".tag-field-all").hidden, true, shared ? "shared" : "not shared");
+    fieldKey("Escape");
+    assert.equal(document.querySelector(".tag-field"), null);
+  }
+});
+
 const MUG_COMMENT = { ...BLUE_MUG, ...COMMENTED };
 
 function unsharedRewrite(html, from, to) {

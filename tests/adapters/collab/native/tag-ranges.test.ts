@@ -215,6 +215,100 @@ for (const writerFirst of [true, false]) {
   });
 }
 
+function tagPhrase(copy: Copy, phrase: string, cat: string, name: string) {
+  const receipt = copy.captureTagMentions(copy.document().rows, phrase);
+  assert.ok(receipt);
+  return copy.commands.tagRanges(receipt, cat, name, { by: "Writer", at: "2026-12-11T10:00:00.000Z" });
+}
+
+for (const [label, rows, phrase, name, hits] of [
+  ["a phrase", ROWS, " lamp ", "Lamp", 5],
+  ["a ruled phrase with another name", [
+    { id: "R1", visualText: "a <strong>mug</strong> here", audioText: "the mug" },
+    { id: "R2", visualText: "Mug", audioText: "mugs" }
+  ], "mug", "Cup", 3]
+] as const) {
+  test(`tagging every mention of ${label} in both columns matches standalone in one update, and one Undo step gives the words back`, t => {
+    const [writer, peer] = pair(rows);
+    t.after(() => { writer.close(); peer.close(); });
+    const before = texts(writer), expected = standaloneTagged(before, phrase.trim(), "prop", name);
+    let outcome: ReturnType<typeof tagPhrase> | undefined;
+    const updates = updatesOf(writer, () => { outcome = tagPhrase(writer, phrase, "prop", name); });
+    assert.deepEqual(outcome, { kind: "written", hits });
+    assert.equal(updates.length, 1);
+    assert.deepEqual(texts(writer), expected);
+    assert.deepEqual(entries(writer).filter(entry => entry === "prop:" + name), ["prop:" + name]);
+    Y.applyUpdate(peer.ydoc, updates[0] as Uint8Array, "peer");
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(writer.commands.undo().kind, "written");
+    assert.deepEqual(texts(writer), before);
+    assert.equal(writer.commands.undo().kind, "unchanged");
+    assert.equal(writer.commands.redo().kind, "written");
+    assert.deepEqual(texts(writer), expected);
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+  });
+}
+
+test("a phrase split by a picture counts once and is tagged around the picture, in either column, in one Undo step", t => {
+  const sha256 = "a".repeat(64);
+  const image = '<img class="comment-img" data-blob="' + sha256 + '" data-w="10" data-h="10" data-mime="image/png">';
+  const [writer, peer] = pair([{ id: "R1", visualText: "red cup", audioText: "a red cup" }]);
+  t.after(() => { writer.close(); peer.close(); });
+  for (const [cell, at] of [["visual", 4], ["narration", 6]] as const) {
+    assert.equal(writer.commands.replaceText(noticeRange(writer, "R1", cell, at), [
+      { atom: "image", ref: { sha256, width: 10, height: 10, mime: "image/png" }, text: "", marks: {} }
+    ]).kind, "written");
+  }
+  const before = texts(writer);
+  assert.deepEqual(before, [["R1", "red " + image + "cup", "a red " + image + "cup"]]);
+  assert.deepEqual(tagPhrase(writer, "red cup", "prop", "red cup"), { kind: "written", hits: 2 });
+  const labelled = tag("prop", "red cup", "red ") + image + tag("prop", "red cup", "cup");
+  assert.deepEqual(texts(writer), [["R1", labelled, "a " + labelled]]);
+  noticeDeliver(writer, peer);
+  assert.deepEqual(peer.document(), writer.document());
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual(texts(writer), before);
+});
+
+test("a phrase with no mention left, or no words, writes nothing", t => {
+  const [writer] = pair(ROWS);
+  t.after(() => writer.close());
+  const before = writer.document();
+  for (const phrase of ["", "   ", 7 as unknown as string]) assert.equal(writer.captureTagMentions(before.rows, phrase), null);
+  assert.deepEqual(tagPhrase(writer, "lantern", "prop", "Lantern"), { kind: "unchanged" });
+  assert.deepEqual(writer.document(), before);
+  assert.equal(writer.commands.undo().kind, "unchanged");
+});
+
+for (const writerFirst of [true, false]) {
+  test("tagging every mention of a phrase while a co-writer types inside one mention skips it, keeps both edits and converges, " +
+    (writerFirst ? "writer" : "co-writer") + " delivered first", t => {
+    const [writer, peer] = pair(ROWS);
+    t.after(() => { writer.close(); peer.close(); });
+    const receipt = writer.captureTagMentions(writer.document().rows, "lamp");
+    assert.ok(receipt);
+    assert.equal(peer.commands.typeText(noticeRange(peer, "R1", "narration", 6), "X", {}).kind, "written");
+    noticeDeliver(peer, writer);
+    assert.deepEqual(writer.commands.tagRanges(receipt, "prop", "Lamp"), { kind: "written", hits: 4 });
+    const later = peer.commands.typeText(noticeRange(peer, "R3", "narration", 0), "A ", {});
+    assert.equal(later.kind, "written");
+    if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
+    assert.deepEqual(peer.document(), writer.document());
+    const [r1, , r3] = texts(writer);
+    assert.equal(r1?.[2], "The laXmp glows");
+    assert.equal(r3?.[2], "A " + tag("prop", "Lamp", "lamp"));
+    assert.equal(writer.commands.undo().kind, "written");
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.deepEqual(texts(writer).map(([, visual, audio]) => [visual, audio]), [
+      ["a lamp, a Lamp and " + tag("prop", "Lamp", "lamp"), "The laXmp glows"],
+      ["lamps and " + shownLink("lamp"), "No light. Then lamp."],
+      ["Wide", "A lamp"]
+    ]);
+  });
+}
+
 const UNTAG_ROWS: Row[] = [
   { id: "R1", visualText: tag("prop", "Rope", "the " + tag("prop", "Lamp", "Lamp")) + " and " + tag("prop", "lamp", "old " + tag("prop", "Case", "case")),
     audioText: "A " + tag("prop", "Lamp", "Lamp") + " hums." },

@@ -17,14 +17,14 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { breakLine, deleteRange, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
-import { cellLength, cleanText, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
+import { cellLength, cleanText, holdsMedia, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
-import { isBlankTagName } from "../../core/production/tags.ts";
+import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagPickOutcome } from "../../core/production/tag-field.ts";
 import { nameRunAround, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
@@ -36,6 +36,7 @@ import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
+import { countPhraseMatches, tagEveryMention } from "../../features/tags/production-tags.ts";
 import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { openTagField } from "../../features/tags/tag-field.ts";
@@ -1507,6 +1508,26 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     return "would change the " + (tagCategory(tag?.cat)?.label ?? "") + (around ? " around it" : " inside it");
   }
 
+  function otherMentions(model: readonly Run[], words: string, from: number, to: number): number {
+    const media = holdsMedia(model);
+    const counted = tagOccurrences(model, words).some(span => span.from >= from && span.to <= to && (media || span.from === from));
+    return Math.max(0, countPhraseMatches(words) - (counted ? 1 : 0));
+  }
+
+  // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
+  function nameTooLong(cat: TagFieldPick["cat"], words: string, shown: string): boolean {
+    if (!isRuledTagCategory(cat) || Array.from(words).length <= 80 || tagPickOutcome(cappedText(words, 80), cat, shown) === "rewrite") return false;
+    notices.show("That is too long to be a tag's name.", "warn");
+    return true;
+  }
+
+  function applyEverywhere(pick: TagFieldPick, name: string, words: string): boolean {
+    if (nameTooLong(pick.cat, words, registryEntryOf(native.document(), pick.cat, name)?.name || name)) return false;
+    closeTagField(false);
+    tagEveryMention(words, pick.cat, name);
+    return true;
+  }
+
   function pickVisualTag(cell: HTMLElement): void {
     closeTagField(false);
     typedTag.cancel();
@@ -1571,11 +1592,12 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const live = liveSelection();
       if (live) visualTextSurface.place(fresh, beat, backward ? live.to : live.from, backward ? live.from : live.to, false);
     };
-    const apply = (pick: TagFieldPick): boolean => {
+    const apply = (pick: TagFieldPick, all: boolean): boolean => {
       const name = cappedText(pick.name, 80);
       if (isBlankTagName(name)) { notices.show("Give the label a name first.", "warn"); return false; }
       const refusal = admissionRefusal();
       if (refusal) { closeTagField(false); refuseCommand(refusal); return false; }
+      if (all) return applyEverywhere(pick, name, phrase.text);
       const live = liveSelection(), shownHtml = native.document().rows.find(row => row.id === beat)?.visualText;
       const current = shownHtml === undefined ? null : scriptCellOf(shownHtml);
       const start = live ? Math.min(live.from, live.to) + phrase.lead : 0, end = live ? Math.max(live.from, live.to) - phrase.trail : 0;
@@ -1589,11 +1611,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const labelFrom = run ? run.from : start, labelTo = run ? run.to : end;
       const words = projection(current).slice(labelFrom, labelTo);
       const outcome = tagPickOutcome(words, pick.cat, shown);
-      // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
-      if (isRuledTagCategory(pick.cat) && Array.from(words).length > 80 && tagPickOutcome(cappedText(words, 80), pick.cat, shown) !== "rewrite") {
-        notices.show("That is too long to be a tag's name.", "warn");
-        return false;
-      }
+      if (nameTooLong(pick.cat, words, shown)) return false;
       closeTagField(false);
       const completion = outcome === "rewrite" ? shown : null;
       const landing = labelFrom + (completion ?? words).length;
@@ -1608,7 +1626,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       memory: tagPickMemory(),
       clock: now
     }, {
-      words: phrase.text, others: 0, inside: null, keepWords, wordsFor,
+      words: phrase.text, others: keepWords ? 0 : otherMentions(model, phrase.text, from, to), inside: null, keepWords, wordsFor,
       anchor: () => (saved.startContainer.isConnected ? saved : marked())?.getBoundingClientRect() ?? null
     });
     if (!handle) return;

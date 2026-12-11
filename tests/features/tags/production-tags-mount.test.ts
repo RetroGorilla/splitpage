@@ -16,6 +16,8 @@ import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { createEffectScheduler } from "../../../src/application/session/effects.ts";
 import { fakeClock } from "../../application/session-fakes.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
+import { RECORD_CHANGED } from "../../../src/application/commands/shared-records.ts";
+import type { RegistryEditor } from "../../../src/application/commands/registry-editor.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -91,6 +93,21 @@ test("in a shared script, tagging words as a differently named Prop is refused a
       assert.deepEqual([h.edits.ran, shared.undo], [[], []]);
     } finally { mounted.dispose(); shared.session.dispose(); }
   }
+});
+
+test("in a native shared script, tagging every mention goes through the shared editor under the item's spelling, with no standalone edit", () => {
+  const h = fixture();
+  const doc = migrateRows({ rows: [{ id: "R1", audioText: "the blue mug" }], productionTags: [{ id: "t1", cat: "prop", name: "Blue Mug" }] }, h.migration.ports);
+  const calls: unknown[] = [];
+  const native = { tagPhraseMentions: (phrase: string, tag: unknown) => { calls.push([phrase, tag]); return { run: RECORD_CHANGED, hits: 2 }; } };
+  const mounted = startProductionTags({ ...h.ports, document: fakeDocument(doc).document,
+    shared: { ...fakeStandaloneRecords(), native: () => native as unknown as RegistryEditor } });
+  try {
+    assert.equal(tagEveryMention(" blue mug ", "prop", "blue mug"), 2);
+    assert.deepEqual(calls, [["blue mug", { cat: "prop", name: "Blue Mug" }]]);
+    assert.deepEqual(h.edits.ran, []);
+    assert.deepEqual(h.notices.shown, []);
+  } finally { mounted.dispose(); }
 });
 
 test("production tags mount with fake ports and keep reader identity, edit commands and refresh jobs", () => {

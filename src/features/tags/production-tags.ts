@@ -709,6 +709,11 @@ function occurrenceFieldHtml(doc: DocumentView | null, target: Pick<TagOccurrenc
 }
 
 export function tagEveryMention(phrase: string, cat: string, name: string): number {
+  const native = recordEdits?.shared.native?.();
+  if (native) {
+    const spelling = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
+    return native.tagPhraseMentions(String(phrase || "").trim(), { cat: cat, name: spelling }).hits;
+  }
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return 0;
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   const n = (readSession as NonNullable<typeof readSession>)(function (doc) { return allOccurrencesTagged(doc, phrase, cat, name).hits; });
