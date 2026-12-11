@@ -3,16 +3,23 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
-## Unreleased
+## 0.8.0 — 2026-12-10
 
-Cast, Prop, Gear and Location tags now keep the script's words equal to the
+This release adds Packaging, a step after Post for choosing a video's
+thumbnail and title. Cast, Prop, Gear and Location tags now keep the script's words equal to the
 item's name, and renaming or merging an item rewrites every mention in one
 undo step. Tagging uses one small field that suggests items, typing a tag
 symbol opens a list of that category's items, and the formatting toolbar sits
 by the cursor. Pasting from Google Docs, Word, spreadsheets and web pages keeps
 lists, headings and tables in shape. Many saving, desktop, shared-script,
-export, Writer and teleprompter bugs are fixed. The relay is unchanged from
-0.7.0.
+export, Writer and teleprompter bugs are fixed. The relay's own code is
+unchanged from 0.7.0; a relay rebuilt from this release serves the new app.
+
+### Added
+- **Packaging** is a new step after Post for choosing a video's thumbnail and
+  title. Add up to ten thumbnails, mark them up with notes, write titles, try
+  them together in a feed preview and keep the pairs you like. It works in
+  shared scripts too. On phones, open it from the command menu.
 
 ### Changed
 - For **Cast**, **Prop**, **Gear** and **Location**, the tagged words in the

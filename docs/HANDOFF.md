@@ -2,7 +2,7 @@
 
 Written 2026-08-28, condensed 2026-09-15. For whoever (or whatever) picks this up next.
 
-**Current status:** Splitpage [0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0) is dated 2026-12-02. Start with [ROADMAP.md](ROADMAP.md) and the issue's latest owner decisions. Historical checks below apply to their named commits.
+**Current status:** Splitpage [0.8.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.8.0) is dated 2026-12-10. Start with [ROADMAP.md](ROADMAP.md) and the issue's latest owner decisions. Historical checks below apply to their named commits.
 
 `docs/help.md` is the **user-facing** doc — what the features are and how to
 use them, and the file `build.mjs` renders into the in-app Help page. Read it

@@ -1,10 +1,10 @@
 # Roadmap
 
-Release 0.7.0 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
+Release 0.8.0 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
 
 ## Current release
 
-Splitpage **0.7.0**, dated **2026-12-02** ([v0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0)), adds the Write, Split, Production and Post views with a full-width Production and Post workspace, the Beat sidekick, file paths and links on production items, and rich editing in shared scripts, plus a batch of import, export, title and gallery fixes. The relay is unchanged. The previous release was [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0) on 2026-11-30, which added relay accounts, roles and **Saved to server**; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) on 2026-11-27.
+Splitpage **0.8.0**, dated **2026-12-10** ([v0.8.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.8.0)), adds the Packaging step for thumbnails and titles, tags whose script words equal the item's name, the Tag field, the typed tag list and the caret toolbar, and cleaner pasting from Google Docs, Word, spreadsheets and web pages, plus a large batch of saving, desktop, shared-script, export, Writer and teleprompter fixes. The relay's own code is unchanged. The previous release was [0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0) on 2026-12-02, which added the Write, Split, Production and Post views and rich editing in shared scripts; [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0) on 2026-11-30 added relay accounts, roles and **Saved to server**; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) on 2026-11-27.
 
 The old plans used “3.x”, “4.0” and “4.1” as milestone names. See the remote tags and [releases](https://github.com/RetroGorilla/splitpage/releases) for shipped versions.
 
@@ -105,6 +105,21 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 | Imports and exports: Word wrapped text, tracked insertions and header aliases, tab-separated columns, CSV formula guard. | #1874, #1875, #1877, #1879 |
 | Editing fixes: undo from a focused script button, comment draft kept on backdrop click, phone Writer without Comments, tour above New Tab, Present beat count, zero-length rundown, reading speed and target validation, merged item notes, B-roll Delete from list, media detection from decoded runs. | #1893, #1881, #1883, #1892, #1905, #1909, #1886, #1882, #1911, #1880, #1916 |
 | Tooling: Settings suite flake, dependency batch, performance record, CI test weights and batched CI gate cases. | #1871, #1925, #1924, #1941, #1957 |
+
+## Ships in 0.8.0
+
+| Work | Evidence |
+| --- | --- |
+| Packaging after Post: thumbnails with markup layers, titles, a feed preview and kept pairs, in local and shared scripts. | #2135, #2137, #2138, #2142, #2143 |
+| Cast, Prop, Gear and Location words equal the item's name: tagging, pasting, renaming and merging rewrite the mentions, in local and shared scripts. | #2010, #2019, #2028, #2046, #2059, #2065, #2067, #2068, #2075, #1979 |
+| The Tag field with item suggestions, the typed tag list, Tag on a tagged word to change its category, Edit tag in shared scripts, and the formatting toolbar by the caret. | #2085, #2088, #2091, #2092, #2093, #2094, #2097, #2098, #2099, #2077, #2126, #2130, #2134, #2136 |
+| Pasting from Google Docs, Word, spreadsheets and web pages keeps headings, lists, numbering and tables and leaves out review comments, page backgrounds and stray lines. | #1995, #2002, #2003, #2050, #2052, #2053, #2054, #2066 |
+| Saving and files: a first Save kept apart from a replacement script, a provisional picked file, the save queue after a failed Save As, Windows file locks, unreadable files reported on Open and Resume. | #1968, #1970, #1971, #2013, #2016, #2024, #2026, #2031 |
+| Desktop: recovered drafts as unsaved copies, files opened during startup, unreadable files at restart, update checks that give up instead of hanging, Electron 45.6.1. | #1988, #1989, #2020, #2035, #2037, #2038, #2039, #2062, #2073 |
+| Shared scripts: titles, spelling suggestions, add forms and open scene names kept through repaints, version-naming link setting, guests asking again, malformed marks kept readable, a notice when the local copy stops. | #1969, #1983, #1984, #1987, #1997, #2008, #2009, #2014, #2015, #2017, #2022, #2036, #2083 |
+| Imports and exports: Word sound cues and stage directions, Markdown round trips and escaping, export dialog counts, comment numbers in print, history snapshot dates, merge review detail. | #1972, #1973, #1974, #1977, #1978, #1980, #1998, #1999, #2000, #2006, #2027, #2029, #2030, #2078 |
+| Editing and views: Find in the top bar, title undo and placeholder, Writer caret, labels and beat menu, teleprompter place and beat mode, rundown focus and snippets, gallery and annotator fixes, sheet bulk-action counts, side-panel width, Esc, zoom slider, settings import. | #1964, #1965, #1975, #1981, #1982, #1985, #1986, #1990, #1991, #1993, #1994, #1996, #2001, #2004, #2005, #2007, #2011, #2021, #2023, #2025, #2032, #2033, #2034, #2040, #2042, #2043, #2044, #2045, #2047, #2048, #2049, #2051, #2057, #2058, #2076, #2079, #2080, #2081, #2082 |
+| Documentation, tests and tooling: shorter user guide and README, release notes taken from the changelog, nightly desktop smoke on Windows, dependency updates, performance records, steadier suites and refreshed collaboration mutants. | #2018, #2056, #2061, #2063, #2070, #2072, #2074, #2086, #2087, #2089, #2095, #2096, #2127, #2128, #2141, #2144, #2145 |
 
 ## Parked and manual checks
 
