@@ -1778,7 +1778,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const at = doc.rows.findIndex(row => row.id === caret.beat);
     const lower = doc.rows[at + (direction === 1 ? 1 : 0)];
     const upper = doc.rows[at + (direction === -1 ? -1 : 0)];
-    if (!upper || !lower || sceneBeforeBeat(doc, lower.id)) { session.refuse(UNSUPPORTED); return; }
+    const scene = lower && sceneBeforeBeat(doc, lower.id);
+    if (scene && caret.surface === writerNarration) {
+      const own = direction === -1 ? lower : upper;
+      if (!own || caret.offset !== (direction === -1 ? 0 : cellLength(scriptCellOf(own.audioText)))) { session.refuse(STALE); return; }
+      const point = headingPos(scene.id, direction === -1 ? scene.name.length : 0);
+      writerControls()?.writerFlowControl()?.place({ anchor: point, head: point });
+      return;
+    }
+    if (!upper || !lower || scene) { session.refuse(UNSUPPORTED); return; }
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
     if (caret.offset !== (direction === -1 ? 0 : length)) { session.refuse(STALE); return; }
