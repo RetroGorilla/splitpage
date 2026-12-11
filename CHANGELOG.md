@@ -3,6 +3,14 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## Unreleased
+
+### Fixed
+- A note being typed on the Production B-roll sheet is no longer saved early,
+  and the box no longer loses the keyboard, when the sheet redraws, for
+  example after a co-writer's edit. The same holds for the sheet's add-shot
+  box.
+
 ## 0.8.0 — 2026-12-10
 
 This release adds Packaging, a step after Post for choosing a video's
