@@ -2,7 +2,7 @@ import type { SharedOperation } from "../../core/collab/operations.ts";
 import type { SharedCommandDescription } from "../../core/collab/undo-record.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
-import type { FlowSelectionPair } from "../../core/flow/flow.ts";
+import type { FlowRange, FlowSelectionPair } from "../../core/flow/flow.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } from "./change-set.ts";
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
@@ -53,7 +53,7 @@ export type DocumentStructureIntent =
   | { readonly kind: "add-heading"; readonly id: string; readonly beat: string; readonly name: string }
   | { readonly kind: "rename-heading"; readonly id: string; readonly name: string }
   | { readonly kind: "move-heading"; readonly id: string; readonly target: string; readonly after: boolean }
-  | { readonly kind: "join-beats"; readonly id: string }
+  | { readonly kind: "join-beats"; readonly id: string; readonly selection: FlowRange | null }
   | { readonly kind: "move-beat"; readonly id: string; readonly target: string; readonly after: boolean; readonly intoScene?: string }
   | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 };
 

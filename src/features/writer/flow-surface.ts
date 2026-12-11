@@ -490,7 +490,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function join(lower: string | undefined, before: FlowRange | null): void {
-    if (lower) apply("join", doc => joinWithPrevious(doc, lower, ports.flow), before, true, { kind: "join-beats", id: lower });
+    if (lower) apply("join", doc => joinWithPrevious(doc, lower, ports.flow), before, true, { kind: "join-beats", id: lower, selection: before });
   }
 
   function repairOrphans(edited?: HTMLElement | null): boolean {

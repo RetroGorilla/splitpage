@@ -133,6 +133,22 @@ const ACTIONS = [
   { name: "Alt+Backspace inside the first beat", run: () => { place("r1", 3); keydown(root(), "Backspace", { altKey: true }); } }
 ];
 
+function history(steps) {
+  const state = () => ({ doc: shape(app()), caret: caret() });
+  const states = [state()];
+  for (const step of steps) { step(); states.push(state()); }
+  const undone = [], redone = [];
+  steps.forEach(() => { undoKey(); undone.push(state()); });
+  steps.forEach(() => { undoKey(true); redone.push(state()); });
+  return { states, undone, redone };
+}
+
+function select(id, anchor, head) {
+  root().focus();
+  writerControls().writerFlowControl().place({ anchor: beatPos(id, anchor), head: beatPos(id, head) });
+  document.dispatchEvent(new window.Event("selectionchange"));
+}
+
 function standalone(source, run) {
   const writer = writerControls();
   writer.closeWriter();
@@ -317,3 +333,52 @@ test("Writer: Join Back refuses an unseen beat inserted between the two beats, t
   assert.deepEqual(f.notices(), [WARNING]);
   land(f);
 });
+
+const GROUPS = [
+  ["", "Charlie"], ["Bravo", ""],
+  ["", "Charlie", "Delta"], ["Bravo", "", "Delta"], ["Bravo", "Charlie", ""],
+  ["", "Charlie", "Delta", "Echo"], ["Bravo", "", "Delta", "Echo"], ["Bravo", "Charlie", "Delta", ""]
+];
+
+for (const texts of GROUPS) {
+  test(`Writer: a joined group ${JSON.stringify(texts)} joins into the beat above and takes the beat below as in standalone`, async t => {
+    const source = { schema: 2, title: "Groups", paragraphsDecided: true, rows: [
+      { id: "a", audioText: "Alpha", visualText: "Wide" },
+      ...texts.map((text, at) => ({ id: "g" + (at + 1), audioText: text, visualText: "Shot " + (at + 1) })),
+      { id: "z", audioText: "Omega", visualText: "End" }
+    ] };
+    const steps = [...texts.slice(1).map((_, at) => () => menuJoin("g" + (at + 2), "back")), () => menuJoin("g1", "back"), () => menuJoin("z", "back")];
+    let solo;
+    const shown = standalone(source, () => { solo = history(steps); });
+    assert.deepEqual(solo.states.at(-1).doc.rows.map(row => row.audioText), ["Alpha " + texts.filter(Boolean).join(" ") + " Omega"]);
+    const f = await enter(t, source);
+    const shared = history(steps);
+    assert.deepEqual(shared.states, solo.states);
+    assert.deepEqual(shared.undone, solo.undone);
+    assert.deepEqual(shared.redone, solo.redone);
+    assert.deepEqual(f.notices(), shown.notices);
+    await agree(f);
+    land(f);
+  });
+}
+
+const SIMPLE = { schema: 2, title: "Selections", paragraphsDecided: true, rows: [
+  { id: "r1", audioText: "Alpha" }, { id: "r2", audioText: "Bravo" }, { id: "r3", audioText: "Gamma" }
+] };
+
+for (const [name, join] of [["Join Back", () => menuJoin("r2", "back")], ["Join Next", () => menuJoin("r2", "next")],
+  ["Alt+Backspace", () => keydown(root(), "Backspace", { altKey: true })]]) {
+  for (const [direction, from, to] of [["forward", 2, 4], ["backward", 4, 2]]) {
+    test(`Writer: ${name} with a ${direction} selection restores that selection on Undo and the seam on Redo, as in standalone`, async t => {
+      const steps = [() => { select("r2", from, to); join(); }];
+      let solo;
+      standalone(SIMPLE, () => { solo = history(steps); });
+      assert.deepEqual(solo.undone[0].caret, ["beat", "r2", from, to]);
+      const f = await enter(t, SIMPLE);
+      const shared = history(steps);
+      assert.deepEqual(shared, solo);
+      await agree(f);
+      land(f);
+    });
+  }
+}

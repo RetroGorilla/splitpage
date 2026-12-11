@@ -10,7 +10,7 @@ import type { SceneDocument } from "../../core/document/scenes.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
 import { joinWithPrevious } from "../../core/flow/flow.ts";
-import type { FlowDoc } from "../../core/flow/flow.ts";
+import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { scriptCellOf } from "../richtext.ts";
@@ -74,6 +74,24 @@ export function createNativeEditorStructure({ native, session, input, publish, r
   function anchor(beat: string, offset: number, cell: "narration" | "visual" = "narration") {
     const result = native.commands.anchorText({ beat, cell }, offset);
     return result.kind === "anchored" ? result.range : null;
+  }
+
+  function flowAnchor(pos: FlowPos) {
+    if (pos.kind === "heading") {
+      const result = native.commands.anchorText({ beat: pos.sceneId, cell: "name" }, pos.offset);
+      return result.kind === "anchored" ? result.range : null;
+    }
+    const point = native.narrationCaret(pos.rowId, pos.offset);
+    return point && anchor(point.beat, point.offset);
+  }
+
+  function flowSelection(range: FlowRange | null): NativeUndoSelectionInput | null {
+    const from = range && flowAnchor(range.anchor), to = range && flowAnchor(range.head);
+    return from && to ? { anchor: from, head: to } : null;
+  }
+
+  function hasNarration(beat: string): boolean {
+    return !!native.readBeat(beat)?.narration.some(run => run.atom || run.text);
   }
 
   // why: removing a joined row removes only its visible head and its members return as rows (design, Joined row
@@ -211,11 +229,12 @@ export function createNativeEditorStructure({ native, session, input, publish, r
             return { kind: "rejected", reason: solo.refused, notified: true };
           }
           const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText), length = cellLength(a);
-          const end = native.narrationCaret(upper.id, length);
+          const end = native.narrationCaret(upper.id, length), into = native.readRow(upper.id)?.members.at(-1) ?? upper.id;
           if (!end) return owner.refuse(UNAVAILABLE);
           const glue = length && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
-          step = native.commands.joinRow.withSelection(after ?? anchor(lower.id, 0), lower.id, end.beat, glue);
-          seam = cellLength(b) ? { beat: lower.id, offset: 0 } : end;
+          const first = cellLength(b) ? (native.readRow(lower.id)?.members ?? [lower.id]).find(hasNarration) ?? lower.id : null;
+          step = native.commands.joinRow.withSelection(flowSelection(intent.selection) ?? after ?? anchor(lower.id, 0), lower.id, into, glue);
+          seam = first ? { beat: first, offset: 0 } : end;
           after = anchor(seam.beat, seam.offset);
           notice = solo.notice;
           break;
