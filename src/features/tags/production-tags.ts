@@ -1,4 +1,4 @@
-import type { ProductionTagPorts, TagOccurrenceTarget } from "./ports.ts";
+import type { ProductionTagPorts, TagOccurrenceChange, TagOccurrenceTarget } from "./ports.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
 import type { PresentedProductionEntry, TagRecordsPlan } from "../../core/production/index.ts";
 import type { FieldHtml, ProductionRow, FieldTag } from "../../core/production/ports.ts";
@@ -45,6 +45,8 @@ import {
 } from "../../core/production/tags.ts";
 import { deleteRange, replaceText, replaceWithTag, setMark } from "../../core/text/edits.ts";
 import { namedTagId, projection } from "../../core/text/runs.ts";
+import { toHtml } from "../../core/text/html.ts";
+import { changeTaggedSpan } from "../../core/production/tag-word.ts";
 import { changeSet } from "../../application/session/change-set.ts";
 import { addPersonCommand, registerTagCommand, tagCellsCommand } from "../../application/commands/production-records.ts";
 import { runRecordCommand } from "../../application/commands/shared-records.ts";
@@ -694,14 +696,14 @@ export function countPhraseMatches(phrase: unknown) {
   return total;
 }
 
-function occurrenceCell(target: TagOccurrenceTarget): Element | null {
+function occurrenceCell(target: Pick<TagOccurrenceTarget, "rowId" | "field">): Element | null {
   const flow = document.getElementById("writer")?.hidden === false;
   return flow ? document.querySelector('#writer-doc .wr-beat[data-id="' + safeId(target.rowId, "r") + '"]')
     : document.querySelector('#rows .row[data-id="' + safeId(target.rowId, "r") +
       '"] .' + (target.field === "visualText" ? "visual" : "audio") + '-cell .cell-editable');
 }
 
-function occurrenceFieldHtml(doc: DocumentView | null, target: TagOccurrenceTarget): string | undefined {
+function occurrenceFieldHtml(doc: DocumentView | null, target: Pick<TagOccurrenceTarget, "rowId" | "field">): string | undefined {
   const row = doc && target.rowId && target.field ? doc.rows[rowIndexOf(doc, target.rowId)] : undefined;
   return row ? String(row[target.field] ?? "") : undefined;
 }
@@ -738,6 +740,25 @@ export function tagOneOccurrence(target: TagOccurrenceTarget, cat: string, name:
   (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-occurrence", tagged, { cat: cat, name: name }, (sessionStamps as NonNullable<typeof sessionStamps>), true));
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
   return true;
+}
+
+export function changeTagOccurrence(change: TagOccurrenceChange): boolean {
+  const cellEl = occurrenceCell(change);
+  if (!cellEl) return false;
+  (cellEditing as NonNullable<typeof cellEditing>)().leave(cellEl);
+  const id = namedTagId(change.cat, change.name);
+  function changed(doc: DocumentView | null): CellRewrite[] {
+    const html = occurrenceFieldHtml(doc, change);
+    const cell = html === undefined ? null : (tagReaders as NonNullable<typeof tagReaders>).scriptCellOf(html);
+    const next = cell && projection(cell) === change.text ? changeTaggedSpan(cell, change.span, id, change.completion) : null;
+    return next ? [{ rowId: change.rowId, field: change.field, html: toHtml(next) }] : [];
+  }
+  if (!(readSession as NonNullable<typeof readSession>)(changed).length) return false;
+  (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
+  const done = (runDocumentEdit as NonNullable<typeof runDocumentEdit>)(tagCellsCommand("tag-change", changed, { cat: change.cat, name: change.name },
+    (sessionStamps as NonNullable<typeof sessionStamps>), true));
+  (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();
+  return done;
 }
 
 export function startProductionTags(ports: ProductionTagPorts) {

@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, tagsInField, onTagged, announceTagged, tagEveryMention, tagOneOccurrence, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
+import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, tagsInField, onTagged, announceTagged, tagEveryMention, tagOneOccurrence, changeTagOccurrence, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
+import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
+import { changeSet } from "../../../src/application/session/change-set.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import type { CommandOutcome } from "../../../src/application/session/document-session.ts";
 import type { ProductionTagPorts } from "../../../src/features/tags/ports.ts";
@@ -243,6 +245,40 @@ for (const remount of [false, true]) {
     }
   });
 }
+
+test("a tag change in a Writer beat is one tagging edit of the stored beat between two undo breaks, and a stale beat writes nothing", () => {
+  const h = fixture();
+  const rich = createRichText({ DOMParser: win.DOMParser, images: { known: () => null, fromDataUrl: () => null }, ids: { id: () => "unused", docId: () => "unused" } });
+  const html = 'now <span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella" contenteditable="false"><em>Rain</em></span> falls';
+  const doc = migrateRows({ title: "Writer", rows: [{ id: "R1" }] }, h.migration.ports);
+  Object.assign(doc.rows[0] as object, { audioText: html });
+  const { document } = fakeDocument(doc);
+  const left: Element[] = [];
+  let breaks = 0;
+  win.document.body.innerHTML = '<div id="writer"><div id="writer-doc"><span class="wr-beat" data-id="R1" data-field="audioText"></span></div></div>';
+  const owner = startProductionTags({ ...h.ports, document,
+    text: { ...h.ports.text, scriptCellOf: html => rich.decode(String(html ?? "")) },
+    editing: { ...h.ports.editing, cells: () => ({ edit: () => null, leave: cell => { left.push(cell); } }) },
+    undo: { breakCoalescing: () => { breaks++; } }
+  });
+  try {
+    const change = { rowId: "R1", field: "audioText", span: { from: 4, to: 8, depth: 0, id: "t:sound:rain on umbrella" }, cat: "prop", name: "rain on umbrella",
+      completion: "rain on umbrella" } as const;
+    assert.equal(changeTagOccurrence({ ...change, text: "now Rain falls!" }), false, "a beat whose stored text differs is stale");
+    assert.deepEqual([h.edits.ran.length, breaks], [0, 0]);
+    assert.equal(changeTagOccurrence({ ...change, text: "now Rain falls" }), false, "a refused edit is not reported as a change");
+    h.edits.answer({ kind: "applied", generation: 1, changes: changeSet({}) });
+    assert.equal(changeTagOccurrence({ ...change, text: "now Rain falls" }), true);
+    assert.deepEqual(left, Array.from({ length: 3 }, () => win.document.querySelector(".wr-beat")));
+    assert.deepEqual([h.edits.ran.map(command => command.name), breaks], [["tag-change", "tag-change"], 4]);
+    const plan = (h.edits.ran[1] as NonNullable<(typeof h.edits.ran)[0]>).plan(doc, createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) }));
+    assert.ok(plan && !("refused" in plan));
+    plan.apply(doc);
+    assert.equal(doc.rows[0]?.audioText,
+      'now <span class="tag-anchor" data-tag-cat="prop" data-tag-name="rain on umbrella" contenteditable="false"><em>rain on umbrella</em></span> falls');
+    assert.ok(doc.productionTags?.some(tag => tag?.cat === "prop" && tag.name === "rain on umbrella"));
+  } finally { owner.dispose(); win.document.body.innerHTML = ""; }
+});
 
 test("registering a tag and finding a new person plan shared registry writes in isolation", () => {
   const h = fixture();

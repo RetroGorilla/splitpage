@@ -358,7 +358,6 @@ function sharedTagChange(cellEl: HTMLElement): TagCaretRefusal | null | undefine
 function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSpan, back: Range): TagCaretRefusal | null {
   const given = tagPorts();
   if (cellEl.querySelector("[data-tag-editing]")) return "tag-editing";
-  if (cellEl.matches("#writer-doc .wr-beat")) return "tag-writer";
   if (holdsMedia(cell)) return "tag-media";
   if (plainTagOpen()) return "open";
   const tag = tagNameOf(span.id);
@@ -427,6 +426,18 @@ function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
     plainTaggedListeners.slice().forEach(listener => { listener(); });
     return true;
   }
+  if (cellEl.matches("#writer-doc .wr-beat")) {
+    // why: the Writer paints its beats from the document; a change written into a beat's markup would leave
+    // the Writer's record of it stale, so Undo would not repaint the beat
+    const changed = given.labels.change({ rowId: cellEl.getAttribute("data-id") ?? "", field: cellEl.getAttribute("data-field") ?? "",
+      text: open.text, span, cat: pick.cat, name: shown, completion: rewrite });
+    if (!changed) { notices.show("Could not change that tag.", "warn"); return false; }
+    const words = rewrite ?? open.words, end = span.from + words.length;
+    const shownNow = projection(given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true }));
+    if (cellEl.isConnected && shownNow.slice(span.from, end) === words) setCellSelection(cellEl, end, end);
+    plainTaggedListeners.slice().forEach(listener => { listener(); });
+    return true;
+  }
   given.undo.breakCoalescing();
   const done = given.cells.edit(cellEl, function (cell) {
     if (projection(cell) !== open.text) return null;
@@ -451,7 +462,6 @@ export const TAG_REFUSAL_NOTICE: Readonly<Record<TagCaretRefusal, string>> = {
   box: "A tag stays inside one box.",
   word: "Put the cursor in a word, or select the words you want to tag.",
   "tag-editing": "Finish editing the open tag first, then click in a tag and press Tag to change it.",
-  "tag-writer": "A tag's category can't be changed in the Writer yet. Change it in the table.",
   "tag-media": "A tag can't be changed in a box with a picture or video yet.",
   elsewhere: "Select the words you want to label first."
 };

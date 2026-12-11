@@ -13,7 +13,7 @@ import { liveSession, sharedSession } from "./session-owner.ts";
 import { changeSharedTag, tagNativeVisual } from "./shared-session.ts";
 import { productionOwner } from "./ports/production.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
-import { countPhraseMatches, tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
+import { changeTagOccurrence, countPhraseMatches, tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
 
 const plainTags = owned<PlainTagMount>();
 
@@ -23,7 +23,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
       document: portDocument, cells: portCells, undo: undoControl, text: portText, panels: panelControl,
       production: productionOwner, sharedCommands: sharedCommandGuard(sharedSession, notices), shared: sharedSession, openShared: tagNativeVisual,
       changeShared: changeSharedTag,
-      labels: { count: countPhraseMatches, everywhere: tagEveryMention, occurrence: tagOneOccurrence },
+      labels: { count: countPhraseMatches, everywhere: tagEveryMention, occurrence: tagOneOccurrence, change: changeTagOccurrence },
       occurrence: {
         rename: renameEditedOccurrence,
         keepShared: (tag, occurrence) => sharedRecordCommands.native?.()?.keepTagOccurrence(tag, occurrence) ?? null,

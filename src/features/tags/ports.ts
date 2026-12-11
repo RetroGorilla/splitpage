@@ -84,10 +84,21 @@ export interface TagOccurrenceTarget {
   readonly to: number;
 }
 
+export interface TagOccurrenceChange {
+  readonly rowId: string;
+  readonly field: string;
+  readonly text: string;
+  readonly span: TaggedSpan;
+  readonly cat: TagCategoryId;
+  readonly name: string;
+  readonly completion: string | null;
+}
+
 export interface TagSelectionLabels {
   readonly count: (words: string) => number;
   readonly everywhere: (words: string, cat: TagCategoryId, name: string) => number;
   readonly occurrence: (target: TagOccurrenceTarget, cat: TagCategoryId, name: string) => boolean;
+  readonly change: (change: TagOccurrenceChange) => boolean;
 }
 
 export interface SharedTagChange {
@@ -148,7 +159,7 @@ export interface SharedTagDraftPorts<Anchor, Before> {
   }, landing: number, before: Before) => void;
 }
 
-export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "word" | "tag-editing" | "tag-writer" | "tag-media" | "elsewhere";
+export type TagCaretRefusal = "audio" | "link" | "tag" | "tag-selection" | "open" | "line" | "box" | "word" | "tag-editing" | "tag-media" | "elsewhere";
 
 export interface PlainTagControl {
   readonly mountEditing: () => () => void;
