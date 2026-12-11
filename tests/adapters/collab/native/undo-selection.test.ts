@@ -924,5 +924,5 @@ test("a press that skips a spent step returns the older step's selection, and an
   send(a, b);
   written(b.commands.deleteText(anchor(b, aText, 1, 2)));
   send(b, a);
-  noChange(a, a.commands.undo);
+  noChange(a, a.commands.undo, { kind: "unchanged", spent: true });
 });

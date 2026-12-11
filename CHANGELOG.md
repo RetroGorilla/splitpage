@@ -13,6 +13,13 @@ What changed for a person using Splitpage, newest first. The format follows
     target and timings.
   - Move a scene with **Move scene ↑/↓** or by dragging its header; all its
     beats move with it.
+  - **Tag all mentions**, **Remove label** and deleting a tag that still has
+    labels, each as one undo step.
+  - Comment on selected words in Writer.
+  - Cut selected beats when the browser only offers its newer clipboard, and
+    use the **Undo** button on the "beats cut" and "beats deleted" notices.
+- In a shared script, Undo and Redo now say so when they skip a step that
+  someone else has since changed.
 
 ### Changed
 - Pressing **Tag** on a tagged word now changes its category or item in
