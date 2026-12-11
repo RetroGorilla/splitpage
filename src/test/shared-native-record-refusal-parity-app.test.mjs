@@ -158,31 +158,25 @@ for (const order of ["forward", "reverse"]) {
       openCommentsPanel();
       setCommentFilterMode(action === "reopen" ? "resolved" : "open");
       if (action === "delete") armDelete();
-      const act = () => $(action === "delete" ? remove : resolve).click();
+      const assignee = () => $('.comment-assignee-select[data-id="C1"]');
+      const act = () => {
+        if (action !== "assign") { $(action === "delete" ? remove : resolve).click(); return; }
+        assert.equal(assignee().disabled, false);
+        assignee().value = "Bob";
+        FIRE.change(assignee());
+      };
       const before = snapshot(session);
       const view = commentState();
-      if (action === "assign") {
-        const select = $('.comment-assignee-select[data-id="C1"]');
-        assert.equal(select.disabled, true);
-        select.focus();
-        assert.notEqual(document.activeElement, select);
-        select.value = "Bob";
-        FIRE.change(select);
-      } else {
-        const release = session.hold(ADMISSION_HELD);
-        try { act(); } finally { release(); }
-      }
+      const release = session.hold(ADMISSION_HELD);
+      try { act(); } finally { release(); }
       assert.deepEqual(noticeCalls, [[REFUSED, "warn"]]);
       assert.deepEqual(commentState(), view);
+      if (action === "assign") assert.equal(assignee().value, "");
       assert.deepEqual(snapshot(session), before);
       assert.deepEqual(peer.release(order).map(packet => packet.to), ["app", "app"]);
       const expected = withPeer(start);
       await agree(expected, standalone);
       await exhausted(session);
-      if (action === "assign") {
-        assert.equal($('.comment-assignee-select[data-id="C1"]').disabled, true);
-        return;
-      }
 
       peer.hold("updates");
       assert.equal(peer.type("r2", 7, "?").kind, "written");
@@ -199,6 +193,7 @@ for (const order of ["forward", "reverse"]) {
         assert.equal(start.comments[0][1], action === "reopen");
         expected.comments[0][1] = action === "resolve";
       }
+      if (action === "assign") expected.comments[0][2] = "Bob";
       if (action === "delete") {
         expected.comments = [];
         assert.match(start.rows[0][1], /data-cmt="C1"/);

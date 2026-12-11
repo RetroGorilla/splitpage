@@ -41,7 +41,7 @@ export interface NativeCommentBodyPorts {
 export type NativeThreadCreation = { readonly kind: "written"; readonly created: string } | Extract<NativeRecordOutcome, { kind: "refused" }>;
 
 const BODY = nativeFieldKey("body"), AUTHOR = nativeFieldKey("author"), RESOLVED = nativeFieldKey("resolved");
-const RESOLVED_BY = nativeFieldKey("resolvedBy"), RESOLVED_AT = nativeFieldKey("resolvedAt");
+const RESOLVED_BY = nativeFieldKey("resolvedBy"), RESOLVED_AT = nativeFieldKey("resolvedAt"), ASSIGNEE = nativeFieldKey("assignee");
 
 function named(value: unknown): value is string {
   return nativeWellFormed(value) && !!value.trim();
@@ -185,6 +185,16 @@ export function reopenNativeComment(script: NativeScript, target: NativeCommentT
     if (!found) return refuseRecord("missing");
     if (decodeNativeValue(found.get(RESOLVED))?.value !== true) return RECORD_UNCHANGED;
     return writeRecordFields(found, { [RESOLVED]: false, [RESOLVED_BY]: null, [RESOLVED_AT]: null });
+  });
+}
+
+export function setNativeCommentAssignee(script: NativeScript, comment: string, assignee: string): NativeRecordOutcome {
+  return transactRecord(script, () => copyArgument(() => ({ comment, assignee })), input => {
+    const found = findRecord(script, { comment: input.comment });
+    if (!found) return refuseRecord("missing");
+    if (!nativeWellFormed(input.assignee) || cappedText(input.assignee, 80) !== input.assignee) return refuseRecord("value");
+    if ((decodeNativeValue(found.get(ASSIGNEE))?.value ?? "") === input.assignee) return RECORD_UNCHANGED;
+    return writeRecordFields(found, { [ASSIGNEE]: input.assignee });
   });
 }
 
