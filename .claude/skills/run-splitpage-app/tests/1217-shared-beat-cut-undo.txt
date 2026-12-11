@@ -1,0 +1,36 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.T=window.__sceneSelectTest;F.openFile(new File([JSON.stringify({schema:2,title:'Shared beat cut',paragraphsDecided:true,rows:[{id:'r1',audioText:'Alpha'},{id:'r2',audioText:'Beta'},{id:'r3',audioText:'Gamma'}]})],'shared-beat-cut.splitpage'))
+wait F.state().title === 'Shared beat cut'
+eval S.enter()
+wait S.read().peer !== null
+eval window.both=list=>[S.read().app,S.read().peer].every(doc=>JSON.stringify(doc.rows.map(r=>r.audioText))===JSON.stringify(list));window.live=()=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')];window.toast=text=>live().find(t=>t.textContent.includes(text));window.clear=()=>{live().forEach(t=>t.remove());return true};window.pick=(a,b)=>{document.activeElement&&document.activeElement.blur();T.select(a,b);return T.ids().join()};true
+eval clear();pick('r2','r3')
+key Delete
+wait both(['Alpha'])
+wait toast('2 beats deleted')?.querySelector('.toast-action')?.textContent === 'Undo'
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait both(['Alpha','Beta','Gamma'])
+expect !document.querySelector('#toast-host .toast.warn:not(.is-leaving)')
+key ctrl KeyY
+wait both(['Alpha'])
+key ctrl KeyZ
+wait both(['Alpha','Beta','Gamma'])
+eval window.copied=[];document.execCommand=()=>false;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:()=>{copied.push('item');return Promise.resolve()},writeText:text=>{copied.push(text);return Promise.resolve()}}});clear();pick('r2','r3')
+key ctrl KeyX
+wait both(['Alpha'])
+expect copied.length === 1
+wait toast('2 beats cut')?.querySelector('.toast-action')?.textContent === 'Undo'
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait both(['Alpha','Beta','Gamma'])
+eval clear();pick('r2','r2')
+key Delete
+wait both(['Alpha','Gamma'])
+wait toast('1 beat deleted')
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+press X
+wait S.read().app.rows[0].audioText.includes('X') || document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]').textContent.includes('X')
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait toast('Something else has changed since')
+wait both([S.read().app.rows[0].audioText,'Gamma']) && S.read().app.rows[0].audioText.includes('X')
+eval S.leave()

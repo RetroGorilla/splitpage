@@ -242,10 +242,14 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     if (!row || from.kind !== "beat" || to.kind !== "beat") return;
     const id = ports.newCommentId();
     const quotedText = logicalText(doc, range, ports.flow);
-    const next = addComment(ports.decode(row.audioText ?? ""), from.offset, to.offset, id);
-    ports.undo.breakCoalescing();
-    syncBeat(row.id, next);
-    surface.repaint();
+    if (ports.anchorComment) {
+      if (!ports.anchorComment(id, row.id, from.offset, to.offset)) return;
+    } else {
+      const next = addComment(ports.decode(row.audioText ?? ""), from.offset, to.offset, id);
+      ports.undo.breakCoalescing();
+      syncBeat(row.id, next);
+      surface.repaint();
+    }
     ports.openComment({ id, rowId: row.id, field: "audioText", quotedText });
   }
 

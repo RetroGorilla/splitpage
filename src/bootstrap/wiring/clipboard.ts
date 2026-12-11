@@ -5,7 +5,6 @@ import { pictures as portPictures } from "./ports/pictures.ts";
 import { text as portText } from "./ports/text.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { screen as portScreen } from "./ports/screen.ts";
-import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
 import { workspacePort } from "./ports/workspace.ts";
 import { sharedSession } from "./session-owner.ts";
 import { brollSeedOf, recordPastedBroll } from "../../application/production/broll-records.ts";
@@ -73,7 +72,6 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       nonce,
       screen: portScreen,
       sharing: sharedSession,
-      sharedCommands: sharedCommandGuard(sharedSession, portNotices),
       pasteElsewhere: () => workspacePort.current() === "packaging"
     };
     const cells = mountCellClipboard(cellPorts);

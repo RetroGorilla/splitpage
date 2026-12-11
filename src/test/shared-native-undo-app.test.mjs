@@ -23,6 +23,7 @@ import { mountNativeSharedInput } from "../bootstrap/wiring/native-shared-input.
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
+import { selectBeats } from "../features/clipboard/beat-select.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -3157,3 +3158,132 @@ for (const [situation, place, act] of outOfScope) {
     assert.deepEqual([peer(0), peer(1)], ["Hello!", "World"]);
   });
 }
+
+const USED_UP = direction => ["That step could not be " + direction + " because someone else changed it.", "warn"];
+
+test("Split: Ctrl+Z passing over a step a co-writer removed says so once and undoes the step before it", async t => {
+  const show = await enter(t, twoBeats);
+  views.Split.caret(null, "r1", 5);
+  typeKeys(cell("r1"), "!");
+  await flushed();
+  breakUndoGroup();
+  views.Split.caret(null, "r2", 5);
+  typeKeys(cell("r2"), "?");
+  await flushed();
+  await Promise.resolve();
+  assert.deepEqual([peer(0), peer(1)], ["Hello!", "World?"]);
+  assert.equal(hook.nativePeer.delete("r2", 5, 6).kind, "written");
+  await Promise.resolve();
+  assert.deepEqual([app(0), app(1)], ["Hello!", "World"]);
+  assert.equal(press(cell("r2"), "z"), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [USED_UP("undone")]);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.deepEqual([app(0), app(1)], ["Hello", "World"]);
+  assert.equal(press(cell("r1"), "z", { shiftKey: true }), true);
+  await Promise.resolve();
+  assert.deepEqual([app(0), peer(0)], ["Hello!", "Hello!"]);
+  assert.equal(show.mock.callCount(), 1);
+});
+
+test("Split: Ctrl+Z whose only step a co-writer removed changes nothing and says so; an empty Ctrl+Z stays quiet", async t => {
+  const show = await enter(t, twoBeats);
+  assert.equal(press(cell("r1"), "z"), true);
+  assert.equal(show.mock.callCount(), 0);
+  views.Split.caret(null, "r2", 5);
+  typeKeys(cell("r2"), "?");
+  await flushed();
+  await Promise.resolve();
+  assert.equal(hook.nativePeer.delete("r2", 5, 6).kind, "written");
+  await Promise.resolve();
+  const before = structuredClone(hook.read().app);
+  assert.equal(press(cell("r2"), "z"), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [USED_UP("undone")]);
+  assert.deepEqual(hook.read().app, before);
+  assert.equal(press(cell("r2"), "z"), true);
+  assert.equal(show.mock.callCount(), 1);
+});
+
+test("Split: Ctrl+Shift+Z on a deletion a co-writer already made again changes nothing and says so", async t => {
+  const show = await enter(t, twoBeats);
+  views.Split.caret(null, "r1", 5);
+  assert.equal(deleteIn(cell("r1"), cell("r1"), 3, 5), true);
+  await flushed();
+  assert.equal(app(), "Hel");
+  assert.equal(press(cell("r1"), "z"), true);
+  await Promise.resolve();
+  assert.deepEqual([app(), peer()], ["Hello", "Hello"]);
+  assert.equal(hook.nativePeer.delete("r1", 3, 5).kind, "written");
+  await Promise.resolve();
+  assert.equal(app(), "Hel");
+  assert.equal(press(cell("r1"), "z", { shiftKey: true }), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [USED_UP("redone")]);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(app(), "Hel");
+});
+
+const MOVED_ON = ["Something else has changed since — Ctrl+Z undoes one step at a time.", "warn"];
+const shown = () => documentReader.current().rows.map(row => row.audioText);
+
+function deleteNotice(t, id = "r2") {
+  const action = t.mock.method(notices, "showAction");
+  document.activeElement?.blur();
+  selectBeats(id);
+  assert.equal(press(document.body, "Delete", { ctrlKey: false }), true);
+  assert.deepEqual(action.mock.calls.map(call => call.arguments.slice(0, 3)), [["1 beat deleted.", "ok", "Undo"]]);
+  action.mock.restore();
+  return action.mock.calls[0].arguments[3];
+}
+
+async function typeFirst(text) {
+  views.Split.caret(null, "r1", 0);
+  typeKeys(cell("r1"), text);
+  await flushed();
+}
+
+for (const later of ["another shared script", "the same shared script entered again"]) {
+  test(`Split: a shared delete notice's Undo clicked in ${later} warns and leaves its first step alone`, async t => {
+    await enter(t, twoBeats);
+    const undo = deleteNotice(t);
+    const snapshot = hook.snapshot();
+    assert.equal(hook.leave().ok, true);
+    const show = later === "another shared script" ? await enter(t, [{ id: "r1", audioText: "Other" }])
+      : t.mock.method(notices, "show", () => {});
+    if (later !== "another shared script") {
+      assert.deepEqual(await hook.enterFrom(snapshot), { ok: true });
+      t.after(cleanSession);
+    }
+    const before = app();
+    await typeFirst("X");
+    undo();
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
+    await Promise.resolve();
+    assert.deepEqual([app(), peer()], ["X" + before, "X" + before]);
+  });
+}
+
+test("Split: a shared delete notice's Undo clicked after leaving warns and leaves the standalone copy alone", async t => {
+  await enter(t, twoBeats);
+  const undo = deleteNotice(t);
+  assert.equal(hook.leave().ok, true);
+  const show = t.mock.method(notices, "show", () => {});
+  views.Split.caret(null, "r1", 0);
+  editSplitText(0, 0, "X");
+  undo();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
+  assert.deepEqual(shown(), ["XHello"]);
+});
+
+test("Split: a standalone delete notice's Undo clicked after sharing warns and leaves the shared script alone", async t => {
+  adoptReplacement(migrateRows({ schema: 2, title: "Native script", rows: structuredClone(twoBeats) }));
+  const undo = deleteNotice(t);
+  const show = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(cleanSession);
+  await typeFirst("X");
+  undo();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
+  await Promise.resolve();
+  assert.deepEqual([app(), peer()], ["XHello", "XHello"]);
+});

@@ -23,12 +23,17 @@ export type NativeUndoOutcome =
     readonly entry: number | null;
     readonly selection?: NativeUndoSelection;
     readonly narrationPlacementLost?: true;
+    readonly spent?: true;
   }
-  | { readonly kind: "unchanged"; readonly narrationPlacementLost?: true }
+  | { readonly kind: "unchanged"; readonly narrationPlacementLost?: true; readonly spent?: true }
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 const UNCHANGED: NativeUndoOutcome = Object.freeze({ kind: "unchanged" });
 const UNCHANGED_UNPLACED: NativeUndoOutcome = Object.freeze({ kind: "unchanged", narrationPlacementLost: true });
+const SPENT = Object.freeze({ spent: true as const });
+// why: entry numbers never repeat across histories, so a notice from an earlier shared session or script can never
+// name a step in the current one
+let nextEntry = 0;
 
 export function openNativeUndo(script: NativeScript) {
   const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging } = script.roots;
@@ -40,7 +45,7 @@ export function openNativeUndo(script: NativeScript) {
   });
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
-  let nextEntry = 0, disposed = false;
+  let disposed = false;
   let capture: SelectionCapture | null = null;
   let pending: { readonly capture: SelectionCapture; readonly selection: RecordedSelection } | null = null;
 
@@ -104,22 +109,29 @@ export function openNativeUndo(script: NativeScript) {
     if (unavailable) return Object.freeze({ kind: "refused", reason: unavailable });
     pending = null;
     manager.stopCapturing();
-    const top = (direction === "undo" ? manager.undoStack : manager.redoStack).at(-1);
+    const steps = direction === "undo" ? manager.undoStack : manager.redoStack;
+    const top = steps.at(-1), waiting = steps.length;
     const intended = top && endpointOf(selectionOf(top), direction);
     const inverses = direction === "undo" ? manager.redoStack : manager.undoStack;
     const depth = inverses.length;
     // why: Yjs must finish the transaction while its undoing or redoing flag is still set
     const { result: item, changed } = observeNativePress(script, manager, () => manager[direction]());
+    // why: Yjs pops a step that no longer changes anything and moves on without saying so; the steps it took off
+    // beyond the one it returns are those spent steps
+    const spent = !disposed && waiting - steps.length > (item ? 1 : 0) ? SPENT : null;
     if (!changed) {
-      return intended?.head.target.cell === "narration" && !resolveNativeUndoSelection(script, intended, true)
+      const unchanged = intended?.head.target.cell === "narration" && !resolveNativeUndoSelection(script, intended, true)
         ? UNCHANGED_UNPLACED : UNCHANGED;
+      return spent ? Object.freeze({ ...unchanged, ...spent }) : unchanged;
     }
-    const recorded = item ? selectionOf(item) : undefined;
-    if (recorded) inverses[depth]?.meta.set(selectionKey, recorded);
+    const recorded = item ? selectionOf(item) : undefined, inverse = inverses[depth];
+    if (recorded) inverse?.meta.set(selectionKey, recorded);
+    // why: a step keeps its entry number through undo and redo, as a standalone entry moves between its stacks
+    if (item && inverse) entries.set(inverse, entryOf(item));
     const replay = endpointOf(recorded, direction);
     const selection = replay && resolveNativeUndoSelection(script, replay, true);
     const placement = selection ? { selection } : replay?.head.target.cell === "narration" ? { narrationPlacementLost: true as const } : {};
-    return Object.freeze({ kind: "written", entry: item ? entryOf(item) : null, ...placement });
+    return Object.freeze({ kind: "written", entry: item ? entryOf(item) : null, ...placement, ...spent });
   }
 
   return Object.freeze({
@@ -132,6 +144,10 @@ export function openNativeUndo(script: NativeScript) {
       pending = null;
       manager.stopCapturing();
       manager.clear();
+    },
+    latest(): number | null {
+      const top = manager.undoStack.at(-1);
+      return top ? entryOf(top) : null;
     },
     get undoStack() { return Object.freeze(manager.undoStack.map(entryOf)); },
     get redoStack() { return Object.freeze(manager.redoStack.map(entryOf)); },

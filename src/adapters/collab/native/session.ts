@@ -8,8 +8,8 @@ import { useNativeWriterClientId } from "./client-id.ts";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "./bulk-tags.ts";
 import { captureNativeTagRanges, tagNativeRanges } from "./tag-ranges.ts";
 import {
-  createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee,
-  setNativeCommentBody
+  createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, restoreNativeConflict,
+  setNativeCommentAssignee, setNativeCommentBody
 } from "./comment-commands.ts";
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "./comment-commands.ts";
 import { convertToNativeScript } from "./convert.ts";
@@ -456,6 +456,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     resolveComment: bind(resolveNativeComment, adding),
     reopenComment: bind(reopenNativeComment, adding),
     setCommentAssignee: bind(setNativeCommentAssignee, adding),
+    restoreConflict: bind(restoreNativeConflict, writing),
     removeComment: bind(removeNativeComment, writing),
     undo: () => press("undo"),
     redo: () => press("redo")
@@ -464,6 +465,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   return Object.freeze({
     commands,
     endTypingGroup,
+    latestUndoEntry: (): number | null => undo.latest(),
     clearUndoHistory,
     clearUndoAfterRestore(complete: () => void): void {
       if (closing) return;

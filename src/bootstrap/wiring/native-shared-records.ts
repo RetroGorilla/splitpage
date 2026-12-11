@@ -5,7 +5,8 @@ import type { NativeTextRange } from "../../adapters/collab/native/text-commands
 import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/values.ts";
 import type { GalleryEdit } from "../../application/commands/gallery.ts";
 import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
-import type { CommentRecordWriter } from "../../application/commands/comments.ts";
+import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
+import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
 import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
@@ -23,6 +24,7 @@ import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
+import { scriptCellOf } from "../richtext.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
@@ -48,7 +50,8 @@ export function createNativeEditorRecords(
   }
 
   function run(
-    permission: "edit" | "comment", write: () => NativeRecordOutcome, done?: string, beat = false, flush?: () => string | null
+    permission: "edit" | "comment", write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string }, done?: string,
+    beat = false, flush?: () => string | null
   ): RecordCommandRun {
     const owner = session();
     if (!owner) return refuse("closed", owner);
@@ -73,6 +76,15 @@ export function createNativeEditorRecords(
 
   const commands = native.commands;
   const editAttribution = () => ({ by: actor, at: new Date(now()).toISOString() });
+  function conflictCellChanged(id: string): boolean {
+    const shown = documentReader.current(), latest = native.document();
+    const comment = latest.comments.find(item => item.id === id);
+    if (!shown || !comment) return false;
+    if (comment.field === "title") return shown.title !== latest.title;
+    const field = comment.field === "audioText" || comment.field === "visualText" ? comment.field : null;
+    return !!field && shown.rows.find(row => row.id === comment.rowId)?.[field] !== latest.rows.find(row => row.id === comment.rowId)?.[field];
+  }
+
   function writeRegistry(write: () => NativeRecordOutcome): RecordCommandRun {
     return run("edit", write, undefined, false, settle);
   }
@@ -362,6 +374,15 @@ export function createNativeEditorRecords(
         ? commands.resolveComment({ comment: id }, { by: actor, at: new Date(now()).toISOString() })
         : commands.reopenComment({ comment: id })),
       assign: (id: string, name: string | null) => run("edit", () => commands.setCommentAssignee(id, cappedText(name ?? "", ASSIGNEE_MAX))),
+      restore: (id: string, value: ConflictValue, done: string) => run("edit", () => {
+        if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
+        if (value.kind === "image") return { kind: "refused", reason: "value" };
+        if (conflictCellChanged(id)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
+        const pending = settle();
+        if (pending) return { kind: "refused", reason: pending };
+        if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
+        return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html) }, editAttribution());
+      }, done, true),
       remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))
     } satisfies CommentRecordWriter
   };
