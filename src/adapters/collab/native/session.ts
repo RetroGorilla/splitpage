@@ -6,6 +6,7 @@ import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "./client-id.ts";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "./bulk-tags.ts";
+import { captureNativeTagRanges, tagNativeRanges } from "./tag-ranges.ts";
 import {
   createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee,
   setNativeCommentBody
@@ -429,6 +430,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     labelVisual: bind(labelNativeVisual, adding),
     changeTag: bind(changeNativeTag, adding),
     bulkTagVisual: bind(bulkTagNativeVisual, adding),
+    tagRanges: bind(tagNativeRanges, adding),
     splitRow: bind(splitNativeRow, adding, true, "split"),
     deleteAndSplit: bindCompound(deleteAndSplitNativeRow, "split"),
     putBack: bind(putBackNativeBeat, adding),
@@ -495,6 +497,8 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     },
     captureBulkTags: (rows: Parameters<typeof captureNativeBulkTags>[1], needle: string, matchCase: boolean) =>
       refusal() ? null : captureNativeBulkTags(script, rows, needle, matchCase),
+    captureTagRanges: (targets: Parameters<typeof captureNativeTagRanges>[1], check: Parameters<typeof captureNativeTagRanges>[2]) =>
+      refusal() ? null : captureNativeTagRanges(script, targets, check),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),
     anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
     captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {

@@ -1,0 +1,27 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=(s)=>document.querySelector(s);window.V=(id)=>Q('#rows .cell-editable[data-field="visualText"][data-id="'+id+'"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.marks=(id)=>Array.from(V(id).querySelectorAll('.tag-anchor[data-tag-cat=prop][data-tag-name=Mug]')).map(a=>a.textContent).join('|');window.card=(a)=>Q('#production-list .tag-entity[data-key="prop mug"] [data-action='+a+']');F.openFile(new File([JSON.stringify({schema:2,title:'Shared tag all mentions',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'A mug here'},{id:'r2',audioText:'Pour',visualText:'Two mugs and <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span> on the desk'}],productionTags:[{id:'t_1okou1ndmeusp',cat:'prop',name:'Mug',owner:'',notes:'',status:'needed'}]})],'shared-tag-all.splitpage'));true
+wait F.state().title==='Shared tag all mentions'
+eval S.enter()
+wait S.read().peer!==null&&same()
+eval window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click();true
+wait card('tag-expand')
+eval card('tag-expand').click();true
+wait card('tag-all-mentions')
+eval card('tag-all-mentions').click();true
+wait same()&&marks('r1')==='mug'&&marks('r2')==='Mug'&&V('r2').textContent.indexOf('Two mugs')===0
+expect S.read().peer.productionTags.filter(t=>t.cat==='prop'&&t.name==='Mug').length===1
+caret #rows .visual-cell .cell-editable[data-id=r1]
+key ctrl KeyZ
+wait same()&&marks('r1')===''&&marks('r2')==='Mug'
+key ctrl+shift KeyZ
+wait same()&&marks('r1')==='mug'&&marks('r2')==='Mug'
+eval card('tag-remove').click();true
+wait card('tag-remove')
+eval card('tag-remove').click();true
+wait same()&&marks('r1')===''&&marks('r2')===''&&V('r1').textContent==='A mug here'&&V('r2').textContent.replace(/​/g,'')==='Two mugs and Mug on the desk'
+expect S.read().peer.productionTags.some(t=>t.cat==='prop'&&t.name==='Mug')
+caret #rows .visual-cell .cell-editable[data-id=r1]
+key ctrl KeyZ
+wait same()&&marks('r1')==='mug'&&marks('r2')==='Mug'
+eval S.leave().ok
