@@ -116,6 +116,13 @@ interface PlannedRange {
   readonly marks: Marks;
   readonly left: NativeLeft | null;
   readonly glued: boolean;
+  readonly seams: readonly GlueWrite[];
+}
+
+interface GlueWrite {
+  readonly at: NativeLivePiece;
+  readonly runs: readonly Run[];
+  readonly left: NativeLeft | null;
 }
 
 type Taken = { readonly text: Text; readonly from: number; readonly until: number }[];
@@ -147,14 +154,21 @@ function planJoined(script: NativeScript, target: JoinedTarget, request: Request
   const located = target.locate(), runs = rowRuns(script, target.row, target.cell);
   if (!located || !runs || !request.check(runs, located.start, located.end)) return null;
   const { start, end } = located, visual = target.cell === "visual", selected = sliceCell(runs, start, end);
-  const glued = script.reader.projectedSeams(target.row, visual).some(seam => seam.glue && start < seam.end && end > seam.start);
-  if (!selectable(selected) || glued && selected.some(run => run.atom || run.marks.cmt?.length)) return null;
+  const crossed = script.reader.projectedSeams(target.row, visual).filter(seam => seam.glue && start < seam.end && end > seam.start);
+  if (!selectable(selected) || crossed.length && selected.some(run => run.marks.cmt?.length)) return null;
+  const seams: GlueWrite[] = [];
+  for (const seam of crossed) {
+    const at = seam.start >= start && seam.end <= end ? nativeFlowPieces(script, target.row, false, seam.start, seam.start, visual) : null;
+    const point = at?.length === 1 ? at[0] : null;
+    if (!point) return null;
+    seams.push({ at: point, runs: sliceCell(runs, seam.start, seam.end), left: nativeLeftAt(nativeCellView(point.items), point.from - point.start) });
+  }
   const live = nativeFlowPieces(script, target.row, false, start, end, visual);
   const pieces = live && plannedPieces(live, tag), first = pieces?.[0];
   if (!pieces || !first || !claim(taken, pieces)) return null;
   return { row: target.row, cell: target.cell, field: target.cell + ":" + target.row, pieces, shown: [start, end], selected,
     words: projection(selected.filter(run => !isMediaRun(run))), whole: !selected.some(run => run.atom), marks: marksAt(runs, start + 1),
-    left: nativeLeftAt(nativeCellView(first.items), first.from - first.start), glued };
+    left: nativeLeftAt(nativeCellView(first.items), first.from - first.start), glued: seams.length > 0, seams };
 }
 
 function planRanges(script: NativeScript, request: Request, tag: string): PlannedRange[] {
@@ -185,7 +199,7 @@ function planRanges(script: NativeScript, request: Request, tag: string): Planne
     if (!pieces || !claim(taken, pieces)) return [];
     return [{ row: target.row, cell: target.cell, field: key, pieces, shown, selected, words: projection(selected.filter(run => !isMediaRun(run))),
       whole: live.until - live.from === span[1] - span[0] && !selected.some(run => run.atom), marks: marksAt(view.runs, span[0] + 1),
-      left: nativeLeftAt(view, live.from - live.start), glued: false }];
+      left: nativeLeftAt(view, live.from - live.start), glued: false, seams: [] }];
   });
 }
 
@@ -197,22 +211,34 @@ function rewrittenRanges(planned: readonly PlannedRange[], cat: string, name: st
   return planned.filter(range => !refused.has(range.field)).map(range => ({ ...range, rewrite: differs(range.words) }));
 }
 
-// why: a separator holds no marks, so words across it move into the first member as one tagged run and the separator
-// is cut, as Find's replace across it does; they then read as one tag, as unshared
-function replacementRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges>[number], id: string, name: string,
-  separators: NativeSeparatorEdits): readonly NativePreparedRun[] | null | undefined {
-  if (!range.rewrite && !range.glued) return undefined;
-  const runs: Run[] = range.rewrite ? [{ text: name, marks: withTagStack(range.marks, [id]) }]
-    : range.selected.map(run => ({ ...run, marks: withTagStack(run.marks, [id]) }));
-  if (range.pieces.length === 1) return prepareNativeRuns(runs);
+function cutSeparators(script: NativeScript, range: PlannedRange, separators: NativeSeparatorEdits, inserting: boolean): string | null {
   const own: NativeSeparatorEdits = new Map();
-  const prefix = planNativeSeparatorEdit(script, own, range.row, range.cell === "visual", range.shown[0], range.shown[1], true);
+  const prefix = planNativeSeparatorEdit(script, own, range.row, range.cell === "visual", range.shown[0], range.shown[1], inserting);
   if (prefix === null) return null;
   for (const [key, edit] of own) {
     const known = separators.get(key);
     if (known) known.cuts.push(...edit.cuts); else separators.set(key, edit);
   }
-  return prepareNativeRuns(prefix ? [{ text: prefix, marks: {} }, ...runs] : runs);
+  return prefix;
+}
+
+// why: a renamed mention across joined beats goes into the first beat with its separators cut, as Find's replace does
+function replacementRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges>[number], id: string, name: string,
+  separators: NativeSeparatorEdits): readonly NativePreparedRun[] | null | undefined {
+  if (!range.rewrite) return undefined;
+  const runs: Run[] = [{ text: name, marks: withTagStack(range.marks, [id]) }];
+  if (range.pieces.length === 1) return prepareNativeRuns(runs);
+  const prefix = cutSeparators(script, range, separators, true);
+  return prefix === null ? null : prepareNativeRuns(prefix ? [{ text: prefix, marks: {} }, ...runs] : runs);
+}
+
+// why: a separator holds no marks, so its text is written tagged at the end of the beat before it and it is cut;
+// letters and pictures stay put, so it reads as one tag, as unshared, and Undo only removes what was added
+function glueRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges>[number], id: string,
+  separators: NativeSeparatorEdits): readonly (readonly NativePreparedRun[] | null)[] | null {
+  if (range.rewrite || !range.seams.length) return [];
+  if (cutSeparators(script, range, separators, false) === null) return null;
+  return range.seams.map(seam => prepareNativeRuns(seam.runs.map(run => ({ ...run, marks: withTagStack(run.marks, [id]) }))));
 }
 
 export function tagNativeRanges(script: NativeScript, receipt: NativeTagRanges, cat: string, name: string, stamp?: NativeEditStamp) {
@@ -231,8 +257,9 @@ export function tagNativeRanges(script: NativeScript, receipt: NativeTagRanges, 
     if (!ranges.length) return { kind: "unchanged" } as const;
     const separators: NativeSeparatorEdits = new Map();
     const replacements = ranges.map(range => replacementRuns(script, range, id, clean, separators));
+    const glues = ranges.map(range => glueRuns(script, range, id, separators));
     const cuts = nativeSeparatorWrites(separators);
-    if (replacements.some(runs => runs === null) || !cuts) return refuseRecord("value");
+    if (replacements.some(runs => runs === null) || glues.some(runs => !runs || runs.some(run => !run)) || !cuts) return refuseRecord("value");
     const record = planNativeProductionTag(script, cat, clean);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
@@ -240,8 +267,8 @@ export function tagNativeRanges(script: NativeScript, receipt: NativeTagRanges, 
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
       if (record) writeAtomicNativeTagEntry(script, record);
       const edited = new Set<string>(), texts = new Map<Text, number>();
-      const moves: { readonly piece: PlannedPiece; readonly runs: readonly NativePreparedRun[] | null; readonly left: NativeLeft | null }[] = [];
-      for (const [index, { row, pieces, left }] of ranges.entries()) {
+      const moves: { readonly piece: NativeLivePiece; readonly runs: readonly NativePreparedRun[] | null; readonly left: NativeLeft | null }[] = [];
+      for (const [index, { row, pieces, left, seams }] of ranges.entries()) {
         edited.add(row);
         const runs = replacements[index], mark = runs ? {} : { [nativeTagKey(script.doc, id)]: true };
         for (const [at, piece] of pieces.entries()) {
@@ -249,11 +276,17 @@ export function tagNativeRanges(script: NativeScript, receipt: NativeTagRanges, 
           if (runs) moves.push({ piece, runs: at === 0 ? runs : null, left });
           else for (const [from, to] of piece.stretches) piece.text.format(piece.start + from, to - from, mark);
         }
+        for (const [at, seam] of seams.entries()) {
+          if (!texts.has(seam.at.text)) texts.set(seam.at.text, texts.size);
+          const glue = glues[index]?.[at];
+          if (glue) moves.push({ piece: seam.at, runs: glue, left: seam.left });
+        }
       }
-      moves.sort((a, b) => (texts.get(a.piece.text) ?? 0) - (texts.get(b.piece.text) ?? 0) || b.piece.from - a.piece.from);
+      moves.sort((a, b) => (texts.get(a.piece.text) ?? 0) - (texts.get(b.piece.text) ?? 0) || b.piece.from - a.piece.from ||
+        (b.piece.until - b.piece.from) - (a.piece.until - a.piece.from));
       for (const { piece, runs, left } of moves) {
         const end = runs ? writeNativeRuns(script.doc, piece.text, piece.from, runs, left) : piece.from;
-        piece.text.delete(end, piece.until - piece.from);
+        if (piece.until > piece.from) piece.text.delete(end, piece.until - piece.from);
       }
       for (const cut of cuts) cut();
       if (encoded) for (const row of edited) writeNativeEditStamp(script, row, encoded);
