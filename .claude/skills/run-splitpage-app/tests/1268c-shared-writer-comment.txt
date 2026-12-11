@@ -1,0 +1,31 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Shared writer comment',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha words here',visualText:''},{id:'b',audioText:'Bravo words.',visualText:''}]})],'shared-writer-comment.splitpage'))
+wait F.state().title === 'Shared writer comment'
+eval S.enter()
+wait S.read().peer && agree()
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'a',offset:2},head:{kind:'beat',rowId:'b',offset:3}})
+click .writer-bar [data-cmd="comment"]
+expect document.getElementById('comment-modal').hidden && S.read().app.comments.length === 0
+eval W.place({anchor:{kind:'beat',rowId:'b',offset:0},head:{kind:'beat',rowId:'b',offset:5}});document.dispatchEvent(new Event('selectionchange'));true
+wait !document.querySelector('.writer-bar [data-cmd="comment"]').disabled
+click .writer-bar [data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+click #comment-body-editable
+type Shared writer note
+click #comment-post
+wait S.read().app.comments.length === 1 && S.read().peer.comments.length === 1 && agree()
+expect S.read().peer.comments[0].rowId==='b' && S.read().peer.comments[0].quotedText==='Bravo' && S.read().peer.comments[0].body.includes('Shared writer note')
+wait document.querySelector('#writer-doc .wr-beat[data-id="b"] .cmt-anchor')?.textContent === 'Bravo'
+expect document.querySelectorAll('.toast.warn').length === 0
+eval S.nativePeer.type('a',5,'!')
+wait S.read().app.rows[0].audioText==='Alpha! words here' && agree()
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.comments.length === 0 && !S.read().app.rows[1].audioText.includes('cmt-anchor') && agree()
+expect S.read().app.rows[0].audioText==='Alpha! words here'
+key ctrl KeyY
+wait S.read().app.comments.length === 1 && S.read().app.rows[1].audioText.includes('cmt-anchor') && agree()

@@ -31,7 +31,7 @@ import { screenIsStale } from "../../features/rows/render.ts";
 import { breakUndoGroup, undoOwner } from "./undo.ts";
 import { initializeFlowParagraphs } from "../../application/commands/flow.ts";
 import { sharedSession, standaloneSession } from "./session-owner.ts";
-import { bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive } from "./shared-session.ts";
+import { bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
 import type { CommandOutcome } from "../../application/session/document-session.ts";
@@ -123,7 +123,13 @@ export function mountWriterRuntimeFeature() {
           const flow = createFlowWriter({
             ...(nativeEditorActive() ? {
               nativeHeadingCandidate: (beat: string) => nativePaint.binding?.headingCandidate(beat) ?? false,
-              captureVisualSelection: range => nativePaint.binding?.captureVisualSelection(range) ?? null
+              captureVisualSelection: range => nativePaint.binding?.captureVisualSelection(range) ?? null,
+              anchorComment: (id: string, rowId: string, from: number, to: number) => {
+                const records = nativeEditorRecords(), row = documentReader.current()?.rows.find(candidate => candidate.id === rowId);
+                if (records && row) return records.anchor(id, rowId, "audioText", from, to, row.audioText ?? "");
+                notices.show("Could not anchor a comment to that selection.", "error");
+                return false;
+              }
             } : {}),
             selectionPlaced: () => stopNativeCaretWait("writer"),
             openFind: () => { actions.invoke("find", "shortcut"); },
