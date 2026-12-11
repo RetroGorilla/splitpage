@@ -1600,3 +1600,281 @@ for (const change of ["type", "delete"]) {
     assert.equal(text(), finalText);
   });
 }
+
+const PLACES = {
+  "Split Audio": {
+    field: "audioText",
+    enter: () => {},
+    cell: () => audioCell(),
+    press: cell => cell.closest(".field-wrap").querySelector('[data-cmd="tag"]').click()
+  },
+  "a Writer beat": {
+    field: "audioText",
+    enter: () => writerControls().openWriter(),
+    cell: () => writerBeat("r1"),
+    press: cell => shortcut(cell)
+  },
+  "the Writer Visual box": {
+    field: "visualText",
+    enter: () => { writerControls().openWriter(); writerControls().writerFlowControl().openVisual("r1"); },
+    cell: () => document.querySelector('.wr-flow-visual-text[data-id="r1"]'),
+    press: () => document.querySelector(".wr-flow-visual-tag").click()
+  }
+};
+
+function inPlace(place, run) {
+  PLACES[place].enter();
+  try { return run(PLACES[place].cell()); } finally { writerControls().closeWriter(); }
+}
+
+function tagInPlace(place, from, to, pick, opened = () => {}) {
+  tagPickMemory().lastCat = "prop";
+  tagPickMemory().recent.clear();
+  inPlace(place, cell => {
+    cell.focus();
+    setCellSelection(cell, from, to);
+    PLACES[place].press(cell);
+    assert.equal(fieldInput().value, "mugs");
+    opened();
+    pick();
+    assert.equal(document.querySelector(".tag-field"), null);
+  });
+  document.activeElement?.blur();
+}
+
+function placeRows(place, words) {
+  const other = { id: "r2", audioText: "Then", visualText: "Wide" };
+  return PLACES[place].field === "audioText" ? [{ id: "r1", audioText: words, visualText: "Wide" }, other]
+    : [{ id: "r1", audioText: "Narration", visualText: words }, other];
+}
+
+const PICKS = {
+  "the item it names": () => { fieldType("blue"); fieldToItem("blue mug"); fieldKey("Enter"); },
+  "a new Music/SFX": () => asNew("sound"),
+  "every mention": () => {
+    assert.equal(document.querySelector(".tag-field-all").hidden, false);
+    fieldKey("Enter", { shiftKey: true });
+  }
+};
+
+for (const place of Object.keys(PLACES)) {
+  for (const pick of Object.keys(PICKS)) {
+    test(`in a shared script the Tag field in ${place} tags the selection as ${pick} as a script that is not shared does, in one step only its author can undo`, async t => {
+      tagPickMemory().lastCat = "prop";
+      t.after(() => { tagPickMemory().lastCat = "prop"; });
+      const rows = () => pick === "every mention" ? placeRows(place, "Grab the mugs, the Mugs").concat([{ id: "r3", audioText: "mugs", visualText: "mugs" }])
+        : placeRows(place, "Grab the mugs here");
+      adoptScript("", { title: "Not shared", rows: rows(), ...BLUE_MUG });
+      tagInPlace(place, 9, 13, PICKS[pick]);
+      const unshared = cellsOf(currentDocument());
+      const unsharedTags = currentDocument().productionTags.map(tag => [tag.cat, tag.name]);
+      assert.match(JSON.stringify(unshared), /tag-anchor/, "the unshared script is tagged");
+      const { native, peer } = await start(t, "", { rows: rows(), ...BLUE_MUG });
+      const show = t.mock.method(notices, "show", () => {});
+      const before = cellsOf(currentDocument());
+      const updates = [];
+      const stop = native.subscribeLocalUpdates(bytes => updates.push(bytes));
+      document.getElementById("toast-host").innerHTML = "";
+      tagInPlace(place, 9, 13, PICKS[pick], () => assert.equal(updates.length, 0));
+      stop();
+      assert.equal(document.querySelector("#toast-host .toast"), null, "and no other notice");
+      const visualLabel = place === "the Writer Visual box" && pick === "a new Music/SFX";
+      assert.equal(updates.length, visualLabel ? 2 : 1, visualLabel ? "a new entry first, then the Visual label, as Split Visual writes them"
+        : "the words and the Production entry in one write");
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "tagging shows no notice");
+      for (const update of updates) assert.equal(applyNativePeerUpdate(peer, update), true);
+      assert.deepEqual(cellsOf(peer.document()), unshared, "the updates alone carry the tag");
+      await exchange(native, peer);
+      assert.deepEqual(cellsOf(currentDocument()), unshared);
+      assert.deepEqual(currentDocument().productionTags.map(tag => [tag.cat, tag.name]), unsharedTags);
+      assert.equal(peer.commands.undo().kind, "unchanged");
+      assert.equal(native.commands.undo().kind, "written");
+      await exchange(native, peer);
+      assert.deepEqual(cellsOf(currentDocument()), before);
+      assert.deepEqual(currentDocument().productionTags.map(tag => [tag.cat, tag.name]), unsharedTags, "Undo keeps the Production entry");
+      assert.equal(native.commands.redo().kind, "written");
+      await exchange(native, peer);
+      assert.deepEqual(cellsOf(currentDocument()), unshared);
+    });
+  }
+}
+
+for (const place of ["Split Audio", "a Writer beat"]) {
+  test(`in a shared script Tag with the caret in a word in ${place} opens the field for that word, as a script that is not shared does`, async t => {
+    for (const shared of [false, true]) {
+      const rows = placeRows(place, "Grab the mugs here");
+      if (shared) await start(t, "", { rows });
+      else adoptScript("", { rows });
+      const opened = inPlace(place, cell => {
+        cell.focus();
+        setCellSelection(cell, 11);
+        PLACES[place].press(cell);
+        const value = document.querySelector(".tag-field .tag-field-input")?.value ?? null;
+        if (value !== null) fieldKey("Escape");
+        return value;
+      });
+      assert.equal(opened, "mugs", shared ? "shared" : "not shared");
+      assert.equal(document.querySelector(".tag-field"), null);
+    }
+  });
+}
+
+test("in a shared script the Writer bar's Tag button opens the field for the words selected in a beat and tags them", async t => {
+  const { native, peer } = await start(t, "", { rows: placeRows("a Writer beat", "Grab the mugs here") });
+  const show = t.mock.method(notices, "show", () => {});
+  writerControls().openWriter();
+  try {
+    const beat = writerBeat("r1");
+    beat.focus();
+    setCellSelection(beat, 9, 13);
+    document.dispatchEvent(new window.Event("selectionchange"));
+    document.querySelector('.writer-bar .wr-fmt[data-cmd="tag"]').click();
+    assert.equal(fieldInput().value, "mugs");
+    asNew("gear");
+  } finally {
+    writerControls().closeWriter();
+  }
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows[0].audioText,
+    'Grab the <span class="tag-anchor" data-tag-cat="gear" data-tag-name="mugs" contenteditable="false">mugs</span> here');
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+});
+
+for (const [label, audioText, from, to] of [
+  ["overlaps another tag", "Say to " + hat + " now", 4, 9],
+  ["holds a person", 'Ask <span class="who-anchor" data-who="Ann" contenteditable="false">@Ann</span> now', 0, 9]
+]) {
+  test(`in a shared script Tag on Audio words that ${label} keeps its refusal and writes nothing`, async t => {
+    const { native } = await start(t, "", { rows: [{ id: "r1", audioText, visualText: "Wide" }] });
+    const show = t.mock.method(notices, "show", () => {});
+    const state = native.encodeState();
+    const cell = audioCell();
+    cell.focus();
+    setCellSelection(cell, from, to);
+    PLACES["Split Audio"].press(cell);
+    assert.equal(document.querySelector(".tag-field"), null);
+    assert.equal(show.mock.callCount(), 1);
+    assert.equal(show.mock.calls[0].arguments[1], "warn");
+    assert.deepEqual(native.encodeState(), state);
+  });
+}
+
+const JOINED_PLACES = {
+  ...PLACES,
+  "Split Visual": { field: "visualText", enter: () => {}, cell: () => visual(), press: () => tagButton() }
+};
+
+const JOINED_TAGS = [
+  { label: "two members joined with a space", phrase: "red cup", glue: " ", members: ["the red", "cup and mugs here"] },
+  { label: "three members joined with a space", phrase: "red cup lid", glue: " ", members: ["a red", "cup", "lid on"] },
+  { label: "three members joined with no separator", phrase: "red cup", glue: "", members: ["a re", "d c", "up now"] }
+];
+
+async function joinedScript(t, field, glue, members) {
+  const rows = members.map((words, index) => ({ id: "r" + (index + 1), audioText: field === "audioText" ? words : "Line " + index,
+    visualText: field === "visualText" ? words : "Shot " + index }));
+  const { native, peer } = await start(t, "", { rows });
+  for (const [index, row] of rows.entries()) {
+    if (index) assert.equal(peer.commands.joinRow(row.id, rows[index - 1].id, glue).kind, "written");
+  }
+  if (field === "visualText" && glue !== "\n") {
+    const seams = [...scriptCellOf(String(peer.document().rows[0].visualText)).map(run => run.text ?? "").join("").matchAll(/\n/g)];
+    const hits = seams.map(({ index }) => ({ row: "r1", cell: "visual", start: index, end: index + 1, projected: true }));
+    assert.equal(peer.commands.replaceAll(hits, glue).kind, "written");
+  }
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows.length, 1);
+  return { native, peer };
+}
+
+function tagJoined(place, phrase, cat) {
+  tagPickMemory().lastCat = "prop";
+  tagPickMemory().recent.clear();
+  const { enter, cell: cellOf } = JOINED_PLACES[place];
+  enter();
+  const opened = (cell => {
+    const text = scriptCellOf(String(currentDocument().rows[0][JOINED_PLACES[place].field])).map(run => run.text ?? "").join("");
+    const from = text.indexOf(phrase);
+    assert.ok(from >= 0);
+    cell.focus();
+    setCellSelection(cell, from, from + phrase.length);
+    JOINED_PLACES[place].press(cell);
+    const value = document.querySelector(".tag-field .tag-field-input")?.value ?? null;
+    if (value !== null) asNew(cat);
+    assert.equal(document.querySelector(".tag-field"), null);
+    return value;
+  });
+  try { return opened(cellOf()); } finally {
+    writerControls().closeWriter();
+    document.activeElement?.blur();
+  }
+}
+
+const joinedTags = () => currentDocument().productionTags.map(tag => [tag.cat, tag.name]);
+
+for (const place of Object.keys(JOINED_PLACES)) {
+  for (const { label, phrase, glue, members } of JOINED_TAGS) {
+    test(`in a shared script the Tag field in ${place} tags words across ${label} as a script that is not shared does, in one Undo step`, async t => {
+      const { field } = JOINED_PLACES[place];
+      const { native, peer } = await joinedScript(t, field, glue, members);
+      const joined = structuredClone(currentDocument().rows), before = cellsOf(currentDocument());
+      const show = t.mock.method(notices, "show", () => {});
+      const opened = tagJoined(place, phrase, "gear");
+      await exchange(native, peer);
+      const shared = cellsOf(currentDocument()), sharedTags = joinedTags();
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "tagging shows no notice");
+      assert.deepEqual(cellsOf(peer.document()), shared);
+      if (opened !== null) {
+        assert.equal(native.commands.undo().kind, "written");
+        await exchange(native, peer);
+        assert.deepEqual(cellsOf(currentDocument()), before);
+        assert.deepEqual(joinedTags(), sharedTags, "Undo keeps the Production entry");
+        assert.equal(native.commands.undo().kind, "unchanged", "one Undo step");
+        assert.equal(native.commands.redo().kind, "written");
+        await exchange(native, peer);
+        assert.deepEqual(cellsOf(currentDocument()), shared);
+        assert.deepEqual(cellsOf(peer.document()), shared);
+      }
+      forceLeaveSharedSession();
+      adoptScript("", { rows: joined });
+      assert.equal(tagJoined(place, phrase, "gear"), opened, "the field opens in both or in neither");
+      assert.deepEqual(cellsOf(currentDocument()), shared);
+      assert.deepEqual(joinedTags(), sharedTags);
+      assert.equal(opened, phrase, "words across members open the field");
+    });
+  }
+}
+
+test("in a shared script a co-writer's edit to the same Audio words while the field is open writes nothing and says so; an edit elsewhere keeps both", async t => {
+  const { native, peer } = await start(t, "", { rows: [{ id: "r1", audioText: "Grab the mugs here", visualText: "Wide" },
+    { id: "r2", audioText: "Then", visualText: "Wide" }] });
+  const host = document.getElementById("toast-host");
+  const shown = () => [...host.querySelectorAll(".toast")].map(toast => toast.textContent);
+  for (const [row, offset, expected] of [["r1", 0, null], ["r2", 0, "Grab the <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"mugs\" contenteditable=\"false\">mugs</span> here"]]) {
+    const cell = audioCell();
+    cell.focus();
+    setCellSelection(cell, 9, 13);
+    PLACES["Split Audio"].press(cell);
+    assert.equal(fieldInput().value, "mugs");
+    const at = peer.commands.anchorText({ beat: row, cell: "narration" }, offset);
+    assert.equal(peer.commands.typeText(at.range, "So ", {}).kind, "written");
+    await exchange(native, peer);
+    host.innerHTML = "";
+    asNew("prop");
+    await exchange(native, peer);
+    if (expected === null) {
+      assert.equal(shown().length, 1);
+      assert.match(shown()[0], /^Could not find that text any more\./);
+      assert.equal(currentDocument().rows[0].audioText, "So Grab the mugs here");
+      assert.equal(native.commands.undo().kind, "unchanged");
+      assert.equal(peer.commands.undo().kind, "written");
+      await exchange(native, peer);
+    } else {
+      assert.deepEqual(shown(), []);
+      assert.deepEqual(currentDocument().rows.map(item => item.audioText), [expected, "So Then"]);
+      assert.equal(native.commands.undo().kind, "written");
+      await exchange(native, peer);
+      assert.deepEqual(currentDocument().rows.map(item => item.audioText), ["Grab the mugs here", "So Then"]);
+    }
+  }
+});

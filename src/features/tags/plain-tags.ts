@@ -198,12 +198,14 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   if (selected.indexOf("\n") !== -1) return "line";
   const phrase = plainTagPhrase(selected);
   if (!phrase) return "elsewhere";
-  if (given.sharedCommands.refuseUnsupported()) return null;
-  cancelCategory(false);
-  closeTagField(false);
   const stored = route ? storedSelection(given.text, cellEl, range) : null;
   const from = selection ? selection.from + phrase.lead : stored?.from ?? 0;
   const to = selection ? selection.to - phrase.trail : stored?.to ?? 0;
+  const sharedRoute = given.shared() && field === "audioText" && !!stored && !inside && !held &&
+    !sliceCell(cell, from, to).some(run => run.atom || run.marks.href);
+  if (!sharedRoute && given.sharedCommands.refuseUnsupported()) return null;
+  cancelCategory(false);
+  closeTagField(false);
   const words = phrase.text;
   const insideCat = inside?.getAttribute("data-tag-cat") as TagCategoryId | undefined;
   const keepWords = inside && isRuledTagCategory(insideCat)
@@ -566,7 +568,7 @@ function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null 
   if (categoryCaret?.cellEl === cellEl) { cancelCategory(); return null; }
   const change = sharedTagChange(cellEl);
   if (change !== undefined) return change;
-  if (tagPorts().shared()) return openCategoryAtCaret(cellEl, marks);
+  if (tagPorts().shared() && cellEl.getAttribute("data-field") !== "audioText") return openCategoryAtCaret(cellEl, marks);
   const refusal = openWordAtCaret(cellEl);
   const strip = cellEl.getAttribute("data-field") === "visualText" && !cellEl.matches("#writer-doc .wr-beat");
   return refusal === "word" && strip ? openCategoryAtCaret(cellEl, marks) : refusal;
@@ -576,7 +578,9 @@ function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
   const change = sharedTagChange(cellEl);
   if (change !== undefined) return change;
-  if (given.shared()) return !occurrence?.drafting(cellEl) && given.openShared(cellEl) ? null : "elsewhere";
+  if (given.shared() && cellEl.getAttribute("data-field") !== "audioText") {
+    return !occurrence?.drafting(cellEl) && given.openShared(cellEl) ? null : "elsewhere";
+  }
   if (plainTagOpen()) return "open";
   const sel = window.getSelection();
   const caret = sel?.rangeCount ? sel.getRangeAt(0) : null;

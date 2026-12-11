@@ -174,6 +174,9 @@ export function createNativeEditorRecords(
     tagMentions: ({ cat, name }) => tagCaptured(() => native.captureBulkTags(native.document().rows, name, false), cat, name),
     untaggedMentionCount: name => native.isClosingOrClosed() ? 0 : native.captureBulkTags(native.document().rows, name, false)?.hits ?? 0,
     tagPhraseMentions: (phrase, { cat, name }) => tagCaptured(() => native.captureTagMentions(native.document().rows, phrase), cat, name),
+    tagOccurrence: ({ rowId, field, words, cellText, from, to }, { cat, name }) => tagCaptured(() => field === "visualText" || field === "audioText"
+      ? native.captureTagOccurrence({ row: rowId, cell: field === "visualText" ? "visual" : "narration", words, text: cellText, from, to })
+      : null, cat, name),
     untagMentions: (tags, removed) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, attribution: editAttribution() }),
     gear: raw => {
       const names = new Map<string, string>();
