@@ -1,0 +1,51 @@
+# The Packaging step at 390x844 with touch: reached through the command menu
+# (the flow segment is hidden on a phone, as for Post), one column with the
+# board above the preview, nothing wider than the screen, 16px text fields,
+# images added and a title kept as a pair, and the markup editor's Done inside
+# the screen. Light and dark screenshots. Every `eval` is one line.
+
+open
+viewport 390 844 mobile
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} window.F = window.__splitpageFormats; window.P = function () { return F.state().packaging || { thumbnails: [], titles: [], pairs: [] }; }; window.__png = function (name, color) { var c = document.createElement('canvas'); c.width = 320; c.height = 180; var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 320, 180); return new Promise(function (r) { c.toBlob(function (b) { r(new File([b], name, { type: 'image/png' })); }, 'image/png'); }); }; window.__fits = function (el) { var r = el.getBoundingClientRect(); return r.left >= -0.5 && r.right <= innerWidth + 0.5; }; return true; })()
+
+expect document.getElementById('btn-packaging').getBoundingClientRect().width === 0
+click #btn-command
+wait document.getElementById('cmdk').hidden === false
+type Packaging
+wait Array.prototype.some.call(document.querySelectorAll('#cmdk [role="option"]'), function (o) { return o.textContent.indexOf('Packaging') !== -1; })
+key Enter
+wait document.body.getAttribute('data-flow-step') === 'packaging' && !!document.querySelector('#workspace .pk-board')
+
+eval (async function(){ var dt = new DataTransfer(); var colors = ['#c33', '#3a3', '#33c']; for (var i = 0; i < colors.length; i++) dt.items.add(await __png('shot' + i + '.png', colors[i])); var input = document.querySelector('#workspace .pk-file'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()
+wait P().thumbnails.length === 3 && document.querySelectorAll('#workspace .pk-tile').length === 3
+wait Array.prototype.every.call(document.querySelectorAll('#workspace .pk-tile .pk-tile-media img'), function (i) { return i.complete && i.naturalWidth > 0; })
+click #workspace .pk-title-input
+type Morning on the quay
+key Enter
+wait P().titles.length === 1
+click #workspace .pk-keep
+wait P().pairs.length === 1 && document.querySelector('#workspace .pk-pair .pk-pair-id').textContent === 'A1'
+
+expect document.documentElement.scrollWidth <= innerWidth
+expect document.querySelector('#workspace .pk-rail').getBoundingClientRect().top >= document.querySelector('#workspace .pk-board').getBoundingClientRect().bottom - 1
+expect Array.prototype.every.call(document.querySelectorAll('#workspace .pk-tile, #workspace .pk-add-tile, #workspace .pk-feed, #workspace .pk-title, #workspace .pk-pair, #workspace .pk-head'), __fits)
+expect Array.prototype.every.call(document.querySelectorAll('#workspace .pk-tile-name, #workspace .pk-tile-note, #workspace .pk-title-input, #workspace .pk-title-text'), function (f) { return parseFloat(getComputedStyle(f).fontSize) >= 16; })
+expect document.querySelector('#workspace .pk-tile').getBoundingClientRect().width >= 140
+eval document.querySelector('#workspace .sheet-list').scrollTop = 0
+shot 611-packaging-390-light
+eval document.documentElement.setAttribute('data-theme', 'dark')
+sleep 150
+shot 611-packaging-390-dark
+eval document.documentElement.removeAttribute('data-theme')
+
+eval document.querySelector('#workspace .pk-tile:nth-child(1) [data-act="markup"]').click()
+wait !!document.querySelector('.pk-markup:not([hidden])') && document.querySelector('.pk-markup .annotate-img').naturalWidth > 0
+expect (function(){ var d = document.querySelector('.pk-markup .annotate-end .btn-accent').getBoundingClientRect(); return d.width > 0 && d.left >= 0 && d.right <= innerWidth && d.top >= 0 && d.bottom <= innerHeight; })()
+expect parseFloat(getComputedStyle(document.querySelector('.pk-markup .pk-markup-note')).fontSize) >= 16
+expect document.documentElement.scrollWidth <= innerWidth
+wait document.getAnimations().length === 0
+shot 611-packaging-markup-390
+click .pk-markup .annotate-end .btn
+wait !document.querySelector('.pk-markup:not([hidden])')

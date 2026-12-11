@@ -5,6 +5,7 @@ import { actions } from "./ports/actions.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
+import { workspacePort } from "./ports/workspace.ts";
 
 function hasCaption(html: string): boolean {
   const template = document.createElement("template");
@@ -40,6 +41,7 @@ export function mountNativeRecordEvents(records: NativeEditorRecords): () => voi
     if (event.type === "drop") {
       document.querySelectorAll("#rows .visual-cell.drag-over").forEach(cell => cell.classList.remove("drag-over"));
     }
+    if (workspacePort.current() === "packaging") return;
     const visual = event.target instanceof Element && event.target.closest("#rows .visual-cell");
     if (!visual) return;
     const data = "clipboardData" in event ? event.clipboardData : event.dataTransfer;

@@ -2,7 +2,7 @@ import type { FlowStep } from "../../application/workspace.ts";
 import { cancelGlide, glideIn } from "../common/glide.ts";
 import type { GlideMotion } from "../common/glide.ts";
 
-export const FLOW_STEP_ORDER: Readonly<Record<FlowStep, number>> = Object.freeze({ write: 0, split: 1, production: 2, post: 3 });
+export const FLOW_STEP_ORDER: Readonly<Record<FlowStep, number>> = Object.freeze({ write: 0, split: 1, production: 2, post: 3, packaging: 4 });
 
 const STAGE_ID = "flow-stage";
 const STAGE_SHIFT = 16;
@@ -11,7 +11,8 @@ const STAGE_TARGETS: Readonly<Record<FlowStep, readonly string[]>> = Object.free
   write: ["#writer .writer-scroll"],
   split: ["#rows", ".col-head"],
   production: ["#workspace .sheet-split"],
-  post: ["#workspace .sheet-split"]
+  post: ["#workspace .sheet-split"],
+  packaging: ["#workspace .sheet-split"]
 });
 
 const SHEET_TABS = "#workspace .sheet-tabs";

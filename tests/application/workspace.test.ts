@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WORKSPACE_DEFAULT_VIEWS, createWorkspace, isWorkspaceId } from "../../src/application/workspace.ts";
+import { WORKSPACE_DEFAULT_VIEWS, WORKSPACE_IDS, createWorkspace, isWorkspaceId } from "../../src/application/workspace.ts";
 import type { WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
 
 function setup() {
@@ -67,6 +67,15 @@ test("an unknown workspace is refused", () => {
   assert.equal(isWorkspaceId("split"), true);
   assert.equal(isWorkspaceId("write"), false);
   assert.equal(Object.isFrozen(WORKSPACE_DEFAULT_VIEWS), true);
+});
+
+test("Packaging is the fifth step, after Post, with its one board view", () => {
+  const { workspace, changes } = setup();
+  assert.deepEqual(WORKSPACE_IDS, ["split", "production", "post", "packaging"]);
+  assert.equal(isWorkspaceId("packaging"), true);
+  workspace.set("packaging");
+  assert.deepEqual(changes, [{ step: "packaging", stored: "packaging" }]);
+  assert.equal(workspace.view("packaging"), "board");
 });
 
 test("dispose stops hearing the writer and drops listeners", () => {

@@ -16,7 +16,7 @@ function fixture(t: TestContext) {
   let customColumns = false;
   let filterSummary: string | null = null;
   let context: WorkspaceRenderContext | undefined;
-  const ids = { production: "items", post: "items" };
+  const ids = { production: "items", post: "items", packaging: "board" };
   const rendered: string[] = [];
   const viewChanges: [WorkspaceKind, string][] = [];
   const exportCalls: [string, WorkspaceKind, string][] = [];
@@ -58,7 +58,8 @@ function fixture(t: TestContext) {
   };
 
   const postItems = { ...items, label: "Post items", onExitSelect: () => { selectExits.push("post"); } };
-  const views = { production: [items, makeView("shoot", "Shoot")], post: [postItems] };
+  const board: WorkspaceView = { ...makeView("board", "Board"), ownsScreen: true };
+  const views = { production: [items, makeView("shoot", "Shoot")], post: [postItems], packaging: [board] };
   const ports: WorkspaceShellPorts = {
     host,
     getKind: () => kind,
@@ -113,6 +114,30 @@ function fixture(t: TestContext) {
     context: () => { assert.ok(context); return context; }
   };
 }
+
+test("a view that owns the screen hides the sheet toolbar and is drawn once while it stays, so its fields keep focus", (t) => {
+  const f = fixture(t);
+  f.setKind("packaging");
+  const shell = f.mount();
+  assert.equal(f.find(".sheet-bar").hidden, true);
+  assert.equal(f.find(".sheet").classList.contains("is-owned"), true);
+  assert.deepEqual(f.rendered, ["Board"]);
+  const field = f.document.createElement("input");
+  f.find(".sheet-list").append(field);
+  field.focus();
+  shell.render();
+  shell.render();
+  assert.deepEqual(f.rendered, ["Board"]);
+  assert.equal(f.document.activeElement, field);
+  f.setKind("production");
+  shell.render();
+  assert.equal(f.find(".sheet-bar").hidden, false);
+  assert.equal(f.find(".sheet").classList.contains("is-owned"), false);
+  assert.equal(f.find(".sheet-tabs").getAttribute("aria-label"), "Production views");
+  f.setKind("packaging");
+  shell.render();
+  assert.deepEqual(f.rendered, ["Board", "Items", "Board"], "coming back draws the owned view again");
+});
 
 test("a render asked for during a press in the sheet waits for the press to end, so the click lands on the row pressed", async (t) => {
   const f = fixture(t);

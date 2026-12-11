@@ -64,6 +64,7 @@ export interface BeatSelectPorts {
   readonly screen: () => ScreenState;
   readonly sharing: () => boolean;
   readonly sharedCommands: SharedCommandGuard;
+  readonly pasteElsewhere: () => boolean;
 }
 
 export interface CopyPasteMount {

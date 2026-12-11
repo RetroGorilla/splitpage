@@ -43,7 +43,7 @@ function paintedRows(): string {
   return ["r1", "r2", "r3"].map((id) => rowHtml(id)).join("");
 }
 
-function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN) {
+function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN, pasteElsewhere: () => boolean = () => false) {
   document.body.innerHTML = '<div id="rows">' + rowsHtml + "</div>";
   const edits = fakeEdits();
   const notices = fakeNotices();
@@ -72,7 +72,8 @@ function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN) {
     nonce: () => "n1",
     screen: () => screen,
     sharing: () => false,
-    sharedCommands: { refuseUnsupported: () => false }
+    sharedCommands: { refuseUnsupported: () => false },
+    pasteElsewhere
   };
   return { owner: mountBeatSelect(ports), edits, notices, calls, held };
 }
@@ -120,6 +121,35 @@ test("beat selection: Ctrl+click adds and removes beats, and selected beats need
   assert.deepEqual(selectedIds(), []);
   assert.equal(document.body.classList.contains("has-scene-selection"), false);
   owner.dispose();
+});
+
+test("beat selection: copied beats are not pasted while another screen, such as Packaging, owns paste", () => {
+  let elsewhere = false;
+  const { owner, edits } = beatSelect(paintedRows(), CLEAR_SCREEN, () => elsewhere);
+  const clipOwner = mountBeatClip({
+    ids: { id: (prefix) => prefix + "1" },
+    pictures: fakePictures().pictures,
+    text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
+    migrate: (doc) => migrateRows(doc, fakeMigration().ports),
+    tagsInRows: () => [],
+    recordPastedBroll: () => {}
+  });
+  edits.answer(APPLIED);
+  selectBeats("r1", "r1");
+  const payload = JSON.stringify({ format: "splitpage-scenes", version: 1, rows: [{ id: "r9", visualText: "Hello", audioText: "" }] });
+  const paste = (): Event => {
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { getData: (t: string) => t === "application/x-splitpage-scenes" ? payload : "", types: ["application/x-splitpage-scenes"], files: [] } });
+    cellOf("r2").dispatchEvent(event);
+    return event;
+  };
+  elsewhere = true;
+  assert.equal(paste().defaultPrevented, false);
+  assert.equal(edits.ran.length, 0);
+  elsewhere = false;
+  assert.equal(paste().defaultPrevented, true, "with the script showing, the same paste inserts the beats");
+  owner.dispose();
+  clipOwner.dispose();
 });
 
 test("beat selection: Ctrl+click on a link leaves the click to the link", () => {

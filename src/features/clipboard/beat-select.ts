@@ -549,6 +549,7 @@ export function pasteBeatsAt(cd: DataTransfer | null, cellEl: Element) {
 
 function onPasteEvent(e: ClipboardEvent) {
   if (!hasBeatSelection() || inEditable() || !e.clipboardData || outsideSplit(e.target)) return;
+  if ((ports as BeatSelectPorts).pasteElsewhere()) return;
   const clip = beatsOnClipboard(function (t: string) { return (e.clipboardData as DataTransfer).getData(t); });
   if (!clip) return;
   e.preventDefault();

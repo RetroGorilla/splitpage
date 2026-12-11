@@ -256,6 +256,37 @@ test("finishGesture keeps a held stroke, and pointer events before ready draw no
   assert.equal(h.editor.snapshot()?.marks.length, 1);
 });
 
+test("marks opened in a stored shape that normalising changes count as unchanged until someone draws", (t) => {
+  const stored = [{ kind: "pen", color: "#E5383B", width: 0.0100004, points: [0.10004, 0.1, 0.3, 0.3], extra: true }] as unknown as Mark[];
+  const h = opened(t, stored);
+  assert.equal(h.editor.changed(), false);
+  assert.deepEqual(h.editor.snapshot()?.marks, [{ kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.3, 0.3] }]);
+  pointer(h.frame, "pointerdown", 60);
+  pointer(h.frame, "pointerup", 60);
+  assert.equal(h.editor.changed(), true);
+});
+
+test("a tool with no remembered colour draws and types in its default colour", (t) => {
+  const h = setup(t);
+  h.tools.color = {};
+  h.editor.open([]);
+  h.editor.ready();
+  pointer(h.frame, "pointerdown", 20);
+  pointer(h.frame, "pointerup", 20);
+  h.editor.setTool("highlight");
+  pointer(h.frame, "pointerdown", 30);
+  pointer(h.frame, "pointerup", 30);
+  h.editor.setTool("text");
+  pointer(h.frame, "pointerdown", 50, 50);
+  pointer(h.frame, "pointerup", 50, 50);
+  const box = h.frame.querySelector<HTMLTextAreaElement>(".annotate-textbox");
+  assert.ok(box);
+  box.value = "Hi";
+  h.editor.commitText();
+  assert.deepEqual(h.editor.marks().map((m) => [m.kind, m.color]), [["pen", "#e5383b"], ["highlight", "#ffb703"], ["text", "#e5383b"]]);
+  assert.equal(h.q('[data-color="#e5383b"]').getAttribute("aria-pressed"), "true");
+});
+
 test("two editors keep separate state, and dispose removes swatches, listeners and queued frames", (t) => {
   const a = opened(t);
   const other = win.document.createElement("section");

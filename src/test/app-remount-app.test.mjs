@@ -106,7 +106,7 @@ const RESOURCE_ROWS = {
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   shortcuts: ["window keydown/B"],
   topbar: [
-    "#btn-split click/B", "#btn-post click/B",
+    "#btn-split click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
     "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
     "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",

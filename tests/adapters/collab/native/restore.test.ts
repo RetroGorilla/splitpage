@@ -489,3 +489,25 @@ test("restoring a version with no packaging hides the later records and keeps th
     assert.equal(live.ydoc.getMap<Y.Map<unknown>>("packaging").get("title:" + added.created)?.get("removed"), true);
   } finally { live.close(); }
 });
+
+test("after restoring a version with no packaging, a new title is created, edited, undone and redone", () => {
+  const live = open(seed());
+  try {
+    const old = live.encodeState();
+    written(live.commands.changePackaging({ kind: "addTitle", text: "Later" }));
+    receive(live, restore(old, live.ydoc));
+    assert.equal(live.document().packaging, undefined);
+    const created = written(live.commands.changePackaging({ kind: "addTitle", text: "Fresh" }));
+    assert.ok("created" in created);
+    written(live.commands.changePackaging({ kind: "editTitle", id: created.created, text: "Fresher" }));
+    assert.deepEqual(live.document().packaging?.titles, [{ id: created.created, text: "Fresher" }]);
+    written(live.commands.undo());
+    assert.deepEqual(live.document().packaging?.titles, [{ id: created.created, text: "Fresh" }]);
+    written(live.commands.undo());
+    assert.equal(live.document().packaging, undefined);
+    written(live.commands.redo());
+    assert.deepEqual(live.document().packaging?.titles, [{ id: created.created, text: "Fresh" }]);
+    written(live.commands.redo());
+    assert.deepEqual(live.document().packaging?.titles, [{ id: created.created, text: "Fresher" }]);
+  } finally { live.close(); }
+});

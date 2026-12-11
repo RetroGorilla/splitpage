@@ -278,14 +278,25 @@ export function createNativeEditorRecords(
     }
   }
 
+  function addThumbnail(imageRef: ImageRef, name: string): RecordCommandRun {
+    if (!pictures.isDurable(imageRef.sha256)) {
+      notices.show("Could not store the picture, so it was not added.", "warn");
+      return RECORD_REFUSED;
+    }
+    return createPackaging({ kind: "addThumbnail", imageRef, name }).run;
+  }
+
   const packaging = {
     addThumbnails,
+    addThumbnail,
     removeThumbnail: (id: string) => changePackaging({ kind: "removeThumbnail", id }),
     moveThumbnail: (id: string, to: number) => changePackaging({ kind: "moveThumbnail", id, to }),
     renameThumbnail: (id: string, name: string) => changePackaging({ kind: "renameThumbnail", id, name }),
     setThumbnailNote: (id: string, note: string) => changePackaging({ kind: "thumbnailNote", id, note }),
     setFavourite: (id: string, on: boolean) => changePackaging({ kind: "favourite", id, on }),
     setLayerMarks: (id: string, person: string, marks: unknown) => changePackaging({ kind: "layerMarks", id, person, marks }),
+    saveMarkup: (id: string, person: string, marks: unknown, note: string | null) =>
+      changePackaging({ kind: "markup", id, person, ...(marks === null ? {} : { marks }), ...(note === null ? {} : { note }) }),
     clearLayer: (id: string, person: string) => changePackaging({ kind: "clearLayer", id, person }),
     unclearLayer: (id: string, person: string) => changePackaging({ kind: "unclearLayer", id, person }),
     addTitle: (text: string) => createPackaging({ kind: "addTitle", text }),

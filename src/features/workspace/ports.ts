@@ -1,6 +1,6 @@
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
 
-export type WorkspaceKind = "production" | "post";
+export type WorkspaceKind = "production" | "post" | "packaging";
 
 export interface WorkspaceRenderContext {
   readonly query: string;
@@ -16,6 +16,7 @@ export interface WorkspaceView {
   id: string;
   label: string;
   count?: () => number;
+  ownsScreen?: boolean;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
   hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;

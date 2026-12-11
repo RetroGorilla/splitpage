@@ -31,6 +31,17 @@ import { sharedScriptKey } from "../../shared/shared-script.ts";
 import type { CollaborationReads } from "../../src/application/collaboration/state.ts";
 import type { SharedCommandGuard } from "../../src/application/session/document-edits.ts";
 import type { Workspace, WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
+import {
+  addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand, moveTitleCommand, removePairCommand,
+  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand
+} from "../../src/application/commands/packaging.ts";
+import { NO_CHANGES } from "../../src/application/session/change-set.ts";
+import type { SessionChange } from "../../src/application/session/change-set.ts";
+import { normalizePackaging } from "../../src/core/document/packaging.ts";
+import { migrateRows } from "../../src/core/migrate.ts";
+import { fakeMigration } from "../core/migrate-ports.ts";
+import type { Packaging } from "../../src/core/document/packaging.ts";
+import type { PackagingPorts, PackagingWriters } from "../../src/features/packaging/ports.ts";
 
 export function fakeCollaboration(): Pick<CollaborationReads, "snapshot"> {
   return { snapshot: () => IDLE_COLLABORATION_SNAPSHOT };
@@ -708,6 +719,99 @@ export function fakeWorkspace(initial: WorkspaceId = "split") {
     onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }
   };
   return { workspace, sets, listenerCount: (): number => listeners.size, setWriter: (open: boolean): void => { writer = open; tell(); } };
+}
+
+export function fakePackagingPorts(window: Window & typeof globalThis, packaging: unknown = undefined) {
+  const migration = fakeMigration().ports;
+  let held = migrateRows({ title: "Script", rows: [], packaging }, migration);
+  const capabilities = fakeCapabilities();
+  let generation = 0;
+  let nextId = 0;
+  let refusing = false;
+  const changes = listenerSet<SessionListener>();
+  const replaced = listenerSet<() => void>();
+  const written: [string, ...unknown[]][] = [];
+  const compressed: [string, number, number][] = [];
+  const pictures = fakePictures();
+  const notices = fakeNotices();
+  const ownership = fakeOwnership();
+  const collaboration = createCollaborationState();
+  const ids = { id: (prefix: string): string => prefix + (++nextId) };
+  function run(name: string, args: readonly unknown[], command: Command): boolean {
+    written.push([name, ...args]);
+    return apply(command);
+  }
+  function apply(command: Command): boolean {
+    if (refusing) return false;
+    const plan = command.plan(held, capabilities);
+    if (!plan || "refused" in plan) return false;
+    plan.apply(held);
+    generation++;
+    const change = { kind: "edit", epoch: 1, generation, changes: { ...NO_CHANGES, docFields: ["packaging"] } } as unknown as SessionChange;
+    for (const listener of [...changes.listeners]) listener(change);
+    return true;
+  }
+  const writers: PackagingWriters = {
+    addThumbnail: (picture, name) => run("addThumbnail", [picture.sha256, name], addThumbnailCommand({ imageRef: picture, name }, ids)),
+    removeThumbnail: (id) => run("removeThumbnail", [id], removeThumbnailCommand(id)),
+    moveThumbnail: (id, to) => run("moveThumbnail", [id, to], moveThumbnailCommand(id, to)),
+    renameThumbnail: (id, name) => run("renameThumbnail", [id, name], renameThumbnailCommand(id, name)),
+    setThumbnailNote: (id, note) => run("setThumbnailNote", [id, note], setThumbnailNoteCommand(id, note)),
+    setFavourite: (id, on) => run("setFavourite", [id, on], setFavouriteCommand(id, on)),
+    saveMarkup: (id, person, marks, note) => {
+      written.push(["saveMarkup", id, person, marks ? marks.length : null, note]);
+      if (marks && !apply(setLayerMarksCommand(id, person, marks))) return false;
+      return note === null || apply(setThumbnailNoteCommand(id, note));
+    },
+    addTitle: (text) => run("addTitle", [text], addTitleCommand(text, ids)),
+    editTitle: (id, text) => run("editTitle", [id, text], editTitleCommand(id, text)),
+    removeTitle: (id) => run("removeTitle", [id], removeTitleCommand(id)),
+    moveTitle: (id, to) => run("moveTitle", [id, to], moveTitleCommand(id, to)),
+    addPair: (thumb, title) => run("addPair", [thumb, title], addPairCommand(thumb, title, ids)),
+    removePair: (id) => run("removePair", [id], removePairCommand(id))
+  };
+  const ports: PackagingPorts = {
+    window,
+    document: {
+      current: () => held,
+      onChange: changes.add,
+      onReplaced: replaced.add
+    },
+    writers,
+    person: () => "Ada",
+    pictures: {
+      internDataUrl: pictures.pictures.internDataUrl,
+      urlFor: (sha) => "blob:" + sha,
+      ensureBytes: () => Promise.resolve([]),
+      store: (picture) => { pictures.persisted.push(picture.sha256); return Promise.resolve(picture); }
+    },
+    compress: (file, maxDim, quality) => {
+      compressed.push([(file as File).name, maxDim, quality]);
+      return Promise.resolve("data:image/jpeg;base64,AQ==");
+    },
+    ownership: ownership.ownership,
+    collaboration,
+    notices: notices.notices,
+    readSeconds: () => 522
+  };
+  return {
+    ports, written, compressed, notices, ownership, pictures, collaboration,
+    packaging: (): Packaging | undefined => normalizePackaging(held.packaging),
+    refuse: (on: boolean): void => { refusing = on; },
+    replace: (next: unknown): void => {
+      held = migrateRows({ title: "Other", rows: [], packaging: next }, migration);
+      ownership.replace();
+      for (const listener of [...replaced.listeners]) listener();
+    },
+    listenerCount: (): number => changes.listeners.size + replaced.listeners.size,
+    restore: (beforeSequence: number, next: unknown): void => {
+      held = migrateRows({ title: "Script", rows: [], packaging: next }, migration);
+      generation++;
+      const change = { kind: "remote", epoch: 1, generation, changes: { ...NO_CHANGES, docFields: ["packaging"] } } as unknown as SessionChange;
+      for (const listener of [...changes.listeners]) listener(change);
+      collaboration.noteRestore(beforeSequence);
+    }
+  };
 }
 
 export function fakeSidekickPanels(document: Document) {

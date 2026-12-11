@@ -1,13 +1,14 @@
-export type WorkspaceId = "split" | "production" | "post";
+export type WorkspaceId = "split" | "production" | "post" | "packaging";
 
 export type FlowStep = "write" | WorkspaceId;
 
-export const WORKSPACE_IDS: readonly WorkspaceId[] = Object.freeze(["split", "production", "post"]) as readonly WorkspaceId[];
+export const WORKSPACE_IDS: readonly WorkspaceId[] = Object.freeze(["split", "production", "post", "packaging"]) as readonly WorkspaceId[];
 
 export const WORKSPACE_DEFAULT_VIEWS: Readonly<Record<WorkspaceId, string>> = Object.freeze({
   split: "script",
   production: "items",
-  post: "all"
+  post: "all",
+  packaging: "board"
 });
 
 export interface WorkspaceChange {
@@ -33,7 +34,7 @@ export interface Workspace {
 }
 
 export function isWorkspaceId(value: unknown): value is WorkspaceId {
-  return value === "split" || value === "production" || value === "post";
+  return value === "split" || value === "production" || value === "post" || value === "packaging";
 }
 
 export function createWorkspace(ports: WorkspacePorts): Workspace {

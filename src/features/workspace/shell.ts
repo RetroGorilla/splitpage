@@ -12,6 +12,8 @@ function tabGlide(shift: number): GlideMotion {
   return { id: TAB_GLIDE_ID, shift, from: 0.4, duration: 150, reducedFrom: 0.75, reducedDuration: 90 };
 }
 
+const TAB_LABELS: Readonly<Record<WorkspaceKind, string>> = { production: "Production views", post: "Post views", packaging: "Packaging views" };
+
 const INSPECTOR_GLIDE: GlideMotion = { id: INSPECTOR_GLIDE_ID, shift: 12, from: 0.6, duration: 170, reducedFrom: 0.6, reducedDuration: 90 };
 
 function isEditing(focused: Element | null): boolean {
@@ -221,8 +223,17 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
+    const owned = !!view?.ownsScreen;
+    sheet.classList.toggle("is-owned", owned);
+    toolbar.hidden = owned;
     renderTabs(views);
-    if (kind) tabs.setAttribute("aria-label", kind === "production" ? "Production views" : "Post views");
+    if (kind) tabs.setAttribute("aria-label", TAB_LABELS[kind]);
+    if (owned && sameView && list.childElementCount > 0) {
+      activeBar.hidden = true;
+      renderInspector(sameView);
+      bulk.remove();
+      return;
+    }
 
     const query = search.value;
     const filterSummary = view?.filterSummary?.() ?? null;
@@ -234,7 +245,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     filter.setAttribute("aria-label", filterSummary === null ? "Filter" : `Filter, ${filterSummary}`);
     select.hidden = !view?.supportsSelect;
     select.textContent = exitSelect ? "Done" : "Select";
-    activeBar.hidden = query.length === 0 && filterSummary === null && scope === null;
+    activeBar.hidden = owned || (query.length === 0 && filterSummary === null && scope === null);
     scopeBadge.hidden = scope === null;
     scopeBadge.textContent = scope?.label ?? "";
     summary.textContent = [query && `“${query}”`, filterSummary].filter(Boolean).join(" · ");
