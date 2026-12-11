@@ -6,9 +6,11 @@ What changed for a person using Splitpage, newest first. The format follows
 ## Unreleased
 
 ### Changed
-- Pressing **Tag** on a tagged word in Writer's beats now changes its
-  category or item, as it does in the table, in shared scripts too. It is one
-  undo step. Boxes with a picture or video still can't do this.
+- Pressing **Tag** on a tagged word now changes its category or item in
+  Writer's beats and in boxes that hold a picture or video, as it does in the
+  table, in shared scripts too. It is one undo step, and the picture or video
+  stays where it is. A tag that continues past a picture or video can't be
+  changed; the row is greyed out and says why.
 
 ### Fixed
 - A note being typed on the Production B-roll sheet is no longer saved early,

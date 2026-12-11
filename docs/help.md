@@ -120,8 +120,7 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
    <kbd>↑</kbd>/<kbd>↓</kbd> choose, <kbd>Tab</kbd> fills in an item's name,
    <kbd>Enter</kbd> tags, <kbd>Shift</kbd>+<kbd>Enter</kbd> also tags the
    other mentions, <kbd>Esc</kbd> cancels. On a word that is already tagged,
-   **Tag** changes its category or item instead (not yet beside a picture or
-   video). With the cursor between words in **Visual**,
+   **Tag** changes its category or item instead. With the cursor between words in **Visual**,
    **Tag** opens the category buttons for a typed tag.
 
 - *Item names:* for Cast, Prop, Gear and Location, the tagged words become the
