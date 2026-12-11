@@ -1,0 +1,23 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.mine='My <em>own</em> words';window.theirs='Their <strong>words</strong>';F.openFile(new File([JSON.stringify({schema:2,title:'Shared conflict restore',rows:[{id:'r1',audioText:theirs,visualText:''},{id:'r2',audioText:'Other',visualText:''}],comments:[{id:'c1',rowId:'r1',field:'audioText',anchorId:null,quotedText:'',author:'Ann',body:mine,kind:'conflict',conflictField:'Audio',emptyValue:false,resolved:false,createdAt:'2026-12-10T10:00:00.000Z',replies:[]}]})],'shared-conflict-restore.splitpage'))
+wait F.state().title === 'Shared conflict restore'
+eval S.enter()
+wait S.read().peer && agree()
+jsclick #btn-comments
+wait document.querySelector('[data-action="restore-conflict"][data-id="c1"]') !== null
+expect document.querySelector('[data-action="restore-conflict"][data-id="c1"]').disabled === false
+jsclick [data-action="restore-conflict"][data-id="c1"]
+wait S.read().app.rows[0].audioText===mine && S.read().peer.rows[0].audioText===mine && S.read().app.comments.length===0 && agree()
+wait document.querySelector('#rows .cell-editable[data-field="audioText"][data-id="r1"] em')?.textContent==='own'
+expect document.querySelectorAll('.toast.warn').length === 0
+eval S.nativePeer.type('r2',5,'!')
+wait S.read().app.rows[1].audioText==='Other!' && agree()
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText===theirs && S.read().app.comments.length===1 && agree()
+expect S.read().app.rows[1].audioText==='Other!'
+wait document.querySelector('[data-action="restore-conflict"][data-id="c1"]') !== null
+key ctrl KeyY
+wait S.read().app.rows[0].audioText===mine && S.read().app.comments.length===0 && agree()
+expect S.read().app.rows[1].audioText==='Other!'
