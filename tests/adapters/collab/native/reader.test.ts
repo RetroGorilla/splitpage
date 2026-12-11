@@ -381,7 +381,7 @@ test("stacked headings above one row save only the heading directly above it and
   } finally { left.doc.destroy(); right.doc.destroy(); }
 });
 
-test("the packaging root wins over meta.extra, and a damaged packaging value is a reader problem", () => {
+test("packaging is read only from its root, a meta.extra copy is ignored, and a damaged packaging value is a reader problem", () => {
   const picture = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
   const script = convertedScript(small({ R1: "Hello" }, { packaging: { thumbnails: [{ id: "K1", imageRef: picture, name: "Root", note: "", layers: {} }], titles: [], pairs: [] } }));
   try {

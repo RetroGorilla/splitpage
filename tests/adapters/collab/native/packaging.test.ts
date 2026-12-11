@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as Y from "yjs";
 import { changeNativePackaging } from "../../../../src/adapters/collab/native/packaging.ts";
 import type { NativePackagingChange } from "../../../../src/adapters/collab/native/packaging.ts";
 import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { decodeNativeValue, encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
 import { layerShown } from "../../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../../src/core/document/packaging.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
-import { registryCopies, registryReload, registrySession, registrySource } from "./registry-harness.ts";
+import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
 
 const picture = (ch: string) => ({ sha256: ch.repeat(64), width: 1280, height: 720, mime: "image/png" });
 const pen = (x: number) => ({ kind: "pen" as const, color: "#e5383b", width: 0.01, points: [x, 0.1, 0.25, 0.3] });
@@ -213,32 +211,25 @@ test("edits reload from the packaging root on a fresh copy", () => {
   } finally { script.doc.destroy(); }
 });
 
-test("a script converted before the packaging root reads meta.extra, and its first edit moves packaging into the root", () => {
+test("a packaging key in meta.extra is ignored: not read, not edited, not saved", () => {
   const script = convertedScript(registrySource());
-  const undo = openNativeUndo(script);
   try {
     script.doc.transact(() => { script.roots.meta.set("extra", encodeNativeValue({ packaging: seeded })); });
+    assert.equal(packagingOf(script), undefined);
+    assert.equal(changeNativePackaging(script, { kind: "renameThumbnail", id: "K1", name: "x" }).kind, "refused");
     assert.equal(script.roots.packaging.size, 0);
-    assert.deepEqual(packagingOf(script), seeded);
-    write(script, { kind: "renameThumbnail", id: "K1", name: "Moved" });
-    assert.equal(thumb(script, "K1")?.name, "Moved");
-    assert.equal(script.roots.packaging.size, 6);
-    assert.equal(undo.undo().kind, "written");
-    assert.deepEqual(packagingOf(script), seeded);
-    assert.equal(script.roots.packaging.size, 6);
-    const peer = joinedScript(script, 5);
-    try { assert.deepEqual(packagingOf(peer), seeded); } finally { peer.doc.destroy(); }
-  } finally { undo.destroy(); script.doc.destroy(); }
+    assert.deepEqual(script.reader.pictureReferences().required, []);
+    const saved = registryReload(script.reader.document());
+    assert.equal(Object.hasOwn(saved, "packaging"), false);
+    const again = convertedScript(saved, 3);
+    try { assert.equal(packagingOf(again), undefined); } finally { again.doc.destroy(); }
+  } finally { script.doc.destroy(); }
 });
 
-test("first edits made at once on a script whose packaging is in meta.extra all survive", () => {
-  const legacy = (seed: NativeScript) => {
-    seed.doc.transact(() => { seed.roots.meta.set("extra", encodeNativeValue({ packaging: seeded })); });
-  };
+test("concurrent first edits on different fields of one thumbnail all survive, with reload and undo", () => {
   registryCopies((left, right, settle) => {
     const undo = openNativeUndo(left);
     try {
-      assert.equal(left.roots.packaging.size + right.roots.packaging.size, 0);
       write(left, { kind: "renameThumbnail", id: "K1", name: "Alice" });
       write(right, { kind: "thumbnailNote", id: "K1", note: "Bob" });
       write(right, { kind: "layerMarks", id: "K1", person: "Bo", marks: [pen(0.7)] });
@@ -251,30 +242,13 @@ test("first edits made at once on a script whose packaging is in meta.extra all 
       settle();
       assert.deepEqual([thumb(right, "K1")?.name, thumb(right, "K1")?.note], ["First", "Bob"]);
     } finally { undo.destroy(); }
-  }, legacy, registrySource(), true);
+  }, undefined, source(), true);
 });
 
-test("the first edit's published update carries the moved packaging to a peer that never edits", () => {
-  const session = registrySession();
-  const peer = new Y.Doc(), roots = declareNativeRoots(peer);
+test("removing every packaging record reads as no packaging, even with a packaging key in meta.extra", () => {
+  const script = convertedScript(registrySource({ packaging: { thumbnails: [], titles: [{ id: "T1", text: "Old" }], pairs: [] } }));
   try {
-    session.ydoc.transact(() => { session.ydoc.getMap("meta").set("extra", encodeNativeValue({ packaging: seeded })); });
-    Y.applyUpdate(peer, session.encodeState());
-    const published: Uint8Array[] = [];
-    const stop = session.subscribeLocalUpdates(update => { published.push(update); });
-    assert.equal(session.commands.changePackaging({ kind: "renameThumbnail", id: "K1", name: "Sent" }).kind, "written");
-    stop();
-    for (const update of published) Y.applyUpdate(peer, update);
-    const received = readNativeOnce(roots, reader => reader.document().packaging);
-    assert.equal(received?.thumbnails[0]?.name, "Sent");
-    assert.deepEqual(received, session.document().packaging);
-  } finally { peer.destroy(); session.close(); }
-});
-
-test("removing every packaging record reads as no packaging, not the old meta.extra copy", () => {
-  const script = convertedScript(registrySource());
-  try {
-    script.doc.transact(() => { script.roots.meta.set("extra", encodeNativeValue({ packaging: { thumbnails: [], titles: [{ id: "T1", text: "Old" }], pairs: [] } })); });
+    script.doc.transact(() => { script.roots.meta.set("extra", encodeNativeValue({ packaging: seeded })); });
     write(script, { kind: "removeTitle", id: "T1" });
     assert.equal(packagingOf(script), undefined);
     assert.deepEqual(script.reader.pictureReferences().required, []);

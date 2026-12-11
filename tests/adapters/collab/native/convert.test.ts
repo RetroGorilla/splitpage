@@ -444,3 +444,14 @@ test("conversion writes each packaging item as its own ranked record, each layer
     assert.deepEqual(script.reader.document().packaging, packaging);
   } finally { script.doc.destroy(); }
 });
+
+test("the meta.extra passthrough keeps unknown fields but never packaging", () => {
+  const packaging = { thumbnails: [], titles: [{ id: "T1", text: "One" }], pairs: [] };
+  const script = convertedScript(migrateRows({ schema: 2, title: "T", docId: "d", rev: 0, rows: [{ id: "R1", audioText: "a" }], packaging, laterField: { kept: true } }));
+  try {
+    const extra = JSON.parse(String(script.roots.meta.get("extra"))) as Record<string, unknown>;
+    assert.deepEqual(extra.laterField, { kept: true });
+    assert.equal(Object.hasOwn(extra, "packaging"), false);
+    assert.deepEqual(script.reader.document().packaging, packaging);
+  } finally { script.doc.destroy(); }
+});

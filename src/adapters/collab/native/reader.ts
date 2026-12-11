@@ -1314,7 +1314,8 @@ export class NativeScriptReader {
   private collect(problems: Problems): Pick<DocumentShape, "title" | "docId" | "rev" | "schema" | "comments"> & Record<string, unknown> {
     const meta = this.roots.meta, title = meta.get("title");
     const fields = metaFields(meta, problems);
-    const packaging = readNativePackaging(this.roots.packaging, fields.packaging, problems);
+    // why: packaging lives only in its root; a meta.extra copy from a pre-root conversion is never surfaced
+    const packaging = readNativePackaging(this.roots.packaging, problems);
     if (packaging) fields.packaging = packaging;
     else delete fields.packaging;
     const replies = new Map<string, Record<string, unknown>[]>();

@@ -478,22 +478,14 @@ test("restore keeps packaging like the registries: later records are kept and ma
   } finally { live.close(); }
 });
 
-test("restoring a version that read packaging from meta.extra keeps the moved records with their old values", () => {
+test("restoring a version with no packaging hides the later records and keeps them for undo", () => {
   const live = open(seed());
   try {
-    const legacy = { thumbnails: [], titles: [{ id: "T1", text: "Old" }], pairs: [] };
-    live.ydoc.transact(() => { live.ydoc.getMap("meta").set("extra", JSON.stringify({ packaging: legacy })); });
     const old = live.encodeState();
-    written(live.commands.changePackaging({ kind: "editTitle", id: "T1", text: "New" }));
     const added = written(live.commands.changePackaging({ kind: "addTitle", text: "Later" }));
-    assert.equal(live.document().packaging?.titles[0]?.text, "New");
     assert.ok("created" in added);
     receive(live, restore(old, live.ydoc));
-    assert.deepEqual(live.document().packaging, legacy);
-    const root = live.ydoc.getMap<Y.Map<unknown>>("packaging");
-    assert.equal(root.get("title:" + added.created)?.get("removed"), true);
-    assert.equal(root.get("title:T1")?.get("removed"), undefined);
-    written(live.commands.changePackaging({ kind: "editTitle", id: "T1", text: "After" }));
-    assert.equal(live.document().packaging?.titles[0]?.text, "After");
+    assert.equal(live.document().packaging, undefined);
+    assert.equal(live.ydoc.getMap<Y.Map<unknown>>("packaging").get("title:" + added.created)?.get("removed"), true);
   } finally { live.close(); }
 });

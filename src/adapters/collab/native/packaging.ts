@@ -7,7 +7,7 @@ import {
 } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingEdit } from "../../../core/document/packaging.ts";
 import {
-  nativePackagingSeed, nativePairFields, nativeThumbnailFields, nativeTitleFields, writeNativePackagingRecord
+  nativePairFields, nativeThumbnailFields, nativeTitleFields, writeNativePackagingRecord
 } from "./packaging-records.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, refuseRecord } from "./record-values.ts";
@@ -36,7 +36,6 @@ type Write = () => void;
 type Input = Readonly<Record<string, unknown>>;
 interface Slot { readonly id: string; readonly map: Y.Map<unknown>; readonly rank: string | null }
 
-const SEED_ORIGIN = Object.freeze({ packaging: "seed" });
 const REMOVALS = new Set(["removeThumbnail", "removeTitle", "removePair"]);
 const CREATES: Readonly<Record<string, readonly [SharedPackagingKind, string]>> = {
   addThumbnail: ["thumb", "pk"], addTitle: ["title", "pt"], addPair: ["pair", "pp"]
@@ -178,19 +177,12 @@ export function changeNativePackaging(script: NativeScript, change: NativePackag
     if (!recordBag(input) || !(String(input.kind) in CREATES || String(input.kind) in TARGETS)) return refuseRecord("value");
     const target = TARGETS[String(input.kind)];
     if (target && !nativeRecordId(input.id)) return refuseRecord("missing");
-    const root = script.roots.packaging, before = script.reader.document().packaging;
+    const before = script.reader.document().packaging;
     if (target && !listOf(before, target).some(entry => entry.id === input.id)) return refuseRecord("missing");
     const create = CREATES[String(input.kind)], created = create ? mintNativeId(script.doc, create[1]) : "";
     const edit = editOf(input, created), next = edit && editPackaging(before, edit);
     if (!next) return RECORD_UNCHANGED;
     script.prepareWrite?.();
-    if (!root.size && before) {
-      script.doc.transact(transaction => {
-        Y.applyUpdate(script.doc, nativePackagingSeed(before), SEED_ORIGIN);
-        // why: Yjs marks an applied update as remote, but the seed is this replica's own write and must be published
-        transaction.local = true;
-      }, SEED_ORIGIN);
-    }
     const writes = plan(script, input, before, next.value, created);
     if (!Array.isArray(writes)) return writes;
     if (!writes.length) return RECORD_UNCHANGED;
