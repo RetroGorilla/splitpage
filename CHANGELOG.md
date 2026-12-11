@@ -25,6 +25,8 @@ What changed for a person using Splitpage, newest first. The format follows
   - **Join Back**, **Join Next** and Alt+Backspace join beats in Writer.
   - In Writer, Backspace at the start of a scene and Delete just before a
     heading move the cursor into the heading.
+  - In Writer, a heading whose text you delete stays empty while you are in
+    it and is removed when you leave it.
   - **Use my version** on an imported conflict comment for text or a title.
     It does not set tag owners from an `@Name` or add people or B-roll shots
     named in the restored text.
