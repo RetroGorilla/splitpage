@@ -14,7 +14,7 @@ import {
   NATIVE_GALLERY_FIELDS, NATIVE_GALLERY_KEY, decodeNativeValue, isNativeBeatField, isReservedBeatField, nativeFieldKey, nativeGalleryOf,
   nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue
 } from "./values.ts";
-import { joinedGalleryOrderOnly, planJoinedGalleryEdit } from "../../../core/collab/projection/joined-gallery-edit.ts";
+import { planJoinedGalleryEdit } from "../../../core/collab/projection/joined-gallery-edit.ts";
 
 export const NATIVE_GALLERY_ORDER = "gallery-order";
 
@@ -115,19 +115,19 @@ function replaceJoinedGallery(script: NativeScript, id: string, joined: NativeJo
   if (sameNativeValue(joined.current, after)) return RECORD_UNCHANGED;
   // why: each member keeps its own pictures, so a co-writer's edit to another member's gallery and an undo
   // never meet a picture that moved between members
-  const plan = planJoinedGalleryEdit(members.map(member => member.stored), joined.current, after);
-  if (!plan) return refuseRecord("value");
   const writes = new Map<string, Readonly<Record<string, unknown>>>();
-  for (const [index, gallery] of plan.entries()) {
-    const member = members[index];
-    if (!gallery || !member) continue;
-    const normalized = normalizeNativeGallery(gallery);
-    if (!sameNativeValue(normalized, member.stored)) writes.set(member.id, normalized);
-  }
-  const projected = script.reader.previewJoinedGalleries(id, writes);
-  if (!writes.size || !projected || !sameNativeValue(projected, after)) {
-    return refuseRecord(projected && joinedGalleryOrderOnly(projected, after) ? NATIVE_GALLERY_ORDER : "value");
-  }
+  const plan = planJoinedGalleryEdit(members.map(member => member.stored), joined.current, after, galleries => {
+    writes.clear();
+    galleries.forEach((gallery, index) => {
+      const member = members[index];
+      if (!gallery || !member) return;
+      const normalized = normalizeNativeGallery(gallery);
+      if (!sameNativeValue(normalized, member.stored)) writes.set(member.id, normalized);
+    });
+    const projected = writes.size ? script.reader.previewJoinedGalleries(id, writes) : null;
+    return !!projected && sameNativeValue(projected, after);
+  });
+  if (!plan) return refuseRecord(NATIVE_GALLERY_ORDER);
   for (const member of members) {
     const gallery = writes.get(member.id);
     if (gallery) member.record.set(NATIVE_GALLERY_KEY, encodeNativeGallery(gallery));
