@@ -72,7 +72,6 @@ function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN, pasteElse
     nonce: () => "n1",
     screen: () => screen,
     sharing: () => false,
-    sharedCommands: { refuseUnsupported: () => false },
     pasteElsewhere
   };
   return { owner: mountBeatSelect(ports), edits, notices, calls, held };
