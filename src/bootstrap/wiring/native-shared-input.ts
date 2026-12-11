@@ -370,6 +370,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     onAccepted: labelVisual
   });
   let headingComposition: { readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput } | null = null;
+  const emptiedHeadings = new Map<string, { readonly stored: string; readonly first: string; readonly above: string | null; readonly range: NativeTextRange }>();
   let emptyWriter: {
     readonly paint: () => void;
     readonly composing: () => boolean;
@@ -464,6 +465,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function trackMovePaint(): void {
     noteHeadingSelection();
     leaveHeadingLine();
+    leaveEmptiedHeadings();
     if (draft?.surface !== writerNarration || draft.composing || stopped) { clearMovePaint(); return; }
     const active = document.activeElement;
     const cells = active && writerSelectionCells(active, document.getSelection());
@@ -652,6 +654,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const up = () => {
       draggingHeading = false;
       leaveHeadingLine();
+      leaveEmptiedHeadings();
     };
     const stop = () => {
       if (stopWriterPaint !== stop) return;
@@ -666,6 +669,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       draggingHeading = false;
       headingCandidates.clear();
       refusedJoinedHeadings.clear();
+      forgetEmptiedHeadings();
       clearMovePaint();
     };
     stopWriterPaint = stop;
@@ -677,7 +681,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       headingCandidate: (beat: string) => headingCandidates.has(beat),
       captureVisualSelection,
       settle: () => !headingComposition && !empty.composing() && (!empty.hasText() || !empty.commit()) && (!draft?.cell.closest("#writer") || !finish()),
-      finish: () => { if (!empty.commit(true) && !finish(undefined, true, true)) leaveHeadingLine(true); },
+      finish: () => {
+        if (!empty.commit(true) && !finish(undefined, true, true)) leaveHeadingLine(true);
+        leaveEmptiedHeadings(true);
+      },
       dispose: stop
     };
   }
@@ -719,6 +726,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     draft?.paint?.dispose();
     clearMovePaint();
     stopped = reason;
+    dropEmptiedHeadings();
     if (!quiet) {
       if (reason === "full") refuseCommand(reason);
       else session.refuse(reason);
@@ -1863,6 +1871,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const id = heading.getAttribute("data-scene");
     if (!range || !id || range.anchor.kind !== "heading" || range.head.kind !== "heading" ||
       range.anchor.sceneId !== id || range.head.sceneId !== id) { session.refuse(STALE); return; }
+    if (enter && !line && isCollapsed(range) && emptiedEntry(id)) {
+      removeEmptiedHeading(id, "below");
+      return;
+    }
     if (line || enter) {
       applyWriterFlow(range, (doc, ports) => line ? lineBreakAt(doc, range, ports)
         : isCollapsed(range) ? enterInHeading(doc, range.head, ports) : enterAt(doc, range, ports));
@@ -1933,19 +1945,112 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     }
   }
 
+  function emptiedEntry(id: string) {
+    const entry = emptiedHeadings.get(id), shown = writerControls()?.writerFlowControl()?.heldEmptyHeadings().get(id);
+    if (entry && shown !== undefined) return { ...entry, shown };
+    if (entry) emptiedHeadings.delete(id);
+    return null;
+  }
+
+  function emptiedStillShown(doc: SceneDocument, id: string, entry: { readonly stored: string; readonly first: string; readonly above: string | null }) {
+    const scene = scenesInOrder(doc)?.find(item => item.id === id);
+    const index = scene ? doc.rows.findIndex(row => row.id === scene.firstSceneId) : -1;
+    return !!scene && scene.name === entry.stored && scene.firstSceneId === entry.first && (doc.rows[index - 1]?.id ?? null) === entry.above;
+  }
+
+  function forgetEmptiedHeadings(): boolean {
+    if (!emptiedHeadings.size) return false;
+    const control = writerControls()?.writerFlowControl();
+    for (const id of emptiedHeadings.keys()) control?.holdEmptyHeading(id, null);
+    emptiedHeadings.clear();
+    return true;
+  }
+
+  function dropEmptiedHeadings(): void {
+    if (forgetEmptiedHeadings()) writerControls()?.restoreWriterPaint();
+  }
+
+  function settleEmptiedHeadings(): void {
+    if (!emptiedHeadings.size) return;
+    const doc = native.document(), control = writerControls()?.writerFlowControl();
+    for (const [id, entry] of [...emptiedHeadings]) {
+      if (emptiedEntry(id) && emptiedStillShown(doc, id, entry)) continue;
+      emptiedHeadings.delete(id);
+      const range = control?.selection();
+      control?.holdEmptyHeading(id, null);
+      writerControls()?.restoreWriterPaint();
+      const live = native.resolveTextSelection(entry.range);
+      if (range?.head.kind !== "heading" || range.head.sceneId !== id || !live || storedSceneName(doc, id) === null) continue;
+      const at = headingPos(id, live.head.offset);
+      control?.place({ anchor: at, head: at });
+    }
+  }
+
+  function emptiedDelete(heading: Element): string | null {
+    const id = heading.getAttribute("data-scene") ?? "", entry = emptiedEntry(id);
+    if (!entry) return null;
+    const selected = cellSelection(heading);
+    return selected && selected.from === selected.to && selected.to >= entry.shown.length ? id : null;
+  }
+
+  function removeEmptiedIn(target: NativeInputPorts["native"]): void {
+    const doc = target.document();
+    for (const [id, entry] of emptiedHeadings) {
+      if (emptiedStillShown(doc, id, entry)) target.commands.removeHeading(id);
+    }
+  }
+
+  function removeEmptiedHeading(id: string, landing: "above" | "below" | "keep"): void {
+    const control = writerControls()?.writerFlowControl();
+    const range = control?.selection() ?? null;
+    emptiedHeadings.delete(id);
+    control?.holdEmptyHeading(id, null);
+    const refusal = admissionRefusal();
+    if (refusal) { refuseCommand(refusal); writerControls()?.restoreWriterPaint(); return; }
+    const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id);
+    const before = native.commands.anchorText({ beat: id, cell: "name" }, 0);
+    if (!scene || before.kind === "refused") { writerControls()?.restoreWriterPaint(); return; }
+    const previous = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1];
+    const keep = landing === "keep" && range && [range.anchor, range.head].every(pos => pos.kind !== "heading" || pos.sceneId !== id);
+    const point = landing === "above" && previous ? beatPos(previous.id, cellLength(scriptCellOf(previous.audioText))) : beatPos(scene.firstSceneId, 0);
+    const after = keep && range ? range : { anchor: point, head: point };
+    const step = native.commands.removeHeading.withSelection(before.range, id);
+    if (step.result.kind === "refused") { refuseCommand(step.result.reason); writerControls()?.restoreWriterPaint(); return; }
+    if (step.result.kind === "unchanged") return;
+    step.recordAfter(writerSelection(after));
+    native.endTypingGroup();
+    publish();
+    if (document.activeElement?.id === "writer-doc") control?.place(after, true);
+  }
+
+  function leaveEmptiedHeadings(force = false): void {
+    if (!emptiedHeadings.size) return;
+    const control = writerControls()?.writerFlowControl();
+    if (!control || stopped || native.isClosingOrClosed()) { dropEmptiedHeadings(); return; }
+    if (draggingHeading || draft?.composing) return;
+    const range = control.selection();
+    if (!force && (!range || document.activeElement?.id !== "writer-doc")) return;
+    for (const id of [...emptiedHeadings.keys()]) {
+      if (!emptiedEntry(id) || !force && range?.head.kind === "heading" && range.head.sceneId === id) continue;
+      removeEmptiedHeading(id, "keep");
+    }
+  }
+
   function headingInput(event: Event, heading: Element, remove: boolean): void {
     const refusal = admissionRefusal();
     if (refusal) { refuseCommand(refusal); return; }
     if (beforePress()) return;
     const id = heading.getAttribute("data-scene") ?? "";
+    const control = writerControls()?.writerFlowControl(), emptied = emptiedEntry(id);
     const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id), previousName = storedSceneName(doc, id);
     const selection = cellSelection(heading);
-    if (!scene || !selection || !heading.isConnected || previousName === null || heading.textContent !== previousName) {
+    if (!scene || !selection || !heading.isConnected || previousName === null || heading.textContent !== (emptied?.shown ?? previousName)) {
       session.refuse(STALE);
       return;
     }
+    if (emptied && remove) { removeEmptiedHeading(id, "above"); return; }
     const target = { beat: id, cell: "name" } as const;
-    const before = native.commands.anchorText(target, selection.from, selection.to);
+    const before = native.commands.anchorText(target, emptied ? 0 : selection.from, emptied ? 0 : selection.to);
     if (before.kind === "refused") { session.refuse(before.reason); return; }
     if (remove) {
       const index = doc.rows.findIndex(row => row.id === scene.firstSceneId);
@@ -1966,17 +2071,35 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const text = input.inputType === "insertText" || input.inputType === "insertReplacementText" ? input.data ?? input.dataTransfer?.getData("text/plain") ?? ""
       : /^delete(?:Content|Word|SoftLine|HardLine)(?:Backward|Forward)$/.test(input.inputType) ? "" : null;
     if (!range || text === null || input.isComposing || /[\r\n]/.test(text)) { session.refuse(UNSUPPORTED); return; }
-    const name = previousName.slice(0, range.from) + text + previousName.slice(range.to);
-    if (!name.trim() || [...name].length > 200) { session.refuse(UNSUPPORTED); return; }
-    const edit = native.commands.anchorText(target, range.from, range.to);
-    if (edit.kind === "refused") { session.refuse(edit.reason); return; }
-    const step = native.commands.renameHeading.withSelection(before.range, edit.range, text);
+    const painted = emptied?.shown ?? previousName, name = painted.slice(0, range.from) + text + painted.slice(range.to);
+    const offset = range.from + text.length, at = headingPos(id, offset);
+    if ([...name].length > 200 || !name.trim() && !control) { session.refuse(UNSUPPORTED); return; }
+    if (!name.trim()) {
+      if (!emptied) {
+        const whole = native.commands.anchorText(target, 0, previousName.length);
+        if (whole.kind === "refused") { session.refuse(whole.reason); return; }
+        const above = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1]?.id ?? null;
+        emptiedHeadings.set(id, { stored: previousName, first: scene.firstSceneId, above, range: whole.range });
+      }
+      control?.holdEmptyHeading(id, name);
+      writerControls()?.restoreWriterPaint();
+      control?.place({ anchor: at, head: at });
+      return;
+    }
+    const typed = emptied && native.commands.anchorText(target, Math.min(offset, previousName.length));
+    if (typed?.kind === "refused") { session.refuse(typed.reason); return; }
+    const edit = emptied ? null : native.commands.anchorText(target, range.from, range.to);
+    if (edit?.kind === "refused") { session.refuse(edit.reason); return; }
+    const step = typed && emptied ? native.commands.renameHeading.withSelection(typed.range, emptied.range, name)
+      : edit ? native.commands.renameHeading.withSelection(before.range, edit.range, text) : null;
+    if (!step) return;
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
-    const offset = range.from + text.length, after = native.commands.anchorText(target, offset);
+    const after = native.commands.anchorText(target, offset);
     if (after.kind === "anchored") step.recordAfter(after.range);
+    emptiedHeadings.delete(id);
+    control?.holdEmptyHeading(id, null);
     publish();
-    const at = headingPos(id, offset);
     writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
   }
 
@@ -2318,7 +2441,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       }
       if (writer) {
         lastWriterEnterRefusal = null;
-        if (next && next !== document.body) leaveHeadingLine(true);
+        if (next && next !== document.body) {
+          leaveHeadingLine(true);
+          leaveEmptiedHeadings(true);
+        }
       }
       if (cell) leaveTextCell(cell, next);
       return;
@@ -2521,6 +2647,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
           return;
         }
       }
+      const deletedInto = heading && inputType === "deleteContentForward" && commandInput && emptiedDelete(heading);
+      if (deletedInto) { removeEmptiedHeading(deletedInto, "below"); return; }
       if (writer && (splitting || event.type === "paste" || !narration && (line || event.type === "cut" || commandInput && !mark))) {
         const range = writerControls()?.writerFlowControl()?.selection();
         if (range && writerRangeGesture(event, range, narration, !!splitting, !!line)) return;
@@ -2842,6 +2970,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     draft?.compositionCaret?.dispose();
     draft?.paint?.dispose();
     draft = null;
+    forgetEmptiedHeadings();
     stopWriterPaint?.();
     if (currentWhoList()?.isOpen()) currentWhoList()?.cancel();
     typedTag.cancel();
@@ -2875,7 +3004,18 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     },
     changeTag,
     settleLeave,
-    beforePress,
+    settle: (explicitLeave: boolean): string | null => {
+      const refusal = explicitLeave ? settleLeave() : finish();
+      if (!refusal) leaveEmptiedHeadings(true);
+      return refusal;
+    },
+    beforePress: (): string | null => {
+      const refusal = beforePress();
+      if (!refusal) dropEmptiedHeadings();
+      return refusal;
+    },
+    settleEmptiedHeadings,
+    emptied: () => emptiedHeadings.size > 0,
     refuseCommand,
     currentCaret,
     visualSelection,
@@ -2899,16 +3039,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     hasWriterPreview: (beat: string) => draft?.surface === writerNarration && draft.beat === beat,
     stop: () => { if (!stopped) stop(PENDING); },
     recover: (reopened: ReturnType<typeof openNativeSession>): Uint8Array | null => {
-      if (!draft || draft.composing || uncertain || !draft.range) return null;
-      const result = commit(draft, reopened);
-      if (!result || result.kind === "recovery" || result.kind === "refused") return null;
-      const bytes = reopened.encodeState();
-      draft.paint?.dispose();
-      draft.compositionCaret?.dispose();
-      draft = null;
-      clearMovePaint();
-      stopped = null;
-      return bytes;
+      if (draft || headingComposition || emptyWriter?.composing()) {
+        if (!draft || draft.composing || uncertain || !draft.range) return null;
+        const result = commit(draft, reopened);
+        if (!result || result.kind === "recovery" || result.kind === "refused") return null;
+        draft.paint?.dispose();
+        draft.compositionCaret?.dispose();
+        draft = null;
+        clearMovePaint();
+        stopped = null;
+      }
+      removeEmptiedIn(reopened);
+      forgetEmptiedHeadings();
+      return reopened.encodeState();
     },
     dispose
   };

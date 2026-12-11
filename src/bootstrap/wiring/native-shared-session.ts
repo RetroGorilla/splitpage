@@ -83,6 +83,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     published = revision;
     publication.publish(snapshot, "remote", fromPeer);
     restoreTags?.(snapshot);
+    input?.settleEmptiedHeadings();
     const nextAlternatives = native.shotAlternatives();
     if (nextAlternatives !== shotAlternatives) {
       shotAlternatives = nextAlternatives;
@@ -101,7 +102,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
           return;
         }
         const stopped = event.reason === "stopped" ? "The shared copy on this device stopped." : "The shared session stopped.";
-        if (input?.buffered()) {
+        if (input?.buffered() || input?.emptied()) {
           let bytes: Uint8Array | null = null;
           try {
             const recovered = openNativeSession({ kind: "state", state: terminal }, options);
@@ -179,7 +180,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       input = null;
       try { unmountRecords?.(); } finally { unmountInput?.dispose(); }
     },
-    settle: explicitLeave => explicitLeave ? input?.settleLeave() ?? null : input?.finish() ?? null,
+    settle: explicitLeave => input?.settle(!!explicitLeave) ?? null,
     captureSelection: entering => native.isClosingOrClosed() ? null
       : captureNativeSwitchSelection(native, entering, () => !native.isClosingOrClosed() && published === native.revision()),
     abandon: () => { input?.abandonComposition(); },
