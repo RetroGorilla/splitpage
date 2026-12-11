@@ -5,6 +5,11 @@ What changed for a person using Splitpage, newest first. The format follows
 
 ## Unreleased
 
+### Changed
+- Pressing **Tag** on a tagged word in Writer's beats now changes its
+  category or item, as it does in the table, in shared scripts too. It is one
+  undo step. Boxes with a picture or video still can't do this.
+
 ### Fixed
 - A note being typed on the Production B-roll sheet is no longer saved early,
   and the box no longer loses the keyboard, when the sheet redraws, for
