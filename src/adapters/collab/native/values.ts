@@ -5,8 +5,8 @@ export function nativeClock(doc: Y.Doc): number {
 }
 
 // why: the client id and clock distinguish records minted by copies that have not received each other's updates
-export function mintNativeId(doc: Y.Doc, prefix: string): string {
-  return prefix + doc.clientID.toString(36) + "-" + nativeClock(doc).toString(36);
+export function mintNativeId(doc: Y.Doc, prefix: string, offset = 0): string {
+  return prefix + doc.clientID.toString(36) + "-" + (nativeClock(doc) + offset).toString(36);
 }
 
 export function mintNativeTagId(doc: Y.Doc, offset = 0): string {

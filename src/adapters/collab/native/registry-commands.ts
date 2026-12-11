@@ -5,6 +5,7 @@ import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryK
 import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
+import type { WhoPair } from "../../../core/production/ports.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
 import { brollInCell, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
@@ -615,6 +616,65 @@ function updateTags(script: NativeScript, tags: unknown, fields: unknown, ownerN
   return planWrites(writes);
 }
 
+export interface NativeOwnerSync {
+  readonly people: readonly string[];
+  readonly gone: readonly WhoPair[];
+  readonly added: readonly WhoPair[];
+}
+
+export function planNativeOwnerSync(script: NativeScript, sync: NativeOwnerSync, entries: Write[]): readonly Write[] | Refused {
+  const document = script.reader.document(), writes: Write[] = [], pairs = [...sync.gone, ...sync.added];
+  if (!sync.people.every(name => trimmed(name, PERSON_NAME_MAX))
+    || !pairs.every(pair => tagCategoryId(pair.cat) && trimmed(pair.name, 80) && trimmed(pair.who, PERSON_NAME_MAX))) return refuseRecord("value");
+  const people = new Map(document.people.map(person => [normalizeTagName(person.name), person.id])), order = slots(script.roots.people, true);
+  if (!order) return refuseRecord("stored");
+  let rank = order.at(-1)?.rank ?? null, minted = 0;
+  for (const name of sync.people) {
+    if (people.has(normalizeTagName(name))) continue;
+    const id = mintNativeId(script.doc, "p", minted++);
+    if (script.roots.people.has(id)) return refuseRecord("taken");
+    rank = nativeRankBetween(rank, null);
+    append(writes, script.roots.people, id, { name }, rank);
+    people.set(normalizeTagName(name), id);
+  }
+  const owners = new Map<string, { readonly pair: WhoPair; readonly tag: DocumentTag | undefined; readonly owner: string }>();
+  for (const [index, pair] of pairs.entries()) {
+    const tag = namedTag(document, pair.cat, pair.name), person = people.get(normalizeTagName(pair.who));
+    if (!person) continue;
+    if (index >= sync.gone.length) owners.set(registryKey(pair.cat, pair.name), { pair, tag, owner: person });
+    else if (tag?.owner === person) owners.set(registryKey(pair.cat, pair.name), { pair, tag, owner: "" });
+  }
+  let add: ReturnType<typeof tagAppender> | null = null;
+  for (const { pair, tag, owner } of owners.values()) {
+    const id = tag?.id;
+    if (tag && !isTagId(id)) return refuseRecord("stored");
+    const map = id === undefined ? undefined : script.roots.tags.get(id);
+    if (id !== undefined && map instanceof Y.Map && map.get("removed") !== true) {
+      const refusal = planTagFields(script, id, { owner }, false, document, writes);
+      if (refusal) return refusal;
+      continue;
+    }
+    if (!owner) continue;
+    if (!add) {
+      const tags = slots(script.roots.tags, true);
+      if (!tags) return refuseRecord("stored");
+      add = tagAppender(script, entries, tags.at(-1)?.rank ?? null);
+    }
+    const created = add({ ...defaults("tags"), cat: tag?.cat ?? pair.cat, name: tag?.name ?? pair.name });
+    if (typeof created !== "string") return created;
+    planCreatedTagFields(writes, script.roots.tags, created, { owner });
+  }
+  return writes;
+}
+
+export function runNativeTagEntries(script: NativeScript, entries: readonly Write[]): boolean {
+  return !entries.length || writeNativeTagEntries(script, () => {
+    if (script.closed() || script.reader.isClosed()) return false;
+    runWrites(entries);
+    return true;
+  });
+}
+
 export function planNativeProductionTag(script: NativeScript, cat: string, name: string): (() => void) | Refused | null {
   if (!tagCategoryId(cat) || !trimmed(name, 80)) return refuseRecord("value");
   const prior = namedTag(script.reader.document(), cat, name);
@@ -821,11 +881,7 @@ export function changeNativeRegistry(script: NativeScript, change: NativeRegistr
     const entries: Write[] = [], plan = applyChange(script, input, entries);
     if (!("writes" in plan)) return plan;
     script.prepareWrite?.();
-    if (entries.length && !writeNativeTagEntries(script, () => {
-      if (script.closed() || script.reader.isClosed()) return false;
-      runWrites(entries);
-      return true;
-    })) return refuseRecord("closed");
+    if (!runNativeTagEntries(script, entries)) return refuseRecord("closed");
     if (!plan.writes.length) return entries.length && plan.result.kind === "unchanged" ? RECORD_WRITTEN : plan.result;
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");

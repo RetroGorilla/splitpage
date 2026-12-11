@@ -4,7 +4,7 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { removeNativeComment, restoreNativeConflict } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import type { NativeConflictValue } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
+import { joinNativeRow, removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import type { Delivery } from "./helpers.ts";
 import { cells, convertedScript, edit, joinedScript, ScriptNet } from "./helpers.ts";
 import { freshRecordRead, recordRead, recordSnapshot, recordUndo, unchangedRecord } from "./record-harness.ts";
@@ -135,6 +135,56 @@ test("the author's Undo puts the cell and the card back as one step, Redo reappl
       for (const script of scripts) {
         assert.equal(row(script, "A")?.audioText, MINE);
         assert.deepEqual(ids(script), ["note", "visual", "empty", "title"]);
+      }
+      agree(scripts);
+    } finally { history.destroy(); close(); }
+  }
+});
+
+function joinedCopies(members: 2 | 3) {
+  const seed = convertedScript(migrateRows({
+    schema: 2, title: "Joined", docId: "joined", rev: 0,
+    rows: [{ id: "A", audioText: "Upper", visualText: "UpperVisual" }, { id: "B", audioText: "Middle", visualText: "MiddleVisual" },
+      { id: "C", audioText: "Lower", visualText: "LowerVisual" }, { id: "D", audioText: "Next", visualText: "" }],
+    comments: [conflict("audio", "A", "audioText", { body: "Mine" }), conflict("visual", "A", "visualText", { body: "Mine" }),
+      conflict("member", "B", "audioText", { body: "Mine" })],
+    people: [], productionTags: [], brollShots: []
+  }));
+  const scripts = [4, 9].map(id => joinedScript(seed, id));
+  seed.doc.destroy();
+  const net = new ScriptNet(scripts), [left] = scripts;
+  assert.ok(left);
+  assert.equal(joinNativeRow(left, "B", "A", " ").kind, "written");
+  if (members === 3) assert.equal(joinNativeRow(left, "C", "B", " ").kind, "written");
+  net.settle();
+  return { scripts, net, close: () => { for (const script of scripts) script.doc.destroy(); } };
+}
+
+test("on a joined row Use my version replaces the whole shown cell of every member in one step, and a card on a joined member is refused", () => {
+  for (const members of [2, 3] as const) for (const [card, field] of [["audio", "audioText"], ["visual", "visualText"]] as const) {
+    const { scripts, net, close } = joinedCopies(members);
+    const [left, right] = scripts;
+    assert.ok(left && right);
+    const history = recordUndo(left);
+    try {
+      const before = row(left, "A");
+      assert.equal(before?.audioText, members === 3 ? "Upper Middle Lower" : "Upper Middle");
+      unchangedRecord(left, () => restoreNativeConflict(left, "member", text("Mine"), STAMP), "missing");
+      assert.deepEqual(restoreNativeConflict(left, card, text("Mine <strong>own</strong>"), STAMP), { kind: "written" });
+      assert.equal(history.undoStack.length, 1);
+      net.settle();
+      for (const script of scripts) {
+        assert.equal(row(script, "A")?.[field], "Mine <strong>own</strong>");
+        assert.equal(row(script, "A")?.[field === "audioText" ? "visualText" : "audioText"], before?.[field === "audioText" ? "visualText" : "audioText"]);
+        assert.equal(row(script, "D")?.audioText, "Next");
+        assert.ok(!ids(script).includes(card));
+      }
+      agree(scripts);
+      assert.ok(history.undo());
+      net.settle();
+      for (const script of scripts) {
+        assert.equal(row(script, "A")?.[field], before?.[field]);
+        assert.ok(ids(script).includes(card));
       }
       agree(scripts);
     } finally { history.destroy(); close(); }

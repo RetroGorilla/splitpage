@@ -18,7 +18,8 @@ import { PERSON_NAME_MAX, personNamed } from "../../core/production/records.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
-import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
+import type { NativeOwnerSync, NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
+import { planOwnerSync, snapshotOwners } from "../../core/production/owners.ts";
 import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/document/validated.ts";
 import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
@@ -29,6 +30,7 @@ import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { pictures } from "./ports/pictures.ts";
+import { text } from "./ports/text.ts";
 
 type NativeRecordsSession = ReturnType<typeof openNativeSession>;
 type Admission = Pick<SharedDocumentSession, "admit" | "refuse">;
@@ -83,6 +85,15 @@ export function createNativeEditorRecords(
     if (comment.field === "title") return shown.title !== latest.title;
     const field = comment.field === "audioText" || comment.field === "visualText" ? comment.field : null;
     return !!field && shown.rows.find(row => row.id === comment.rowId)?.[field] !== latest.rows.find(row => row.id === comment.rowId)?.[field];
+  }
+
+  function conflictOwners(id: string, html: string): NativeOwnerSync | null {
+    const latest = native.document(), comment = latest.comments.find(item => item.id === id);
+    if (comment?.field !== "visualText" || !latest.rows.some(row => row.id === comment.rowId)) return null;
+    const rows = latest.rows.map(row => row.id === comment.rowId ? { ...row, visualText: html } : row);
+    const edited = rows.filter(row => row.id === comment.rowId);
+    const sync = planOwnerSync(snapshotOwners(latest, text.productionReaders), { ...latest, rows }, text.productionReaders, { rows: edited, removed: [] });
+    return sync.people.length || sync.gone.length || sync.added.length ? { people: sync.people, gone: sync.gone, added: sync.added } : null;
   }
 
   function writeRegistry(write: () => NativeRecordOutcome): RecordCommandRun {
@@ -380,8 +391,9 @@ export function createNativeEditorRecords(
         if (conflictCellChanged(id)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
         const pending = settle();
         if (pending) return { kind: "refused", reason: pending };
-        return commands.restoreConflict(id, value.kind === "title" ? value : { kind: "text", runs: scriptCellOf(value.html) },
-          editAttribution());
+        if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
+        const owners = conflictOwners(id, value.html);
+        return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html), ...(owners ? { owners } : {}) }, editAttribution());
       }, done, true),
       remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))
     } satisfies CommentRecordWriter

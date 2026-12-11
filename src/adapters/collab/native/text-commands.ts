@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { isTypedCuePrefix } from "../../../core/text/cues.ts";
 import { firstReplacementMarks, replacementInsert } from "../../../core/text/edits.ts";
-import { CUE_LINE_RE, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
+import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput, copyNativeDenseList } from "./compound-input.ts";
 import { nativeCellView, nativeLeftAt, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
@@ -790,6 +790,35 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
       : Y.createRelativePositionFromTypeIndex(live.text, live.from + Math.max(0, Math.min(added, offset)), assoc);
     return { kind: "written", caret, selection: [at(points[0], 0), at(points[1], -1)] };
   }, reason => refuse(reason, runs), ({ prepared }) => adds ?? prepared?.length !== 0);
+}
+
+export function replaceNativeRowCell(script: NativeScript, row: string, visual: boolean, runs: readonly Run[], stamp?: NativeEditStamp,
+  beforeWrite?: () => void): NativeCommitOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refuse(unavailable, runs);
+  return transactPreparedNativeCommand(script, () => ({ prepared: prepareNativeRuns(runs), encoded: encodeNativeEditStamp(stamp) }),
+    ({ prepared, encoded }) => {
+      if (!prepared || encoded === null) return refuse("text", runs);
+      const source = script.reader.row(row);
+      if (!source) return refuse("missing", runs);
+      const length = cellLength(visual ? source.visual : source.narration);
+      const pieces = nativeFlowPieces(script, row, false, 0, length, visual), first = pieces?.[0];
+      const separators: NativeSeparatorEdits = new Map();
+      if (!pieces || !first || planNativeSeparatorEdit(script, separators, row, visual, 0, length, prepared.length > 0) === null) return refuse("range", runs);
+      const glue = nativeSeparatorWrites(separators);
+      if (!glue) return refuse("range", runs);
+      if (!prepared.length && !glue.length && !pieces.some(piece => piece.until > piece.from)) return UNCHANGED;
+      beforeWrite?.();
+      const left = nativeLeftAt(nativeCellView(first.items), first.from - first.start), byText = new Map<Y.Text, NativeLivePiece[]>();
+      for (const piece of pieces) byText.set(piece.text, [...byText.get(piece.text) ?? [], piece]);
+      for (const list of byText.values()) for (const piece of list.toSorted((a, b) => b.from - a.from)) {
+        const end = piece === first ? writeNativeRuns(script.doc, piece.text, piece.from, prepared, left) : piece.from;
+        if (piece.until > piece.from) piece.text.delete(end, piece.until - piece.from);
+      }
+      for (const write of glue) write();
+      if (encoded) writeNativeEditStamp(script, row, encoded);
+      return WRITTEN;
+    }, reason => refuse(reason, runs), ({ prepared }) => prepared?.length !== 0);
 }
 
 function capturePlacement(placement: NativeTextPlacement | undefined): NativeTextPlacement | null {
