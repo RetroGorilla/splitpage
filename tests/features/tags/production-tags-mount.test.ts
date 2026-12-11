@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, tagsInField, onTagged, announceTagged, tagEveryMention, tagOneOccurrence, changeTagOccurrence, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
+import { changeSet } from "../../../src/application/session/change-set.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import type { CommandOutcome } from "../../../src/application/session/document-session.ts";
 import type { ProductionTagPorts } from "../../../src/features/tags/ports.ts";
@@ -266,7 +267,7 @@ test("a tag change in a Writer beat is one tagging edit of the stored beat betwe
     assert.equal(changeTagOccurrence({ ...change, text: "now Rain falls!" }), false, "a beat whose stored text differs is stale");
     assert.deepEqual([h.edits.ran.length, breaks], [0, 0]);
     assert.equal(changeTagOccurrence({ ...change, text: "now Rain falls" }), false, "a refused edit is not reported as a change");
-    h.edits.answer({ kind: "applied" });
+    h.edits.answer({ kind: "applied", generation: 1, changes: changeSet({}) });
     assert.equal(changeTagOccurrence({ ...change, text: "now Rain falls" }), true);
     assert.deepEqual(left, Array.from({ length: 3 }, () => win.document.querySelector(".wr-beat")));
     assert.deepEqual([h.edits.ran.map(command => command.name), breaks], [["tag-change", "tag-change"], 4]);
