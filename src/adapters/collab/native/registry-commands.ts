@@ -62,7 +62,7 @@ export type NativeRegistryChange =
   | { readonly kind: "cycleTagStatus"; readonly ids: readonly string[] }
   | { readonly kind: "remove" | "restore"; readonly collection: Collection; readonly ids: readonly string[] }
   | { readonly kind: "untag"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly ids: readonly string[];
-      readonly stamp?: NativeEditStamp }
+      readonly attribution?: NativeEditStamp }
   | { readonly kind: "move"; readonly collection: Collection; readonly id: string; readonly before: string | null }
   | { readonly kind: "addProp" | "removeProp"; readonly id: string; readonly prop: string }
   | { readonly kind: "moveProp"; readonly id: string; readonly prop: string; readonly before: string | null }
@@ -652,10 +652,10 @@ function removeOrRestore(script: NativeScript, collection: Collection, ids: read
 }
 
 // why: removing a tag's labels from the script, and deleting the entries with them, is one write and one Undo step
-function untag(script: NativeScript, tags: unknown, ids: unknown, stamp: unknown): RegistryPlan {
+function untag(script: NativeScript, tags: unknown, ids: unknown, attribution: unknown): RegistryPlan {
   const items = Array.isArray(tags) && tags.length ? tags.flatMap(tag => recordBag(tag) && tagCategoryId(tag.cat) && trimmed(tag.name, 80)
     ? [{ cat: String(tag.cat), name: tag.name }] : []) : [];
-  const removed = listOf(ids, nativeRecordId), encoded = stamp === undefined ? undefined : encodeNativeEditStamp(stamp as NativeEditStamp);
+  const removed = listOf(ids, nativeRecordId), encoded = attribution === undefined ? undefined : encodeNativeEditStamp(attribution as NativeEditStamp);
   if (!items.length || items.length !== (tags as unknown[]).length || !removed || encoded === null) return refuseRecord("value");
   const removal = removed.length ? removeOrRestore(script, "tags", removed, false) : planWrites([]);
   if (!("writes" in removal)) return removal;
@@ -783,7 +783,7 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
     return names ? gear(script, names, entries) : refuseRecord("value");
   }
   if (kind === "updateTags") return updateTags(script, change.tags, fields, ownerName, change.cycle, entries);
-  if (kind === "untag") return untag(script, change.tags, change.ids, change.stamp);
+  if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution);
   if (kind === "occurrence") {
     const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
     if (!occurrence || !isRuledTagCategory(cat) || !trimmed(name, 80)) return refuseRecord("value");

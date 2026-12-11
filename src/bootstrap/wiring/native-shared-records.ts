@@ -70,7 +70,7 @@ export function createNativeEditorRecords(
   }
 
   const commands = native.commands;
-  const stamp = () => ({ by: actor, at: new Date(now()).toISOString() });
+  const editAttribution = () => ({ by: actor, at: new Date(now()).toISOString() });
   function writeRegistry(write: () => NativeRecordOutcome): RecordCommandRun {
     return run("edit", write, undefined, false, settle);
   }
@@ -150,13 +150,13 @@ export function createNativeEditorRecords(
       const result = writeRegistry(() => {
         const receipt = native.captureBulkTags(native.document().rows, name, false);
         if (!receipt) return { kind: "refused", reason: "value" };
-        const outcome = commands.tagRanges(receipt, cat, name, stamp());
+        const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
         if (outcome.kind === "written") hits = outcome.hits;
         return outcome;
       });
       return { run: result, hits };
     },
-    untagMentions: (tags, removed) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, stamp: stamp() }),
+    untagMentions: (tags, removed) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, attribution: editAttribution() }),
     gear: raw => {
       const names = new Map<string, string>();
       for (const line of raw.split(/\r\n|\r|\n/)) {

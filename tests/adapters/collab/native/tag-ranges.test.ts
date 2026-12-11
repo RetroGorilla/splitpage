@@ -227,7 +227,7 @@ test("removing an item's labels clears only its applications in both columns, as
   const rope = keysOf(writer, "Rope"), cases = keysOf(writer, "Case"), gear = keysOf(writer, "gear:");
   let outcome: unknown;
   const updates = updatesOf(writer, () => {
-    outcome = writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "prop", name: "lamp" }], ids: [], stamp: { by: "Writer", at: "2026-12-10T10:00:00.000Z" } });
+    outcome = writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "prop", name: "lamp" }], ids: [], attribution: { by: "Writer", at: "2026-12-10T10:00:00.000Z" } });
   });
   assert.deepEqual(outcome, { kind: "written" });
   assert.equal(updates.length, 1);
@@ -286,7 +286,7 @@ test("bad untag requests write nothing", t => {
   for (const change of [
     { kind: "untag", tags: [], ids: [] }, { kind: "untag", tags: [{ cat: "nope", name: "Lamp" }], ids: [] },
     { kind: "untag", tags: [{ cat: "prop", name: "Lamp" }], ids: ["t_lamp", "t_lamp"] },
-    { kind: "untag", tags: [{ cat: "prop", name: "Lamp" }], ids: [], stamp: { by: 1 } }
+    { kind: "untag", tags: [{ cat: "prop", name: "Lamp" }], ids: [], attribution: { by: 1 } }
   ]) assert.equal(writer.commands.changeRegistry(change as Parameters<Copy["commands"]["changeRegistry"]>[0]).kind, "refused");
   assert.deepEqual(writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "prop", name: "Lamp" }], ids: ["t_missing"] }), { kind: "refused", reason: "missing" });
   assert.deepEqual(writer.document(), before);
