@@ -144,6 +144,25 @@ test("replacing part of an older multi-character separator keeps its surrounding
   assert.deepEqual([undo.selection?.anchor.separator, undo.selection?.head.separator], [{ row: "A", offset: 5 }, { row: "A", offset: 6 }]);
 });
 
+test("joining a row whose head beat is empty puts the glue before the first member with text, on both copies and through undo and redo", t => {
+  const start = compoundSeed({ A: "abcd", B: "", C: "efgh" }, { A: "wide", B: "mid", C: "detail" });
+  const writer = noticeCopy(start, 2), peer = noticeCopy(start, 3);
+  t.after(writer.close);
+  t.after(peer.close);
+  const words = (copy: Replica) => copy.document().rows.map(row => [row.id, row.audioText]);
+  assert.equal(writer.commands.joinRow("C", "B", "").kind, "written");
+  assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(words(writer), [["A", "abcd efgh"]]);
+  assert.deepEqual(text(peer), text(writer));
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual(words(writer), [["A", "abcd"], ["B", "efgh"]]);
+  assert.equal(writer.commands.redo().kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(words(writer), [["A", "abcd efgh"]]);
+  assert.deepEqual(text(peer), text(writer));
+});
+
 test("the observed separator may be edited without changing either member and undoing an unjoin restores that occurrence", t => {
   const writer = noticeCopy(seed, 2);
   t.after(writer.close);

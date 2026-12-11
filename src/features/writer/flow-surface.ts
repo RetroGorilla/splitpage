@@ -16,7 +16,7 @@ import type { MarkName, Marks, Run } from "../../core/text/runs.ts";
 import { domKeys, domToPos, posToDom } from "../common/cell-dom.ts";
 import { createFlowBeatMenu } from "./flow-beat-menu.ts";
 import type { EditorSelection } from "../../application/editing/selection.ts";
-import type { CommonDocumentSession } from "../../application/session/document-session.ts";
+import type { CommonDocumentSession, DocumentStructureIntent } from "../../application/session/document-session.ts";
 
 const ZWSP = String.fromCharCode(0x200B);
 const ZWSP_ALL = new RegExp(ZWSP, "g");
@@ -41,7 +41,7 @@ export interface SurfacePorts {
   readonly moveBeat: (range: FlowRange, direction: -1 | 1) => void;
   readonly editingBlocked: () => boolean;
   readonly syncBeat: (rowId: string, runs: readonly Run[]) => void;
-  readonly commit: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null) => FlowOutcome;
+  readonly commit: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null, structure?: DocumentStructureIntent) => FlowOutcome;
   readonly undo: (dir: "undo" | "redo") => void;
   readonly notice: (text: string, tone?: "warn") => void;
   readonly changed: () => void;
@@ -135,14 +135,10 @@ export function createSurface(ports: SurfacePorts): Surface {
       const index = rows.findIndex(row => row.id === rowId);
       return { back: index > 0, next: index >= 0 && index < rows.length - 1 };
     },
-    joinBack: rowId => {
-      apply("join", doc => joinWithPrevious(doc, rowId, ports.flow), selection() ?? heldRange());
-    },
+    joinBack: rowId => { join(rowId, selection() ?? heldRange()); },
     joinNext: rowId => {
-      apply("join", doc => {
-        const next = doc.rows[doc.rows.findIndex(row => row.id === rowId) + 1];
-        return next ? joinWithPrevious(doc, next.id, ports.flow) : null;
-      }, selection() ?? heldRange());
+      const rows = ports.doc().rows;
+      join(rows[rows.findIndex(row => row.id === rowId) + 1]?.id, selection() ?? heldRange());
     },
     addVisual: rowId => { ports.openVisual?.(rowId); }
   });
@@ -478,8 +474,9 @@ export function createSurface(ports: SurfacePorts): Surface {
     else root.focus({ preventScroll: true });
   }
 
-  function apply(name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null, focus = true): FlowOutcome {
-    const outcome = ports.commit(name, operation, before ?? selection());
+  function apply(name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null, focus = true,
+    structure?: DocumentStructureIntent): FlowOutcome {
+    const outcome = ports.commit(name, operation, before ?? selection(), structure);
     if (!outcome) return null;
     if ("refused" in outcome) { ports.notice(outcome.refused); return outcome; }
     if ("move" in outcome) { place(caretAt(outcome.move), true); return outcome; }
@@ -490,6 +487,10 @@ export function createSurface(ports: SurfacePorts): Surface {
     ports.changed();
     noteSelection();
     return outcome;
+  }
+
+  function join(lower: string | undefined, before: FlowRange | null): void {
+    if (lower) apply("join", doc => joinWithPrevious(doc, lower, ports.flow), before, true, { kind: "join-beats", id: lower, selection: before });
   }
 
   function repairOrphans(edited?: HTMLElement | null): boolean {
@@ -995,15 +996,9 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (event.altKey && key === "Backspace") {
       event.preventDefault();
       if (range.head.kind !== "beat") return;
-      const offset = range.head.offset;
-      const id = range.head.rowId;
-      apply("join", doc => {
-        const index = doc.rows.findIndex(row => row.id === id);
-        const row = doc.rows[index];
-        const next = doc.rows[index + 1];
-        const target = offset === 0 || !next ? id : next.id;
-        return row ? joinWithPrevious(doc, target, ports.flow) : null;
-      }, range);
+      const id = range.head.rowId, rows = ports.doc().rows, index = rows.findIndex(row => row.id === id);
+      const next = index < 0 ? undefined : rows[index + 1];
+      join(range.head.offset === 0 || !next ? rows[index]?.id : next.id, range);
       return;
     }
     if (ctrl && !event.altKey && !event.shiftKey) {

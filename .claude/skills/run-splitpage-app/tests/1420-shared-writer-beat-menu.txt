@@ -26,6 +26,25 @@ expect item('back').disabled && !item('next').disabled && !item('visual').disabl
 key Escape
 wait menu().hidden
 expect W.on() && !warn()
+expect tick('r1')
+mouse click window.pt
+wait !menu().hidden
+click .wr-flow-beat-menu [data-action="next"]
+wait S.read().app.rows.length === 1 && agree()
+expect menu().hidden && !warn() && S.read().app.rows[0].audioText === 'Alpha one. Beta two.' && S.read().app.rows[0].visualText === 'Wide shot of desk'
+key ctrl KeyZ
+wait S.read().app.rows.length === 2 && agree()
+key ctrl KeyY
+wait S.read().app.rows.length === 1 && agree()
+key ctrl KeyZ
+wait S.read().app.rows.length === 2 && agree()
+eval document.getElementById('writer-doc').focus();W.place({anchor:{kind:'beat',rowId:'r2',offset:0},head:{kind:'beat',rowId:'r2',offset:0}});true
+key alt Backspace
+wait S.read().app.rows.length === 1 && agree()
+expect !warn() && S.read().app.rows[0].audioText === 'Alpha one. Beta two.' && JSON.stringify(W.selection().head) === JSON.stringify({kind:'beat',rowId:'r1',offset:11})
+key ctrl KeyZ
+wait S.read().app.rows.length === 2 && agree()
+expect !warn() && S.read().app.rows.map(r=>r.audioText).join('|') === 'Alpha one.|Beta two.' && S.read().app.rows[1].paragraphStart === true
 expect tick('r2')
 mouse click window.pt
 wait !menu().hidden

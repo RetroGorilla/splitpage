@@ -9,11 +9,17 @@ import { sceneBeforeBeat, sceneFirstBeatId, sceneGroups, scenesInOrder, storedSc
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
+import { joinWithPrevious } from "../../core/flow/flow.ts";
+import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { toHtml } from "../../core/text/html.ts";
+import { cellLength, projection } from "../../core/text/runs.ts";
+import { scriptCellOf } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
+import { notices } from "./ports/effects.ts";
 import { editAllowed, sessionStamps } from "./session-owner.ts";
 import { sameNativeInsertPlacement } from "./native-shared-input.ts";
 import type { mountNativeSharedInput } from "./native-shared-input.ts";
+import { writerFlowPorts } from "./writer.ts";
 
 interface NativeStructurePorts {
   readonly native: ReturnType<typeof openNativeSession>;
@@ -59,10 +65,33 @@ function scenePlacement(doc: SceneDocument, intent: SceneMoveIntent) {
   return { first, previous: rows[index - 1]?.id ?? null, drop: heading?.id ?? null, same: false };
 }
 
+function upperOf<Row extends { readonly id: string }>(rows: readonly Row[], id: string): Row | undefined {
+  const at = rows.findIndex(row => row.id === id);
+  return at > 0 ? rows[at - 1] : undefined;
+}
+
 export function createNativeEditorStructure({ native, session, input, publish, report }: NativeStructurePorts) {
   function anchor(beat: string, offset: number, cell: "narration" | "visual" = "narration") {
     const result = native.commands.anchorText({ beat, cell }, offset);
     return result.kind === "anchored" ? result.range : null;
+  }
+
+  function flowAnchor(pos: FlowPos) {
+    if (pos.kind === "heading") {
+      const result = native.commands.anchorText({ beat: pos.sceneId, cell: "name" }, pos.offset);
+      return result.kind === "anchored" ? result.range : null;
+    }
+    const point = native.narrationCaret(pos.rowId, pos.offset);
+    return point && anchor(point.beat, point.offset);
+  }
+
+  function flowSelection(range: FlowRange | null): NativeUndoSelectionInput | null {
+    const from = range && flowAnchor(range.anchor), to = range && flowAnchor(range.head);
+    return from && to ? { anchor: from, head: to } : null;
+  }
+
+  function hasNarration(beat: string): boolean {
+    return !!native.readBeat(beat)?.narration.some(run => run.atom || run.text);
   }
 
   // why: removing a joined row removes only its visible head and its members return as rows (design, Joined row
@@ -80,6 +109,7 @@ export function createNativeEditorStructure({ native, session, input, publish, r
       const inserting = intent.kind === "insert-beat";
       const shown = intent.kind === "move-beat" || intent.kind === "swap-beats" ? documentReader.read(doc => doc && movePlacement(doc, intent)) : null;
       const shownScene = intent.kind === "move-heading" ? documentReader.read(doc => doc && scenePlacement(doc, intent)) : null;
+      const shownUpper = intent.kind === "join-beats" ? documentReader.read(doc => doc && upperOf(doc.rows, intent.id)?.id) : null;
       const shownInsert = inserting ? documentReader.current() : null;
       const menu = inserting && !intent.focus && intent.id !== null ? typing.takeInsertMenuSelection() : null;
       const captured = moving || inserting ? menu?.narration ?? typing.captureMoveSelection() : null;
@@ -94,6 +124,7 @@ export function createNativeEditorStructure({ native, session, input, publish, r
       const current = moving ? null : typing.currentCaret();
       let after: NativeUndoSelectionInput | null = (movedSelection?.kind === "ready" ? movedSelection.range : current?.range) ?? null;
       let landing: string | undefined;
+      let seam: { readonly beat: string; readonly offset: number } | null = null, notice: string | undefined;
       let step;
       switch (intent.kind) {
         case "insert-beat": {
@@ -187,13 +218,38 @@ export function createNativeEditorStructure({ native, session, input, publish, r
           step = native.commands.moveHeading.withSelection(after, intent.id, live.drop === null ? null : { kind: "heading", id: live.drop });
           break;
         }
+        case "join-beats": {
+          const upper = upperOf(before.rows, intent.id), lower = before.rows.find(row => row.id === intent.id);
+          if (!upper || !lower) return owner.refuse("missing");
+          if (shownUpper !== upper.id) return owner.refuse(UNAVAILABLE);
+          const solo = joinWithPrevious(before as unknown as FlowDoc, lower.id, writerFlowPorts);
+          if (!solo || "move" in solo) return { kind: "noop" };
+          if ("refused" in solo) {
+            notices.show(solo.refused, "warn");
+            return { kind: "rejected", reason: solo.refused, notified: true };
+          }
+          const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText), length = cellLength(a);
+          const end = native.narrationCaret(upper.id, length), into = native.readRow(upper.id)?.members.at(-1) ?? upper.id;
+          if (!end) return owner.refuse(UNAVAILABLE);
+          const glue = length && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
+          const first = cellLength(b) ? (native.readRow(lower.id)?.members ?? [lower.id]).find(hasNarration) ?? lower.id : null;
+          step = native.commands.joinRow.withSelection(flowSelection(intent.selection) ?? after ?? anchor(lower.id, 0), lower.id, into, glue);
+          seam = first ? { beat: first, offset: 0 } : end;
+          after = anchor(seam.beat, seam.offset);
+          notice = solo.notice;
+          break;
+        }
       }
       if (step.result.kind === "refused") return owner.refuse(step.result.reason);
       if (step.result.kind === "unchanged") return { kind: "noop" };
       step.recordAfter(after);
       const changes = changesBetween(before, native.document());
       publish();
-      if (landing) {
+      if (seam) {
+        const point = { target: { beat: seam.beat, cell: "narration" }, offset: seam.offset } as const;
+        typing.show({ anchor: point, head: point });
+        if (notice) notices.show(notice, "ok");
+      } else if (landing) {
         const cell = intent.kind === "insert-beat" ? intent.focus ?? "narration" : "narration";
         const point = { target: { beat: landing, cell }, offset: 0 } as const;
         typing.show({ anchor: point, head: point });
