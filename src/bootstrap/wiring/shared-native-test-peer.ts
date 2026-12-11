@@ -124,6 +124,7 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
     field: (target: NativeFieldTarget, value: unknown) => forward(peer.commands.setField(target, value)),
     registry: (change: NativeRegistryChange) => forward(peer.commands.changeRegistry(change)),
     setting: (setting: DocumentSetting) => forward(peer.commands.setMeta(setting)),
+    assignComment: (id: string, name: string) => forward(peer.commands.setCommentAssignee(id, name)),
     packaging: (change: NativePackagingChange) => forward(peer.commands.changePackaging(change)),
     format: (target: NativeTextTarget, from: number, to: number, change: NativeMarkChange) => {
       const anchored = peer.commands.anchorText(target, from, to);

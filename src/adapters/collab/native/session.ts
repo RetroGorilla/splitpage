@@ -7,7 +7,8 @@ import type { Marks, Run } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "./client-id.ts";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "./bulk-tags.ts";
 import {
-  createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentBody
+  createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee,
+  setNativeCommentBody
 } from "./comment-commands.ts";
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "./comment-commands.ts";
 import { convertToNativeScript } from "./convert.ts";
@@ -451,6 +452,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     setCommentBody: bind((script, target: NativeCommentTarget, html: string) => setNativeCommentBody(script, target, actor, html, body), adding),
     resolveComment: bind(resolveNativeComment, adding),
     reopenComment: bind(reopenNativeComment, adding),
+    setCommentAssignee: bind(setNativeCommentAssignee, adding),
     removeComment: bind(removeNativeComment, writing),
     undo: () => press("undo"),
     redo: () => press("redo")
