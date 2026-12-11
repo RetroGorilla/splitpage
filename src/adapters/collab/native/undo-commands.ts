@@ -29,6 +29,9 @@ export type NativeUndoOutcome =
 
 const UNCHANGED: NativeUndoOutcome = Object.freeze({ kind: "unchanged" });
 const UNCHANGED_UNPLACED: NativeUndoOutcome = Object.freeze({ kind: "unchanged", narrationPlacementLost: true });
+// why: entry numbers never repeat across histories, so a notice from an earlier shared session or script can never
+// name a step in the current one
+let nextEntry = 0;
 
 export function openNativeUndo(script: NativeScript) {
   const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging } = script.roots;
@@ -40,7 +43,7 @@ export function openNativeUndo(script: NativeScript) {
   });
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
-  let nextEntry = 0, disposed = false;
+  let disposed = false;
   let capture: SelectionCapture | null = null;
   let pending: { readonly capture: SelectionCapture; readonly selection: RecordedSelection } | null = null;
 

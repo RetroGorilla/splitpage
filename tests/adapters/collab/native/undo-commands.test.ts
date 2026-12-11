@@ -284,6 +284,24 @@ test("latest names the top undo step, which keeps its number through undo and re
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
+test("entry numbers never repeat across histories, so one history's step never names another's", () => {
+  const first = fixture(), second = fixture();
+  const histories = [openNativeUndo(first.a), openNativeUndo(first.a), openNativeUndo(second.a)];
+  try {
+    const latest = histories.map((history, index) => {
+      const script = index === 2 ? second.a : first.a;
+      assert.equal(typeNativeText(script, caret(script, "A", 0), "x", {}).kind, "written");
+      for (const other of histories) other.stopCapturing();
+      return history.latest();
+    });
+    assert.equal(new Set(latest).size, 3);
+    assert.ok(latest.every(entry => typeof entry === "number"));
+  } finally {
+    for (const history of histories) history.destroy();
+    for (const { a, b } of [first, second]) { a.doc.destroy(); b.doc.destroy(); }
+  }
+});
+
 test("E3: bold undo and redo cross a split the undoer has not seen", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {
