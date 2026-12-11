@@ -6,6 +6,7 @@ import type { NativeRegistryChange } from "../../adapters/collab/native/registry
 import type { NativeMarkChange } from "../../adapters/collab/native/format-commands.ts";
 import type { NativeTextTarget } from "../../adapters/collab/native/text-commands.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
+import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
 
 type Packet = { to: "app" | "peer"; bytes: Uint8Array };
 type ReplayOrder = "forward" | "reverse" | "duplicate";
@@ -121,6 +122,7 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
     },
     field: (target: NativeFieldTarget, value: unknown) => forward(peer.commands.setField(target, value)),
     registry: (change: NativeRegistryChange) => forward(peer.commands.changeRegistry(change)),
+    packaging: (change: NativePackagingChange) => forward(peer.commands.changePackaging(change)),
     format: (target: NativeTextTarget, from: number, to: number, change: NativeMarkChange) => {
       const anchored = peer.commands.anchorText(target, from, to);
       return anchored.kind === "anchored" ? forward(peer.commands.formatText(anchored.range, change)) : anchored;

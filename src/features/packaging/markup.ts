@@ -10,11 +10,13 @@ export interface PackagingMarkup {
   readonly open: (id: string) => void;
   readonly isOpen: () => boolean;
   readonly check: () => void;
+  readonly replaced: () => void;
   readonly dispose: () => void;
 }
 
 interface MarkupSession {
   readonly id: string;
+  readonly owner: ReturnType<PackagingContext["ports"]["ownership"]["capture"]>;
   readonly person: string;
   readonly note: string;
   armed: boolean;
@@ -195,6 +197,12 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     ports.notices.show("This thumbnail was removed while you were marking it up, so your marks weren’t saved.", "warn");
   }
 
+  function replaced(): void {
+    if (!ed) return;
+    close();
+    ports.notices.show("The script was replaced while you were marking it up, so your marks weren’t saved.", "warn");
+  }
+
   function open(id: string): void {
     const packaging = ctx.packaging();
     const index = packaging ? packaging.thumbnails.findIndex(function (t) { return t.id === id; }) : -1;
@@ -202,7 +210,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed || !thumb) return;
     const person = ports.person();
     const mine = thumb.layers[layerKey(person)];
-    ed = { id, person, note: thumb.note, armed: false, armTimer: null, returnFocus: document.activeElement };
+    ed = { id, owner: ports.ownership.capture(), person, note: thumb.note, armed: false, armTimer: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
     title.textContent = "Mark up thumbnail " + letterFor(index);
     note.value = thumb.note;
@@ -268,6 +276,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (!ink.isReady()) return;
     ink.finishGesture();
     const session = ed;
+    if (!ports.ownership.stillOwns(session.owner)) { replaced(); return; }
     if (!thumbnail(session.id)) { lost(); return; }
     if (ink.changed() && !ports.writers.setLayerMarks(session.id, session.person, ink.marks())) return;
     if (ed !== session) return;
@@ -327,6 +336,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
       if (!thumbnail(ed.id)) { lost(); return; }
       paintOthers();
     },
+    replaced,
     dispose: function () {
       close();
       modal.removeEventListener("click", onClick);

@@ -7,10 +7,13 @@ import { createPackagingRail } from "./rail.ts";
 import { element } from "./parts.ts";
 import type { PackagingContext, PackagingDrag } from "./parts.ts";
 import type { PackagingMount, PackagingPorts } from "./ports.ts";
+import type { Operations } from "../../application/session/operation.ts";
+import type { ImageRef } from "../../core/document/ports.ts";
 
 const FULL = "A script holds up to " + MAX_THUMBNAILS + " thumbnails. Remove one to add another.";
 const LATE = "The picture finished loading after the script changed, so it was not added.";
 const UNREADABLE = "That picture couldn’t be read, so it was not added.";
+const UNSTORED = "Could not store the picture, so it was not added.";
 
 function baseName(name: string): string {
   const dot = name.lastIndexOf(".");
@@ -95,26 +98,23 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     const owner = ports.ownership.capture();
     let chain: Promise<boolean> = Promise.resolve(true);
     take.forEach(function (file) {
-      chain = chain.then(function (going) {
-        if (!going || disposed) return false;
-        return ports.compress(file, 1280, 0.78).then(function (dataUrl) {
-          if (!ports.ownership.stillOwns(owner)) { notice(LATE); return null; }
-          const ref = ports.pictures.internDataUrl(dataUrl);
-          if (!ref) { notice(UNREADABLE); return undefined; }
-          return ports.pictures.store(ref);
-        }).then(function (stored) {
-          if (stored === null) return false;
-          if (!stored) return true;
-          if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
-          if ((packaging()?.thumbnails.length ?? 0) >= MAX_THUMBNAILS) { notice(FULL); return false; }
-          return ports.writers.addThumbnail(stored, baseName(file.name));
-        }, function () {
-          notice(UNREADABLE);
-          return true;
-        });
-      });
+      chain = chain.then(function (going) { return going && !disposed ? addOne(file, owner) : false; });
     });
     if (images.length > room) notice(FULL);
+  }
+
+  async function addOne(file: File, owner: ReturnType<Operations["capture"]>): Promise<boolean> {
+    let dataUrl: string;
+    try { dataUrl = await ports.compress(file, 1280, 0.78); } catch { notice(UNREADABLE); return true; }
+    if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
+    const ref = ports.pictures.internDataUrl(dataUrl);
+    if (!ref) { notice(UNREADABLE); return true; }
+    let stored: ImageRef | null;
+    try { stored = await ports.pictures.store(ref); } catch { stored = null; }
+    if (!stored) { notice(UNSTORED); return false; }
+    if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
+    if ((packaging()?.thumbnails.length ?? 0) >= MAX_THUMBNAILS) { notice(FULL); return false; }
+    return ports.writers.addThumbnail(stored, baseName(file.name));
   }
 
   function select(choice: { readonly thumb?: string | null; readonly title?: string | null }): void {
@@ -164,6 +164,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     refresh();
   });
   const offReplaced = ports.document.onReplaced(function () {
+    markup?.replaced();
     chosen = { thumb: null, title: null };
     drawn = null;
     refresh();

@@ -278,8 +278,17 @@ export function createNativeEditorRecords(
     }
   }
 
+  function addThumbnail(imageRef: ImageRef, name: string): RecordCommandRun {
+    if (!pictures.isDurable(imageRef.sha256)) {
+      notices.show("Could not store the picture, so it was not added.", "warn");
+      return RECORD_REFUSED;
+    }
+    return createPackaging({ kind: "addThumbnail", imageRef, name }).run;
+  }
+
   const packaging = {
     addThumbnails,
+    addThumbnail,
     removeThumbnail: (id: string) => changePackaging({ kind: "removeThumbnail", id }),
     moveThumbnail: (id: string, to: number) => changePackaging({ kind: "moveThumbnail", id, to }),
     renameThumbnail: (id: string, name: string) => changePackaging({ kind: "renameThumbnail", id, name }),

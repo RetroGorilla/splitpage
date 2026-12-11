@@ -2,7 +2,7 @@ import { layerShown } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import type { Mark } from "../../core/document/gallery.ts";
 import { drawMarks } from "../common/mark-editor.ts";
-import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, targetIndex } from "./parts.ts";
+import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingBoard {
@@ -24,6 +24,13 @@ export function shownLayers(thumb: PackagingThumbnail): { readonly names: string
     marks.push(...layer.marks);
   });
   return { names, marks };
+}
+
+function coverBox(width: number, height: number, natural: number, naturalHeight: number): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } {
+  if (!(natural > 0) || !(naturalHeight > 0)) return { x: 0, y: 0, w: width, h: height };
+  const scale = Math.max(width / natural, height / naturalHeight);
+  const w = natural * scale, h = naturalHeight * scale;
+  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
 }
 
 export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
@@ -79,67 +86,84 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
       const draw = canvas.getContext("2d");
       if (!draw) return;
       draw.clearRect(0, 0, canvas.width, canvas.height);
-      drawMarks(draw, shownLayers(thumb).marks, canvas.width, canvas.height, family());
+      const box = coverBox(canvas.width, canvas.height, thumb.imageRef.width, thumb.imageRef.height);
+      draw.save();
+      draw.translate(box.x, box.y);
+      drawMarks(draw, shownLayers(thumb).marks, box.w, box.h, family());
+      draw.restore();
     });
   }
 
-  function tile(thumb: PackagingThumbnail, index: number, kept: number, selected: boolean): HTMLElement {
-    const letter = letterFor(index);
-    const article = element(document, "article", "pk-tile" + (selected ? " is-selected" : ""));
+  function makeTile(thumb: PackagingThumbnail): HTMLElement {
+    const article = element(document, "article", "pk-tile");
     article.dataset.id = thumb.id;
     const media = element(document, "button", "pk-tile-media");
     media.type = "button";
     media.draggable = true;
-    media.setAttribute("aria-label", "Preview thumbnail " + letter + (thumb.name ? ": " + thumb.name : ""));
-    media.setAttribute("aria-pressed", selected ? "true" : "false");
     const img = element(document, "img");
     img.alt = "";
     img.draggable = false;
-    const url = ctx.ports.pictures.urlFor(thumb.imageRef.sha256);
-    if (url) img.src = url;
     const marks = element(document, "canvas", "pk-tile-marks");
     marks.setAttribute("aria-hidden", "true");
-    media.append(img, marks);
+    media.append(img, marks, element(document, "span", "pk-tile-letter"));
+    const bar = element(document, "div", "pk-tile-bar");
+    const name = element(document, "input", "pk-tile-name");
+    name.placeholder = "Untitled";
+    name.maxLength = 200;
+    name.spellcheck = false;
+    name.dataset.input = "name";
+    const remove = iconButton(document, "remove", "i-trash", "", "pk-icon-btn is-danger");
+    bar.append(name, iconButton(document, "markup", "i-pen", ""), iconButton(document, "favourite", "i-star", "Favourite"), remove);
+    const note = element(document, "textarea", "pk-tile-note");
+    note.rows = 2;
+    note.maxLength = 2000;
+    note.placeholder = "Notes: what’s in the frame, what to reshoot…";
+    note.dataset.input = "note";
+    article.append(media, bar, note);
+    return article;
+  }
+
+  function label(el: Element | null, text: string): void {
+    if (!el) return;
+    el.setAttribute("aria-label", text);
+    if (el.hasAttribute("title")) el.setAttribute("title", text);
+  }
+
+  function fillTile(article: HTMLElement, thumb: PackagingThumbnail, index: number, kept: number, selected: boolean): void {
+    const letter = letterFor(index);
+    article.classList.toggle("is-selected", selected);
+    const media = article.querySelector<HTMLElement>(".pk-tile-media");
+    const img = article.querySelector<HTMLImageElement>(".pk-tile-media img");
+    const letterEl = article.querySelector(".pk-tile-letter");
+    if (!media || !img || !letterEl) return;
+    media.setAttribute("aria-label", "Preview thumbnail " + letter + (thumb.name ? ": " + thumb.name : ""));
+    media.setAttribute("aria-pressed", selected ? "true" : "false");
+    const url = ctx.ports.pictures.urlFor(thumb.imageRef.sha256);
+    if (url && img.getAttribute("src") !== url) img.src = url;
+    else if (!url) img.removeAttribute("src");
+    media.querySelectorAll(".pk-tile-marked, .pk-tile-kept").forEach(function (el) { el.remove(); });
     const layers = shownLayers(thumb);
     if (layers.names.length) {
       const marked = element(document, "span", "pk-tile-marked");
       marked.title = "Marked up by " + layers.names.join(", ");
       marked.append(icon(document, "i-pen"), document.createTextNode(String(layers.names.length)));
-      media.append(marked);
+      media.insertBefore(marked, letterEl);
     }
-    media.append(element(document, "span", "pk-tile-letter", letter));
+    letterEl.textContent = letter;
     if (kept) media.append(element(document, "span", "pk-tile-kept", kept + " kept"));
-    const bar = element(document, "div", "pk-tile-bar");
-    const name = element(document, "input", "pk-tile-name");
-    name.value = thumb.name;
-    name.placeholder = "Untitled";
-    name.maxLength = 200;
-    name.spellcheck = false;
-    name.dataset.input = "name";
-    name.setAttribute("aria-label", "Name of thumbnail " + letter);
-    const markup = iconButton(document, "markup", "i-pen", "Mark up thumbnail " + letter);
-    const favourite = iconButton(document, "favourite", "i-star", "Favourite");
-    favourite.setAttribute("aria-pressed", thumb.favourite ? "true" : "false");
-    const remove = iconButton(document, "remove", "i-trash", "Remove thumbnail " + letter, "pk-icon-btn is-danger");
-    bar.append(name, markup, favourite, remove);
-    const note = element(document, "textarea", "pk-tile-note");
-    note.rows = 2;
-    note.value = thumb.note;
-    note.maxLength = 2000;
-    note.placeholder = "Notes: what’s in the frame, what to reshoot…";
-    note.dataset.input = "note";
-    note.setAttribute("aria-label", "Notes for thumbnail " + letter);
-    article.append(media, bar, note);
-    return article;
+    const name = article.querySelector<HTMLInputElement>(".pk-tile-name");
+    const note = article.querySelector<HTMLTextAreaElement>(".pk-tile-note");
+    if (name) { name.value = thumb.name; label(name, "Name of thumbnail " + letter); }
+    if (note) { note.value = thumb.note; label(note, "Notes for thumbnail " + letter); }
+    label(article.querySelector('[data-act="markup"]'), "Mark up thumbnail " + letter);
+    label(article.querySelector('[data-act="remove"]'), "Remove thumbnail " + letter);
+    article.querySelector('[data-act="favourite"]')?.setAttribute("aria-pressed", thumb.favourite ? "true" : "false");
   }
 
-  function addTile(): HTMLElement {
-    const button = element(document, "button", "pk-add-tile");
-    button.type = "button";
-    button.append(icon(document, "i-image"), element(document, "strong", "", "Add thumbnail images"),
-      element(document, "span", "", "Drop files here, paste with Ctrl+V, or click to browse"));
-    return button;
-  }
+  const addTile = element(document, "button", "pk-add-tile");
+  addTile.type = "button";
+  addTile.append(icon(document, "i-image"), element(document, "strong", "", "Add thumbnail images"),
+    element(document, "span", "", "Drop files here, paste with Ctrl+V, or click to browse"));
 
   function render(): void {
     const packaging = ctx.packaging();
@@ -155,10 +179,10 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     listed = packaging;
     count.textContent = thumbs.length ? String(thumbs.length) : "";
     keepFieldFocus(grid, function () {
-      grid.replaceChildren(...thumbs.map(function (thumb, i) {
+      reconcile(grid, thumbs, makeTile, function (el, thumb, i) {
         const kept = packaging ? packaging.pairs.filter(function (p) { return p.thumb === thumb.id; }).length : 0;
-        return tile(thumb, i, kept, thumb.id === selected);
-      }), addTile());
+        fillTile(el, thumb, i, kept, thumb.id === selected);
+      }, [addTile]);
     });
     paintMarks();
   }

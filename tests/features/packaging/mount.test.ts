@@ -12,10 +12,16 @@ realm.getComputedStyle = win.getComputedStyle.bind(win);
 realm.requestAnimationFrame = (run: FrameRequestCallback) => setTimeout(() => { run(0); }, 0) as unknown as number;
 realm.cancelAnimationFrame = (id: number) => { clearTimeout(id); };
 const strokes: string[] = [];
+const placed: { at: [number, number]; moves: [number, number][] } = { at: [0, 0], moves: [] };
 win.HTMLCanvasElement.prototype.getContext = (function () {
   const target: Record<string, unknown> = { measureText: () => ({ width: 20 }) };
   return new Proxy(target, {
-    get: (t, key): unknown => Reflect.get(t, key) ?? ((...args: unknown[]) => { if (key === "stroke" || key === "fill") strokes.push(String(key)); void args; }),
+    get: (t, key): unknown => Reflect.get(t, key) ?? ((...args: unknown[]) => {
+      if (key === "stroke" || key === "fill") strokes.push(String(key));
+      if (key === "translate") placed.at = [placed.at[0] + Number(args[0]), placed.at[1] + Number(args[1])];
+      if (key === "moveTo") placed.moves.push([placed.at[0] + Number(args[0]), placed.at[1] + Number(args[1])]);
+      if (key === "clearRect") placed.at = [0, 0];
+    }),
     set: (t, key, value): boolean => Reflect.set(t, key, value)
   });
 }) as unknown as HTMLCanvasElement["getContext"];
@@ -137,6 +143,20 @@ test("a picture that finishes loading after the script changed is not added", as
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The picture finished loading after the script changed, so it was not added."]);
 });
 
+test("a picture that could not be stored is not added, says so, and the rest of the batch stops", async (t) => {
+  const s = setup(t, null);
+  t.mock.method(s.f.ports.pictures, "store", () => Promise.resolve(null));
+  const input = s.q<HTMLInputElement>(".pk-file");
+  Object.defineProperty(input, "files", { configurable: true, value: [s.file("one.png"), s.file("two.png")] });
+  s.fire(input, "change");
+  await settle();
+  await settle();
+  assert.equal(s.f.packaging(), undefined);
+  assert.deepEqual(s.f.written, []);
+  assert.deepEqual(s.f.compressed.map((c) => c[0]), ["one.png"]);
+  assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["Could not store the picture, so it was not added."]);
+});
+
 test("dropped and pasted pictures land on the board, but a paste into a text field or while hidden is left alone", async (t) => {
   const s = setup(t, null);
   s.fire(s.q(".pk-board"), "drop", { dataTransfer: s.transfer([s.file("dropped.png")]) });
@@ -181,6 +201,42 @@ test("names and notes are written when the field is left, not on each keystroke"
   assert.equal(s.f.packaging()?.thumbnails[1]?.note, "Reshoot with the cabin behind");
 });
 
+test("leaving a note by pressing a button on the tile writes the note and still runs that button", (t) => {
+  const s = setup(t);
+  const tile = s.tile("K2");
+  const note = tile.querySelector<HTMLTextAreaElement>(".pk-tile-note");
+  const star = tile.querySelector<HTMLButtonElement>('[data-act="favourite"]');
+  const remove = s.tile("K1").querySelector<HTMLButtonElement>('[data-act="remove"]');
+  assert.ok(note && star && remove);
+  note.focus();
+  note.value = "Brighter sky";
+  s.fire(note, "focusout");
+  star.click();
+  assert.equal(star.isConnected, true, "the pressed button is the one still on screen");
+  assert.equal(s.tile("K2"), tile);
+  const name = s.tile("K1").querySelector<HTMLInputElement>(".pk-tile-name");
+  assert.ok(name);
+  name.value = "Face close";
+  s.fire(name, "change");
+  remove.click();
+  assert.deepEqual(s.f.written, [["setThumbnailNote", "K2", "Brighter sky"], ["setFavourite", "K2", true], ["renameThumbnail", "K1", "Face close"], ["removeThumbnail", "K1"]]);
+  assert.deepEqual(s.all(".pk-tile").map((el) => el.dataset.id), ["K2"]);
+  assert.deepEqual(s.all(".pk-tile-letter").map((el) => el.textContent), ["A"], "the tile that stays is lettered again");
+});
+
+test("leaving a title by pressing another title's remove button writes the edit and still removes", (t) => {
+  const s = setup(t);
+  const text = s.titleRow("T1").querySelector<HTMLTextAreaElement>(".pk-title-text");
+  const remove = s.titleRow("T2").querySelector<HTMLButtonElement>('[data-act="remove"]');
+  assert.ok(text && remove);
+  text.focus();
+  text.value = "Better first title";
+  s.fire(text, "focusout");
+  remove.click();
+  assert.deepEqual(s.f.written, [["editTitle", "T1", "Better first title"], ["removeTitle", "T2"]]);
+  assert.deepEqual(s.all(".pk-title").map((el) => el.dataset.id), ["T1"]);
+});
+
 test("favourite and remove act on their own thumbnail", (t) => {
   const s = setup(t);
   const star = s.tile("K2").querySelector<HTMLButtonElement>('[data-act="favourite"]');
@@ -204,6 +260,19 @@ test("tiles draw every layer still showing over the picture, and the switch hide
   assert.equal(toggle.getAttribute("aria-checked"), "false");
   assert.equal(s.q(".pk-board").classList.contains("is-marks-hidden"), true);
   assert.deepEqual(s.f.written, [], "showing or hiding markup is view state, not a document change");
+});
+
+test("tile marks land on the same spot of a square or portrait picture that the tile crops to fill", (t) => {
+  t.mock.method(win.HTMLElement.prototype, "getBoundingClientRect", () => new win.DOMRect(0, 0, 320, 180));
+  const shaped = (ch: string, width: number, height: number, points: number[]) => ({
+    id: "K" + ch, imageRef: { ...picture(ch), width, height }, name: "", note: "",
+    layers: { ada: { by: "Ada", rev: 1, marks: [{ kind: "pen", color: "#e5383b", width: 0.01, points }] } }
+  });
+  placed.moves.length = 0;
+  setup(t, { thumbnails: [shaped("a", 1000, 1000, [0.5, 0.25, 0.6, 0.6]), shaped("b", 720, 1280, [0.25, 0.4, 0.6, 0.6])], titles: [], pairs: [] });
+  const round = (p: [number, number] | undefined) => p?.map((n) => Math.round(n * 10) / 10);
+  assert.deepEqual(round(placed.moves[0]), [160, 10], "a square picture: 320 wide, 70 cropped off the top");
+  assert.deepEqual(round(placed.moves[1]), [80, 33.1], "a portrait picture: 320 wide, 194.4 cropped off the top");
 });
 
 test("the preview shows the chosen thumbnail and title as feed cards with the read time, never with marks", (t) => {
@@ -367,6 +436,35 @@ test("a thumbnail removed while it is being marked up closes the editor with a n
   s.f.ports.writers.removeThumbnail("K1");
   assert.equal(s.q(".pk-markup").hidden, true);
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["This thumbnail was removed while you were marking it up, so your marks weren’t saved."]);
+});
+
+test("a script replaced while a thumbnail is being marked up closes the editor and writes nothing into the new one", async (t) => {
+  const s = setup(t);
+  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  await settle();
+  const box = frame(s, t);
+  pointer(box, "pointerdown", 10);
+  pointer(box, "pointerup", 40);
+  s.q<HTMLTextAreaElement>(".pk-markup-note").value = "Old script's note";
+  s.f.replace(sample());
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(s.q(".pk-markup").hidden, true);
+  assert.deepEqual(s.f.written, []);
+  assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The script was replaced while you were marking it up, so your marks weren’t saved."]);
+});
+
+test("markup Done writes nothing once the document it was opened on is no longer the one held", async (t) => {
+  const s = setup(t);
+  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  await settle();
+  const box = frame(s, t);
+  pointer(box, "pointerdown", 10);
+  pointer(box, "pointerup", 40);
+  s.f.ownership.replace();
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(s.q(".pk-markup").hidden, true);
+  assert.deepEqual(s.f.written, []);
+  assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The script was replaced while you were marking it up, so your marks weren’t saved."]);
 });
 
 test("a paste while the markup editor is open is left to the editor", (t) => {

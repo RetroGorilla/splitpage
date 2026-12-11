@@ -64,6 +64,22 @@ export function targetIndex(ids: readonly string[], dragged: string, target: str
   return to < 0 || ids[to] === dragged ? -1 : to;
 }
 
+export function reconcile<T extends { readonly id: string }>(list: HTMLElement, items: readonly T[],
+  make: (item: T) => HTMLElement, fill: (el: HTMLElement, item: T, index: number) => void, trailing: readonly HTMLElement[] = []): void {
+  const old = new Map<string, HTMLElement>();
+  Array.from(list.children).forEach(function (child) {
+    const id = (child as HTMLElement).dataset?.id;
+    if (id && !trailing.includes(child as HTMLElement)) old.set(id, child as HTMLElement);
+  });
+  const wanted = items.map(function (item) { return old.get(item.id) ?? make(item); });
+  const keep = new Set<Element>([...wanted, ...trailing]);
+  Array.from(list.children).forEach(function (child) { if (!keep.has(child)) child.remove(); });
+  [...wanted, ...trailing].forEach(function (el, i) {
+    if (list.children[i] !== el) list.insertBefore(el, list.children[i] ?? null);
+  });
+  wanted.forEach(function (el, i) { fill(el, items[i] as T, i); });
+}
+
 interface FieldFocus {
   readonly key: string;
   readonly value: string;

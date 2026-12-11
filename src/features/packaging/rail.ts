@@ -1,7 +1,7 @@
 import { TITLE_MAX } from "../../core/document/packaging.ts";
 import type { PackagingTitle } from "../../core/document/packaging.ts";
 import { formatDuration } from "../../core/production/timing.ts";
-import { element, icon, iconButton, keepFieldFocus, pairLabel, targetIndex } from "./parts.ts";
+import { element, icon, iconButton, keepFieldFocus, pairLabel, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingRail {
@@ -117,24 +117,31 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     chars.setAttribute("title", n > LONG_TITLE ? "Long titles get cut off in feeds" : "Characters, out of " + TITLE_MAX);
   }
 
-  function titleRow(title: PackagingTitle, index: number, selected: boolean): HTMLElement {
-    const row = element(document, "li", "pk-title" + (selected ? " is-selected" : ""));
+  function makeTitleRow(title: PackagingTitle): HTMLElement {
+    const row = element(document, "li", "pk-title");
     row.dataset.id = title.id;
     row.draggable = true;
-    const grip = icon(document, "i-grip", "pk-icon pk-grip");
-    const number = element(document, "span", "pk-title-num", String(index + 1));
     const text = element(document, "textarea", "pk-title-text");
     text.rows = 1;
     text.maxLength = TITLE_MAX;
-    text.value = title.text;
     text.dataset.input = "title";
     text.spellcheck = true;
-    text.setAttribute("aria-label", "Title " + (index + 1));
-    const chars = element(document, "span", "pk-chars");
-    const remove = iconButton(document, "remove", "i-trash", "Remove title " + (index + 1), "pk-icon-btn is-danger");
-    row.append(grip, number, text, chars, remove);
-    charsOf(row, title.text);
+    row.append(icon(document, "i-grip", "pk-icon pk-grip"), element(document, "span", "pk-title-num"), text,
+      element(document, "span", "pk-chars"), iconButton(document, "remove", "i-trash", "", "pk-icon-btn is-danger"));
     return row;
+  }
+
+  function fillTitleRow(row: HTMLElement, title: PackagingTitle, index: number, selected: boolean): void {
+    const n = String(index + 1);
+    row.classList.toggle("is-selected", selected);
+    const number = row.querySelector(".pk-title-num");
+    if (number) number.textContent = n;
+    const text = row.querySelector<HTMLTextAreaElement>(".pk-title-text");
+    if (text) { text.value = title.text; text.setAttribute("aria-label", "Title " + n); }
+    const remove = row.querySelector('[data-act="remove"]');
+    remove?.setAttribute("aria-label", "Remove title " + n);
+    remove?.setAttribute("title", "Remove title " + n);
+    charsOf(row, title.text);
   }
 
   function pairRow(id: string, label: string, text: string): HTMLElement {
@@ -186,7 +193,7 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     const titleItems = packaging ? packaging.titles : [];
     titleCount.textContent = titleItems.length ? String(titleItems.length) : "";
     keepFieldFocus(titleList, function () {
-      titleList.replaceChildren(...titleItems.map(function (t, i) { return titleRow(t, i, !!title && t.id === title.id); }));
+      reconcile(titleList, titleItems, makeTitleRow, function (row, t, i) { fillTitleRow(row, t, i, !!title && t.id === title.id); });
     });
     const pairItems = packaging ? packaging.pairs : [];
     pairCount.textContent = pairItems.length ? String(pairItems.length) : "";

@@ -3,6 +3,7 @@ import {
   addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand, moveTitleCommand, removePairCommand,
   removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand
 } from "../../application/commands/packaging.ts";
+import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { Command } from "../../application/session/document-session.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
 import { totalSeconds } from "../../core/production/timing.ts";
@@ -20,6 +21,7 @@ import { ownership } from "./ports/saving.ts";
 import { screen } from "./ports/screen.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { text } from "./ports/text.ts";
+import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { nativeEditorRecords } from "./shared-session.ts";
 
 const packaging = owned<PackagingMount>();
@@ -31,20 +33,27 @@ function run(command: Command): boolean {
   return outcome.kind === "applied" || outcome.kind === "committed";
 }
 
-const standaloneWriters: PackagingWriters = {
-  addThumbnail: (picture, name) => run(addThumbnailCommand({ imageRef: picture, name }, ids)),
-  removeThumbnail: (id) => run(removeThumbnailCommand(id)),
-  moveThumbnail: (id, to) => run(moveThumbnailCommand(id, to)),
-  renameThumbnail: (id, name) => run(renameThumbnailCommand(id, name)),
-  setThumbnailNote: (id, note) => run(setThumbnailNoteCommand(id, note)),
-  setFavourite: (id, on) => run(setFavouriteCommand(id, on)),
-  setLayerMarks: (id, person, marks) => run(setLayerMarksCommand(id, person, marks)),
-  addTitle: (value) => run(addTitleCommand(value, ids)),
-  editTitle: (id, value) => run(editTitleCommand(id, value)),
-  removeTitle: (id) => run(removeTitleCommand(id)),
-  moveTitle: (id, to) => run(moveTitleCommand(id, to)),
-  addPair: (thumb, title) => run(addPairCommand(thumb, title, ids)),
-  removePair: (id) => run(removePairCommand(id))
+type SharedPackaging = NativeEditorRecords["packaging"];
+
+function write(shared: (records: SharedPackaging) => RecordCommandRun, standalone: () => Command): boolean {
+  const records = nativeEditorRecords()?.packaging;
+  return records ? shared(records).changed : run(standalone());
+}
+
+const packagingWriters: PackagingWriters = {
+  addThumbnail: (picture, name) => write((p) => p.addThumbnail(picture, name), () => addThumbnailCommand({ imageRef: picture, name }, ids)),
+  removeThumbnail: (id) => write((p) => p.removeThumbnail(id), () => removeThumbnailCommand(id)),
+  moveThumbnail: (id, to) => write((p) => p.moveThumbnail(id, to), () => moveThumbnailCommand(id, to)),
+  renameThumbnail: (id, name) => write((p) => p.renameThumbnail(id, name), () => renameThumbnailCommand(id, name)),
+  setThumbnailNote: (id, note) => write((p) => p.setThumbnailNote(id, note), () => setThumbnailNoteCommand(id, note)),
+  setFavourite: (id, on) => write((p) => p.setFavourite(id, on), () => setFavouriteCommand(id, on)),
+  setLayerMarks: (id, person, marks) => write((p) => p.setLayerMarks(id, person, marks), () => setLayerMarksCommand(id, person, marks)),
+  addTitle: (value) => write((p) => p.addTitle(value).run, () => addTitleCommand(value, ids)),
+  editTitle: (id, value) => write((p) => p.editTitle(id, value), () => editTitleCommand(id, value)),
+  removeTitle: (id) => write((p) => p.removeTitle(id), () => removeTitleCommand(id)),
+  moveTitle: (id, to) => write((p) => p.moveTitle(id, to), () => moveTitleCommand(id, to)),
+  addPair: (thumb, title) => write((p) => p.addPair(thumb, title).run, () => addPairCommand(thumb, title, ids)),
+  removePair: (id) => write((p) => p.removePair(id), () => removePairCommand(id))
 };
 
 const packagingPictures: PackagingPorts["pictures"] = {
@@ -69,7 +78,7 @@ export function mountPackagingFeature(): PackagingMount {
     const ports: PackagingPorts = {
       window,
       document: documentReader,
-      writers: standaloneWriters,
+      writers: packagingWriters,
       person: () => edits.stamps.editor.name(),
       pictures: packagingPictures,
       compress: compressImageFile,

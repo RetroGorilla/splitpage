@@ -791,6 +791,7 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
     refuse: (on: boolean): void => { refusing = on; },
     replace: (next: unknown): void => {
       held = migrateRows({ title: "Other", rows: [], packaging: next }, migration);
+      ownership.replace();
       for (const listener of [...replaced.listeners]) listener();
     },
     listenerCount: (): number => changes.listeners.size + replaced.listeners.size
