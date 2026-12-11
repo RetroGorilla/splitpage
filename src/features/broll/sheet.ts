@@ -259,8 +259,22 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     if (noteFocus === focus) noteFocus = null;
     const text = drafts.draft(NOTES_BOX, focus.id);
     if (text === null) return;
-    const wrote = drafts.submit("broll-sheet-notes-input", focus.id, text, noteSave(focus.id));
-    if (isHeld(wrote)) return;
+    const save = noteSave(focus.id);
+    const failed: unknown[] = [];
+    const wrote = drafts.submit("broll-sheet-notes-input", focus.id, text, (draft, quiet) => {
+      try {
+        return save(draft, quiet);
+      } catch (error) {
+        failed.push(error);
+        return "kept";
+      }
+    });
+    // why: no listener is left to throw into, so the failed save reaches the page as main's removal events did
+    for (const error of failed) document.defaultView?.reportError(error);
+    if (isHeld(wrote)) {
+      for (const box of noteInputs(document, focus.id)) box.setAttribute("data-unsaved", "true");
+      return;
+    }
     for (const box of noteInputs(document, focus.id)) {
       box.defaultValue = text;
       box.value = text;
