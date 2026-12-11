@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import {
-  addGalleryPicture, annotateGallerySlot, foldGallerySlots, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture,
+  MAX_MORE, addGalleryPicture, annotateGallerySlot, foldGallerySlots, moveGallerySlot, removeGalleryLink, removeGallerySlot, replaceGalleryPicture,
   rowSlots, setRowSlots, setVideoThumbnail, videoLinkKey
 } from "../../../../src/core/document/gallery.ts";
 import type { GalleryRow } from "../../../../src/core/document/gallery.ts";
-import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
+import { NATIVE_GALLERY_ORDER, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { nativeGalleryOf } from "../../../../src/adapters/collab/native/values.ts";
-import { MAX_MORE } from "../../../../src/core/document/gallery.ts";
 import { IMAGE, freshRecordRead, recordCopies, recordRead, recordSnapshot, recordUndo, unchangedRecord } from "./record-harness.ts";
 
 const WRITTEN = { kind: "written" };
@@ -18,43 +17,49 @@ const picture = (char: string) => ({ ...IMAGE, sha256: char.repeat(64) });
 const POSTER = { href: "https://example.test/watch", poster: true };
 const LINK = { href: "https://example.test/reference" };
 const MARKS = [{ kind: "pen", color: "#111111", width: 0.02, points: [0, 1] }];
-const UPPER = { imageRef: picture("a"), imageName: "Alpha" };
+const UPPER = { imageRef: picture("a"), imageName: "Alpha", moreImages: [{ imageRef: picture("7"), name: "Seven" }] };
 const LOWER = { imageRef: picture("b"), imageName: "Bravo", imageLinks: [LINK], moreImages: [{ links: [POSTER] }, { imageRef: picture("c") }] };
 
 type Edit = (row: GalleryRow) => boolean;
 
-const EDITS: readonly { readonly name: string; readonly edit: Edit }[] = [
-  { name: "add a picture", edit: row => addGalleryPicture(row, picture("d"), "Delta") !== -1 },
-  { name: "remove the lower member's picture", edit: row => removeGallerySlot(row, 1) },
-  { name: "remove the upper member's picture", edit: row => removeGallerySlot(row, 0) },
-  { name: "reorder", edit: row => moveGallerySlot(row, 3, 1) },
-  { name: "make a lower member's picture the cover", edit: row => moveGallerySlot(row, 1, 0) },
-  { name: "replace a lower member's picture", edit: row => replaceGalleryPicture(row, 3, picture("e"), "Echo") },
-  { name: "annotate a lower member's picture", edit: row => annotateGallerySlot(row, 1, picture("f"), picture("b"), MARKS) },
-  { name: "set a video thumbnail", edit: row => setVideoThumbnail(row, videoLinkKey(POSTER), picture("9")) },
-  { name: "remove a video link", edit: row => removeGalleryLink(row, 2, videoLinkKey(POSTER)) },
-  { name: "remove a picture link", edit: row => removeGalleryLink(row, 1, videoLinkKey(LINK)) }
+const EDITS: readonly { readonly name: string; readonly edit: Edit; readonly touches: readonly string[] }[] = [
+  { name: "add a picture", edit: row => addGalleryPicture(row, picture("d"), "Delta") !== -1, touches: ["B"] },
+  { name: "remove the lower member's picture", edit: row => removeGallerySlot(row, 2), touches: ["B"] },
+  { name: "remove the upper member's cover", edit: row => removeGallerySlot(row, 0), touches: ["A"] },
+  { name: "reorder inside the lower member", edit: row => moveGallerySlot(row, 4, 2), touches: ["B"] },
+  { name: "make the cover from the upper member", edit: row => moveGallerySlot(row, 1, 0), touches: ["A"] },
+  { name: "replace a lower member's picture", edit: row => replaceGalleryPicture(row, 4, picture("e"), "Echo"), touches: ["B"] },
+  { name: "annotate a lower member's picture", edit: row => annotateGallerySlot(row, 2, picture("f"), picture("b"), MARKS), touches: ["B"] },
+  { name: "annotate the cover", edit: row => annotateGallerySlot(row, 0, picture("8"), picture("a"), MARKS), touches: ["A"] },
+  { name: "set a video thumbnail", edit: row => setVideoThumbnail(row, videoLinkKey(POSTER), picture("9")), touches: ["B"] },
+  { name: "remove a video link", edit: row => removeGalleryLink(row, 3, videoLinkKey(POSTER)), touches: ["B"] },
+  { name: "remove a picture link", edit: row => removeGalleryLink(row, 2, videoLinkKey(LINK)), touches: ["B"] }
 ];
 
-function joinedCopies(ids: readonly number[] = [4, 9]) {
+const MOVES: readonly { readonly name: string; readonly edit: Edit }[] = [
+  { name: "make a lower member's picture the cover", edit: row => moveGallerySlot(row, 2, 0) },
+  { name: "move an upper picture past a lower one", edit: row => moveGallerySlot(row, 1, 3) },
+  { name: "move a lower picture before an upper one", edit: row => moveGallerySlot(row, 4, 1) }
+];
+
+function joinedCopies(ids: readonly number[] = [4, 9], upper: object = UPPER, lower: object = LOWER) {
   const copies = recordCopies(ids), [writer] = copies.scripts;
   assert.ok(writer);
-  assert.deepEqual(setNativeField(writer, { kind: "gallery", id: "A" }, UPPER), WRITTEN);
-  assert.deepEqual(setNativeField(writer, { kind: "gallery", id: "B" }, LOWER), WRITTEN);
+  assert.deepEqual(setNativeField(writer, { kind: "gallery", id: "A" }, upper), WRITTEN);
+  assert.deepEqual(setNativeField(writer, { kind: "gallery", id: "B" }, lower), WRITTEN);
   assert.deepEqual(joinNativeRow(writer, "B", "A", " "), WRITTEN);
   copies.net.settle();
   return copies;
 }
 
 function soloJoined(): GalleryRow {
-  const upper: GalleryRow = { ...structuredClone(UPPER) }, lower: GalleryRow = { ...structuredClone(LOWER) };
   const merged: GalleryRow = { imageRef: null };
-  setRowSlots(merged, foldGallerySlots(rowSlots(upper).concat(rowSlots(lower))));
+  setRowSlots(merged, foldGallerySlots(rowSlots(structuredClone(UPPER)).concat(rowSlots(structuredClone(LOWER)))));
   return merged;
 }
 
-function shownRow(script: NativeScript): GalleryRow {
-  const row = script.reader.document().rows[0];
+function shownRow(script: NativeScript, index = 0): GalleryRow {
+  const row = script.reader.document().rows[index];
   assert.ok(row);
   return structuredClone(row) as GalleryRow;
 }
@@ -64,6 +69,9 @@ function editRow(script: NativeScript, edit: Edit) {
   assert.ok(edit(row));
   return setNativeField(script, { kind: "gallery", id: "A" }, nativeGalleryOf(row));
 }
+
+const stored = (script: NativeScript, id: string) => script.roots.beats.get(id)?.get("gallery");
+const shas = (script: NativeScript) => new Set(script.reader.document().rows.flatMap(row => rowSlots(row).map(slot => slot.ref?.sha256[0])));
 
 function agreed(scripts: readonly NativeScript[]): void {
   const [first] = scripts;
@@ -83,14 +91,16 @@ test("a joined row shows the gallery a solo join makes", () => {
   } finally { for (const script of scripts) script.doc.destroy(); }
 });
 
-for (const { name, edit } of EDITS) test("joined row gallery edit matches solo: " + name, () => {
+for (const { name, edit, touches } of EDITS) test("joined row gallery edit matches solo and writes only its own member: " + name, () => {
   const { scripts, net } = joinedCopies(), [writer, receiver] = scripts;
   assert.ok(writer && receiver);
   try {
     const solo = soloJoined();
     assert.ok(edit(solo));
     const history = recordUndo(writer), before = recordRead(writer);
+    const kept = Object.fromEntries(["A", "B"].map(id => [id, stored(writer, id)]));
     assert.deepEqual(editRow(writer, edit), WRITTEN);
+    for (const id of ["A", "B"]) assert.equal(stored(writer, id) !== kept[id], touches.includes(id), id);
     net.settle();
     agreed(scripts);
     for (const script of scripts) {
@@ -108,15 +118,22 @@ for (const { name, edit } of EDITS) test("joined row gallery edit matches solo: 
   } finally { for (const script of scripts) script.doc.destroy(); }
 });
 
-test("an unjoin after a joined gallery edit leaves the pictures with the upper beat, as a solo split does", () => {
+for (const { name, edit } of MOVES) test("a joined row refuses to move a picture between members: " + name, () => {
   const { scripts: [script] } = joinedCopies([5]);
   assert.ok(script);
   try {
-    assert.deepEqual(editRow(script, row => moveGallerySlot(row, 1, 0)), WRITTEN);
-    const edited = rowSlots(shownRow(script));
+    unchangedRecord(script, () => editRow(script, edit), NATIVE_GALLERY_ORDER);
+  } finally { script.doc.destroy(); }
+});
+
+test("an unjoin after a joined gallery edit leaves each member's pictures with its own beat", () => {
+  const { scripts: [script] } = joinedCopies([5]);
+  assert.ok(script);
+  try {
+    assert.deepEqual(editRow(script, row => moveGallerySlot(row, 4, 2)), WRITTEN);
     assert.deepEqual(unjoinNativeRow(script, "B"), WRITTEN);
-    assert.deepEqual(rowSlots(script.reader.document().rows[0]), edited);
-    assert.deepEqual(rowSlots(script.reader.document().rows[1]), []);
+    assert.deepEqual(rowSlots(shownRow(script, 0)).map(slot => slot.ref?.sha256[0]), ["a", "7"]);
+    assert.deepEqual(rowSlots(shownRow(script, 1)).map(slot => slot.ref?.sha256[0] ?? "video"), ["c", "b", "video"]);
     assert.deepEqual(script.reader.problems(), []);
   } finally { script.doc.destroy(); }
 });
@@ -149,33 +166,73 @@ test("a joined gallery edit is refused while a concurrent join hides pictures pa
   } finally { for (const script of scripts) script.doc.destroy(); }
 });
 
-test("two writers editing one joined gallery at once keep one whole gallery on every copy", () => {
-  for (const ids of [[4, 9], [9, 4]]) {
-    const { scripts, net } = joinedCopies(ids), [left, right] = scripts;
-    assert.ok(left && right);
-    try {
-      assert.deepEqual(editRow(left, row => addGalleryPicture(row, picture("d"), "Delta") !== -1), WRITTEN);
-      assert.deepEqual(editRow(right, row => removeGallerySlot(row, 1)), WRITTEN);
-      const winner = left.doc.clientID > right.doc.clientID ? left : right;
-      const winning = rowSlots(shownRow(winner));
-      net.settle();
-      agreed(scripts);
-      for (const script of scripts) assert.deepEqual(rowSlots(shownRow(script)), winning);
-    } finally { for (const script of scripts) script.doc.destroy(); }
-  }
-});
-
-test("a joined gallery edit against a concurrent unjoin loses no picture", () => {
-  for (const ids of [[4, 9], [9, 4]]) {
+for (const ids of [[4, 9], [9, 4]]) {
+  test("edits to different members' pictures at once both survive " + ids.join(">"), () => {
     const { scripts, net } = joinedCopies(ids), [left, right] = scripts;
     assert.ok(left && right);
     try {
       assert.deepEqual(editRow(left, row => moveGallerySlot(row, 1, 0)), WRITTEN);
-      assert.deepEqual(unjoinNativeRow(right, "B"), WRITTEN);
+      assert.deepEqual(editRow(right, row => removeGallerySlot(row, 4)), WRITTEN);
       net.settle();
       agreed(scripts);
-      const shown = new Set(left.reader.document().rows.flatMap(row => rowSlots(row).map(slot => slot.ref?.sha256 ?? JSON.stringify(slot.links))));
-      for (const slot of rowSlots(soloJoined())) assert.ok(shown.has(slot.ref?.sha256 ?? JSON.stringify(slot.links)));
+      for (const script of scripts) assert.deepEqual(rowSlots(shownRow(script)).map(slot => slot.ref?.sha256[0] ?? "video"), ["7", "a", "b", "video"]);
     } finally { for (const script of scripts) script.doc.destroy(); }
-  }
-});
+  });
+
+  test("edits to the same member's pictures at once keep one whole member gallery " + ids.join(">"), () => {
+    const { scripts, net } = joinedCopies(ids), [left, right] = scripts;
+    assert.ok(left && right);
+    try {
+      assert.deepEqual(editRow(left, row => addGalleryPicture(row, picture("d"), "Delta") !== -1), WRITTEN);
+      assert.deepEqual(editRow(right, row => removeGallerySlot(row, 2)), WRITTEN);
+      const winner = left.doc.clientID > right.doc.clientID ? left : right, winning = stored(winner, "B");
+      net.settle();
+      agreed(scripts);
+      for (const script of scripts) assert.equal(stored(script, "B"), winning);
+    } finally { for (const script of scripts) script.doc.destroy(); }
+  });
+
+  for (const peerFirst of ["join", "unjoin"]) test(`a co-writer's picture added to the lower beat survives a joined edit (${peerFirst}) ` + ids.join(">"), () => {
+    const { scripts, net } = recordCopies(ids), [author, peer] = scripts;
+    assert.ok(author && peer);
+    try {
+      assert.deepEqual(setNativeField(author, { kind: "gallery", id: "A" }, { imageRef: picture("a") }), WRITTEN);
+      assert.deepEqual(setNativeField(author, { kind: "gallery", id: "B" }, { imageRef: picture("b") }), WRITTEN);
+      if (peerFirst === "unjoin") assert.deepEqual(joinNativeRow(author, "B", "A", " "), WRITTEN);
+      net.settle();
+      if (peerFirst === "join") assert.deepEqual(joinNativeRow(author, "B", "A", " "), WRITTEN);
+      else assert.deepEqual(unjoinNativeRow(peer, "B"), WRITTEN);
+      unchangedRecord(author, () => editRow(author, row => moveGallerySlot(row, 1, 0)), NATIVE_GALLERY_ORDER);
+      assert.deepEqual(editRow(author, row => annotateGallerySlot(row, 0, picture("8"), picture("a"), MARKS)), WRITTEN);
+      assert.deepEqual(setNativeField(peer, { kind: "gallery", id: "B" }, { imageRef: picture("b"), moreImages: [{ imageRef: picture("e") }] }), WRITTEN);
+      net.settle();
+      agreed(scripts);
+      for (const script of scripts) {
+        assert.deepEqual([...shas(script)].sort(), ["8", "b", "e"]);
+        assert.deepEqual(script.reader.document().rows.flatMap(row => rowSlots(row).map(slot => slot.annotation?.imageRef.sha256[0] ?? "")), ["a", "", ""]);
+      }
+    } finally { for (const script of scripts) script.doc.destroy(); }
+  });
+
+  for (const { name, edit, undone, after } of [
+    { name: "annotates the cover", edit: (row: GalleryRow) => annotateGallerySlot(row, 0, picture("8"), picture("a"), MARKS), undone: true, after: ["a", "b", "d"] },
+    { name: "adds a picture", edit: (row: GalleryRow) => addGalleryPicture(row, picture("e"), "Echo") !== -1, undone: false, after: ["a", "b", "d", "e"] }
+  ]) test(`an author's undo after a peer unjoins and adds a picture keeps every picture (author ${name}) ` + ids.join(">"), () => {
+    const { scripts, net } = joinedCopies(ids, { imageRef: picture("a") }, { imageRef: picture("b") }), [author, peer] = scripts;
+    assert.ok(author && peer);
+    try {
+      const history = recordUndo(author);
+      assert.deepEqual(editRow(author, edit), WRITTEN);
+      net.settle();
+      assert.deepEqual(unjoinNativeRow(peer, "B"), WRITTEN);
+      const lower = shownRow(peer, 1);
+      assert.ok(addGalleryPicture(lower, picture("d"), "Delta") !== -1);
+      assert.deepEqual(setNativeField(peer, { kind: "gallery", id: "B" }, nativeGalleryOf(lower)), WRITTEN);
+      net.settle();
+      assert.equal(history.undo() !== null, undone);
+      net.settle();
+      agreed(scripts);
+      for (const script of scripts) assert.deepEqual([...shas(script)].sort(), after);
+    } finally { for (const script of scripts) script.doc.destroy(); }
+  });
+}

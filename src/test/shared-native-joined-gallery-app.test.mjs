@@ -9,6 +9,7 @@ import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { rowSlots } from "../core/document/gallery.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
+import { JOINED_GALLERY_ORDER_NOTICE } from "../core/collab/projection/joined-gallery-edit.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -71,22 +72,30 @@ async function undoRedo(before, after) {
   for (const copy of Object.values(hook.read())) assert.deepEqual(gallery(copy), after);
 }
 
-for (const { name, slot, gesture, notice, expected } of [
-  { name: "Make cover", slot: 1, gesture: "cover", notice: "Made the cover", expected: ["b", "a", "c"] },
-  { name: "Remove", slot: 2, gesture: "remove", notice: "Picture removed", expected: ["a", "b"] }
-]) test(`${name} on a joined member's picture in the gallery writes on both copies and undoes as one step`, async t => {
+test("Remove on a joined member's picture in the gallery writes on both copies and undoes as one step", async t => {
   const show = await enterJoined(t);
-  openGalleryOverlay("r1", slot);
-  find(`[data-gact="${gesture}"]`).click();
-  await until(() => gallery(hook.read().peer).join() === expected.join());
+  openGalleryOverlay("r1", 2);
+  find('[data-gact="remove"]').click();
+  await until(() => gallery(hook.read().peer).join() === "a,b");
   for (const copy of Object.values(hook.read())) {
-    assert.deepEqual(gallery(copy), expected);
+    assert.deepEqual(gallery(copy), ["a", "b"]);
     assert.equal(copy.rows.length, 1);
   }
   copiesAgree();
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[notice, "ok"]]);
-  await undoRedo(["a", "b", "c"], expected);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Picture removed", "ok"]]);
+  await undoRedo(["a", "b", "c"], ["a", "b"]);
   copiesAgree();
+});
+
+test("Make cover on a lower joined member's picture is refused with a notice that says why", async t => {
+  const show = await enterJoined(t);
+  const before = hook.nativePeer.freshSnapshot("app");
+  openGalleryOverlay("r1", 1);
+  find('[data-gact="cover"]').click();
+  await settle();
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[JOINED_GALLERY_ORDER_NOTICE, "warn"]]);
+  assert.deepEqual(hook.nativePeer.freshSnapshot("app"), before);
+  for (const copy of Object.values(hook.read())) assert.deepEqual(gallery(copy), ["a", "b", "c"]);
 });
 
 test("adding a picture to a joined row writes on both copies and undoes as one step", async t => {
@@ -104,7 +113,10 @@ test("adding a picture to a joined row writes on both copies and undoes as one s
   await undoRedo(["a", "b", "c"], expected);
 });
 
-test("two people editing one joined gallery at once end with one whole gallery and keep the lost picture in storage", async t => {
+for (const { name, peerGallery, peerShows, outcomes } of [
+  { name: "different joined members' pictures at once keep both edits", peerGallery: { imageRef: ref("b"), moreImages: [{ imageRef: ref("c") }] }, peerShows: ["b", "c"], outcomes: [["b", "c", "+"]] },
+  { name: "the same joined member's pictures at once end with one whole member gallery and keep the lost picture in storage", peerGallery: { imageRef: ref("a"), moreImages: [{ imageRef: ref("b") }] }, peerShows: ["a", "b"], outcomes: [["a", "b", "c", "+"], ["a", "b"]] }
+]) test("two people editing " + name, async t => {
   await enterJoined(t);
   fakeImageDecoder(t);
   setBackend({ ...createMemoryBackend(), persistent: true });
@@ -113,13 +125,13 @@ test("two people editing one joined gallery at once end with one whole gallery a
   await nativeEditorRecords().addPictures("r1", [file()]);
   const added = hook.read().app.rows[0].moreImages?.at(-1)?.imageRef?.sha256;
   assert.ok(added);
-  const mine = gallery(hook.read().app);
-  assert.equal(hook.nativePeer.field({ kind: "gallery", id: "r1" }, { imageRef: ref("b") }).kind, "written");
-  assert.deepEqual(gallery(hook.read().peer), ["b"]);
+  assert.deepEqual(gallery(hook.read().app), ["a", "b", "c", added.slice(0, 1)]);
+  assert.equal(hook.nativePeer.field({ kind: "gallery", id: "r1" }, peerGallery).kind, "written");
+  assert.deepEqual(gallery(hook.read().peer), peerShows);
   hook.nativePeer.release("forward");
   await settle();
   copiesAgree();
-  const shown = gallery(hook.read().app);
-  assert.ok([mine.join(), "b"].includes(shown.join()), "one writer's whole gallery is shown: " + shown.join());
+  const shown = rowSlots(hook.read().app.rows[0]).map(slot => slot.ref?.sha256 === added ? "+" : slot.ref?.sha256.slice(0, 1));
+  assert.ok(outcomes.some(outcome => outcome.join() === shown.join()), "the joined row shows " + shown.join());
   assert.equal(pictures.isDurable(added), true);
 });

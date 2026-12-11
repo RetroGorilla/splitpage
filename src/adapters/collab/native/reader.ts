@@ -106,10 +106,9 @@ export interface NativeRankedBlock {
   readonly bound: string | null;
 }
 
-export interface NativeJoinedGalleryWrite {
+export interface NativeJoinedGallery {
   readonly members: readonly string[];
   readonly current: Readonly<Record<string, unknown>>;
-  readonly projected: Readonly<Record<string, unknown>>;
   readonly hidden: boolean;
 }
 
@@ -134,7 +133,6 @@ type Registries = Pick<DocumentShape, "people" | "productionTags" | "brollShots"
 
 const META_FIELDS = ["docId", "schema", "wordsPerMinute", "targetSeconds"];
 const PRIMARY_GALLERY_FIELDS = { imageRef: "imageRef", imageName: "name", imageAnnotation: "annotation", imageLinks: "links" };
-const EMPTY_GALLERY: Readonly<Record<string, unknown>> = Object.freeze({ imageRef: null });
 
 function fieldBag(value: unknown): value is Readonly<Record<string, unknown>> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -1155,7 +1153,7 @@ export class NativeScriptReader {
     return nativeGalleryOf(this.rowFields(head, null, new Map([[beat, gallery]])));
   }
 
-  joinedGalleryWrite(row: string, gallery: Readonly<Record<string, unknown>>): NativeJoinedGalleryWrite | null {
+  joinedGallery(row: string): NativeJoinedGallery | null {
     this.sync();
     const group = this.groups.get(row);
     if (this.groupHeads.get(row) !== row || !group || group.length < 2) return null;
@@ -1163,13 +1161,17 @@ export class NativeScriptReader {
     const root = members.find(member => member.id === row);
     if (!root) return null;
     const { overflow } = projectJoinedFields(root.fields, members);
-    const replacements = new Map(members.map(({ id }) => [id, id === row ? gallery : EMPTY_GALLERY]));
     return Object.freeze({
       members: Object.freeze(members.map(({ id }) => id)),
       current: nativeGalleryOf(this.rowFields(row, null)),
-      projected: nativeGalleryOf(this.rowFields(row, null, replacements)),
       hidden: overflow.length > 0
     });
+  }
+
+  previewJoinedGalleries(row: string, galleries: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> | null {
+    this.sync();
+    if (this.groupHeads.get(row) !== row || (this.groups.get(row)?.length ?? 0) < 2) return null;
+    return nativeGalleryOf(this.rowFields(row, null, galleries));
   }
 
   joinGalleryRefusal(upper: string, lower: string): GalleryJoinRefusal | null {
