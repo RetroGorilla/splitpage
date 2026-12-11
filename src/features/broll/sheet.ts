@@ -13,6 +13,7 @@ import { createBrollShotInspector, shotNumberLabel } from "./sheet-inspector.ts"
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
+import type { TypedSave } from "../common/typed-drafts.ts";
 import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
 
@@ -31,6 +32,8 @@ export interface BrollSheetView {
   readonly label: "B-roll";
   readonly count: () => number;
   readonly render: (host: HTMLElement, ctx: BrollSheetRenderContext) => void;
+  readonly beforeRedraw: () => void;
+  readonly afterRedraw: () => void;
   readonly hasItem: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refreshInspector: (host: HTMLElement, id: string) => void;
@@ -99,6 +102,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     if (draft.box === NOTES_BOX) ports.notices.show("The shot was removed, so its note was not saved.", "warn");
   });
   let noteFocus: NoteFocus | null = null;
+  let taken: NoteFocus | null = null;
   let adding = false;
   let addDraft = "";
   let addFocused = false;
@@ -191,6 +195,14 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     syncNote(input, id, input.value, false);
   }
 
+  function noteSave(id: string): TypedSave {
+    return (text, quiet) => {
+      const run = writers.setNotes(id, text, quiet);
+      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      return heldWrite(run);
+    };
+  }
+
   function commitNote(input: HTMLTextAreaElement): void {
     const id = input.getAttribute("data-id") ?? "";
     if (input.value === input.defaultValue) {
@@ -198,11 +210,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       input.removeAttribute("data-unsaved");
       return;
     }
-    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, (text, quiet) => {
-      const run = writers.setNotes(id, text, quiet);
-      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
-      return heldWrite(run);
-    });
+    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, noteSave(id));
     if (isHeld(wrote)) {
       input.setAttribute("data-unsaved", "true");
       syncNote(input, id, input.value, false);
@@ -233,14 +241,45 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
         if (live !== null) box.value = live;
       }
     }
-    if (!noteFocus) return;
-    const focus = noteFocus;
-    const row = Array.from(root.querySelectorAll<HTMLElement>("tr.srow")).find(r =>
-      r.getAttribute("data-id") === focus.id && r.getAttribute("data-group") === focus.group);
-    const box = row?.querySelector<HTMLTextAreaElement>(".broll-sheet-notes-input");
-    if (!box) { noteFocus = null; return; }
+    const focus = taken;
+    if (!focus) return;
+    const boxes = noteInputs(root, focus.id);
+    const box = boxes.find(b => b.closest("tr.srow")?.getAttribute("data-group") === focus.group) ?? boxes[0];
+    if (!box) return;
     box.focus();
+    if (box.ownerDocument.activeElement !== box) return;
+    taken = null;
     box.setSelectionRange(Math.min(focus.start, box.value.length), Math.min(focus.end, box.value.length));
+  }
+
+  function settleNote(): void {
+    const focus = taken;
+    taken = null;
+    if (!focus) return;
+    if (noteFocus === focus) noteFocus = null;
+    const text = drafts.draft(NOTES_BOX, focus.id);
+    if (text === null) return;
+    const save = noteSave(focus.id);
+    const failed: unknown[] = [];
+    const wrote = drafts.submit("broll-sheet-notes-input", focus.id, text, (draft, quiet) => {
+      try {
+        return save(draft, quiet);
+      } catch (error) {
+        failed.push(error);
+        return "kept";
+      }
+    });
+    // why: no listener is left to throw into, so the failed save reaches the page as main's removal events did
+    for (const error of failed) document.defaultView?.reportError(error);
+    if (isHeld(wrote)) {
+      for (const box of noteInputs(document, focus.id)) box.setAttribute("data-unsaved", "true");
+      return;
+    }
+    for (const box of noteInputs(document, focus.id)) {
+      box.defaultValue = text;
+      box.value = text;
+      box.removeAttribute("data-unsaved");
+    }
   }
 
   function leadHtml(e: BrollEntry, selectMode: boolean): string {
@@ -433,12 +472,25 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     });
   }
 
-  function render(host: HTMLElement, c: BrollSheetRenderContext): void {
+  function beforeRedraw(): void {
     if (noteFocus) {
       noteFocus.start = noteFocus.el.selectionStart ?? noteFocus.start;
       noteFocus.end = noteFocus.el.selectionEnd ?? noteFocus.end;
+      taken = noteFocus;
     }
     disposeRender();
+  }
+
+  function render(host: HTMLElement, c: BrollSheetRenderContext): void {
+    beforeRedraw();
+    try {
+      draw(host, c);
+    } finally {
+      settleNote();
+    }
+  }
+
+  function draw(host: HTMLElement, c: BrollSheetRenderContext): void {
     ctx = c;
     const all = writers.entries();
     const live = new Set(all.map(e => e.id));
@@ -481,6 +533,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     label: "B-roll",
     count: () => writers.entries().filter(e => e.status !== "shot").length,
     render,
+    beforeRedraw,
+    afterRedraw: settleNote,
     hasItem: (id, scope) => writers.entries().some(e => e.id === id && inScope(e, scope)),
     inspectItem: (host, id) => inspector.inspectItem(host, id),
     refreshInspector: (host, id) => inspector.refresh(host, id),
@@ -512,6 +566,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       host.append(bar);
     },
     dispose: () => {
+      settleNote();
       stopReplaced();
       disposeRender();
       inspector.reset();

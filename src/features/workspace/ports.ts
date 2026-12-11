@@ -18,6 +18,8 @@ export interface WorkspaceView {
   count?: () => number;
   ownsScreen?: boolean;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
+  beforeRedraw?: () => void;
+  afterRedraw?: () => void;
   hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;
   inspectItem?: (host: HTMLElement, id: string) => void;

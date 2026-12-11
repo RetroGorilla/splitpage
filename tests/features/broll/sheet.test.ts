@@ -87,8 +87,10 @@ function fixture() {
   const notices = fakeNotices();
   const saved = new Map<string, string>();
   const shared = fakeStandaloneRecords();
+  const faults = { edits: 0 };
   const edits: BrollSheetPorts["edits"] = {
     edit: command => {
+      if (faults.edits > 0) { faults.edits--; throw new Error("edit failed"); }
       ran.push(command.name);
       const plan = command.plan(doc, caps);
       if (!plan || "refused" in plan) return false;
@@ -191,7 +193,7 @@ function fixture() {
   }
 
   render();
-  return { view, doc, document, list, insp, state, ran, reveals, focused, renamed, notices, saved, render, startSelect, bulk, rows, row, stored, q, fire, type, groupLabels };
+  return { view, doc, document, list, insp, state, faults, ran, reveals, focused, renamed, notices, saved, render, startSelect, bulk, rows, row, stored, q, fire, type, groupLabels };
 }
 
 test("b-roll sheet: the view is a workspace view named B-roll that counts shots still to film", () => {
@@ -688,6 +690,139 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
     host.remove();
   }
 });
+test("b-roll sheet in the workspace shell: a redraw that removes the focused box keeps the unsaved note, the caret and the add form", () => {
+  const f = fixture();
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
+  const list = f.q(host, ".sheet-list");
+  const clear = list.replaceChildren.bind(list);
+  list.replaceChildren = (...nodes: (Node | string)[]) => {
+    const active = win.document.activeElement;
+    if (active && list.contains(active)) {
+      f.fire(active, "change");
+      active.dispatchEvent(new win.FocusEvent("focusout", { bubbles: true }));
+    }
+    clear(...nodes);
+  };
+  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
+  try {
+    box("gulls").focus();
+    f.type(box("gulls"), "Wide lens, low tide");
+    box("gulls").setSelectionRange(4, 4);
+    shell.render();
+    const again = box("gulls");
+    assert.equal(f.stored("gulls").notes, "Wide lens", "a redraw does not save the note");
+    assert.equal(again.value, "Wide lens, low tide");
+    assert.equal(again.getAttribute("data-unsaved"), "true");
+    assert.equal(win.document.activeElement, again, "the rebuilt box has the keyboard");
+    assert.equal(again.selectionStart, 4);
+    assert.equal(f.notices.shown.length, 0);
+
+    f.fire(again, "change");
+    assert.equal(f.stored("gulls").notes, "Wide lens, low tide", "the person's own change still saves");
+
+    (f.q(host, ".broll-sheet-add") as HTMLButtonElement).click();
+    const add = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
+    add.focus();
+    f.type(add, "Harbour at dusk");
+    shell.render();
+    const addAgain = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
+    assert.equal(addAgain.value, "Harbour at dusk");
+    assert.equal(win.document.activeElement, addAgain);
+
+    box("kite").focus();
+    f.type(box("kite"), "Kite line snapped");
+    f.doc.brollShots = f.doc.brollShots.filter(r => r.id !== "kite");
+    shell.render();
+    assert.equal(host.querySelector('.broll-sheet-notes-input[data-id="kite"]'), null);
+    assert.deepEqual(f.notices.shown.map(n => n.message), ["The shot was removed, so its note was not saved."],
+      "a shot gone in the redraw says its note was not saved, as before");
+  } finally {
+    shell.dispose();
+    host.remove();
+  }
+});
+
+test("b-roll sheet in the workspace shell: a note whose shot moves to another group keeps its draft and focus, and one cut off by a failed redraw is saved", () => {
+  const f = fixture();
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  let failNext = false;
+  const view: WorkspaceView = {
+    ...f.view,
+    render: (list, ctx) => {
+      if (failNext) { failNext = false; throw new Error("redraw failed"); }
+      f.view.render(list, ctx as BrollSheetRenderContext);
+    }
+  };
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [view] });
+  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
+  try {
+    (f.q(host, '[data-group-by="location"]') as HTMLButtonElement).click();
+    box("gulls").focus();
+    f.type(box("gulls"), "Long lens");
+    box("gulls").setSelectionRange(2, 2);
+    f.stored("gulls").location = "Market";
+    shell.render();
+    const moved = box("gulls");
+    assert.equal(moved.closest("tr.srow")?.getAttribute("data-group"), "l:market");
+    assert.equal(win.document.activeElement, moved, "the box follows its shot into the new group");
+    assert.equal(moved.value, "Long lens");
+    assert.equal(moved.selectionStart, 2);
+    assert.equal(f.stored("gulls").notes, "Wide lens", "the draft is still the person's to finish");
+
+    f.type(moved, "Long lens, slow pan");
+    failNext = true;
+    assert.throws(() => shell.render(), /redraw failed/);
+    assert.equal(f.stored("gulls").notes, "Long lens, slow pan", "a draft the failed redraw cut off is saved, not left behind");
+    assert.equal(f.notices.shown.length, 0);
+    shell.render();
+    assert.equal(box("gulls").value, "Long lens, slow pan");
+    assert.equal(box("gulls").hasAttribute("data-unsaved"), false);
+  } finally {
+    shell.dispose();
+    host.remove();
+  }
+});
+
+test("b-roll sheet in the workspace shell: a note whose save throws as a redraw settles it stays held, marked unsaved, and saves on the next try", () => {
+  const f = fixture();
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
+  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
+  const search = f.q(host, ".sheet-search input") as HTMLInputElement;
+  const errors: unknown[] = [];
+  const heard = (event: ErrorEvent): void => { errors.push(event.error); event.preventDefault(); };
+  win.addEventListener("error", heard);
+  try {
+    search.value = "Harbour";
+    f.fire(search, "input");
+    box("gulls").focus();
+    f.type(box("gulls"), "Keep this draft");
+    f.stored("gulls").location = "Market";
+    f.faults.edits = 1;
+    shell.render();
+    assert.equal(host.querySelector('.broll-sheet-notes-input[data-id="gulls"]'), null, "the search now hides the shot");
+    assert.deepEqual(errors.map(error => (error as Error).message), ["edit failed"], "the failed save is still reported");
+    assert.equal(f.stored("gulls").notes, "Wide lens");
+
+    search.value = "";
+    f.fire(search, "input");
+    const again = box("gulls");
+    assert.equal(again.value, "Keep this draft", "the draft is kept, as a refused save keeps it");
+    assert.equal(again.getAttribute("data-unsaved"), "true");
+    again.focus();
+    f.fire(again, "change");
+    assert.equal(f.stored("gulls").notes, "Keep this draft");
+  } finally {
+    win.removeEventListener("error", heard);
+    shell.dispose();
+    host.remove();
+  }
+});
+
 test("b-roll sheet: a beat or scene filter keeps only the shots attached to those beats", () => {
   const f = fixture();
   const shown = (): string[] => [...new Set(f.rows().map(r => r.getAttribute("data-id") ?? ""))].sort();
