@@ -5,6 +5,7 @@ wait F.state().title === 'Tag toolbar'
 wait document.fonts.status === 'loaded'
 caret #rows .row:nth-of-type(3) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
+wait !document.getAnimations().some(function(a){return a.playState==='running'&&a.effect&&a.effect.target&&a.effect.target.contains(tt(2));})
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 eval window.buttonBefore=tr(tt(2))
 expect Math.abs(tr(bar(2)).y + tr(bar(2)).h + 8 - lineEnd(2).top) < 1.5
@@ -87,6 +88,7 @@ key Escape
 wait document.querySelector('.tag-field') === null
 caret #rows .row:nth-of-type(20) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
+wait !document.getAnimations().some(function(a){return a.playState==='running'&&a.effect&&a.effect.target&&a.effect.target.contains(tt(19));})
 click #rows .row:nth-of-type(20) .visual-cell .tb-tag
 eval finish()
 expect Array.from(tp().querySelectorAll('button')).every(hit)
@@ -95,6 +97,7 @@ expect tt(19).getAttribute('aria-expanded') === 'false'
 viewport 390 844
 caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')
+wait !document.getAnimations().some(function(a){return a.playState==='running'&&a.effect&&a.effect.target&&a.effect.target.contains(tt(0));})
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 expect getComputedStyle(bar(0)).position !== 'absolute' && tr(bar(0)).y + tr(bar(0)).h <= tr(tc(0)).y
 click #rows .row:nth-of-type(1) .visual-cell .tb-tag
