@@ -442,6 +442,67 @@ export interface GalleryFold<Ref extends StoredImageRef = ImageRef> {
 }
 
 export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly GalleryItem<Ref>[], otherNames?: Set<string>): GalleryFold<Ref>[] {
+  return foldItems(items, otherNames);
+}
+
+export interface SourcedGalleryItem<Source> {
+  readonly item: GalleryItem;
+  readonly picture?: Source;
+  readonly links: readonly Source[];
+}
+
+interface GalleryTrace {
+  readonly picture: (key: string, from: number) => void;
+  readonly name: (key: string, from: number) => void;
+  readonly link: (key: string, from: number, index: number, linkKey: string) => void;
+}
+
+export function foldGallerySources<Source>(slots: readonly SourcedGalleryItem<Source>[]) {
+  function required<T>(value: T | undefined): T {
+    if (value === undefined) throw new Error("Missing gallery source");
+    return value;
+  }
+  const pictures = new Map<string, Source[]>(), names = new Map<string, Source>();
+  const links = new Map<string, Map<string, Source[]>>();
+  const annotations = new Map<Annotation, Source>();
+  const items = slots.map(({ item, picture, links }) => {
+    if (!!item.imageRef !== (picture !== undefined) || (item.links?.length ?? 0) !== links.length) {
+      throw new Error("Gallery sources must match their slot");
+    }
+    if (item.annotation) {
+      // why: the fold can donate an annotation to a later picture, even if two inputs share one object
+      const annotation = { ...item.annotation };
+      annotations.set(annotation, required(picture));
+      return { ...item, annotation };
+    }
+    return item;
+  });
+  const folded = foldItems(items, undefined, {
+    picture(key, from) {
+      const group = pictures.get(key) ?? [];
+      group.push(required(slots[from]?.picture));
+      pictures.set(key, group);
+    },
+    name(key, from) { names.set(key, required(slots[from]?.picture)); },
+    link(key, from, index, linkKey) {
+      const groups = links.get(key) ?? new Map<string, Source[]>();
+      const group = groups.get(linkKey) ?? [];
+      group.push(required(slots[from]?.links[index]));
+      groups.set(linkKey, group);
+      links.set(key, groups);
+    }
+  });
+  return folded.map(({ item }) => {
+    const key = galleryItemKey(item);
+    return {
+      item, pictures: pictures.get(key) ?? [], name: names.get(key),
+      annotation: item.annotation && annotations.get(item.annotation),
+      links: (item.links ?? []).map(link => required(links.get(key)?.get(videoLinkKey(link))))
+    };
+  });
+}
+
+function foldItems<Ref extends StoredImageRef>(items: readonly GalleryItem<Ref>[], otherNames?: Set<string>, trace?: GalleryTrace): GalleryFold<Ref>[] {
   interface Entry extends GalleryFold<Ref> {
     links: Map<string, VideoLink>;
     after: Entry[];
@@ -452,6 +513,7 @@ export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly Gal
   function add(item: GalleryItem<Ref>, from: number, order: Entry[]): Entry {
     const key = galleryItemKey(item);
     let entry = key ? identities.get(key) : undefined;
+    if (trace && item.name && !entry?.item.name) trace.name(key, from);
     if (!entry) {
       entry = { item: { ...item }, from, links: new Map(), after: [] };
       order.push(entry);
@@ -481,10 +543,16 @@ export function foldGalleryItems<Ref extends StoredImageRef>(items: readonly Gal
     const annotation = !first && standalonePictures?.get(pictureSha(item));
     const cover = !first && !item.imageRef ? roots[0] : undefined;
     const entry = cover ?? add(annotation ? { ...item, annotation } : item, from, roots);
+    if (trace && item.imageRef) {
+      const sha = pictureSha(item);
+      trace.picture(sha === pictureSha(entry.item) ? galleryItemKey(entry.item) : sha, from);
+    }
+    let linkIndex = 0;
     for (const link of item.links ?? []) {
       const extraPoster = link.poster && link !== first && videoLinkKey(link) !== videoLinkKey(first);
       const target = extraPoster ? add({ links: [link] }, from, entry.after) : entry;
       const key = videoLinkKey(link), previous = target.links.get(key);
+      trace?.link(galleryItemKey(target.item), from, linkIndex++, key);
       if (!previous) target.links.set(key, link);
       else {
         const merged = mergeLink(undefined, link, previous);
