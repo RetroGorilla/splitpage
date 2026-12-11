@@ -263,6 +263,32 @@ for (const order of ["forward", "reverse"]) {
     });
   }
 
+  for (const [name, act, notice, change] of [
+    ["removal of a sound's cue-only mention", () => twice(armRemoveTag, "sound boom"), "Removed Boom from 1 mention", () => {}],
+    ["bulk deletion of a sound with a cue-only mention", bulkDeleteSelected, "Deleted 1 item and removed 1 label from the script",
+      next => { next.tags = next.tags.filter(([cat]) => cat !== "sound"); }]
+  ]) {
+    test("Native " + name + " clears the cue for both copies as one write and one Undo step, " + order, async t => {
+      const source = structuredClone(SOURCE);
+      source.rows.push({ id: "r3", audioText: '<span class="audio-cue">SFX: Boom</span>', visualText: "Wide", status: "todo" });
+      source.productionTags.push({ id: "t_sfxboom", cat: "sound", name: "Boom", owner: "", notes: "", status: "needed" });
+      const { start, standalone, session } = await enter(t, source);
+      productionPick("sound boom");
+      act();
+      assert.deepEqual(noticeCalls, [[notice, "ok"]]);
+      assert.deepEqual(peer.release(order).map(packet => packet.to).sort(), ["app", "app", "peer"]);
+      const expected = withPeer(start);
+      expected.rows[2][1] = "SFX: Boom";
+      change(expected);
+      await agree(expected, standalone);
+      peer.hold("updates");
+      assert.equal(undo(), true);
+      assert.deepEqual(peer.release(order).map(packet => packet.to), ["peer"]);
+      await agree(withPeer(start), standalone);
+      await exhausted(session);
+    });
+  }
+
   test("Native Tag all mentions tags each untagged mention for both copies as one write and one Undo step, " + order, async t => {
     const source = structuredClone(SOURCE);
     source.rows[1].visualText = "A mug and " + MUG_LABEL("Mug") + ", mugs";

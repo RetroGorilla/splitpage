@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { cellOf, scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
+import type { Frozen } from "../../../../src/core/document/freeze.ts";
 import { normalizeTagName } from "../../../../src/core/document/tags.ts";
+import { createProductionReaders } from "../../../../src/core/production/readers.ts";
 import { retagCell, tagFieldOccurrences, tagOccurrences } from "../../../../src/core/production/tags.ts";
 import { namedTagId, withTagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
@@ -59,9 +61,14 @@ function standaloneTagged(rows: readonly [string, string, string][], phrase: str
   return rows.map(([id, visual, audio]) => [id, field(visual), field(audio)]);
 }
 
+const productionReaders = createProductionReaders(cellOf, <T>(value: T) => value as Frozen<T>);
+
 function standaloneUntagged(rows: readonly [string, string, string][], tags: readonly { cat: string; name: string }[]) {
-  const field = (html: string) => tags.reduce((out, { cat, name }) =>
-    scriptCellOf(out).some(run => !run.atom && (run.marks.tag ?? "").length) ? retagCell(out, cat, normalizeTagName(name), null, readers) : out, html);
+  const field = (html: string) => tags.reduce((out, { cat, name }) => {
+    const target = normalizeTagName(name);
+    const named = productionReaders.tagsInField(out).some(found => found.catId === cat && normalizeTagName(found.name) === target);
+    return named ? retagCell(out, cat, target, null, readers) : out;
+  }, html);
   return rows.map(([id, visual, audio]) => [id, field(visual), field(audio)]);
 }
 
@@ -257,6 +264,75 @@ test("removing a Music/SFX item's labels takes the cue off its cue lines, as sta
   assert.equal(texts(writer)[2]?.[2], "SFX: Boom<br>Then boom<br>" + cue("SFX: Hiss"));
   assert.equal(writer.commands.undo().kind, "written");
   assert.deepEqual(texts(writer), before);
+});
+
+const CUE_ROWS: Row[] = [
+  { id: "C1", visualText: "Wide", audioText: cue("SFX: Boom") + "<br>Then " + tag("sound", "Boom", "boom") },
+  { id: "C2", visualText: "Close", audioText: cue("SFX: boom") },
+  { id: "C3", visualText: cue("SFX: Boom"), audioText: "Quiet" },
+  { id: "C4", visualText: "Plain", audioText: cue("SFX: Hiss") + "<br>" + tag("prop", "Lamp", "Lamp") }
+];
+
+const CUE_TAGS = [{ id: "t_boom", name: "Boom", cat: "sound" }, { id: "t_hiss", name: "Hiss", cat: "sound" }, { id: "t_lamp", name: "Lamp", cat: "prop" }];
+
+test("removing a sound clears its cue lines with no label, in every beat and both columns, as standalone, in one update", t => {
+  const [writer, peer] = pair(CUE_ROWS, CUE_TAGS);
+  t.after(() => { writer.close(); peer.close(); });
+  const before = texts(writer), expected = standaloneUntagged(before, [{ cat: "sound", name: "Boom" }]);
+  assert.notDeepEqual(expected, before);
+  let outcome: unknown;
+  const updates = updatesOf(writer, () => { outcome = writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "sound", name: "Boom" }], ids: [] }); });
+  assert.deepEqual(outcome, { kind: "written" });
+  assert.equal(updates.length, 1);
+  assert.deepEqual(texts(writer), expected);
+  assert.deepEqual(texts(writer).map(([, visual, audio]) => [visual, audio]), [
+    ["Wide", "SFX: Boom<br>Then boom"], ["Close", "SFX: boom"], ["SFX: Boom", "Quiet"], before[3]?.slice(1)
+  ]);
+  Y.applyUpdate(peer.ydoc, updates[0] as Uint8Array, "peer");
+  assert.deepEqual(peer.document(), writer.document());
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual(texts(writer), before);
+  assert.equal(writer.commands.redo().kind, "written");
+  assert.deepEqual(texts(writer), expected);
+});
+
+test("removing a sound whose only mention is one cue line clears that cue and leaves other tags, as standalone", t => {
+  const [writer] = pair(CUE_ROWS, CUE_TAGS);
+  t.after(() => writer.close());
+  const before = texts(writer), expected = standaloneUntagged(before, [{ cat: "sound", name: "Hiss" }]);
+  assert.deepEqual(writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "sound", name: "Hiss" }], ids: [] }), { kind: "written" });
+  assert.deepEqual(texts(writer), expected);
+  assert.equal(texts(writer)[3]?.[2], "SFX: Hiss<br>" + tag("prop", "Lamp", "Lamp"));
+  assert.deepEqual(texts(writer).slice(0, 3), before.slice(0, 3));
+});
+
+test("deleting a sound with only cue mentions clears them and removes the entry in one update", t => {
+  const [writer, peer] = pair(CUE_ROWS, CUE_TAGS);
+  t.after(() => { writer.close(); peer.close(); });
+  const before = texts(writer), registry = entries(writer), expected = standaloneUntagged(before, [{ cat: "sound", name: "Hiss" }]);
+  let outcome: unknown;
+  const updates = updatesOf(writer, () => { outcome = writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "sound", name: "Hiss" }], ids: ["t_hiss"] }); });
+  assert.deepEqual(outcome, { kind: "written" });
+  assert.equal(updates.length, 1);
+  assert.deepEqual([texts(writer), entries(writer)], [expected, registry.filter(entry => entry !== "sound:Hiss")]);
+  Y.applyUpdate(peer.ydoc, updates[0] as Uint8Array, "peer");
+  assert.deepEqual(peer.document(), writer.document());
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual([texts(writer), entries(writer)], [before, registry]);
+});
+
+test("removing a sound clears cue lines in each member of a joined Audio row, as untagging before the join does", () => {
+  const results = (["join first", "untag first"] as const).map(order => {
+    const [writer] = pair(CUE_ROWS, CUE_TAGS);
+    try {
+      const join = () => assert.equal(writer.commands.joinRow("C2", "C1", " ").kind, "written");
+      const untag = () => assert.deepEqual(writer.commands.changeRegistry({ kind: "untag", tags: [{ cat: "sound", name: "Boom" }], ids: [] }), { kind: "written" });
+      if (order === "join first") { join(); untag(); } else { untag(); join(); }
+      return writer.document().rows.map(row => [row.id, String(row.visualText ?? ""), String(row.audioText ?? "")]);
+    } finally { writer.close(); }
+  });
+  assert.deepEqual(results[0], results[1]);
+  assert.ok(!(results[0] ?? []).some(([, visual, audio]) => /SFX: [Bb]oom<\/span>/.test(String(visual) + String(audio))));
 });
 
 test("deleting labelled entries removes their labels and the entries in one update, and Undo brings both back", t => {
