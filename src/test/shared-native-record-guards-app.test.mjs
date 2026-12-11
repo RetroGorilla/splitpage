@@ -14,7 +14,7 @@ import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { setBeatLength } from "../features/rows/read-time.ts";
 import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
-import { openCommentsPanel } from "../features/comments/comments.ts";
+import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
 import { moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
@@ -655,16 +655,198 @@ test("a consumed image drop clears the Visual highlight even if the write is ref
   assert.deepEqual(hook.read(), before);
 });
 
-test("an imported conflict card disables Use my version in the native editor", async t => {
-  const show = await enter(t, [{ id: "conflict", rowId: "r1", field: "audioText", kind: "conflict",
-    conflictField: "Narration", author: "Editor", body: "My version" }]);
+const MINE = 'My <em>own</em> <span class="tag-anchor" data-tag-cat="cast" data-tag-name="Ann" contenteditable="false">Ann</span> version';
+const conflictRows = [
+  { id: "r1", audioText: 'He<strong>llo</strong> <span class="cmt-anchor" data-cmt="note">there</span>', visualText: "Look" },
+  { id: "r2", audioText: "Second" }
+];
+const conflictCards = [
+  { id: "note", rowId: "r1", field: "audioText", anchorId: "note", quotedText: "there", author: "Editor", body: "A note" },
+  { id: "conflict", rowId: "r1", field: "audioText", kind: "conflict", conflictField: "Narration", author: "Editor", body: MINE },
+  { id: "tconf", rowId: null, field: "title", kind: "conflict", conflictField: "Title", author: "Editor", body: "My title", titleValue: "My title" }
+];
+const useMine = id => find(`[data-action="restore-conflict"][data-id="${id}"]`);
+const restored = doc => ({ title: doc.title, audio: doc.rows[0].audioText, comments: doc.comments.map(comment => comment.id) });
+const conflictScript = (extra = []) => migrateRows(structuredClone({ schema: 2, title: "Native records", rows: conflictRows, comments: [...conflictCards, ...extra] }));
+const agreed = () => JSON.stringify(hook.read().app) === JSON.stringify(hook.read().peer);
+
+async function enterConflicts(t, extra = []) {
+  adoptReplacement(conflictScript(extra));
+  const show = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(() => { if (sharedSession()) hook.leave(); });
   openPanel();
-  const before = hook.read();
-  const button = find('[data-action="restore-conflict"]');
-  button.click();
-  assert.equal(button.disabled, true);
-  assert.deepEqual(hook.read(), before);
-  assert.equal(show.mock.callCount(), 0);
+  assert.match(hook.read().app.rows[0].audioText, /data-cmt="note"/);
+  return show;
+}
+
+test("Use my version in a shared script writes what standalone writes, for everyone, and Undo takes it back one card at a time", async t => {
+  adoptReplacement(conflictScript());
+  openPanel();
+  useMine("conflict").click();
+  useMine("tconf").click();
+  const solo = restored(currentDocument());
+  assert.deepEqual(solo, { title: "My title", audio: MINE, comments: ["note"] });
+
+  const show = await enterConflicts(t);
+  const before = restored(hook.read().app);
+  assert.equal(useMine("conflict").disabled, false);
+  useMine("conflict").click();
+  await until(() => restored(hook.read().peer).audio === MINE);
+  useMine("tconf").click();
+  await until(() => restored(hook.read().peer).title === "My title");
+  await until(agreed);
+  assert.deepEqual(restored(hook.read().app), solo);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [
+    ["Restored your version of Narration", "ok"], ["Restored your version of the title", "ok"]
+  ]);
+  assert.equal(find('[data-action="restore-conflict"]'), null);
+
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => restored(hook.read().peer).title === before.title);
+  assert.deepEqual(restored(hook.read().app), { ...solo, title: before.title, comments: ["note", "tconf"] });
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => restored(hook.read().peer).audio === before.audio);
+  assert.deepEqual(restored(hook.read().app), before);
+  assert.equal(hook.nativePeer.step("redo").kind, "written");
+  await until(() => restored(hook.read().peer).audio === MINE);
+  await until(agreed);
+});
+
+test("Use my version keeps a co-writer's letters typed in the same cell at the same moment", async t => {
+  const show = await enterConflicts(t);
+  hook.nativePeer.hold("updates");
+  assert.equal(hook.nativePeer.type("r1", 2, "XYZ").kind, "written");
+  useMine("conflict").click();
+  await until(() => hook.read().app.rows[0].audioText === MINE);
+  assert.doesNotMatch(hook.read().peer.rows[0].audioText, /My/);
+  hook.nativePeer.release("forward");
+  await until(agreed);
+  const audio = hook.read().app.rows[0].audioText;
+  assert.match(audio, /XYZ/);
+  assert.equal(audio.replace("XYZ", ""), MINE);
+  assert.deepEqual(restored(hook.read().app).comments, ["note", "tconf"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Restored your version of Narration", "ok"]]);
+});
+
+test("Use my version refuses a cell that changed after it was shown, and a picture card stays unavailable", async t => {
+  const picture = { id: "pconf", rowId: "r2", field: "visualImage", kind: "conflict", conflictField: "Visual image", author: "Editor",
+    body: "", imageValue: null, emptyValue: true };
+  const show = await enterConflicts(t, [picture]);
+  const shown = documentReader.current();
+  assert.equal(hook.nativePeer.type("r1", 0, "Q").kind, "written");
+  await until(() => hook.read().app.rows[0].audioText.startsWith("Q"));
+  const after = hook.read();
+  t.mock.method(documentReader, "current", () => shown);
+  useMine("conflict").click();
+  assert.deepEqual(hook.read(), after);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This line changed. Try replacing again.", "warn"]]);
+  assert.equal(useMine("pconf").disabled, true);
+});
+
+test("Use my version takes a co-writer's letters the page already shows and refuses ones it does not show yet", async t => {
+  for (const shown of [false, true]) {
+    const show = await enterConflicts(t);
+    assert.equal(hook.nativePeer.type("r1", 1, "XYZ").kind, "written");
+    if (shown) await until(() => cell("audioText").textContent.startsWith("HXYZ") && hook.read().app.rows[0].audioText.startsWith("HXYZ"));
+    else assert.doesNotMatch(cell("audioText").textContent, /XYZ/);
+    restoreConflictValue("conflict");
+    await until(agreed);
+    if (shown) {
+      assert.equal(hook.read().app.rows[0].audioText, MINE);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Restored your version of Narration", "ok"]]);
+    } else {
+      assert.match(hook.read().app.rows[0].audioText, /^HXYZe/);
+      assert.ok(restored(hook.read().app).comments.includes("conflict"));
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This line changed. Try replacing again.", "warn"]]);
+    }
+    hook.leave();
+  }
+});
+
+const shownRow = doc => doc.rows.map(({ id, audioText, visualText }) => ({ id, audioText, visualText }));
+function production(doc) {
+  const names = new Map(doc.people.map(person => [person.id, person.name]));
+  return {
+    tags: doc.productionTags.map(tag => ({ cat: tag.cat, name: tag.name, owner: names.get(tag.owner) ?? tag.owner, status: tag.status, notes: tag.notes }))
+      .sort((a, b) => (a.cat + a.name).localeCompare(b.cat + b.name)),
+    people: doc.people.map(person => person.name).sort()
+  };
+}
+const outcome = doc => ({ rows: shownRow(doc), comments: doc.comments.map(comment => comment.id), ...production(doc) });
+
+async function restoreAlone(doc, id) {
+  adoptReplacement(structuredClone(doc));
+  restoreConflictValue(id);
+  await settle();
+  return outcome(currentDocument());
+}
+
+test("Use my version on a joined row replaces the whole shown cell as standalone does, for rows of two and three beats and a card on any beat", async t => {
+  t.after(() => { if (sharedSession()) hook.leave(); });
+  for (const members of [2, 3]) for (const field of ["audioText", "visualText"]) for (const card of ["r1", "r2"]) {
+    const show = t.mock.method(notices, "show", () => {});
+    adoptReplacement(migrateRows(structuredClone({ schema: 2, title: "Joined", rows: [
+      { id: "r1", audioText: "Upper", visualText: "UpperVisual" }, { id: "r2", audioText: "Middle", visualText: "MiddleVisual" },
+      { id: "r3", audioText: "Lower", visualText: "LowerVisual" }, { id: "r4", audioText: "Next", visualText: "" }
+    ], comments: [{ id: "c", rowId: card, field, kind: "conflict", conflictField: "Field", author: "Editor", body: "My <em>own</em> version" }] })));
+    assert.deepEqual(await hook.enter(), { ok: true });
+    assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
+    if (members === 3) assert.equal(hook.nativePeer.join("r3", "r2").kind, "written");
+    await until(() => agreed() && hook.read().app.rows.length === 5 - members);
+    const joined = structuredClone(hook.read().app);
+    restoreConflictValue("c");
+    await until(agreed);
+    const shared = outcome(hook.read().app), notes = show.mock.calls.map(call => call.arguments);
+    if (card === "r1") {
+      assert.equal(hook.nativePeer.step("undo").kind, "written");
+      await until(agreed);
+      assert.deepEqual(outcome(hook.read().app), outcome(joined));
+    }
+    hook.leave();
+    show.mock.restore();
+    const soloShow = t.mock.method(notices, "show", () => {});
+    assert.deepEqual(shared, await restoreAlone(joined, "c"), `${members} beats, ${field}, card on ${card}`);
+    assert.deepEqual(notes, soloShow.mock.calls.map(call => call.arguments));
+    soloShow.mock.restore();
+  }
+});
+
+test("Use my version in Visual restores the text and leaves tag owners and people as they were, where standalone sets them", async t => {
+  const who = name => `<span class="who-anchor" data-who="${name}" contenteditable="false">@${name}</span>`;
+  const tag = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
+  const cases = [
+    ["an existing person before a new tag", "Before", `${who("Ann")} ${tag("Mug")}`, true],
+    ["a new person before a known tag", tag("Cup"), `${who("Bo")} ${tag("Cup")}`, true],
+    ["a pairing taken away", `${who("Ann")} ${tag("Cup")}`, "Plain words", false],
+    ["a pairing moved to another person", `${who("Ann")} ${tag("Cup")}`, `${who("Cy")} ${tag("Cup")} and ${who("Ann")}`, true]
+  ];
+  t.after(() => { if (sharedSession()) hook.leave(); });
+  for (const [name, before, mine, soloChanges] of cases) {
+    const seed = migrateRows(structuredClone({ schema: 2, title: "Owners", people: [{ name: "Ann" }],
+      rows: [{ id: "r1", audioText: "Words", visualText: before }, { id: "r2", audioText: "Next", visualText: "" }],
+      comments: [{ id: "c", rowId: "r1", field: "visualText", kind: "conflict", conflictField: "Visual", author: "Editor", body: mine }] }));
+    const show = t.mock.method(notices, "show", () => {});
+    const solo = await restoreAlone(seed, "c");
+    adoptReplacement(structuredClone(seed));
+    assert.deepEqual(await hook.enter(), { ok: true });
+    const entered = outcome(hook.read().app);
+    assert.equal(JSON.stringify({ tags: solo.tags, people: solo.people }) !== JSON.stringify({ tags: entered.tags, people: entered.people }), soloChanges, name);
+    restoreConflictValue("c");
+    await until(() => agreed() && !hook.read().app.comments.length);
+    for (const copy of [hook.read().app, hook.read().peer]) {
+      const shared = outcome(copy);
+      assert.deepEqual(shared.rows, solo.rows, name);
+      assert.deepEqual(shared.people, entered.people, name);
+      assert.deepEqual(shared.tags.filter(tag => entered.tags.some(kept => kept.name === tag.name)), entered.tags, name);
+      assert.ok(shared.tags.every(tag => entered.tags.some(kept => kept.name === tag.name) || !tag.owner), name);
+    }
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(agreed);
+    assert.deepEqual(outcome(hook.read().app), entered, name);
+    hook.leave();
+    show.mock.restore();
+  }
 });
 
 test("the gallery skips a planner that declines its draft change", async t => {
