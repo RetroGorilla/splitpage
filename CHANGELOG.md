@@ -18,6 +18,16 @@ What changed for a person using Splitpage, newest first. The format follows
   - Comment on selected words in Writer.
   - Cut selected beats when the browser only offers its newer clipboard, and
     use the **Undo** button on the "beats cut" and "beats deleted" notices.
+  - Use the **Tag** button and tag field in Writer and in the Audio column,
+    not only in the table's Visual column.
+  - **Also tag the other mentions** (Shift+Enter) in the tag field tags every
+    other mention of the words in both columns.
+  - **Join Back**, **Join Next** and Alt+Backspace join beats in Writer.
+  - In Writer, Backspace at the start of a scene and Delete just before a
+    heading move the cursor into the heading.
+  - **Use my version** on an imported conflict comment for text or a title.
+    It does not set tag owners from an `@Name` or add people or B-roll shots
+    named in the restored text.
 - In a shared script, Undo and Redo now say so when they skip a step that
   someone else has since changed.
 
@@ -37,6 +47,11 @@ What changed for a person using Splitpage, newest first. The format follows
   tag changed" when the tag partly runs under another tag. A change that
   would flip how two tags nest across joined Audio rows is refused instead of
   written; remove the tag and tag the words again.
+- In a shared script, **Tag all mentions** and Find's **Tag all as…** no
+  longer skip a mention that runs across joined beats, and the number they
+  offer is the number they tag.
+- In a shared script, joining a beat onto a group that starts with an empty
+  beat keeps the space between the two texts.
 
 ## 0.8.0 — 2026-12-10
 
