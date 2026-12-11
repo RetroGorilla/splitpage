@@ -73,6 +73,7 @@ export interface FlowWriterPorts {
   readonly clipboard?: SurfacePorts["clipboard"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
   readonly captureVisualSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
+  readonly anchorComment?: (id: string, rowId: string, from: number, to: number) => boolean;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly heldSelection: Pick<EditorSelection<object, unknown, unknown>, "rememberFlow" | "resolveFlow" | "forget">;
   readonly root: HTMLElement;
