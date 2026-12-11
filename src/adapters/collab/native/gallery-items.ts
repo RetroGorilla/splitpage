@@ -10,7 +10,7 @@ import { NATIVE_GALLERY_KEY, decodeNativeValue, encodeNativeValue, mintNativeId,
 
 export const NATIVE_GALLERY_ITEM_FORMAT = 2;
 
-interface GallerySource {
+export interface NativeGallerySource {
   readonly beat: string;
   readonly id: string;
   readonly rank: string;
@@ -21,16 +21,21 @@ function linkKind(link: VideoLink): string {
   return link.poster ? "v" : isOtherFileLink(link) ? "f" : "l";
 }
 
+export function nativeGalleryRank(doc: Y.Doc, before: string | null, after: string | null) {
+  // why: concurrent insertions in one gap must leave room for a later move without rewriting either neighbour
+  return nativeRankBetween(before, after) + doc.clientID.toString(36) + "V";
+}
+
 export function nativeGalleryEncoder(doc: Y.Doc) {
   // why: all beats in a conversion can be prepared before the first write advances the document clock
   const batch = mintNativeId(doc, "");
   let ordinal = 0;
   const next = (kind: string) => kind + batch + "-" + (ordinal++).toString(36);
-  return (fields: Readonly<Record<string, unknown>>) => {
+  return (fields: Readonly<Record<string, unknown>>, after?: string | null) => {
     const entries: [string, string][] = [];
-    let rank: string | null = null;
+    let rank = after ?? null;
     function seed(id: string, parent: string | null, value: unknown): void {
-      rank = nativeRankBetween(rank, null);
+      rank = after === undefined ? nativeRankBetween(rank, null) : nativeGalleryRank(doc, rank, null);
       entries.push(["g:" + id, encodeNativeValue([rank, parent, value])]);
     }
     const gallery = normalizeNativeGallery(nativeGalleryOf(fields));
@@ -49,22 +54,22 @@ export function nativeGalleryEncoder(doc: Y.Doc) {
 }
 
 interface Picture {
-  source: GallerySource;
+  source: NativeGallerySource;
   item: GalleryItem;
 }
 
 interface Link {
-  source: GallerySource;
+  source: NativeGallerySource;
   link: VideoLink;
 }
 
 interface Tile {
-  root?: GallerySource;
+  root?: NativeGallerySource;
   picture?: Picture;
   links: Link[];
 }
 
-function readPicture(source: GallerySource, value: unknown, annotation: unknown): Picture | null {
+function readPicture(source: NativeGallerySource, value: unknown, annotation: unknown): Picture | null {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const [original, name] = value as unknown[];
   const imageRef = normalizeImageRef(original);
@@ -81,11 +86,11 @@ function readPicture(source: GallerySource, value: unknown, annotation: unknown)
   };
 }
 
-function compare(a: GallerySource, b: GallerySource): number {
+function compare(a: NativeGallerySource, b: NativeGallerySource): number {
   return compareNativeRankedIds(a.id, a.rank, b.id, b.rank);
 }
 
-function slot(tile: Tile): SourcedGalleryItem<GallerySource> {
+function slot(tile: Tile): SourcedGalleryItem<NativeGallerySource> {
   tile.links.sort((a, b) => compare(a.source, b.source));
   const item = { ...tile.picture?.item };
   if (tile.links.length) item.links = tile.links.map(entry => entry.link);
@@ -97,7 +102,7 @@ function slot(tile: Tile): SourcedGalleryItem<GallerySource> {
 
 const ID = /^[pvlf][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/;
 
-export function readNativeGalleryItems(beat: string, record: Iterable<readonly [string, unknown]>): SourcedGalleryItem<GallerySource>[] | null {
+export function readNativeGalleryItems(beat: string, record: Iterable<readonly [string, unknown]>): SourcedGalleryItem<NativeGallerySource>[] | null {
   const seeds = new Map<string, unknown[]>(), annotations = new Map<string, unknown>();
   for (const [key, stored] of record) {
     if (key === NATIVE_GALLERY_KEY) return null;

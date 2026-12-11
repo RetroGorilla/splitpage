@@ -972,7 +972,9 @@ is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 
 Format 1 is still the only live format. It reads and writes the single `gallery` value above.
 The [format 2 codec](../../src/adapters/collab/native/gallery-items.ts) is exercised only by tests.
-It neither upgrades a stored script nor changes the standalone file fields. The upgrade route is undecided.
+It neither upgrades a stored script nor changes the standalone file fields. Before activation, the
+existing shared script needs an in-place upgrade with the relay stopped, retaining its identity,
+invitations and history. Rehearse on a copy first. Older cuts and returning devices still need support.
 
 An empty gallery needs no keys. Each initial component has a flat `g:<id>` key on the beat where it
 was created. The ID starts with its kind, followed by the client ID, starting clock and an ordinal
@@ -991,9 +993,39 @@ Locations stay local. The reader returns component sources separately from file 
 keeps all picture and link contributors and identifies which source supplied the name and annotation.
 A repeated poster can contribute a link to the video and a thumbnail to a different visible picture.
 
+The [single-beat commands](../../src/adapters/collab/native/gallery-commands.ts) are also test-only.
+The returned view carries opaque targets for append, each tile and each link. A move takes the destination
+from the same view. The target retains the sources as displayed. A command checks the beat record,
+membership, gallery revision and exact gallery keys and values again inside the transaction. An observer
+advances the revision even for identical rewrites and Undo. Any intervening gallery change
+requires a new view, even when it shows the same pixels. A prose edit alone leaves the target valid.
+The command plans one explicit edit and checks its projection against the standalone operation before writing.
+
+| Independent key | Meaning |
+| --- | --- |
+| `g:r:<id>` | Display rank. New insertions and moves include the client ID in the rank so simultaneous placements leave an editable gap. |
+| `g:d:<id>` | True hides a component. Posters removed together share a deletion ID instead so their extra pictures retain their positions independently of later additions of the same video. |
+| `g:v:<picture-id>` | Replacement revision ID and new picture payload. An absent override exposes the initial value. |
+| `g:a:<picture-id>:<revision>` | Flat reference and marks for that revision only. Clearing deletes this key. |
+| `g:t:<video-id>` | Picture ID and payload for a formerly empty thumbnail. Concurrent fills share one slot. |
+| `g:p:<link-id>` | Parent for a link on a links-only head filled by an addition. |
+
+Each picture in a batch returns its standalone index, including repeats and -1 for a full gallery.
+Accepted pictures stay in the batch. Each successful action uses one tracked transaction with capture boundaries.
+For a move, sort every live root by effective rank, including contributors hidden inside folded tiles.
+Reserve the positions of attached pictures and links too. Use the raw gap immediately before the
+next visible tile, or after the final occupied position for an append.
+Assign distinct ranks inside that gap. For a tied run, keep the first rank and space the remaining
+roots before the next distinct rank in the same transaction, preserving display order and one Undo step.
+Clearing a folded annotation restores the displayed original. Contributors with a different original
+get a new picture revision, leaving the earlier annotations available for Undo. When concurrent video
+additions have different thumbnails, the extra picture is treated as a plain tile from its initial value.
+Undo keeps independent peer keys. The existing spent-step behavior applies to overwritten keys. If Undo
+removes an initial component, its peer overrides stay inactive until that component returns.
+
 Later commands will change ownership independently of the birth beat. Join will assign the items it
 sees to the visible upper beat. Split will leave them there. A peer's unseen addition stays with its
-own beat. No command, ownership transfer, relay gate or version switch is enabled by this codec.
+own beat. The live command bindings, ownership, relay gate and format version are unchanged.
 
 ## 2. What each command writes
 
