@@ -1315,7 +1315,7 @@ test("gallery actions refuse a stale slot before calling its edit", async t => {
   assert.equal(hook.read().app.rows[0].imageRef.sha256, "b".repeat(64));
 });
 
-test("removing a picture from a joined projection refuses where the child still owns it", async t => {
+test("removing a joined member's picture from the joined row writes on both copies and undoes as one step", async t => {
   const ref = sha => ({ sha256: sha.repeat(64), width: 1, height: 1, mime: "image/png" });
   const doc = migrateRows({ title: "Joined pictures", rows: [
     { id: "r1", audioText: "One", imageRef: ref("a") }, { id: "r2", audioText: "Two", imageRef: ref("b") }
@@ -1324,13 +1324,12 @@ test("removing a picture from a joined projection refuses where the child still 
   const show = t.mock.method(notices, "show", () => {});
   assert.deepEqual(await hook.enterFrom(nativeBytes(doc, " ")), { ok: true });
   t.after(() => { if (sharedSession()) hook.leave(); });
-  const before = hook.read();
-  assert.equal(before.app.rows[0].moreImages[0].imageRef.sha256, "b".repeat(64));
-  removeImage("r1", 1);
-  await Promise.resolve();
-  assert.deepEqual(hook.read(), before);
-  assert.equal(show.mock.callCount(), 1);
-  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+  const gallery = copy => [copy.rows[0].imageRef, ...(copy.rows[0].moreImages ?? []).map(item => item.imageRef)].filter(Boolean).map(item => item.sha256[0]);
+  const tiles = () => document.querySelectorAll('#rows .row[data-id="r1"] .scene-gallery-tile').length;
+  assert.deepEqual(gallery(hook.read().app), ["a", "b"]);
+  await step(() => removeImage("r1", 1), gallery, () => tiles() === 1, ["a"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Picture removed", "ok"]]);
+  for (const copy of Object.values(hook.read())) assert.equal(copy.rows.length, 1);
 });
 
 test("a comment and its anchor, a reply, each body edit, resolve, reopen and remove each undo as one action", async t => {

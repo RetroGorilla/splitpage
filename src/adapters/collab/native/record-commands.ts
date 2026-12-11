@@ -8,11 +8,14 @@ import {
   refuseRecord, transactRecord, writeRecordFields
 } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
+import type { NativeJoinedGalleryWrite } from "./reader.ts";
 import type { NativeScript } from "./script.ts";
 import {
-  NATIVE_GALLERY_FIELDS, NATIVE_GALLERY_KEY, decodeNativeValue, isNativeBeatField, isReservedBeatField, nativeFieldKey, nativeWellFormed,
-  plainRecordArgument, recordBag, sameNativeValue
+  NATIVE_GALLERY_FIELDS, NATIVE_GALLERY_KEY, decodeNativeValue, isNativeBeatField, isReservedBeatField, nativeFieldKey, nativeGalleryOf,
+  nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue
 } from "./values.ts";
+
+const EMPTY_GALLERY: Readonly<Record<string, unknown>> = Object.freeze({ imageRef: null });
 
 export type NativeFieldTarget = {
   readonly kind: "beat" | "heading";
@@ -75,8 +78,8 @@ function storedGallery(record: Y.Map<unknown>): Readonly<Record<string, unknown>
 }
 
 function addsGalleryContent(script: NativeScript, id: string, after: unknown): boolean {
-  const record = nativeLiveBeatRecord(script, id);
-  const before = record && storedGallery(record);
+  const record = nativeLiveBeatRecord(script, id), row = script.reader.row(id);
+  const before = record && (row && row.members.length > 1 ? nativeGalleryOf(row.fields) : storedGallery(record));
   if (!before || !recordBag(after) || sameNativeValue(before, after)) return false;
   const previous = galleryContents(before), remaining = galleryContents(after);
   return remaining.length >= previous.length || remaining.some(item => !previous.some(old => sameNativeValue(item, old)));
@@ -89,13 +92,30 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
   if (!before) return refuseRecord("stored");
   if (!recordBag(value) || Object.keys(value).some(key => !NATIVE_GALLERY_FIELDS.has(key))) return refuseRecord("value");
   const after = normalizeNativeGallery(value);
-  if (!sameNativeValue(value, after) || growsPastGalleryLimit(before, after)) return refuseRecord("value");
-  const projected = script.reader.previewJoinedGallery(id, before);
-  if (projected && !sameNativeValue(projected, before)) return refuseRecord("value");
-  const next = script.reader.previewJoinedGallery(id, after);
-  if (next && !sameNativeValue(next, after)) return refuseRecord("value");
+  if (!sameNativeValue(value, after)) return refuseRecord("value");
+  const joined = script.reader.joinedGalleryWrite(id, after);
+  if (joined) return replaceJoinedGallery(script, id, joined, after);
+  if (growsPastGalleryLimit(before, after)) return refuseRecord("value");
   if (sameNativeValue(before, after)) return RECORD_UNCHANGED;
   record.set(NATIVE_GALLERY_KEY, encodeNativeGallery(after));
+  return RECORD_WRITTEN;
+}
+
+function replaceJoinedGallery(script: NativeScript, id: string, joined: NativeJoinedGalleryWrite, after: Readonly<Record<string, unknown>>): NativeRecordOutcome {
+  if (joined.hidden || !sameNativeValue(joined.projected, after) || growsPastGalleryLimit(joined.current, after)) return refuseRecord("value");
+  const members = joined.members.map(member => ({ member, record: nativeLiveBeatRecord(script, member) }));
+  const writes: { readonly record: Y.Map<unknown>; readonly gallery: Readonly<Record<string, unknown>> }[] = [];
+  for (const { member, record } of members) {
+    if (!record) return refuseRecord("missing");
+    const stored = storedGallery(record);
+    if (!stored) return refuseRecord("stored");
+    const gallery = member === id ? after : EMPTY_GALLERY;
+    if (!sameNativeValue(stored, gallery)) writes.push({ record, gallery });
+  }
+  if (sameNativeValue(joined.current, after)) return RECORD_UNCHANGED;
+  // why: the head takes the whole assembled gallery and the other members give theirs up, as a solo join merges
+  // them into one row; an unjoin then leaves the pictures with the head, as a solo split does
+  for (const { record, gallery } of writes) record.set(NATIVE_GALLERY_KEY, encodeNativeGallery(gallery));
   return RECORD_WRITTEN;
 }
 

@@ -1,0 +1,44 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.P=S.nativePeer;window.json=JSON.stringify;window.pic=c=>({sha256:c.repeat(64),mime:'image/png',width:1,height:1});window.g=d=>d.rows.length===1?[d.rows[0].imageRef,...(d.rows[0].moreImages||[]).map(i=>i.imageRef)].map(r=>r?r.sha256[0]:'-').join(''):'rows'+d.rows.length;window.agree=()=>{const {app,peer}=S.read();return [peer,P.freshSnapshot('app'),P.freshSnapshot('peer')].every(copy=>json(copy.rows)===json(app.rows))};window.both=s=>g(S.read().app)===s&&g(S.read().peer)===s&&agree();window.modal=()=>document.getElementById('gallery-modal');window.warned=()=>document.querySelectorAll('#toast-host .toast.warn:not(.is-leaving)').length;F.openFile(new File([json({schema:2,title:'Shared joined gallery',rows:[{id:'r1',audioText:'One',imageRef:pic('a')},{id:'r2',audioText:'Two',imageRef:pic('b'),moreImages:[{imageRef:pic('c')}]}]})],'shared-joined-gallery.splitpage'))
+wait F.state().title === 'Shared joined gallery'
+eval S.enter()
+wait S.read().peer && agree()
+eval P.join('r2','r1').kind
+wait document.querySelectorAll('#rows .row').length === 1 && both('abc')
+jsclick #rows [data-id="r1"][data-action="gallery-open"]
+wait !modal().hidden
+jsclick #gallery-modal [data-gact="pick"][data-slot="1"]
+jsclick #gallery-modal [data-gact="cover"]
+wait both('bac')
+expect warned() === 0
+jsclick #gallery-modal [data-gact="pick"][data-slot="2"]
+jsclick #gallery-modal [data-gact="remove"]
+wait both('ba')
+expect warned() === 0
+jsclick #gallery-close
+wait modal().hidden
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait both('bac')
+key ctrl KeyZ
+wait both('abc')
+key ctrl KeyY
+wait both('bac')
+eval P.unjoin('r2').kind
+wait document.querySelectorAll('#rows .row').length === 2 && agree()
+expect json(S.read().app.rows[0].imageRef.sha256[0]+S.read().app.rows[0].moreImages.map(i=>i.imageRef.sha256[0]).join(''))===json('bac') && !S.read().app.rows[1].imageRef && agree()
+eval P.join('r2','r1').kind
+wait both('bac')
+eval P.hold('updates')
+jsclick #rows [data-id="r1"][data-action="gallery-open"]
+wait !modal().hidden
+jsclick #gallery-modal [data-gact="pick"][data-slot="2"]
+jsclick #gallery-modal [data-gact="remove"]
+wait g(S.read().app) === 'ba'
+eval P.field({kind:'gallery',id:'r1'},{imageRef:pic('c')}).kind
+expect g(S.read().peer) === 'c'
+eval P.release('forward').length
+wait agree() && ['ba','c'].includes(g(S.read().app))
+jsclick #gallery-close
+eval S.leave()

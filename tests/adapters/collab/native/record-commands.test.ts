@@ -69,7 +69,7 @@ test("whole gallery writes refuse noncanonical inputs and corrupt stored values,
   } finally { script.doc.destroy(); }
 });
 
-for (const stage of ["before", "after"]) test(`whole gallery checks the joined projection ${stage} an edit independently`, () => {
+for (const stage of ["before", "after"]) test(`whole gallery on a joined row writes the assembled gallery to its head when the member's picture is ${stage === "before" ? "different" : "the same"}`, () => {
   const { scripts: [script] } = recordCopies([7]);
   assert.ok(script);
   try {
@@ -77,16 +77,21 @@ for (const stage of ["before", "after"]) test(`whole gallery checks the joined p
     assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
     assert.deepEqual(setNativeField(script, beatField("B", "imageRef"), other), WRITTEN);
     assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
-    const before = { imageRef: IMAGE };
-    const after = stage === "before" ? { imageRef: IMAGE, moreImages: [{ imageRef: other }] } : { imageRef: null };
+    const before = { imageRef: IMAGE }, assembled = { imageRef: IMAGE, moreImages: [{ imageRef: other }] };
+    const after = stage === "before" ? before : { imageRef: null };
     if (stage === "before") {
       assert.notDeepEqual(script.reader.previewJoinedGallery("A", before), before);
-      assert.deepEqual(script.reader.previewJoinedGallery("A", after), after);
+      assert.deepEqual(script.reader.previewJoinedGallery("A", assembled), assembled);
     } else {
       assert.deepEqual(script.reader.previewJoinedGallery("A", before), before);
       assert.notDeepEqual(script.reader.previewJoinedGallery("A", after), after);
     }
-    unchangedRecord(script, () => setNativeField(script, { kind: "gallery", id: "A" }, after), "value");
+    assert.deepEqual(setNativeField(script, { kind: "gallery", id: "A" }, after), WRITTEN);
+    assert.equal(script.roots.beats.get("A")?.get("gallery"), JSON.stringify(after));
+    assert.equal(script.roots.beats.get("B")?.get("gallery"), JSON.stringify({ imageRef: null }));
+    assert.deepEqual(script.reader.row("A")?.fields.imageRef, after.imageRef);
+    assert.equal(script.reader.row("A")?.fields.moreImages, undefined);
+    assert.deepEqual(script.reader.problems(), []);
   } finally { script.doc.destroy(); }
 });
 
