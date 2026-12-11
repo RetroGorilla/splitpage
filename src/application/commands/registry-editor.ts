@@ -16,6 +16,9 @@ export interface RegistryEditor {
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;
   readonly tagMentions: (tag: TagRef) => RegistryTagging;
   readonly tagPhraseMentions: (phrase: string, tag: TagRef) => RegistryTagging;
+  readonly tagOccurrence: (occurrence: {
+    readonly rowId: string; readonly field: string; readonly words: string; readonly cellText: string; readonly from: number; readonly to: number;
+  }, tag: TagRef) => RegistryTagging;
   readonly untagMentions: (tags: readonly TagRef[], removed: readonly string[]) => RecordCommandRun;
   readonly gear: (raw: string) => RecordCommandRun;
   readonly addShot: (name: string) => RegistryCreation;

@@ -6,7 +6,7 @@ import type { Frozen } from "../../../../src/core/document/freeze.ts";
 import { normalizeTagName } from "../../../../src/core/document/tags.ts";
 import { createProductionReaders } from "../../../../src/core/production/readers.ts";
 import { retagCell, tagFieldOccurrences, tagOccurrences } from "../../../../src/core/production/tags.ts";
-import { namedTagId, withTagStack } from "../../../../src/core/text/runs.ts";
+import { namedTagId, projection, withTagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { convertedScript } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
@@ -306,6 +306,101 @@ for (const writerFirst of [true, false]) {
       ["lamps and " + shownLink("lamp"), "No light. Then lamp."],
       ["Wide", "A lamp"]
     ]);
+  });
+}
+
+type Occurrence = { readonly row: string; readonly cell: Cell; readonly words: string; readonly from: number; readonly to: number };
+
+function shownText(copy: Copy, row: string, cell: Cell): string {
+  const shown = copy.document().rows.find(item => item.id === row);
+  return projection(scriptCellOf(String((cell === "visual" ? shown?.visualText : shown?.audioText) ?? "")));
+}
+
+function tagOne(copy: Copy, occurrence: Occurrence, cat: string, name: string, text = shownText(copy, occurrence.row, occurrence.cell)) {
+  const receipt = copy.captureTagOccurrence({ ...occurrence, text });
+  assert.ok(receipt);
+  return copy.commands.tagRanges(receipt, cat, name, { by: "Writer", at: "2026-12-11T10:00:00.000Z" });
+}
+
+function standaloneOne(rows: readonly [string, string, string][], { row, cell, words, from, to }: Occurrence, cat: string, name: string) {
+  return rows.map(([id, visual, audio]) => {
+    if (id !== row) return [id, visual, audio];
+    const field = (html: string) => tagFieldOccurrences(html, words, cat, name, false, { from, to }, readers, () => null).html as string;
+    return cell === "visual" ? [id, field(visual), audio] : [id, visual, field(audio)];
+  });
+}
+
+const ONE_ROWS: Row[] = [
+  { id: "R1", visualText: "A lamp here", audioText: "The lamp glows, the <strong>mug</strong> waits" },
+  { id: "R2", visualText: "Rain", audioText: "Rain on the lamp and rain" }
+];
+
+for (const [label, occurrence, cat, name] of [
+  ["a Prop in Audio", { row: "R1", cell: "narration", words: "lamp", from: 3, to: 9 }, "prop", "Lamp"],
+  ["a Prop in Audio named differently, which rewrites the words", { row: "R1", cell: "narration", words: "mug", from: 20, to: 23 }, "prop", "Blue cup"],
+  ["a sound in Audio, which keeps the words", { row: "R2", cell: "narration", words: "rain", from: 21, to: 25 }, "sound", "heavy rain"],
+  ["a Location in Visual", { row: "R1", cell: "visual", words: "lamp", from: 2, to: 6 }, "location", "Lamp"]
+] as const) {
+  test(`tagging one occurrence, ${label}, matches standalone in one update with its entry, and one Undo step gives the words back`, t => {
+    const [writer, peer] = pair(ONE_ROWS);
+    t.after(() => { writer.close(); peer.close(); });
+    const before = texts(writer), expected = standaloneOne(before, occurrence, cat, name);
+    let outcome: ReturnType<typeof tagOne> | undefined;
+    const updates = updatesOf(writer, () => { outcome = tagOne(writer, occurrence, cat, name); });
+    assert.deepEqual(outcome, { kind: "written", hits: 1 });
+    assert.equal(updates.length, 1);
+    assert.deepEqual(texts(writer), expected);
+    assert.deepEqual(entries(writer).filter(entry => entry === cat + ":" + name), [cat + ":" + name]);
+    Y.applyUpdate(peer.ydoc, updates[0] as Uint8Array, "peer");
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(writer.commands.undo().kind, "written");
+    assert.deepEqual(texts(writer), before);
+    assert.deepEqual(entries(writer).filter(entry => entry === cat + ":" + name), [cat + ":" + name]);
+    assert.equal(writer.commands.undo().kind, "unchanged");
+    assert.equal(writer.commands.redo().kind, "written");
+    assert.deepEqual(texts(writer), expected);
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+  });
+}
+
+test("tagging one occurrence writes nothing for part of a word, a tagged mention, or text that changed since it was shown, as standalone finds nothing", t => {
+  const [writer] = pair([{ id: "R1", visualText: "Wide", audioText: "The lamp and " + tag("prop", "Lamp", "lamp") }]);
+  t.after(() => writer.close());
+  const before = writer.document();
+  for (const [occurrence, text] of [
+    [{ row: "R1", cell: "narration", words: "lam", from: 4, to: 7 }, undefined],
+    [{ row: "R1", cell: "narration", words: "lamp", from: 13, to: 17 }, undefined],
+    [{ row: "R1", cell: "narration", words: "lamp", from: 4, to: 8 }, "The lamp and lamp now"],
+    [{ row: "R9", cell: "narration", words: "lamp", from: 4, to: 8 }, "The lamp"]
+  ] as const) {
+    const { html } = tagFieldOccurrences(String(before.rows[0]?.audioText), occurrence.words, "prop", "Lamp", false,
+      { from: occurrence.from, to: occurrence.to }, readers, () => null);
+    if (!text && occurrence.row === "R1") assert.equal(html, before.rows[0]?.audioText, "standalone finds nothing either");
+    assert.deepEqual(tagOne(writer, occurrence, "prop", "Lamp", text), { kind: "unchanged" });
+  }
+  assert.equal(writer.captureTagOccurrence({ row: "R1", cell: "narration", words: "", text: "The lamp", from: 0, to: 3 }), null);
+  assert.deepEqual(writer.document(), before);
+  assert.equal(writer.commands.undo().kind, "unchanged");
+});
+
+for (const inside of [true, false]) {
+  test(`tagging one occurrence while a co-writer types ${inside ? "inside the mention" : "elsewhere in the cell"} keeps both edits on both copies, ` +
+    "and Undo leaves the co-writer's", t => {
+    const [writer, peer] = pair(ONE_ROWS);
+    t.after(() => { writer.close(); peer.close(); });
+    assert.equal(peer.commands.typeText(noticeRange(peer, "R1", "narration", inside ? 6 : 0), inside ? "X" : "So ", {}).kind, "written");
+    assert.deepEqual(tagOne(writer, { row: "R1", cell: "narration", words: "lamp", from: 4, to: 8 }, "prop", "Lamp"), { kind: "written", hits: 1 });
+    noticeDeliver(peer, writer);
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    const audio = texts(writer)[0]?.[2];
+    assert.equal(audio, inside ? "The " + tag("prop", "Lamp", "laXmp") + " glows, the <strong>mug</strong> waits"
+      : "So The " + tag("prop", "Lamp", "lamp") + " glows, the <strong>mug</strong> waits");
+    assert.equal(writer.commands.undo().kind, "written");
+    noticeDeliver(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(texts(writer)[0]?.[2], (inside ? "The laXmp" : "So The lamp") + " glows, the <strong>mug</strong> waits");
   });
 }
 

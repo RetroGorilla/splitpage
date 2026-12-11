@@ -2363,6 +2363,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (target?.closest(ROW_MENU_BUTTON)) insertMenuSelection = captureInsertMenuSelection() ?? insertMenuSelection;
       else if (!target?.closest("#rows .row-menu")) insertMenuSelection = null;
       if (!button) return;
+      // why: Tag on narration opens the standalone tag field, which writes through the shared records once typing is in
+      if (button.getAttribute("data-cmd") === "tag" && narration) {
+        if (beforePress()) { event.preventDefault(); event.stopImmediatePropagation(); }
+        return;
+      }
     } else if (!cell && !(event.type === "drop" && target?.closest("#rows .visual-cell"))) return;
     if (key) {
       const imeKey = key.isComposing || key.keyCode === 229, undoing = undoGesture(key);
@@ -2887,7 +2892,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     finish,
     beforePeerTagPaint,
     tagVisual: (cell: Element): boolean => {
-      if (!(cell instanceof HTMLElement) || visualTextSurface.cellAt(cell) !== cell || !cell.closest("#rows")) return false;
+      if (!(cell instanceof HTMLElement) || visualTextSurface.cellAt(cell) !== cell) return false;
       pickVisualTag(cell);
       return true;
     },

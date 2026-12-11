@@ -5,7 +5,7 @@ import type { ValidatedDocument } from "../../../core/document/validated.ts";
 import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "./client-id.ts";
-import { bulkTagNativeVisual, captureNativeBulkTags, captureNativeTagMentions } from "./bulk-tags.ts";
+import { bulkTagNativeVisual, captureNativeBulkTags, captureNativeTagMentions, captureNativeTagOccurrence } from "./bulk-tags.ts";
 import { captureNativeTagRanges, tagNativeRanges } from "./tag-ranges.ts";
 import {
   createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, setNativeCommentAssignee,
@@ -500,6 +500,8 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       refusal() ? null : captureNativeBulkTags(script, rows, needle, matchCase),
     captureTagMentions: (rows: Parameters<typeof captureNativeTagMentions>[1], phrase: string) =>
       refusal() ? null : captureNativeTagMentions(script, rows, phrase),
+    captureTagOccurrence: (target: Parameters<typeof captureNativeTagOccurrence>[1]) =>
+      refusal() ? null : captureNativeTagOccurrence(script, target),
     captureTagRanges: (targets: Parameters<typeof captureNativeTagRanges>[1], check: Parameters<typeof captureNativeTagRanges>[2]) =>
       refusal() ? null : captureNativeTagRanges(script, targets, check),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),

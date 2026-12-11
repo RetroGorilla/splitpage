@@ -16,7 +16,7 @@ import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { createEffectScheduler } from "../../../src/application/session/effects.ts";
 import { fakeClock } from "../../application/session-fakes.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
-import { RECORD_CHANGED } from "../../../src/application/commands/shared-records.ts";
+import { NOTHING_RAN, RECORD_CHANGED } from "../../../src/application/commands/shared-records.ts";
 import type { RegistryEditor } from "../../../src/application/commands/registry-editor.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -107,6 +107,27 @@ test("in a native shared script, tagging every mention goes through the shared e
     assert.deepEqual(calls, [["blue mug", { cat: "prop", name: "Blue Mug" }]]);
     assert.deepEqual(h.edits.ran, []);
     assert.deepEqual(h.notices.shown, []);
+  } finally { mounted.dispose(); }
+});
+
+test("in a native shared script, tagging one occurrence goes through the shared editor under the item's spelling, and a miss says so", () => {
+  const h = fixture();
+  const doc = migrateRows({ rows: [{ id: "R1", audioText: "the blue mug" }], productionTags: [{ id: "t1", cat: "prop", name: "Blue Mug" }] }, h.migration.ports);
+  const calls: unknown[] = [];
+  let hits = 1;
+  const native = { tagOccurrence: (target: unknown, tag: unknown) => { calls.push([target, tag]); return { run: hits ? RECORD_CHANGED : NOTHING_RAN, hits }; } };
+  const mounted = startProductionTags({ ...h.ports, document: fakeDocument(doc).document,
+    shared: { ...fakeStandaloneRecords(), native: () => native as unknown as RegistryEditor } });
+  const target = { rowId: "R1", field: "audioText", words: "blue mug", cellText: "the blue mug", from: 4, to: 12 };
+  try {
+    assert.equal(tagOneOccurrence(target, "prop", "blue mug"), true);
+    assert.deepEqual(calls, [[target, { cat: "prop", name: "Blue Mug" }]]);
+    assert.equal(h.notices.shown.length, 0);
+    hits = 0;
+    assert.equal(tagOneOccurrence(target, "sound", "blue mug"), false);
+    assert.deepEqual(calls.at(-1), [target, { cat: "sound", name: "blue mug" }]);
+    assert.deepEqual(h.notices.shown.map(item => [item.message, item.kind]), [["Could not find that text any more.", "warn"]]);
+    assert.deepEqual(h.edits.ran, []);
   } finally { mounted.dispose(); }
 });
 
