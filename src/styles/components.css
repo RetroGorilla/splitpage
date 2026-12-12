@@ -2433,9 +2433,9 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
   border: 1px solid var(--border);
   border-radius: 12px;
   color: var(--text);
-  background: var(--surface, Canvas);
+  background: var(--surface);
 }
-.beat-archive::backdrop { background: rgb(0 0 0 / 40%); }
+.beat-archive::backdrop { background: var(--backdrop); }
 .beat-archive h2 { margin: 0 0 1rem; font-size: 1.2rem; }
 .beat-archive p { display: flex; align-items: center; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
 .beat-archive p span { flex: 1; overflow-wrap: anywhere; }
