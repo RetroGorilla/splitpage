@@ -54,6 +54,11 @@ What changed for a person using Splitpage, newest first. The format follows
   offer is the number they tag.
 - In a shared script, joining a beat onto a group that starts with an empty
   beat keeps the space between the two texts.
+- Dragging a scene by its handle now works wherever you let go. The scene
+  lands between scenes, at the place nearest the pointer, and the drop line
+  shows that place, also while the page scrolls during the drag. Before, a
+  drop in the gap above a scene heading or below the last beat was ignored,
+  and the line could show a different place from where the scene landed.
 
 ## 0.8.0 — 2026-12-10
 
