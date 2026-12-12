@@ -40,6 +40,7 @@ function activeSeeds(fields: Fields) {
         if (value !== true && !(id.startsWith("v") && typeof value === "string" && /^d[0-9a-z]+-[0-9a-z]+$/.test(value))) return null;
         break;
       case "g:r:": if (!isValidNativeRank(value)) return null; break;
+      case "g:u:": if (!id.startsWith("v") || typeof value !== "number") return null; break;
       case "g:p:": {
         if (id.startsWith("p") && value === null) break;
         const parent = galleryParent(value).id;
@@ -67,7 +68,12 @@ function activeSeeds(fields: Fields) {
   // why: Undo can remove a seed while leaving a peer's overrides. They only apply while that seed exists.
   for (const [key, value] of seeds) {
     const { id: parent, rank } = galleryParent(fields.get("g:p:" + key.slice(2)));
-    if (key.startsWith("g:l")) {
+    if (key.startsWith("g:v") && fields.has("g:u:" + key.slice(2))) {
+      const seed = tuple(value, 3);
+      if (!seed || !seed[2] || typeof seed[2] !== "object") return null;
+      seeds.set(key, encodeNativeValue([seed[0], seed[1], { ...seed[2], duration: fields.get("g:u:" + key.slice(2)) }]));
+    }
+    if (key.startsWith("g:l") || key.startsWith("g:f")) {
       const seed = tuple(value, 3);
       if (!seed) return null;
       const bound = parent ?? seed[1];
@@ -128,7 +134,10 @@ function visibleSlots(slots: Slot[], fields: Fields) {
     slot.links.forEach((source, i) => {
       const link = slot.item.links?.[i];
       if (!link || !visible(source)) return;
-      if (isOtherFileLink(link)) { files.push({ link, source }); return; }
+      if (isOtherFileLink(link)) {
+        files.push({ link, source: { ...source, rank: String(fields.get("g:r:" + source.id) ?? source.rank) } });
+        return;
+      }
       (item.links ??= []).push(link);
       links.push(retained(source));
     });
@@ -142,6 +151,7 @@ function visibleSlots(slots: Slot[], fields: Fields) {
   }
   // why: after unlinking a poster the first visible copy supplies the name and annotation to a folded picture
   active.sort((a, b) => a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
+  files.sort((a, b) => compareNativeRankedIds(a.source.id, a.source.rank, b.source.id, b.source.rank));
   return { active, files };
 }
 

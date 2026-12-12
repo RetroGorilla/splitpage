@@ -1,22 +1,28 @@
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
+import { attachToGallery } from "../../../application/commands/clipboard.ts";
+import type { AttachedCount, Attachment } from "../../../application/commands/clipboard.ts";
 import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
 import {
-  addGalleryPicture, addGalleryVideo, annotateGallerySlot, moveGallerySlot, normalizePictureName,
-  removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, setVideoThumbnail, videoLinkKey
+  addGalleryFile, addGalleryPicture, addGalleryVideo, annotateGallerySlot, isOtherFileLink, moveGallerySlot,
+  normalizePictureName, normalizeVideoLocation, removeGalleryLink, removeGallerySlot, replaceGalleryPicture,
+  rowSlots, setVideoThumbnail, videoLinkKey, withoutVideoLocations
 } from "../../../core/document/gallery.ts";
-import type { VideoLink } from "../../../core/document/gallery.ts";
+import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts";
 import type { ImageRef } from "../../../core/document/ports.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryName, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
 import { galleryComponentId, ownedGalleryFields } from "./gallery-ownership.ts";
 import { nativeLiveBeatRecord } from "./record-commands.ts";
 import { copyArgument, copyRecordValue, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import type { NativeScript } from "./script.ts";
-import { deepFrozen, encodeNativeValue, mintNativeId, sameNativeValue } from "./values.ts";
+import { decodeNativeValue, deepFrozen, encodeNativeValue, mintNativeId, sameNativeValue } from "./values.ts";
 
 type Picture = { readonly ref: ImageRef; readonly name: string };
 export type NativeGalleryAction =
+  | { readonly kind: "file"; readonly link: VideoLink }
+  | { readonly kind: "batch"; readonly attachments: readonly Attachment[] }
+  | { readonly kind: "location"; readonly location: VideoLocation }
   | { readonly kind: "add"; readonly pictures: readonly Picture[] }
   | { readonly kind: "video"; readonly link: VideoLink; readonly thumbnail: ImageRef | null }
   | { readonly kind: "thumbnail"; readonly ref: ImageRef }
@@ -55,7 +61,24 @@ function captureRecord(script: NativeScript, beat: string) {
   return { beat, record, fields, records, versions };
 }
 
-type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles };
+type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles; local: Map<string, VideoLocation | undefined> };
+interface Effects {
+  indices: number[];
+  report?: AttachedCount;
+  locations: Map<string, VideoLocation>;
+}
+
+function located(tile: Tiles[number], locations: ReadonlyMap<string, VideoLocation>) {
+  if (!tile.item.links) return tile.item;
+  const links = tile.item.links.map((link, i) => {
+    for (const source of tile.links[i] ?? []) {
+      const location = locations.get(source.id);
+      if (location) return { ...link, location };
+    }
+    return link;
+  });
+  return { ...tile.item, links };
+}
 interface Target {
   readonly display: Display;
   readonly at: number;
@@ -74,7 +97,8 @@ function galleryGap(script: NativeScript, tiles: Tiles, next: Map<string, unknow
   const runs = new Map<string, string[]>();
   for (const tile of tiles) {
     for (const child of [...tile.pictures, ...tile.links.flat()]) {
-      if (!runs.has(child.rank)) runs.set(child.rank, []);
+      const rank = String(next.get("g:r:" + child.id) ?? child.rank);
+      if (!runs.has(rank)) runs.set(rank, []);
     }
     for (const { id, rank } of tile.roots) {
       const effective = String(next.get("g:r:" + id) ?? rank);
@@ -99,7 +123,80 @@ function galleryGap(script: NativeScript, tiles: Tiles, next: Map<string, unknow
   return gap ?? { before, after: null };
 }
 
-function plan(script: NativeScript, target: Target, action: NativeGalleryAction, indices: number[], destination?: Target) {
+function named<T extends { readonly name?: string | undefined }>(value: T): T {
+  return typeof value.name === "string" ? { ...value, name: nativeGalleryName(value.name) } : value;
+}
+
+function mediaPlan(script: NativeScript, display: Display, action: Extract<NativeGalleryAction, { kind: "batch" | "file" }>,
+  effects: Effects, locations: ReadonlyMap<string, VideoLocation>, next: Map<string, unknown>,
+  append: (input: Record<string, unknown>, fill: boolean, parent?: string) => void, encode: ReturnType<typeof nativeGalleryEncoder>) {
+  const { tiles, beat, fields } = display;
+  const row = projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...located(tile, locations) })));
+  const previous = new Map(rowSlots(row).flatMap(slot => slot.links.map(link => [videoLinkKey(link), link.location] as const)));
+  if (action.kind === "file") {
+    const link = named(action.link);
+    if (!isOtherFileLink(link) || addGalleryFile(row, link) < 0) return null;
+  } else {
+    for (const item of action.attachments) {
+      if (item.kind === "image") {
+        if (!normalizeImageRef(item.ref)) return null;
+      } else if (item.kind === "videoFile" && item.poster && !normalizeImageRef(item.poster)) return null;
+    }
+    effects.report = attachToGallery(row, action.attachments.map(item => item.kind === "video" ? item : named(item)));
+  }
+  const updates = new Map<string, VideoLocation>();
+  const slots = rowSlots(row);
+  for (const slot of slots) for (const link of slot.links) {
+    const key = videoLinkKey(link);
+    if (link.location && !sameNativeValue(previous.get(key), link.location)) updates.set(key, link.location);
+  }
+  withoutVideoLocations([row]);
+  const revision = mintNativeId(script.doc, "x");
+  for (const [i, slot] of slots.entries()) {
+    const tile = tiles[i], poster = slot.links.find(link => link.poster);
+    const prior = tile?.item.links?.find(link => link.poster);
+    // why: paste can truncate the extension. Such a file counts as an ordinary link on the head.
+    const added = slot.links.filter(link => !link.poster && !previous.has(videoLinkKey(link)));
+    const ordinary = added.filter(link => !isOtherFileLink(link));
+    for (const link of added) if (isOtherFileLink(link)) append({ imageLinks: [link] }, false);
+    if (!tile || (!tile.item.imageRef && !prior && (poster || slot.ref))) {
+      const links = slot.links.filter(link => link.poster || ordinary.includes(link));
+      append({ imageRef: slot.ref, imageName: slot.name, imageLinks: links }, !!tile);
+      continue;
+    } else if (poster && prior) {
+      if (poster.duration !== prior.duration) {
+        for (const { id } of tile.roots) next.set("g:u:" + id, poster.duration);
+      }
+      if (slot.ref && !sameNativeValue(slot.ref, tile.item.imageRef)) {
+        for (const picture of tile.pictures) {
+          const original = slot.annotation?.imageRef ?? slot.ref;
+          next.set("g:v:" + picture.id, encodeNativeValue([revision, [original, slot.name]]));
+          if (slot.annotation) next.set(pictureAnnotationKey(next, picture.id), encodeNativeValue([slot.ref, slot.annotation.marks]));
+        }
+        if (!tile.pictures.length) for (const root of tile.roots) {
+          const id = encode({ imageRef: slot.ref })[0]?.[0].slice(2);
+          if (!id) return null;
+          next.set("g:t:" + root.id, encodeNativeValue([id, [slot.ref, slot.name]]));
+        }
+      }
+    }
+    for (const link of ordinary) {
+      append({ imageLinks: [link] }, false, prior || tile.item.imageRef ? tile.id : undefined);
+    }
+  }
+  const proposed = nativeGalleryView(beat, next);
+  if (!proposed || !sameNativeValue(row, fieldsOf(proposed))) return null;
+  for (const tile of proposed) for (const [i, link] of (tile.item.links ?? []).entries()) {
+    const location = updates.get(videoLinkKey(link));
+    if (location) for (const { id } of tile.links[i] ?? []) {
+      if (!sameNativeValue(locations.get(id), location)) effects.locations.set(id, location);
+    }
+  }
+  return sameNativeValue(row, fieldsOf(tiles)) ? fields : next;
+}
+
+function plan(script: NativeScript, target: Target, action: NativeGalleryAction, effects: Effects,
+  locations: ReadonlyMap<string, VideoLocation>, destination?: Target) {
   const { display, at } = target, { tiles, fields, beat } = display;
   const row = fieldsOf(tiles), tile = tiles[at];
   const next = new Map(fields);
@@ -112,15 +209,26 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       if (!source.id.startsWith("f") || !tile.item.imageRef && !tile.item.links?.some(link => link.poster)) hide(source.id);
     }
   }
-  if (action.kind === "add" || action.kind === "video") {
+  if (action.kind === "location") {
+    const location = normalizeVideoLocation(action.location);
+    if (!tile || target.link === undefined || !location) return null;
+    const link = tile.item.links?.[target.link];
+    if (!link || link.href) return null;
+    for (const { id } of tile.links[target.link] ?? []) {
+      if (!sameNativeValue(locations.get(id), location)) effects.locations.set(id, location);
+    }
+    return fields;
+  }
+  if (action.kind === "add" || action.kind === "video" || action.kind === "batch" || action.kind === "file") {
     if (at !== -1) return null;
     const encode = nativeGalleryEncoder(script.doc);
     let rank = galleryGap(script, tiles, next).before;
-    function append(input: Record<string, unknown>, fill: boolean) {
+    function append(input: Record<string, unknown>, fill: boolean, parent?: string) {
       const entries = encode(input, rank);
       for (const [key, value] of entries) {
         if (next.has(key)) throw new Error("Gallery ID already in use");
         next.set(key, value);
+        if (parent && key.startsWith("g:l")) next.set("g:p:" + key.slice(2), parent);
       }
       if (fill) {
         const root = entries.find(([key]) => key.startsWith("g:v")) ?? entries[0];
@@ -128,23 +236,26 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
           if (source.id.startsWith("l")) next.set("g:p:" + source.id, root[0].slice(2));
         }
       }
-      rank = nativeGalleryRank(script.doc, rank, null);
+      const last = decodeNativeValue(entries.at(-1)?.[1])?.value;
+      if (Array.isArray(last)) rank = String(last[0]);
     }
     if (action.kind === "add") {
       for (const { ref, name } of action.pictures) {
         if (!normalizeImageRef(ref) || typeof name !== "string") return null;
-        const before = rowSlots(row), index = addGalleryPicture(row, ref, name);
-        indices.push(index);
+        const before = rowSlots(row), index = addGalleryPicture(row, ref, nativeGalleryName(name));
+        effects.indices.push(index);
         if (index < 0) continue;
         if (!before[index]?.ref) append({ imageRef: ref, imageName: name }, !!before[index]);
       }
-    } else {
+    } else if (action.kind === "video") {
       if (action.link.location || (action.thumbnail !== null && !normalizeImageRef(action.thumbnail))) return null;
-      const index = addGalleryVideo(row, action.link, action.thumbnail);
+      const index = addGalleryVideo(row, named(action.link), action.thumbnail);
       if (index < 0) return null;
       if (!tiles[index]?.item.links?.some(link => link.poster)) {
         append({ imageRef: action.thumbnail, imageLinks: [{ ...action.link, poster: true }] }, !!tiles[index]);
       }
+    } else {
+      return mediaPlan(script, display, action, effects, locations, next, append, encode);
     }
   } else if (!tile) return null;
   else if (action.kind === "unlink") {
@@ -175,7 +286,7 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     case "replace":
     case "thumbnail": {
       if (!normalizeImageRef(action.ref)) return null;
-      const name = action.kind === "replace" ? normalizePictureName(action.name) : "";
+      const name = action.kind === "replace" ? normalizePictureName(nativeGalleryName(action.name)) : "";
       if (action.kind === "thumbnail") {
         const poster = tile.item.links?.find(link => link.poster);
         if (!poster || !setVideoThumbnail(row, videoLinkKey(poster), action.ref)) return null;
@@ -218,6 +329,7 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
 
 export function openNativeGalleryCommands(script: NativeScript, undo: { readonly stopCapturing: () => void }) {
   const targets = new WeakMap<object, Target>();
+  const locations = new Map<string, VideoLocation>();
   function token(target: Target) {
     const key = Object.freeze({});
     targets.set(key, target);
@@ -228,36 +340,44 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
     if (!record) return null;
     const tiles = nativeGalleryView(beat, record.fields);
     if (!tiles) return null;
-    const display = { ...record, tiles };
+    const local = new Map(tiles.flatMap(tile => tile.links.flat().map(({ id }) => [id, locations.get(id)] as const)));
+    const display = { ...record, tiles, local };
     return deepFrozen({
       append: token({ display, at: -1 }),
-      tiles: display.tiles.map(({ item, links }, at) => ({
-        item, target: token({ display, at }),
-        links: links.map((_, link) => token({ display, at, link }))
+      tiles: display.tiles.map((tile, at) => ({
+        item: located(tile, locations), target: token({ display, at }),
+        links: tile.links.map((_, link) => token({ display, at, link }))
       }))
     });
   }
-  function edit(key: object, action: NativeGalleryAction): NativeRecordOutcome & { readonly indices?: readonly number[] } {
-    const indices: number[] = [];
+  function edit(key: object, action: NativeGalleryAction): NativeRecordOutcome & {
+    readonly indices?: readonly number[]; readonly report?: AttachedCount; readonly local?: true
+  } {
+    const effects: Effects = { indices: [], locations: new Map() };
     const result = transactRecord(script, () => copyArgument(() => ({
       target: targets.get(key),
       destination: action.kind === "move" ? targets.get(action.to) : undefined,
       action: copyRecordValue(action) as NativeGalleryAction
     })), input => {
       const { target } = input;
-      if (!target || !current(script, target.display)) return refuseRecord("value");
-      const next = copyArgument(() => plan(script, target, input.action, indices, input.destination))?.value;
+      if (!target || !current(script, target.display) ||
+          [...target.display.local].some(([id, value]) => locations.get(id) !== value)) return refuseRecord("value");
+      const next = copyArgument(() => plan(script, target, input.action, effects, locations, input.destination))?.value;
       if (!next) return refuseRecord("value");
       const { fields, record, records } = target.display;
       const source = (key: string) => records.get(galleryComponentId(key, fields.get(key))) ?? record;
+      for (const [id, location] of effects.locations) locations.set(id, location);
       if (next === fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
       for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);
       for (const [key, value] of next) if (fields.get(key) !== value) source(key).set(key, value);
       return RECORD_WRITTEN;
-    }, input => !["remove", "unlink", "clear"].includes(input?.action.kind ?? ""));
+    }, input => !["remove", "unlink", "clear", "location"].includes(input?.action.kind ?? ""));
     if (result.kind === "written") undo.stopCapturing();
-    return result.kind !== "refused" && indices.length ? { ...result, indices } : result;
+    if (result.kind === "refused") return result;
+    return { ...result, ...(effects.indices.length && { indices: effects.indices }),
+      ...(effects.report && { report: effects.report }),
+      ...(result.kind === "unchanged" && effects.locations.size && { local: true as const }) };
   }
   return { read, edit };
 }

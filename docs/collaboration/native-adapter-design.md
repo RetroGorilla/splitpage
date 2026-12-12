@@ -1008,7 +1008,14 @@ The command plans one explicit edit and checks its projection against the standa
 | `g:v:<picture-id>` | Replacement revision ID and new picture payload. An absent override exposes the initial value. |
 | `g:a:<picture-id>:<revision>` | Flat reference and marks for that revision only. Clearing deletes this key. |
 | `g:t:<video-id>` | Picture ID and payload for a formerly empty thumbnail. Concurrent fills share one slot. |
+| `g:u:<video-id>` | Updated duration when a repeated video drop supplies new metadata. |
 | `g:p:<link-id>` | Parent ID when filling a links-only head. When Join appends the link to a tile, store the parent ID and the link's position after the existing links together. |
+
+Mixed drops run the standalone paste helper once, including its starting count for files.
+New files have independent ranks and follow the visible cover. A repeated video may update
+the duration and thumbnail. Paths and bundled names stay in the command session by link ID.
+Only local reads and paste reports use them. A location change alone writes no shared key
+and creates no shared Undo step. Undo and Redo of an addition hide and restore the same IDs.
 
 Each picture in a batch returns its standalone index, including repeats and -1 for a full gallery.
 Accepted pictures stay in the batch. Each successful action uses one tracked transaction with capture boundaries.
