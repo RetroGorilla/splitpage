@@ -6,7 +6,7 @@ import {
 import type { GalleryItem, SourcedGalleryItem, VideoLink } from "../../../core/document/gallery.ts";
 import { normalizeNativeGallery } from "./gallery.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
-import { NATIVE_GALLERY_KEY, decodeNativeValue, encodeNativeValue, mintNativeId, nativeGalleryOf, sameNativeValue } from "./values.ts";
+import { NATIVE_GALLERY_KEY, decodeNativeValue, encodeNativeValue, mintNativeId, nativeGalleryOf, recordBag, sameNativeValue } from "./values.ts";
 
 export const NATIVE_GALLERY_ITEM_FORMAT = 2;
 
@@ -26,6 +26,27 @@ export function nativeGalleryRank(doc: Y.Doc, before: string | null, after: stri
   return nativeRankBetween(before, after) + doc.clientID.toString(36) + "V";
 }
 
+export function nativeGalleryName(name: string): string {
+  const path = /^file:/i.test(name) ? name.split(/[?#]/, 1)[0] ?? "" : name;
+  const leaf = path.split(/[\\/:]|%2f|%5c|%3a/i).at(-1) ?? "";
+  return leaf === "." || leaf === ".." ? "" : leaf;
+}
+
+function displayNames(fields: Readonly<Record<string, unknown>>) {
+  const gallery = nativeGalleryOf(fields);
+  function named(value: unknown) {
+    if (!recordBag(value) || typeof value.name !== "string") return value;
+    return { ...value, name: nativeGalleryName(value.name) };
+  }
+  if (typeof gallery.imageName === "string") gallery.imageName = nativeGalleryName(gallery.imageName);
+  if (Array.isArray(gallery.imageLinks)) gallery.imageLinks = gallery.imageLinks.map(named);
+  if (Array.isArray(gallery.moreImages)) gallery.moreImages = gallery.moreImages.map(value => {
+    const item = named(value);
+    return recordBag(item) && Array.isArray(item.links) ? { ...item, links: item.links.map(named) } : item;
+  });
+  return gallery;
+}
+
 export function nativeGalleryEncoder(doc: Y.Doc) {
   // why: all beats in a conversion can be prepared before the first write advances the document clock
   const batch = mintNativeId(doc, "");
@@ -38,7 +59,7 @@ export function nativeGalleryEncoder(doc: Y.Doc) {
       rank = after === undefined ? nativeRankBetween(rank, null) : nativeGalleryRank(doc, rank, null);
       entries.push(["g:" + id, encodeNativeValue([rank, parent, value])]);
     }
-    const gallery = normalizeNativeGallery(nativeGalleryOf(fields));
+    const gallery = normalizeNativeGallery(displayNames(fields));
     for (const slot of rowSlots(gallery)) {
       const picture = slot.ref && next("p");
       const links = slot.links.map(link => ({ id: next(linkKind(link)), link }));

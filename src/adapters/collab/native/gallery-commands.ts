@@ -9,7 +9,7 @@ import {
 } from "../../../core/document/gallery.ts";
 import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts";
 import type { ImageRef } from "../../../core/document/ports.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryName, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
 import { galleryComponentId, ownedGalleryFields } from "./gallery-ownership.ts";
 import { nativeLiveBeatRecord } from "./record-commands.ts";
@@ -123,27 +123,26 @@ function galleryGap(script: NativeScript, tiles: Tiles, next: Map<string, unknow
   return gap ?? { before, after: null };
 }
 
-function safeName(name: string) {
-  return !/[\\/:]/.test(name);
+function named<T extends { readonly name?: string | undefined }>(value: T): T {
+  return typeof value.name === "string" ? { ...value, name: nativeGalleryName(value.name) } : value;
 }
 
 function mediaPlan(script: NativeScript, display: Display, action: Extract<NativeGalleryAction, { kind: "batch" | "file" }>,
   effects: Effects, locations: ReadonlyMap<string, VideoLocation>, next: Map<string, unknown>,
-  append: (input: Record<string, unknown>, fill: boolean) => void, encode: ReturnType<typeof nativeGalleryEncoder>) {
+  append: (input: Record<string, unknown>, fill: boolean, parent?: string) => void, encode: ReturnType<typeof nativeGalleryEncoder>) {
   const { tiles, beat, fields } = display;
   const row = projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...located(tile, locations) })));
   const previous = new Map(rowSlots(row).flatMap(slot => slot.links.map(link => [videoLinkKey(link), link.location] as const)));
   if (action.kind === "file") {
-    if (!action.link.name || !safeName(action.link.name) || !isOtherFileLink(action.link) ||
-        addGalleryFile(row, action.link) < 0) return null;
+    const link = named(action.link);
+    if (!isOtherFileLink(link) || addGalleryFile(row, link) < 0) return null;
   } else {
     for (const item of action.attachments) {
       if (item.kind === "image") {
         if (!normalizeImageRef(item.ref)) return null;
-      } else if (item.kind !== "video" && (!safeName(item.name) ||
-          (item.kind === "videoFile" && item.poster && !normalizeImageRef(item.poster)))) return null;
+      } else if (item.kind === "videoFile" && item.poster && !normalizeImageRef(item.poster)) return null;
     }
-    effects.report = attachToGallery(row, action.attachments);
+    effects.report = attachToGallery(row, action.attachments.map(item => item.kind === "video" ? item : named(item)));
   }
   const updates = new Map<string, VideoLocation>();
   const slots = rowSlots(row);
@@ -156,8 +155,14 @@ function mediaPlan(script: NativeScript, display: Display, action: Extract<Nativ
   for (const [i, slot] of slots.entries()) {
     const tile = tiles[i], poster = slot.links.find(link => link.poster);
     const prior = tile?.item.links?.find(link => link.poster);
+    // why: paste can truncate the extension. Such a file counts as an ordinary link on the head.
+    const added = slot.links.filter(link => !link.poster && !previous.has(videoLinkKey(link)));
+    const ordinary = added.filter(link => !isOtherFileLink(link));
+    for (const link of added) if (isOtherFileLink(link)) append({ imageLinks: [link] }, false);
     if (!tile || (!tile.item.imageRef && !prior && (poster || slot.ref))) {
-      append({ imageRef: slot.ref, imageName: slot.name, imageLinks: poster ? [poster] : [] }, !!tile);
+      const links = slot.links.filter(link => link.poster || ordinary.includes(link));
+      append({ imageRef: slot.ref, imageName: slot.name, imageLinks: links }, !!tile);
+      continue;
     } else if (poster && prior) {
       if (poster.duration !== prior.duration) {
         for (const { id } of tile.roots) next.set("g:u:" + id, poster.duration);
@@ -175,8 +180,8 @@ function mediaPlan(script: NativeScript, display: Display, action: Extract<Nativ
         }
       }
     }
-    for (const link of slot.links) {
-      if (isOtherFileLink(link) && !previous.has(videoLinkKey(link))) append({ imageLinks: [link] }, false);
+    for (const link of ordinary) {
+      append({ imageLinks: [link] }, false, prior || tile.item.imageRef ? tile.id : undefined);
     }
   }
   const proposed = nativeGalleryView(beat, next);
@@ -218,11 +223,12 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     if (at !== -1) return null;
     const encode = nativeGalleryEncoder(script.doc);
     let rank = galleryGap(script, tiles, next).before;
-    function append(input: Record<string, unknown>, fill: boolean) {
+    function append(input: Record<string, unknown>, fill: boolean, parent?: string) {
       const entries = encode(input, rank);
       for (const [key, value] of entries) {
         if (next.has(key)) throw new Error("Gallery ID already in use");
         next.set(key, value);
+        if (parent && key.startsWith("g:l")) next.set("g:p:" + key.slice(2), parent);
       }
       if (fill) {
         const root = entries.find(([key]) => key.startsWith("g:v")) ?? entries[0];
@@ -236,15 +242,14 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     if (action.kind === "add") {
       for (const { ref, name } of action.pictures) {
         if (!normalizeImageRef(ref) || typeof name !== "string") return null;
-        const before = rowSlots(row), index = addGalleryPicture(row, ref, name);
+        const before = rowSlots(row), index = addGalleryPicture(row, ref, nativeGalleryName(name));
         effects.indices.push(index);
         if (index < 0) continue;
         if (!before[index]?.ref) append({ imageRef: ref, imageName: name }, !!before[index]);
       }
     } else if (action.kind === "video") {
-      if (action.link.location || (action.link.name && !safeName(action.link.name)) ||
-          (action.thumbnail !== null && !normalizeImageRef(action.thumbnail))) return null;
-      const index = addGalleryVideo(row, action.link, action.thumbnail);
+      if (action.link.location || (action.thumbnail !== null && !normalizeImageRef(action.thumbnail))) return null;
+      const index = addGalleryVideo(row, named(action.link), action.thumbnail);
       if (index < 0) return null;
       if (!tiles[index]?.item.links?.some(link => link.poster)) {
         append({ imageRef: action.thumbnail, imageLinks: [{ ...action.link, poster: true }] }, !!tiles[index]);
@@ -281,7 +286,7 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     case "replace":
     case "thumbnail": {
       if (!normalizeImageRef(action.ref)) return null;
-      const name = action.kind === "replace" ? normalizePictureName(action.name) : "";
+      const name = action.kind === "replace" ? normalizePictureName(nativeGalleryName(action.name)) : "";
       if (action.kind === "thumbnail") {
         const poster = tile.item.links?.find(link => link.poster);
         if (!poster || !setVideoThumbnail(row, videoLinkKey(poster), action.ref)) return null;

@@ -935,6 +935,80 @@ test("local locations stay with both contributors when Undo Join separates a fol
   privateBytes(Y.encodeStateAsUpdate(a.script.doc));
 });
 
+test("shared display names keep only the last segment in every update, peer state and Undo", () => {
+  for (const prefix of ["C:\\private-take-93\\", "/private-take-93/", "../private-take-93/", "\\\\server\\private-take-93\\",
+    "file:///private-take-93/", "file:private-take-93%2F", "写真/private-take-93/", "C:", "file:"]) {
+    const name = "相片 空間.png";
+    const initial = seed({}), a = open(initial, 4), b = open(initial, 9);
+    try {
+      const packets: Uint8Array[] = [];
+      a.script.doc.on("update", update => packets.push(update));
+      const append = () => a.view("A").append;
+      assert.equal(a.edit(append(), { kind: "add", pictures: [{ ref: image(1), name: prefix + name }] }).kind, "written");
+      assert.equal(a.items("A")[0]?.name, name);
+      const tile = a.view("A").tiles[0];
+      assert.ok(tile);
+      assert.equal(a.edit(tile.target, { kind: "replace", ref: image(2), name: prefix + "new.png" }).kind, "written");
+      assert.equal(a.edit(append(), { kind: "file", link: { name: prefix + file.name } }).kind, "written");
+      assert.equal(a.edit(append(), { kind: "video", link: { name: prefix + clip.name }, thumbnail: null }).kind, "written");
+      assert.equal(a.edit(append(), { kind: "batch", attachments: [
+        { kind: "image", ref: image(3), name: prefix + name },
+        { kind: "file", name: prefix + "other.pdf", size: 1 },
+        { kind: "videoFile", name: prefix + "other.mov", size: 2 }
+      ] }).kind, "written");
+      deliver(a, b);
+      assert.deepEqual(b.items("A").map(item => item.name), ["new.png", undefined, name, undefined]);
+      assert.deepEqual(b.items("A").flatMap(item => item.links?.map(link => link.name) ?? []),
+        [file.name, "other.pdf", clip.name, "other.mov"]);
+      const states = [Y.encodeStateAsUpdate(a.script.doc), Y.encodeStateAsUpdate(b.script.doc)];
+      for (let i = 0; i < 5; i++) assert.equal(a.undo.undo().kind, "written");
+      for (const bytes of [...states, ...packets, Y.encodeStateAsUpdate(a.script.doc)]) {
+        privateBytes(bytes);
+        assert.equal(Buffer.from(bytes).includes(JSON.stringify(prefix).slice(1, -1)), false);
+      }
+    } finally { a.close(); b.close(); initial.doc.destroy(); }
+  }
+});
+
+test("the item encoder removes directories before truncating head and lower display names", () => {
+  const prefix = "/private-take-93/" + "x".repeat(210) + "/";
+  const initial = seed({ ...picture(1), imageName: prefix + "a.png", imageLinks: [{ name: prefix + file.name }],
+    moreImages: [{ ...picture(2), name: prefix + "b.png", links: [{ name: prefix + clip.name, poster: true }] }] });
+  const a = open(initial, 4);
+  try {
+    privateBytes(Y.encodeStateAsUpdate(initial.doc));
+    assert.deepEqual(a.items("A"), [{ ...picture(1), name: "a.png", links: [{ name: file.name }] },
+      { ...picture(2), name: "b.png", links: [{ name: clip.name, poster: true }] }]);
+  } finally { a.close(); initial.doc.destroy(); }
+});
+
+test("a file whose extension is cut off keeps its standalone name and every fitting batch item", () => {
+  const long = { kind: "file", name: "x".repeat(199) + ".pdf", size: 5 } as const;
+  for (const start of [{}, picture(1), { imageLinks: [poster] }]) {
+    for (const batch of [null, [drop[1], long, drop[3]], [long, drop[3]], [drop[3], long]]) {
+      const initial = seed(start), a = open(initial, 4), b = open(initial, 9);
+      try {
+        const row = structuredClone(localRow(a));
+        const { append } = a.view("A");
+        if (batch) {
+          const report = attachToGallery(row, batch);
+          assert.deepEqual(a.edit(append, { kind: "batch", attachments: batch }), { ...written, report });
+        } else {
+          assert.equal(addGalleryFile(row, long), 0);
+          assert.deepEqual(a.edit(append, { kind: "file", link: long }), written);
+        }
+        sync(a, b);
+        assert.deepEqual(localRow(b), row);
+        assert.ok(b.items("A")[0]?.links?.some(link => link.name === "x".repeat(199) + "."));
+        assert.equal(a.undo.undoStack.length, 1);
+        assert.equal(a.undo.undo().kind, "written");
+        assert.equal(a.undo.redo().kind, "written");
+        assert.deepEqual(localRow(a), row);
+      } finally { a.close(); b.close(); initial.doc.destroy(); }
+    }
+  }
+});
+
 test("stale media targets cannot write local or shared data", t => {
   const initial = seed({ imageLinks: [file] }, {});
   const a = open(initial, 4), b = open(initial, 9);
@@ -952,7 +1026,7 @@ test("stale media targets cannot write local or shared data", t => {
   assert.equal(a.edit(target, { kind: "location", location: path }).kind, "refused");
   assert.equal(a.edit(stale.append, { kind: "batch", attachments: drop }).kind, "refused");
   assert.equal(a.edit(stale.append, { kind: "file", link: file }).kind, "refused");
-  assert.equal(a.edit(a.view("A").append, { kind: "file", link: { name: privatePath } }).kind, "refused");
+  assert.equal(a.edit(a.view("A").append, { kind: "file", link: { name: privatePath + "/" } }).kind, "refused");
   assert.deepEqual(a.items("A"), b.items("A"));
   assert.equal(a.undo.undoStack.length, 0);
   assert.deepEqual(packets, []);
