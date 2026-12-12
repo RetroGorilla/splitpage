@@ -249,8 +249,6 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       const rows = doc.getElementById("rows"), add = doc.querySelector(".add-row-bar");
       if (!rows || (!rows.contains(target) && !add?.contains(target) && target !== rows.parentElement)) return null;
       if (divider?.getAttribute("data-section-id") === "") return null;
-      const first = rows.firstElementChild;
-      if (!first || event.clientY < first.getBoundingClientRect().top - (parseFloat(window.getComputedStyle(first).marginTop) || 0)) return null;
       const boundaries: SceneDropBoundary[] = sceneGroups(state).flatMap(group => {
         const shown = header(group.scene.id);
         return shown && rows.contains(shown) ? [{
@@ -260,10 +258,15 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       if (divider) return boundaries.find(boundary => boundary.marker === divider) ?? null;
       const last = boundaries.at(-1), end = rows.lastElementChild;
       if (!last || !end) return null;
-      boundaries.push({ ...last, after: true, marker: end });
+      const scriptEnd = { ...last, after: true, marker: end };
+      if (add?.contains(target)) return scriptEnd;
+      const first = rows.firstElementChild;
+      if (!first || event.clientY < first.getBoundingClientRect().top - (parseFloat(window.getComputedStyle(first).marginTop) || 0)) return null;
+      boundaries.push(scriptEnd);
       let nearest = null, distance = Infinity;
       for (const boundary of boundaries) {
         const bounds = boundary.marker.getBoundingClientRect();
+        if (bounds.height <= 0 || !Number.isFinite(bounds.top) || !Number.isFinite(bounds.bottom)) continue;
         const delta = Math.abs(event.clientY - (boundary.after ? bounds.bottom : bounds.top));
         if (delta < distance) { nearest = boundary; distance = delta; }
       }

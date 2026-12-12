@@ -133,6 +133,52 @@ test("moving a folded multi-beat scene to the end keeps every beat", { timeout: 
   } finally { f.controls.dispose(); }
 });
 
+for (const y of [-1, 200]) {
+  test(`a direct header drop at ${y} uses its identity without reading geometry`, { timeout: 5000 }, t => {
+    const f = fixture();
+    try {
+      const first = document.querySelector<HTMLElement>('[data-section-id="s1"]');
+      assert.ok(first);
+      first.style.marginTop = "";
+      const measure = t.mock.method(first, "getBoundingClientRect", () => new window.DOMRect());
+      f.start("s3");
+      assert.equal(f.fire("dragover", '[data-section-id="s2"] .section-grip', y).defaultPrevented, true);
+      assert.deepEqual(f.markers(), [["s2", "before"]]);
+      f.fire("drop", '[data-section-id="s2"] .section-grip', y);
+      assert.equal(f.order(), "r1,r4,r2,r3");
+      assert.equal(measure.mock.callCount(), 0);
+    } finally { f.controls.dispose(); }
+  });
+}
+
+test("the add-beat area means script end even when layout rectangles are empty", { timeout: 5000 }, () => {
+  const f = fixture();
+  try {
+    for (const node of document.querySelectorAll<HTMLElement>("#rows > *")) {
+      node.getBoundingClientRect = () => new window.DOMRect();
+    }
+    f.start("s1");
+    assert.equal(f.fire("dragover", '.add-row-bar button', 200).defaultPrevented, true);
+    assert.deepEqual(f.markers(), [["r4", "after"]]);
+    f.fire("drop", '.add-row-bar button', 200);
+    assert.equal(f.order(), "r2,r3,r4,r1");
+  } finally { f.controls.dispose(); }
+});
+
+test("unmeasurable nearest boundaries do not select an arbitrary scene", { timeout: 5000 }, () => {
+  const f = fixture();
+  try {
+    for (const node of document.querySelectorAll<HTMLElement>("#rows > *")) {
+      node.getBoundingClientRect = () => new window.DOMRect();
+    }
+    f.start("s3");
+    assert.equal(f.fire("dragover", '[data-id="r3"]', 200).defaultPrevented, false);
+    assert.deepEqual(f.markers(), []);
+    f.fire("drop", '[data-id="r3"]', 200);
+    assert.equal(f.order(), "r1,r2,r3,r4");
+  } finally { f.controls.dispose(); }
+});
+
 test("leaving valid scene targets or losing permission clears the marker and stops scrolling", { timeout: 5000 }, () => {
   const f = fixture();
   try {

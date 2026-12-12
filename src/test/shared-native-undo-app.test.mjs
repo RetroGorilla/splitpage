@@ -1503,7 +1503,8 @@ const sceneMenu = (id, action) => () => document.querySelector('.section-header[
 
 function dragScene(source, destination, clientY) {
   const grip = document.querySelector('.section-header[data-section-id="' + source + '"] .section-grip');
-  const target = document.querySelector('.section-header[data-section-id="' + destination + '"]');
+  const target = destination === null ? document.querySelector(".add-row-bar")
+    : document.querySelector('.section-header[data-section-id="' + destination + '"]');
   const drag = (node, type) => node.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }));
   drag(grip, "dragstart");
   drag(target, "drop");
@@ -1513,7 +1514,7 @@ for (const [route, move, moved] of [
   ["menu Up", sceneMenu("s2", "up"), ["#s2", "r3", "r4", "#s1", "r1", "r2"]],
   ["menu Down", sceneMenu("s1", "down"), ["#s2", "r3", "r4", "#s1", "r1", "r2"]],
   ["drag above", () => dragScene("s2", "s1", -1), ["#s2", "r3", "r4", "#s1", "r1", "r2"]],
-  ["drag below", () => dragScene("s1", "s2", 200), ["#s2", "r3", "r4", "#s1", "r1", "r2"]]
+  ["drag below", () => dragScene("s1", null, 200), ["#s2", "r3", "r4", "#s1", "r1", "r2"]]
 ]) test("Split: a scene " + route + " moves the heading and its beats as in standalone, in one native undo step", async t => {
   adoptReplacement(migrateRows({ schema: 2, title: "Standalone scenes", rows: fourBeats(), sections: twoScenes() }));
   move();
