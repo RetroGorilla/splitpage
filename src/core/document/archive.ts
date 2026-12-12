@@ -6,12 +6,12 @@ export function archivedBeats(doc: { readonly [key: string]: unknown }): Documen
     !!row && typeof row === "object" && typeof row.id === "string") : [];
 }
 
-export function projectArchive<T extends { id: string }>(doc: { rows: T[]; [key: string]: unknown }, ids: ReadonlySet<string>): void {
+export function projectArchive(doc: { rows: { id: string }[]; [key: string]: unknown }, ids: ReadonlySet<string>): void {
   delete doc.archivedBeats;
   if (!ids.size) return;
   const headings = new Map(normalizeScenes(doc.sections)?.map(scene => [scene.firstSceneId, scene]));
   const sections = scenesAfterRemoval(doc, ids);
-  const archive: (T & { archivePosition: unknown })[] = [];
+  const archive: { id: string; archivePosition: unknown }[] = [];
   let next: string | null = null;
   const following = new Map<string, string | null>();
   for (let index = doc.rows.length - 1; index >= 0; index--) {
