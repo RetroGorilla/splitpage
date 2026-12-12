@@ -10,7 +10,7 @@ import { conflictComment, mergeComments, mergeRows } from "./rows.ts";
 import type { MergeComment, MergeConflict, MergeRow, MergeStats, RowSide } from "./rows.ts";
 import { mergeChangedSideWins, mergeMaxPlusOne, mergeTargetLength, mergeTheirsWins, mergeTitle } from "./scalars.ts";
 import { mergePackaging } from "./packaging.ts";
-import { listShapedSide } from "./shape.ts";
+import { listShapedSide, repairArchiveIds } from "./shape.ts";
 import { mergeSceneLayout } from "./scenes.ts";
 import type { DocumentScene } from "../document/scenes.ts";
 import { textMergeContext } from "./text-field.ts";
@@ -113,6 +113,7 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const fields = ports.fields || STATE_FIELDS;
   const base = baseSide ? listShapedSide(baseSide, fields) : baseSide;
   const mine = listShapedSide(mineSide, fields), theirs = listShapedSide(theirSide, fields);
+  repairArchiveIds(base ? [base, mine, theirs] : [mine, theirs]);
   const conflicts: MergeConflict[] = [];
   const stats: MergeStats = { rowsFromThem: 0, rowsFromMe: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 };
 

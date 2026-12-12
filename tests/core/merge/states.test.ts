@@ -337,3 +337,18 @@ test("archived and live copies use the same three-way text, conflict and picture
   assert.equal(mergeStateFields(animal(CAT), animal(DOG), animal(COW), ports).conflicts[0]?.field, "audioText");
   assert.equal(archivedBeats(mergeStateFields(animal(ONE), animal(ONE_M), animal(ONE_T), ports).merged)[0]?.audioText, toHtml(ONE_MT));
 });
+
+test("merge repairs duplicate archive ids without hiding live rows or overwriting other beats (seed 1002 case 346)", () => {
+  const ports = fakePorts(fakeDecoder(CELLS).decode);
+  const base = doc(), mine = doc({ archivedBeats: [row("r1", CAT), row("r1", DOG, { imageRef: PIC })] });
+  const theirs = doc({ rows: [row("r1", ONE), row("r1-1", COW)] });
+  const before = jsonCopy(mine);
+  for (const [left, right] of [[mine, theirs], [theirs, mine]] as const) {
+    const { merged } = mergeStateFields(base, left, right, ports);
+    assert.deepEqual((merged.rows as MergeRow[]).map(r => r.id), ["r1", "r1-1"]);
+    const saved = archivedBeats(merged);
+    assert.deepEqual(saved.map(r => [r.id, r.audioText]), [["r1-2", toHtml(CAT)], ["r1-3", toHtml(DOG)]]);
+    assert.deepEqual(saved[1]?.imageRef, PIC);
+  }
+  assert.deepEqual(mine, before);
+});
