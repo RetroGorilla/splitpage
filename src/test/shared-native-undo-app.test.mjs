@@ -1506,8 +1506,18 @@ function dragScene(source, destination, clientY) {
   const target = destination === null ? document.querySelector(".add-row-bar")
     : document.querySelector('.section-header[data-section-id="' + destination + '"]');
   const drag = (node, type) => node.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }));
-  drag(grip, "dragstart");
-  drag(target, "drop");
+  const request = globalThis.requestAnimationFrame, cancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    drag(grip, "dragstart");
+    assert.equal(drag(target, "dragover"), false);
+    assert.equal(drag(target, "drop"), false);
+  } finally {
+    drag(grip, "dragend");
+    globalThis.requestAnimationFrame = request;
+    globalThis.cancelAnimationFrame = cancel;
+  }
 }
 
 for (const [route, move, moved] of [

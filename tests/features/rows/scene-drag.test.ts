@@ -179,6 +179,70 @@ test("unmeasurable nearest boundaries do not select an arbitrary scene", { timeo
   } finally { f.controls.dispose(); }
 });
 
+test("a scene drop uses the boundary shown by its last marker", { timeout: 5000 }, () => {
+  const f = fixture();
+  try {
+    f.start("s3");
+    f.fire("dragover", '[data-section-id="s1"]', 101);
+    assert.deepEqual(f.markers(), [["s1", "before"]]);
+    f.fire("drop", '[data-section-id="s2"]', 231);
+    assert.equal(f.order(), "r4,r1,r2,r3");
+    assert.deepEqual(f.markers(), []);
+  } finally { f.controls.dispose(); }
+});
+
+test("a scene drop cannot use a marker that a repaint detached", { timeout: 5000 }, () => {
+  const f = fixture();
+  try {
+    f.start("s3");
+    f.fire("dragover", '[data-section-id="s1"]', 101);
+    document.querySelector('[data-section-id="s1"]')?.remove();
+    f.fire("drop", '[data-section-id="s2"]', 231);
+    assert.equal(f.order(), "r1,r2,r3,r4");
+    assert.deepEqual(f.markers(), []);
+  } finally { f.controls.dispose(); }
+});
+
+for (const change of ["scroll", "layout", "outside"]) {
+  test(`a stationary scene pointer refreshes after ${change} and releases its animation frame`, { timeout: 5000 }, () => {
+    const originalRequest = window.requestAnimationFrame, originalCancel = window.cancelAnimationFrame;
+    const originalHit = document.elementFromPoint;
+    const frames = new Map<number, FrameRequestCallback>();
+    let serial = 0, hit: Element | null = null;
+    window.requestAnimationFrame = run => { frames.set(++serial, run); return serial; };
+    window.cancelAnimationFrame = id => { frames.delete(id); };
+    document.elementFromPoint = () => hit;
+    const f = fixture();
+    try {
+      f.start("s1");
+      hit = document.querySelector('[data-id="r3"]');
+      f.fire("dragover", '[data-id="r3"]', 349);
+      assert.deepEqual(f.markers(), [["s3", "before"]]);
+      assert.equal(frames.size, 1);
+      if (change === "scroll") hit = document.querySelector('[data-section-id="s2"]');
+      else if (change === "outside") hit = null;
+      else {
+        const last = document.querySelector<HTMLElement>('[data-section-id="s3"]');
+        assert.ok(last);
+        last.getBoundingClientRect = () => new window.DOMRect(20, 800, 780, 50);
+      }
+      const due = Array.from(frames.values());
+      frames.clear();
+      due.forEach(run => run(0));
+      assert.deepEqual(f.markers(), change === "outside" ? [] : [["s2", "before"]]);
+      assert.equal(frames.size, 1);
+      f.controls.reset();
+      assert.equal(frames.size, 0);
+      assert.deepEqual(f.markers(), []);
+    } finally {
+      f.controls.dispose();
+      window.requestAnimationFrame = originalRequest;
+      window.cancelAnimationFrame = originalCancel;
+      document.elementFromPoint = originalHit;
+    }
+  });
+}
+
 test("leaving valid scene targets or losing permission clears the marker and stops scrolling", { timeout: 5000 }, () => {
   const f = fixture();
   try {
@@ -211,6 +275,7 @@ test("automatic first header stays unavailable and opening beats have no boundar
     assert.deepEqual(f.markers(), []);
     f.fire("drop", '[data-section-id=""]', 80);
     assert.equal(f.order(), "r0,r1,r2,r3,r4");
+    f.start("s3");
     f.fire("dragover", '#rows', 99);
     assert.deepEqual(f.markers(), [["s1", "before"]]);
     f.fire("drop", '#rows', 99);

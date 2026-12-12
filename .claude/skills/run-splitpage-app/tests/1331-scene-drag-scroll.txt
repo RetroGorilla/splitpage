@@ -1,0 +1,108 @@
+open
+viewport 1200 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.ready=async(test)=>{const end=Date.now()+6000;while(!test()){if(Date.now()>end)throw Error('Scene scroll condition timed out');await new Promise(r=>setTimeout(r,20))}};window.state=()=>S.read().app;window.agree=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.order=()=>state().sections.map(s=>s.id);window.markers=()=>[...document.querySelectorAll('.section-drop-before,.section-drop-after,.drop-before,.drop-after')].map(e=>({id:e.dataset.sectionId??e.dataset.id,after:e.classList.contains('section-drop-after'),scene:e.classList.contains('section-drop-before')||e.classList.contains('section-drop-after')}));window.events=[];window.release=null;for(const type of ['dragstart','drop'])window.addEventListener(type,e=>{events.push({type,trusted:e.isTrusted});if(type==='drop'){const m=markers(),ids=order().filter(id=>id!==moving),at=m[0]?.after?ids.length:ids.indexOf(m[0]?.id);release={markers:m,expected:at<0?null:ids.toSpliced(at,0,moving)}}},true);window.load=async(shared,up=false)=>{if(S.read().peer)S.leave();await ready(()=>!S.read().peer);const old=F.state(),rows=[],sections=[];for(let i=0;i<16;i++){sections.push({id:'s'+i,name:'Scene '+i,firstSceneId:'r'+i+'_0'});for(let j=0;j<2;j++)rows.push({id:'r'+i+'_'+j,audioText:'Scene '+i+' beat '+j+' words',status:'todo'})}F.openFile(new File([JSON.stringify({schema:2,title:'Scene scroll',paragraphsDecided:true,rows,sections,comments:[]})],'scroll.splitpage'));await ready(()=>F.state()!==old&&F.state().title==='Scene scroll');if(shared){S.enter();await ready(()=>!!S.read().peer)}window.moving=up?'s15':'s0';window.scrollTo(0,0);if(up)document.querySelector('#rows [data-section-id="s15"]').scrollIntoView({block:'center'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));const grip=document.querySelector('#rows [data-section-id="'+moving+'"] .section-grip'),r=grip.getBoundingClientRect();window.source={x:r.left+r.width/2,y:r.top+r.height/2};window.point={x:125,y:up?115:innerHeight-12};window.beforeScroll=scrollY;events=[];release=null;return {source,point,beforeScroll,topbar:document.querySelector('.topbar').getBoundingClientRect().bottom}};window.sample=async()=>{window.samples=[];for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,150));samples.push({scroll:scrollY,markers:markers()})}return samples};window.finished=()=>events.some(e=>e.type==='dragstart'&&e.trusted)&&events.some(e=>e.type==='drop'&&e.trusted)&&release?.markers.length===1&&release.markers[0].scene&&JSON.stringify(order())===JSON.stringify(release.expected)&&markers().length===0&&agree();true
+
+eval load(false)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval sample()
+expect scrollY>beforeScroll+200
+expect samples.every(s=>s.markers.length===1&&s.markers[0].scene)
+expect new Set(samples.map(s=>s.markers[0].id)).size>1
+mouse up point
+wait agree()
+expect finished()
+
+eval load(true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval sample()
+expect scrollY>beforeScroll+200
+expect samples.every(s=>s.markers.length===1&&s.markers[0].scene)
+expect new Set(samples.map(s=>s.markers[0].id)).size>1
+mouse up point
+wait agree()
+expect finished()
+
+eval load(false,true).then(()=>{point.y=Math.ceil(document.querySelector('.topbar').getBoundingClientRect().bottom)+1;return point})
+expect point.y<120
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval sample()
+expect scrollY<beforeScroll-200
+expect samples.every(s=>s.markers.length===1&&s.markers[0].scene)
+expect new Set(samples.map(s=>s.markers[0].id)).size>1
+mouse up point
+wait agree()
+expect finished()
+
+eval load(true,true).then(()=>{point.y=Math.ceil(document.querySelector('.topbar').getBoundingClientRect().bottom)+1;return point})
+expect point.y<120
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval sample()
+expect scrollY<beforeScroll-200
+expect samples.every(s=>s.markers.length===1&&s.markers[0].scene)
+expect new Set(samples.map(s=>s.markers[0].id)).size>1
+mouse up point
+wait agree()
+expect finished()
+
+eval load(false).then(()=>{point.y=599;return true})
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval window.scrollBy(0,900);new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+expect markers().length===1 && markers()[0].scene
+mouse up point
+wait agree()
+expect finished()
+
+eval load(true,true).then(()=>{point.y=500;return true})
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval document.getElementById('rows').style.paddingTop='600px';window.scrollTo(0,beforeScroll);new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+expect markers().length===1 && markers()[0].scene
+mouse up point
+wait agree()
+expect finished()
+
+eval window.prepareBeat=async(shared)=>{await load(shared);const r=document.querySelector('#rows [data-id="r0_0"] [data-action="drag-grip"]').getBoundingClientRect();source={x:r.left+r.width/2,y:r.top+r.height/2};return source};window.beatFinished=()=>events.some(e=>e.type==='dragstart'&&e.trusted)&&events.some(e=>e.type==='drop'&&e.trusted)&&markers().length===0&&agree()&&state().rows.length===32&&new Set(state().rows.map(r=>r.id)).size===32&&state().rows[0].id!=='r0_0';true
+eval document.getElementById('rows').style.paddingTop='';prepareBeat(false)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval sample()
+expect scrollY>beforeScroll+200
+expect samples.every(s=>s.markers.some(m=>!m.scene))
+mouse up point
+wait agree()
+expect beatFinished()
+
+eval prepareBeat(true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move point
+mouse move point
+eval sample()
+expect scrollY>beforeScroll+200
+expect samples.every(s=>s.markers.some(m=>!m.scene))
+mouse up point
+wait agree()
+expect beatFinished()
+
+eval S.leave();true
+wait !S.read().peer
