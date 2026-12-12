@@ -126,3 +126,18 @@ test("moving to the visible opening preserves its archived lead and undoes as on
   assert.deepEqual(a.reader.document().rows.map(row => row.id), ["C", "A", "B"]);
   a.close();
 });
+
+test("typing reuses the archive until an archived row or its placement changes", () => {
+  const { all: [a] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }), [2]);
+  assert.ok(a);
+  assert.equal(setNativeField(a, target, true).kind, "written");
+  const original = a.reader.document();
+  assert.equal(typeNativeText(a, caret(a, "A", 1), "x", {}).kind, "written");
+  const edited = a.reader.document();
+  assert.equal(edited.rows[0]?.audioText, "ax");
+  assert.equal(edited.archivedBeats, original.archivedBeats);
+  assert.equal(typeNativeText(a, caret(a, "B", 1), "y", {}).kind, "written");
+  assert.equal(archivedBeats(a.reader.document())[0]?.audioText, "by");
+  assert.equal(archivedBeats(original)[0]?.audioText, "b");
+  a.close();
+});

@@ -326,6 +326,7 @@ export class NativeScriptReader {
   private places = new Map<string, NativeSpanPlace>();
   private headingPlaces = new Map<string, NativeSpanPlace>();
   private candidates: UnplacedRef[] = [];
+  private archiveLayout: { entries: readonly NativeOutlineEntry[]; visible: string[]; archivedBeats: unknown; sections?: unknown } | undefined;
   private readonly rowCache = new Map<string, NativeReadRow>();
   private pictureRefsByRow?: WeakMap<NativeReadRow, readonly string[]>;
   private readonly seamsByRow = new Map<string, NativeNarrationSeams>();
@@ -481,6 +482,7 @@ export class NativeScriptReader {
         this.registryCache = null;
         this.shotLines = undefined;
       }
+      if (row.fields.beatArchived === true || previous?.fields.beatArchived === true) this.archiveLayout = undefined;
       this.rowCache.set(id, row);
       if (!previous || row.audioText !== previous.audioText || row.visualText !== previous.visualText) this.indexCommentAnchors(row);
       if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) {
@@ -1350,27 +1352,41 @@ export class NativeScriptReader {
     };
   }
 
-  // why: the file holds one heading per row, so only a heading directly above a row is saved; problems() lists the rest
-  document(joinedNarration?: (seams: ReadonlyMap<string, NativeNarrationSeams>) => void): DocumentShape {
-    const entries = this.outline();
-    joinedNarration?.(new Map(this.seamsByRow));
-    const rows = entries.flatMap(entry => {
-      const row = entry.kind === "row" ? this.rowCache.get(entry.id) : undefined;
+  private fileLayout(entries: readonly NativeOutlineEntry[]) {
+    const read = (id: string) => {
+      const row = this.rowCache.get(id);
       return row ? [{ id: row.id, ...row.fields, visualText: row.visualText, audioText: row.audioText }] : [];
-    });
+    };
+    if (this.archiveLayout?.entries === entries) {
+      const { visible, archivedBeats, sections } = this.archiveLayout;
+      return { rows: visible.flatMap(read), archivedBeats, ...(sections ? { sections } : {}) };
+    }
+    this.archiveLayout = undefined;
+    const rows = entries.flatMap(entry => entry.kind === "row" ? read(entry.id) : []);
     const sections = entries.flatMap((entry, index) => {
       const next = entries[index + 1], record = entry.kind === "heading" ? this.roots.headings.get(entry.id) : undefined;
       if (entry.kind !== "heading" || next?.kind !== "row") return [];
       return [{ ...record instanceof Y.Map ? fileFields(record, "headings/" + entry.id, null) : {}, id: entry.id, name: entry.name, firstSceneId: next.id }];
     });
-    const document = { ...this.collect(null), rows, ...sections.length ? { sections } : {} };
+    const document: { rows: typeof rows; sections?: unknown; archivedBeats?: unknown } = { rows, ...sections.length ? { sections } : {} };
     const archived = new Set<string>();
     for (const row of rows) {
       if (!("beatArchived" in row) || row.beatArchived !== true) continue;
       delete row.beatArchived;
       archived.add(row.id);
     }
-    if (archived.size) projectArchive(document, archived);
+    if (archived.size) {
+      projectArchive(document, archived);
+      this.archiveLayout = { entries, visible: document.rows.map(row => row.id), archivedBeats: document.archivedBeats, sections: document.sections };
+    }
+    return document;
+  }
+
+  // why: the file holds one heading per row, so only a heading directly above a row is saved; problems() lists the rest
+  document(joinedNarration?: (seams: ReadonlyMap<string, NativeNarrationSeams>) => void): DocumentShape {
+    const entries = this.outline();
+    joinedNarration?.(new Map(this.seamsByRow));
+    const document = { ...this.collect(null), ...this.fileLayout(entries) };
     if (this.registryCache) return deepFrozen({ ...document, ...this.registryCache.records });
     const snapshot = { ...document, ...this.storedRegistries(null, this.tagProjection?.stored) };
     let visible: readonly NativeReadRow[] | undefined;
