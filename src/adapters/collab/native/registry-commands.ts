@@ -50,6 +50,7 @@ export interface NativeTagRenameRefusal {
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
 const TAG_ENTRY_ORIGIN = Symbol();
+const atomicTagRanks = new WeakSet<RecordMap>();
 const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
 export type NativeRegistryChange =
@@ -129,12 +130,15 @@ export function writeNativeTagEntries<T>(script: NativeScript, write: () => T): 
 }
 
 export function nativeTagEntryUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
-  return ({ id }) => !atomicTagEntries.get(doc)?.get(id.client)?.has(id.clock);
+  return ({ id, parent, parentSub }) => !(parentSub === "rank" && parent instanceof Y.Map && atomicTagRanks.has(parent))
+    && !atomicTagEntries.get(doc)?.get(id.client)?.has(id.clock);
 }
 
-export function writeAtomicNativeTagEntry(script: NativeScript, write: () => void): void {
+export function writeAtomicNativeTagEntry(script: NativeScript, write: () => RecordMap | undefined): void {
   const doc = script.doc, client = doc.clientID, start = nativeClock(doc);
-  write();
+  const entry = write();
+  // why: Undo of a later move recreates the rank with a new clock, but the original tag step must still retain it.
+  if (entry) atomicTagRanks.add(entry);
   const end = nativeClock(doc);
   let clients = atomicTagEntries.get(doc);
   if (!clients) { clients = new Map(); atomicTagEntries.set(doc, clients); }
@@ -615,7 +619,7 @@ function updateTags(script: NativeScript, tags: unknown, fields: unknown, ownerN
   return planWrites(writes);
 }
 
-export function planNativeProductionTag(script: NativeScript, cat: string, name: string): (() => void) | Refused | null {
+export function planNativeProductionTag(script: NativeScript, cat: string, name: string): (() => RecordMap | undefined) | Refused | null {
   if (!tagCategoryId(cat) || !trimmed(name, 80)) return refuseRecord("value");
   const prior = namedTag(script.reader.document(), cat, name);
   const existing = prior?.id ? script.roots.tags.get(prior.id) : undefined;
@@ -625,7 +629,8 @@ export function planNativeProductionTag(script: NativeScript, cat: string, name:
   }
   const writes: Write[] = [];
   const id = planNew(script, writes, "tags", { ...defaults("tags"), cat, name });
-  return typeof id === "string" ? () => runWrites(writes) : id;
+  if (typeof id !== "string") return id;
+  return () => { runWrites(writes); return script.roots.tags.get(id); };
 }
 
 function removeOrRestore(script: NativeScript, collection: Collection, ids: readonly string[], restore: boolean): RegistryPlan {
