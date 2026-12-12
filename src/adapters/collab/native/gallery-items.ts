@@ -123,45 +123,62 @@ function slot(tile: Tile): SourcedGalleryItem<NativeGallerySource> {
 
 const ID = /^[pvlf][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/;
 
-export function readNativeGalleryItems(beat: string, record: Iterable<readonly [string, unknown]>): SourcedGalleryItem<NativeGallerySource>[] | null {
+export function readNativeGalleryItems(beat: string, record: Iterable<readonly [string, unknown]>,
+  projected?: { readonly malformed: () => void }): SourcedGalleryItem<NativeGallerySource>[] | null {
   const seeds = new Map<string, unknown[]>(), annotations = new Map<string, unknown>();
   for (const [key, stored] of record) {
     if (key === NATIVE_GALLERY_KEY) return null;
     if (!key.startsWith("g:")) continue;
     const value = decodeNativeValue(stored)?.value;
-    if (!Array.isArray(value)) return null;
-    if (key.startsWith("g:a:")) {
-      const id = key.slice(4, -2);
-      if (!key.endsWith(":0") || !id.startsWith("p") || !ID.test(id) || annotations.has(id)) return null;
-      annotations.set(id, value);
-    } else {
-      const id = key.slice(2);
-      if (!ID.test(id) || seeds.has(id) || value.length !== 3) return null;
-      seeds.set(id, value);
+    const annotation = key.startsWith("g:a:");
+    const id = annotation ? key.slice(4, -2) : key.slice(2);
+    const target = annotation ? annotations : seeds;
+    if (!ID.test(id) || target.has(id) || !Array.isArray(value) ||
+        (annotation ? !key.endsWith(":0") || !id.startsWith("p") : value.length !== 3)) {
+      if (!projected) return null;
+      projected.malformed();
+      continue;
     }
+    target.set(id, value);
   }
-  const tiles = new Map<string, Tile>();
-  for (const [id, [rank, parent, value]] of seeds) {
-    if (!isValidNativeRank(rank) || (parent !== null && (typeof parent !== "string" || !seeds.has(parent)))) return null;
+  const tiles = new Map<string, Tile>(), roots = new Map<string, string>();
+  function place(id: string, [rank, parent, value]: unknown[]): boolean {
+    if (!isValidNativeRank(rank) || (parent !== null && (typeof parent !== "string" || !ID.test(parent)))) return false;
     const source = { beat, id, rank };
-    const key = parent ?? (id.startsWith("p") || id.startsWith("v") ? id : "");
+    const local = projected && parent ? roots.get(parent) : parent;
+    // why: Undo Join can restore the original picture while a peer's fill survives on a different key.
+    const extra = projected && id.startsWith("p") && local && tiles.get(local)?.picture;
+    const key = extra ? id : local ?? (id.startsWith("p") || id.startsWith("v") ? id : "");
     const tile: Tile = tiles.get(key) ?? { links: [] };
-    tiles.set(key, tile);
-    if (key === id) tile.root = source;
     if (id.startsWith("p")) {
-      if (tile.picture || (parent !== null && !parent.startsWith("v"))) return null;
+      if (tile.picture || (parent !== null && !parent.startsWith("v"))) return false;
       const picture = readPicture(source, value, annotations.get(id));
-      if (!picture) return null;
-      annotations.delete(id);
+      if (!picture) return false;
       tile.picture = picture;
     } else {
       const link = normalizeVideoLink(value);
-      if (!link || link.location || !sameNativeValue(value, link) || !id.startsWith(linkKind(link))) return null;
-      if (parent !== null && (link.poster || !/^[pv]/.test(parent))) return null;
+      if (!link || link.location || !sameNativeValue(value, link) || !id.startsWith(linkKind(link))) return false;
+      if (parent !== null && (link.poster || !/^[pv]/.test(parent))) return false;
       tile.links.push({ source, link });
     }
+    if (key === id) tile.root = source;
+    tiles.set(key, tile);
+    roots.set(id, key);
+    return true;
   }
-  if (annotations.size) return null;
+  // why: a link can target a thumbnail on a video. Only a parent present in this projection supplies a root.
+  for (const kinds of ["v", "p", "lf"]) for (const [id, seed] of seeds) {
+    if (!kinds.includes(id.charAt(0))) continue;
+    if (!place(id, seed)) {
+      if (!projected) return null;
+      projected.malformed();
+    }
+    annotations.delete(id);
+  }
+  if (annotations.size) {
+    if (!projected) return null;
+    projected.malformed();
+  }
   for (const [key, tile] of tiles) if (key && !tile.root) return null;
   const ordered = [...tiles.values()].sort((a, b) => a.root && b.root ? compare(a.root, b.root) : a.root ? 1 : -1);
   return ordered.map(slot);

@@ -1024,6 +1024,11 @@ Reserve the positions of attached pictures and links too. Use the raw gap immedi
 next visible tile, or after the final occupied position for an append.
 Assign distinct ranks inside that gap. For a tied run, keep the first rank and space the remaining
 roots before the next distinct rank in the same transaction, preserving display order and one Undo step.
+When a poster is unlinked, its surviving picture keeps the poster's tie-break ID for display.
+Editing still targets the picture ID. Gallery changes space tied roots in the captured order
+before checking the result. If a folded video's picture came from a later contributor, unlink
+keeps the visible video's rank and binds surviving ordinary links to the picture as needed.
+Filling a links-only cover uses the gap before the next tile.
 Clearing a folded annotation restores the displayed original. Contributors with a different original
 get a new picture revision, leaving the earlier annotations available for Undo. When concurrent video
 additions have different thumbnails, the extra picture is treated as a plain tile from its initial value.
@@ -1048,6 +1053,45 @@ When a links-only tile folds onto a picture, its ordinary links follow that pict
 Split and Unjoin leave ownership unchanged. Undo of Join reverses the transfer, ranks, detachment
 and edge together, subject to ordinary peer conflicts. An unseen addition belongs to its original
 beat and appears once while that beat is a member. Reads keep concurrent overflow intact.
+
+The complete-record decoder requires every parent. A projected row contains only the components
+resolved to its beats. Skip hidden pictures and links before grouping. An unlinked poster can
+still anchor surviving children. Place videos, then pictures, then links so each child can use
+its parent's local tile or stand alone when the parent is elsewhere. Neither case is an error.
+
+Undo Join can restore a video's original picture after a peer fills the vacant thumbnail.
+Keep the original on the video so Undo restores its association. Process picture seeds in
+key order before fills (`g:p…` before `g:t:…`). The first live picture takes the thumbnail
+slot. Each additional picture becomes a plain picture with its own ID, links and edit target.
+The usual rank and ID order and duplicate folding apply. No stored relationship changes on read.
+Replacing a thumbnail with a picture matching an extra can explicitly detach that extra so
+both remain visible. When a fill key already holds an earlier picture, a refill writes a new
+picture seed with the video as parent. This preserves the earlier ID even after a transfer.
+
+Two writes to one annotation revision, parent override, owner override or thumbnail fill use
+the single value exposed by the shared map. Other annotation revisions stay inactive.
+Multiple live ownership candidates follow the resolver below. Missing parents, stale overrides
+after Undo, equal ranks and multiple distinct picture IDs for one video are valid.
+
+The projected reader reports at most one content-free `malformed-gallery` diagnostic per read.
+It skips bad components or ignores invalid overrides, keeps unrelated tiles and writes no repairs.
+These are the storage errors it checks.
+
+- Unknown keys, malformed IDs, reuse of one picture ID for separate seeds or fills, invalid
+  ranks and undecodable or wrongly shaped tuples. Writers mint distinct IDs from the client,
+  clock and ordinal, allocate ranks and encode whole tuples.
+- Impossible parent kinds. Videos have no parent, pictures can belong to videos, and ordinary
+  links and files can belong to pictures or videos. The encoder and parent commands only write these edges.
+- Invalid or noncanonical picture references, names or links, a link with a location or the wrong
+  component kind, or an invalid active annotation (bad reference, identical original and flat image,
+  empty or noncanonical marks). Writers normalize the payload and bind marks to one picture revision.
+- Unknown or incorrectly typed overrides for deletion, rank, duration, parent, picture replacement,
+  annotation revision or thumbnail fill. The commands write each override on its designated kind
+  with its own encoded value. An override alone cannot create a missing seed.
+
+The complete-record decoder still rejects duplicate keys, dangling parents or annotations and
+multiple initial pictures on a single video. Initial encoding emits at most one per slot.
+Mixed formats still fail the format gate.
 
 Removal writes `g:exit` on the retained beat when needed. Each entry pairs an ID with null if the
 beat took that item with it, or with its outbound destination and rank if already transferred.

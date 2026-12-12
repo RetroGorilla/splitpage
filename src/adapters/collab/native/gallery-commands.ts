@@ -11,7 +11,7 @@ import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts
 import type { ImageRef } from "../../../core/document/ports.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryName, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
-import { galleryComponentId, ownedGalleryFields } from "./gallery-ownership.ts";
+import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-ownership.ts";
 import { nativeLiveBeatRecord } from "./record-commands.ts";
 import { copyArgument, copyRecordValue, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -56,9 +56,11 @@ function captureRecord(script: NativeScript, beat: string) {
       script.reader.rowMembers(beat)[0]?.id !== beat) return null;
   const record = nativeLiveBeatRecord(script, beat);
   if (!record || record.has("gallery")) return null;
-  const { fields, records } = ownedGalleryFields(script, beat);
+  const inventory = nativeGalleryInventory(script);
+  const { fields, records } = ownedGalleryFields(script, beat, inventory);
+  const parents = new Map([...records.keys()].map(id => [id, inventory.get(id)?.parent]));
   const versions = new Map([...new Set([record, ...records.values()])].map(source => [source, revision(source)]));
-  return { beat, record, fields, records, versions };
+  return { beat, record, fields, records, versions, parents };
 }
 
 type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles; local: Map<string, VideoLocation | undefined> };
@@ -127,6 +129,45 @@ function named<T extends { readonly name?: string | undefined }>(value: T): T {
   return typeof value.name === "string" ? { ...value, name: nativeGalleryName(value.name) } : value;
 }
 
+function keepLinks(display: Display, tile: Tiles[number], root: string, next: Map<string, unknown>, moving = false) {
+  const parents = new Set([root]);
+  if (moving) for (const source of tile.roots) parents.add(source.id);
+  for (const picture of tile.pictures) {
+    parents.add(picture.id);
+    const parent = display.parents.get(picture.id);
+    if (parent) parents.add(parent);
+  }
+  for (const source of tile.links.flat()) {
+    if (source.id.startsWith("l") && !parents.has(display.parents.get(source.id) ?? "")) next.set("g:p:" + source.id, root);
+  }
+}
+
+function preserveExtras(display: Display, video: Tiles[number], sha: string, next: Map<string, unknown>) {
+  const parents = new Set(video.roots.map(source => source.id));
+  for (const tile of display.tiles) {
+    if (tile.item.imageRef?.sha256 !== sha || tile.item.links?.some(link => link.poster)) continue;
+    for (const picture of tile.pictures) {
+      const parent = display.parents.get(picture.id);
+      if (typeof parent !== "string" || !parents.has(parent)) continue;
+      next.set("g:p:" + picture.id, null);
+      if (!next.has("g:r:" + picture.id)) next.set("g:r:" + picture.id, picture.rank);
+    }
+  }
+}
+
+function fillVideo(script: NativeScript, display: Display, next: Map<string, unknown>, roots: Tiles[number]["roots"],
+  allocate: () => string, ref: unknown, name: string) {
+  let rank: string | null = null;
+  for (const root of roots) {
+    const id = allocate(), key = "g:t:" + root.id;
+    if (display.records.get(root.id)?.has(key)) {
+      // why: a previous fill may now be an independent picture, even on another beat
+      rank = nativeGalleryRank(script.doc, rank ?? galleryGap(script, display.tiles, next).before, null);
+      next.set("g:" + id, encodeNativeValue([rank, root.id, [ref, name]]));
+    } else next.set(key, encodeNativeValue([id, [ref, name]]));
+  }
+}
+
 function mediaPlan(script: NativeScript, display: Display, action: Extract<NativeGalleryAction, { kind: "batch" | "file" }>,
   effects: Effects, locations: ReadonlyMap<string, VideoLocation>, next: Map<string, unknown>,
   append: (input: Record<string, unknown>, fill: boolean, parent?: string) => void, encode: ReturnType<typeof nativeGalleryEncoder>) {
@@ -168,16 +209,17 @@ function mediaPlan(script: NativeScript, display: Display, action: Extract<Nativ
         for (const { id } of tile.roots) next.set("g:u:" + id, poster.duration);
       }
       if (slot.ref && !sameNativeValue(slot.ref, tile.item.imageRef)) {
+        preserveExtras(display, tile, slot.ref.sha256, next);
         for (const picture of tile.pictures) {
           const original = slot.annotation?.imageRef ?? slot.ref;
           next.set("g:v:" + picture.id, encodeNativeValue([revision, [original, slot.name]]));
           if (slot.annotation) next.set(pictureAnnotationKey(next, picture.id), encodeNativeValue([slot.ref, slot.annotation.marks]));
         }
-        if (!tile.pictures.length) for (const root of tile.roots) {
+        if (!tile.pictures.length) fillVideo(script, display, next, tile.roots, () => {
           const id = encode({ imageRef: slot.ref })[0]?.[0].slice(2);
-          if (!id) return null;
-          next.set("g:t:" + root.id, encodeNativeValue([id, [slot.ref, slot.name]]));
-        }
+          if (!id) throw new Error("Missing gallery picture");
+          return id;
+        }, slot.ref, slot.name);
       }
     }
     for (const link of ordinary) {
@@ -232,6 +274,10 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       }
       if (fill) {
         const root = entries.find(([key]) => key.startsWith("g:v")) ?? entries[0];
+        if (root && tiles[1]) {
+          const gap = galleryGap(script, tiles, next, tiles[1].id);
+          next.set("g:r:" + root[0].slice(2), nativeGalleryRank(script.doc, gap.before, gap.after));
+        }
         if (root) for (const source of tiles[0]?.links.flat() ?? []) {
           if (source.id.startsWith("l")) next.set("g:p:" + source.id, root[0].slice(2));
         }
@@ -262,6 +308,12 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     if (target.link === undefined) return null;
     const link = tile.item.links?.[target.link], sources = tile.links[target.link];
     if (!link || !sources || !removeGalleryLink(row, at, videoLinkKey(link))) return null;
+    galleryGap(script, tiles, next);
+    if (link.poster && tile.pictures[0]) {
+      const picture = tile.pictures[0], rank = String(next.get("g:r:" + tile.id) ?? tile.rank);
+      if (next.has("g:r:" + picture.id) || tile.roots.length > 1) next.set("g:r:" + picture.id, rank);
+      if (tile.roots.length > 1) keepLinks(display, tile, picture.id, next);
+    }
     for (const source of sources) hide(source.id);
   } else if (target.link !== undefined) return null;
   else switch (action.kind) {
@@ -274,6 +326,8 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       const to = destination.at;
       if (at === to) return fields;
       if (!moveGallerySlot(row, at, to)) return null;
+      const cover = tiles[0];
+      if (cover?.item.imageRef && (at === 0 || to === 0)) keepLinks(display, cover, cover.id, next, true);
       const rest = tiles.filter(other => other !== tile);
       const gap = galleryGap(script, tiles, next, rest[to]?.id);
       let before = gap.before;
@@ -294,11 +348,21 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       if (rowSlots(row).length < tiles.length) {
         remove();
       } else if (tile.pictures.length) {
+        if (tile.item.links?.some(link => link.poster)) preserveExtras(display, tile, action.ref.sha256, next);
         const revision = mintNativeId(script.doc, "x");
         for (const picture of tile.pictures) next.set("g:v:" + picture.id, encodeNativeValue([revision, [action.ref, name]]));
+      } else if (!tile.item.links?.some(link => link.poster)) {
+        const gap = galleryGap(script, tiles, next, tile.id);
+        const entry = nativeGalleryEncoder(script.doc)({ imageRef: action.ref, imageName: name })[0];
+        if (!entry) return null;
+        const id = entry[0].slice(2);
+        next.set(entry[0], entry[1]);
+        next.set("g:r:" + id, nativeGalleryRank(script.doc, gap.before, gap.after));
+        for (const source of tile.links.flat()) if (source.id.startsWith("l")) next.set("g:p:" + source.id, id);
       } else {
         const id = mintNativeId(script.doc, "p");
-        tile.roots.forEach((root, i) => next.set("g:t:" + root.id, encodeNativeValue([id + "-" + i.toString(36), [action.ref, name]])));
+        let ordinal = 0;
+        fillVideo(script, display, next, tile.roots, () => id + "-" + (ordinal++).toString(36), action.ref, name);
       }
       break;
     }
@@ -323,6 +387,9 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     default: return null;
   }
   if (sameNativeValue(row, fieldsOf(tiles))) return fields;
+  if (action.kind !== "move" && action.kind !== "unlink" && action.kind !== "add" && action.kind !== "video") {
+    galleryGap(script, tiles, next);
+  }
   const proposed = nativeGalleryView(beat, next);
   return proposed && sameNativeValue(row, fieldsOf(proposed)) ? next : null;
 }
@@ -338,11 +405,13 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
   function read(beat: string) {
     const record = captureRecord(script, beat);
     if (!record) return null;
-    const tiles = nativeGalleryView(beat, record.fields);
+    const status: { diagnostic?: "malformed-gallery" } = {};
+    const tiles = nativeGalleryView(beat, record.fields, () => { status.diagnostic = "malformed-gallery"; });
     if (!tiles) return null;
     const local = new Map(tiles.flatMap(tile => tile.links.flat().map(({ id }) => [id, locations.get(id)] as const)));
     const display = { ...record, tiles, local };
     return deepFrozen({
+      ...status,
       append: token({ display, at: -1 }),
       tiles: display.tiles.map((tile, at) => ({
         item: located(tile, locations), target: token({ display, at }),
