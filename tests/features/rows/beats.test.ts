@@ -23,7 +23,7 @@ function rowHtml(id: string): string {
     '<button class="gutter-btn danger"><span class="row-menu-label">Delete</span></button></div>';
 }
 
-function setup() {
+function setup(moving: string | null = null) {
   document.body.innerHTML = '<div id="rows">' + rowHtml("r1") + rowHtml("r2") + "</div>";
   const doc = migrateRows({ title: "Scenes", rows: [
     { id: "r1", visualText: "Picture", audioText: "Words", status: "todo" },
@@ -54,7 +54,7 @@ function setup() {
     undo: { breakCoalescing: () => { calls.push("break"); order.push("break"); } },
     selection: { of: (): TextSpan => { order.push("selection"); return { from: 2, to: 2 }; } },
     placeCaret: (cell, offset) => { calls.push("caret " + cell.getAttribute("data-field") + " " + offset); },
-    rowDrag: { dragging: () => null },
+    rowDrag: { dragging: () => moving },
     deletes: {
       armedId: (area) => armed.get(area) ?? null,
       arm: (area, id, _expired, show) => { armed.set(area, id); show?.(); },
@@ -143,6 +143,33 @@ test("scenes: moving a scene swaps it with its neighbour, and drop markers clear
   assert.equal(document.querySelectorAll(".drop-before, .drop-after").length, 0);
   owner.dispose();
 });
+
+for (const moving of [null, "r1"]) {
+  test(`auto-scroll paints beat markers only during a beat drag (${moving ?? "scene"})`, { timeout: 5000 }, () => {
+    const originalRequest = globalThis.requestAnimationFrame, originalCancel = globalThis.cancelAnimationFrame;
+    const originalScroll = window.scrollBy, originalHit = document.elementFromPoint;
+    const frames = new Map<number, FrameRequestCallback>();
+    let serial = 0;
+    globalThis.requestAnimationFrame = run => { frames.set(++serial, run); return serial; };
+    globalThis.cancelAnimationFrame = id => { frames.delete(id); };
+    window.scrollBy = () => {};
+    const { owner } = setup(moving);
+    document.elementFromPoint = () => document.querySelector('.row[data-id="r2"]');
+    try {
+      owner.updateDragScroll(100, window.innerHeight - 10);
+      const due = Array.from(frames.values());
+      frames.clear();
+      due.forEach(run => run(0));
+      assert.equal(document.querySelectorAll(".drop-before,.drop-after").length, moving ? 1 : 0);
+    } finally {
+      owner.dispose();
+      globalThis.requestAnimationFrame = originalRequest;
+      globalThis.cancelAnimationFrame = originalCancel;
+      window.scrollBy = originalScroll;
+      document.elementFromPoint = originalHit;
+    }
+  });
+}
 
 test("scene media: a gallery change goes through the gallery edit, and a paste place restores the caret only when the cell did not change", () => {
   document.body.innerHTML = '<div class="cell-editable">Words</div>';

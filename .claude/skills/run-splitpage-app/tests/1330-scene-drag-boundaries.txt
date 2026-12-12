@@ -1,0 +1,162 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+viewport 1440 1400
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.ready=async(test)=>{const end=Date.now()+5000;while(!test()){if(Date.now()>end)throw Error('Scene drag condition timed out');await new Promise(r=>setTimeout(r,20))}};window.order=()=>S.read().app.rows.map(r=>r.id).join(',');window.agree=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.native=[];for(const type of ['dragstart','drop'])window.addEventListener(type,e=>native.push({type,trusted:e.isTrusted}),true);window.fixture=()=>({schema:2,title:'Scene boundaries',paragraphsDecided:true,rows:['One','Two','Three','Four'].map((text,i)=>({id:'r'+(i+1),audioText:text,status:'todo'})),sections:[{id:'s1',name:'First',firstSceneId:'r1'},{id:'s2',name:'Middle',firstSceneId:'r2'},{id:'s3',name:'Last',firstSceneId:'r4'}],comments:[]});window.load=async(shared,folded=false)=>{if(S.read().peer)S.leave();await ready(()=>!S.read().peer);const old=F.state();F.openFile(new File([JSON.stringify(fixture())],'boundaries.splitpage'));await ready(()=>F.state()!==old&&F.state().title==='Scene boundaries');if(shared){S.enter();await ready(()=>!!S.read().peer)}document.querySelectorAll('#rows > *').forEach(el=>el.style.marginTop='');for(const button of document.querySelectorAll('#rows .section-fold'))if((button.getAttribute('aria-expanded')==='false')!==folded)button.click();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));native=[];return true};window.point=(sel,edge,offset=0)=>{const r=document.querySelector(sel).getBoundingClientRect();return {x:r.left+r.width/2,y:(edge==='top'?r.top:edge==='bottom'?r.bottom:r.top+r.height/2)+offset}};window.prepare=async(shared,from,selector,edge,offset=0,folded=false,gap=false)=>{await load(shared,folded);if(gap)document.querySelector(selector).style.marginTop='12px';window.source=point('#rows [data-section-id="'+from+'"] .section-grip','center');window.dropAt=point(selector,edge,offset);return true};window.marker=(id,after=false)=>{const all=document.querySelectorAll('.section-drop-before,.section-drop-after');return all.length===1&&(all[0].dataset.sectionId??all[0].dataset.id)===id&&all[0].classList.contains(after?'section-drop-after':'section-drop-before')&&all[0].getBoundingClientRect().width>=document.getElementById('rows').getBoundingClientRect().width&&getComputedStyle(all[0]).boxShadow!=='none'};window.finished=()=>native.some(e=>e.type==='dragstart'&&e.trusted)&&native.some(e=>e.type==='drop'&&e.trusted)&&!document.querySelector('.section-drop-before,.section-drop-after')&&!document.querySelector('#toast-host .toast.warn:not(.is-leaving)');true
+
+eval prepare(false,'s3','#rows [data-section-id="s2"]','top',-2)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s2')
+mouse up dropAt
+wait order()==='r1,r4,r2,r3' && agree()
+expect finished()
+
+eval prepare(false,'s3','#rows [data-section-id="s2"]','bottom',2)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s2')
+mouse up dropAt
+wait order()==='r1,r4,r2,r3' && agree()
+expect finished()
+
+eval prepare(true,'s3','#rows [data-section-id="s2"]','top',-2)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s2')
+mouse up dropAt
+wait order()==='r1,r4,r2,r3' && agree()
+expect finished()
+
+eval prepare(true,'s3','#rows [data-section-id="s2"]','bottom',2)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s2')
+mouse up dropAt
+wait order()==='r1,r4,r2,r3' && agree()
+expect finished()
+
+eval prepare(false,'s3','#rows [data-section-id="s1"]','top',-2)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s1')
+mouse up dropAt
+wait order()==='r4,r1,r2,r3' && agree()
+expect finished()
+
+eval prepare(false,'s1','#rows .row[data-id="r3"]','top',-2,false,true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s3')
+mouse up dropAt
+wait order()==='r2,r3,r1,r4' && agree()
+expect finished()
+
+eval prepare(true,'s1','#rows .row[data-id="r3"]','top',-2,false,true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s3')
+mouse up dropAt
+wait order()==='r2,r3,r1,r4' && agree()
+expect finished()
+
+eval prepare(false,'s1','.add-row-bar','top',3)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('r4',true)
+mouse up dropAt
+wait order()==='r2,r3,r4,r1' && agree()
+expect finished()
+
+eval prepare(true,'s1','.add-row-bar','top',3)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('r4',true)
+mouse up dropAt
+wait order()==='r2,r3,r4,r1' && agree()
+expect finished()
+
+eval prepare(false,'s1','.add-row-bar','top',3,true)
+expect document.querySelectorAll('#rows .row').length===0
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s3',true)
+mouse up dropAt
+wait order()==='r2,r3,r4,r1' && agree()
+expect finished() && document.querySelectorAll('#rows .row').length===0
+
+eval prepare(false,'s3','#rows [data-section-id="s1"]','bottom',-2,true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s1')
+mouse up dropAt
+wait order()==='r4,r1,r2,r3' && agree()
+expect finished() && document.querySelectorAll('#rows .row').length===0
+
+eval prepare(true,'s1','.add-row-bar','top',3,true)
+expect document.querySelectorAll('#rows .row').length===0
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s3',true)
+mouse up dropAt
+wait order()==='r2,r3,r4,r1' && agree()
+expect finished() && document.querySelectorAll('#rows .row').length===0
+
+eval prepare(true,'s3','#rows [data-section-id="s1"]','bottom',-2,true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s1')
+mouse up dropAt
+wait order()==='r4,r1,r2,r3' && agree()
+expect finished() && document.querySelectorAll('#rows .row').length===0
+
+eval prepare(true,'s2','.add-row-bar','bottom',10,true)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s3',true)
+mouse up dropAt
+wait order()==='r1,r4,r2,r3' && agree()
+expect finished() && document.querySelectorAll('#rows .row').length===0
+
+eval prepare(true,'s1','#rows [data-section-id="s2"]','top',-2)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('s2')
+mouse up dropAt
+wait order()==='r1,r2,r3,r4' && agree()
+expect finished()
+
+eval window.matrix=[];window.synthetic=(from,target,y)=>{const dt=new DataTransfer(),grip=document.querySelector('#rows [data-section-id="'+from+'"] .section-grip'),x=target.getBoundingClientRect().left+10,fire=(type,el)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:x,clientY:y}));fire('dragstart',grip);fire('dragover',target);const id=target.dataset.sectionId,correct=marker(id);fire('drop',target);fire('dragend',grip);return correct};true
+eval (async()=>{for(const shared of [false,true])for(const from of ['s1','s2','s3'])for(const to of ['s1','s2','s3'])for(const after of [false,true]){await load(shared);const target=document.querySelector('#rows [data-section-id="'+to+'"]'),r=target.getBoundingClientRect(),correct=synthetic(from,target,after?r.bottom-2:r.top+2),ids=['s1','s2','s3'],expected=from===to?ids:ids.filter(id=>id!==from).toSpliced(ids.filter(id=>id!==from).indexOf(to),0,from),beats={s1:['r1'],s2:['r2','r3'],s3:['r4']};await ready(()=>agree());matrix.push({shared,from,to,after,correct,order:order()===expected.flatMap(id=>beats[id]).join(',')})}return matrix})()
+expect matrix.length===36 && matrix.every(c=>c.correct&&c.order)
+eval S.leave();true
+wait !S.read().peer

@@ -123,6 +123,7 @@ function dragScrollSpeedFor(depthIntoZone: number) {
 }
 
 function updateDropMarkersAtPoint(clientX: number, clientY: number) {
+  if (!(ports as BeatPortUse).rowDrag.dragging()) return;
   const el = document.elementFromPoint(clientX, clientY);
   const row = el && el.closest && el.closest(".row");
   if (!row || row.getAttribute("data-id") === (ports as BeatPortUse).rowDrag.dragging()) return;

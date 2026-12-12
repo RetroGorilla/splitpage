@@ -24,6 +24,13 @@ export interface SceneControlsPorts {
   readonly stopScroll: () => void;
 }
 
+interface SceneDropBoundary {
+  readonly id: string;
+  readonly after: boolean;
+  readonly firstBeatId: string;
+  readonly marker: Element;
+}
+
 export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   readonly hint: (id: string | null, text: string) => void;
   readonly reset: () => void;
@@ -31,6 +38,9 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
 } {
   const doc = window.document, life = createViewLifetime(window);
   let dragging: string | null = null;
+  let dragPoint: { readonly x: number; readonly y: number } | null = null;
+  let sceneDrop: SceneDropBoundary | null = null;
+  let dragFrame: number | null = null;
   let naming: {
     readonly sceneId: string | null;
     readonly beatId: string;
@@ -47,7 +57,12 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   function clearDrop(): void {
     doc.querySelectorAll(".section-drop-before,.section-drop-after").forEach(el => el.classList.remove("section-drop-before", "section-drop-after"));
   }
-  function finishDrag(): void { dragging = null; clearDrop(); ports.stopScroll(); }
+  function finishDrag(): void {
+    dragging = null; dragPoint = null; sceneDrop = null;
+    if (dragFrame !== null) window.cancelAnimationFrame(dragFrame);
+    dragFrame = null;
+    clearDrop(); ports.stopScroll();
+  }
   function liveName(): boolean {
     if (!naming?.line.isConnected || !doc.getElementById("rows")?.contains(naming.line)) return false;
     const state = ports.document.current();
@@ -234,21 +249,64 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       header(id)?.querySelector<HTMLButtonElement>(".section-name")?.focus();
     }
   });
-  function dropTarget(event: DragEvent): { id: string; after: boolean; firstBeatId: string; header: Element } | null {
+  function dropTarget(event: Pick<DragEvent, "target" | "clientY">): SceneDropBoundary | null {
     const target = event.target as Element | null, state = ports.document.current();
     if (!state || !target?.closest) return null;
     const divider = target.closest(".section-header"), row = target.closest(".row[data-id]");
+    if (dragging) {
+      const rows = doc.getElementById("rows"), add = doc.querySelector(".add-row-bar");
+      if (!rows || (!rows.contains(target) && !add?.contains(target) && target !== rows.parentElement)) return null;
+      if (divider?.getAttribute("data-section-id") === "") return null;
+      const boundaries: SceneDropBoundary[] = sceneGroups(state).flatMap(group => {
+        const shown = header(group.scene.id);
+        return shown && rows.contains(shown) ? [{
+          id: group.scene.id, firstBeatId: sceneFirstBeatId(group.scene), after: false, marker: shown
+        }] : [];
+      });
+      if (divider) return boundaries.find(boundary => boundary.marker === divider) ?? null;
+      const last = boundaries.at(-1), end = rows.lastElementChild;
+      if (!last || !end) return null;
+      const scriptEnd = { ...last, after: true, marker: end };
+      if (add?.contains(target)) return scriptEnd;
+      const first = rows.firstElementChild;
+      if (!first || event.clientY < first.getBoundingClientRect().top - (parseFloat(window.getComputedStyle(first).marginTop) || 0)) return null;
+      boundaries.push(scriptEnd);
+      let nearest = null, distance = Infinity;
+      for (const boundary of boundaries) {
+        const bounds = boundary.marker.getBoundingClientRect();
+        if (bounds.height <= 0 || !Number.isFinite(bounds.top) || !Number.isFinite(bounds.bottom)) continue;
+        const delta = Math.abs(event.clientY - (boundary.after ? bounds.bottom : bounds.top));
+        if (delta < distance) { nearest = boundary; distance = delta; }
+      }
+      return nearest;
+    }
     if (divider?.getAttribute("data-section-id") === "") {
       const automatic = ports.document.numbering().scenes.find(scene => scene.id === null);
       const first = automatic && state.rows[automatic.start];
-      return first && !dragging ? { id: "", firstBeatId: first.id, after: false, header: divider } : null;
+      return first ? { id: "", firstBeatId: first.id, after: false, marker: divider } : null;
     }
     const id = divider?.getAttribute("data-section-id") ?? (row && sceneForBeat(state, row.getAttribute("data-id") ?? "")?.id);
     const group = id && sceneGroups(state).find(item => item.scene.id === id);
     const shown = id && header(id);
     if (!group || !shown) return null;
     const bounds = (divider ?? row ?? shown).getBoundingClientRect();
-    return { id: group.scene.id, firstBeatId: sceneFirstBeatId(group.scene), after: event.clientY > bounds.top + bounds.height / 2, header: shown };
+    return { id: group.scene.id, firstBeatId: sceneFirstBeatId(group.scene), after: event.clientY > bounds.top + bounds.height / 2, marker: shown };
+  }
+  function updateSceneDrop(target: EventTarget | null): boolean {
+    clearDrop();
+    sceneDrop = dragPoint && ports.edits.allowed() ? dropTarget({ target, clientY: dragPoint.y }) : null;
+    if (!sceneDrop) { ports.stopScroll(); return false; }
+    sceneDrop.marker.classList.add(sceneDrop.after ? "section-drop-after" : "section-drop-before");
+    return true;
+  }
+  function scheduleDragFrame(): void {
+    if (dragFrame !== null || !dragging || !dragPoint || typeof window.requestAnimationFrame !== "function") return;
+    dragFrame = window.requestAnimationFrame(() => {
+      dragFrame = null;
+      if (!dragging || !dragPoint) return;
+      updateSceneDrop(doc.elementFromPoint(dragPoint.x, dragPoint.y));
+      scheduleDragFrame();
+    });
   }
   life.listen(doc, "dragstart", event => {
     if (!(event.target instanceof Element)) return;
@@ -256,6 +314,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     if (!grip) return;
     if (!ports.edits.allowed()) { event.preventDefault(); return; }
     dragging = grip.closest(".section-header")?.getAttribute("data-section-id") ?? null;
+    dragPoint = null; sceneDrop = null;
     const drag = event as unknown as DragEvent;
     if (drag.dataTransfer && dragging) {
       drag.dataTransfer.effectAllowed = "move";
@@ -265,20 +324,37 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   }, true);
   life.listen(doc, "dragover", event => {
     const drag = event as unknown as DragEvent;
+    if (dragging) {
+      dragPoint = { x: drag.clientX, y: drag.clientY };
+      if (updateSceneDrop(event.target)) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        ports.scroll(drag.clientX, drag.clientY);
+      }
+      scheduleDragFrame();
+      return;
+    }
     const target = dropTarget(drag);
-    const beatOverHeader = !!ports.drag.dragging() && !!event.target.closest(".section-header");
-    if ((!dragging && !beatOverHeader) || !target || !ports.edits.allowed()) return;
-    event.preventDefault(); event.stopImmediatePropagation();
+    const beatOverHeader = !!ports.drag.dragging() && !!(event.target as Element | null)?.closest?.(".section-header");
+    if (!beatOverHeader) return;
     clearDrop();
-    target.header.classList.add(dragging && target.after ? "section-drop-after" : "section-drop-before");
+    if (!target || !ports.edits.allowed()) { ports.stopScroll(); return; }
+    event.preventDefault(); event.stopImmediatePropagation();
+    target.marker.classList.add("section-drop-before");
     ports.scroll(drag.clientX, drag.clientY);
   }, true);
   life.listen(doc, "drop", event => {
+    if (dragging) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (sceneDrop?.marker.isConnected && ports.edits.allowed()) {
+        ports.edits.run(moveSceneCommand(dragging, sceneDrop.id, sceneDrop.after));
+      }
+      ports.drag.end(); finishDrag();
+      return;
+    }
     const target = dropTarget(event as unknown as DragEvent), beat = ports.drag.dragging();
-    if ((!dragging && !(beat && event.target.closest(".section-header"))) || !target || !ports.edits.allowed()) return;
+    if (!(beat && (event.target as Element | null)?.closest?.(".section-header")) || !target || !ports.edits.allowed()) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    if (dragging) ports.edits.run(moveSceneCommand(dragging, target.id, target.after));
-    else if (beat) ports.edits.run(moveBeatCommand(beat, target.firstBeatId, false, target.id));
+    ports.edits.run(moveBeatCommand(beat, target.firstBeatId, false, target.id));
     ports.drag.end(); finishDrag();
   }, true);
   life.listen(doc, "dragend", finishDrag, true);
