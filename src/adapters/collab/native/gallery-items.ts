@@ -15,6 +15,7 @@ export interface NativeGallerySource {
   readonly id: string;
   readonly rank: string;
   readonly annotationKey?: string;
+  readonly anchor?: string;
 }
 
 function linkKind(link: VideoLink): string {
@@ -90,7 +91,7 @@ interface Tile {
   links: Link[];
 }
 
-function readPicture(source: NativeGallerySource, value: unknown, annotation: unknown): Picture | null {
+function readPicture(source: NativeGallerySource, value: unknown, annotation: unknown, replaced: boolean): Picture | null {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const [original, name] = value as unknown[];
   const imageRef = normalizeImageRef(original);
@@ -100,7 +101,9 @@ function readPicture(source: NativeGallerySource, value: unknown, annotation: un
   if (!Array.isArray(annotation) || annotation.length !== 2) return null;
   const [flat, rawMarks] = annotation as unknown[];
   const shown = normalizeImageRef(flat), marks = normalizeMarks(rawMarks);
-  if (!shown || !sameNativeValue(shown, flat) || shown.sha256 === imageRef.sha256 || !marks.length || !sameNativeValue(marks, rawMarks)) return null;
+  // why: a later video drop can restore the original pixels while the standalone helper retains the marks
+  if (!shown || !sameNativeValue(shown, flat) || (!replaced && shown.sha256 === imageRef.sha256) ||
+      !marks.length || !sameNativeValue(marks, rawMarks)) return null;
   return {
     source: { ...source, annotationKey: "g:a:" + source.id + ":0" },
     item: { ...item, imageRef: shown, annotation: { imageRef, marks } }
@@ -124,7 +127,7 @@ function slot(tile: Tile): SourcedGalleryItem<NativeGallerySource> {
 const ID = /^[pvlf][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/;
 
 export function readNativeGalleryItems(beat: string, record: Iterable<readonly [string, unknown]>,
-  projected?: { readonly malformed: () => void }): SourcedGalleryItem<NativeGallerySource>[] | null {
+  projected?: { readonly malformed: () => void; readonly fields: ReadonlyMap<string, unknown> }): SourcedGalleryItem<NativeGallerySource>[] | null {
   const seeds = new Map<string, unknown[]>(), annotations = new Map<string, unknown>();
   for (const [key, stored] of record) {
     if (key === NATIVE_GALLERY_KEY) return null;
@@ -152,7 +155,7 @@ export function readNativeGalleryItems(beat: string, record: Iterable<readonly [
     const tile: Tile = tiles.get(key) ?? { links: [] };
     if (id.startsWith("p")) {
       if (tile.picture || (parent !== null && !parent.startsWith("v"))) return false;
-      const picture = readPicture(source, value, annotations.get(id));
+      const picture = readPicture(source, value, annotations.get(id), !!projected?.fields.has("g:v:" + id));
       if (!picture) return false;
       tile.picture = picture;
     } else {

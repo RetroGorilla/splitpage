@@ -1027,8 +1027,13 @@ roots before the next distinct rank in the same transaction, preserving display 
 When a poster is unlinked, its surviving picture keeps the poster's tie-break ID for display.
 Editing still targets the picture ID. Gallery changes space tied roots in the captured order
 before checking the result. If a folded video's picture came from a later contributor, unlink
-keeps the visible video's rank and binds surviving ordinary links to the picture as needed.
-Filling a links-only cover uses the gap before the next tile.
+keeps the visible video's position and binds surviving ordinary links to the picture as needed.
+If the picture folds into an earlier plain tile, place its sources after that tile's contributors.
+The first nonempty name or annotation can come from a contributor beyond the video in storage.
+Filling a links-only cover uses the gap before the next tile. Each ordinary link source records
+its local picture or poster anchor in the captured view. A parent on another beat cannot anchor
+it here. When moving the cover or unlinking a poster would leave a link behind, bind the
+ordinary links together in their displayed order around the poster. Files still follow the cover.
 Clearing a folded annotation restores the displayed original. Contributors with a different original
 get a new picture revision, leaving the earlier annotations available for Undo. When concurrent video
 additions have different thumbnails, the extra picture is treated as a plain tile from its initial value.
@@ -1064,8 +1069,12 @@ Keep the original on the video so Undo restores its association. Process picture
 key order before fills (`g:p…` before `g:t:…`). The first live picture takes the thumbnail
 slot. Each additional picture becomes a plain picture with its own ID, links and edit target.
 The usual rank and ID order and duplicate folding apply. No stored relationship changes on read.
-Replacing a thumbnail with a picture matching an extra can explicitly detach that extra so
-both remain visible. When a fill key already holds an earlier picture, a refill writes a new
+Removing a video pins surviving extras at their displayed ranks without severing ownership.
+Separate contributors when either their initial or their current pictures differ, so a plain
+picture's name cannot migrate to a sibling video. Making the thumbnail match an extra can detach it so
+both remain visible. When the extra inherits its owner through that parent and would fall back
+elsewhere, detachment records the resolved owner in the same transaction. Join uses the same rule.
+When a fill key already holds an earlier picture, a refill writes a new
 picture seed with the video as parent. This preserves the earlier ID even after a transfer.
 
 Two writes to one annotation revision, parent override, owner override or thumbnail fill use
@@ -1083,8 +1092,9 @@ These are the storage errors it checks.
 - Impossible parent kinds. Videos have no parent, pictures can belong to videos, and ordinary
   links and files can belong to pictures or videos. The encoder and parent commands only write these edges.
 - Invalid or noncanonical picture references, names or links, a link with a location or the wrong
-  component kind, or an invalid active annotation (bad reference, identical original and flat image,
-  empty or noncanonical marks). Writers normalize the payload and bind marks to one picture revision.
+  component kind, or an invalid active annotation (bad reference, identical initial original and flat
+  image, empty or noncanonical marks). Writers normalize the payload and bind marks to one picture
+  revision. A replacement can restore the original pixels and retain the marks on a repeated video drop.
 - Unknown or incorrectly typed overrides for deletion, rank, duration, parent, picture replacement,
   annotation revision or thumbnail fill. The commands write each override on its designated kind
   with its own encoded value. An override alone cannot create a missing seed.

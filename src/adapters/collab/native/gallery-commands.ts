@@ -11,7 +11,7 @@ import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts
 import type { ImageRef } from "../../../core/document/ports.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryName, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
-import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-ownership.ts";
+import { detachGalleryPicture, galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-ownership.ts";
 import { nativeLiveBeatRecord } from "./record-commands.ts";
 import { copyArgument, copyRecordValue, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -58,9 +58,9 @@ function captureRecord(script: NativeScript, beat: string) {
   if (!record || record.has("gallery")) return null;
   const inventory = nativeGalleryInventory(script);
   const { fields, records } = ownedGalleryFields(script, beat, inventory);
-  const parents = new Map([...records.keys()].map(id => [id, inventory.get(id)?.parent]));
+  const components = new Map([...records.keys()].map(id => [id, inventory.get(id)]));
   const versions = new Map([...new Set([record, ...records.values()])].map(source => [source, revision(source)]));
-  return { beat, record, fields, records, versions, parents };
+  return { beat, record, fields, records, versions, components };
 }
 
 type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles; local: Map<string, VideoLocation | undefined> };
@@ -129,27 +129,29 @@ function named<T extends { readonly name?: string | undefined }>(value: T): T {
   return typeof value.name === "string" ? { ...value, name: nativeGalleryName(value.name) } : value;
 }
 
-function keepLinks(display: Display, tile: Tiles[number], root: string, next: Map<string, unknown>, moving = false) {
-  const parents = new Set([root]);
-  if (moving) for (const source of tile.roots) parents.add(source.id);
-  for (const picture of tile.pictures) {
-    parents.add(picture.id);
-    const parent = display.parents.get(picture.id);
-    if (parent) parents.add(parent);
-  }
+function keepLinks(script: NativeScript, tile: Tiles[number], root: string, next: Map<string, unknown>, moving = false) {
+  const ordinary = tile.links.flat().filter(source => source.id.startsWith("l"));
+  if (ordinary.every(source => source.anchor && (moving || source.anchor.startsWith("p")))) return;
+  // why: rebinding only the loose links can reverse their order relative to the links already on the tile
+  const poster = moving ? tile.links.flat().find(source => source.id === root) : undefined;
+  let last: string | null = null;
+  let right = poster?.rank ?? null;
   for (const source of tile.links.flat()) {
-    if (source.id.startsWith("l") && !parents.has(display.parents.get(source.id) ?? "")) next.set("g:p:" + source.id, root);
+    if (poster === source) { last = source.rank; right = null; }
+    if (!source.id.startsWith("l")) continue;
+    last = nativeGalleryRank(script.doc, last, right);
+    next.set("g:p:" + source.id, encodeNativeValue([root, last]));
   }
 }
 
-function preserveExtras(display: Display, video: Tiles[number], sha: string, next: Map<string, unknown>) {
+function preserveExtras(display: Display, video: Tiles[number], sha: string | undefined, next: Map<string, unknown>) {
   const parents = new Set(video.roots.map(source => source.id));
   for (const tile of display.tiles) {
-    if (tile.item.imageRef?.sha256 !== sha || tile.item.links?.some(link => link.poster)) continue;
+    if ((sha && tile.item.imageRef?.sha256 !== sha) || tile.item.links?.some(link => link.poster)) continue;
     for (const picture of tile.pictures) {
-      const parent = display.parents.get(picture.id);
-      if (typeof parent !== "string" || !parents.has(parent)) continue;
-      next.set("g:p:" + picture.id, null);
+      const parent = display.components.get(picture.id)?.parent;
+      if (!parent || !parents.has(parent)) continue;
+      if (sha) next.set("g:p:" + picture.id, null);
       if (!next.has("g:r:" + picture.id)) next.set("g:r:" + picture.id, picture.rank);
     }
   }
@@ -246,6 +248,7 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
   const hide = (id: string) => next.set("g:d:" + id, id.startsWith("v") ? group : true);
   function remove() {
     if (!tile) return;
+    if (tile.item.links?.some(link => link.poster)) preserveExtras(display, tile, undefined, next);
     for (const source of tile.pictures) hide(source.id);
     for (const source of tile.links.flat()) {
       if (!source.id.startsWith("f") || !tile.item.imageRef && !tile.item.links?.some(link => link.poster)) hide(source.id);
@@ -308,12 +311,19 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     if (target.link === undefined) return null;
     const link = tile.item.links?.[target.link], sources = tile.links[target.link];
     if (!link || !sources || !removeGalleryLink(row, at, videoLinkKey(link))) return null;
-    galleryGap(script, tiles, next);
     if (link.poster && tile.pictures[0]) {
-      const picture = tile.pictures[0], rank = String(next.get("g:r:" + tile.id) ?? tile.rank);
-      if (next.has("g:r:" + picture.id) || tile.roots.length > 1) next.set("g:r:" + picture.id, rank);
-      if (tile.roots.length > 1) keepLinks(display, tile, picture.id, next);
-    }
+      // why: the earlier plain tile's name and marks can come from contributors beyond the video in storage
+      const mergesBack = tiles.slice(0, at).some(other => other.item.imageRef?.sha256 === tile.item.imageRef?.sha256 &&
+        !other.item.links?.some(candidate => candidate.poster));
+      const gap = galleryGap(script, tiles, next, mergesBack ? undefined : tile.id);
+      let before = gap.before;
+      for (const picture of tile.pictures) {
+        if (!mergesBack && tile.roots.length === 1 && !next.has("g:r:" + picture.id)) continue;
+        before = nativeGalleryRank(script.doc, before, gap.after);
+        next.set("g:r:" + picture.id, before);
+      }
+      if (tile.roots.length > 1) keepLinks(script, tile, tile.pictures[0].id, next);
+    } else galleryGap(script, tiles, next);
     for (const source of sources) hide(source.id);
   } else if (target.link !== undefined) return null;
   else switch (action.kind) {
@@ -327,7 +337,8 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       if (at === to) return fields;
       if (!moveGallerySlot(row, at, to)) return null;
       const cover = tiles[0];
-      if (cover?.item.imageRef && (at === 0 || to === 0)) keepLinks(display, cover, cover.id, next, true);
+      if (cover && (cover.item.imageRef || cover.item.links?.some(link => link.poster)) &&
+          (at === 0 || to === 0)) keepLinks(script, cover, cover.id, next, true);
       const rest = tiles.filter(other => other !== tile);
       const gap = galleryGap(script, tiles, next, rest[to]?.id);
       let before = gap.before;
@@ -439,7 +450,11 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       if (next === fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
       for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);
-      for (const [key, value] of next) if (fields.get(key) !== value) source(key).set(key, value);
+      for (const [key, value] of next) if (fields.get(key) !== value) {
+        const picture = key.startsWith("g:p:") && value === null && target.display.components.get(key.slice(4));
+        if (picture) detachGalleryPicture(key.slice(4), picture);
+        else source(key).set(key, value);
+      }
       return RECORD_WRITTEN;
     }, input => !["remove", "unlink", "clear", "location"].includes(input?.action.kind ?? ""));
     if (result.kind === "written") undo.stopCapturing();

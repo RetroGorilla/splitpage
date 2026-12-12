@@ -8,6 +8,7 @@ import type { NativeScript } from "./script.ts";
 import { decodeNativeValue, encodeNativeValue } from "./values.ts";
 
 interface Component {
+  readonly inherited?: boolean;
   readonly birth: string;
   readonly record: Y.Map<unknown>;
   readonly parent: string | null;
@@ -53,16 +54,20 @@ function resolveOwners(items: ReadonlyMap<string, StoredComponent>, live: Readon
     const { override, ...item } = stored;
     visiting.add(id);
     let target: Destination | undefined;
+    let inherited = false;
     if (!removed.has(id)) {
       target = destination(id, item.owner, item.rank);
       if (!target && item.parent) {
         const parent = resolve(item.parent);
-        if (parent?.owner) target = { owner: parent.owner, rank: item.rank };
+        if (parent?.owner) {
+          target = { owner: parent.owner, rank: item.rank };
+          inherited = item.previous !== parent.owner;
+        }
       }
       target ??= destination(id, item.previous, item.rank) ?? destination(id, item.birth, item.rank);
     }
     visiting.delete(id);
-    const result = { ...item, owner: target?.owner ?? null, rank: override ?? target?.rank ?? item.rank };
+    const result = { ...item, inherited, owner: target?.owner ?? null, rank: override ?? target?.rank ?? item.rank };
     resolved.set(id, result);
     return result;
   }
@@ -175,7 +180,7 @@ function joinPlan(script: NativeScript, upper: string, lower: string) {
           carried.add(parent);
           writes.push(() => anchor.record.set("g:o:" + parent, encodeNativeValue([head, anchor.owner, anchor.rank])));
         }
-      } else if (!poster && id.startsWith("p") && parent) writes.push(() => record.set("g:p:" + id, null));
+      } else if (!poster && id.startsWith("p") && parent) writes.push(() => detachGalleryPicture(id, item));
       if (root && id.startsWith("l") && loose.has(id)) {
         // why: an appended link follows the existing links even after the tile moves to a different rank
         lastLink = nativeGalleryRank(script.doc, lastLink, null);
@@ -190,6 +195,12 @@ function joinPlan(script: NativeScript, upper: string, lower: string) {
     }
   }
   return () => { for (const write of writes) write(); };
+}
+
+export function detachGalleryPicture(id: string, item: Component) {
+  // why: the parent can be the only route to the visible beat for a thumbnail born elsewhere
+  if (item.inherited) item.record.set("g:o:" + id, encodeNativeValue([item.owner, item.previous, item.rank]));
+  item.record.set("g:p:" + id, null);
 }
 
 function removalPlan(script: NativeScript, beat: string) {

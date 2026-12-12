@@ -4,52 +4,19 @@ import * as Y from "yjs";
 import { nativeGalleryEncoder } from "../../../../src/adapters/collab/native/gallery-items.ts";
 import { nativeGalleryInventory, ownedGalleryFields, withNativeGalleryOwnership } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
 import { nativeGalleryView } from "../../../../src/adapters/collab/native/gallery-view.ts";
-import { openNativeGalleryCommands } from "../../../../src/adapters/collab/native/gallery-commands.ts";
+import { open, ownershipSnapshot, seed } from "./gallery-harness.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { applyNativeWriterEdit } from "../../../../src/adapters/collab/native/writer-edit.ts";
 import { addGalleryFile, bundleVideoLinks, GALLERY_JOIN_REFUSALS } from "../../../../src/core/document/gallery.ts";
 import { attachToGallery } from "../../../../src/application/commands/clipboard.ts";
 import { projectSharedGalleryFields } from "../../../../src/core/collab/projection/fields.ts";
-import { convertedScript, joinedScript } from "./helpers.ts";
-import { join, remove, structureScript, unjoin } from "./structure-harness.ts";
+import { joinedScript } from "./helpers.ts";
+import { join, remove } from "./structure-harness.ts";
 
 const image = (n: number) => ({ sha256: n.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
 const picture = (n: number) => ({ imageRef: image(n) });
 const written = { kind: "written" };
-
-function seed(...rows: Record<string, unknown>[]) {
-  const ids = rows.map((_, i) => String.fromCharCode(65 + i));
-  const script = convertedScript(structureScript(Object.fromEntries(ids.map(id => [id, id]))));
-  script.roots.meta.set("format", 2);
-  const encode = nativeGalleryEncoder(script.doc);
-  for (const [i, id] of ids.entries()) {
-    const record = script.roots.beats.get(id);
-    assert.ok(record);
-    record.delete("gallery");
-    for (const [key, value] of encode(rows[i] ?? {})) record.set(key, value);
-  }
-  return script;
-}
-
-function open(initial: NativeScript, client: number) {
-  const script = withNativeGalleryOwnership(joinedScript(initial, client));
-  const undo = openNativeUndo(script);
-  const gallery = openNativeGalleryCommands(script, undo);
-  function view(id: string) {
-    const result = gallery.read(id);
-    assert.ok(result);
-    return result;
-  }
-  return {
-    script, undo, view, edit: gallery.edit,
-    items: (id: string) => view(id).tiles.map(tile => tile.item),
-    join(lower = "B", upper = "A") { undo.stopCapturing(); join(script, lower, upper); undo.stopCapturing(); },
-    split(lower = "B") { undo.stopCapturing(); unjoin(script, lower); undo.stopCapturing(); },
-    close() { undo.destroy(); script.doc.destroy(); }
-  };
-}
 
 type Copy = ReturnType<typeof open>;
 
@@ -613,41 +580,6 @@ test("a reparented ordinary link follows existing links before and after a move"
   assert.deepEqual(a.items("A"), [picture(3), linked]);
 });
 
-function ownershipSnapshot(script: NativeScript) {
-  const items = nativeGalleryInventory(script), removed = new Set<string>(), destinations = new Set<string>();
-  const seen = new Map<string, string>();
-  for (const [id, record] of script.roots.beats) {
-    for (const [key, value] of record) {
-      if (/^g:[pvlf][^:]+$/.test(key)) assert.ok(items.has(key.slice(2)), key);
-      if (key.startsWith("g:t:")) assert.ok(items.has((JSON.parse(String(value)) as [string, unknown])[0]), key);
-    }
-    if (script.reader.rowMembers(id).length) continue;
-    const exits = JSON.parse(String(record.get("g:exit") ?? "[]")) as [string, string | null][];
-    for (const [key, owner] of exits) {
-      if (owner === null) removed.add(key);
-      else if (script.reader.rowMembers(owner).length) destinations.add(key);
-    }
-  }
-  const rows = script.reader.rows().map(({ id }) => {
-    const tiles = nativeGalleryView(id, ownedGalleryFields(script, id, items).fields);
-    assert.ok(tiles);
-    for (const tile of tiles) for (const source of [...tile.pictures, ...tile.links.flat()]) {
-      assert.ok(!seen.has(source.id), "duplicate " + source.id);
-      seen.set(source.id, id);
-    }
-    return [id, tiles.map(tile => tile.item)];
-  });
-  const owners = [...items].map(([id, item]) => {
-    if (removed.has(id) || item.record.has("g:d:" + id)) assert.ok(!seen.has(id), id);
-    else if (item.owner || destinations.has(id) || [item.birth, item.previous].some(beat => script.reader.rowMembers(beat).length)) {
-      assert.ok(item.owner && seen.has(id), "missing " + id);
-      assert.equal(seen.get(id), script.reader.rowMembers(item.owner)[0]?.id);
-    }
-    return [id, item.owner];
-  });
-  return { rows, owners: owners.sort() };
-}
-
 function* permutations<T>(values: T[]): Generator<T[]> {
   if (!values.length) yield [];
   for (const [i, value] of values.entries()) {
@@ -1116,6 +1048,16 @@ for (const [left, right] of [[4, 9], [9, 4]] as const) {
       assert.equal(b.undo.undo().kind, "written");
       sync(a, b);
       assert.deepEqual(a.items("B"), [picture(3), { ...picture(2), links: [poster] }]);
+      assert.equal(a.edit(a.view("B").append, { kind: "add", pictures: [{ ref: image(6), name: "" }] }).kind, "written");
+      const [, middle, last] = a.view("B").tiles;
+      assert.ok(middle && last);
+      assert.deepEqual(a.edit(last.target, { kind: "move", to: middle.target }), written);
+      sync(a, b);
+      const movedVideo = b.view("B").tiles[2];
+      assert.ok(movedVideo?.item.links?.[0]?.poster);
+      assert.deepEqual(b.edit(movedVideo.target, { kind: "remove" }), written);
+      sync(a, b);
+      assert.deepEqual(a.items("B"), [picture(3), picture(6)]);
     } finally { a.close(); b.close(); initial.doc.destroy(); }
   });
 }
@@ -1170,6 +1112,62 @@ test("replace fills a file-only cover with a picture of its own", () => {
     assert.deepEqual(a.items("A"), [{ ...picture(1), name: "pic", links: [file] }]);
     assert.equal(a.view("A").diagnostic, undefined);
   } finally { a.close(); initial.doc.destroy(); }
+});
+
+for (const [left, right] of [[4, 9], [9, 4]] as const) {
+  test("remove leaves every equal-rank extra in place " + left, () => {
+    const initial = seed({}), record = initial.roots.beats.get("A");
+    assert.ok(record);
+    record.set("g:v1-1-0", JSON.stringify(["V", null, poster]));
+    for (const n of [1, 2, 3]) record.set("g:p" + n + "-1-0", JSON.stringify(["V", "v1-1-0", [image(n), ""]]));
+    const a = open(initial, left), b = open(initial, right);
+    try {
+      const video = a.view("A").tiles[2];
+      assert.ok(video?.item.links?.[0]?.poster);
+      assert.deepEqual(a.edit(video.target, { kind: "remove" }), written);
+      sync(a, b);
+      assert.deepEqual(b.items("A"), [picture(2), picture(3)]);
+    } finally { a.close(); b.close(); initial.doc.destroy(); }
+  });
+
+  test("move binds a loose link even when it and the cover name the same remote parent " + left, () => {
+    const initial = seed({ ...picture(1), imageLinks: [link(1)], moreImages: [picture(2)] }, { imageLinks: [poster] });
+    const record = initial.roots.beats.get("A");
+    const video = [...nativeGalleryInventory(initial).keys()].find(id => id.startsWith("v"));
+    assert.ok(record && video);
+    for (const [key, value] of record) {
+      if (!/^g:[pl]/.test(key)) continue;
+      const [rank, , payload] = JSON.parse(String(value)) as [string, unknown, unknown];
+      if (key.startsWith("g:p") && !String(value).includes(image(1).sha256)) continue;
+      record.set(key, JSON.stringify([rank, video, payload]));
+      record.set("g:o:" + key.slice(2), JSON.stringify(["A", "B", rank]));
+    }
+    const a = open(initial, left), b = open(initial, right);
+    try {
+      const [cover, other] = a.view("A").tiles;
+      assert.ok(cover && other);
+      assert.deepEqual(a.edit(cover.target, { kind: "move", to: other.target }), written);
+      sync(a, b);
+      assert.deepEqual(b.items("A"), [picture(2), { ...picture(1), links: [link(1)] }]);
+      assert.deepEqual(b.items("B"), [{ links: [poster] }]);
+    } finally { a.close(); b.close(); initial.doc.destroy(); }
+  });
+}
+
+test("dropping an annotated video's original pixels preserves the standalone marks", () => {
+  const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
+  const initial = seed({ ...picture(1), imageAnnotation: { imageRef: image(2), marks }, imageLinks: [{ ...clip, poster: true }] });
+  const a = open(initial, 4), b = open(initial, 9);
+  try {
+    const row = structuredClone(localRow(a));
+    const attachments = [{ ...drop[2], poster: image(2) }];
+    const report = attachToGallery(row, attachments);
+    assert.deepEqual(a.edit(a.view("A").append, { kind: "batch", attachments }), { ...written, report });
+    assert.deepEqual(localRow(a), row);
+    converge(a, b);
+    assert.equal(b.view("A").diagnostic, undefined);
+    assert.deepEqual(b.items("A")[0]?.annotation?.marks, marks);
+  } finally { a.close(); b.close(); initial.doc.destroy(); }
 });
 
 test("projected gallery uses only local ancestors and ignores hidden malformed children", () => {
