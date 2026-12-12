@@ -34,7 +34,8 @@ import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCompositionC
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome } from "./undo-commands.ts";
-import { NATIVE_FORMAT_VERSION } from "./roots.ts";
+import { withNativeGalleryOwnership } from "./gallery-ownership.ts";
+import { readableNativeFormat } from "./roots.ts";
 import { nativeCellView, nativeStoredOffset } from "./inline.ts";
 import type { PresenceLocation, PresencePoint } from "../../../application/collaboration/presence.ts";
 
@@ -152,9 +153,9 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   );
   const doc = script.doc;
   let reportedSize: NativeSessionSize = size.state;
-  const writing = { ...script, sizeRefusal };
-  const adding = { ...script, sizeRefusal: () => sizeRefusal(true) };
-  const compoundWriting = { ...writing, closed: () => closing !== null || script.closed() };
+  const writing = withNativeGalleryOwnership({ ...script, sizeRefusal });
+  const adding = withNativeGalleryOwnership({ ...script, sizeRefusal: () => sizeRefusal(true) });
+  const compoundWriting = withNativeGalleryOwnership({ ...writing, closed: () => closing !== null || script.closed() });
 
   function schedule(): void {
     if (scheduled) return;
@@ -632,7 +633,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
         dispose
       };
     },
-    isStoredScript: () => script.roots.meta.get("format") === NATIVE_FORMAT_VERSION
+    isStoredScript: () => readableNativeFormat(script.roots.meta.get("format"))
       && script.roots.meta.get("title") instanceof Y.Text && script.roots.births.size > 0
       && !!script.reader.document().docId && !script.reader.problems().some(({ kind }) =>
         ["bad-value", "bad-key", "no-text", "no-segment", "no-order", "unknown-embed"].includes(kind)),

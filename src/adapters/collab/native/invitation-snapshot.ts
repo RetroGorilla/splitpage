@@ -26,6 +26,7 @@ async function captureInvitation(url: string, script: string, token: string, inc
   const relay = new URL(url);
   relay.searchParams.set("wire", "1");
   relay.searchParams.set("schema", "1");
+  relay.searchParams.set("gallery", "read");
   relay.searchParams.set(COLLABORATION_ROLES_QUERY, "1");
   if (includeRestore) relay.searchParams.set(HISTORY_RESTORE_QUERY, "1");
 

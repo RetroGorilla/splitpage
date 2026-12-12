@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import { cellLength } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
+import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { planNativeFlowMark } from "./format-commands.ts";
 import type { NativePlainMark } from "./format-commands.ts";
@@ -63,6 +64,7 @@ function joinedSuffix(script: NativeScript, id: string, from: number, to: number
 function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp) {
   const encoded = encodeNativeEditStamp(stamp);
   if (!encoded) return null;
+  const encodeGallery = script.galleryOwnership ? nativeGalleryEncoder(script.doc) : undefined;
   const { roots, reader } = script, writes: (() => void)[] = [];
   const additions = new Map<string, NativeWriterEdit["create"][number]>(), boundaries = new Set<string>();
   const rankedBoundaries = new Set<string>();
@@ -321,7 +323,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (rank === undefined ? !parent : !isValidNativeRank(rank)) return null;
     const audio = prepareNativeRuns(row.narration), visual = prepareNativeRuns(row.visual);
     if (!audio || !visual) return null;
-    const entries = heading ? [] : nativeBeatEntries(row.fields);
+    const entries = heading ? [] : nativeBeatEntries(row.fields, encodeGallery);
     writes.push(() => {
       const record = new Y.Map<unknown>();
       registry.set(row.id, record);

@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
+import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
@@ -22,7 +23,7 @@ function refused(reason: Extract<NativePutBackOutcome, { kind: "refused" }>["rea
   return Object.freeze({ kind: "refused", reason });
 }
 
-function prepare(saved: NativePutBackBeat) {
+function prepare(saved: NativePutBackBeat, script: NativeScript) {
   try {
     const { id, placement, narration, visual, fields } = saved;
     const { scene, sceneOrder } = placement;
@@ -37,7 +38,7 @@ function prepare(saved: NativePutBackBeat) {
     };
     for (const key of ["rank", "joined"]) Reflect.deleteProperty(content, key);
     if (content.paragraphStart !== true) Reflect.deleteProperty(content, "paragraphStart");
-    return { id, scene, old, audio, picture, entries: nativeBeatEntries(content) };
+    return { id, scene, old, audio, picture, entries: nativeBeatEntries(content, script.galleryOwnership ? nativeGalleryEncoder(script.doc) : undefined) };
   } catch { return null; }
 }
 
@@ -161,7 +162,7 @@ export function putBackNativeBeat(script: NativeScript, saved: NativePutBackBeat
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   if (!saved) return refused("missing");
-  return transactPreparedNativeCommand(script, () => prepare(saved), plan =>
+  return transactPreparedNativeCommand(script, () => prepare(saved, script), plan =>
     plan ? insertBeat(script, plan, () => ({ rank: gap(script.reader.rankedOrder(), plan) })) : refused("text"), refused);
 }
 

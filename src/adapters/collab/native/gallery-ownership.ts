@@ -4,6 +4,7 @@ import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryRank } from "./gallery-items.t
 import type { NativeGallerySource } from "./gallery-items.ts";
 import { galleryParent, nativeGalleryView } from "./gallery-view.ts";
 import { isValidNativeRank } from "./rank.ts";
+import type { NativeRoots } from "./roots.ts";
 import type { NativeScript } from "./script.ts";
 import { decodeNativeValue, encodeNativeValue } from "./values.ts";
 
@@ -76,10 +77,14 @@ function resolveOwners(items: ReadonlyMap<string, StoredComponent>, live: Readon
 }
 
 export function nativeGalleryInventory(script: NativeScript) {
+  return inventory(script.roots.beats, beat => !!script.reader.rowMembers(beat).length);
+}
+
+function inventory(beats: NativeRoots["beats"], visible: (beat: string) => boolean) {
   const exits = new Map<string, Map<string, Destination>>(), live = new Set<string>();
   const removed = new Set<string>();
-  for (const [beat, record] of script.roots.beats) {
-    if (script.reader.rowMembers(beat).length) { live.add(beat); continue; }
+  for (const [beat, record] of beats) {
+    if (visible(beat)) { live.add(beat); continue; }
     const destinations = new Map<string, Destination>();
     for (const pair of tuple(record.get("g:exit"))) {
       if (!Array.isArray(pair)) continue;
@@ -105,7 +110,7 @@ export function nativeGalleryInventory(script: NativeScript) {
     items.set(id, { birth, record, parent: typeof parent === "string" ? parent : null, previous: prior, owner, rank,
       override: isValidNativeRank(override) ? override : null });
   }
-  for (const [birth, record] of script.roots.beats) {
+  for (const [birth, record] of beats) {
     for (const [key, value] of record) {
       if (key.startsWith("g:t:")) thumbnails.push({ birth, record, key, value });
       else if (/^g:[pvlf][^:]+$/.test(key)) {
@@ -123,24 +128,47 @@ export function nativeGalleryInventory(script: NativeScript) {
 
 export function ownedGalleryFields(script: NativeScript, beat: string, items = nativeGalleryInventory(script)) {
   const members = new Set(script.reader.rowMembers(beat).map(member => member.id));
-  const fields = new Map<string, unknown>(), records = new Map<string, Y.Map<unknown>>();
-  for (const [id, item] of items) if (item.owner && members.has(item.owner)) {
-    records.set(id, item.record);
-    if (item.owner !== item.birth && !item.record.has("g:r:" + id)) fields.set("g:r:" + id, item.rank);
+  const target = (id: string) => members.has(id) ? beat : undefined;
+  return groupFields(script.roots.beats, items, target).get(beat) ?? emptyFields();
+}
+
+function emptyFields() {
+  return { fields: new Map<string, unknown>(), records: new Map<string, Y.Map<unknown>>() };
+}
+
+export function nativeGalleryGroups(beats: NativeRoots["beats"], heads: ReadonlyMap<string, string>) {
+  const items = inventory(beats, beat => heads.has(beat));
+  return groupFields(beats, items, beat => heads.get(beat));
+}
+
+function groupFields(beats: NativeRoots["beats"], items: ReadonlyMap<string, Component>, headOf: (id: string) => string | undefined) {
+  const groups = new Map<string, ReturnType<typeof emptyFields>>();
+  function group(beat: string) {
+    const head = headOf(beat);
+    if (head === undefined) return;
+    let target = groups.get(head);
+    if (!target) groups.set(head, target = emptyFields());
+    return target;
   }
-  for (const [birth, record] of script.roots.beats) {
+  for (const [id, item] of items) {
+    const target = item.owner && group(item.owner);
+    if (!target) continue;
+    target.records.set(id, item.record);
+    if (item.owner !== item.birth && !item.record.has("g:r:" + id)) target.fields.set("g:r:" + id, item.rank);
+  }
+  for (const [birth, record] of beats) {
     for (const [key, value] of record) {
       if (!key.startsWith("g:") || key === "g:exit" || key.startsWith("g:o:")) continue;
-      const id = galleryComponentId(key, value);
-      const item = items.get(id);
-      if (item ? records.get(id) !== record : !members.has(birth)) continue;
+      const id = galleryComponentId(key, value), item = items.get(id);
+      const target = item ? item.owner && group(item.owner) : group(birth);
+      if (!target || (item && target.records.get(id) !== record)) continue;
       // why: a peer may remove the video beat before seeing the new thumbnail. Its surviving picture stands alone.
-      if (item && key.startsWith("g:t:") && !records.has(key.slice(4))) {
-        fields.set("g:" + id, encodeNativeValue([item.rank, null, tuple(value)[1]]));
-      } else fields.set(key, value);
+      if (item && key.startsWith("g:t:") && !target.records.has(key.slice(4))) {
+        target.fields.set("g:" + id, encodeNativeValue([item.rank, null, tuple(value)[1]]));
+      } else target.fields.set(key, value);
     }
   }
-  return { fields, records };
+  return groups;
 }
 
 function joinPlan(script: NativeScript, upper: string, lower: string) {
@@ -215,13 +243,15 @@ function removalPlan(script: NativeScript, beat: string) {
 }
 
 export function withNativeGalleryOwnership(script: NativeScript): NativeScript {
-  if (script.roots.meta.get("format") !== NATIVE_GALLERY_ITEM_FORMAT) throw new Error("Expected item galleries");
   return {
     ...script,
-    galleryOwnership: {
-      join: (upper, lower) => joinPlan(script, upper, lower),
-      removal: beat => removalPlan(script, beat),
-      occupied: beat => !!nativeGalleryView(beat, ownedGalleryFields(script, beat).fields)?.length
+    get galleryOwnership() {
+      if (script.roots.meta.get("format") !== NATIVE_GALLERY_ITEM_FORMAT) return undefined;
+      return {
+        join: (upper: string, lower: string) => joinPlan(script, upper, lower),
+        removal: (beat: string) => removalPlan(script, beat),
+        occupied: (beat: string) => !!nativeGalleryView(beat, ownedGalleryFields(script, beat).fields)?.length
+      };
     }
   };
 }

@@ -2,6 +2,10 @@ import type * as Y from "yjs";
 
 export const NATIVE_FORMAT_VERSION = 1;
 
+export function readableNativeFormat(format: unknown) {
+  return format === NATIVE_FORMAT_VERSION || format === 2;
+}
+
 export interface NativeRoots {
   readonly meta: Y.Map<unknown>;
   readonly births: Y.Map<unknown>;

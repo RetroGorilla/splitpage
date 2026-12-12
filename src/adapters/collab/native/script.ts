@@ -6,7 +6,7 @@ import { declareNativeRoots } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 
 export interface NativeScript {
-  readonly galleryOwnership?: {
+  readonly galleryOwnership?: undefined | {
     readonly join: (upper: string, lower: string) => (() => void) | GalleryJoinRefusal | "stored";
     readonly removal: (beat: string) => () => void;
     readonly occupied: (beat: string) => boolean;

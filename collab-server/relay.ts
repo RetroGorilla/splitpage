@@ -121,6 +121,20 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     lock.close();
     throw error;
   }
+  const itemGalleries = new Map<string, boolean>();
+  function converted(script: string) {
+    const cached = itemGalleries.get(script);
+    if (cached !== undefined) return cached;
+    const state = history.load(script);
+    if (!state) return false;
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, state);
+      const items = doc.getMap("meta").get("format") === 2;
+      itemGalleries.set(script, items);
+      return items;
+    } finally { doc.destroy(); }
+  }
   let shutdown: NodeJS.Timeout | undefined;
   let purgeTimer: NodeJS.Timeout | undefined;
   let stopping = false;
@@ -417,6 +431,11 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         await loading;
         invitation = check();
       }
+      const gallery = requestParameters.getAll("gallery").join(",");
+      if (converted(documentName)) {
+        if (gallery === "1") throw { reason: "gallery-upgrade" };
+        if (gallery !== "2" && gallery !== "read" && gallery !== "empty") throw { reason: "unsupported-version" };
+      } else if (gallery === "2") throw { reason: "unsupported-version" };
       const { id: invitationId, parentLinkId, role, accountBound, displayName } = invitation;
       const quotaId = parentLinkId ?? invitationId;
       if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };

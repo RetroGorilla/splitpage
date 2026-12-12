@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Y from "yjs";
+import { convertGalleryHead, galleryReturnStatus } from "../../../../src/adapters/collab/native/convert-gallery.ts";
+import { encodeNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
+import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/history-diff.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
+import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { open, seed } from "./gallery-harness.ts";
+import { open as session } from "./restore-harness.ts";
+import { convertedScript } from "./helpers.ts";
+import { join, structureScript } from "./structure-harness.ts";
+
+const picture = (n: number) => ({ sha256: n.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
+const state = (doc: Y.Doc) => Y.encodeStateAsUpdate(doc);
+const cut = (doc: Y.Doc) => Y.encodeSnapshotV2(Y.snapshot(doc));
+
+test("a joined gallery opens in order, compares across formats and restores either cut without downgrading", t => {
+  const old = convertedScript(structureScript({ A: "one", B: "two" }));
+  const live = openNativeScript(new Y.Doc({ gc: false }));
+  t.after(() => { old.close(); live.close(); });
+  for (const [id, n] of [["A", 1], ["B", 3]] as const) {
+    old.roots.beats.get(id)?.set("gallery", encodeNativeGallery({ imageRef: picture(n), moreImages: [{ imageRef: picture(n + 1) }] }));
+  }
+  join(old, "B", "A");
+  const before = cut(old.doc), original = old.reader.document();
+  const bytes = convertGalleryHead(state(old.doc), [before]).state;
+  Y.applyUpdate(live.doc, bytes);
+  assert.deepEqual(live.reader.document(), original);
+  assert.deepEqual(new Set(live.reader.pictureReferences().required), new Set([1, 2, 3, 4].map(n => picture(n).sha256)));
+  assert.equal(prepareNativeHistoryRestore(bytes, before).update, null);
+  const title = live.roots.meta.get("title");
+  assert.ok(title instanceof Y.Text);
+  title.insert(0, "new ");
+  const record = live.roots.beats.get("A");
+  assert.ok(record);
+  for (const key of [...record.keys()]) if (key.startsWith("g:p")) record.set("g:d:" + key.slice(2), true);
+  const after = cut(live.doc), edited = live.reader.document();
+  assert.deepEqual(edited.rows[0]?.imageRef, picture(3));
+  assert.ok(diffNativeSnapshots(old.doc, live.doc).hashes.includes(picture(1).sha256));
+  for (const [marker, expected] of [[before, original], [after, edited], [before, original]] as const) {
+    const update = prepareNativeHistoryRestore(state(live.doc), marker).update;
+    assert.ok(update);
+    Y.applyUpdate(live.doc, update);
+    assert.equal(live.roots.meta.get("format"), 2);
+    assert.equal(galleryReturnStatus(state(live.doc), state(old.doc)), "covered");
+    assert.ok([...live.roots.beats.values()].every(beat => !beat.has("gallery")));
+    assert.deepEqual(live.reader.document(), expected);
+  }
+});
+
+test("an edit on a transferred component refreshes the owner's cached picture and references", t => {
+  const source = seed({}, { imageRef: picture(1) }), peer = open(source, 24);
+  t.after(() => { peer.close(); source.close(); });
+  peer.join();
+  peer.split();
+  const reader = peer.script.reader;
+  assert.deepEqual(reader.document().rows[0]?.imageRef, picture(1));
+  const target = peer.view("A").tiles[0]?.target;
+  assert.ok(target);
+  assert.equal(peer.edit(target, { kind: "replace", ref: picture(2), name: "new" }).kind, "written");
+  assert.deepEqual(reader.document().rows[0]?.imageRef, picture(2));
+  assert.deepEqual(reader.pictureReferences().required, [picture(2).sha256]);
+  assert.equal(reader.document().rows[1]?.imageRef, null);
+});
+
+test("the editor updates individual items and Undo restores the previous cover", t => {
+  const script = convertedScript(structureScript({ A: "one" }));
+  const peer = session(convertGalleryHead(state(script.doc), []).state);
+  t.after(() => { peer.close(); script.close(); });
+  assert.ok(peer.isStoredScript());
+  const field = { kind: "gallery", id: "A" } as const;
+  const album = (n: number, other: number) => ({ imageRef: picture(n), moreImages: [{ imageRef: picture(other) }] });
+  const beat = peer.ydoc.getMap<Y.Map<unknown>>("beats").get("A");
+  assert.ok(beat);
+  const set = (value: object) => {
+    assert.equal(peer.commands.setField(field, value).kind, "written");
+    assert.equal(beat.has("gallery"), false);
+    assert.deepEqual(peer.document().rows[0]?.imageRef, Reflect.get(value, "imageRef"));
+  };
+  set(album(1, 2));
+  const keys = [...beat.keys()].filter(key => key.startsWith("g:p"));
+  assert.equal(keys.length, 2);
+  set(album(2, 1));
+  set(album(3, 1));
+  set({ imageRef: picture(1) });
+  assert.equal(peer.commands.undo().kind, "written");
+  assert.deepEqual(peer.document().rows[0]?.imageRef, picture(3));
+  assert.deepEqual([...beat.keys()].filter(key => key.startsWith("g:p")), keys);
+  assert.equal(peer.commands.redo().kind, "written");
+  assert.deepEqual(peer.document().rows[0]?.imageRef, picture(1));
+});
