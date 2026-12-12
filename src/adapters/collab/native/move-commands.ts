@@ -1,3 +1,4 @@
+import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
 import * as Y from "yjs";
 import { NativeRankError, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
@@ -167,7 +168,7 @@ export function moveNativeBlocks(script: NativeScript, blocks: readonly NativeMo
 }
 
 // why: the scene is read inside the transaction, so a beat a peer added to it before this press moves with it
-export function moveNativeHeading(script: NativeScript, id: string, drop: NativeMoveBlock | null): NativeMoveOutcome {
+export function moveNativeHeading(script: NativeScript, id: string, drop: NativeMoveBlock | null, openingId?: string): NativeMoveOutcome {
   const rawDrop = readRawDrop(drop), unavailable = nativeWriteAvailability(script);
   if (unavailable) return refused(unavailable);
   if (!nativeWellFormed(id) || !id) return refused("list");
@@ -183,12 +184,21 @@ export function moveNativeHeading(script: NativeScript, id: string, drop: Native
       if (entry.kind === "heading") break;
       if (entry.head === entry.id) scene.push({ kind: "beat", id: entry.id });
     }
-    outcome = writeMove(script, scene, copiedDrop.target);
+    const target = copiedDrop.target;
+    if (openingId === undefined) {
+      outcome = writeMove(script, scene, target);
+      return;
+    }
+    if (target?.kind !== "beat" || order[0]?.kind !== "beat" || order[0].id !== target.id) return;
+    const plan = prepareNativeHeading(script, target.id, openingId, "Opening");
+    if (typeof plan === "string" || plan.writes) return;
+    outcome = writeMove(script, scene, target, plan.rank);
+    if (outcome.kind === "written") writeNativeHeading(script, plan);
   });
   return outcome;
 }
 
-function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[], drop: NativeMoveBlock | null): NativeMoveOutcome {
+function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[], drop: NativeMoveBlock | null, openingRank?: string): NativeMoveOutcome {
   const missing = refused("missing");
   const order = script.reader.rankedOrder(), byKey = new Map<string, NativeRankedBlock>(), membersByHead = new Map<string, NativeRankedBlock[]>();
   for (const entry of order) {
@@ -298,9 +308,10 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
     }
   }
 
+  if (openingRank !== undefined && upper !== target) return refused("range");
   let cursor = leftBound;
   for (const slot of allocateList) {
-    try { cursor = nativeRankBetween(cursor, rightBound); }
+    try { cursor = nativeRankBetween(cursor, openingRank ?? rightBound); }
     catch (error) { if (error instanceof NativeRankError) return refused("stored"); throw error; }
     writes.push({ ...slot, rank: cursor });
   }

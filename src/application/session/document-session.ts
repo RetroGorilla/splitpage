@@ -52,7 +52,7 @@ export type DocumentStructureIntent =
   | { readonly kind: "remove-heading"; readonly id: string }
   | { readonly kind: "add-heading"; readonly id: string; readonly beat: string; readonly name: string }
   | { readonly kind: "rename-heading"; readonly id: string; readonly name: string }
-  | { readonly kind: "move-heading"; readonly id: string; readonly target: string; readonly after: boolean }
+  | { readonly kind: "move-heading"; readonly opening?: { readonly beat: string; readonly id: string }; readonly id: string; readonly target: string; readonly after: boolean }
   | { readonly kind: "join-beats"; readonly id: string; readonly selection: FlowRange | null }
   | { readonly kind: "move-beat"; readonly id: string; readonly target: string; readonly after: boolean; readonly intoScene?: string }
   | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 };
