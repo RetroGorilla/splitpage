@@ -320,7 +320,9 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       try {
         const base = await readInvitationSnapshot(relayUrl.href, name, token);
         if (!active()) return;
-        if (galleryReturnStatus(base, target.encodeState()) === "covered" && applyNativePeerUpdate(target, base)) {
+        const device = target.encodeState();
+        const empty = device.length === 2 && device[0] === 0 && device[1] === 0;
+        if ((empty || galleryReturnStatus(base, device) === "covered") && applyNativePeerUpdate(target, base)) {
           target.clearUndoAfterRestore(() => {
             if (active()) reconnectWithToken(token);
           });
@@ -362,7 +364,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       },
       onAuthenticationFailed({ reason }) {
         if (publicationStopped) return;
-        if (reason === "gallery-upgrade" && format === 1) {
+        if (reason === "gallery-upgrade" && format !== 2) {
           stopPermanently();
           void upgrade();
           return;

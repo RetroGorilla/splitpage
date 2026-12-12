@@ -182,11 +182,10 @@ function mediaPlan(script: NativeScript, display: Display, action: Extract<Nativ
   effects: Effects, locations: ReadonlyMap<string, VideoLocation>, next: Map<string, unknown>,
   append: (input: Record<string, unknown>, fill: boolean, parent?: string) => void, encode: ReturnType<typeof nativeGalleryEncoder>, desired?: Record<string, unknown>) {
   const { tiles, beat, fields } = display;
-  const row = projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...located(tile, locations) })));
+  let row = projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...located(tile, locations) })));
   const previous = new Map(rowSlots(row).flatMap(slot => slot.links.map(link => [videoLinkKey(link), link.location] as const)));
   if (desired) {
-    for (const key of Object.keys(row)) delete row[key];
-    Object.assign(row, desired);
+    row = { ...desired };
   } else if (action.kind === "file") {
     const link = named(action.link);
     if (!isOtherFileLink(link) || addGalleryFile(row, link) < 0) return null;
@@ -435,7 +434,7 @@ function writePlan(display: Display, next: Map<string, unknown>) {
 
 export function writeNativeGalleryEdit(script: NativeScript, beat: string, value: Record<string, unknown>): NativeRecordOutcome {
   const record = captureRecord(script, beat);
-  if (!record || script.reader.rowMembers(beat).length !== 1) return refuseRecord("value");
+  if (!record) return refuseRecord("value");
   const tiles = nativeGalleryView(beat, record.fields);
   if (!tiles) return refuseRecord("stored");
   const display = { ...record, tiles }, desired = nativeGalleryDisplayNames(value);
@@ -464,7 +463,7 @@ export function writeNativeGalleryEdit(script: NativeScript, beat: string, value
       const unlinked = attempt(at, { kind: "unlink" }, index);
       if (unlinked) return unlinked;
     }
-    if (after.length < prior.length) {
+    if (after.length < prior.length || (slot.ref && !wanted?.ref)) {
       const removed = attempt(at, { kind: "remove" });
       if (removed) return removed;
     }

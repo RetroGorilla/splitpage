@@ -8,7 +8,7 @@ import { tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts";
 import { normalizePackaging } from "../../../core/document/packaging.ts";
-import { nativeGalleryEncoder } from "./gallery-items.ts";
+import type { nativeGalleryEncoder } from "./gallery-items.ts";
 import { encodeNativeGallery } from "./gallery.ts";
 import { nativePackagingRecordsOf, writeNativePackagingRecord } from "./packaging-records.ts";
 import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";

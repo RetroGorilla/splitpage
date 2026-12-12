@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
 import { nativeGalleryGroups } from "./gallery-ownership.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT } from "./gallery-items.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, retainedGalleryPictures } from "./gallery-items.ts";
 import { nativeGalleryView } from "./gallery-view.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
@@ -326,6 +326,7 @@ export class NativeScriptReader {
   private readonly dirtyBeats = new Set<string>();
   private readonly dirtyHeadings = new Set<string>();
   private itemFields = new Map<string, Record<string, unknown>>();
+  private readonly itemPictures = new Set<string>();
   private readonly invalidGalleries = new Set<string>();
   private galleriesChanged = false;
   private structural = true;
@@ -475,7 +476,11 @@ export class NativeScriptReader {
   private refreshGalleries(): void {
     const previous = this.itemFields, next = new Map<string, Record<string, unknown>>();
     this.invalidGalleries.clear();
+    this.itemPictures.clear();
     if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+      for (const record of this.roots.beats.values()) {
+        if (record instanceof Y.Map) for (const hash of retainedGalleryPictures(record)) this.itemPictures.add(hash);
+      }
       for (const [id, { fields }] of nativeGalleryGroups(this.roots.beats, this.groupHeads)) {
         const tiles = nativeGalleryView(id, fields, () => this.invalidGalleries.add(id));
         if (!tiles) this.invalidGalleries.add(id);
@@ -1480,7 +1485,7 @@ export class NativeScriptReader {
       record instanceof Y.Map ? fileFields(record, "replies/" + id, null) : null);
     const thumbnails = readNativePackagingRecords(this.roots.packaging).map(record => ({ imageRef: record.fields.imageRef }));
     const retained = refsIn({ rows, comments: [...comments, { replies }], packaging: { thumbnails } });
-    return { required: [...required], tracked: [...new Set([...required, ...retained])] };
+    return { required: [...required], tracked: [...new Set([...required, ...retained, ...this.itemPictures])] };
   }
 }
 

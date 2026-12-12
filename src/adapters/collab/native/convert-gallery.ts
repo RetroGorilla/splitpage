@@ -47,15 +47,17 @@ export function returningGalleryCopy(original: Uint8Array, device: Uint8Array) {
   }
 }
 
-export function upgradeNativeGalleries(doc: Y.Doc) {
+export function upgradeNativeGalleries(doc: Y.Doc, restore?: { retained: ReadonlySet<unknown>; baseline: Uint8Array }) {
   const roots = declareNativeRoots(doc);
   if (roots.meta.get("format") !== 1) throw new Error("Unexpected gallery format");
-  const marker = Y.encodeSnapshotV2(Y.snapshot(doc));
+  const marker = restore?.baseline ?? Y.encodeSnapshotV2(Y.snapshot(doc));
   const encode = nativeGalleryEncoder(doc), expected = new Map<string, Record<string, unknown>>();
   const rows = readNativeOnce(roots, reader => reader.rows());
   const plans = new Map<string, [string, string][]>();
   function plan(id: string, after?: string | null) {
     const beat = roots.beats.get(id);
+    // why: history keeps hidden beats created after this cut so a later restore can bring their item keys back.
+    if (beat && restore?.retained.has(beat) && !beat.has("gallery")) return after;
     if (!(beat instanceof Y.Map) || [...beat.keys()].some(key => key.startsWith("g:"))) throw new Error("Mixed gallery formats");
     if (!beat.has("gallery")) return after;
     const gallery = readNativeGallery(beat.get("gallery"));
@@ -82,6 +84,12 @@ export function upgradeNativeGalleries(doc: Y.Doc) {
     roots.meta.set("galleryBaseline", marker);
     roots.meta.set("format", NATIVE_GALLERY_ITEM_FORMAT);
   });
+  const converted = readNativeOnce(roots, reader => reader.rows());
+  if (converted.length !== rows.length || converted.some((row, index) => {
+    const old = rows[index];
+    return !old || old.id !== row.id || !sameNativeValue(
+      { imageRef: null, ...nativeGalleryDisplayNames(old.fields) }, nativeGalleryDisplayNames(row.fields));
+  })) throw new Error("Displayed gallery changed during conversion");
   return expected;
 }
 

@@ -7,7 +7,7 @@ import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/hist
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { open, seed } from "./gallery-harness.ts";
-import { open as session } from "./restore-harness.ts";
+import { anchor, open as session } from "./restore-harness.ts";
 import { convertedScript } from "./helpers.ts";
 import { join, structureScript } from "./structure-harness.ts";
 
@@ -89,4 +89,68 @@ test("the editor updates individual items and Undo restores the previous cover",
   assert.deepEqual([...beat.keys()].filter(key => key.startsWith("g:p")), keys);
   assert.equal(peer.commands.redo().kind, "written");
   assert.deepEqual(peer.document().rows[0]?.imageRef, picture(1));
+  const imageLinks = [{ name: "slides.pdf", size: 100 }];
+  set({ imageRef: picture(1), imageLinks });
+  set({ imageRef: null, imageLinks });
+  assert.deepEqual(peer.document().rows[0]?.imageLinks, imageLinks);
+});
+
+test("a pre-conversion restore retains later item records without showing the new beat or losing its image", t => {
+  const original = convertedScript(structureScript({ A: "first" }));
+  const old = cut(original.doc), peer = session(convertGalleryHead(state(original.doc), [old]).state);
+  t.after(() => { peer.close(); original.close(); });
+  const made = peer.commands.splitRow(anchor(peer, 2));
+  assert.equal(made.kind, "written");
+  assert.ok(made.created);
+  assert.equal(peer.commands.setField({ kind: "gallery", id: made.created }, { imageRef: picture(4) }).kind, "written");
+  const later = cut(peer.ydoc);
+  const restore = (marker: Uint8Array) => {
+    const update = prepareNativeHistoryRestore(peer.encodeState(), marker).update;
+    assert.ok(update);
+    Y.applyUpdate(peer.ydoc, update);
+    assert.equal(peer.ydoc.getMap("meta").get("format"), 2);
+  };
+  restore(old);
+  assert.deepEqual(peer.document().rows.map(row => row.id), ["A"]);
+  assert.deepEqual(peer.pictureReferences().required, []);
+  assert.ok(peer.pictureReferences().tracked.includes(picture(4).sha256));
+  restore(later);
+  assert.deepEqual(peer.document().rows[1]?.imageRef, picture(4));
+});
+
+test("the editor replaces a joined cover and Undo restores the contributor", t => {
+  for (const birth of ["A", "B"]) {
+    const original = convertedScript(structureScript({ A: "upper", B: "lower" }));
+    original.roots.beats.get(birth)?.set("gallery", encodeNativeGallery({ imageRef: picture(1) }));
+    const peer = session(convertGalleryHead(state(original.doc), []).state);
+    t.after(() => { peer.close(); original.close(); });
+    assert.equal(peer.commands.joinRow("B", "A", " ").kind, "written");
+    assert.equal(peer.commands.setField({ kind: "gallery", id: "A" }, { imageRef: picture(2) }).kind, "written");
+    assert.deepEqual(peer.document().rows[0]?.imageRef, picture(2));
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(peer.document().rows[0]?.imageRef, picture(1));
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(peer.document().rows.find(row => row.id === birth)?.imageRef, picture(1));
+  }
+});
+
+test("removed beats track original, replacement and annotation bytes after reopen", t => {
+  const original = convertedScript(structureScript({ A: "upper", B: "lower" }));
+  original.roots.beats.get("A")?.set("gallery", encodeNativeGallery({ imageRef: picture(1) }));
+  const peer = session(convertGalleryHead(state(original.doc), []).state);
+  t.after(() => { peer.close(); original.close(); });
+  const target = { kind: "gallery", id: "A" } as const;
+  const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
+  assert.equal(peer.commands.setField(target, { imageRef: picture(2) }).kind, "written");
+  assert.equal(peer.commands.setField(target, { imageRef: picture(3), imageAnnotation: { imageRef: picture(2), marks } }).kind, "written");
+  assert.equal(peer.commands.removeRows(["A"]).kind, "written");
+  const reopened = session(peer.encodeState(), 1132);
+  t.after(() => reopened.close());
+  for (const copy of [peer, reopened]) {
+    const refs = copy.pictureReferences();
+    assert.deepEqual(refs.required, []);
+    assert.deepEqual(refs.tracked.sort(), [1, 2, 3].map(n => picture(n).sha256));
+  }
+  assert.equal(peer.commands.undo().kind, "written");
+  assert.deepEqual(peer.document().rows[0]?.imageRef, picture(3));
 });

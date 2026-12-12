@@ -130,8 +130,8 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     });
 
     if (format === NATIVE_GALLERY_ITEM_FORMAT && priorFormat === 1) {
-      upgradeNativeGalleries(temporary);
-      if (baseline instanceof Uint8Array) roots.meta.set("galleryBaseline", baseline);
+      if (!(baseline instanceof Uint8Array)) throw new Error("Missing original gallery snapshot");
+      upgradeNativeGalleries(temporary, { retained, baseline });
     }
     if (roots.meta.get("format") !== format) throw new Error("Restore changed the script format");
     if (sameNativeValue(liveProjection, projection(roots))) return null;
