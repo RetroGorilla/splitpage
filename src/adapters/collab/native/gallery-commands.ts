@@ -338,11 +338,13 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
   function read(beat: string) {
     const record = captureRecord(script, beat);
     if (!record) return null;
-    const tiles = nativeGalleryView(beat, record.fields);
+    const status: { diagnostic?: "malformed-gallery" } = {};
+    const tiles = nativeGalleryView(beat, record.fields, () => { status.diagnostic = "malformed-gallery"; });
     if (!tiles) return null;
     const local = new Map(tiles.flatMap(tile => tile.links.flat().map(({ id }) => [id, locations.get(id)] as const)));
     const display = { ...record, tiles, local };
     return deepFrozen({
+      ...status,
       append: token({ display, at: -1 }),
       tiles: display.tiles.map((tile, at) => ({
         item: located(tile, locations), target: token({ display, at }),

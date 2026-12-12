@@ -1032,6 +1032,73 @@ test("stale media targets cannot write local or shared data", t => {
   assert.deepEqual(packets, []);
 });
 
+test("Undo beat removal and competing Joins cannot strand a hidden thumbnail in an unreadable row", () => {
+  const video = { name: "clip.mov", size: 41, poster: true };
+  const initial = seed({ ...picture(1), imageLinks: [link(11), file], moreImages: [picture(2)] },
+    { imageLinks: [video, link(12), { name: "other.pdf" }] }, { ...picture(4), imageLinks: [video, link(13), file] },
+    { imageLinks: [link(14)] }, picture(5));
+  try {
+    for (const [left, right] of [[4, 9], [9, 4]] as const) {
+      const a = open(initial, left), b = open(initial, right);
+      try {
+        remove(a.script, "B");
+        const tile = b.view("C").tiles[0];
+        assert.ok(tile);
+        assert.deepEqual(b.edit(tile.target, { kind: "remove" }), written);
+        a.undo.stopCapturing();
+        remove(a.script, "A");
+        b.join("C", "B");
+        assert.equal(a.undo.undo().kind, "written");
+        a.join("C", "A");
+        sync(a, b);
+        assert.deepEqual(ownershipSnapshot(a.script), ownershipSnapshot(b.script));
+        assert.deepEqual(a.items("A").map(item => item.imageRef), [image(1), image(2)]);
+        shuffledInventories(a.script);
+      } finally { a.close(); b.close(); }
+    }
+  } finally { initial.doc.destroy(); }
+});
+
+test("projected gallery uses only local ancestors and ignores hidden malformed children", () => {
+  const thumb = "p1-0-1", movie = "v1-0-0", detail = "l1-0-2";
+  const fields = new Map<string, unknown>([
+    ["g:" + detail, JSON.stringify(["X", thumb, link(1)])],
+    ["g:" + thumb, JSON.stringify(["W", movie, [image(2), ""]])]
+  ]);
+  const read = () => nativeGalleryView("A", fields, () => assert.fail("ordinary projection reported as damaged"))
+    ?.map(tile => tile.item);
+  assert.deepEqual(read(), [{ ...picture(2), links: [link(1)] }]);
+  fields.set("g:" + movie, JSON.stringify(["V", null, poster]));
+  assert.deepEqual(read(), [{ ...picture(2), links: [poster, link(1)] }]);
+  fields.delete("g:" + movie);
+  fields.set("g:d:" + thumb, true);
+  fields.set("g:" + thumb, "{");
+  assert.deepEqual(read(), [{ links: [link(1)] }]);
+});
+
+test("projected gallery reports malformed records once and keeps other tiles in either key order", () => {
+  const initial = seed(picture(3)), a = open(initial, 4);
+  try {
+    const record = a.script.roots.beats.get("A");
+    assert.ok(record);
+    record.set("g:v1-0-0", "{");
+    record.set("g:p1-0-1", JSON.stringify(["W", "v1-0-0", [image(4), ""]]));
+    record.set("g:l1-0-2", JSON.stringify(["X", "l1-0-3", link(1)]));
+    record.set("g:r:p1-0-1", "0");
+    record.set("g:unknown", "bad");
+    const view = a.view("A");
+    assert.equal(view.diagnostic, "malformed-gallery");
+    assert.deepEqual(view.tiles.map(tile => tile.item), [picture(3), picture(4)]);
+    const { fields } = ownedGalleryFields(a.script, "A");
+    for (const order of [fields, new Map([...fields].reverse())]) {
+      let count = 0;
+      const read = nativeGalleryView("A", order, () => { count++; });
+      assert.equal(count, 1);
+      assert.deepEqual(read?.map(tile => tile.item), [picture(3), picture(4)]);
+    }
+  } finally { a.close(); initial.doc.destroy(); }
+});
+
 const mediaActions = ["file", "batch", "path", "bundle"] as const;
 type MediaAction = typeof mediaActions[number];
 

@@ -1049,6 +1049,16 @@ Split and Unjoin leave ownership unchanged. Undo of Join reverses the transfer, 
 and edge together, subject to ordinary peer conflicts. An unseen addition belongs to its original
 beat and appears once while that beat is a member. Reads keep concurrent overflow intact.
 
+The complete-record decoder requires every parent. A projected row contains only the components
+resolved to its beats. Skip hidden pictures and links before grouping. An unlinked poster can
+still anchor surviving children. Place videos, then pictures, then links so each child can use
+its parent's local tile or stand alone when the parent is elsewhere. Neither case is an error.
+
+Invalid IDs, ranks, payloads, parent kinds, conflicting thumbnails and malformed overrides remain
+storage errors. The projected reader skips bad components or ignores invalid overrides, keeps
+unrelated tiles, and reports at most one `malformed-gallery` diagnostic per read without content
+or IDs. It writes no repairs. A mixed format record still fails the format gate.
+
 Removal writes `g:exit` on the retained beat when needed. Each entry pairs an ID with null if the
 beat took that item with it, or with its outbound destination and rank if already transferred.
 Only missing beats contribute active exits. An intentional removal or deletion hides just the named

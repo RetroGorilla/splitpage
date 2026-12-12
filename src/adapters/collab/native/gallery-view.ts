@@ -25,15 +25,15 @@ export function galleryParent(value: unknown) {
   return { id: value, rank: null };
 }
 
-function activeSeeds(fields: Fields) {
+function activeSeeds(fields: Map<string, unknown>, malformed: () => void) {
   const seeds = new Map<string, unknown>();
-  for (const [key, value] of fields) {
+  function accept(key: string, value: unknown) {
     if (!key.startsWith("g:") || !key.includes(":", 2)) {
       seeds.set(key, value);
-      continue;
+      return true;
     }
     const id = key.slice(4);
-    if (/^g:a:p[0-9a-z]+-[0-9a-z]+-[0-9a-z]+:(0|x[0-9a-z]+-[0-9a-z]+)$/.test(key)) continue;
+    if (/^g:a:p[0-9a-z]+-[0-9a-z]+-[0-9a-z]+:(0|x[0-9a-z]+-[0-9a-z]+)$/.test(key)) return true;
     if (!/^[pvlf][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(id)) return null;
     switch (key.slice(0, 4)) {
       case "g:d:":
@@ -64,31 +64,37 @@ function activeSeeds(fields: Fields) {
       }
       default: return null;
     }
+    return true;
+  }
+  // why: conflicting thumbnail IDs must have the same winner on every copy, even in damaged data
+  for (const key of [...fields.keys()].sort()) if (!accept(key, fields.get(key))) {
+    fields.delete(key);
+    malformed();
   }
   // why: Undo can remove a seed while leaving a peer's overrides. They only apply while that seed exists.
   for (const [key, value] of seeds) {
-    const { id: parent, rank } = galleryParent(fields.get("g:p:" + key.slice(2)));
-    if (key.startsWith("g:v") && fields.has("g:u:" + key.slice(2))) {
-      const seed = tuple(value, 3);
-      if (!seed || !seed[2] || typeof seed[2] !== "object") return null;
-      seeds.set(key, encodeNativeValue([seed[0], seed[1], { ...seed[2], duration: fields.get("g:u:" + key.slice(2)) }]));
+    const id = key.slice(2);
+    // why: an unlinked poster can still anchor a surviving picture and its links
+    if (!id.startsWith("v") && fields.has("g:d:" + id)) {
+      seeds.delete(key);
+      continue;
     }
-    if (key.startsWith("g:l") || key.startsWith("g:f")) {
+    const { id: parent, rank } = galleryParent(fields.get("g:p:" + id));
+    if (key.startsWith("g:v") && fields.has("g:u:" + id)) {
       const seed = tuple(value, 3);
-      if (!seed) return null;
-      const bound = parent ?? seed[1];
-      const picture = typeof bound === "string" && bound.startsWith("p") && fields.get("g:p:" + bound) !== null
-        ? tuple(seeds.get("g:" + bound), 3) : null;
-      // why: a link bound to a thumbnail shares the video's slot, even after unlink hides the poster
-      const root = picture?.[1] ?? bound;
-      const local = typeof root === "string" && seeds.has("g:" + root) ? root : null;
-      seeds.set(key, encodeNativeValue([rank ?? seed[0], local, seed[2]]));
+      if (!seed || !seed[2] || typeof seed[2] !== "object") continue;
+      seeds.set(key, encodeNativeValue([seed[0], seed[1], { ...seed[2], duration: fields.get("g:u:" + id) }]));
+    }
+    if (key.startsWith("g:l") && parent !== undefined) {
+      const seed = tuple(value, 3);
+      if (!seed) continue;
+      seeds.set(key, encodeNativeValue([rank ?? seed[0], parent, seed[2]]));
     }
     if (!key.startsWith("g:p")) continue;
-    const id = key.slice(2), replacement = tuple(fields.get("g:v:" + id), 2);
+    const replacement = tuple(fields.get("g:v:" + id), 2);
     if (replacement || parent === null) {
       const seed = tuple(value, 3);
-      if (!seed) return null;
+      if (!seed) continue;
       seeds.set(key, encodeNativeValue([seed[0], parent === null ? null : seed[1], replacement ? replacement[1] : seed[2]]));
     }
     const annotation = pictureAnnotationKey(fields, id);
@@ -155,8 +161,12 @@ function visibleSlots(slots: Slot[], fields: Fields) {
   return { active, files };
 }
 
-export function nativeGalleryView(beat: string, fields: Fields) {
-  const seeds = activeSeeds(fields), slots = seeds && readNativeGalleryItems(beat, seeds);
+export function nativeGalleryView(beat: string, input: Fields, report?: () => void) {
+  const fields = new Map(input);
+  let invalid = false;
+  const malformed = () => { invalid = true; };
+  const seeds = activeSeeds(fields, malformed), slots = readNativeGalleryItems(beat, seeds, { malformed });
+  if (invalid) report?.();
   if (!slots) return null;
   const { active, files } = visibleSlots(slots, fields);
   const originals = new Map(active.map(slot => [slot.picture, slot.item.annotation?.imageRef ?? slot.item.imageRef]));
