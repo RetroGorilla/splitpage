@@ -10,6 +10,7 @@
     "brollShots",
     "wordsPerMinute",
     "targetSeconds",
+    "archivedBeats",
     "sections",
     "paragraphsDecided",
     "packaging"
@@ -316,6 +317,24 @@
       "changedBetween": {
         "doc": [
           "targetSeconds"
+        ],
+        "rowFields": [],
+        "structure": false
+      }
+    },
+    {
+      "key": "archivedBeats",
+      "edit": "beat archived",
+      "undoEntries": 1,
+      "steps": [
+        "docField:archivedBeats"
+      ],
+      "undo": "applied",
+      "restored": true,
+      "restamped": false,
+      "changedBetween": {
+        "doc": [
+          "archivedBeats"
         ],
         "rowFields": [],
         "structure": false

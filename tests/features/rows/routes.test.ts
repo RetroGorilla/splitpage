@@ -54,6 +54,7 @@ function harness(p: ReturnType<typeof page>, mac = false) {
       add: (afterId) => { calls.push("add:" + afterId); },
       moveBy: (id, dir) => { calls.push("moveBy:" + id + ":" + dir); },
       toggleMenu: (btn, first) => { calls.push("menu:" + btn.getAttribute("data-id") + ":" + first); },
+      archive: id => { calls.push("archive:" + id); },
       armDelete: (btn, id) => { calls.push("arm:" + id + ":" + btn.getAttribute("data-action")); },
       cycleStatus: (id) => { calls.push("status:" + id); },
       expandHidden: (ids) => { calls.push("expand:" + ids); },

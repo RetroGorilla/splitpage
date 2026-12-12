@@ -16,7 +16,7 @@ expect !document.querySelector('.add-row-bar [data-section-action="add"]') && !d
 eval document.querySelector('#rows .row[data-id="r1"] .audio-cell .cell-editable').focus(); U.flush(); window.beforeAdd=JSON.stringify(F.state()); window.undoBeforeAdd=U.sizes().undo; true
 eval document.querySelector('#rows .row[data-id="r2"] .row-more').focus(); true
 key none ArrowDown
-expect Array.from(document.querySelectorAll('#rows .row[data-id="r2"] .row-menu-item')).map(function(el){return el.textContent;}).join('|') === 'Move up|Move down|Insert beat|Add Scene Header|Delete'
+expect Array.from(document.querySelectorAll('#rows .row[data-id="r2"] .row-menu-item')).map(function(el){return el.textContent;}).join('|') === 'Move up|Move down|Insert beat|Add Scene Header|Archive|Delete'
 key none ArrowDown
 key none ArrowDown
 expect document.activeElement.getAttribute('data-action') === 'insert-below'
@@ -24,7 +24,11 @@ key none ArrowDown
 expect document.activeElement.textContent === 'Add Scene Header'
 shot section-scene-menu
 key none ArrowDown
+expect document.activeElement.getAttribute('data-action') === 'archive-row'
+key none ArrowDown
 expect document.activeElement.getAttribute('data-action') === 'delete-row'
+key none ArrowUp
+expect document.activeElement.getAttribute('data-action') === 'archive-row'
 key none ArrowUp
 key none Enter
 wait !!document.querySelector('.section-rename input')

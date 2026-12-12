@@ -56,7 +56,8 @@ function collectRefs(state: unknown, packaging: boolean) {
   }
   if (!state || typeof state !== "object") return out;
   const rows: unknown[] = Array.isArray((state as BlobPolicyFields).rows) ? (state as BlobPolicyFields).rows as unknown[] : [];
-  rows.forEach(function (r) {
+  const archived = (state as BlobPolicyFields).archivedBeats;
+  (Array.isArray(archived) ? rows.concat(archived) : rows).forEach(function (r) {
     if (!r || typeof r !== "object") return;
     addRecord((r as BlobPolicyFields).imageRef);
     if ((r as BlobPolicyFields).imageAnnotation && typeof (r as BlobPolicyFields).imageAnnotation === "object") addRecord(((r as BlobPolicyFields).imageAnnotation as BlobPolicyFields).imageRef);

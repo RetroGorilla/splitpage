@@ -59,6 +59,7 @@ const EDITS = [
   ["personColors", "removed", (s) => { delete s.personColors; }],
   ["targetSeconds", "changed", (s) => { s.targetSeconds = 420; }],
   ["targetSeconds", "removed", (s) => { delete s.targetSeconds; }],
+  ["archivedBeats", "beat archived", (s) => { s.archivedBeats = [{ id: "old", audioText: "Earlier" }]; }],
   ["sections", "header added", (s) => { s.sections = [{ id: "s1", name: "Opening", firstSceneId: "r1" }]; }],
   ["paragraphsDecided", "sentence rule recorded", (s) => { s.paragraphsDecided = true; }],
   ["packaging", "a title added", (s) => { s.packaging = { thumbnails: [], titles: [{ id: "t1", text: "A title" }], pairs: [] }; }],

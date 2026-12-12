@@ -122,6 +122,10 @@ export const builderOperationCoverage = [
     ["append or insert after existing beat, with initial defaults", ["segment-create"]],
     ["missing predecessor", []]
   ]]),
+  classified("serve", ["archiveBeatCommand", "structure", "scalar", [
+    ["archive or restore an existing beat", ["scalar"]],
+    ["missing beat or already in requested state", []]
+  ]]),
   classified("serve", ["deleteBeatCommand", "structure", "remove,scalar", [
     ["observed beat removal, including every part of a joined row", ["remove"]],
     ["surviving paragraph flags", ["scalar"]],

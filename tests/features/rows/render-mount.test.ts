@@ -87,9 +87,9 @@ test("scene menus place Add Scene Header between Insert beat and Delete and incl
     assert.ok(more);
     toggleRowMenu(more, true);
     const items = Array.from(document.querySelectorAll<HTMLButtonElement>(".row-menu-item"));
-    assert.deepEqual(items.map(item => item.textContent), ["Move up", "Move down", "Insert beat", "Add Scene Header", "Delete"]);
-    const insert = items[2], scene = items[3], remove = items[4];
-    assert.ok(insert && scene && remove);
+    assert.deepEqual(items.map(item => item.textContent), ["Move up", "Move down", "Insert beat", "Add Scene Header", "Archive", "Delete"]);
+    const insert = items[2], scene = items[3], archive = items[4], remove = items[5];
+    assert.ok(insert && scene && archive && remove);
     assert.equal(scene.getAttribute("role"), "menuitem");
     assert.equal(scene.getAttribute("data-id"), "r1");
     assert.equal(scene.querySelector(".mi-icon use")?.getAttribute("href"), "#i-plus");
@@ -98,6 +98,8 @@ test("scene menus place Add Scene Header between Insert beat and Delete and incl
     assert.equal(down(insert), true);
     assert.equal(document.activeElement, scene);
     assert.equal(down(scene), true);
+    assert.equal(document.activeElement, archive);
+    assert.equal(down(archive), true);
     assert.equal(document.activeElement, remove);
   } finally { mounted.dispose(); }
 });

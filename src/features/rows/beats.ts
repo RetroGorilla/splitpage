@@ -1,6 +1,8 @@
+import { archivedBeats } from "../../core/document/archive.ts";
+import { toPlainText } from "../../core/text/projections.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { safeId } from "../../core/document/text-policy.ts";
-import { addBeatCommand, deleteBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
+import { addBeatCommand, archiveBeatCommand, deleteBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { splitBeatCommand, textCut } from "../../application/commands/split-join.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 
@@ -205,7 +207,49 @@ function armDelete(btn: Element, id: string) {
 
 export function startBeatRows(next: BeatPorts): Beats {
   ports = next;
+  let dialog: HTMLDialogElement | null = null;
+  function showArchive() {
+    const doc = next.document.current();
+    if (!doc || dialog?.open) return;
+    const box = document.createElement("dialog");
+    dialog = box;
+    box.className = "beat-archive";
+    box.setAttribute("aria-label", "Archived beats");
+    const title = document.createElement("h2"), close = document.createElement("button");
+    title.textContent = "Archived beats";
+    close.type = "button";
+    close.className = "btn";
+    close.textContent = "Close";
+    close.addEventListener("click", () => box.close());
+    box.addEventListener("close", () => { box.remove(); if (dialog === box) dialog = null; });
+    box.append(title);
+    const entries = archivedBeats(doc);
+    if (!entries.length) box.append("No archived beats in this script.");
+    for (const row of entries) {
+      const item = document.createElement("p"), text = document.createElement("span"), restore = document.createElement("button");
+      const label = [row.audioText, row.visualText].map(html => toPlainText(next.text.cellOf(html || "")).trim()).filter(Boolean).join(" / ");
+      text.textContent = label || String(row.imageName || (row.imageRef ? "Picture" : "Untitled beat"));
+      restore.type = "button";
+      restore.className = "btn btn-outline";
+      restore.textContent = "Restore";
+      restore.addEventListener("click", () => {
+        if (next.document.current()?.docId !== doc.docId) { box.close(); return; }
+        if (runRowCommand(archiveBeatCommand(row.id, true))) box.close();
+        else next.notices.show("Could not restore this beat. Reopen Archived beats to refresh the list.", "warn");
+      });
+      item.append(text, restore);
+      box.append(item);
+    }
+    box.append(close);
+    document.body.append(box);
+    box.showModal();
+  }
   return {
+    showArchive,
+    archive(id) {
+      rowElement(id)?.querySelectorAll(".cell-editable").forEach(cell => next.cells.sync(cell));
+      if (runRowCommand(archiveBeatCommand(id))) next.notices.show("Beat archived. Restore it from File > Archived beats.", "ok");
+    },
     addRow: addRow,
     addRowAndFocus: addRowAndFocus,
     addRowAtCaret: addRowAtCaret,
@@ -220,6 +264,7 @@ export function startBeatRows(next: BeatPorts): Beats {
     updateDragScroll: updateDragScroll,
     stopDragScroll: stopDragScroll,
     dispose: function () {
+      dialog?.remove();
       stopDragScroll();
       if (ports === next) ports = null;
     }

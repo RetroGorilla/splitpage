@@ -90,6 +90,12 @@
     "listMerger": false
   },
   {
+    "key": "archivedBeats",
+    "merge": "archive",
+    "default": null,
+    "listMerger": false
+  },
+  {
     "key": "sections",
     "merge": "sections",
     "default": null,

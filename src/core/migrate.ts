@@ -219,6 +219,9 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
 
   if (!Array.isArray(s.rows)) s.rows = [];
   s.rows = (s.rows as unknown[]).filter(isObject);
+  const liveCount = (s.rows as Bag[]).length;
+  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isObject));
+  delete s.archivedBeats;
   const originalRowIds = (s.rows as Bag[]).map(function (r) { return cleanId(r.id); });
   const loadIds = createLoadIds(function () { return s; }, function () { return reservedIds(s, ports); });
   const loadedIds: IdSource = { docId: ids.docId, id: loadIds.id };
@@ -438,6 +441,8 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
 
   s.title = normalizeDocumentTitle(s.title, s.titleOrigin);
   if (!Number.isFinite(s.rev)) s.rev = 0;
+  const archive = (s.rows as Bag[]).splice(liveCount);
+  if (archive.length) s.archivedBeats = archive;
   if ("sections" in s) writeScenes(s, scenesInOrder({ rows: s.rows as { id: string }[], sections: s.sections }));
   s.docId = normalizeDocId(s.docId) || ids.docId();
   s.schema = SCHEMA_VERSION;

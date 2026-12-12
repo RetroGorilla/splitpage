@@ -117,7 +117,10 @@ export function inlineStateImages(s: unknown, only?: readonly string[] | null, u
     if (u) { (a as Record<string, unknown>).visualImage = u; delete (a as { imageRef?: unknown }).imageRef; }
   }
   if (!s || typeof s !== "object") return missing;
-  ((Array.isArray((s as Record<string, unknown>).rows) ? (s as Record<string, unknown>).rows : []) as unknown[]).forEach(function (r) {
+  ["rows", "archivedBeats"].flatMap(key => {
+    const value = (s as Record<string, unknown>)[key];
+    return Array.isArray(value) ? value as unknown[] : [];
+  }).forEach(function (r) {
     if (!r || typeof r !== "object") return;
     ((Array.isArray((r as Record<string, unknown>).moreImages) ? (r as Record<string, unknown>).moreImages : []) as unknown[]).forEach(function (it) {
       if (!it || typeof it !== "object" || !(it as Record<string, unknown>).imageRef) return;
@@ -154,7 +157,10 @@ export function inlineStateImages(s: unknown, only?: readonly string[] | null, u
       return inlineImgTag(url);
     });
   }
-  ((Array.isArray((s as Record<string, unknown>).rows) ? (s as Record<string, unknown>).rows : []) as unknown[]).forEach(function (r) {
+  ["rows", "archivedBeats"].flatMap(key => {
+    const value = (s as Record<string, unknown>)[key];
+    return Array.isArray(value) ? value as unknown[] : [];
+  }).forEach(function (r) {
     if (!r || typeof r !== "object") return;
     (r as Record<string, unknown>).visualText = html((r as Record<string, unknown>).visualText);
     (r as Record<string, unknown>).audioText = html((r as Record<string, unknown>).audioText);

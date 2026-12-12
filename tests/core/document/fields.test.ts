@@ -23,7 +23,7 @@ const UNDO_GOLDEN = JSON.parse(readFileSync(new URL("../../../src/test/fixtures/
 
 const KEYS = [
   "title", "titleOrigin", "titleVersion", "docId", "rows", "comments", "people", "productionTags", "brollShots",
-  "wordsPerMinute", "rev", "lastEditedBy", "lastEditedAt", "personColors", "targetSeconds", "sections", "paragraphsDecided", "packaging", "schema"
+  "wordsPerMinute", "rev", "lastEditedBy", "lastEditedAt", "personColors", "targetSeconds", "archivedBeats", "sections", "paragraphsDecided", "packaging", "schema"
 ];
 
 test("the document is schema 2, with its fields in their saved order", () => {
@@ -53,7 +53,7 @@ test("every field names a merge strategy from the closed list", () => {
     docId: "doc-id", rows: "rows", comments: "comments",
     people: "list-union-with-base", productionTags: "list-union-with-base", brollShots: "list-union-with-base",
     wordsPerMinute: "changed-side-wins", rev: "max-plus-one", lastEditedBy: "theirs-wins", lastEditedAt: "theirs-wins",
-    personColors: "person-colors", targetSeconds: "target-length", sections: "sections", paragraphsDecided: "true-if-either", packaging: "packaging", schema: "constant"
+    personColors: "person-colors", targetSeconds: "target-length", archivedBeats: "archive", sections: "sections", paragraphsDecided: "true-if-either", packaging: "packaging", schema: "constant"
   });
   assert.ok(STATE_FIELDS.every((f) => !("mergeList" in f)), "core holds no merge callbacks");
 });

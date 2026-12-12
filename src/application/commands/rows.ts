@@ -1,3 +1,4 @@
+import { archiveAt, archivedBeats, restoreArchived } from "../../core/document/archive.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
@@ -166,4 +167,24 @@ export function isBlankBeat(
   if (row["imageRef"] || hasItems(row["moreImages"]) || hasItems(row["imageLinks"])) return false;
   if (typeof row["lengthSeconds"] === "number") return false;
   return !(doc.comments || []).some(function (c) { return c && c["rowId"] === row.id; });
+}
+
+export function archiveBeatCommand(id: string, restore = false): Command {
+  return {
+    name: restore ? "restore-beat" : "archive-beat", needs: "edit",
+    structure: { kind: "archive-beat", id, restore },
+    plan(doc) {
+      const index = indexOf(doc.rows, id);
+      const archived = archivedBeats(doc).some(row => row.id === id);
+      if (archived !== restore || (index === -1) !== restore) return null;
+      return {
+        changes: changeSet({ ...(restore ? { rowsInserted: [id] } : { rowsRemoved: [id] }),
+          docFields: ["archivedBeats", "sections"], derive: CELL_TEXT_DERIVES, saveNow: true }),
+        apply(live) {
+          if (restore) restoreArchived(live, id);
+          else archiveAt(live, index);
+        }
+      };
+    }
+  };
 }

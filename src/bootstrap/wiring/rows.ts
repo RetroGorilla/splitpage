@@ -88,6 +88,14 @@ export function moveRow(rowId: string, dir: number): void {
   beats.owner()?.moveRow(rowId, dir);
 }
 
+export function archiveBeat(id: string): void {
+  beats.owner()?.archive(id);
+}
+
+export function showArchive(): void {
+  beats.owner()?.showArchive();
+}
+
 export function armDelete(btn: Element, rowId: string): void {
   beats.owner()?.armDelete(btn, rowId);
 }

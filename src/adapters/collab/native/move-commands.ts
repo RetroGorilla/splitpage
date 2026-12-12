@@ -189,13 +189,18 @@ export function moveNativeHeading(script: NativeScript, id: string, drop: Native
       outcome = writeMove(script, scene, target);
       return;
     }
-    if (target?.kind !== "beat" || order[0]?.kind !== "beat" || order[0].id !== target.id) return;
-    const plan = prepareNativeHeading(script, target.id, openingId, "Opening");
+    const first = order[0];
+    if (target?.kind !== "beat" || first?.kind !== "beat" || script.reader.document().rows[0]?.id !== target.id) return;
+    const plan = prepareNativeHeading(script, first.id, openingId, "Opening");
     if (typeof plan === "string" || plan.writes) return;
-    outcome = writeMove(script, scene, target, plan.rank);
+    outcome = writeMove(script, scene, first, plan.rank);
     if (outcome.kind === "written") writeNativeHeading(script, plan);
   });
   return outcome;
+}
+
+export function moveBeforeArchived(script: NativeScript, lower: string, firstArchived: string): NativeMoveOutcome {
+  return writeMove(script, [{ kind: "beat", id: lower }], { kind: "beat", id: firstArchived });
 }
 
 function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[], drop: NativeMoveBlock | null, openingRank?: string): NativeMoveOutcome {

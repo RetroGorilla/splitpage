@@ -1,3 +1,4 @@
+import { screen as rowScreen } from "./ports/screen.ts";
 import { galleryFullText } from "../../core/document/gallery.ts";
 import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { documentReader as numberedDocument } from "./ports/document.ts";
@@ -87,6 +88,8 @@ import {
   addRow,
   addRowAtCaret,
   armDelete,
+  archiveBeat,
+  showArchive,
   capturePastePlace,
   clearDropMarkers,
   focusRowField,
@@ -508,6 +511,7 @@ const rowRoutePorts: RowRoutePorts = {
     refocusRowMenu(rowId);
   },
   toggleMenu: toggleRowMenu,
+  archive: archiveBeat,
   armDelete: armDelete,
   cycleStatus: cycleRowStatus,
   expandHidden: expandHiddenShotStrip,
@@ -535,7 +539,7 @@ export function mountRowsFeature(): ReturnType<typeof mountRowRoutes> {
 export const stopRowsFeature = rowRoutes.stop;
 
 export function rowsActions(): ActionDefinition[] {
-  return rowActions({ reveal: (rowId) => {
+  return rowActions({ showArchive, screen: rowScreen, reveal: (rowId) => {
     closeWorkspace();
     const doc = numberedDocument.current();
     if (doc) sceneView().reveal(doc, rowId);

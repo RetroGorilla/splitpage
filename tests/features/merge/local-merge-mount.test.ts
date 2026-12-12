@@ -684,6 +684,7 @@ const DOCUMENT_CHANGES: Record<string, (d: Record<string, unknown> & Doc) => voi
   titleVersion: (d) => { d.titleVersion = "v2"; },
   docId: (d) => { d.docId = "d" + "2".repeat(32); },
   rows: (d) => { d.rows.push(row("c", "Added")); },
+  archivedBeats: (d) => { d.archivedBeats = [{ ...row("c", "Archived"), archivePosition: { index: 2, previous: "b", next: null } }]; },
   comments: (d) => { d.comments.push(walkNote); },
   people: (d) => { d.people.push({ id: "p1", name: "Sam" }); },
   productionTags: (d) => { d.productionTags.push({ id: "t1", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" }); },

@@ -3,11 +3,18 @@ import { availableUnless } from "../../application/screen.ts";
 import type { ScreenState } from "../../application/screen.ts";
 
 interface RowControls {
+  readonly showArchive: () => void;
+  readonly screen: () => ScreenState;
   readonly reveal: (rowId: string) => void;
 }
 
 export function rowActions(rows: RowControls): ActionDefinition[] {
   return [
+    {
+      id: "archived-beats", label: "Archived beats", group: "This document", icon: "i-history",
+      availability: () => availableUnless(["loading", "dialog", "newtab"], rows.screen()),
+      run: rows.showArchive
+    },
     {
       id: "reveal-row",
       label: "Show beat",

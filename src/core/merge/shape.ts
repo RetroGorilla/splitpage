@@ -1,3 +1,5 @@
+import { archivedBeats } from "../document/archive.ts";
+import type { ValidatedDocument } from "../document/validated.ts";
 import type { StateField } from "../document/fields.ts";
 
 type Bag = Record<string, unknown>;
@@ -47,4 +49,30 @@ export function listShapedSide<T extends object>(doc: T, fields: readonly StateF
     if (Object.prototype.hasOwnProperty.call(d, k)) out[k] = cleanList(d[k]);
   });
   return out as T;
+}
+
+export function repairArchiveIds(sides: ValidatedDocument[]): void {
+  if (!sides.some(side => Array.isArray(side.archivedBeats) && side.archivedBeats.length)) return;
+  const reserved = new Set<string>();
+  for (const side of sides) {
+    for (const item of side.rows) reserved.add(item.id);
+    for (const item of archivedBeats(side)) reserved.add(item.id);
+  }
+  for (const side of sides) {
+    if (!Array.isArray(side.archivedBeats)) continue;
+    const seen = new Set(side.rows.map(item => item.id));
+    const suffixes = new Map<string, number>();
+    side.archivedBeats = archivedBeats(side).map(item => {
+      const id = item.id;
+      if (!seen.has(id)) {
+        seen.add(id);
+        return item;
+      }
+      // why: Match disk repair across copies without taking an id already used by another merge side.
+      let suffix = suffixes.get(id) ?? 0;
+      do { suffix++; } while (reserved.has(id + "-" + suffix));
+      suffixes.set(id, suffix);
+      return { ...item, id: id + "-" + suffix };
+    });
+  }
 }
