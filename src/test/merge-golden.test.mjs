@@ -2,6 +2,7 @@ import "./_dom.mjs";
 import "./_preferences-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { archiveAt } from "../core/document/archive.ts";
 import { SCHEMA_VERSION } from "../core/document/fields.ts";
 import { STATE_FIELDS } from "../core/merge/state-fields.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -137,8 +138,8 @@ test("three-way merge keeps changed tag paths, omissions and displaced alternati
 const CASES = [
   {
     name: "archive-independent-beats", spec: doc(),
-    mine: (s) => { s.archivedBeats = [{ id: "a1", audioText: "Mine" }]; },
-    theirs: (s) => { s.archivedBeats = [{ id: "a2", audioText: "Theirs" }]; }
+    mine: (s) => { s.rows.push({ id: "a1", audioText: "Mine" }); archiveAt(s, s.rows.length - 1); },
+    theirs: (s) => { s.rows.push({ id: "a2", audioText: "Theirs" }); archiveAt(s, s.rows.length - 1); }
   },
   {
     name: "paragraphs-decided-both", spec: doc(),
