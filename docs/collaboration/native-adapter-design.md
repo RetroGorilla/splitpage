@@ -1024,6 +1024,11 @@ Reserve the positions of attached pictures and links too. Use the raw gap immedi
 next visible tile, or after the final occupied position for an append.
 Assign distinct ranks inside that gap. For a tied run, keep the first rank and space the remaining
 roots before the next distinct rank in the same transaction, preserving display order and one Undo step.
+When a poster is unlinked, its surviving picture keeps the poster's tie-break ID for display.
+Editing still targets the picture ID. Gallery changes space tied roots in the captured order
+before checking the result. If a folded video's picture came from a later contributor, unlink
+keeps the visible video's rank and binds surviving ordinary links to the picture as needed.
+Filling a links-only cover uses the gap before the next tile.
 Clearing a folded annotation restores the displayed original. Contributors with a different original
 get a new picture revision, leaving the earlier annotations available for Undo. When concurrent video
 additions have different thumbnails, the extra picture is treated as a plain tile from its initial value.
@@ -1059,6 +1064,9 @@ Keep the original on the video so Undo restores its association. Process picture
 key order before fills (`g:p…` before `g:t:…`). The first live picture takes the thumbnail
 slot. Each additional picture becomes a plain picture with its own ID, links and edit target.
 The usual rank and ID order and duplicate folding apply. No stored relationship changes on read.
+Replacing a thumbnail with a picture matching an extra can explicitly detach that extra so
+both remain visible. When a fill key already holds an earlier picture, a refill writes a new
+picture seed with the video as parent. This preserves the earlier ID even after a transfer.
 
 Two writes to one annotation revision, parent override, owner override or thumbnail fill use
 the single value exposed by the shared map. Other annotation revisions stay inactive.

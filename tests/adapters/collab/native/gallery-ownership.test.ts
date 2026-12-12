@@ -1061,7 +1061,8 @@ test("Undo beat removal and competing Joins cannot strand a hidden thumbnail in 
 
 for (const [left, right] of [[4, 9], [9, 4]] as const) {
   test("Undo Join restores a thumbnail alongside the peer's fill " + left, () => {
-    const initial = seed({ ...picture(1), imageLinks: [poster] }, { ...picture(2), imageLinks: [poster] });
+    const initial = seed({ ...picture(1), imageLinks: [poster] }, { ...picture(2), imageLinks: [poster] },
+      { ...picture(7), imageLinks: [poster] });
     const a = open(initial, left), b = open(initial, right);
     try {
       a.join();
@@ -1079,6 +1080,34 @@ for (const [left, right] of [[4, 9], [9, 4]] as const) {
       }
       const video = a.view("B").tiles[1], extra = b.view("B").tiles[0];
       assert.ok(video && extra);
+      const check = open(a.script, 23);
+      try {
+        const target = check.view("B").tiles[1]?.links[0];
+        assert.ok(target);
+        assert.deepEqual(check.edit(target, { kind: "unlink" }), written);
+        assert.deepEqual(check.items("B"), [picture(3), picture(2)]);
+        assert.equal(check.undo.undo().kind, "written");
+        assert.deepEqual(check.items("B"), a.items("B"));
+        const again = check.view("B").tiles[1];
+        assert.ok(again);
+        assert.deepEqual(check.edit(again.target, { kind: "remove" }), written);
+        assert.deepEqual(check.items("B"), [picture(3)]);
+        assert.equal(check.undo.undo().kind, "written");
+        const plain = check.view("B").tiles[0];
+        const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
+        assert.ok(plain);
+        assert.deepEqual(check.edit(plain.target, { kind: "annotate", flat: image(8), marks }), written);
+        const marked = check.view("B").tiles[0];
+        assert.ok(marked);
+        assert.deepEqual(check.edit(marked.target, { kind: "clear" }), written);
+        assert.deepEqual(check.items("B"), a.items("B"));
+        assert.equal(check.undo.undo().kind, "written");
+        assert.equal(check.undo.undo().kind, "written");
+        check.join("C", "B");
+        check.split("C");
+        assert.deepEqual(check.items("B"), [picture(3), { ...picture(2), links: [poster] }, picture(7)]);
+        assert.deepEqual(check.items("C"), []);
+      } finally { check.close(); }
       assert.deepEqual(a.edit(video.target, { kind: "replace", ref: image(4), name: "" }), written);
       assert.deepEqual(b.edit(extra.target, { kind: "replace", ref: image(5), name: "" }), written);
       sync(a, b);
@@ -1090,6 +1119,58 @@ for (const [left, right] of [[4, 9], [9, 4]] as const) {
     } finally { a.close(); b.close(); initial.doc.destroy(); }
   });
 }
+
+test("unlink keeps the folded video's rank and ordinary links when only the later copy has a picture", () => {
+  const initial = seed({}), a = open(initial, 4), b = open(initial, 9);
+  try {
+    const first = nativeGalleryEncoder(a.script.doc), second = nativeGalleryEncoder(b.script.doc);
+    const head = a.script.roots.beats.get("A"), peer = b.script.roots.beats.get("A");
+    assert.ok(head && peer);
+    for (const [key, value] of first({ imageLinks: [poster, link(1)] }, null)) head.set(key, value);
+    for (const [key, value] of second({ ...picture(1), moreImages: [{ ...picture(2), links: [poster] }] }, null)) peer.set(key, value);
+    sync(a, b);
+    assert.deepEqual(a.items("A"), [{ ...picture(2), links: [poster, link(1)] }, picture(1)]);
+    const target = a.view("A").tiles[0]?.links[0];
+    assert.ok(target);
+    assert.deepEqual(a.edit(target, { kind: "unlink" }), written);
+    sync(a, b);
+    assert.deepEqual(a.items("A"), [{ ...picture(2), links: [link(1)] }, picture(1)]);
+  } finally { a.close(); b.close(); initial.doc.destroy(); }
+});
+
+test("refilling a video keeps the detached fill and its rank through Undo", () => {
+  const initial = seed({ imageLinks: [poster] });
+  const a = open(initial, 4);
+  try {
+    const bare = a.view("A").tiles[0];
+    assert.ok(bare);
+    assert.deepEqual(a.edit(bare.target, { kind: "thumbnail", ref: image(1) }), written);
+    const pictureSource = inventory(a).find(([id]) => id.startsWith("p"));
+    assert.ok(pictureSource);
+    const [id, source] = pictureSource;
+    source.record.set("g:p:" + id, null);
+    const before = a.items("A");
+    assert.deepEqual(before, [picture(1), { links: [poster] }]);
+    const video = a.view("A").tiles[1];
+    assert.ok(video);
+    assert.deepEqual(a.edit(video.target, { kind: "thumbnail", ref: image(2) }), written);
+    assert.deepEqual(a.items("A"), [picture(1), { ...picture(2), links: [poster] }]);
+    assert.ok(nativeGalleryInventory(a.script).has(id));
+    assert.equal(a.undo.undo().kind, "written");
+    assert.deepEqual(a.items("A"), before);
+  } finally { a.close(); initial.doc.destroy(); }
+});
+
+test("replace fills a file-only cover with a picture of its own", () => {
+  const initial = seed({ imageLinks: [file] }), a = open(initial, 4);
+  try {
+    const tile = a.view("A").tiles[0];
+    assert.ok(tile);
+    assert.deepEqual(a.edit(tile.target, { kind: "replace", ref: image(1), name: "pic" }), written);
+    assert.deepEqual(a.items("A"), [{ ...picture(1), name: "pic", links: [file] }]);
+    assert.equal(a.view("A").diagnostic, undefined);
+  } finally { a.close(); initial.doc.destroy(); }
+});
 
 test("projected gallery uses only local ancestors and ignores hidden malformed children", () => {
   const thumb = "p1-0-1", movie = "v1-0-0", detail = "l1-0-2";

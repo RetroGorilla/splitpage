@@ -127,6 +127,7 @@ function separateThumbnails(slots: Slot[], fields: Fields): Slot[] {
 }
 
 function visibleSlots(slots: Slot[], fields: Fields) {
+  const anchors = new Map<string, string>();
   const active: (Slot & { rank: string })[] = [], files: { link: VideoLink; source: NativeGallerySource }[] = [];
   const visible = (source: NativeGallerySource) => !fields.has("g:d:" + source.id);
   for (const slot of separateThumbnails(slots, fields)) {
@@ -150,6 +151,7 @@ function visibleSlots(slots: Slot[], fields: Fields) {
     const kept = picture && retained(picture);
     const root = video && visible(video) ? video : kept ?? links[0];
     if (root && (picture || links.length)) {
+      if (video && retainedRank) anchors.set(root.id, video.id);
       const rank = String(fields.get("g:r:" + root.id) ?? root.rank);
       const source = kept?.annotationKey ? { ...kept, annotationKey: pictureAnnotationKey(fields, kept.id) } : kept;
       active.push({ item, ...(source && { picture: source }), links, rank });
@@ -158,7 +160,7 @@ function visibleSlots(slots: Slot[], fields: Fields) {
   // why: after unlinking a poster the first visible copy supplies the name and annotation to a folded picture
   active.sort((a, b) => a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
   files.sort((a, b) => compareNativeRankedIds(a.source.id, a.source.rank, b.source.id, b.source.rank));
-  return { active, files };
+  return { active, files, anchors };
 }
 
 export function nativeGalleryView(beat: string, input: Fields, report?: () => void) {
@@ -168,7 +170,7 @@ export function nativeGalleryView(beat: string, input: Fields, report?: () => vo
   const seeds = activeSeeds(fields, malformed), slots = readNativeGalleryItems(beat, seeds, { malformed });
   if (invalid) report?.();
   if (!slots) return null;
-  const { active, files } = visibleSlots(slots, fields);
+  const { active, files, anchors } = visibleSlots(slots, fields);
   const originals = new Map(active.map(slot => [slot.picture, slot.item.annotation?.imageRef ?? slot.item.imageRef]));
   const tiles = foldGallerySources(active).map(({ item, pictures, links }) => {
     const posters = links.flat().filter(source => source.id.startsWith("v"));
@@ -178,7 +180,8 @@ export function nativeGalleryView(beat: string, input: Fields, report?: () => vo
     const sources = pictures.map(source => ({ ...source, original: originals.get(source) }));
     return { item, pictures: sources, links, roots, id: first.id, rank: String(rank) };
   });
-  tiles.sort((a, b) => compareNativeRankedIds(a.id, a.rank, b.id, b.rank));
+  // why: unlink changes the editable root, but the surviving tile keeps the video's place among ties
+  tiles.sort((a, b) => compareNativeRankedIds(anchors.get(a.id) ?? a.id, a.rank, anchors.get(b.id) ?? b.id, b.rank));
   if (files.length && !tiles.length) {
     const roots = files.map(file => file.source), first = roots[0] as NativeGallerySource;
     tiles.push({ item: {}, pictures: [], links: [], roots, id: first.id, rank: first.rank });
