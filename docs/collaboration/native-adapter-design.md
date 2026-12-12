@@ -1023,9 +1023,31 @@ additions have different thumbnails, the extra picture is treated as a plain til
 Undo keeps independent peer keys. The existing spent-step behavior applies to overwritten keys. If Undo
 removes an initial component, its peer overrides stay inactive until that component returns.
 
-Later commands will change ownership independently of the birth beat. Join will assign the items it
-sees to the visible upper beat. Split will leave them there. A peer's unseen addition stays with its
-own beat. The live command bindings, ownership, relay gate and format version are unchanged.
+### Gallery ownership in format 2
+
+Only tests opt into [gallery ownership](../../src/adapters/collab/native/gallery-ownership.ts).
+Format 1, its session bindings and the relay gate stay live. The format 2 gallery reader looks across
+retained beat records when opening a gallery. The text reader does no new work on each keystroke.
+
+Join folds the two visible lists in order and checks the standalone limits before writing anything.
+In the edge transaction it assigns every contributor it saw to the visible upper head. Each component
+stays on its birth record. A transferred component gets `g:o:<id>` with the head, previous owner and
+transfer rank. A separate rank override takes precedence. Undo of competing joins can remove a rank
+override while the earlier transfer survives, so its rank remains available. Different thumbnails of
+the same video become plain pictures via a null `g:p:<picture-id>` override. Their links stay with the
+video. Hidden video parents still hold together the picture and ordinary links left after unlink.
+
+Split and Unjoin leave ownership unchanged. Undo of Join reverses the transfer, ranks, detachment
+and edge together, subject to ordinary peer conflicts. An unseen addition belongs to its original
+beat and appears once while that beat is a member. Reads keep concurrent overflow intact.
+
+Removal writes `g:exit` on the retained beat when needed. Each entry pairs an ID with null if the
+beat took that item with it, or with its outbound destination and rank if already transferred.
+Only missing beats contribute active exits. A recorded intentional removal hides the ID even if
+a concurrent Join claims it. Otherwise follow outbound destinations with cycle detection, then
+try the previous owner and birth beat. This keeps the lower picture when the head disappears before
+seeing Join, and keeps it on the head when Undo of Join would return it to a deleted lower beat.
+Undo of removal restores the boundary and deactivates its exit. No resolver writes to the document.
 
 ## 2. What each command writes
 

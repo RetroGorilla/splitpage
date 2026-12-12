@@ -34,7 +34,10 @@ function activeSeeds(fields: Fields) {
         if (value !== true && !(id.startsWith("v") && typeof value === "string" && /^d[0-9a-z]+-[0-9a-z]+$/.test(value))) return null;
         break;
       case "g:r:": if (!isValidNativeRank(value)) return null; break;
-      case "g:p:": if (!id.startsWith("l") || typeof value !== "string" || !/^[pv][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(value)) return null; break;
+      case "g:p:":
+        if (id.startsWith("p") && value === null) break;
+        if (!id.startsWith("l") || typeof value !== "string" || !/^[pv][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(value)) return null;
+        break;
       case "g:v:": {
         const revision = tuple(value, 2)?.[0];
         if (!id.startsWith("p") || typeof revision !== "string" || !/^x[0-9a-z]+-[0-9a-z]+$/.test(revision)) return null;
@@ -63,10 +66,10 @@ function activeSeeds(fields: Fields) {
     }
     if (!key.startsWith("g:p")) continue;
     const id = key.slice(2), replacement = tuple(fields.get("g:v:" + id), 2);
-    if (replacement) {
+    if (replacement || parent === null) {
       const seed = tuple(value, 3);
       if (!seed) return null;
-      seeds.set(key, encodeNativeValue([seed[0], seed[1], replacement[1]]));
+      seeds.set(key, encodeNativeValue([seed[0], parent === null ? null : seed[1], replacement ? replacement[1] : seed[2]]));
     }
     const annotation = pictureAnnotationKey(fields, id);
     if (fields.has(annotation)) seeds.set("g:a:" + id + ":0", fields.get(annotation));

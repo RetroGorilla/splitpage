@@ -203,11 +203,13 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     if (!lower || !nativeRowRemoval(script, checked.value.into)) return;
     if (rowAbove(script, checked.beat) !== checked.value.into) { outcome = refused("above"); return; }
     if (sameJoin(nativeJoinOf(lower.record), checked.value)) { outcome = UNCHANGED; return; }
-    const galleryRefusal = script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
-    if (galleryRefusal) { outcome = refused(galleryRefusal); return; }
+    const gallery = script.galleryOwnership?.join(checked.value.into, checked.beat)
+      ?? script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
+    if (typeof gallery === "string") { outcome = refused(gallery); return; }
     const spoken = (id: string) => !!script.reader.noticeBeat(id)?.narration.some(run => run.atom || run.text);
     const carrier = spoken(checked.beat) ? null : script.reader.row(checked.beat)?.members.slice(1).find(spoken);
     const record = carrier ? script.roots.beats.get(carrier) : null, carried = nativeJoinOf(record);
+    gallery?.();
     lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence: mintNativeId(script.doc, "j") });
     // why: the reader puts a member's separator only before text, so an empty lower beat passes the glue to the
     // first member of its row that has text, as standalone glues the joined row's text
@@ -322,7 +324,8 @@ export function finalizeNativeHeading(script: NativeScript, beat: string, offset
       eraseCuts(merged(cuts));
       return { kind: "written", beat, offset: Math.max(0, offset - count), consumed: count, ...(notice && { notice }) };
     }
-    const remove = restStart === length && !cellLength(shown.visual) && !gallerySize(shown.fields);
+    const remove = restStart === length && !cellLength(shown.visual) && !gallerySize(shown.fields)
+      && !script.galleryOwnership?.occupied(beat);
     const removed = remove ? nativeRowRemoval(script, beat) : null;
     if (remove && !removed) return refused("missing");
     const existing = sceneBeforeBeat(snapshot, beat);
@@ -344,6 +347,7 @@ export function finalizeNativeHeading(script: NativeScript, beat: string, offset
     const at = heading.at;
     const shifted = at === null ? null : at - (ranges.get(heading.text) ?? [])
       .reduce((length, [start, end]) => length + Math.max(0, Math.min(at, end) - start), 0);
+    if (remove) script.galleryOwnership?.removal(beat)();
     eraseCuts(ranges);
     for (const segment of removed?.heads ?? []) segment.delete("head");
     writeNativeHeading(script, { ...heading, at: shifted });
@@ -370,6 +374,7 @@ export function removeNativeRows(script: NativeScript, beats: readonly string[])
       if (!row) return;
       rows.push(row);
     }
+    if (script.galleryOwnership) for (const id of ids) script.galleryOwnership.removal(id)();
     eraseCuts(merged(rows.flatMap(row => row.cuts)));
     for (const segment of new Set(rows.flatMap(row => row.heads))) segment.delete("head");
     outcome = WRITTEN;

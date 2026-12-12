@@ -8,6 +8,7 @@ import type { VideoLink } from "../../../core/document/gallery.ts";
 import type { ImageRef } from "../../../core/document/ports.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
+import { galleryComponentId, ownedGalleryFields } from "./gallery-ownership.ts";
 import { nativeLiveBeatRecord } from "./record-commands.ts";
 import { copyArgument, copyRecordValue, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -31,12 +32,7 @@ function fieldsOf(tiles: Tiles) {
   return projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...tile.item })));
 }
 
-function captureRecord(script: NativeScript, beat: string) {
-  if (script.closed() || script.roots.meta.get("format") !== NATIVE_GALLERY_ITEM_FORMAT ||
-      script.reader.rowMembers(beat).length !== 1) return null;
-  const record = nativeLiveBeatRecord(script, beat);
-  if (!record || record.has("gallery")) return null;
-  const fields = new Map([...record].filter(([key]) => key.startsWith("g:")));
+function revision(record: NonNullable<ReturnType<typeof nativeLiveBeatRecord>>) {
   if (!revisions.has(record)) {
     revisions.set(record, {});
     record.observe(event => {
@@ -46,7 +42,17 @@ function captureRecord(script: NativeScript, beat: string) {
       }
     });
   }
-  return { beat, record, fields, revision: revisions.get(record) };
+  return revisions.get(record);
+}
+
+function captureRecord(script: NativeScript, beat: string) {
+  if (script.closed() || script.roots.meta.get("format") !== NATIVE_GALLERY_ITEM_FORMAT ||
+      script.reader.rowMembers(beat)[0]?.id !== beat) return null;
+  const record = nativeLiveBeatRecord(script, beat);
+  if (!record || record.has("gallery")) return null;
+  const { fields, records } = ownedGalleryFields(script, beat);
+  const versions = new Map([...new Set([record, ...records.values()])].map(source => [source, revision(source)]));
+  return { beat, record, fields, records, versions };
 }
 
 type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles };
@@ -58,7 +64,8 @@ interface Target {
 
 function current(script: NativeScript, display: Display): boolean {
   const now = captureRecord(script, display.beat);
-  return now?.record === display.record && now.revision === display.revision && now.fields.size === display.fields.size &&
+  return now?.record === display.record && script.reader.rowMembers(display.beat).length === 1 &&
+    [...display.versions].every(([record, version]) => now.versions.get(record) === version) && now.fields.size === display.fields.size &&
     [...display.fields].every(([key, value]) => now.fields.get(key) === value);
 }
 
@@ -241,11 +248,12 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       if (!target || !current(script, target.display)) return refuseRecord("value");
       const next = copyArgument(() => plan(script, target, input.action, indices, input.destination))?.value;
       if (!next) return refuseRecord("value");
-      const { fields, record } = target.display;
+      const { fields, record, records } = target.display;
+      const source = (key: string) => records.get(galleryComponentId(key)) ?? record;
       if (next === fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
-      for (const key of fields.keys()) if (!next.has(key)) record.delete(key);
-      for (const [key, value] of next) if (fields.get(key) !== value) record.set(key, value);
+      for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);
+      for (const [key, value] of next) if (fields.get(key) !== value) source(key).set(key, value);
       return RECORD_WRITTEN;
     }, input => !["remove", "unlink", "clear"].includes(input?.action.kind ?? ""));
     if (result.kind === "written") undo.stopCapturing();

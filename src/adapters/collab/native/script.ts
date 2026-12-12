@@ -1,10 +1,16 @@
 import type * as Y from "yjs";
+import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import { NativeScriptReader } from "./reader.ts";
 import type { NativeWatch } from "./reader.ts";
 import { declareNativeRoots } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 
 export interface NativeScript {
+  readonly galleryOwnership?: {
+    readonly join: (upper: string, lower: string) => (() => void) | GalleryJoinRefusal | "stored";
+    readonly removal: (beat: string) => () => void;
+    readonly occupied: (beat: string) => boolean;
+  };
   readonly doc: Y.Doc;
   readonly roots: NativeRoots;
   readonly reader: NativeScriptReader;
