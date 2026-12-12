@@ -982,17 +982,28 @@ Use an isolated copy of the stopped relay directory. The current relay and edito
 Keep the original directory offline and intact. Run these commands from the repository root.
 
 1. Run `node tools/convert-gallery.mjs check <directory>` to decode and round-trip each head in memory.
+   The rehearsal also reconstructs each stored history snapshot against both heads and compares the
+   script and picture references. The reported cut count excludes legacy versions stored as separate bodies.
    Resolve pending or quarantined updates with the current relay before retrying.
 2. Run `node tools/convert-gallery.mjs apply <directory>` on the copy. Record the printed backup name.
    The command claims the relay writer lock, makes a verified backup with pictures and converts all heads
    in one database transaction. It preserves Yjs history, script identities and access records.
-3. Before allowing any clients to connect, run `node tools/convert-gallery.mjs rollback <directory> <backup-name>`
+3. To check a returning format 1 copy, run
+   `node tools/convert-gallery.mjs check-device <directory> <backup-name> <script> <device-state>`.
+   Supply the relay script name and a full Yjs state update from a disposable device copy. The check reads
+   the pre-conversion backup because conversion itself deletes old gallery fields. It verifies the converted
+   heads still match the rehearsal. It never sends the device state to the relay.
+   - `covered` means the backup contains the supplied update, including deletions, and the reconstructed
+     snapshot matches the device projection. This says nothing about edits outside the supplied update.
+   - `recover` means the device may hold local changes. Keep the original device data and reconcile those
+     edits using format 1 before repeating the rehearsal. Preserve the copy on any error as well.
+4. Before allowing any clients to connect, run `node tools/convert-gallery.mjs rollback <directory> <backup-name>`
    to rehearse rollback. It checks the converted heads, restores the original bytes and compares the database
    with the backup before committing. A changed head or mismatched table aborts rollback.
    Keep a separate copy of the backup outside automatic retention.
 
-Conversion leaves historical cuts in format 1. Reading those cuts and handling returning devices
-remain prerequisites for enabling format 2.
+Conversion leaves historical cuts in format 1. Opening and restoring mixed-format history in the app and
+reconciling returning devices at connection time remain prerequisites for enabling format 2.
 
 #### Gallery records
 
