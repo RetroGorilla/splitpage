@@ -1,3 +1,4 @@
+import { archivedBeats, expandArchived } from "../../../core/document/archive.ts";
 import * as Y from "yjs";
 import { useNativeWriterClientId } from "./client-id.ts";
 import { normalizeBrollProps } from "../../../core/document/broll.ts";
@@ -183,6 +184,8 @@ function write(script: NativeScript, roots: NativeRoots, plan: ReturnType<typeof
 }
 
 function prepare(source: ValidatedDocument, ports: NativeConversionPorts) {
+  const archived = new Set(archivedBeats(source).map(row => row.id));
+  source = expandArchived(source);
   const { cells, creation, at, by } = ports;
   for (const value of [creation, at, by]) if (!nativeWellFormed(value) || !value) throw new Error("Conversion needs a creation id, a time and a writer");
   if (typeof cells !== "function") throw new Error("Conversion needs the rich-text reader");
@@ -198,7 +201,7 @@ function prepare(source: ValidatedDocument, ports: NativeConversionPorts) {
   }
   const beats: PreparedBeat[] = source.rows.map(row => ({
     id: row.id, heads: headsOf.get(row.id) ?? [],
-    entries: nativeBeatEntries(row),
+    entries: nativeBeatEntries(archived.has(row.id) ? { ...row, beatArchived: true } : row),
     narration: cell(cells, row.audioText, row.id + " narration"), visual: cell(cells, row.visualText, row.id + " visual"),
     edited: [["at", row.updatedAt] as const, ["by", row.updatedBy] as const].filter(([, value]) => value !== undefined).map(([key, value]) => [key, encodeNativeValue(value)] as const)
   }));

@@ -211,6 +211,7 @@ function rowGutterHtml(row: Row): string {
             rowMenuItemHtml(row, "move-down", "i-arrow-down", "Move down", "Move this beat down (Alt+Down)") +
             rowMenuItemHtml(row, "insert-below", "i-plus", "Insert beat", "Insert an empty beat below this one") +
             rowMenuItemHtml(row, "add-section", "i-plus", "Add Scene Header", "Insert a scene header above this beat") +
+            rowMenuItemHtml(row, "archive-row", "i-history", "Archive", "Move this beat to Archived beats") +
             rowMenuItemHtml(row, "delete-row", "i-trash", "Delete", "Delete this beat", true) +
           '</div>' +
         '</div>' +

@@ -20,6 +20,7 @@ import { holdMergeBase, mergeBase, currentDocument } from "../bootstrap/wiring/s
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { toHtml } from "../core/text/html.ts";
 import { fromHtml } from "../bootstrap/richtext.ts";
+import { archiveAt } from "../core/document/archive.ts";
 import { renameRegistryTag } from "../core/production/records.ts";
 
 startRecovery({
@@ -901,13 +902,14 @@ for (const side of ["mine", "theirs"]) {
     assert.deepEqual(result.comments.filter((comment) => comment.id !== "note").map((comment) => comment.body.split("<br>")[1]).join(""), inlineMedia);
   });
 
-  test(`a tag folded on ${side} reaches a beat added on the other side`, { timeout: 10000 }, () => {
+  for (const archived of [false, true]) test(`a tag folded on ${side} reaches a beat added on the other side${archived ? " after archive" : ""}`, { timeout: 10000 }, () => {
     const base = cellDoc("Pour the " + span("prop", "Mug", "mug"), [mugRecord, cupRecord]);
     const folded = cloneState(base);
     assert.equal(renameRegistryTag(folded, "prop", "Mug", "Cup"), true);
     folded.rows[0].audioText = "Pour the " + span("prop", "Cup", "mug");
     const added = cloneState(base);
     added.rows.push({ id: "r2", visualText: "", audioText: "Fill the " + span("prop", "Mug", "mug") });
+    if (archived) { archiveAt(folded, 0); archiveAt(added, 0); }
     const [mine, theirs] = side === "mine" ? [folded, added] : [added, folded];
     const result = mergeStates(base, migrateRows(mine), migrateRows(theirs)).merged;
     assert.equal(result.rows.find((row) => row.id === "r2").audioText, "Fill the " + span("prop", "Cup", "mug"));

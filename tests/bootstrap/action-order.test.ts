@@ -30,7 +30,7 @@ test("bootstrap preserves the complete action registration order when export def
       "export-again", "set-target",
       "prompter-open-in-browser",
       "script-zoom-in", "script-zoom-out", "script-zoom-reset",
-      "go-to-scene", "annotate-picture", "open-picture-link", "comment-on-selection", "tag-selection", "tag-selected-words", "reveal-row"
+      "go-to-scene", "annotate-picture", "open-picture-link", "comment-on-selection", "tag-selection", "tag-selected-words", "archived-beats", "reveal-row"
     ]);
   } finally {
     stop();

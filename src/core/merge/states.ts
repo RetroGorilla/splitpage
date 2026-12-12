@@ -1,3 +1,4 @@
+import { archivedBeats, expandArchived, projectArchive } from "../document/archive.ts";
 import { SCHEMA_VERSION, STATE_FIELDS } from "../document/fields.ts";
 import type { StateField, StrategyId } from "../document/fields.ts";
 import { mergedDocId } from "../document/ids.ts";
@@ -48,6 +49,7 @@ interface FieldRun {
   peopleField: StateField | undefined;
   people: unknown[] | undefined;
   survives: PersonSurvives | undefined;
+  archive: unknown;
   rows: MergeRow[];
   sections: DocumentScene[] | undefined;
   comments: MergeComment[];
@@ -65,6 +67,7 @@ const STRATEGY_TABLE: Record<StrategyId, FieldStrategy> = {
   "doc-id": function (f, run) { run.out[f.key] = mergedDocId(run.base, run.mine, run.theirs); },
   "rows": function (f, run) { run.out[f.key] = run.rows; },
   "comments": function (f, run) { run.out[f.key] = run.comments; },
+  "archive": function (f, run) { if (run.archive) run.out[f.key] = run.archive; },
   "list-union-with-base": function (f, run) {
     if (f === run.tagField) run.out[f.key] = run.tags;
     else if (f === run.peopleField && run.people) run.out[f.key] = run.people;
@@ -119,10 +122,19 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const mergedPeople = peopleField ? listMerger(peopleField)(base && base.people, mine.people, theirs.people) : undefined;
   const survives = mergedPeople ? personSurvives(sidePeople, mergedPeople as PersonList) : undefined;
   const mergedTags = listMerger(tagField)(base && base.productionTags, mine.productionTags, theirs.productionTags, survives);
-  const textCtx = textMergeContext(ports.decode, base, mine, theirs, mergedTags as TagEntry[]);
-
-  const layout = mergeSceneLayout(base, mine, theirs,
-    mergeRows(base, mine, theirs, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }));
+  const original = base && expandArchived(base), left = expandArchived(mine), right = expandArchived(theirs);
+  const textCtx = textMergeContext(ports.decode, original, left, right, mergedTags as TagEntry[]);
+  const layout = mergeSceneLayout(original, left, right,
+    mergeRows(original, left, right, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }));
+  const mineHidden = new Set(archivedBeats(mine).map(row => row.id));
+  const theirHidden = new Set(archivedBeats(theirs).map(row => row.id));
+  const hidden = new Set([...mineHidden, ...theirHidden]);
+  if (base && hidden.size) {
+    const restored = new Set([...mine.rows, ...theirs.rows].map(row => row.id));
+    for (const row of archivedBeats(base)) if (restored.has(row.id)) hidden.delete(row.id);
+  }
+  const projected = { rows: layout.rows, sections: layout.sections, archivedBeats: undefined as unknown };
+  if (hidden.size) projectArchive(projected, hidden);
   const comments = mergeComments(base, mine, theirs);
   const title = mergeTitle(base, mine, theirs, conflicts);
   conflicts.forEach(function (c) { comments.push(conflictComment(c, ports)); });
@@ -130,7 +142,7 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const run: FieldRun = {
     base: base, mine: mine, theirs: theirs, out: {},
     tagField: tagField, tags: mergedTags, peopleField: peopleField, people: mergedPeople, survives: survives,
-    rows: layout.rows, sections: layout.sections, comments: comments, title: title
+    rows: projected.rows, archive: projected.archivedBeats, sections: projected.sections, comments: comments, title: title
   };
   fields.forEach(function (f) { strategyFor(f)(f, run); });
   repointOwners([run.out.productionTags, run.out.brollShots], personIdRemap(sidePeople, run.out.people as PersonList));

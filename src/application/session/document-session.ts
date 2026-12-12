@@ -47,12 +47,13 @@ export type BeatRemovalStage = (live: DeepReadonly<DocumentShape>, ids: readonly
 
 export type DocumentStructureIntent =
   | { readonly kind: "insert-beat"; readonly id: string | null; readonly focus?: "narration" | "visual" }
+  | { readonly kind: "archive-beat"; readonly id: string; readonly restore: boolean }
   | { readonly kind: "remove-beat"; readonly id: string }
   | { readonly kind: "remove-beats"; readonly ids: readonly string[]; readonly stage?: BeatRemovalStage }
   | { readonly kind: "remove-heading"; readonly id: string }
   | { readonly kind: "add-heading"; readonly id: string; readonly beat: string; readonly name: string }
   | { readonly kind: "rename-heading"; readonly id: string; readonly name: string }
-  | { readonly kind: "move-heading"; readonly id: string; readonly target: string; readonly after: boolean }
+  | { readonly kind: "move-heading"; readonly opening?: { readonly beat: string; readonly id: string }; readonly id: string; readonly target: string; readonly after: boolean }
   | { readonly kind: "join-beats"; readonly id: string; readonly selection: FlowRange | null }
   | { readonly kind: "move-beat"; readonly id: string; readonly target: string; readonly after: boolean; readonly intoScene?: string }
   | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 };

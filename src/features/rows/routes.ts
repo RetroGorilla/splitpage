@@ -15,6 +15,7 @@ export interface RowRoutePorts {
   readonly add: (afterId: string | null) => void;
   readonly moveBy: (rowId: string, dir: -1 | 1) => void;
   readonly toggleMenu: (button: Element, focusFirst: boolean) => void;
+  readonly archive: (id: string) => void;
   readonly armDelete: (button: Element, rowId: string) => void;
   readonly cycleStatus: (rowId: string) => void;
   readonly expandHidden: (ids: string | null) => void;
@@ -152,6 +153,8 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       if (down) { ports.moveBy(idOf(down), 1); return true; }
       const below = closest(e, '[data-action="insert-below"]');
       if (below) { ports.add(idOf(below)); return true; }
+      const archive = closest(e, '[data-action="archive-row"]');
+      if (archive) { ports.archive(idOf(archive)); return true; }
       const del = closest(e, '[data-action="delete-row"]');
       if (del) { ports.armDelete(del, idOf(del)); return true; }
       return false;

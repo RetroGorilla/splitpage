@@ -174,7 +174,7 @@ export function createFirstNativeBeat(script: NativeScript, narration = "", stam
   }), ({ audio, encoded }) => {
     if (!audio || encoded === null) return refused("text");
     const order = script.reader.rankedOrder();
-    if (order.some(block => block.kind === "beat")) return Object.freeze({ kind: "unchanged" });
+    if (order.some(block => block.kind === "beat" && block.head === block.id && script.reader.row(block.id)?.fields.beatArchived !== true)) return Object.freeze({ kind: "unchanged" });
     const plan = { ...blankBeat(audio), scene: null, old: [] };
     return insertBeat(script, plan, () => ({ rank: gap(order, plan) }), encoded);
   }, refused, () => true, true);
