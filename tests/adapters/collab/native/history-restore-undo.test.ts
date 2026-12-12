@@ -40,8 +40,7 @@ async function setup(t: TestContext) {
     assert.ok(cut && cut.kind !== "legacy");
     return cut.sequence;
   };
-  const waitForStore = () => {
-    const start = run.messages.length;
+  const waitForStore = (start = run.messages.length) => {
     return kit.until(() => run.messages.slice(start).includes(`stored:${scriptId}`) || undefined);
   };
   return { kit, run, port, scriptId, guest, writer, http, prepare, latest, waitForStore };
@@ -164,21 +163,34 @@ test("the invitation pairs the seed with its own sync checkpoint when a later re
   }
 });
 
-async function connectedHistory(t: TestContext) {
+async function connectedHistory(t: TestContext, storeAfter?: "B" | "C") {
   const f = await setup(t);
   const peer = f.kit.copy(f.port, { kind: "empty" }, f.scriptId, f.guest.token);
   await f.kit.until(() => peer.relay.status().firstSyncDone || undefined);
   const saved = f.waitForStore();
   written(peer.session.commands.setField(statusField("B"), "ready"));
+  if (storeAfter === "B") await saved;
   written(peer.session.commands.setField(statusField("C"), "shot"));
+  if (storeAfter === "C") await saved;
   written(peer.session.commands.undo());
   await saved;
-  const target = await f.latest();
-  const before = await f.prepare(target);
+  await f.kit.until(() => peer.relay.status().serverSaved || undefined);
+  // why: A durable Undo can still be waiting for its history cut when the preceding status edit has already stored.
+  async function currentCut() {
+    for (;;) {
+      const start = f.run.messages.length;
+      const target = await f.latest();
+      const marker = await f.http.read(target, t.signal);
+      const before = prepareNativeHistoryRestore(await f.writer.relay.readHistoryBase(t.signal), marker);
+      if (Y.equalSnapshots(Y.decodeSnapshotV2(marker), Y.decodeSnapshotV2(before.expectedSnapshot))) return { target, before };
+      await f.waitForStore(start);
+    }
+  }
+  const { target, before } = await currentCut();
   const stored = f.waitForStore();
   written(f.writer.session.commands.typeText(anchor(f.writer.session, 0), "new ", {}));
   await stored;
-  await f.kit.until(() => peer.text() === "new alpha" || undefined);
+  await f.kit.until(() => f.writer.relay.status().serverSaved && peer.text() === "new alpha" || undefined);
   const proposal = await f.prepare(target);
   assert.ok(proposal.update);
   assert.equal(Y.decodeUpdate(proposal.update).structs.length, 0);
@@ -186,7 +198,7 @@ async function connectedHistory(t: TestContext) {
 }
 
 test("a connected delete-only restore clears prior history before a new edit can be recorded", async t => {
-  const f = await connectedHistory(t);
+  const f = await connectedHistory(t, "C");
   const originalSequence = await f.latest();
   let newEdit: string | undefined;
   const stop = f.peer.session.subscribe(change => {
@@ -208,7 +220,7 @@ test("a connected delete-only restore clears prior history before a new edit can
 });
 
 test("a restore applied during nested holds clears Undo and Redo before commands resume", async t => {
-  const f = await connectedHistory(t);
+  const f = await connectedHistory(t, "B");
   const release = f.peer.session.holdIngress();
   const releaseInner = f.peer.session.holdIngress();
   assert.equal(await f.http.restore(f.target, f.proposal, "Owner", t.signal), "restored");
