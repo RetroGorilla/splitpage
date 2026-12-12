@@ -755,3 +755,19 @@ test("removing a comment keeps its inline mark in document(), matching what core
     } finally { reimported.doc.destroy(); }
   } finally { script.doc.destroy(); }
 });
+
+test("shared gallery writes never send a directory in a display name", () => {
+  const { scripts: [script] } = recordCopies([7]);
+  assert.ok(script);
+  try {
+    const gallery = {
+      imageRef: IMAGE, imageName: "C:/private/cover.jpg",
+      imageLinks: [{ name: "../private/brief.pdf", size: 12 }],
+      moreImages: [{ links: [{ name: "file:///private/movie.mp4", poster: true }] }]
+    };
+    assert.deepEqual(setNativeField(script, { kind: "gallery", id: "A" }, gallery), WRITTEN);
+    assert.doesNotMatch(new TextDecoder().decode(Y.encodeStateAsUpdate(script.doc)), /private/);
+    assert.equal(script.reader.row("A")?.fields.imageName, "cover.jpg");
+    assert.equal(gallery.imageName, "C:/private/cover.jpg");
+  } finally { script.close(); }
+});

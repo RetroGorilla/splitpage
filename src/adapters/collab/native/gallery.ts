@@ -11,8 +11,29 @@ export function normalizeNativeGallery(fields: Readonly<Record<string, unknown>>
   return gallery;
 }
 
+export function nativeGalleryName(name: string): string {
+  const path = /^file:/i.test(name) ? name.split(/[?#]/, 1)[0] ?? "" : name;
+  const leaf = path.split(/[\\/:]|%2f|%5c|%3a/i).at(-1) ?? "";
+  return leaf === "." || leaf === ".." ? "" : leaf;
+}
+
+export function nativeGalleryDisplayNames(fields: Readonly<Record<string, unknown>>) {
+  const gallery = nativeGalleryOf(fields);
+  function named(value: unknown) {
+    if (!recordBag(value) || typeof value.name !== "string") return value;
+    return { ...value, name: nativeGalleryName(value.name) };
+  }
+  if (typeof gallery.imageName === "string") gallery.imageName = nativeGalleryName(gallery.imageName);
+  if (Array.isArray(gallery.imageLinks)) gallery.imageLinks = gallery.imageLinks.map(named);
+  if (Array.isArray(gallery.moreImages)) gallery.moreImages = gallery.moreImages.map(value => {
+    const item = named(value);
+    return recordBag(item) && Array.isArray(item.links) ? { ...item, links: item.links.map(named) } : item;
+  });
+  return gallery;
+}
+
 export function encodeNativeGallery(gallery: Readonly<Record<string, unknown>>): string {
-  return encodeNativeValue(nativeGalleryOf(gallery));
+  return encodeNativeValue(normalizeNativeGallery(nativeGalleryDisplayNames(gallery)));
 }
 
 export function readNativeGallery(stored: unknown): Readonly<Record<string, unknown>> | null {

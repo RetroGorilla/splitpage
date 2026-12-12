@@ -7,7 +7,7 @@ import { tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts";
 import { normalizePackaging } from "../../../core/document/packaging.ts";
-import { encodeNativeGallery, normalizeNativeGallery } from "./gallery.ts";
+import { encodeNativeGallery } from "./gallery.ts";
 import { nativePackagingRecordsOf, writeNativePackagingRecord } from "./packaging-records.ts";
 import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
@@ -83,7 +83,7 @@ export function nativeBeatEntries(row: Readonly<Bag>): Entries {
   const extras = Object.keys(row).filter(name => isNativeBeatExtra(name) && row[name] !== undefined).sort();
   const gallery = nativeGalleryOf(row);
   const entries = namedEntries(row, NATIVE_BEAT_FIELDS);
-  if (Object.keys(gallery).length) entries.push([NATIVE_GALLERY_KEY, encodeNativeGallery(normalizeNativeGallery(gallery))]);
+  if (Object.keys(gallery).length) entries.push([NATIVE_GALLERY_KEY, encodeNativeGallery(gallery)]);
   for (const name of extras) entries.push([nativeFieldKey(name), encodeNativeValue(row[name])]);
   return entries;
 }
