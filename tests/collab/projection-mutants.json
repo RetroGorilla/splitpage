@@ -174,8 +174,8 @@
     {
       "label": "video-only gallery items folded",
       "file": "src/core/document/gallery.ts",
-      "find": "const key = galleryItemKey(item);",
-      "replace": "const key = item.imageRef ? galleryItemKey(item) : 'all-video-only';",
+      "find": "const key = galleryItemKey(item);\n    let entry = key ? identities.get(key) : undefined;",
+      "replace": "const key = item.imageRef ? galleryItemKey(item) : 'all-video-only';\n    let entry = key ? identities.get(key) : undefined;",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
