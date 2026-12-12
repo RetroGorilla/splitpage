@@ -484,7 +484,10 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
     if (part.key === "visualText" || part.key === "audioText") {
       state.cellsPainted++;
     } else if (action && !ports.view().writerOpen()) {
-      const again = part.fresh.querySelector('[data-action="' + cssAttr(action) + '"]');
+      const target = '[data-action="' + cssAttr(action) + '"]';
+      const slot = active?.getAttribute("data-slot");
+      const sameSlot = slot && part.fresh.querySelector(target + '[data-slot="' + cssAttr(slot) + '"]');
+      const again = sameSlot || part.fresh.querySelector(target);
       if (again) (again as HTMLElement).focus({ preventScroll: true });
     }
   });

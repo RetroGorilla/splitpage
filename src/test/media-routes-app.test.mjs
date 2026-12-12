@@ -241,3 +241,39 @@ test("a click on a video link opens it and edits nothing", async () => {
   assert.deepEqual(opens, [VIDEO]);
   assert.equal(saveChanges(), seq);
 });
+
+test("Replace cannot overwrite a picture promoted while the picked image decodes", async () => {
+  await open();
+  const { cellEditing } = await import("../bootstrap/wiring/editor-owners.ts");
+  decode.holdDecode(1);
+  try {
+    click(button("r2", "image-replace"));
+    pick(new window.File(["other"], "other.png", { type: "image/png" }));
+    await decode.arrivedAtDecode();
+    cellEditing().editGallery("r2", "Change cover", item => {
+      item.imageRef = { ...item.imageRef, sha256: "c".repeat(64) };
+      return true;
+    });
+  } finally { decode.releaseDecode(); }
+  const generation = liveSession().generation();
+  await settle();
+  assert.equal(row("r2").imageRef.sha256, "c".repeat(64));
+  assert.equal(liveSession().generation(), generation);
+});
+
+test("repainting gallery media keeps focus on the second tile", async () => {
+  await open();
+  const { cellEditing } = await import("../bootstrap/wiring/editor-owners.ts");
+  cellEditing().editGallery("r2", "Add picture", item => {
+    item.moreImages = [{ imageRef: { ...item.imageRef, sha256: "b".repeat(64) }, name: "second" }];
+    return true;
+  });
+  const second = () => document.querySelector('#rows [data-id="r2"][data-action="gallery-open"][data-slot="1"]');
+  const prior = second();
+  prior.focus();
+  assert.equal(document.activeElement, prior);
+  cellEditing().editGallery("r2", "Name cover", item => { item.imageName = "Front"; return true; });
+  assert.notEqual(second(), prior);
+  assert.equal(document.activeElement?.getAttribute("data-slot"), "1");
+  assert.equal(document.activeElement, second());
+});
