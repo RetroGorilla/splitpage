@@ -256,13 +256,17 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     if (dragging) {
       const rows = doc.getElementById("rows"), add = doc.querySelector(".add-row-bar");
       if (!rows || (!rows.contains(target) && !add?.contains(target) && target !== rows.parentElement)) return null;
-      if (divider?.getAttribute("data-section-id") === "") return null;
       const boundaries: SceneDropBoundary[] = sceneGroups(state).flatMap(group => {
         const shown = header(group.scene.id);
         return shown && rows.contains(shown) ? [{
           id: group.scene.id, firstBeatId: sceneFirstBeatId(group.scene), after: false, marker: shown
         }] : [];
       });
+      const automatic = header("");
+      const firstBeat = state.rows[0];
+      if (automatic && firstBeat && rows.contains(automatic) && ports.document.numbering().scenes[0]?.id === null) {
+        boundaries.unshift({ id: "", firstBeatId: firstBeat.id, after: false, marker: automatic });
+      }
       if (divider) return boundaries.find(boundary => boundary.marker === divider) ?? null;
       const last = boundaries.at(-1), end = rows.lastElementChild;
       if (!last || !end) return null;
@@ -346,7 +350,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     if (dragging) {
       event.preventDefault(); event.stopImmediatePropagation();
       if (sceneDrop?.marker.isConnected && ports.edits.allowed()) {
-        ports.edits.run(moveSceneCommand(dragging, sceneDrop.id, sceneDrop.after));
+        const opening = sceneDrop.id ? undefined : { beat: sceneDrop.firstBeatId, id: ports.ids.id("section") };
+        ports.edits.run(moveSceneCommand(dragging, sceneDrop.id, sceneDrop.after, opening));
       }
       ports.drag.end(); finishDrag();
       return;

@@ -61,16 +61,18 @@ export function removeSceneCommand(id: string): Command {
   };
 }
 
-export function moveSceneCommand(id: string, targetId: string, after: boolean): Command {
+export function moveSceneCommand(id: string, targetId: string, after: boolean, opening?: { beat: string; id: string }): Command {
   return {
     name: "move-section", needs: "edit",
-    structure: { kind: "move-heading", id, target: targetId, after },
+    structure: { kind: "move-heading", id, target: targetId, after, ...(opening && { opening }) },
     plan(doc, capability) {
       const can = capability.moves();
       if (!can.allowed) return { refused: can.reason };
       const groups = sceneGroups(doc);
       const moving = groups.find(group => group.scene.id === id);
-      const target = groups.find(group => group.scene.id === targetId);
+      if (opening && (targetId || after || doc.rows[0]?.id !== opening.beat || !groups[0]?.start ||
+          !/^[A-Za-z0-9_-]+$/.test(opening.id) || groups.some(group => group.scene.id === opening.id))) return null;
+      const target = opening ? { start: 0, end: groups[0]?.start ?? 0 } : groups.find(group => group.scene.id === targetId);
       if (!moving || !target || moving === target) return null;
       const movedIds = doc.rows.slice(moving.start, moving.end).map(row => row.id);
       const movingSet = new Set(movedIds);
@@ -89,7 +91,9 @@ export function moveSceneCommand(id: string, targetId: string, after: boolean): 
             if (!row) throw new Error("scene left the section before it was moved");
             return row;
           }));
-          writeScenes(live, scenesInOrder(live));
+          const sections = scenesInOrder(live) ?? [];
+          if (opening) sections.push(newScene(opening.id, "Opening", opening.beat));
+          writeScenes(live, scenesInOrder({ rows: live.rows, sections }));
         }
       };
     }

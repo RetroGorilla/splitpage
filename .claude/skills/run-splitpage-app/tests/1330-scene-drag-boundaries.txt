@@ -160,3 +160,23 @@ eval (async()=>{for(const shared of [false,true])for(const from of ['s1','s2','s
 expect matrix.length===36 && matrix.every(c=>c.correct&&c.order)
 eval S.leave();true
 wait !S.read().peer
+
+eval window.originalFixture=fixture;window.fixture=()=>{const doc=originalFixture();doc.sections.shift();return doc};true
+eval prepare(false,'s3','#rows [data-section-id=""]','top',3)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('')
+mouse up dropAt
+wait order()==='r4,r1,r2,r3' && agree()
+expect S.read().app.sections[1].firstSceneId==='r1' && S.read().app.sections[1].name==='Opening'
+eval prepare(true,'s3','#rows [data-section-id=""]','top',3)
+mouse down source
+mouse move ({x:source.x,y:source.y+10})
+mouse move dropAt
+mouse move dropAt
+expect marker('')
+mouse up dropAt
+wait order()==='r4,r1,r2,r3' && agree()
+expect S.read().app.sections[1].firstSceneId==='r1' && S.read().app.sections[1].name==='Opening'

@@ -51,6 +51,9 @@ type SceneMoveIntent = Extract<DocumentStructureIntent, { kind: "move-heading" }
 function scenePlacement(doc: SceneDocument, intent: SceneMoveIntent) {
   const groups = sceneGroups(doc);
   const moving = groups.find(group => group.scene.id === intent.id), target = groups.find(group => group.scene.id === intent.target);
+  if (intent.opening && moving && !intent.target && !intent.after && groups[0]?.start && doc.rows[0]?.id === intent.opening.beat) {
+    return { first: sceneFirstBeatId(moving.scene), previous: null, drop: intent.opening.beat, same: false };
+  }
   if (!moving || !target) return null;
   const first = sceneFirstBeatId(moving.scene);
   if (moving === target) return { first, previous: null, drop: null, same: true };
@@ -215,7 +218,9 @@ export function createNativeEditorStructure({ native, session, input, publish, r
             || shownScene.drop !== live.drop) return owner.refuse(UNAVAILABLE);
           if (live.same) return { kind: "noop" };
           after ??= anchor(live.first, 0);
-          step = native.commands.moveHeading.withSelection(after, intent.id, live.drop === null ? null : { kind: "heading", id: live.drop });
+          step = intent.opening
+            ? native.commands.moveHeading.withSelection(after, intent.id, { kind: "beat", id: intent.opening.beat }, intent.opening.id)
+            : native.commands.moveHeading.withSelection(after, intent.id, live.drop === null ? null : { kind: "heading", id: live.drop });
           break;
         }
         case "join-beats": {
