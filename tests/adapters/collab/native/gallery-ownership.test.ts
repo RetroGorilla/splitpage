@@ -76,6 +76,74 @@ for (const ids of [[4, 9], [9, 4]] as const) {
 }
 
 const poster = { href: "https://example.test/video", poster: true };
+
+for (const [left, right] of [[4, 9], [9, 4]] as const) {
+  test("retained target resolves the current exit route before detaching " + left, () => {
+    const initial = seed(picture(9), { ...picture(2), imageLinks: [poster] }, picture(8));
+    const setup = open(initial, 2), peer = open(initial, right);
+    remove(setup.script, "A");
+    const inventory = [...nativeGalleryInventory(setup.script)];
+    const extra = inventory.find(([id, item]) => id.startsWith("p") && item.birth === "C");
+    const video = inventory.find(([id]) => id.startsWith("v"));
+    const head = setup.script.roots.beats.get("A");
+    assert.ok(extra && video && head);
+    const [id, { record, rank }] = extra;
+    const raw = JSON.parse(String(record.get("g:" + id))) as unknown[];
+    raw[1] = video[0];
+    record.set("g:" + id, JSON.stringify(raw));
+    record.set("g:o:" + id, JSON.stringify(["A", "C", rank]));
+    const exits = JSON.parse(String(head.get("g:exit"))) as unknown[];
+    head.set("g:exit", JSON.stringify([...exits, [id, "B", rank]]));
+    const editor = open(setup.script, left);
+    try {
+      const tile = editor.view("B").tiles.find(t => t.item.links?.some(l => l.poster));
+      assert.ok(tile);
+      const before = ownedGalleryFields(editor.script, "B").fields;
+      assert.equal(nativeGalleryInventory(editor.script).get(id)?.inherited, false);
+      remove(peer.script, "A");
+      deliver(peer, editor);
+      assert.deepEqual(ownedGalleryFields(editor.script, "B").fields, before);
+      assert.equal(nativeGalleryInventory(editor.script).get(id)?.inherited, true);
+      assert.deepEqual(editor.edit(tile.target, { kind: "replace", ref: image(8), name: "replace" }), written);
+      sync(editor, peer);
+      for (const copy of [editor, peer]) {
+        assert.equal(nativeGalleryInventory(copy.script).get(id)?.owner, "B");
+        assert.equal(copy.items("B").length, 2);
+      }
+    } finally { setup.close(); editor.close(); peer.close(); initial.doc.destroy(); }
+  });
+
+  for (const annotated of [false, true]) for (const side of [0, 1] as const) {
+    test("edited extra stays independent when it matches the poster " + [left, side, annotated].join("/"), () => {
+      const initial = seed({}), a = open(initial, left), b = open(initial, right);
+      const editor = side ? b : a;
+      try {
+        for (const copy of [a, b]) {
+          assert.deepEqual(copy.edit(copy.view("A").append, { kind: "video", link: poster, thumbnail: image(1) }), written);
+        }
+        const first = a.view("A").tiles[0];
+        assert.ok(first);
+        assert.deepEqual(a.edit(first.target, { kind: "replace", ref: image(2), name: "" }), written);
+        sync(a, b);
+        function extra() {
+          const tile = editor.view("A").tiles.find(t => !t.item.links?.some(l => l.poster));
+          assert.ok(tile);
+          return tile.target;
+        }
+        assert.deepEqual(editor.edit(extra(), { kind: "replace", ref: image(3), name: "extra" }), written);
+        if (annotated) {
+          const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
+          assert.deepEqual(editor.edit(extra(), { kind: "annotate", flat: image(20), marks }), written);
+        }
+        const primary = editor.items("A").find(item => item.links?.some(l => l.poster));
+        assert.ok(primary?.imageRef);
+        assert.deepEqual(editor.edit(extra(), { kind: "replace", ref: primary.imageRef, name: "replace" }), written);
+        sync(a, b);
+        assert.deepEqual(editor.items("A"), [primary, { imageRef: primary.imageRef, name: "replace" }]);
+      } finally { a.close(); b.close(); initial.doc.destroy(); }
+    });
+  }
+}
 const link = (n: number) => ({ href: "https://example.test/" + n });
 
 function inventory(copy: Copy) {

@@ -1074,6 +1074,10 @@ Separate contributors when either their initial or their current pictures differ
 picture's name cannot migrate to a sibling video. Making the thumbnail match an extra can detach it so
 both remain visible. When the extra inherits its owner through that parent and would fall back
 elsewhere, detachment records the resolved owner in the same transaction. Join uses the same rule.
+Changing an extra's picture, marks or position detaches it from its visible video at the displayed
+rank. Matching that video's pixels later cannot undo the detachment. The clicked target keeps the
+row fields and revision checks. Every edit rebuilds its source and ownership information inside
+the transaction because a peer can change an exit route without changing any displayed field.
 When a fill key already holds an earlier picture, a refill writes a new
 picture seed with the video as parent. This preserves the earlier ID even after a transfer.
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import type { NativeGalleryAction } from "../../../../src/adapters/collab/native/gallery-commands.ts";
+import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
 import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { attachToGallery } from "../../../../src/application/commands/clipboard.ts";
 import { projectSharedGalleryFields } from "../../../../src/core/collab/projection/fields.ts";
@@ -87,13 +88,36 @@ function standalone(view: View, action: NativeGalleryAction, at: number, li: num
   return { row };
 }
 
-function history(number: number, stats: { steps: number; checked: number; syncs: number; loose: number }) {
+function history(number: number, stats: { steps: number; checked: number; syncs: number; loose: number; retained: number; owners: number }) {
   const { random, shuffle } = randomSource(number);
   const initial = seed({ ...picture(1), imageLinks: [video(1), link(7)] }, { ...picture(2), imageLinks: [video(1)] },
     { imageLinks: [link(8), { name: "notes.pdf", size: 21 }] }, picture(3), { ...picture(4), moreImages: [picture(5)] },
     { imageLinks: [video(2)] }, {}, {});
   const a = open(initial, number % 2 ? 35 : 1295), b = open(initial, number % 2 ? 1295 : 35);
   const packets: Uint8Array[] = [];
+  function edit(copy: Copy, beat: string, key: object, action: NativeGalleryAction) {
+    const touched = new Set<string>();
+    function collect(events: unknown[]) {
+      for (const event of events) if (event instanceof Y.YMapEvent) {
+        for (const name of event.keysChanged) if (typeof name === "string" && name.startsWith("g:")) {
+          touched.add(galleryComponentId(name, event.target.get(name)));
+        }
+      }
+    }
+    const { beats } = copy.script.roots;
+    beats.observeDeep(collect);
+    try {
+      const result = copy.edit(key, action);
+      if (result.kind === "written") {
+        const items = nativeGalleryInventory(copy.script);
+        for (const id of touched) {
+          assert.equal(items.get(id)?.owner, beat, action.kind + " owner of " + id);
+          stats.owners++;
+        }
+      }
+      return result;
+    } finally { beats.unobserveDeep(collect); }
+  }
   for (const copy of [a, b]) copy.script.doc.on("update", (packet, origin) => {
     if (origin !== "remote") packets.push(packet);
   });
@@ -117,13 +141,26 @@ function history(number: number, stats: { steps: number; checked: number; syncs:
   }
   let step = -1;
   try {
+    if (number >= 932001 && number % 10 === 3) {
+      for (const copy of [a, b]) {
+        assert.equal(edit(copy, "H", copy.view("H").append, { kind: "video", link: video(1), thumbnail: image(1) }).kind, "written");
+      }
+      const first = a.view("H").tiles[0];
+      assert.ok(first);
+      assert.equal(edit(a, "H", first.target, { kind: "replace", ref: image(2), name: "" }).kind, "written");
+      sync();
+      const extra = a.view("H").tiles.find(t => !t.item.links?.some(l => l.poster));
+      assert.ok(extra);
+      assert.equal(edit(a, "H", extra.target, { kind: "replace", ref: image(3), name: "extra" }).kind, "written");
+      sync();
+    }
     if ((number - 917001) % 3 === 0) {
       a.join();
       assert.equal(removeNativeRows(b.script, ["A"]).kind, "written");
       deliver(a, b);
       const bare = b.view("B").tiles.find(tile => tile.item.links?.some(l => l.poster));
       assert.ok(bare);
-      assert.equal(b.edit(bare.target, { kind: "thumbnail", ref: image(6) }).kind, "written");
+      assert.equal(edit(b, "B", bare.target, { kind: "thumbnail", ref: image(6) }).kind, "written");
       assert.equal(a.undo.undo().kind, "written");
       sync();
     }
@@ -188,7 +225,7 @@ function history(number: number, stats: { steps: number; checked: number; syncs:
         action.kind === "unlink" || action.kind === "location" ? tile?.links[li] : tile?.target;
       if (!key) continue;
       const expected = standalone(view, action, at, li, to);
-      const result = c.edit(key, action);
+      const result = edit(c, row.id, key, action);
       if (expected === "loose") {
         stats.loose++;
         assert.equal(result.kind, "refused");
@@ -200,16 +237,39 @@ function history(number: number, stats: { steps: number; checked: number; syncs:
       }
     }
     sync();
+    const rows = a.script.reader.rows().filter(row => row.members.length === 1);
+    const row = rows.find(r => a.items(r.id).some(item => item.imageRef));
+    if (!row) return;
+    const view = a.view(row.id), at = view.tiles.findIndex(t => t.item.imageRef);
+    const tile = view.tiles[at];
+    assert.ok(tile);
+    const records = new Set(ownedGalleryFields(a.script, row.id).records.values());
+    const other = rows.find(r => {
+      const record = a.script.roots.beats.get(r.id);
+      return r !== row && record && !records.has(record);
+    });
+    if (!other) return;
+    const addition = { kind: "add", pictures: [{ ref: image(100), name: "peer" }] } as const;
+    assert.equal(edit(b, other.id, b.view(other.id).append, addition).kind, "written");
+    deliver(b, a);
+    assert.deepEqual(fields(a.view(row.id)), fields(view));
+    const action = { kind: "replace", ref: image(101), name: "retained" } as const;
+    const expected = standalone(view, action, at, 0, 0);
+    assert.ok(expected && expected !== "loose");
+    assert.equal(edit(a, row.id, tile.target, action).kind, "written");
+    assert.deepEqual(fields(a.view(row.id)), expected.row);
+    stats.retained++;
+    sync();
   } catch (error) {
     throw new Error("Gallery seed " + number + ", step " + step, { cause: error });
   } finally { a.close(); b.close(); initial.doc.destroy(); }
 }
 
 test("accepted gallery actions agree through deliveries and Undo", { timeout: 3600000 }, t => {
-  const stats = { steps: 0, checked: 0, syncs: 0, loose: 0 };
+  const stats = { steps: 0, checked: 0, syncs: 0, loose: 0, retained: 0, owners: 0 };
   const count = Number(process.env.GALLERY_HISTORIES ?? 0);
   const seeds = process.env.GALLERY_SEEDS?.split(",").map(Number) ?? (count ? Array.from({ length: count }, (_, i) => 917001 + i) :
-    [917213, 917339, 917392, 917498, 918102, 918306, 918922, 921023, 921686]);
+    [917213, 917339, 917392, 917498, 918102, 918306, 918922, 921023, 921686, 932083, 933163, 933473, 933673, 933963, 934633]);
   const failures: unknown[] = [];
   for (const number of seeds) {
     try { history(number, stats); }

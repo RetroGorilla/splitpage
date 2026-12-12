@@ -63,7 +63,7 @@ function captureRecord(script: NativeScript, beat: string) {
   return { beat, record, fields, records, versions, components };
 }
 
-type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles; local: Map<string, VideoLocation | undefined> };
+type Display = NonNullable<ReturnType<typeof captureRecord>> & { tiles: Tiles };
 interface Effects {
   indices: number[];
   report?: AttachedCount;
@@ -82,16 +82,19 @@ function located(tile: Tiles[number], locations: ReadonlyMap<string, VideoLocati
   return { ...tile.item, links };
 }
 interface Target {
-  readonly display: Display;
+  readonly display: Pick<Display, "record" | "fields" | "versions" | "beat"> & { local: Map<string, VideoLocation | undefined> };
   readonly at: number;
   readonly link?: number;
 }
 
-function current(script: NativeScript, display: Display): boolean {
+function current(script: NativeScript, display: Target["display"]): Display | null {
   const now = captureRecord(script, display.beat);
-  return now?.record === display.record && script.reader.rowMembers(display.beat).length === 1 &&
-    [...display.versions].every(([record, version]) => now.versions.get(record) === version) && now.fields.size === display.fields.size &&
-    [...display.fields].every(([key, value]) => now.fields.get(key) === value);
+  if (now?.record !== display.record || script.reader.rowMembers(display.beat).length !== 1 ||
+      [...display.versions].some(([record, version]) => now.versions.get(record) !== version) || now.fields.size !== display.fields.size ||
+      [...display.fields].some(([key, value]) => now.fields.get(key) !== value)) return null;
+  // why: a remote exit can change how an identical row is owned without changing any of its fields
+  const tiles = nativeGalleryView(now.beat, now.fields);
+  return tiles && { ...now, tiles };
 }
 
 function galleryGap(script: NativeScript, tiles: Tiles, next: Map<string, unknown>, right?: string) {
@@ -144,16 +147,20 @@ function keepLinks(script: NativeScript, tile: Tiles[number], root: string, next
   }
 }
 
+function pinExtra(display: Display, tile: Tiles[number], parents: Set<string>, next: Map<string, unknown>, detach: boolean) {
+  if (tile.item.links?.some(link => link.poster)) return;
+  for (const picture of tile.pictures) {
+    const parent = display.components.get(picture.id)?.parent;
+    if (!parent || !parents.has(parent)) continue;
+    if (detach) next.set("g:p:" + picture.id, null);
+    if (!next.has("g:r:" + picture.id)) next.set("g:r:" + picture.id, picture.rank);
+  }
+}
+
 function preserveExtras(display: Display, video: Tiles[number], sha: string | undefined, next: Map<string, unknown>) {
   const parents = new Set(video.roots.map(source => source.id));
   for (const tile of display.tiles) {
-    if ((sha && tile.item.imageRef?.sha256 !== sha) || tile.item.links?.some(link => link.poster)) continue;
-    for (const picture of tile.pictures) {
-      const parent = display.components.get(picture.id)?.parent;
-      if (!parent || !parents.has(parent)) continue;
-      if (sha) next.set("g:p:" + picture.id, null);
-      if (!next.has("g:r:" + picture.id)) next.set("g:r:" + picture.id, picture.rank);
-    }
+    if (!sha || tile.item.imageRef?.sha256 === sha) pinExtra(display, tile, parents, next, !!sha);
   }
 }
 
@@ -239,9 +246,9 @@ function mediaPlan(script: NativeScript, display: Display, action: Extract<Nativ
   return sameNativeValue(row, fieldsOf(tiles)) ? fields : next;
 }
 
-function plan(script: NativeScript, target: Target, action: NativeGalleryAction, effects: Effects,
+function plan(script: NativeScript, display: Display, target: Target, action: NativeGalleryAction, effects: Effects,
   locations: ReadonlyMap<string, VideoLocation>, destination?: Target) {
-  const { display, at } = target, { tiles, fields, beat } = display;
+  const { at } = target, { tiles, fields, beat } = display;
   const row = fieldsOf(tiles), tile = tiles[at];
   const next = new Map(fields);
   const group = tile && tile.roots.filter(root => root.id.startsWith("v")).length > 1 ? mintNativeId(script.doc, "d") : true;
@@ -332,7 +339,7 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
       remove();
       break;
     case "move": {
-      if (!destination || destination.display !== display || destination.at < 0 || destination.link !== undefined) return null;
+      if (!destination || destination.display !== target.display || destination.at < 0 || destination.link !== undefined) return null;
       const to = destination.at;
       if (at === to) return fields;
       if (!moveGallerySlot(row, at, to)) return null;
@@ -398,6 +405,11 @@ function plan(script: NativeScript, target: Target, action: NativeGalleryAction,
     default: return null;
   }
   if (sameNativeValue(row, fieldsOf(tiles))) return fields;
+  if (tile && ["replace", "annotate", "clear", "move"].includes(action.kind)) {
+    // why: an edited extra must stay independent even when its pixels match its sibling thumbnail again
+    const videos = new Set(tiles.flatMap(other => other.roots.map(root => root.id).filter(id => id.startsWith("v"))));
+    pinExtra(display, tile, videos, next, true);
+  }
   if (action.kind !== "move" && action.kind !== "unlink" && action.kind !== "add" && action.kind !== "video") {
     galleryGap(script, tiles, next);
   }
@@ -420,11 +432,11 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
     const tiles = nativeGalleryView(beat, record.fields, () => { status.diagnostic = "malformed-gallery"; });
     if (!tiles) return null;
     const local = new Map(tiles.flatMap(tile => tile.links.flat().map(({ id }) => [id, locations.get(id)] as const)));
-    const display = { ...record, tiles, local };
+    const display = { beat, record: record.record, fields: record.fields, versions: record.versions, local };
     return deepFrozen({
       ...status,
       append: token({ display, at: -1 }),
-      tiles: display.tiles.map((tile, at) => ({
+      tiles: tiles.map((tile, at) => ({
         item: located(tile, locations), target: token({ display, at }),
         links: tile.links.map((_, link) => token({ display, at, link }))
       }))
@@ -440,18 +452,19 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       action: copyRecordValue(action) as NativeGalleryAction
     })), input => {
       const { target } = input;
-      if (!target || !current(script, target.display) ||
+      const display = target && current(script, target.display);
+      if (!target || !display ||
           [...target.display.local].some(([id, value]) => locations.get(id) !== value)) return refuseRecord("value");
-      const next = copyArgument(() => plan(script, target, input.action, effects, locations, input.destination))?.value;
+      const next = copyArgument(() => plan(script, display, target, input.action, effects, locations, input.destination))?.value;
       if (!next) return refuseRecord("value");
-      const { fields, record, records } = target.display;
+      const { fields, record, records } = display;
       const source = (key: string) => records.get(galleryComponentId(key, fields.get(key))) ?? record;
       for (const [id, location] of effects.locations) locations.set(id, location);
       if (next === fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
       for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);
       for (const [key, value] of next) if (fields.get(key) !== value) {
-        const picture = key.startsWith("g:p:") && value === null && target.display.components.get(key.slice(4));
+        const picture = key.startsWith("g:p:") && value === null && display.components.get(key.slice(4));
         if (picture) detachGalleryPicture(key.slice(4), picture);
         else source(key).set(key, value);
       }
