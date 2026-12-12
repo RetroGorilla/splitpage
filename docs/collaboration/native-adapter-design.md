@@ -1008,7 +1008,7 @@ The command plans one explicit edit and checks its projection against the standa
 | `g:v:<picture-id>` | Replacement revision ID and new picture payload. An absent override exposes the initial value. |
 | `g:a:<picture-id>:<revision>` | Flat reference and marks for that revision only. Clearing deletes this key. |
 | `g:t:<video-id>` | Picture ID and payload for a formerly empty thumbnail. Concurrent fills share one slot. |
-| `g:p:<link-id>` | Parent for a link on a links-only head filled by an addition. |
+| `g:p:<link-id>` | Parent ID when filling a links-only head. When Join appends the link to a tile, store the parent ID and the link's position after the existing links together. |
 
 Each picture in a batch returns its standalone index, including repeats and -1 for a full gallery.
 Accepted pictures stay in the batch. Each successful action uses one tracked transaction with capture boundaries.
@@ -1035,7 +1035,8 @@ stays on its birth record. A transferred component gets `g:o:<id>` with the head
 transfer rank. A separate rank override takes precedence. Undo of competing joins can remove a rank
 override while the earlier transfer survives, so its rank remains available. Different thumbnails of
 the same video become plain pictures via a null `g:p:<picture-id>` override. Their links stay with the
-video. Hidden video parents still hold together the picture and ordinary links left after unlink.
+video. A link and its hidden video parent can have different birth records. Look up both by ID.
+When a links-only tile folds onto a picture, its ordinary links follow that picture on later moves.
 
 Split and Unjoin leave ownership unchanged. Undo of Join reverses the transfer, ranks, detachment
 and edge together, subject to ordinary peer conflicts. An unseen addition belongs to its original
@@ -1047,7 +1048,9 @@ Only missing beats contribute active exits. A recorded intentional removal hides
 a concurrent Join claims it. Otherwise follow outbound destinations with cycle detection, then
 try the previous owner and birth beat. This keeps the lower picture when the head disappears before
 seeing Join, and keeps it on the head when Undo of Join would return it to a deleted lower beat.
-Undo of removal restores the boundary and deactivates its exit. No resolver writes to the document.
+Undo of removal restores the boundary and deactivates its exit. An unseen picture added concurrently
+to an empty beat that a peer deletes stays stored. With no surviving destination it remains invisible
+until Undo restores that beat. No resolver writes to the document.
 
 ## 2. What each command writes
 

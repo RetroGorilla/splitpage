@@ -249,7 +249,7 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       const next = copyArgument(() => plan(script, target, input.action, indices, input.destination))?.value;
       if (!next) return refuseRecord("value");
       const { fields, record, records } = target.display;
-      const source = (key: string) => records.get(galleryComponentId(key)) ?? record;
+      const source = (key: string) => records.get(galleryComponentId(key, fields.get(key))) ?? record;
       if (next === fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
       for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);

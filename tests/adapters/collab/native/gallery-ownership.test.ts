@@ -424,3 +424,188 @@ test("three equal posters keep all thumbnail sources behind their folded tiles",
     assert.equal([...a.script.roots.beats.get(id)?.keys() ?? []].filter(key => key.startsWith("g:v:")).length, 1);
   }
 });
+
+function unlinkPoster(copy: Copy, beat: string) {
+  const tile = copy.view(beat).tiles[0];
+  const token = tile?.links[tile.item.links?.findIndex(l => l.poster) ?? -1];
+  assert.ok(token);
+  assert.deepEqual(copy.edit(token, { kind: "unlink" }), written);
+}
+
+function checkBirthRecords(copy: Copy) {
+  const items = nativeGalleryInventory(copy.script);
+  for (const [beat, record] of copy.script.roots.beats) {
+    for (const key of record.keys()) {
+      const id = key.startsWith("g:t:") ? (JSON.parse(String(record.get(key))) as [string, unknown])[0]
+        : /^g:[aropvd]:([^:]+)/.exec(key)?.[1];
+      if (id) assert.equal(items.get(id)?.birth, beat, key);
+    }
+  }
+}
+
+const crossActions = ["add", "video", "thumbnail", "replace", "annotate", "clear", "move", "remove", "unlink", "unlink-poster"] as const;
+
+for (const ids of [[4, 9], [9, 4]] as const) for (const reverse of [false, true]) {
+  test("hidden video and ordinary link have different birth records " + ids + "/" + reverse, t => {
+    const initial = seed(picture(1), {}, { imageLinks: [link(3)] });
+    const a = open(initial, ids[0]), b = open(initial, ids[1]);
+    t.after(() => initial.doc.destroy());
+    t.after(a.close);
+    t.after(b.close);
+    a.join("C", "B");
+    a.split("C");
+    assert.deepEqual(a.edit(a.view("B").append, { kind: "video", link: poster, thumbnail: null }), written);
+    unlinkPoster(a, "B");
+    a.join();
+    a.split();
+    if (reverse) sync(b, a); else sync(a, b);
+    for (const copy of [a, b]) {
+      assert.deepEqual(copy.items("A"), [{ ...picture(1), links: [link(3)] }]);
+      assert.deepEqual(copy.items("B"), []);
+      assert.deepEqual(copy.items("C"), []);
+      const items = nativeGalleryInventory(copy.script);
+      const child = [...items.values()].find(item => item.birth === "C");
+      assert.ok(child?.parent);
+      const hidden = [...items].find(([id]) => id.startsWith("v"));
+      assert.ok(hidden);
+      const [anchorId, anchor] = hidden;
+      assert.equal(anchor?.birth, "B");
+      assert.equal(anchor?.owner, "A");
+      assert.equal(child.owner, "A");
+      assert.ok(anchor.record.has("g:o:" + anchorId));
+      assert.equal(items.get(child.parent)?.birth, "A");
+      checkBirthRecords(copy);
+    }
+  });
+
+  test("commands after repeated transfers across birth records " + ids + "/" + reverse, () => {
+    for (const kind of crossActions) {
+      const initial = seed(picture(1), {}, {}, { imageLinks: [link(3)] });
+      const a = open(initial, ids[0]), b = open(initial, ids[1]);
+      const converge = () => {
+        if (reverse) sync(b, a); else sync(a, b);
+        checkBirthRecords(a);
+        checkBirthRecords(b);
+      };
+      try {
+        a.join("D", "C");
+        a.split("D");
+        assert.deepEqual(a.edit(a.view("C").append, { kind: "video", link: poster, thumbnail: null }), written);
+        assert.equal(a.edit(a.view("C").append, { kind: "add", pictures: [{ ref: image(8), name: "" }] }).kind, "written");
+        const spare = a.view("C").tiles[1];
+        assert.ok(spare);
+        assert.deepEqual(a.edit(spare.target, { kind: "remove" }), written);
+        unlinkPoster(a, "C");
+        a.join("C", "B");
+        a.split("C");
+        converge();
+        assert.deepEqual(b.items("B"), [{ links: [link(3)] }], kind);
+        const video = kind === "thumbnail" || kind === "unlink-poster";
+        if (video) assert.deepEqual(b.edit(b.view("B").append, {
+          kind: "video", link: poster, thumbnail: kind === "thumbnail" ? null : image(2)
+        }), written);
+        else assert.equal(b.edit(b.view("B").append, { kind: "add", pictures: [{ ref: image(2), name: "" }] }).kind, "written");
+        assert.equal(b.edit(b.view("B").append, { kind: "add", pictures: [{ ref: image(4), name: "" }] }).kind, "written");
+        const annotate = { kind: "annotate", flat: image(5), marks: [
+          { kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }
+        ] } as const;
+        const { append, tiles } = b.view("B"), [first, second] = tiles;
+        assert.ok(first && second && first.links[0]);
+        switch (kind) {
+          case "add": assert.deepEqual(b.edit(append, { kind, pictures: [{ ref: image(6), name: "" }] }), { ...written, indices: [2] }); break;
+          case "video": assert.deepEqual(b.edit(append, { kind, link: poster, thumbnail: image(6) }), written); break;
+          case "thumbnail": assert.deepEqual(b.edit(first.target, { kind, ref: image(6) }), written); break;
+          case "replace": assert.deepEqual(b.edit(first.target, { kind, ref: image(6), name: "six" }), written); break;
+          case "annotate": assert.deepEqual(b.edit(first.target, annotate), written); break;
+          case "clear": {
+            assert.deepEqual(b.edit(first.target, annotate), written);
+            const next = b.view("B").tiles[0];
+            assert.ok(next);
+            assert.deepEqual(b.edit(next.target, { kind }), written);
+            break;
+          }
+          case "move": assert.deepEqual(b.edit(first.target, { kind, to: second.target }), written); break;
+          case "remove": assert.deepEqual(b.edit(first.target, { kind }), written); break;
+          case "unlink": assert.deepEqual(b.edit(first.links[0], { kind }), written); break;
+          case "unlink-poster": unlinkPoster(b, "B"); break;
+        }
+        converge();
+        const before = a.items("B"), keys = a.script.roots.beats.toJSON();
+        a.join();
+        a.split();
+        converge();
+        assert.deepEqual(b.items("A"), [picture(1), ...before], kind);
+        for (const id of ["B", "C", "D"]) assert.deepEqual(b.items(id), [], kind);
+        assert.equal(a.undo.undo().kind, "written");
+        converge();
+        assert.deepEqual(b.items("A"), [picture(1), ...before], kind);
+        assert.equal(a.undo.undo().kind, "written");
+        converge();
+        assert.deepEqual(b.script.roots.beats.toJSON(), keys, kind);
+        assert.deepEqual(b.items("B"), before, kind);
+      } finally { a.close(); b.close(); initial.doc.destroy(); }
+    }
+  });
+}
+
+test("a link folded onto the cover stays on that picture when it moves", t => {
+  const initial = seed({ ...picture(1), moreImages: [picture(2)] }, {}, { imageLinks: [link(3)] });
+  const a = open(initial, 4), b = open(initial, 9);
+  t.after(() => initial.doc.destroy());
+  t.after(a.close);
+  t.after(b.close);
+  a.join("C", "B");
+  a.split("C");
+  assert.deepEqual(a.edit(a.view("B").append, { kind: "video", link: poster, thumbnail: null }), written);
+  unlinkPoster(a, "B");
+  a.join();
+  a.split();
+  sync(a, b);
+  const [cover, next] = b.view("A").tiles;
+  assert.ok(cover && next);
+  assert.deepEqual(b.edit(cover.target, { kind: "move", to: next.target }), written);
+  sync(a, b);
+  assert.deepEqual(a.items("A"), [picture(2), { ...picture(1), links: [link(3)] }]);
+  checkBirthRecords(a);
+});
+
+test("inventory resolves a thumbnail slot through its video ID across records", t => {
+  const initial = seed({}, { imageLinks: [poster] });
+  t.after(() => initial.doc.destroy());
+  const storage = initial.roots.beats.get("A"), video = [...nativeGalleryInventory(initial).keys()][0];
+  assert.ok(storage && video);
+  const id = "p7-1-0";
+  storage.set("g:t:" + video, JSON.stringify([id, [image(2), ""]]));
+  const a = open(initial, 4), b = open(initial, 9);
+  t.after(a.close);
+  t.after(b.close);
+  const thumbnail = nativeGalleryInventory(a.script).get(id);
+  assert.equal(thumbnail?.birth, "A");
+  assert.equal(thumbnail?.owner, "B");
+  assert.deepEqual(a.items("B"), [{ ...picture(2), links: [poster] }]);
+  const first = a.view("B").tiles[0];
+  assert.ok(first);
+  assert.deepEqual(a.edit(first.target, { kind: "replace", ref: image(3), name: "" }), written);
+  a.join();
+  a.split();
+  sync(a, b);
+  assert.deepEqual(b.items("A"), [{ ...picture(3), links: [poster] }]);
+  assert.ok(b.script.roots.beats.get("A")?.has("g:v:" + id));
+  assert.equal(b.script.roots.beats.get("B")?.has("g:v:" + id), false);
+  checkBirthRecords(b);
+});
+
+test("a reparented ordinary link follows existing links before and after a move", t => {
+  const initial = seed({ ...picture(1), imageLinks: [link(2)], moreImages: [picture(3)] }, { imageLinks: [link(1)] });
+  const a = open(initial, 4);
+  t.after(() => initial.doc.destroy());
+  t.after(a.close);
+  a.join();
+  a.split();
+  const linked = { ...picture(1), links: [link(2), link(1)] };
+  assert.deepEqual(a.items("A"), [linked, picture(3)]);
+  const [cover, next] = a.view("A").tiles;
+  assert.ok(cover && next);
+  assert.deepEqual(a.edit(cover.target, { kind: "move", to: next.target }), written);
+  assert.deepEqual(a.items("A"), [picture(3), linked]);
+});
