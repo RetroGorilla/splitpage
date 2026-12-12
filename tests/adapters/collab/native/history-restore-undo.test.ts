@@ -163,14 +163,15 @@ test("the invitation pairs the seed with its own sync checkpoint when a later re
   }
 });
 
-async function connectedHistory(t: TestContext, storeBeforeUndo = false) {
+async function connectedHistory(t: TestContext, storeAfter?: "B" | "C") {
   const f = await setup(t);
   const peer = f.kit.copy(f.port, { kind: "empty" }, f.scriptId, f.guest.token);
   await f.kit.until(() => peer.relay.status().firstSyncDone || undefined);
   const saved = f.waitForStore();
   written(peer.session.commands.setField(statusField("B"), "ready"));
+  if (storeAfter === "B") await saved;
   written(peer.session.commands.setField(statusField("C"), "shot"));
-  if (storeBeforeUndo) await saved;
+  if (storeAfter === "C") await saved;
   written(peer.session.commands.undo());
   await saved;
   await f.kit.until(() => peer.relay.status().serverSaved || undefined);
@@ -179,8 +180,9 @@ async function connectedHistory(t: TestContext, storeBeforeUndo = false) {
     for (;;) {
       const start = f.run.messages.length;
       const target = await f.latest();
-      const before = await f.prepare(target);
-      if (!before.update) return { target, before };
+      const marker = await f.http.read(target, t.signal);
+      const before = prepareNativeHistoryRestore(await f.writer.relay.readHistoryBase(t.signal), marker);
+      if (Y.equalSnapshots(Y.decodeSnapshotV2(marker), Y.decodeSnapshotV2(before.expectedSnapshot))) return { target, before };
       await f.waitForStore(start);
     }
   }
@@ -196,7 +198,7 @@ async function connectedHistory(t: TestContext, storeBeforeUndo = false) {
 }
 
 test("a connected delete-only restore clears prior history before a new edit can be recorded", async t => {
-  const f = await connectedHistory(t, true);
+  const f = await connectedHistory(t, "C");
   const originalSequence = await f.latest();
   let newEdit: string | undefined;
   const stop = f.peer.session.subscribe(change => {
@@ -218,7 +220,7 @@ test("a connected delete-only restore clears prior history before a new edit can
 });
 
 test("a restore applied during nested holds clears Undo and Redo before commands resume", async t => {
-  const f = await connectedHistory(t);
+  const f = await connectedHistory(t, "B");
   const release = f.peer.session.holdIngress();
   const releaseInner = f.peer.session.holdIngress();
   assert.equal(await f.http.restore(f.target, f.proposal, "Owner", t.signal), "restored");
