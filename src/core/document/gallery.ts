@@ -918,9 +918,14 @@ export function annotateGallerySlot(row: GalleryRow, i: number, flat: unknown, o
   return true;
 }
 
+export function fixedGalleryCover(slot: Slot<StoredImageRef> | undefined): boolean {
+  return !!slot && !slot.ref && !isVideoSlot(slot) && slot.links.some(link => !isAttachment(link));
+}
+
 export function moveGallerySlot(row: GalleryRow, from: number, to: number): boolean {
   const slots = slotsOf(row);
   if (!slots[from] || to < 0 || to >= slots.length || from === to) return false;
+  if ((!from || !to) && fixedGalleryCover(slots[0])) return false;
   const s = slots.splice(from, 1)[0] as Slot;
   slots.splice(to, 0, s);
   setRowSlots(row, slots);

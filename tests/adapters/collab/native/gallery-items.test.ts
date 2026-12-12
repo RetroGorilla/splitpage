@@ -176,3 +176,20 @@ test("malformed, ambiguous or mixed-version records fail closed", limit, () => {
   ];
   for (const record of invalid) assert.equal(readNativeGalleryItems("A", record), null, JSON.stringify(record));
 });
+
+test("format one writes only leaf names and still reads older galleries", limit, () => {
+  const row = {
+    imageRef: image("a"), imageName: "C:\\private\\cover.jpg",
+    imageLinks: [{ name: "private/notes.pdf", size: 42 }],
+    moreImages: [{ imageRef: image("b"), name: "private%2Fstill.png",
+      links: [{ name: "file:///private/movie.mp4?private", poster: true }] }]
+  };
+  const stored = nativeBeatEntries(row).find(([key]) => key === "gallery")?.[1];
+  assert.equal(typeof stored, "string");
+  assert.doesNotMatch(String(stored), /private|file:|C:/);
+  assert.deepEqual(readNativeGallery(stored), {
+    imageRef: image("a"), imageName: "cover.jpg", imageLinks: [{ name: "notes.pdf", size: 42 }],
+    moreImages: [{ imageRef: image("b"), name: "still.png", links: [{ name: "movie.mp4", poster: true }] }]
+  });
+  assert.deepEqual(readNativeGallery(JSON.stringify(row)), row);
+});
