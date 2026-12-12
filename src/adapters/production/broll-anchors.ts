@@ -1,4 +1,4 @@
-import { BROLL_MARKER_RE } from "../../core/document/broll.ts";
+import { BROLL_MARKER_RE, brollMarkerOffset } from "../../core/document/broll.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { anchorBrollCell, brollAnchorTodo, planBrollAnchorsInState } from "../../core/production/broll.ts";
 import type { BrollState } from "../../core/production/broll.ts";
@@ -37,6 +37,7 @@ export function brollHtmlLines(body: HTMLElement): HtmlLine[] {
     }
   });
   lines.push({ nodes: kids.slice(start), br: null });
+  for (const line of lines) line.nodes = shotNodes(body, line.nodes);
   return lines;
 }
 
@@ -63,7 +64,7 @@ function hoistNestedBrs(body: HTMLElement): void {
 }
 
 function brollHtmlLineText(nodes: readonly Node[]): string {
-  return nodes.map(function (n) { return n.textContent || ""; }).join("");
+  return brollLineTextNodes(nodes).map(node => node.data).join("");
 }
 
 export function brollKeyHtml(id: string, text: string): string {
@@ -77,10 +78,40 @@ function brollLineTextNodes(nodes: readonly Node[]): Text[] {
     for (let i = 0; i < list.length; i++) {
       const n = list[i] as Node;
       if (n.nodeType === 3) out.push(n as Text);
-      else if (n.nodeType === 1) walk(n.childNodes);
+      else if (n.nodeType === 1 && !(n as Element).matches(".video-embed-card, .who-anchor")) walk(n.childNodes);
     }
   })(nodes);
   return out;
+}
+
+function shotNodes(body: HTMLElement, nodes: Node[]): Node[] {
+  const texts = brollLineTextNodes(nodes);
+  let text = "", key = -1;
+  for (const node of texts) {
+    if (key < 0 && node.parentElement?.closest(".broll-key")) key = text.length;
+    text += node.data;
+  }
+  let offset = brollMarkerOffset(text, key);
+  if (offset < 0 || (offset === 0 && !nodes.some(node => node.nodeType === 1 && (node as Element).matches("img, .video-embed-card, .who-anchor")))) return nodes;
+  for (const node of texts) {
+    if (offset >= node.length) { offset -= node.length; continue; }
+    let first: Node = node;
+    if (offset) {
+      node.before(body.ownerDocument.createTextNode(node.data.slice(0, offset)));
+      node.data = node.data.slice(offset);
+    }
+    while (first.parentNode && first.parentNode !== body) {
+      const parent = first.parentNode;
+      if (first.previousSibling) {
+        const prefix = parent.cloneNode(false);
+        while (parent.firstChild && parent.firstChild !== first) prefix.appendChild(parent.firstChild);
+        parent.parentNode?.insertBefore(prefix, parent);
+      }
+      first = parent;
+    }
+    return nodes.slice(nodes.indexOf(first));
+  }
+  return nodes;
 }
 
 function brollPruneEmpty(el: Node | null, body: HTMLElement): void {

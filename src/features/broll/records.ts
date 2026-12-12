@@ -5,7 +5,7 @@ import { rewriteCellsCommand } from "../../application/commands/document-edit.ts
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 import { brollSeedOf } from "../../application/production/broll-records.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
-import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_STATUS_IDS } from "../../core/document/broll.ts";
+import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_STATUS_IDS, brollMarkerOffset } from "../../core/document/broll.ts";
 import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
@@ -39,24 +39,6 @@ export function brollStatus(id: unknown): BrollStatusLook | null {
     if (BROLL_STATUSES[i]?.id === id) return BROLL_STATUSES[i] ?? null;
   }
   return null;
-}
-
-function brollAtLineStart(node: Node): boolean {
-  if (node.nodeType !== 3) return false;
-  const parentEl = node.parentNode as Element | null;
-  const cell = parentEl && parentEl.closest ? parentEl.closest(".cell-editable") : null;
-  if (!cell) return false;
-
-  let n: Node = node;
-  while (true) {
-    let prev = n.previousSibling;
-    while (prev && prev.nodeType === 3 && !(prev.nodeValue || "").trim()) prev = prev.previousSibling;
-    if (prev) return prev.nodeType === 1 && (prev as Element).tagName === "BR";
-    const parent = n.parentNode;
-    if (parent === cell) return true;
-    if (!parent || parent.nodeType !== 1) return false;
-    n = parent;
-  }
 }
 
 export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount {
@@ -139,17 +121,22 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       const range = sel.getRangeAt(0);
       const node = range.startContainer;
       const offset = range.startOffset;
-      if (!brollAtLineStart(node)) return;
+      if (node.nodeType !== 3 || !cellEl.contains(node)) return;
       if (isInsideTagOrLink(node.parentNode as Element | null)) return;
       const head = (node as Text).data.slice(0, offset);
-      const m = BROLL_MARKER_RE.exec(head);
-      if (!m || m[0].length !== head.length) return;
+      const start = brollMarkerOffset(head);
+      if (start < 0) return;
+      const m = BROLL_MARKER_RE.exec(head.slice(start));
+      if (!m || start + m[0].length !== head.length) return;
 
       const id = ports.ids.id("bs"), keyText = (m[1] ?? "") + (m[2] ?? "");
       ports.cells.edit(cellEl, function (cell) {
-        const from = ports.position(cellEl, node, 0), to = ports.position(cellEl, node, offset);
-        if (from === null || to === null) return null;
-        if (projection(cell).slice(from, to) !== head.replace(/\u200B/g, "")) return null;
+        const to = ports.position(cellEl, node, offset);
+        if (to === null) return null;
+        const shot = brollMarkerLines(cell).find(({ line }) => line.start < to && line.end >= to);
+        if (!shot || shot.marker.key) return null;
+        const from = shot.line.start;
+        if (projection(cell).slice(from, to).trimStart() !== m[0].trimStart()) return null;
         const r = replaceWithBrollKey(cell, from, to, id, keyText);
         const row = brollRow(cellEl.getAttribute("data-id"));
         return { cell: r.cell, sel: { from: r.end, to: r.end }, records: { shots: [{ id: id, ...brollSeedOf(row, ports.text) }] } };

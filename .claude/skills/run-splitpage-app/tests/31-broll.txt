@@ -1,15 +1,10 @@
-# B-roll markers: typing "B-roll:" at the start of a line in a visual cell
+# B-roll markers: typing "B-roll:" in a visual cell
 # has to turn into a .broll-key chip regardless of what character formatting
 # is active, the same as it does in plain text. Issue #18: brollAtLineStart()
 # used to demand the caret's text node be a DIRECT child of .cell-editable,
 # so a marker typed while bold was active (parent is <strong> or a styled
 # <span>) was silently rejected and left as plain bold words with no chip.
 #
-# Six cases against six scenes: a plain-text control, the bug's own repro
-# (bold active, typed fresh), bold with a real Enter making a second line,
-# bold with a <br> forced to sit INSIDE the bold run (belt-and-braces against
-# whatever the browser's own Enter handling happens to nest today), and two
-# negatives that must keep failing: mid-sentence, and inside a link.
 
 open
 
@@ -81,12 +76,12 @@ expect document.querySelectorAll('#rows .row:nth-of-type(4) .visual-cell .broll-
 expect document.querySelector('#rows .row:nth-of-type(4) .visual-cell .broll-key').textContent == B-roll:
 expect document.querySelector('#rows .row:nth-of-type(4) .visual-cell .cell-editable').textContent.indexOf('crowd reactions') !== -1
 
-# --- 5) negative: "B-roll:" typed mid-sentence must NOT become a marker ----
 caret #rows .row:nth-of-type(5) .visual-cell .cell-editable
 eval (function(){var c=document.querySelector('#rows .row:nth-of-type(5) .visual-cell .cell-editable');var r=document.createRange();r.selectNodeContents(c);var s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('delete');return c.innerHTML;})()
-press Cut to some B-roll: nope
+press Cut to some B-roll: steam
 sleep 600
-expect document.querySelectorAll('#rows .row:nth-of-type(5) .visual-cell .broll-key').length == 0
+expect document.querySelectorAll('#rows .row:nth-of-type(5) .visual-cell .broll-key').length == 1
+expect document.querySelector('#rows .row:nth-of-type(5) .visual-cell .cell-editable').textContent.replace(/\u00a0/g,' ').replace(/\u200b/g,'') === 'Cut to some B-roll: steam'
 
 # --- 6) negative: "B-roll:" typed inside a link must NOT become a marker ---
 # isInsideTagOrLink() is the guard for this, separate from brollAtLineStart()
@@ -108,17 +103,9 @@ expect document.querySelectorAll('#rows .row:nth-of-type(6) .visual-cell .broll-
 # text-based match has no way to prefer one over the other.
 jsclick #btn-broll
 sleep 500
-# 4 real chips (cases 1-4) plus ONE more: the fallback scan (brollLineMarker's
-# plain-text branch) reads a line by its WORDS when it isn't wrapped in a
-# .broll-key span, with no idea whether those words sit inside a link — that
-# guard is only ever consulted at typing time, to decide whether to wrap.
-# Case 6's line still literally reads "B-roll: nope", so it still surfaces
-# here, same as the issue describes for the bold case: not wrapped, not
-# gone. Case 5 (mid-sentence) has no such line to find — the regex itself
-# never matches text that isn't at the very start of a line — so it stays
-# out of the count entirely.
-expect document.querySelectorAll('#broll-list .broll-row').length == 5
-expect document.getElementById('broll-badge').textContent == 5
+expect document.querySelectorAll('#broll-list .broll-row').length == 6
+expect document.getElementById('broll-badge').textContent == 6
+expect document.getElementById('broll-list').textContent.includes('steam')
 
 shot 31-broll
 

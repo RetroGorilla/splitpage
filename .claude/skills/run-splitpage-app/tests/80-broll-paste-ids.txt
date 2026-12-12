@@ -68,10 +68,9 @@ expect allKeys().length === 4
 expect unique(allKeys())
 expect keysIn(st('r1', 'visualText'))[0] === 'bsGulls'
 expect rec('bsGulls').status === 'shot'
-# the copy on its own line in scene 1 is a shot of its own; the one mid-line in scene 3 is no marker, and has no record
 eval (function(){ window.__k2 = keysIn(st('r1', 'visualText'))[1]; window.__k3 = keysIn(st('r3', 'visualText'))[0]; return __k2 + ' ' + __k3; })()
 expect rec(__k2) && rec(__k2).status === 'unshot'
-expect !rec(__k3)
+expect rec(__k3) && rec(__k3).name === 'the gulls' && rec(__k3).status === 'unshot'
 expect unique(recIds())
 
 # ---- 3. cut then paste moves the line: same id, same shot -------------------
