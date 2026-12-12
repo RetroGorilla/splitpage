@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { nativeGalleryEncoder } from "../../../../src/adapters/collab/native/gallery-items.ts";
-import { nativeGalleryInventory, withNativeGalleryOwnership } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
+import { nativeGalleryInventory, ownedGalleryFields, withNativeGalleryOwnership } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
+import { nativeGalleryView } from "../../../../src/adapters/collab/native/gallery-view.ts";
 import { openNativeGalleryCommands } from "../../../../src/adapters/collab/native/gallery-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
@@ -609,3 +610,199 @@ test("a reparented ordinary link follows existing links before and after a move"
   assert.deepEqual(a.edit(cover.target, { kind: "move", to: next.target }), written);
   assert.deepEqual(a.items("A"), [picture(3), linked]);
 });
+
+function ownershipSnapshot(script: NativeScript) {
+  const items = nativeGalleryInventory(script), removed = new Set<string>(), destinations = new Set<string>();
+  const seen = new Map<string, string>();
+  for (const [id, record] of script.roots.beats) {
+    for (const [key, value] of record) {
+      if (/^g:[pvlf][^:]+$/.test(key)) assert.ok(items.has(key.slice(2)), key);
+      if (key.startsWith("g:t:")) assert.ok(items.has((JSON.parse(String(value)) as [string, unknown])[0]), key);
+    }
+    if (script.reader.rowMembers(id).length) continue;
+    const exits = JSON.parse(String(record.get("g:exit") ?? "[]")) as [string, string | null][];
+    for (const [key, owner] of exits) {
+      if (owner === null) removed.add(key);
+      else if (script.reader.rowMembers(owner).length) destinations.add(key);
+    }
+  }
+  const rows = script.reader.rows().map(({ id }) => {
+    const tiles = nativeGalleryView(id, ownedGalleryFields(script, id, items).fields);
+    assert.ok(tiles);
+    for (const tile of tiles) for (const source of [...tile.pictures, ...tile.links.flat()]) {
+      assert.ok(!seen.has(source.id), "duplicate " + source.id);
+      seen.set(source.id, id);
+    }
+    return [id, tiles.map(tile => tile.item)];
+  });
+  const owners = [...items].map(([id, item]) => {
+    if (removed.has(id) || item.record.has("g:d:" + id)) assert.ok(!seen.has(id), id);
+    else if (item.owner || destinations.has(id) || [item.birth, item.previous].some(beat => script.reader.rowMembers(beat).length)) {
+      assert.ok(item.owner && seen.has(id), "missing " + id);
+      assert.equal(seen.get(id), script.reader.rowMembers(item.owner)[0]?.id);
+    }
+    return [id, item.owner];
+  });
+  return { rows, owners: owners.sort() };
+}
+
+function* permutations<T>(values: T[]): Generator<T[]> {
+  if (!values.length) yield [];
+  for (const [i, value] of values.entries()) {
+    for (const rest of permutations(values.filter((_, j) => i !== j))) yield [value, ...rest];
+  }
+}
+
+function shuffledInventories(script: NativeScript) {
+  const expected = ownershipSnapshot(script);
+  for (const entries of permutations([...script.roots.beats])) for (const reverse of [true, false]) {
+    const doc = new Y.Doc(), beats = doc.getMap<Y.Map<unknown>>("beats");
+    try {
+      for (const [id, record] of entries) {
+        const keys = [...record];
+        beats.set(id, new Y.Map(reverse ? keys.reverse() : keys));
+      }
+      assert.deepEqual(ownershipSnapshot({ ...script, roots: { ...script.roots, beats } }), expected);
+    } finally { doc.destroy(); }
+  }
+}
+
+function replayOrders(base: NativeScript, packets: Uint8Array[], expected: ReturnType<typeof ownershipSnapshot>) {
+  let count = 0;
+  for (const order of permutations(packets)) {
+    const copy = joinedScript(base, 25);
+    try {
+      for (const update of order) Y.applyUpdate(copy.doc, update);
+      assert.deepEqual(ownershipSnapshot(copy), expected);
+      count++;
+    } finally { copy.close(); copy.doc.destroy(); }
+  }
+  return count;
+}
+
+function capturePackets(...copies: Copy[]) {
+  const packets: Uint8Array[] = [];
+  for (const copy of copies) copy.script.doc.on("update", (update, origin) => {
+    if (origin === copy.script.origin) packets.push(update);
+  });
+  return packets;
+}
+
+for (const ids of [[4, 9], [9, 4]] as const) {
+  test("a removed destination cannot take a loose link it never saw " + ids, () => {
+    for (const video of [false, true]) for (const history of [0, 1, 2]) {
+      const loose = { imageLinks: [link(3)] };
+      const initial = seed(video ? { imageLinks: [poster] } : picture(1), history ? {} : loose, {}, history ? loose : {});
+      const setup = open(initial, 30);
+      if (history) {
+        setup.join("D", "C");
+        setup.split("D");
+        if (history === 2) {
+          assert.deepEqual(setup.edit(setup.view("C").append, { kind: "video", link: poster, thumbnail: null }), written);
+          unlinkPoster(setup, "C");
+        }
+        setup.join("C", "B");
+        setup.split("C");
+      }
+      const a = open(setup.script, ids[0]), b = open(setup.script, ids[1]);
+      try {
+        const packets = capturePackets(a, b);
+        a.join();
+        remove(b.script, "A");
+        sync(a, b);
+        assert.deepEqual(a.items("B"), [{ links: [link(3)] }]);
+        shuffledInventories(a.script);
+        assert.equal(replayOrders(setup.script, packets, ownershipSnapshot(a.script)), 2);
+        assert.equal(a.undo.undo().kind, "written");
+        sync(a, b);
+        assert.deepEqual(b.items("B"), [{ links: [link(3)] }]);
+      } finally { a.close(); b.close(); setup.close(); initial.doc.destroy(); }
+    }
+  });
+
+  test("a late thumbnail carries its link after Split and concurrent birth beat removal " + ids, { timeout: 90000 }, () => {
+    const initial = seed({}, { imageLinks: [poster] }, { imageLinks: [link(3)] });
+    const setup = open(initial, 30);
+    setup.join();
+    setup.split();
+    const a = open(setup.script, ids[0]), b = open(setup.script, ids[1]);
+    try {
+      const packets = capturePackets(a, b);
+      remove(b.script, "B");
+      const video = a.view("A").tiles[0];
+      assert.ok(video);
+      assert.deepEqual(a.edit(video.target, { kind: "thumbnail", ref: image(2) }), written);
+      unlinkPoster(a, "A");
+      a.join("C", "B");
+      a.split("C");
+      a.join();
+      a.split();
+      const expected = [{ ...picture(2), links: [link(3)] }];
+      assert.deepEqual(a.items("A"), expected);
+      assert.deepEqual(a.items("B"), []);
+      shuffledInventories(a.script);
+      sync(a, b);
+      assert.deepEqual(b.items("A"), expected);
+      shuffledInventories(b.script);
+      assert.equal(packets.length, 7);
+      assert.equal(replayOrders(setup.script, packets, ownershipSnapshot(a.script)), 5040);
+    } finally { a.close(); b.close(); setup.close(); initial.doc.destroy(); }
+  });
+}
+
+const phases = ["add", "fill", "unlink", "move", "remove", "join", "split"] as const;
+type Phase = typeof phases[number];
+
+function applyPhase(copy: Copy, phase: Phase) {
+  const { append, tiles } = copy.view("A"), [first, second] = tiles;
+  assert.ok(first && second);
+  switch (phase) {
+    case "add":
+      assert.equal(copy.edit(append, { kind: "add", pictures: [{ ref: image(8), name: "" }] }).kind, "written");
+      break;
+    case "fill": assert.deepEqual(copy.edit(second.target, { kind: "thumbnail", ref: image(2) }), written); break;
+    case "unlink":
+      assert.ok(second.links[0]);
+      assert.deepEqual(copy.edit(second.links[0], { kind: "unlink" }), written);
+      break;
+    case "move": assert.deepEqual(copy.edit(second.target, { kind: "move", to: first.target }), written); break;
+    case "remove": {
+      const spare = tiles[2];
+      assert.ok(spare);
+      assert.deepEqual(copy.edit(spare.target, { kind: "remove" }), written);
+      break;
+    }
+    case "join": copy.join(); break;
+    case "split": copy.split(); break;
+  }
+}
+
+for (const ids of [[4, 9], [9, 4]] as const) {
+  test("generated ownership across shuffled records and removal racing each edit " + ids, () => {
+    const initial = seed(picture(1), { imageLinks: [poster] }, { imageLinks: [link(3)] });
+    const setup = open(initial, 30);
+    try {
+      setup.join();
+      setup.split();
+      setup.join("C", "B");
+      setup.split("C");
+      for (const phase of phases) {
+        for (const beat of ["A", "B", "C"]) {
+          const a = open(setup.script, ids[0]), b = open(setup.script, ids[1]);
+          try {
+            const packets = capturePackets(a, b);
+            applyPhase(a, phase);
+            remove(b.script, beat);
+            sync(a, b);
+            const expected = ownershipSnapshot(a.script);
+            assert.deepEqual(ownershipSnapshot(b.script), expected);
+            shuffledInventories(a.script);
+            assert.equal(replayOrders(setup.script, packets, expected), 2);
+          } finally { a.close(); b.close(); }
+        }
+        applyPhase(setup, phase);
+        shuffledInventories(setup.script);
+      }
+    } finally { setup.close(); initial.doc.destroy(); }
+  });
+}

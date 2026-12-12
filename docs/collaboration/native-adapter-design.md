@@ -1044,9 +1044,12 @@ beat and appears once while that beat is a member. Reads keep concurrent overflo
 
 Removal writes `g:exit` on the retained beat when needed. Each entry pairs an ID with null if the
 beat took that item with it, or with its outbound destination and rank if already transferred.
-Only missing beats contribute active exits. A recorded intentional removal hides the ID even if
-a concurrent Join claims it. Otherwise follow outbound destinations with cycle detection, then
-try the previous owner and birth beat. This keeps the lower picture when the head disappears before
+Only missing beats contribute active exits. An intentional removal or deletion hides just the named
+component. Gather all records before resolving any owners. First try the explicit owner and follow
+its exits. If that fails, resolve the parent's owner recursively, then try the previous owner and
+birth beat with their exits. Cache completed answers and stop cycles on both paths. A missing parent
+does not remove a child. A surviving link appears loose and a surviving thumbnail appears as a picture
+when its parent is absent. This keeps the lower picture when the head disappears before
 seeing Join, and keeps it on the head when Undo of Join would return it to a deleted lower beat.
 Undo of removal restores the boundary and deactivates its exit. An unseen picture added concurrently
 to an empty beat that a peer deletes stays stored. With no surviving destination it remains invisible

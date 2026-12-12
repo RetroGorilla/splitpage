@@ -67,10 +67,16 @@ function activeSeeds(fields: Fields) {
   // why: Undo can remove a seed while leaving a peer's overrides. They only apply while that seed exists.
   for (const [key, value] of seeds) {
     const { id: parent, rank } = galleryParent(fields.get("g:p:" + key.slice(2)));
-    if (typeof parent === "string" && seeds.has("g:" + parent)) {
+    if (key.startsWith("g:l")) {
       const seed = tuple(value, 3);
       if (!seed) return null;
-      seeds.set(key, encodeNativeValue([rank ?? seed[0], parent, seed[2]]));
+      const bound = parent ?? seed[1];
+      const picture = typeof bound === "string" && bound.startsWith("p") && fields.get("g:p:" + bound) !== null
+        ? tuple(seeds.get("g:" + bound), 3) : null;
+      // why: a link bound to a thumbnail shares the video's slot, even after unlink hides the poster
+      const root = picture?.[1] ?? bound;
+      const local = typeof root === "string" && seeds.has("g:" + root) ? root : null;
+      seeds.set(key, encodeNativeValue([rank ?? seed[0], local, seed[2]]));
     }
     if (!key.startsWith("g:p")) continue;
     const id = key.slice(2), replacement = tuple(fields.get("g:v:" + id), 2);

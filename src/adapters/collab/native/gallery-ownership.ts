@@ -29,12 +29,53 @@ export function galleryComponentId(key: string, stored: unknown): string {
   return key.slice(key[3] === ":" ? 4 : 2).split(":")[0] ?? "";
 }
 
+interface Destination { readonly owner: string; readonly rank: string }
+interface StoredComponent extends Component { readonly override: string | null }
+
+function resolveOwners(items: ReadonlyMap<string, StoredComponent>, live: ReadonlySet<string>,
+  exits: ReadonlyMap<string, ReadonlyMap<string, Destination>>, removed: ReadonlySet<string>) {
+  const resolved = new Map<string, Component>(), visiting = new Set<string>();
+  function destination(id: string, owner: string | null, rank: string): Destination | undefined {
+    const seen = new Set<string>();
+    let target = owner ? { owner, rank } : undefined;
+    while (target && !seen.has(target.owner)) {
+      if (live.has(target.owner)) return target;
+      seen.add(target.owner);
+      target = exits.get(target.owner)?.get(id);
+    }
+    return undefined;
+  }
+  function resolve(id: string): Component | undefined {
+    const known = resolved.get(id);
+    if (known) return known;
+    const stored = items.get(id);
+    if (!stored || visiting.has(id)) return undefined;
+    const { override, ...item } = stored;
+    visiting.add(id);
+    let target: Destination | undefined;
+    if (!removed.has(id)) {
+      target = destination(id, item.owner, item.rank);
+      if (!target && item.parent) {
+        const parent = resolve(item.parent);
+        if (parent?.owner) target = { owner: parent.owner, rank: item.rank };
+      }
+      target ??= destination(id, item.previous, item.rank) ?? destination(id, item.birth, item.rank);
+    }
+    visiting.delete(id);
+    const result = { ...item, owner: target?.owner ?? null, rank: override ?? target?.rank ?? item.rank };
+    resolved.set(id, result);
+    return result;
+  }
+  for (const id of [...items.keys()].sort()) resolve(id);
+  return resolved;
+}
+
 export function nativeGalleryInventory(script: NativeScript) {
-  const exits = new Map<string, Map<string, { owner: string; rank: string }>>();
+  const exits = new Map<string, Map<string, Destination>>(), live = new Set<string>();
   const removed = new Set<string>();
   for (const [beat, record] of script.roots.beats) {
-    if (script.reader.rowMembers(beat).length) continue;
-    const destinations = new Map<string, { owner: string; rank: string }>();
+    if (script.reader.rowMembers(beat).length) { live.add(beat); continue; }
+    const destinations = new Map<string, Destination>();
     for (const pair of tuple(record.get("g:exit"))) {
       if (!Array.isArray(pair)) continue;
       const [id, owner, rank] = pair as unknown[];
@@ -46,31 +87,18 @@ export function nativeGalleryInventory(script: NativeScript) {
     }
     exits.set(beat, destinations);
   }
-  function resolve(id: string, current: string, previous: string, birth: string) {
-    if (removed.has(id)) return null;
-    const seen = new Set<string>();
-    for (const start of [current, previous, birth]) {
-      let target: { owner: string; rank?: string } | undefined = { owner: start };
-      while (target && !seen.has(target.owner)) {
-        seen.add(target.owner);
-        if (!exits.has(target.owner) && script.roots.beats.has(target.owner)) return target;
-        target = exits.get(target.owner)?.get(id);
-      }
-    }
-    return null;
-  }
-  const items = new Map<string, Component>();
+  const items = new Map<string, StoredComponent>();
   const thumbnails: { birth: string; record: Y.Map<unknown>; key: string; value: unknown }[] = [];
   function register(birth: string, record: Y.Map<unknown>, id: string, parentId: unknown, original: unknown) {
     const parent = record.has("g:p:" + id) ? galleryParent(record.get("g:p:" + id)).id : parentId;
     const [current, previous, transferred] = tuple(record.get("g:o:" + id));
     const prior = typeof previous === "string" ? previous : birth;
-    const target = resolve(id, typeof current === "string" ? current : birth, prior, birth);
-    const owner = target?.owner ?? null;
+    const owner = typeof current === "string" ? current : null;
     // why: Undo of concurrent joins can spend a rank override while an older ownership transfer survives
-    const fallback = target?.rank ?? (isValidNativeRank(transferred) ? transferred : original);
-    const rank = String(record.get("g:r:" + id) ?? fallback);
-    items.set(id, { birth, record, parent: typeof parent === "string" ? parent : null, previous: prior, owner, rank });
+    const rank = isValidNativeRank(transferred) ? transferred : String(original);
+    const override = record.get("g:r:" + id);
+    items.set(id, { birth, record, parent: typeof parent === "string" ? parent : null, previous: prior, owner, rank,
+      override: isValidNativeRank(override) ? override : null });
   }
   for (const [birth, record] of script.roots.beats) {
     for (const [key, value] of record) {
@@ -85,11 +113,7 @@ export function nativeGalleryInventory(script: NativeScript) {
     const parent = key.slice(4), video = items.get(parent), [id] = tuple(value);
     if (video && typeof id === "string") register(birth, record, id, parent, tuple(video.record.get("g:" + parent))[0]);
   }
-  for (const [id, item] of items) {
-    const parent = item.parent && items.get(item.parent);
-    if (parent && !removed.has(id) && item.owner !== parent.owner) items.set(id, { ...item, owner: parent.owner });
-  }
-  return items;
+  return resolveOwners(items, live, exits, removed);
 }
 
 export function ownedGalleryFields(script: NativeScript, beat: string, items = nativeGalleryInventory(script)) {
@@ -103,7 +127,12 @@ export function ownedGalleryFields(script: NativeScript, beat: string, items = n
     for (const [key, value] of record) {
       if (!key.startsWith("g:") || key === "g:exit" || key.startsWith("g:o:")) continue;
       const id = galleryComponentId(key, value);
-      if (records.get(id) === record || !items.has(id) && members.has(birth)) fields.set(key, value);
+      const item = items.get(id);
+      if (item ? records.get(id) !== record : !members.has(birth)) continue;
+      // why: a peer may remove the video beat before seeing the new thumbnail. Its surviving picture stands alone.
+      if (item && key.startsWith("g:t:") && !records.has(key.slice(4))) {
+        fields.set("g:" + id, encodeNativeValue([item.rank, null, tuple(value)[1]]));
+      } else fields.set(key, value);
     }
   }
   return { fields, records };
@@ -140,8 +169,8 @@ function joinPlan(script: NativeScript, upper: string, lower: string) {
       const { record, owner } = item;
       const parent = item.parent;
       // why: unlink hides a video but its picture and ordinary links still share that parent
-      const anchor = parent && items.get(parent);
-      if (parent && anchor && anchor.record.has("g:d:" + parent)) {
+      const anchor = parent ? items.get(parent) : undefined;
+      if (parent && anchor?.owner && anchor.record.has("g:d:" + parent)) {
         if (anchor.owner !== head && !carried.has(parent)) {
           carried.add(parent);
           writes.push(() => anchor.record.set("g:o:" + parent, encodeNativeValue([head, anchor.owner, anchor.rank])));
