@@ -11,6 +11,7 @@ export function projectArchive(doc: { rows: { id: string }[]; [key: string]: unk
   if (!ids.size) return;
   const headings = new Map(normalizeScenes(doc.sections)?.map(scene => [scene.firstSceneId, scene]));
   const sections = scenesAfterRemoval(doc, ids);
+  const visible = new Set(sections?.map(scene => scene.id));
   const archive: { id: string; archivePosition: unknown }[] = [];
   let next: string | null = null;
   const following = new Map<string, string | null>();
@@ -24,7 +25,8 @@ export function projectArchive(doc: { rows: { id: string }[]; [key: string]: unk
   doc.rows = doc.rows.filter((row, index) => {
     if (!ids.has(row.id)) { previous = row.id; return true; }
     const heading = headings.get(row.id);
-    archive.push({ ...row, archivePosition: { index, previous, next: following.get(row.id), ...(heading && { heading }) } });
+    const anchor = heading && (visible.has(heading.id) ? { headingId: heading.id } : { heading });
+    archive.push({ ...row, archivePosition: { index, previous, next: following.get(row.id), ...anchor } });
     return false;
   });
   if (archive.length) doc.archivedBeats = archive;
@@ -51,7 +53,7 @@ export function expandArchived<T extends DocumentShape>(doc: T): T {
     const group = gaps.get(at) ?? [];
     group.push(row);
     gaps.set(at, group);
-    const heading = normalizeScenes([pos.heading])?.[0];
+    const heading = typeof pos.headingId === "string" ? headings.get(pos.headingId) : normalizeScenes([pos.heading])?.[0];
     if (heading) {
       const current = headings.get(heading.id);
       if (!current || current.firstSceneId === pos.next) headings.set(heading.id, { ...(current ?? heading), firstSceneId: row.id });

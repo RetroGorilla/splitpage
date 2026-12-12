@@ -122,9 +122,8 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const mergedPeople = peopleField ? listMerger(peopleField)(base && base.people, mine.people, theirs.people) : undefined;
   const survives = mergedPeople ? personSurvives(sidePeople, mergedPeople as PersonList) : undefined;
   const mergedTags = listMerger(tagField)(base && base.productionTags, mine.productionTags, theirs.productionTags, survives);
-  const textCtx = textMergeContext(ports.decode, base, mine, theirs, mergedTags as TagEntry[]);
-
   const original = base && expandArchived(base), left = expandArchived(mine), right = expandArchived(theirs);
+  const textCtx = textMergeContext(ports.decode, original, left, right, mergedTags as TagEntry[]);
   const layout = mergeSceneLayout(original, left, right,
     mergeRows(original, left, right, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }));
   const mineHidden = new Set(archivedBeats(mine).map(row => row.id));

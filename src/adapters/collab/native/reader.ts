@@ -1359,7 +1359,7 @@ export class NativeScriptReader {
     };
     if (this.archiveLayout?.entries === entries) {
       const { visible, archivedBeats, sections } = this.archiveLayout;
-      return { rows: visible.flatMap(read), archivedBeats, ...(sections ? { sections } : {}) };
+      return { rows: visible.flatMap(read), ...(sections ? { sections } : {}), archivedBeats };
     }
     this.archiveLayout = undefined;
     const rows = entries.flatMap(entry => entry.kind === "row" ? read(entry.id) : []);

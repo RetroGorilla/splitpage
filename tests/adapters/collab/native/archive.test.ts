@@ -128,10 +128,11 @@ test("moving to the visible opening preserves its archived lead and undoes as on
 });
 
 test("typing reuses the archive until an archived row or its placement changes", () => {
-  const { all: [a] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }), [2]);
+  const { all: [a] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }, {}, [scene]), [2]);
   assert.ok(a);
   assert.equal(setNativeField(a, target, true).kind, "written");
   const original = a.reader.document();
+  assert.equal(JSON.stringify(a.reader.document()), JSON.stringify(original));
   assert.equal(typeNativeText(a, caret(a, "A", 1), "x", {}).kind, "written");
   const edited = a.reader.document();
   assert.equal(edited.rows[0]?.audioText, "ax");
@@ -140,4 +141,19 @@ test("typing reuses the archive until an archived row or its placement changes",
   assert.equal(archivedBeats(a.reader.document())[0]?.audioText, "by");
   assert.equal(archivedBeats(original)[0]?.audioText, "b");
   a.close();
+});
+
+test("an archived lead follows edits to the visible heading while a fully hidden heading survives", () => {
+  for (const change of ["remove", "rename", "hide"]) {
+    const doc = structureScript({ A: "a", B: "b", C: "c" }, {}, [{ ...scene, before: "A" }]);
+    archiveAt(doc, 0);
+    if (change === "remove") delete doc.sections;
+    else if (change === "rename") doc.sections = [{ id: "H", name: "Edited", firstSceneId: "B" }];
+    else archiveAt(doc, 0);
+    archiveAt(doc, doc.rows.length - 1);
+    if (change === "remove") assert.equal(doc.sections, undefined);
+    restoreArchived(doc, "A");
+    assert.deepEqual(doc.sections, change === "remove" ? undefined :
+      [{ id: "H", name: change === "rename" ? "Edited" : "Ending", firstSceneId: "A" }]);
+  }
 });
