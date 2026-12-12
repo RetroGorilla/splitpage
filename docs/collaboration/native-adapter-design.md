@@ -1008,7 +1008,7 @@ The command plans one explicit edit and checks its projection against the standa
 | `g:v:<picture-id>` | Replacement revision ID and new picture payload. An absent override exposes the initial value. |
 | `g:a:<picture-id>:<revision>` | Flat reference and marks for that revision only. Clearing deletes this key. |
 | `g:t:<video-id>` | Picture ID and payload for a formerly empty thumbnail. Concurrent fills share one slot. |
-| `g:p:<link-id>` | Parent for a link on a links-only head filled by an addition. |
+| `g:p:<link-id>` | Parent ID when filling a links-only head. When Join appends the link to a tile, store the parent ID and the link's position after the existing links together. |
 
 Each picture in a batch returns its standalone index, including repeats and -1 for a full gallery.
 Accepted pictures stay in the batch. Each successful action uses one tracked transaction with capture boundaries.
@@ -1023,9 +1023,37 @@ additions have different thumbnails, the extra picture is treated as a plain til
 Undo keeps independent peer keys. The existing spent-step behavior applies to overwritten keys. If Undo
 removes an initial component, its peer overrides stay inactive until that component returns.
 
-Later commands will change ownership independently of the birth beat. Join will assign the items it
-sees to the visible upper beat. Split will leave them there. A peer's unseen addition stays with its
-own beat. The live command bindings, ownership, relay gate and format version are unchanged.
+### Gallery ownership in format 2
+
+Only tests opt into [gallery ownership](../../src/adapters/collab/native/gallery-ownership.ts).
+Format 1, its session bindings and the relay gate stay live. The format 2 gallery reader looks across
+retained beat records when opening a gallery. The text reader does no new work on each keystroke.
+
+Join folds the two visible lists in order and checks the standalone limits before writing anything.
+In the edge transaction it assigns every contributor it saw to the visible upper head. Each component
+stays on its birth record. A transferred component gets `g:o:<id>` with the head, previous owner and
+transfer rank. A separate rank override takes precedence. Undo of competing joins can remove a rank
+override while the earlier transfer survives, so its rank remains available. Different thumbnails of
+the same video become plain pictures via a null `g:p:<picture-id>` override. Their links stay with the
+video. A link and its hidden video parent can have different birth records. Look up both by ID.
+When a links-only tile folds onto a picture, its ordinary links follow that picture on later moves.
+
+Split and Unjoin leave ownership unchanged. Undo of Join reverses the transfer, ranks, detachment
+and edge together, subject to ordinary peer conflicts. An unseen addition belongs to its original
+beat and appears once while that beat is a member. Reads keep concurrent overflow intact.
+
+Removal writes `g:exit` on the retained beat when needed. Each entry pairs an ID with null if the
+beat took that item with it, or with its outbound destination and rank if already transferred.
+Only missing beats contribute active exits. An intentional removal or deletion hides just the named
+component. Gather all records before resolving any owners. First try the explicit owner and follow
+its exits. If that fails, resolve the parent's owner recursively, then try the previous owner and
+birth beat with their exits. Cache completed answers and stop cycles on both paths. A missing parent
+does not remove a child. A surviving link appears loose and a surviving thumbnail appears as a picture
+when its parent is absent. This keeps the lower picture when the head disappears before
+seeing Join, and keeps it on the head when Undo of Join would return it to a deleted lower beat.
+Undo of removal restores the boundary and deactivates its exit. An unseen picture added concurrently
+to an empty beat that a peer deletes stays stored. With no surviving destination it remains invisible
+until Undo restores that beat. No resolver writes to the document.
 
 ## 2. What each command writes
 

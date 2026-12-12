@@ -252,6 +252,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     for (const member of members) {
       const row = nativeRowRemoval(script, member.id);
       if (!row) return null;
+      if (script.galleryOwnership) writes.push(script.galleryOwnership.removal(member.id));
       for (const head of row.heads) writes.push(() => head.delete("head"));
       for (const cut of row.cuts) if (cut.to > cut.from) splice(cut.text, cut.from, cut.to);
     }

@@ -19,6 +19,12 @@ export function pictureAnnotationKey(fields: Fields, id: string): string {
   return "g:a:" + id + ":" + String(revision);
 }
 
+export function galleryParent(value: unknown) {
+  const pair = typeof value === "string" && value.startsWith("[") ? tuple(value, 2) : null;
+  if (pair && typeof pair[0] === "string" && isValidNativeRank(pair[1])) return { id: pair[0], rank: pair[1] };
+  return { id: value, rank: null };
+}
+
 function activeSeeds(fields: Fields) {
   const seeds = new Map<string, unknown>();
   for (const [key, value] of fields) {
@@ -34,7 +40,12 @@ function activeSeeds(fields: Fields) {
         if (value !== true && !(id.startsWith("v") && typeof value === "string" && /^d[0-9a-z]+-[0-9a-z]+$/.test(value))) return null;
         break;
       case "g:r:": if (!isValidNativeRank(value)) return null; break;
-      case "g:p:": if (!id.startsWith("l") || typeof value !== "string" || !/^[pv][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(value)) return null; break;
+      case "g:p:": {
+        if (id.startsWith("p") && value === null) break;
+        const parent = galleryParent(value).id;
+        if (!id.startsWith("l") || typeof parent !== "string" || !/^[pv][0-9a-z]+-[0-9a-z]+-[0-9a-z]+$/.test(parent)) return null;
+        break;
+      }
       case "g:v:": {
         const revision = tuple(value, 2)?.[0];
         if (!id.startsWith("p") || typeof revision !== "string" || !/^x[0-9a-z]+-[0-9a-z]+$/.test(revision)) return null;
@@ -55,18 +66,24 @@ function activeSeeds(fields: Fields) {
   }
   // why: Undo can remove a seed while leaving a peer's overrides. They only apply while that seed exists.
   for (const [key, value] of seeds) {
-    const parent = fields.get("g:p:" + key.slice(2));
-    if (typeof parent === "string" && seeds.has("g:" + parent)) {
+    const { id: parent, rank } = galleryParent(fields.get("g:p:" + key.slice(2)));
+    if (key.startsWith("g:l")) {
       const seed = tuple(value, 3);
-      if (!seed || seed[1] !== null) return null;
-      seeds.set(key, encodeNativeValue([seed[0], parent, seed[2]]));
+      if (!seed) return null;
+      const bound = parent ?? seed[1];
+      const picture = typeof bound === "string" && bound.startsWith("p") && fields.get("g:p:" + bound) !== null
+        ? tuple(seeds.get("g:" + bound), 3) : null;
+      // why: a link bound to a thumbnail shares the video's slot, even after unlink hides the poster
+      const root = picture?.[1] ?? bound;
+      const local = typeof root === "string" && seeds.has("g:" + root) ? root : null;
+      seeds.set(key, encodeNativeValue([rank ?? seed[0], local, seed[2]]));
     }
     if (!key.startsWith("g:p")) continue;
     const id = key.slice(2), replacement = tuple(fields.get("g:v:" + id), 2);
-    if (replacement) {
+    if (replacement || parent === null) {
       const seed = tuple(value, 3);
       if (!seed) return null;
-      seeds.set(key, encodeNativeValue([seed[0], seed[1], replacement[1]]));
+      seeds.set(key, encodeNativeValue([seed[0], parent === null ? null : seed[1], replacement ? replacement[1] : seed[2]]));
     }
     const annotation = pictureAnnotationKey(fields, id);
     if (fields.has(annotation)) seeds.set("g:a:" + id + ":0", fields.get(annotation));
