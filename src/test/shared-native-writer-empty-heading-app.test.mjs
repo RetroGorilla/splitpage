@@ -282,6 +282,24 @@ function paste(text) {
   root().dispatchEvent(event);
 }
 
+for (const text of ["New", "Two", "New\nA beat"]) {
+  test("Writer: standalone paste into an emptied heading replaces the old name and survives leaving: " + JSON.stringify(text), () => {
+    standalone(mode => {
+      const before = shape(app());
+      mode.empty("s1");
+      paste(text);
+      assert.equal(view().shown, text.split("\n")[0]);
+      select(beatPos("r1", 2));
+      assert.deepEqual(names(app()), [text.split("\n")[0]]);
+      if (text.includes("\n")) assert.ok(app().rows.some(row => row.audioText === "A beat"));
+      if (text !== "Two") {
+        undoKey();
+        assert.deepEqual(shape(app()), before);
+      }
+    });
+  });
+}
+
 const RETYPED = [
   { name: "the same one-letter name", heading: "A", text: "A" },
   { name: "a name that starts with the old one-letter name", heading: "A", text: "AB" },
