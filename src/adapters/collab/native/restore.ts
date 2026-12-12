@@ -1,7 +1,9 @@
 import * as Y from "yjs";
 import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
 import { readNativeOnce } from "./reader.ts";
-import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
+import { upgradeNativeGalleries } from "./convert-gallery.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT } from "./gallery-items.ts";
+import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 import { sameNativeValue } from "./values.ts";
 
@@ -28,7 +30,8 @@ export function prepareNativeHistoryRestore(base: Uint8Array, marker: Uint8Array
     Y.createDocFromSnapshot(live, target, old);
     const id = liveRoots.meta.get("docId");
     if (!Y.equalSnapshots(Y.snapshot(old), target) || typeof id !== "string" || !id || oldRoots.meta.get("docId") !== id ||
-        liveRoots.meta.get("format") !== NATIVE_FORMAT_VERSION || oldRoots.meta.get("format") !== NATIVE_FORMAT_VERSION ||
+        !readableNativeFormat(liveRoots.meta.get("format")) || !readableNativeFormat(oldRoots.meta.get("format")) ||
+        (liveRoots.meta.get("format") === 1 && oldRoots.meta.get("format") !== 1) ||
         ![...oldRoots.births.keys()].some(birth => liveRoots.births.has(birth))) {
       throw new Error("Invalid shared version.");
     }
@@ -87,6 +90,7 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     const priorKeys = new Map<unknown, ReadonlySet<string>>(retainedRoots.map(root => [root, new Set(root.keys())]));
     const retained = new Set<unknown>();
     const replay = Symbol();
+    const priorFormat = roots.meta.get("format");
     const oldProjection = projection(roots);
     undo = new Y.UndoManager(Object.values(roots), {
       trackedOrigins: new Set([replay]),
@@ -102,6 +106,7 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     const liveVector = Y.encodeStateVector(live);
     requireCompleteState(temporary, liveSnapshot, liveVector);
 
+    const format = roots.meta.get("format"), baseline = roots.meta.get("galleryBaseline");
     const liveProjection = projection(roots);
     if (sameNativeValue(liveProjection, oldProjection)) return null;
     // why: concurrent map writes break ties by client ID, so a reserved low ID gives the collaborator priority
@@ -124,6 +129,11 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
       }
     });
 
+    if (format === NATIVE_GALLERY_ITEM_FORMAT && priorFormat === 1) {
+      if (!(baseline instanceof Uint8Array)) throw new Error("Missing original gallery snapshot");
+      upgradeNativeGalleries(temporary, { retained, baseline });
+    }
+    if (roots.meta.get("format") !== format) throw new Error("Restore changed the script format");
     if (sameNativeValue(liveProjection, projection(roots))) return null;
     return Y.encodeStateAsUpdate(temporary, liveVector);
   } finally {

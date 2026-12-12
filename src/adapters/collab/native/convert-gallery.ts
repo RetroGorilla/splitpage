@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { readNativeOnce } from "./reader.ts";
 import { declareNativeRoots } from "./roots.ts";
 import { nativeGalleryDisplayNames, readNativeGallery } from "./gallery.ts";
-import { nativeGalleryEncoder, readNativeGalleryItems } from "./gallery-items.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, readNativeGalleryItems } from "./gallery-items.ts";
 import { sameNativeValue } from "./values.ts";
 import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
 import { foldGallerySources } from "../../../core/document/gallery.ts";
@@ -47,22 +47,74 @@ export function returningGalleryCopy(original: Uint8Array, device: Uint8Array) {
   }
 }
 
+export function upgradeNativeGalleries(doc: Y.Doc, restore?: { retained: ReadonlySet<unknown>; baseline: Uint8Array }) {
+  const roots = declareNativeRoots(doc);
+  if (roots.meta.get("format") !== 1) throw new Error("Unexpected gallery format");
+  const marker = restore?.baseline ?? Y.encodeSnapshotV2(Y.snapshot(doc));
+  const encode = nativeGalleryEncoder(doc), expected = new Map<string, Record<string, unknown>>();
+  const rows = readNativeOnce(roots, reader => reader.rows());
+  const plans = new Map<string, [string, string][]>();
+  function plan(id: string, after?: string | null) {
+    const beat = roots.beats.get(id);
+    // why: history keeps hidden beats created after this cut so a later restore can bring their item keys back.
+    if (beat && restore?.retained.has(beat) && !beat.has("gallery")) return after;
+    if (!(beat instanceof Y.Map) || [...beat.keys()].some(key => key.startsWith("g:"))) throw new Error("Mixed gallery formats");
+    if (!beat.has("gallery")) return after;
+    const gallery = readNativeGallery(beat.get("gallery"));
+    if (!gallery) throw new Error("Invalid gallery");
+    expected.set(id, nativeGalleryDisplayNames(gallery));
+    const entries = encode(gallery, after);
+    plans.set(id, entries);
+    const last = entries.findLast(([key]) => !key.startsWith("g:a:"));
+    return last ? (JSON.parse(last[1]) as [string])[0] : after;
+  }
+  for (const row of rows) {
+    if (row.members.length < 2) continue;
+    let after: string | null | undefined = null;
+    for (const id of row.members) after = plan(id, after);
+  }
+  for (const id of roots.beats.keys()) if (!plans.has(id)) plan(id);
+  doc.transact(() => {
+    for (const [id, entries] of plans) {
+      const beat = roots.beats.get(id);
+      if (!beat) throw new Error("Missing beat");
+      for (const [key, value] of entries) beat.set(key, value);
+      beat.delete("gallery");
+    }
+    roots.meta.set("galleryBaseline", marker);
+    roots.meta.set("format", NATIVE_GALLERY_ITEM_FORMAT);
+  });
+  const converted = readNativeOnce(roots, reader => reader.rows());
+  if (converted.length !== rows.length || converted.some((row, index) => {
+    const old = rows[index];
+    return !old || old.id !== row.id || !sameNativeValue(
+      { imageRef: null, ...nativeGalleryDisplayNames(old.fields) }, nativeGalleryDisplayNames(row.fields));
+  })) throw new Error("Displayed gallery changed during conversion");
+  return expected;
+}
+
+export function galleryReturnStatus(converted: Uint8Array, device: Uint8Array) {
+  const current = new Y.Doc({ gc: false }), base = new Y.Doc({ gc: false });
+  try {
+    const roots = load(current, converted, NATIVE_GALLERY_ITEM_FORMAT);
+    const bytes = roots.meta.get("galleryBaseline");
+    if (!(bytes instanceof Uint8Array)) throw new Error("Missing original gallery snapshot");
+    const marker = Y.decodeSnapshotV2(bytes);
+    declareNativeRoots(base);
+    Y.createDocFromSnapshot(current, marker, base);
+    if (!Y.equalSnapshots(Y.snapshot(base), marker)) throw new Error("Incomplete gallery baseline");
+    return returningGalleryCopy(Y.encodeStateAsUpdate(base), device);
+  } finally {
+    base.destroy();
+    current.destroy();
+  }
+}
+
 export function convertGalleryHead(bytes: Uint8Array, markers: Iterable<Uint8Array>) {
   const doc = new Y.Doc({ gc: false }), peer = new Y.Doc({ gc: false });
   try {
-    const roots = load(doc, bytes, 1), encode = nativeGalleryEncoder(doc), expected = new Map<string, Record<string, unknown>>();
-    doc.transact(() => {
-      for (const [id, beat] of roots.beats) {
-        if (!(beat instanceof Y.Map) || [...beat.keys()].some(key => key.startsWith("g:"))) throw new Error("Mixed gallery formats");
-        if (!beat.has("gallery")) continue;
-        const gallery = readNativeGallery(beat.get("gallery"));
-        if (!gallery) throw new Error("Invalid gallery");
-        expected.set(id, nativeGalleryDisplayNames(gallery));
-        for (const [key, value] of encode(gallery)) beat.set(key, value);
-        beat.delete("gallery");
-      }
-      roots.meta.set("format", 2);
-    });
+    load(doc, bytes, 1);
+    const expected = upgradeNativeGalleries(doc);
     const result = Y.encodeStateAsUpdate(doc), copy = load(peer, result, 2);
     for (const [id, fields] of expected) {
       const items = readNativeGalleryItems(id, copy.beats.get(id) ?? []);

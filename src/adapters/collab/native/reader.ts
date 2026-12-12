@@ -1,6 +1,10 @@
 import { projectArchive } from "../../../core/document/archive.ts";
 import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
+import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
+import { nativeGalleryGroups } from "./gallery-inventory.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, retainedGalleryPictures } from "./gallery-items.ts";
+import { nativeGalleryView } from "./gallery-view.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
 import { galleryJoinRefusal, rowSlots } from "../../../core/document/gallery.ts";
@@ -199,12 +203,14 @@ function decoded(record: Y.Map<unknown>, key: string, where: string, problems: P
 }
 
 function beatExtraEntries(record: Y.Map<unknown>, where: string, problems: Problems,
-  gallery?: Readonly<Record<string, unknown>>): [string, unknown][] {
+  gallery?: Readonly<Record<string, unknown>>, items = false): [string, unknown][] {
   const entries: [string, unknown][] = [];
   if (gallery) for (const entry of Object.entries(gallery)) entries.push(entry);
   record.forEach((stored, key) => {
     if (key === "rank" || key === NATIVE_JOIN || isNativeSeparatorKey(key) || isNativeBeatField(key)) return;
+    if (items && key.startsWith("g:")) return;
     if (key === NATIVE_GALLERY_KEY) {
+      if (items) { problems?.push({ kind: "bad-key", where: where + "/" + key }); return; }
       if (gallery) return;
       const value = readNativeGallery(stored);
       if (value) for (const entry of Object.entries(value)) entries.push(entry);
@@ -319,6 +325,11 @@ export class NativeScriptReader {
   private readonly dirtySegments = new Set<string>();
   private readonly dirtyBeats = new Set<string>();
   private readonly dirtyHeadings = new Set<string>();
+  private memberFields = new Map<string, Record<string, unknown>>();
+  private itemFields = new Map<string, Record<string, unknown>>();
+  private readonly itemPictures = new Set<string>();
+  private readonly invalidGalleries = new Set<string>();
+  private galleriesChanged = false;
   private structural = true;
   private closed = false;
   private outlineEntries: readonly NativeOutlineEntry[] = Object.freeze([]);
@@ -380,11 +391,15 @@ export class NativeScriptReader {
       }
     });
     observe(roots.order, () => { this.structural = true; });
+    observe(roots.meta, events => {
+      if (events.some(event => event.keys.has("format"))) this.structural = true;
+    });
     observe(roots.beats, events => {
       for (const event of events) {
         const [beat] = event.path;
         if (typeof beat !== "string") { this.structural = true; for (const key of event.keys.keys()) this.dirtyBeats.add(key); continue; }
         this.dirtyBeats.add(beat);
+        if ([...event.keys.keys()].some(key => key.startsWith("g:"))) this.galleriesChanged = true;
         if (event.path.length === 1 && (event.keys.has("rank") || event.keys.has(NATIVE_JOIN)
           || [...event.keys.keys()].some(isNativeSeparatorKey))) this.structural = true;
       }
@@ -459,16 +474,50 @@ export class NativeScriptReader {
     return changes;
   }
 
+  private refreshGalleries(): void {
+    const previous = this.itemFields, next = new Map<string, Record<string, unknown>>();
+    const saved = new Map<string, Record<string, unknown>>();
+    this.invalidGalleries.clear();
+    this.itemPictures.clear();
+    if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+      for (const record of this.roots.beats.values()) {
+        if (record instanceof Y.Map) for (const hash of retainedGalleryPictures(record)) this.itemPictures.add(hash);
+      }
+      const { rows, members } = nativeGalleryGroups(this.roots.beats, this.groupHeads);
+      for (const [id, { fields }] of rows) {
+        const tiles = nativeGalleryView(id, fields, () => this.invalidGalleries.add(id));
+        if (!tiles) this.invalidGalleries.add(id);
+        else if (tiles.length) next.set(id, projectSharedGalleryFields({ imageRef: null }, tiles.map(({ item }) => ({ ...item }))));
+      }
+      if (members) for (const [id, { fields }] of members) {
+        if ((this.groups.get(this.groupHeads.get(id) ?? "")?.length ?? 0) < 2) continue;
+        const tiles = nativeGalleryView(id, fields);
+        if (tiles?.length) saved.set(id, projectSharedGalleryFields({ imageRef: null }, tiles.map(({ item }) => ({ ...item }))));
+      }
+    }
+    for (const id of new Set([...this.memberFields.keys(), ...saved.keys()])) {
+      if (!sameNativeValue(this.memberFields.get(id), saved.get(id))) this.dirtyBeats.add(id);
+    }
+    this.memberFields = saved;
+    for (const id of new Set([...previous.keys(), ...next.keys()])) {
+      if (!sameNativeValue(previous.get(id), next.get(id))) this.dirtyBeats.add(id);
+    }
+    this.itemFields = next;
+    this.galleriesChanged = false;
+  }
+
   private sync(): void {
     if (this.closed) throw new Error("The script reader is closed");
     if (!this.structural && !this.dirtySegments.size && !this.dirtyBeats.size && !this.dirtyHeadings.size) return;
     this.reparse();
+    const refresh = this.structural || this.galleriesChanged;
     if (this.structural) {
       this.registryCache = null;
       this.registryLabels = undefined;
       this.shotLines = undefined;
       this.restructure();
     }
+    if (refresh) this.refreshGalleries();
     const dirtyRows = new Set<string>();
     for (const beat of this.dirtyBeats) {
       this.noticeBeats?.add(beat);
@@ -737,7 +786,9 @@ export class NativeScriptReader {
         const value = decoded(record, name, where, problems);
         if (value) entries.push([name, value.value]);
       }
-      for (const entry of beatExtraEntries(record, where, problems, gallery)) entries.push(entry);
+      const items = this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT;
+      if (this.invalidGalleries.has(id)) problems?.push({ kind: "bad-value", where: where + "/gallery" });
+      for (const entry of beatExtraEntries(record, where, problems, gallery, items)) entries.push(entry);
       if (problems && record.has("joined") && this.groupHeads.get(id) === id) problems.push({ kind: "join-not-read", where });
     }
     const edited = this.roots.edited.get(id);
@@ -754,6 +805,12 @@ export class NativeScriptReader {
 
   private rowFields(id: string, problems: Problems, replacement?: { beat: string; gallery: Readonly<Record<string, unknown>> }): Record<string, unknown> {
     const root = this.beatFields(id, null, replacement?.beat === id ? replacement.gallery : undefined), group = this.groups.get(id);
+    if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+      const row = group && group.length > 1 ? projectJoinedFields(root, group.map(member => ({
+        id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null)
+      }))).row : root;
+      return { ...row, imageRef: null, ...this.itemFields.get(id) };
+    }
     if (!group || group.length < 2) return root;
     const members = group.map(member => ({
       id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacement?.beat === member.id ? replacement.gallery : undefined)
@@ -851,7 +908,7 @@ export class NativeScriptReader {
       id, row,
       narration: single?.narration ?? frozenRuns(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS))),
       visual: single?.visual ?? frozenRuns(nativeRunsOf(this.visualItems(id))),
-      fields: single?.fields ?? deepFrozen(this.beatFields(id, null)),
+      fields: single?.fields ?? deepFrozen(this.beatFields(id, null, this.memberFields.get(id))),
       joined: joined ? deepFrozen(joined.visualGlue === "\n" ? { into: joined.into, glue: joined.glue } : joined) : null
     });
   }
@@ -1440,7 +1497,7 @@ export class NativeScriptReader {
       record instanceof Y.Map ? fileFields(record, "replies/" + id, null) : null);
     const thumbnails = readNativePackagingRecords(this.roots.packaging).map(record => ({ imageRef: record.fields.imageRef }));
     const retained = refsIn({ rows, comments: [...comments, { replies }], packaging: { thumbnails } });
-    return { required: [...required], tracked: [...new Set([...required, ...retained])] };
+    return { required: [...required], tracked: [...new Set([...required, ...retained, ...this.itemPictures])] };
   }
 }
 

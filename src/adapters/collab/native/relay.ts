@@ -3,6 +3,8 @@ import {
 } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { nativeStoreSession } from "./local-store.ts";
+import { galleryReturnStatus } from "./convert-gallery.ts";
+import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
 import { readInvitationSnapshot } from "./invitation-snapshot.ts";
@@ -310,6 +312,27 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       },
       onPeerUpdate: retryAfterPeerSync
     };
+    const format = target.ydoc.getMap("meta").get("format");
+    providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
+    async function upgrade() {
+      const generation = credentialGeneration;
+      const active = () => !closing && !target.isClosingOrClosed() && current === target && generation === credentialGeneration;
+      try {
+        const base = await readInvitationSnapshot(relayUrl.href, name, token);
+        if (!active()) return;
+        const device = target.encodeState();
+        const empty = device.length === 2 && device[0] === 0 && device[1] === 0;
+        if ((empty || galleryReturnStatus(base, device) === "covered") && applyNativePeerUpdate(target, base)) {
+          target.clearUndoAfterRestore(() => {
+            if (active()) reconnectWithToken(token);
+          });
+          return;
+        }
+      } catch {
+        // why: if the original snapshot cannot be verified, the local copy must stay intact and offline
+      }
+      if (active()) emit({ kind: "merge-too-large", message: "This script was upgraded. Export a copy to keep your local work before rejoining." });
+    }
     const attached = new StateFirstProvider({
       url: providerUrl.href, name, token, document: target.ydoc, flushDelay: false,
       onOpen() {
@@ -341,6 +364,11 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       },
       onAuthenticationFailed({ reason }) {
         if (publicationStopped) return;
+        if (reason === "gallery-upgrade" && format !== 2) {
+          stopPermanently();
+          void upgrade();
+          return;
+        }
         if (TEMPORARY_REFUSALS.has(reason)) {
           reportedTemporaryClose = true;
           updateStatus({ connected: false, serverSaved: false });

@@ -968,17 +968,15 @@ for this format.
 `t:<tagId>`, U+001F, then the writer's client id and clock, fresh per application (E3b). Keys build up where a tag
 is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 
-### Gallery items prepared for format 2
+### Gallery items in format 2
 
-Format 1 is still the only live format. It reads and writes the single `gallery` value above.
-The [format 2 codec](../../src/adapters/collab/native/gallery-items.ts) is used by tests and an offline rehearsal tool.
-It neither upgrades a stored script nor changes the standalone file fields. Before activation, the
-existing shared script needs an in-place upgrade with the relay stopped, retaining its identity,
-invitations and history. Rehearse on a copy first. Older cuts and returning devices still need support.
+New shares and unconverted scripts use format 1, with the single `gallery` value above.
+The editor selects the [item codec](../../src/adapters/collab/native/gallery-items.ts) for a converted
+script. Opening a script never converts it. Standalone files keep their existing fields.
 
 #### Rehearsing the gallery conversion
 
-Use an isolated copy of the stopped relay directory. The current relay and editor still require format 1.
+Use an isolated copy of the stopped relay directory. Use matching builds of the relay and editor.
 Keep the original directory offline and intact. Run these commands from the repository root.
 
 1. Run `node tools/convert-gallery.mjs check <directory>` to decode and round-trip each head in memory.
@@ -1002,8 +1000,29 @@ Keep the original directory offline and intact. Run these commands from the repo
    with the backup before committing. A changed head or mismatched table aborts rollback.
    Keep a separate copy of the backup outside automatic retention.
 
-Conversion leaves historical cuts in format 1. Opening and restoring mixed-format history in the app and
-reconciling returning devices at connection time remain prerequisites for enabling format 2.
+After testing rollback, repeat the conversion on a fresh isolated copy. Start the updated relay on
+that copy and open it with a new device, a previously synced device and one holding local edits.
+Verify the script identity, invitations, picture bytes and earlier versions. Restore a pre-conversion
+version and then a newer one. Never point an older relay at converted data. Once writes have resumed,
+rolling back the directory could discard work. Preserve both states for reconciliation instead.
+
+#### Returning writers and old versions
+
+The converter saves the original snapshot in `meta.galleryBaseline` alongside the upgraded head.
+Conversion removes the old gallery keys, so comparing a returning copy only with the new head can
+mistake a local deletion for one that has already synced. The client reconstructs the original snapshot
+and checks the complete local update, including its delete set, before applying any remote changes.
+
+On converted scripts the relay rejects clients without gallery support. A format 1 writer first
+downloads a separate snapshot. If the original state covers the local copy, the editor applies the
+new state as a peer update and clears the old Undo history before reconnecting. If the proof fails,
+the local script stays offline. Export a copy before rejoining and reconcile its changes manually.
+A fresh empty client downloads the converted state before it starts writing. A format 2 writer cannot
+sync back into an unconverted script.
+
+Historical cuts retain their original formats. The history worker opens and compares either format.
+A restore across conversion upgrades the restored galleries in the temporary document, retaining the
+original baseline and the records of later hidden beats. The published update stays in format 2.
 
 #### Gallery records
 
@@ -1024,7 +1043,9 @@ Locations stay local. The reader returns component sources separately from file 
 keeps all picture and link contributors and identifies which source supplied the name and annotation.
 A repeated poster can contribute a link to the video and a thumbnail to a different visible picture.
 
-The [single-beat commands](../../src/adapters/collab/native/gallery-commands.ts) are also test-only.
+The editor uses the [single-beat commands](../../src/adapters/collab/native/gallery-commands.ts)
+to apply a gallery edit to item keys only when the resulting projection matches the requested edit.
+A joined beat uses the visible head as the edit target. Changes follow the contributing records.
 The returned view carries opaque targets for append, each tile and each link. A move takes the destination
 from the same view. The target retains the sources as displayed. A command checks the beat record,
 membership, gallery revision and exact gallery keys and values again inside the transaction. An observer
@@ -1073,8 +1094,8 @@ removes an initial component, its peer overrides stay inactive until that compon
 
 ### Gallery ownership in format 2
 
-Only tests opt into [gallery ownership](../../src/adapters/collab/native/gallery-ownership.ts).
-Format 1, its session bindings and the relay gate stay live. The format 2 gallery reader looks across
+Converted sessions use [gallery ownership](../../src/adapters/collab/native/gallery-ownership.ts).
+The format 2 gallery reader looks across
 retained beat records when opening a gallery. The text reader does no new work on each keystroke.
 
 Join folds the two visible lists in order and checks the standalone limits before writing anything.

@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { cappedText, plainName, plainText, textOf } from "../../../core/document/text-policy.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
-import { nativeLiveBeatRecord } from "./record-commands.ts";
+import { nativeLiveBeatRecord } from "./live-beat.ts";
 import { copyArgument, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord, writeRecordFields } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import type { NativeScript } from "./script.ts";

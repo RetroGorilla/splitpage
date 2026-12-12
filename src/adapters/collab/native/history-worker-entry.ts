@@ -5,7 +5,7 @@ import { nativeHistoryOutline } from "./pending-edits.ts";
 import { readNativeOnce } from "./reader.ts";
 import { prepareNativeHistoryRestore, RestoreClientIdsExhausted } from "./restore.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
-import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
+import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
 
 export type HistoryWorkerCut =
   | { readonly kind: "legacy"; readonly state: Uint8Array }
@@ -19,7 +19,7 @@ export type HistoryWorkerRequest =
 
 function project(doc: Y.Doc) {
   const roots = declareNativeRoots(doc);
-  if (roots.meta.get("format") !== NATIVE_FORMAT_VERSION) throw new Error("Invalid shared version.");
+  if (!readableNativeFormat(roots.meta.get("format"))) throw new Error("Invalid shared version.");
   return readNativeOnce(roots, reader => ({
     state: reader.document(), outline: nativeHistoryOutline(reader), hashes: reader.pictureReferences().required
   }));

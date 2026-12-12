@@ -9,11 +9,12 @@ import {
 } from "../../../core/document/gallery.ts";
 import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts";
 import type { ImageRef } from "../../../core/document/ports.ts";
-import { nativeGalleryName } from "./gallery.ts";
+import { nativeGalleryDisplayNames, nativeGalleryName } from "./gallery.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
-import { detachGalleryPicture, galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-ownership.ts";
-import { nativeLiveBeatRecord } from "./record-commands.ts";
+import { detachGalleryPicture } from "./gallery-ownership.ts";
+import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-inventory.ts";
+import { nativeLiveBeatRecord } from "./live-beat.ts";
 import { copyArgument, copyRecordValue, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import type { NativeScript } from "./script.ts";
@@ -180,11 +181,13 @@ function fillVideo(script: NativeScript, display: Display, next: Map<string, unk
 
 function mediaPlan(script: NativeScript, display: Display, action: Extract<NativeGalleryAction, { kind: "batch" | "file" }>,
   effects: Effects, locations: ReadonlyMap<string, VideoLocation>, next: Map<string, unknown>,
-  append: (input: Record<string, unknown>, fill: boolean, parent?: string) => void, encode: ReturnType<typeof nativeGalleryEncoder>) {
+  append: (input: Record<string, unknown>, fill: boolean, parent?: string) => void, encode: ReturnType<typeof nativeGalleryEncoder>, desired?: Record<string, unknown>) {
   const { tiles, beat, fields } = display;
-  const row = projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...located(tile, locations) })));
+  let row = projectSharedGalleryFields({ imageRef: null }, tiles.map(tile => ({ ...located(tile, locations) })));
   const previous = new Map(rowSlots(row).flatMap(slot => slot.links.map(link => [videoLinkKey(link), link.location] as const)));
-  if (action.kind === "file") {
+  if (desired) {
+    row = { ...desired };
+  } else if (action.kind === "file") {
     const link = named(action.link);
     if (!isOtherFileLink(link) || addGalleryFile(row, link) < 0) return null;
   } else {
@@ -248,7 +251,7 @@ function mediaPlan(script: NativeScript, display: Display, action: Extract<Nativ
 }
 
 function plan(script: NativeScript, display: Display, target: Target, action: NativeGalleryAction, effects: Effects,
-  locations: ReadonlyMap<string, VideoLocation>, destination?: Target) {
+  locations: ReadonlyMap<string, VideoLocation>, destination?: Target, desired?: Record<string, unknown>) {
   const { at } = target, { tiles, fields, beat } = display;
   const row = fieldsOf(tiles), tile = tiles[at];
   const next = new Map(fields);
@@ -312,7 +315,7 @@ function plan(script: NativeScript, display: Display, target: Target, action: Na
         append({ imageRef: action.thumbnail, imageLinks: [{ ...action.link, poster: true }] }, !!tiles[index]);
       }
     } else {
-      return mediaPlan(script, display, action, effects, locations, next, append, encode);
+      return mediaPlan(script, display, action, effects, locations, next, append, encode, desired);
     }
   } else if (!tile) return null;
   else if (action.kind === "unlink") {
@@ -418,6 +421,69 @@ function plan(script: NativeScript, display: Display, target: Target, action: Na
   return proposed && sameNativeValue(row, fieldsOf(proposed)) ? next : null;
 }
 
+function writePlan(display: Display, next: Map<string, unknown>) {
+  const { fields, record, records } = display;
+  const source = (key: string) => records.get(galleryComponentId(key, fields.get(key))) ?? record;
+  for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);
+  for (const [key, value] of next) if (fields.get(key) !== value) {
+    const picture = key.startsWith("g:p:") && value === null && display.components.get(key.slice(4));
+    if (picture) detachGalleryPicture(key.slice(4), picture);
+    else source(key).set(key, value);
+  }
+  return RECORD_WRITTEN;
+}
+
+export function writeNativeGalleryEdit(script: NativeScript, beat: string, value: Record<string, unknown>): NativeRecordOutcome {
+  const record = captureRecord(script, beat);
+  if (!record) return refuseRecord("value");
+  const tiles = nativeGalleryView(beat, record.fields);
+  if (!tiles) return refuseRecord("stored");
+  const display = { ...record, tiles }, desired = nativeGalleryDisplayNames(value);
+  const before = fieldsOf(tiles);
+  if (sameNativeValue(before, desired)) return RECORD_UNCHANGED;
+  const prior = rowSlots(before), after = rowSlots(desired);
+  const seen = { ...record, local: new Map<string, VideoLocation>() };
+  const effects: Effects = { indices: [], locations: new Map() };
+  function attempt(at: number, action: NativeGalleryAction, link?: number, to?: number) {
+    const target = { display: seen, at, ...(link !== undefined && { link }) };
+    const destination = to === undefined ? undefined : { display: seen, at: to };
+    const next = copyArgument(() => plan(script, display, target, action, effects, seen.local, destination,
+      action.kind === "batch" ? desired : undefined))?.value;
+    if (!next) return;
+    const result = nativeGalleryView(beat, next);
+    if (result && sameNativeValue(fieldsOf(result), desired)) return writePlan(display, next);
+    return;
+  }
+  // why: the editor supplies the result of one gallery edit. Only commit an item operation that reproduces it exactly.
+  const changed = prior.flatMap((slot, i) => sameNativeValue(slot, after[i]) ? [] : [i]);
+  for (const at of changed) {
+    const slot = prior[at], wanted = after[at];
+    if (!slot) continue;
+    for (const [index, link] of slot.links.entries()) {
+      if (wanted?.links.some(other => videoLinkKey(other) === videoLinkKey(link))) continue;
+      const unlinked = attempt(at, { kind: "unlink" }, index);
+      if (unlinked) return unlinked;
+    }
+    if (after.length < prior.length || (slot.ref && !wanted?.ref)) {
+      const removed = attempt(at, { kind: "remove" });
+      if (removed) return removed;
+    }
+    if (!wanted?.ref || changed.length !== 1) continue;
+    const applied = wanted.annotation
+      ? attempt(at, { kind: "annotate", flat: wanted.ref, marks: wanted.annotation.marks })
+      : slot.annotation && attempt(at, { kind: "clear" });
+    if (applied) return applied;
+    const replaced = attempt(at, { kind: "replace", ref: wanted.ref, name: wanted.name });
+    if (replaced) return replaced;
+  }
+  const start = changed[0], end = changed.at(-1);
+  if (start !== undefined && end !== undefined && start !== end && prior.length === after.length) {
+    const moved = attempt(start, { kind: "move", to: {} }, undefined, end) ?? attempt(end, { kind: "move", to: {} }, undefined, start);
+    if (moved) return moved;
+  }
+  return attempt(-1, { kind: "batch", attachments: [] }) ?? refuseRecord("value");
+}
+
 export function openNativeGalleryCommands(script: NativeScript, undo: { readonly stopCapturing: () => void }) {
   const targets = new WeakMap<object, Target>();
   const locations = new Map<string, VideoLocation>();
@@ -458,18 +524,10 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
           [...target.display.local].some(([id, value]) => locations.get(id) !== value)) return refuseRecord("value");
       const next = copyArgument(() => plan(script, display, target, input.action, effects, locations, input.destination))?.value;
       if (!next) return refuseRecord("value");
-      const { fields, record, records } = display;
-      const source = (key: string) => records.get(galleryComponentId(key, fields.get(key))) ?? record;
       for (const [id, location] of effects.locations) locations.set(id, location);
-      if (next === fields) return RECORD_UNCHANGED;
+      if (next === display.fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
-      for (const key of fields.keys()) if (!next.has(key)) source(key).delete(key);
-      for (const [key, value] of next) if (fields.get(key) !== value) {
-        const picture = key.startsWith("g:p:") && value === null && display.components.get(key.slice(4));
-        if (picture) detachGalleryPicture(key.slice(4), picture);
-        else source(key).set(key, value);
-      }
-      return RECORD_WRITTEN;
+      return writePlan(display, next);
     }, input => !["remove", "unlink", "clear", "location"].includes(input?.action.kind ?? ""));
     if (result.kind === "written") undo.stopCapturing();
     if (result.kind === "refused") return result;

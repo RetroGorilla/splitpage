@@ -54,6 +54,19 @@ export function nativeGalleryEncoder(doc: Y.Doc) {
   };
 }
 
+export function retainedGalleryPictures(record: Iterable<readonly [string, unknown]>) {
+  const pictures = new Set<string>();
+  for (const [key, stored] of record) {
+    if (!/^g:(p[^:]|[atv]:)/.test(key)) continue;
+    const value = decodeNativeValue(stored)?.value;
+    if (!Array.isArray(value)) continue;
+    const image = key.startsWith("g:a:") ? value : value[key.startsWith("g:p") ? 2 : 1];
+    const ref = Array.isArray(image) && normalizeImageRef(image[0]);
+    if (ref) pictures.add(ref.sha256);
+  }
+  return pictures;
+}
+
 interface Picture {
   source: NativeGallerySource;
   item: GalleryItem;

@@ -121,6 +121,20 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     lock.close();
     throw error;
   }
+  const itemGalleries = new Map<string, boolean>();
+  function converted(script: string) {
+    const cached = itemGalleries.get(script);
+    if (cached !== undefined) return cached;
+    const state = history.load(script);
+    if (!state) return false;
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, state);
+      const items = doc.getMap("meta").get("format") === 2;
+      itemGalleries.set(script, items);
+      return items;
+    } finally { doc.destroy(); }
+  }
   let shutdown: NodeJS.Timeout | undefined;
   let purgeTimer: NodeJS.Timeout | undefined;
   let stopping = false;
@@ -149,6 +163,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     invitationId: string; quotaId: string; role: InvitationRole; reservationId?: string;
     accountBound?: true;
     displayName?: string;
+    snapshotOnly?: boolean;
     restoreSync?: "awaiting" | "reply" | "ready";
   };
   const editingNames = new WeakMap<Document, Set<string>>();
@@ -417,13 +432,18 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         await loading;
         invitation = check();
       }
+      const gallery = requestParameters.getAll("gallery").join(",");
+      if (converted(documentName)) {
+        if (gallery === "1" || gallery === "empty") throw { reason: "gallery-upgrade" };
+        if (gallery !== "2" && gallery !== "read") throw { reason: "unsupported-version" };
+      } else if (gallery === "2") throw { reason: "unsupported-version" };
       const { id: invitationId, parentLinkId, role, accountBound, displayName } = invitation;
       const quotaId = parentLinkId ?? invitationId;
       if (!limits.hasInvitationCapacity(quotaId, role)) throw { reason: "too-many-connections" };
       connectionConfig.readOnly = !access.can(documentName, invitation, "write");
       access.authenticate(documentName, token);
       const restoreSync = requestParameters.get(HISTORY_RESTORE_QUERY) === "1" ? "awaiting" : undefined;
-      return { invitationId, quotaId, role, restoreSync, displayName, ...(accountBound && { accountBound }) };
+      return { invitationId, quotaId, role, snapshotOnly: gallery === "read", restoreSync, displayName, ...(accountBound && { accountBound }) };
     },
     async connected({ context, connection, documentName }) {
       const reason = access.refusal(context.invitationId, "connect", documentName);
@@ -478,6 +498,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       }
       const returning = type === messageYjsSyncStep2 && !(payload.length === 2 && payload[0] === 0 && payload[1] === 0);
       if (connection.readOnly || (!returning && type !== messageYjsUpdate)) return;
+      if (context.snapshotOnly) throw { code: 4403, reason: "unsupported-version" };
       try {
         Y.decodeUpdate(payload);
       } catch {

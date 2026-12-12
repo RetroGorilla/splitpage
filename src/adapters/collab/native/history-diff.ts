@@ -12,7 +12,7 @@ import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { readNativeOnce } from "./reader.ts";
 import type { NativeOutlineEntry, NativeReadRow, NativeSpanPlace } from "./reader.ts";
-import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "./roots.ts";
+import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
 
 export interface NativePairedSnapshots {
   readonly source: Y.Doc;
@@ -187,7 +187,7 @@ function pairedSegmentDeltas(record: unknown, paired: NativePairedSnapshots): Ma
 
 function projectCut(doc: Y.Doc): ProjectedCut {
   const roots = declareNativeRoots(doc);
-  if (roots.meta.get("format") !== NATIVE_FORMAT_VERSION) throw new Error("Invalid shared version.");
+  if (!readableNativeFormat(roots.meta.get("format"))) throw new Error("Invalid shared version.");
   return readNativeOnce(roots, reader => {
     const outline = reader.outline();
     const document = reader.document();
