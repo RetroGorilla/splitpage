@@ -116,8 +116,9 @@ function separateThumbnails(slots: Slot[], fields: Fields): Slot[] {
     const sha = Array.isArray(seed) ? normalizeImageRef(seed[0])?.sha256 : undefined;
     if (!sha) return [slot];
     const key = String(group ?? "") + ":" + videoLinkKey(poster);
-    if (!first.has(key)) first.set(key, sha);
-    if (first.get(key) === sha) return [slot];
+    const identity = sha + ":" + slot.item.imageRef.sha256;
+    if (!first.has(key)) first.set(key, identity);
+    if (first.get(key) === identity) return [slot];
     const { links, ...item } = slot.item;
     return [
       { item: { links: links ?? [] }, links: slot.links },
@@ -146,7 +147,8 @@ function visibleSlots(slots: Slot[], fields: Fields) {
         return;
       }
       (item.links ??= []).push(link);
-      links.push(retained(source));
+      const anchor = picture?.id ?? (video && visible(video) ? video.id : undefined);
+      links.push(anchor && source.id.startsWith("l") ? { ...retained(source), anchor } : retained(source));
     });
     const kept = picture && retained(picture);
     const root = video && visible(video) ? video : kept ?? links[0];
@@ -167,7 +169,7 @@ export function nativeGalleryView(beat: string, input: Fields, report?: () => vo
   const fields = new Map(input);
   let invalid = false;
   const malformed = () => { invalid = true; };
-  const seeds = activeSeeds(fields, malformed), slots = readNativeGalleryItems(beat, seeds, { malformed });
+  const seeds = activeSeeds(fields, malformed), slots = readNativeGalleryItems(beat, seeds, { malformed, fields });
   if (invalid) report?.();
   if (!slots) return null;
   const { active, files, anchors } = visibleSlots(slots, fields);
