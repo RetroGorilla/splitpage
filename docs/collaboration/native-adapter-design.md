@@ -971,10 +971,30 @@ is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 ### Gallery items prepared for format 2
 
 Format 1 is still the only live format. It reads and writes the single `gallery` value above.
-The [format 2 codec](../../src/adapters/collab/native/gallery-items.ts) is exercised only by tests.
+The [format 2 codec](../../src/adapters/collab/native/gallery-items.ts) is used by tests and an offline rehearsal tool.
 It neither upgrades a stored script nor changes the standalone file fields. Before activation, the
 existing shared script needs an in-place upgrade with the relay stopped, retaining its identity,
 invitations and history. Rehearse on a copy first. Older cuts and returning devices still need support.
+
+#### Rehearsing the gallery conversion
+
+Use an isolated copy of the stopped relay directory. The current relay and editor still require format 1.
+Keep the original directory offline and intact. Run these commands from the repository root.
+
+1. Run `node tools/convert-gallery.mjs check <directory>` to decode and round-trip each head in memory.
+   Resolve pending or quarantined updates with the current relay before retrying.
+2. Run `node tools/convert-gallery.mjs apply <directory>` on the copy. Record the printed backup name.
+   The command claims the relay writer lock, makes a verified backup with pictures and converts all heads
+   in one database transaction. It preserves Yjs history, script identities and access records.
+3. Before allowing any clients to connect, run `node tools/convert-gallery.mjs rollback <directory> <backup-name>`
+   to rehearse rollback. It checks the converted heads, restores the original bytes and compares the database
+   with the backup before committing. A changed head or mismatched table aborts rollback.
+   Keep a separate copy of the backup outside automatic retention.
+
+Conversion leaves historical cuts in format 1. Reading those cuts and handling returning devices
+remain prerequisites for enabling format 2.
+
+#### Gallery records
 
 An empty gallery needs no keys. Each initial component has a flat `g:<id>` key on the beat where it
 was created. The ID starts with its kind, followed by the client ID, starting clock and an ordinal
