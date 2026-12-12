@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import type { NativeGalleryAction } from "../../../../src/adapters/collab/native/gallery-commands.ts";
-import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
+import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "../../../../src/adapters/collab/native/gallery-inventory.ts";
 import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { attachToGallery } from "../../../../src/application/commands/clipboard.ts";
 import { projectSharedGalleryFields } from "../../../../src/core/collab/projection/fields.ts";

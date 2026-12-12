@@ -2,7 +2,7 @@ import { projectArchive } from "../../../core/document/archive.ts";
 import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
-import { nativeGalleryGroups } from "./gallery-ownership.ts";
+import { nativeGalleryGroups } from "./gallery-inventory.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT, retainedGalleryPictures } from "./gallery-items.ts";
 import { nativeGalleryView } from "./gallery-view.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
@@ -325,6 +325,7 @@ export class NativeScriptReader {
   private readonly dirtySegments = new Set<string>();
   private readonly dirtyBeats = new Set<string>();
   private readonly dirtyHeadings = new Set<string>();
+  private memberFields = new Map<string, Record<string, unknown>>();
   private itemFields = new Map<string, Record<string, unknown>>();
   private readonly itemPictures = new Set<string>();
   private readonly invalidGalleries = new Set<string>();
@@ -475,18 +476,29 @@ export class NativeScriptReader {
 
   private refreshGalleries(): void {
     const previous = this.itemFields, next = new Map<string, Record<string, unknown>>();
+    const saved = new Map<string, Record<string, unknown>>();
     this.invalidGalleries.clear();
     this.itemPictures.clear();
     if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
       for (const record of this.roots.beats.values()) {
         if (record instanceof Y.Map) for (const hash of retainedGalleryPictures(record)) this.itemPictures.add(hash);
       }
-      for (const [id, { fields }] of nativeGalleryGroups(this.roots.beats, this.groupHeads)) {
+      const { rows, members } = nativeGalleryGroups(this.roots.beats, this.groupHeads);
+      for (const [id, { fields }] of rows) {
         const tiles = nativeGalleryView(id, fields, () => this.invalidGalleries.add(id));
         if (!tiles) this.invalidGalleries.add(id);
         else if (tiles.length) next.set(id, projectSharedGalleryFields({ imageRef: null }, tiles.map(({ item }) => ({ ...item }))));
       }
+      if (members) for (const [id, { fields }] of members) {
+        if ((this.groups.get(this.groupHeads.get(id) ?? "")?.length ?? 0) < 2) continue;
+        const tiles = nativeGalleryView(id, fields);
+        if (tiles?.length) saved.set(id, projectSharedGalleryFields({ imageRef: null }, tiles.map(({ item }) => ({ ...item }))));
+      }
     }
+    for (const id of new Set([...this.memberFields.keys(), ...saved.keys()])) {
+      if (!sameNativeValue(this.memberFields.get(id), saved.get(id))) this.dirtyBeats.add(id);
+    }
+    this.memberFields = saved;
     for (const id of new Set([...previous.keys(), ...next.keys()])) {
       if (!sameNativeValue(previous.get(id), next.get(id))) this.dirtyBeats.add(id);
     }
@@ -896,7 +908,7 @@ export class NativeScriptReader {
       id, row,
       narration: single?.narration ?? frozenRuns(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS))),
       visual: single?.visual ?? frozenRuns(nativeRunsOf(this.visualItems(id))),
-      fields: single?.fields ?? deepFrozen(this.beatFields(id, null)),
+      fields: single?.fields ?? deepFrozen(this.beatFields(id, null, this.memberFields.get(id))),
       joined: joined ? deepFrozen(joined.visualGlue === "\n" ? { into: joined.into, glue: joined.glue } : joined) : null
     });
   }

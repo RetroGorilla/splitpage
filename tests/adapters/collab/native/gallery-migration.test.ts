@@ -154,3 +154,23 @@ test("removed beats track original, replacement and annotation bytes after reope
   assert.equal(peer.commands.undo().kind, "written");
   assert.deepEqual(peer.document().rows[0]?.imageRef, picture(3));
 });
+
+test("putting back one joined member recovers its own picture and links once", t => {
+  const original = convertedScript(structureScript({ A: "top", B: "bottom", C: "end" }));
+  const imageLinks = [{ href: "https://example.test/clip" }];
+  original.roots.beats.get("B")?.set("gallery", encodeNativeGallery({ imageRef: picture(6), imageLinks }));
+  const peer = session(convertGalleryHead(state(original.doc), []).state);
+  t.after(() => { peer.close(); original.close(); });
+  assert.equal(peer.commands.joinRow("B", "A", " ").kind, "written");
+  const saved = peer.historyOutline().flatMap(entry => "beat" in entry ? [entry.beat] : []);
+  assert.ok(!saved[0]?.fields.imageRef);
+  const beat = saved.find(entry => entry.id === "B");
+  assert.ok(beat);
+  assert.deepEqual(beat.fields.imageRef, picture(6));
+  assert.deepEqual(beat.fields.imageLinks, imageLinks);
+  const result = peer.commands.putBack(beat);
+  assert.equal(result.kind, "written");
+  const restored = peer.document().rows.find(row => row.id === result.created);
+  assert.deepEqual(restored?.imageRef, picture(6));
+  assert.deepEqual(restored?.imageLinks, imageLinks);
+});

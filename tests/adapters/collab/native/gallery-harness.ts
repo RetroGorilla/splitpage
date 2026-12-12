@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { nativeGalleryEncoder } from "../../../../src/adapters/collab/native/gallery-items.ts";
-import { nativeGalleryInventory, ownedGalleryFields, withNativeGalleryOwnership } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
+import { nativeGalleryInventory, ownedGalleryFields } from "../../../../src/adapters/collab/native/gallery-inventory.ts";
+import { withNativeGalleryOwnership } from "../../../../src/adapters/collab/native/gallery-ownership.ts";
 import { nativeGalleryView } from "../../../../src/adapters/collab/native/gallery-view.ts";
 import { openNativeGalleryCommands } from "../../../../src/adapters/collab/native/gallery-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
