@@ -36,6 +36,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "collab/refusals.ts": await import("../../src/core/collab/refusals.ts"),
   "collab/structure-key.ts": await import("../../src/core/collab/structure-key.ts"),
   "collab/undo-record.ts": await import("../../src/core/collab/undo-record.ts"),
+  "document/archive.ts": await import("../../src/core/document/archive.ts"),
   "document/broll.ts": await import("../../src/core/document/broll.ts"),
   "document/clone.ts": await import("../../src/core/document/clone.ts"),
   "document/comments.ts": await import("../../src/core/document/comments.ts"),
