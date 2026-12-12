@@ -381,3 +381,13 @@ test("a gallery field's key names its pictures and links, poster flags included"
   assert.equal(galleryFieldKey({ imageLinks: [] }, "imageLinks"), null);
   assert.equal(galleryFieldKey(null, "moreImages"), null);
 });
+
+test("a links-only cover stays first while pictures behind it can move", () => {
+  const row: GalleryRow = { imageRef: null, imageLinks: [{ href: "https://x.test/a" }], moreImages: [{ imageRef: A }, { imageRef: B }] };
+  const before = structuredClone(row);
+  assert.equal(moveGallerySlot(row, 0, 2), false);
+  assert.equal(moveGallerySlot(row, 1, 0), false);
+  assert.deepEqual(row, before);
+  assert.equal(moveGallerySlot(row, 2, 1), true);
+  assert.deepEqual(row, { ...before, moreImages: [{ imageRef: B }, { imageRef: A }] });
+});
