@@ -66,10 +66,12 @@ function standalone(view: View, action: NativeGalleryAction, at: number, li: num
     }
     case "move": {
       const cover = view.tiles[0]?.item;
+      if (at !== to && (!at || !to) && !cover?.imageRef && !cover?.links?.some(l => l.poster) &&
+          cover?.links?.some(l => !isOtherFileLink(l))) {
+        assert.equal(moveGallerySlot(row, at, to), false);
+        return "loose";
+      }
       if (!moveGallerySlot(row, at, to)) return;
-      // why: #2184 drops a links-only cover when moved off the head. The shared command must not delete those links.
-      if ((!at || !to) && !cover?.imageRef && !cover?.links?.some(l => l.poster) &&
-          cover?.links?.some(l => !isOtherFileLink(l))) return "loose";
       break;
     }
     case "remove": if (!removeGallerySlot(row, at)) return; break;
