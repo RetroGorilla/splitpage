@@ -51,6 +51,11 @@
         {
           "id": "a1",
           "audioText": "Mine",
+          "archivePosition": {
+            "index": 1,
+            "previous": "r1",
+            "next": null
+          },
           "status": "todo",
           "visualText": "",
           "imageRef": null,
@@ -86,6 +91,11 @@
         {
           "id": "a2",
           "audioText": "Theirs",
+          "archivePosition": {
+            "index": 1,
+            "previous": "r1",
+            "next": null
+          },
           "status": "todo",
           "visualText": "",
           "imageRef": null,
