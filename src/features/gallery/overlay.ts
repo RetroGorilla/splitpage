@@ -1,4 +1,4 @@
-import { annotateGallerySlot, galleryAtAddLimit, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -207,13 +207,14 @@ function paint() {
     '<button type="button" class="btn-outline" data-gact="annotate">' + PEN_ICON +
       (slot.annotation ? 'Edit annotations' : 'Annotate') + '</button>' +
     (slot.annotation ? '<button type="button" class="btn-outline" data-gact="unannotate" title="Go back to the picture as it was">Remove annotations</button>' : '');
+  const fixed = fixedGalleryCover(slots[0]);
   const buttons =
     (openLink && !sharedFile(openLink) ? openButtonHtml(openLink) : '') +
     (slot.links.some(link => sharedFile(link) && sharedMediaLink(link)) && (ports as OverlayPortUse).sharedMedia.request()
       ? '<button type="button" class="btn-outline" data-gact="media-folder">Choose media folder…</button>' : '') + retry + annotate +
-    '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
+    '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 || fixed ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
     '<button type="button" class="scene-gallery-remove" data-gact="remove">Remove</button>';
-  const hint = shown.length < 2 ? '' :
+  const hint = shown.filter(i => i || !fixed).length < 2 ? '' :
     '<p class="scene-gallery-hint"><svg aria-hidden="true"><use href="#i-grip"/></svg>Drag to reorder</p>';
   const actions = hint || buttons
     ? '<div class="scene-gallery-actions">' + hint + '<div class="scene-gallery-buttons">' + buttons + '</div></div>'
@@ -224,7 +225,7 @@ function paint() {
     const s = slots[i] as Slot;
     const p = slotPoster(s);
     grid += '<li><button type="button" class="scene-gallery-grid-tile' + (i === sel ? ' is-selected' : '') + (p ? ' is-video' : '') +
-      '" data-gact="pick" data-slot="' + i + '" draggable="true"' +
+      '" data-gact="pick" data-slot="' + i + '" draggable="' + !!(i || !fixed) + '"' +
       ' aria-label="' + escapeHtml((p ? "Video " : "Picture ") + (i + 1) + (p ? ": " + videoLinkLabel(p) : (s as Slot).name ? ": " + (s as Slot).name : "")) + '"' +
       (i === sel ? ' aria-current="true"' : '') + '>' +
       (ports as OverlayPortUse).render.slotPictureHtml(s) + (p ? (ports as OverlayPortUse).render.badgeHtml(false) : '') + '<span class="scene-gallery-num">' + (i + 1) + '</span></button></li>';
@@ -569,6 +570,7 @@ function onKeydown(e: KeyboardEvent) {
 function onDragStart(e: DragEvent) {
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
   if (!tile || !view) return;
+  if (tile.getAttribute("draggable") === "false") { e.preventDefault(); return; }
   dragFrom = Number(tile.getAttribute("data-slot"));
   try { (e.dataTransfer as DataTransfer).effectAllowed = "move"; (e.dataTransfer as DataTransfer).setData("text/plain", ""); } catch (err) {}
 }
@@ -576,7 +578,7 @@ function onDragStart(e: DragEvent) {
 function onDragOver(e: DragEvent) {
   if (dragFrom === -1) return;
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
-  if (!tile) return;
+  if (!tile || tile.getAttribute("draggable") === "false") return;
   e.preventDefault();
   e.stopPropagation();
   try { (e.dataTransfer as DataTransfer).dropEffect = "move"; } catch (err) {}
