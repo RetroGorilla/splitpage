@@ -174,3 +174,22 @@ test("putting back one joined member recovers its own picture and links once", t
   assert.deepEqual(restored?.imageRef, picture(6));
   assert.deepEqual(restored?.imageLinks, imageLinks);
 });
+
+test("chained joins put the original gallery back with its birth beat", t => {
+  const original = convertedScript(structureScript({ A: "top", B: "middle", C: "bottom", D: "end" }));
+  const imageLinks = [{ href: "https://example.test/clip" }];
+  original.roots.beats.get("C")?.set("gallery", encodeNativeGallery({ imageRef: picture(3), imageLinks }));
+  const peer = session(convertGalleryHead(state(original.doc), []).state);
+  t.after(() => { peer.close(); original.close(); });
+  assert.equal(peer.commands.joinRow("C", "B", " ").kind, "written");
+  assert.equal(peer.commands.joinRow("B", "A", " ").kind, "written");
+  const saved = peer.historyOutline().flatMap(entry => "beat" in entry ? [entry.beat] : []);
+  assert.deepEqual(saved.filter(beat => beat.fields.imageRef).map(beat => beat.id), ["C"]);
+  const beat = saved.find(entry => entry.id === "C");
+  assert.ok(beat);
+  const result = peer.commands.putBack(beat);
+  assert.equal(result.kind, "written");
+  const restored = peer.document().rows.find(row => row.id === result.created);
+  assert.deepEqual(restored?.imageRef, picture(3));
+  assert.deepEqual(restored?.imageLinks, imageLinks);
+});

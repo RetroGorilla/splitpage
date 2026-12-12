@@ -142,7 +142,12 @@ export function nativeGalleryGroups(beats: NativeRoots["beats"], heads: Readonly
   const rows = groupFields(beats, items, beat => heads.get(beat));
   // why: a joined version can put back a single member. Keep its own contributions while both beats share the row.
   const members = heads.size === new Set(heads.values()).size ? undefined :
-    groupFields(beats, items, (beat, item) => item && heads.get(item.previous) === heads.get(beat) ? item.previous : beat);
+    groupFields(beats, items, (beat, item) => {
+      const head = heads.get(beat);
+      if (!item || head === undefined) return beat;
+      if (heads.get(item.birth) === head) return item.birth;
+      return heads.get(item.previous) === head ? item.previous : beat;
+    });
   return { rows, members };
 }
 
