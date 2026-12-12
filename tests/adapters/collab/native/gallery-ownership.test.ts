@@ -9,7 +9,9 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { applyNativeWriterEdit } from "../../../../src/adapters/collab/native/writer-edit.ts";
-import { GALLERY_JOIN_REFUSALS } from "../../../../src/core/document/gallery.ts";
+import { addGalleryFile, bundleVideoLinks, GALLERY_JOIN_REFUSALS } from "../../../../src/core/document/gallery.ts";
+import { attachToGallery } from "../../../../src/application/commands/clipboard.ts";
+import { projectSharedGalleryFields } from "../../../../src/core/collab/projection/fields.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
 import { join, remove, structureScript, unjoin } from "./structure-harness.ts";
 
@@ -802,6 +804,237 @@ for (const ids of [[4, 9], [9, 4]] as const) {
         }
         applyPhase(setup, phase);
         shuffledInventories(setup.script);
+      }
+    } finally { setup.close(); initial.doc.destroy(); }
+  });
+}
+
+const privatePath = "/private-take-93/notes.pdf";
+const file = { name: "notes.pdf", size: 24 };
+const path = { kind: "path", path: privatePath } as const;
+const bundled = { kind: "bundled", name: "private-bundle-93.pdf" } as const;
+const clip = { name: "shot.mov", size: 42 };
+const drop = [
+  { kind: "file", ...file, path: privatePath },
+  { kind: "image", ref: image(4) },
+  { kind: "videoFile", ...clip, path: "/private-take-93/shot.mov", duration: 8, poster: image(5) },
+  { kind: "video", href: "https://example.org/watch" }
+] as const;
+
+function privateBytes(...updates: Uint8Array[]) {
+  for (const update of updates) for (const secret of ["private-take-93", bundled.name, "location"]) {
+    assert.equal(Buffer.from(update).includes(secret), false, secret);
+  }
+}
+
+test("a file follows its captured link locally and shares just one file seed", t => {
+  const initial = seed(picture(1), {});
+  const a = open(initial, 4), b = open(initial, 9);
+  t.after(() => initial.doc.destroy());
+  t.after(a.close);
+  t.after(b.close);
+  const packets = capturePackets(a);
+  const row = { ...picture(1) };
+  assert.equal(addGalleryFile(row, { ...file, location: path }), 0);
+  assert.deepEqual(a.edit(a.view("A").append, { kind: "file", link: { ...file, location: path } }), written);
+  assert.deepEqual(localRow(a), row);
+  assert.deepEqual(inventory(a).map(([id]) => id[0]).sort(), ["f", "p"]);
+  const target = a.view("A").tiles[0]?.links[0];
+  assert.ok(target);
+  assert.equal(bundleVideoLinks([row], { ...file, location: path }, bundled.name), true);
+  assert.deepEqual(a.edit(target, { kind: "location", location: bundled }), { kind: "unchanged", local: true });
+  assert.deepEqual(localRow(a), row);
+  assert.equal(a.edit(target, { kind: "location", location: path }).kind, "refused");
+  assert.equal(a.undo.undoStack.length, 1);
+  assert.equal(packets.length, 1);
+  privateBytes(...packets, Y.encodeStateAsUpdate(a.script.doc));
+  deliver(a, b);
+  assert.deepEqual(b.items("A"), [{ ...picture(1), links: [file] }]);
+  a.undo.undo();
+  assert.deepEqual(a.items("A"), [picture(1)]);
+  a.undo.redo();
+  assert.deepEqual(localRow(a), row);
+});
+
+function localRow(copy: Copy) {
+  return projectSharedGalleryFields({ imageRef: null }, copy.items("A").map(item => ({ ...item })));
+}
+
+test("mixed drops match paste counts, paths, duplicates and both limits", () => {
+  for (const start of [{}, { ...picture(1), imageLinks: [{ name: "first.pdf" }] },
+    { ...picture(1), moreImages: Array.from({ length: 59 }, (_, i) => picture(10 + i)) },
+    { ...picture(1), imageLinks: Array.from({ length: 20 }, (_, i) => link(i)) }]) {
+    const initial = seed(start), a = open(initial, 4);
+    try {
+      const packets = capturePackets(a);
+      for (const attachments of [drop, [...drop].reverse(), [drop[1], drop[0], drop[2], drop[3]]]) {
+        const row = structuredClone(localRow(a));
+        const report = attachToGallery(row, attachments);
+        const result = a.edit(a.view("A").append, { kind: "batch", attachments });
+        assert.deepEqual(result.report, report);
+        assert.deepEqual(localRow(a), row);
+      }
+      assert.equal(a.undo.undoStack.length, "imageLinks" in start && Array.isArray(start.imageLinks) && start.imageLinks.length === 20 ? 0 : 1);
+      privateBytes(...packets, Y.encodeStateAsUpdate(a.script.doc));
+    } finally { a.close(); initial.doc.destroy(); }
+  }
+});
+
+test("a repeated media drop updates only the transferred videos and their pictures", () => {
+  for (const filled of [false, true, "annotated"]) {
+    const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
+    const video = { ...(filled && picture(2)), imageLinks: [{ ...clip, poster: true }],
+      ...(filled === "annotated" && { imageAnnotation: { imageRef: image(3), marks } }) };
+    const initial = seed(video, video);
+    const a = open(initial, 4), b = open(initial, 9);
+    try {
+      a.join();
+      a.split();
+      const row = structuredClone(localRow(a));
+      const report = attachToGallery(row, [drop[2]]);
+      const keys: string[] = [];
+      for (const [beat, record] of a.script.roots.beats) record.observe(event => {
+        for (const key of event.keysChanged) keys.push(beat + ":" + key.replace(/:x[0-9a-z]+-[0-9a-z]+$/, ":revision"));
+      });
+      const expected = inventory(a).flatMap(([id, item]) => {
+        const prefix = item.birth + ":g:";
+        if (id.startsWith("p")) return [prefix + "v:" + id, ...(filled === "annotated" ? [prefix + "a:" + id + ":revision"] : [])];
+        return [prefix + "u:" + id, ...(filled ? [] : [prefix + "t:" + id])];
+      });
+      const packets = capturePackets(a);
+      assert.deepEqual(a.edit(a.view("A").append, { kind: "batch", attachments: [drop[2]] }), { ...written, report });
+      assert.deepEqual(keys.sort(), expected.sort());
+      assert.deepEqual(localRow(a), row);
+      converge(a, b);
+      assert.equal(b.items("A")[0]?.links?.[0]?.location, undefined);
+      assert.equal(b.items("A")[0]?.links?.[0]?.duration, 8);
+      assert.equal(a.undo.undo().kind, "written");
+      converge(a, b);
+      assert.equal(b.items("A")[0]?.links?.[0]?.duration, undefined);
+      assert.equal(a.undo.redo().kind, "written");
+      converge(a, b);
+      assert.deepEqual(localRow(a), row);
+      privateBytes(...packets, Y.encodeStateAsUpdate(a.script.doc));
+    } finally { a.close(); b.close(); initial.doc.destroy(); }
+  }
+});
+
+test("local locations stay with both contributors when Undo Join separates a folded file", t => {
+  const initial = seed({ imageLinks: [file] }, { ...picture(2), imageLinks: [file] });
+  const a = open(initial, 4);
+  t.after(a.close);
+  t.after(() => initial.doc.destroy());
+  a.join();
+  a.split();
+  const target = a.view("A").tiles[0]?.links[0];
+  assert.ok(target);
+  assert.deepEqual(a.edit(target, { kind: "location", location: path }), { kind: "unchanged", local: true });
+  assert.equal(a.undo.undo().kind, "written");
+  assert.equal(a.undo.undo().kind, "written");
+  for (const id of ["A", "B"]) assert.deepEqual(a.items(id)[0]?.links?.[0]?.location, path);
+  privateBytes(Y.encodeStateAsUpdate(a.script.doc));
+});
+
+test("stale media targets cannot write local or shared data", t => {
+  const initial = seed({ imageLinks: [file] }, {});
+  const a = open(initial, 4), b = open(initial, 9);
+  t.after(() => initial.doc.destroy());
+  t.after(a.close);
+  t.after(b.close);
+  const stale = a.view("A");
+  b.join();
+  b.undo.undo();
+  assert.equal(b.edit(b.view("A").append, { kind: "batch", attachments: [drop[1]] }).kind, "written");
+  deliver(b, a);
+  const packets = capturePackets(a);
+  const target = stale.tiles[0]?.links[0];
+  assert.ok(target);
+  assert.equal(a.edit(target, { kind: "location", location: path }).kind, "refused");
+  assert.equal(a.edit(stale.append, { kind: "batch", attachments: drop }).kind, "refused");
+  assert.equal(a.edit(stale.append, { kind: "file", link: file }).kind, "refused");
+  assert.equal(a.edit(a.view("A").append, { kind: "file", link: { name: privatePath } }).kind, "refused");
+  assert.deepEqual(a.items("A"), b.items("A"));
+  assert.equal(a.undo.undoStack.length, 0);
+  assert.deepEqual(packets, []);
+});
+
+const mediaActions = ["file", "batch", "path", "bundle"] as const;
+type MediaAction = typeof mediaActions[number];
+
+function media(copy: Copy, action: MediaAction, peer = false) {
+  const { append, tiles } = copy.view("B");
+  const target = tiles[0]?.links[0];
+  assert.ok(target);
+  const attachment = peer ? { ...drop[0], name: "second.pdf" } : drop[0];
+  if (action === "file") {
+    assert.deepEqual(copy.edit(append, { kind: "file", link: { name: attachment.name, size: file.size, location: path } }), written);
+  } else if (action === "batch") {
+    const attachments = peer ? [attachment, { ...drop[1], ref: image(7) }, drop[2], drop[3]] : drop;
+    assert.equal(copy.edit(append, { kind: "batch", attachments }).kind, "written");
+  } else {
+    const location = action === "path" ? path : bundled;
+    assert.deepEqual(copy.edit(target, { kind: "location", location }), { kind: "unchanged", local: true });
+    assert.deepEqual(copy.items("B")[0]?.links?.[0]?.location, location);
+  }
+}
+
+function converge(a: Copy, b: Copy) {
+  deliver(a, b);
+  deliver(b, a);
+  assert.deepEqual(a.script.roots.beats.toJSON(), b.script.roots.beats.toJSON());
+  const expected = ownershipSnapshot(a.script);
+  assert.deepEqual(ownershipSnapshot(b.script), expected);
+  return expected;
+}
+
+for (const ids of [[4, 9], [9, 4]] as const) {
+  test("media edits race ownership and other drops across birth records " + ids, () => {
+    const original = { name: "prior.pdf", size: 123 };
+    const initial = seed({}, { ...picture(1), imageLinks: [original] },
+      { ...picture(2), imageLinks: [original, { ...clip, poster: true }] });
+    const setup = open(initial, 30);
+    try {
+      setup.join("C", "B");
+      setup.split("C");
+      for (const action of mediaActions) for (const race of [...mediaActions, "join", "split", "undo", "birth", "owner"] as const) {
+        const a = open(setup.script, ids[0]), b = open(setup.script, ids[1]);
+        try {
+          const packets: Uint8Array[] = [];
+          for (const copy of [a, b]) copy.script.doc.on("update", (packet, origin) => {
+            if (origin !== null) packets.push(packet);
+            privateBytes(packet);
+          });
+          media(a, action);
+          if (race === "birth" || race === "owner") remove(b.script, race === "birth" ? "C" : "B");
+          else if (race === "join" || race === "split" || race === "undo") {
+            b.join();
+            if (race === "split") b.split();
+            if (race === "undo") assert.equal(b.undo.undo().kind, "written");
+          } else media(b, race, true);
+          const expected = converge(a, b);
+          const names = () => a.script.reader.rows().flatMap(row => a.items(row.id)
+            .flatMap(item => (item.links ?? []).map(link => link.name)));
+          if (race !== "owner" && (action === "file" || action === "batch")) assert.ok(names().includes(file.name));
+          if (race === "file" || race === "batch") assert.ok(names().includes("second.pdf"));
+          shuffledInventories(a.script);
+          assert.equal(replayOrders(setup.script, packets, expected), [1, 1, 2, 6][packets.length]);
+          for (const copy of [a, b]) {
+            if (!copy.undo.undoStack.length) {
+              if (copy === b && race === "undo") {
+                assert.equal(copy.undo.redo().kind, "written");
+                converge(a, b);
+                assert.equal(copy.undo.undo().kind, "written");
+                assert.deepEqual(converge(a, b), expected);
+              }
+              continue;
+            }
+            assert.equal(copy.undo.undo().kind, "written");
+            converge(a, b);
+            assert.equal(copy.undo.redo().kind, "written");
+            assert.deepEqual(converge(a, b), expected);
+          }
+          privateBytes(Y.encodeStateAsUpdate(a.script.doc), Y.encodeStateAsUpdate(b.script.doc));
+        } finally { a.close(); b.close(); }
       }
     } finally { setup.close(); initial.doc.destroy(); }
   });
