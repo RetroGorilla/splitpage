@@ -26,14 +26,20 @@ function showPictureNotAdded() {
 
 function addPicture(rowId: string, file: File, slot?: number) {
   const ctx = (ports as BeatMediaPortUse).ownership.capture();
+  const replacing = typeof slot === "number";
+  const gallery = () => (ports as BeatMediaPortUse).document.read(doc => JSON.stringify(rowSlots(doc?.rows[rowIndexOf(doc, rowId)])));
+  const before = replacing ? gallery() : null;
   compressImageFile(file, 1000, 0.78).then(function (dataUrl) {
     if (!(ports as BeatMediaPortUse).ownership.stillOwns(ctx)) { showPictureNotAdded(); return; }
     const idx = (ports as BeatMediaPortUse).document.read(function (doc) { return rowIndexOf(doc, rowId); });
     if (idx === -1) return;
+    if (replacing && gallery() !== before) {
+      (ports as BeatMediaPortUse).notices.show("The gallery changed while the picture was loading. Choose Replace again.", "warn");
+      return;
+    }
     const rec = (ports as BeatMediaPortUse).pictures.internDataUrl(dataUrl);
     if (!rec) throw new Error("not a picture the registry takes");
     (ports as BeatMediaPortUse).pictures.persist([rec.sha256]);
-    const replacing = typeof slot === "number";
     const number = (ports as BeatMediaPortUse).document.numbering().beats[rowId]?.full ?? "";
     let full = false;
     (ports as BeatMediaPortUse).cells.editGallery(rowId, "Picture " + (replacing ? "replaced in" : "added to") + " beat " + number, function (row) {
