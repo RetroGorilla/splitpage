@@ -136,6 +136,11 @@ test("three-way merge keeps changed tag paths, omissions and displaced alternati
 
 const CASES = [
   {
+    name: "archive-independent-beats", spec: doc(),
+    mine: (s) => { s.archivedBeats = [{ id: "a1", audioText: "Mine" }]; },
+    theirs: (s) => { s.archivedBeats = [{ id: "a2", audioText: "Theirs" }]; }
+  },
+  {
     name: "paragraphs-decided-both", spec: doc(),
     mine: (s) => { s.paragraphsDecided = true; }, theirs: (s) => { s.paragraphsDecided = true; }
   },

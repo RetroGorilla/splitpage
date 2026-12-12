@@ -1,0 +1,53 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+viewport 1440 1100
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.clickOne=sel=>document.querySelector(sel).click();window.storeBeat=()=>{clickOne('#rows [data-id="r2"] .row-more');clickOne('#rows [data-action="archive-row"][data-id="r2"]')};window.listBeats=()=>{clickOne('#btn-file');clickOne('[data-file-action="archived-beats"]')};window.ids=()=>S.read().app.rows.map(r=>r.id).join(',');F.openFile(new File([JSON.stringify({schema:2,title:'Archive test',rows:['First','Middle','Last'].map((audioText,i)=>({id:'r'+(i+1),audioText,status:'todo'})),sections:[{id:'s2',name:'Ending',firstSceneId:'r2'}],comments:[]})],'archive.splitpage'));true
+wait ids()==='r1,r2,r3'
+eval storeBeat();true
+wait ids()==='r1,r3'
+expect F.state().archivedBeats[0].audioText==='Middle' && F.state().sections[0].firstSceneId==='r3'
+key ctrl KeyZ
+wait ids()==='r1,r2,r3' && !F.state().archivedBeats
+expect F.state().sections[0].firstSceneId==='r2'
+key ctrl KeyY
+wait ids()==='r1,r3' && F.state().archivedBeats[0].id==='r2'
+eval window.saved=F.buildSplitpage();window.old=F.state();F.openFile(new File([saved],'saved.splitpage'));true
+wait F.state()!==old && ids()==='r1,r3'
+eval listBeats();true
+wait document.querySelector('.beat-archive[open]')
+expect document.querySelector('.beat-archive').textContent.includes('Middle')
+eval clickOne('.beat-archive p button');true
+wait ids()==='r1,r2,r3'
+expect !F.state().archivedBeats && F.state().sections[0].firstSceneId==='r2'
+eval S.enter();true
+wait !!S.read().peer
+eval storeBeat();true
+wait ids()==='r1,r3'
+wait S.read().peer.rows.length===2 && !document.querySelector('#rows .row[data-id="r2"]')
+expect S.read().peer.archivedBeats[0].audioText==='Middle'
+key ctrl KeyZ
+wait ids()==='r1,r2,r3' && !S.read().peer.archivedBeats
+key ctrl KeyY
+wait ids()==='r1,r3' && S.read().peer.archivedBeats[0].id==='r2'
+eval listBeats();true
+wait document.querySelector('.beat-archive[open]')
+eval clickOne('.beat-archive p button');true
+wait ids()==='r1,r2,r3' && S.read().peer.rows.length===3
+expect !!document.querySelector('#rows .row[data-id="r2"]') && !S.read().peer.archivedBeats && S.read().peer.sections[0].firstSceneId==='r2'
+key ctrl KeyZ
+wait ids()==='r1,r3' && S.read().peer.archivedBeats[0].audioText==='Middle'
+key ctrl KeyY
+wait ids()==='r1,r2,r3' && !S.read().peer.archivedBeats
+eval window.archiveById=id=>{clickOne('#rows .row-more[data-id="'+id+'"]');clickOne('#rows [data-action="archive-row"][data-id="'+id+'"]')};archiveById('r1');true
+wait ids()==='r2,r3'
+eval archiveById('r2');true
+wait ids()==='r3'
+eval archiveById('r3');true
+wait ids()==='' && S.read().peer.archivedBeats.length===3
+eval clickOne('.add-row-bar [data-action="add-row"]');true
+wait S.read().app.rows.length===1 && S.read().peer.rows.length===1
+expect S.read().peer.archivedBeats.length===3 && S.read().app.rows[0].audioText===''
+key ctrl KeyZ
+wait ids()==='' && S.read().peer.archivedBeats.length===3
+key ctrl KeyY
+wait S.read().app.rows.length===1 && S.read().peer.rows.length===1 && S.read().peer.archivedBeats.length===3

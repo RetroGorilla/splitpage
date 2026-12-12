@@ -1,3 +1,4 @@
+import { moveBeforeArchived } from "./move-commands.ts";
 import * as Y from "yjs";
 import { gallerySize } from "../../../core/document/gallery.ts";
 import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
@@ -175,14 +176,23 @@ function sameJoin(stored: NativeJoinValue | null, value: NativeJoinValue): boole
 }
 
 // why: the beat directly above in reading order is the last member of the row above, as the reader reads a join
-function rowAbove(script: NativeScript, beat: string): string | null {
-  const reader = script.reader, flat = reader.outline().flatMap((entry): readonly (string | null)[] => {
-    if (entry.kind === "heading") return [null];
-    const members = reader.row(entry.id)?.members ?? [];
-    return members.length ? members : [entry.id];
-  });
-  const at = flat.indexOf(beat);
-  return at > 0 ? flat[at - 1] ?? null : null;
+function rowAbove(script: NativeScript, beat: string) {
+  const reader = script.reader;
+  let above: string | null = null, firstArchived: string | null = null;
+  for (const entry of reader.outline()) {
+    if (entry.kind === "heading") { above = null; firstArchived = null; continue; }
+    const row = reader.row(entry.id);
+    if (row?.fields.beatArchived === true) {
+      firstArchived ??= entry.id;
+      continue;
+    }
+    for (const id of row?.members ?? [entry.id]) {
+      if (id === beat) return { above, firstArchived };
+      above = id;
+      firstArchived = null;
+    }
+  }
+  return null;
 }
 
 function readJoin(beat: unknown, into: unknown, glue: unknown): { readonly beat: string; readonly value: NativeJoinValue } | null {
@@ -201,7 +211,8 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
   transactNativeCommand(script, () => {
     const lower = nativeRowRemoval(script, checked.beat);
     if (!lower || !nativeRowRemoval(script, checked.value.into)) return;
-    if (rowAbove(script, checked.beat) !== checked.value.into) { outcome = refused("above"); return; }
+    const placement = rowAbove(script, checked.beat);
+    if (placement?.above !== checked.value.into) { outcome = refused("above"); return; }
     if (sameJoin(nativeJoinOf(lower.record), checked.value)) { outcome = UNCHANGED; return; }
     const gallery = script.galleryOwnership?.join(checked.value.into, checked.beat)
       ?? script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
@@ -209,6 +220,10 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     const spoken = (id: string) => !!script.reader.noticeBeat(id)?.narration.some(run => run.atom || run.text);
     const carrier = spoken(checked.beat) ? null : script.reader.row(checked.beat)?.members.slice(1).find(spoken);
     const record = carrier ? script.roots.beats.get(carrier) : null, carried = nativeJoinOf(record);
+    if (placement.firstArchived && moveBeforeArchived(script, checked.beat, placement.firstArchived).kind !== "written") {
+      outcome = refused("above");
+      return;
+    }
     gallery?.();
     lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence: mintNativeId(script.doc, "j") });
     // why: the reader puts a member's separator only before text, so an empty lower beat passes the glue to the

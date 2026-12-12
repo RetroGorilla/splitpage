@@ -1,3 +1,4 @@
+import { archivedBeats } from "../../core/document/archive.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
 import type { NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
@@ -151,6 +152,14 @@ export function createNativeEditorStructure({ native, session, input, publish, r
             landing = step.result.created;
             after = anchor(landing, 0, intent.focus);
           }
+          break;
+        }
+        case "archive-beat": {
+          const rows = intent.restore ? archivedBeats(before) : before.rows;
+          if (!rows.some(row => row.id === intent.id)) return owner.refuse("missing");
+          const target = { kind: "editor-beat", id: intent.id, field: "beatArchived" } as const;
+          step = intent.restore ? native.commands.clearField.withSelection(after, target)
+            : native.commands.setField.withSelection(after, target, true);
           break;
         }
         case "remove-beat": {

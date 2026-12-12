@@ -52,7 +52,7 @@ expect Array.prototype.map.call(document.querySelectorAll('#file-menu .fm-card >
 expect document.querySelector('#file-menu [data-file-action="create-bundle"] .mi-label').textContent == Create bundle…
 expect document.querySelector('#file-menu [data-file-action="create-bundle"]').hidden
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-menu-group="export"] > .mi'), function(b){return b.getAttribute('data-file-action');}).join(',') === 'export,export-again,export-narration-docx'
-expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-menu-group="document"] > .mi'), function(b){return b.getAttribute('data-file-action');}).join(',') === 'history,find'
+expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-menu-group="document"] > .mi'), function(b){return b.getAttribute('data-file-action');}).join(',') === 'history,archived-beats,find'
 expect document.querySelector('#file-menu [data-file-action="export-app-data"]') === null
 expect document.querySelector('#file-menu [data-file-action="import-app-data"]') === null
 # Save to file is gone: import save-back was switched off on 2026-10-30
@@ -224,7 +224,7 @@ expect F.docId() === window.__docId0
 # buttons wait, hidden, in the Export group for the dialog to click — and
 # Search commands… (#147) and Settings (#181). Hide filmed beats, Minimise
 # rundown and Present in browser moved beside what they act on (#1163).
-eval (function(){var ids=["settings","save-as","autosave","open","paste","gdoc-import","export-docx","export-md","export-md-table","export-csv","export-xlsx","export-breakdown","export-breakdown-xlsx","export-pdf","export-html","export-splitpage","export-narration-docx","export-narration-txt","export-packing-gear","export-packing-prop","export-broll-pdf","export-broll-csv","export-broll-xlsx","history","find","setup","tagging-help","help","tour","about","new","export","export-again","command-menu","create-bundle"];var counts=ids.map(function(a){return document.querySelectorAll('#file-menu [data-file-action="'+a+'"]').length;});window.__actionIds=ids;window.__actionCounts=counts;window.__actionTotal=document.querySelectorAll('#file-menu [data-file-action]').length;return counts.join(',')+' / total '+window.__actionTotal;})()
+eval (function(){var ids=["settings","save-as","autosave","open","paste","gdoc-import","export-docx","export-md","export-md-table","export-csv","export-xlsx","export-breakdown","export-breakdown-xlsx","export-pdf","export-html","export-splitpage","export-narration-docx","export-narration-txt","export-packing-gear","export-packing-prop","export-broll-pdf","export-broll-csv","export-broll-xlsx","history","archived-beats","find","setup","tagging-help","help","tour","about","new","export","export-again","command-menu","create-bundle"];var counts=ids.map(function(a){return document.querySelectorAll('#file-menu [data-file-action="'+a+'"]').length;});window.__actionIds=ids;window.__actionCounts=counts;window.__actionTotal=document.querySelectorAll('#file-menu [data-file-action]').length;return counts.join(',')+' / total '+window.__actionTotal;})()
 expect window.__actionCounts.every(function(n){return n===1;})
 expect window.__actionTotal === window.__actionIds.length
 

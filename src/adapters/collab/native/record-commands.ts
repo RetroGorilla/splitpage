@@ -21,13 +21,14 @@ export type NativeFieldTarget = {
 } | {
   readonly kind: "editor-beat";
   readonly id: string;
-  readonly field: "status" | "lengthSeconds";
+  readonly field: "status" | "lengthSeconds" | "beatArchived";
 } | { readonly kind: "gallery"; readonly id: string };
 
 function beatValue(field: string, value: unknown): boolean {
   switch (field) {
     case "status": return rowStatusId(value) !== null;
     case "lengthSeconds": return normalizeBeatLength(value) === value;
+    case "beatArchived":
     case "paragraphStart": return value === true;
     default: return true;
   }

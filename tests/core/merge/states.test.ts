@@ -1,3 +1,4 @@
+import { archiveAt, archivedBeats, restoreArchived } from "../../../src/core/document/archive.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHEMA_VERSION, STATE_FIELDS, STRATEGY_IDS } from "../../../src/core/document/fields.ts";
@@ -44,7 +45,7 @@ const packed = (name: string, titles: { id: string; text: string }[]) => ({
   thumbnails: [{ id: "k1", imageRef: PIC, name: name, note: "", layers: {} }], titles: titles, pairs: []
 });
 
-const ABSENT = ["sections", "packaging"];
+const ABSENT = ["archivedBeats", "sections", "packaging"];
 
 const shot = { id: "b1", name: "Gulls", desc: "", status: "unshot", reshoot: false, notes: "", owner: "", audioRef: "", location: "", props: [], origin: "list" };
 const kettle = { id: "t_kettle", cat: "prop", name: "Kettle", owner: "", notes: "", status: "needed" };
@@ -53,7 +54,7 @@ function everyField() {
   const scenes = [{ id: "s1", name: "Opening", firstSceneId: "r1" }];
   const base = doc({ sections: scenes, packaging: packed("Base", []) });
   const mine = doc({
-    sections: scenes, packaging: packed("Mine", []),
+    archivedBeats: [row("old", ONE)], sections: scenes, packaging: packed("Mine", []),
     title: "Mine title", docId: DOC_MINE, rows: [row("r1", ONE_M, { updatedBy: "Mine" })], comments: [cm("cM")],
     people: [{ id: "p1", name: "Sam" }], productionTags: [kettle], wordsPerMinute: 180, rev: 9, lastEditedBy: "Mine", lastEditedAt: NEW,
     personColors: { Sam: "#CBA1FA" }, targetSeconds: 420
@@ -93,20 +94,21 @@ test("every strategy merges its field, in the table's order", () => {
     lastEditedAt: NEW,
     personColors: { Sam: "#CBA1FA" },
     targetSeconds: 420,
+    archivedBeats: [row("old", ONE, { archivePosition: { index: 1, previous: "r1", next: null } })],
     sections: [{ id: "s1", name: "Opening", firstSceneId: "r1" }],
     paragraphsDecided: true,
     packaging: packed("Mine", [{ id: "t1", text: "Theirs" }]),
     schema: SCHEMA_VERSION
   });
   assert.deepEqual(r.conflicts, []);
-  assert.deepEqual(r.stats, { rowsFromThem: 0, rowsFromMe: 1, rowsAddedByMe: 0, rowsAddedByThem: 0 });
+  assert.deepEqual(r.stats, { rowsFromThem: 0, rowsFromMe: 1, rowsAddedByMe: 1, rowsAddedByThem: 0 });
 });
 
 test("person colours, target length, sections, paragraph decisions and packaging that no side has leave no key behind", () => {
   const strip = (d: ValidatedDocument) => { delete d.personColors; delete d.targetSeconds; delete d.paragraphsDecided; return d; };
   const { decode } = fakeDecoder(CELLS);
   const r = mergeStateFields(strip(doc()), strip(doc()), strip(doc()), fakePorts(decode));
-  assert.deepEqual(Object.keys(r.merged), STATE_FIELDS.map((f) => f.key).filter((k) => !["personColors", "targetSeconds", "sections", "paragraphsDecided", "packaging"].includes(k)));
+  assert.deepEqual(Object.keys(r.merged), STATE_FIELDS.map((f) => f.key).filter((k) => !["personColors", "targetSeconds", "archivedBeats", "sections", "paragraphsDecided", "packaging"].includes(k)));
 });
 
 test("file naming metadata survives merge, including version removal from either side", () => {
@@ -310,4 +312,28 @@ test("the per-field list merger table is frozen, prototype-free, and lists each 
   assert.deepEqual(Object.entries(FIELD_LIST_MERGERS), expected);
   assert.deepEqual(Object.keys(FIELD_LIST_MERGERS), ["people", "productionTags", "brollShots"]);
   assert.equal(FIELD_LIST_MERGERS["toString"], undefined);
+});
+
+test("archived and live copies use the same three-way text, conflict and picture merge", () => {
+  const ports = fakePorts(fakeDecoder(CELLS).decode);
+  const base = doc(), mine = doc(), theirs = doc({ rows: [row("r1", ONE_T, { imageRef: PIC, imageAnnotation: { marks: ["ink"] } })] });
+  archiveAt(mine, 0);
+  archiveAt(theirs, 0);
+  const merged = mergeStateFields(base, mine, theirs, ports);
+  assert.equal(archivedBeats(merged.merged)[0]?.audioText, toHtml(ONE_T));
+  assert.deepEqual(archivedBeats(merged.merged)[0]?.imageRef, PIC);
+  assert.deepEqual(archivedBeats(merged.merged)[0]?.imageAnnotation, { marks: ["ink"] });
+  archiveAt(base, 0);
+  assert.equal(archivedBeats(mergeStateFields(base, mine, theirs, ports).merged)[0]?.audioText, toHtml(ONE_T));
+  restoreArchived(mine, "r1");
+  const restored = mergeStateFields(base, mine, theirs, ports).merged;
+  assert.equal(restored.archivedBeats, undefined);
+  assert.equal((restored.rows as MergeRow[])[0]?.audioText, toHtml(ONE_T));
+  const animal = (runs: Run[]) => {
+    const side = doc({ rows: [row("r1", runs)] });
+    archiveAt(side, 0);
+    return side;
+  };
+  assert.equal(mergeStateFields(animal(CAT), animal(DOG), animal(COW), ports).conflicts[0]?.field, "audioText");
+  assert.equal(archivedBeats(mergeStateFields(animal(ONE), animal(ONE_M), animal(ONE_T), ports).merged)[0]?.audioText, toHtml(ONE_MT));
 });

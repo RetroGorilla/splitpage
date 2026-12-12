@@ -2425,3 +2425,18 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
   color: var(--text);
   border-bottom: 2px solid var(--presence-mark-color);
 }
+
+.beat-archive {
+  width: min(32rem, 90vw);
+  max-height: 75vh;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface, Canvas);
+}
+.beat-archive::backdrop { background: rgb(0 0 0 / 40%); }
+.beat-archive h2 { margin: 0 0 1rem; font-size: 1.2rem; }
+.beat-archive p { display: flex; align-items: center; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.beat-archive p span { flex: 1; overflow-wrap: anywhere; }
+.beat-archive > button { display: block; margin: 1rem 0 0 auto; }

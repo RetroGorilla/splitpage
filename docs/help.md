@@ -46,10 +46,15 @@ its second B-roll shot). Beats before the first header belong to Scene A.
   <kbd>Alt</kbd>+<kbd>Enter</kbd> splits at the caret;
   <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> or dragging the beat number moves
   it; **⋯** opens **Add Scene Header** or deletes the beat.
+- *Archive a beat:* open the beat menu and choose **Archive**. In a shared
+  script, everyone sees the same archive. Open **File > This document >
+  Archived beats** and choose **Restore** to return a beat to its original
+  position when possible. **Delete** stays separate.
 - *Scenes:* click a header to rename, drag its grip to move the scene, or click
   its arrow to fold beats for this session (saves and exports are unaffected).
   <kbd>Backspace</kbd> or <kbd>Delete</kbd> at a header boundary asks twice and
-  removes only the header.
+  removes only the header. Dragging a scene above the automatic first header
+  gives the original opening beats a header named **Opening**.
 - *Whole beats:* drag past a text box's edge to select beats, then copy, cut,
   delete, or right-click **New script from these beats**. Pasting inside
   Splitpage keeps visuals, comments, status, B-roll and up to 16 MB of pictures;

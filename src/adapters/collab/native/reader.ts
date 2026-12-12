@@ -1,3 +1,4 @@
+import { projectArchive } from "../../../core/document/archive.ts";
 import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
@@ -1363,6 +1364,13 @@ export class NativeScriptReader {
       return [{ ...record instanceof Y.Map ? fileFields(record, "headings/" + entry.id, null) : {}, id: entry.id, name: entry.name, firstSceneId: next.id }];
     });
     const document = { ...this.collect(null), rows, ...sections.length ? { sections } : {} };
+    const archived = new Set<string>();
+    for (const row of rows) {
+      if (!("beatArchived" in row) || row.beatArchived !== true) continue;
+      delete row.beatArchived;
+      archived.add(row.id);
+    }
+    if (archived.size) projectArchive(document, archived);
     if (this.registryCache) return deepFrozen({ ...document, ...this.registryCache.records });
     const snapshot = { ...document, ...this.storedRegistries(null, this.tagProjection?.stored) };
     let visible: readonly NativeReadRow[] | undefined;
