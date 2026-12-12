@@ -1055,10 +1055,19 @@ export function createSurface(ports: SurfacePorts): Surface {
       if (pendingHeading === from.rowId) pendingHeading = null;
     }
     const paragraphs = text.replace(/\r\n?/g, "\n").split(/\n+/);
-    apply("paste", doc => {
-      const structural = ports.clipboard?.paste(range, data);
-      return structural === undefined ? text ? pasteText(doc, range, paragraphs, ports.flow) : null : structural;
+    const empty = from.kind === "heading" && isCollapsed(range) ? emptyHeadings.get(from.sceneId) : undefined;
+    let target = range;
+    if (from.kind === "heading" && empty !== undefined) {
+      const block = flowOf(ports.doc()).find(item => item.kind === "heading" && item.scene.id === from.sceneId);
+      if (block?.kind !== "heading") return;
+      target = { anchor: headingPos(from.sceneId, 0), head: headingPos(from.sceneId, block.scene.name.length) };
+      emptyHeadings.delete(from.sceneId);
+    }
+    const result = apply("paste", doc => {
+      const structural = ports.clipboard?.paste(target, data);
+      return structural === undefined ? text ? pasteText(doc, target, paragraphs, ports.flow) : null : structural;
     }, range);
+    if (from.kind === "heading" && empty !== undefined && (!result || !("selection" in result))) emptyHeadings.set(from.sceneId, empty);
   }
 
   function noteSelection(): void {
