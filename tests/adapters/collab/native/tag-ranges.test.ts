@@ -921,7 +921,7 @@ for (const route of ["Tag all mentions", "Find"]) {
     t.after(() => { writer.close(); peer.close(); });
     const check = (order: string[]) => {
       noticeDeliver(writer, peer);
-      assert.deepEqual(writer.document().productionTags.map(entry => entry.name), order);
+      assert.deepEqual(writer.document().productionTags.map(entry => entry?.name), order);
       assert.deepEqual(peer.document(), writer.document());
     };
     const initial = ["Alpha", "Zulu", "Lamp"], moved = ["Lamp", "Alpha", "Zulu"];
