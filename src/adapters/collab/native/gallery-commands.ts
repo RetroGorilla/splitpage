@@ -9,7 +9,8 @@ import {
 } from "../../../core/document/gallery.ts";
 import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts";
 import type { ImageRef } from "../../../core/document/ports.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryName, nativeGalleryRank } from "./gallery-items.ts";
+import { nativeGalleryName } from "./gallery.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
 import { detachGalleryPicture, galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-ownership.ts";
 import { nativeLiveBeatRecord } from "./record-commands.ts";
