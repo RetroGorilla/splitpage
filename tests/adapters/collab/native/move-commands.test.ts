@@ -4,7 +4,7 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { nativeInitialRank } from "../../../../src/adapters/collab/native/convert.ts";
 import { createNativeHeading, removeNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
-import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
+import { moveNativeBlocks, moveNativeHeading } from "../../../../src/adapters/collab/native/move-commands.ts";
 import type { NativeMoveBlock } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { closeNativeScript, openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
@@ -546,4 +546,21 @@ test("heading creation above a split half re-ranks the tie as a move does, in on
   const [low = "", mid = "", high = ""] = [copy.roots.beats.get("B"), copy.roots.headings.get("H"), copy.roots.beats.get(created)]
     .map(record => String(record?.get("rank")));
   assert.ok(low < mid && mid < high, [low, mid, high].join(" < "));
+});
+
+test("moving a shared scene above opening beats creates a boundary in the same transaction", () => {
+  const { net, all: [a, b] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }, {}, [{ id: "H", name: "Last", before: "B" }]));
+  assert.ok(a && b);
+  let updates = 0;
+  a.doc.on("update", () => { updates++; });
+  assert.equal(moveNativeHeading(a, "H", beat("A"), "H").kind, "refused");
+  assert.equal(updates, 0);
+  assert.equal(moveNativeHeading(a, "H", beat("A"), "O").kind, "written");
+  assert.equal(updates, 1);
+  net.settle();
+  for (const copy of [a, b]) {
+    assert.deepEqual(outlineIds(copy), ["#H", "B", "C", "#O", "A"]);
+    assert.equal((copy.reader.document().sections as { name: string }[])[1]?.name, "Opening");
+    closeNativeScript(copy);
+  }
 });

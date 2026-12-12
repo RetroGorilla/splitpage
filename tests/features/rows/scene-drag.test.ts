@@ -260,7 +260,7 @@ test("leaving valid scene targets or losing permission clears the marker and sto
   } finally { f.controls.dispose(); }
 });
 
-test("automatic first header stays unavailable and opening beats have no boundary above them", { timeout: 5000 }, () => {
+test("dropping above the automatic header gives the opening beats their own heading", { timeout: 5000 }, () => {
   const f = fixture();
   try {
     f.h.session.adopt({ rows: [{ id: "r0" }, { id: "r1" }, { id: "r2" }, { id: "r3" }, { id: "r4" }], sections: [
@@ -271,14 +271,10 @@ test("automatic first header stays unavailable and opening beats have no boundar
     automatic.setAttribute("data-section-id", "");
     document.getElementById("rows")?.prepend(automatic);
     f.start("s3");
-    assert.equal(f.fire("dragover", '[data-section-id=""]', 80).defaultPrevented, false);
-    assert.deepEqual(f.markers(), []);
+    assert.equal(f.fire("dragover", '[data-section-id=""]', 80).defaultPrevented, true);
+    assert.deepEqual(f.markers(), [["", "before"]]);
     f.fire("drop", '[data-section-id=""]', 80);
-    assert.equal(f.order(), "r0,r1,r2,r3,r4");
-    f.start("s3");
-    f.fire("dragover", '#rows', 99);
-    assert.deepEqual(f.markers(), [["s1", "before"]]);
-    f.fire("drop", '#rows', 99);
-    assert.equal(f.order(), "r0,r4,r1,r2,r3");
+    assert.equal(f.order(), "r4,r0,r1,r2,r3");
+    assert.deepEqual(f.h.session.read(doc => (doc?.sections as unknown[])[1]), { id: "unused", name: "Opening", firstSceneId: "r0" });
   } finally { f.controls.dispose(); }
 });
