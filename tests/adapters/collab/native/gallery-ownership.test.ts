@@ -1059,6 +1059,38 @@ test("Undo beat removal and competing Joins cannot strand a hidden thumbnail in 
   } finally { initial.doc.destroy(); }
 });
 
+for (const [left, right] of [[4, 9], [9, 4]] as const) {
+  test("Undo Join restores a thumbnail alongside the peer's fill " + left, () => {
+    const initial = seed({ ...picture(1), imageLinks: [poster] }, { ...picture(2), imageLinks: [poster] });
+    const a = open(initial, left), b = open(initial, right);
+    try {
+      a.join();
+      remove(b.script, "A");
+      deliver(a, b);
+      const bare = b.view("B").tiles.find(tile => tile.item.links?.some(link => link.poster));
+      assert.ok(bare && !bare.item.imageRef);
+      assert.deepEqual(b.edit(bare.target, { kind: "thumbnail", ref: image(3) }), written);
+      assert.equal(a.undo.undo().kind, "written");
+      sync(a, b);
+      for (const copy of [a, b]) {
+        assert.equal(copy.view("B").diagnostic, undefined);
+        assert.deepEqual(copy.items("B"), [picture(3), { ...picture(2), links: [poster] }]);
+        shuffledInventories(copy.script);
+      }
+      const video = a.view("B").tiles[1], extra = b.view("B").tiles[0];
+      assert.ok(video && extra);
+      assert.deepEqual(a.edit(video.target, { kind: "replace", ref: image(4), name: "" }), written);
+      assert.deepEqual(b.edit(extra.target, { kind: "replace", ref: image(5), name: "" }), written);
+      sync(a, b);
+      assert.deepEqual(a.items("B"), [picture(5), { ...picture(4), links: [poster] }]);
+      assert.equal(a.undo.undo().kind, "written");
+      assert.equal(b.undo.undo().kind, "written");
+      sync(a, b);
+      assert.deepEqual(a.items("B"), [picture(3), { ...picture(2), links: [poster] }]);
+    } finally { a.close(); b.close(); initial.doc.destroy(); }
+  });
+}
+
 test("projected gallery uses only local ancestors and ignores hidden malformed children", () => {
   const thumb = "p1-0-1", movie = "v1-0-0", detail = "l1-0-2";
   const fields = new Map<string, unknown>([

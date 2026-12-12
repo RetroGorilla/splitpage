@@ -1054,10 +1054,36 @@ resolved to its beats. Skip hidden pictures and links before grouping. An unlink
 still anchor surviving children. Place videos, then pictures, then links so each child can use
 its parent's local tile or stand alone when the parent is elsewhere. Neither case is an error.
 
-Invalid IDs, ranks, payloads, parent kinds, conflicting thumbnails and malformed overrides remain
-storage errors. The projected reader skips bad components or ignores invalid overrides, keeps
-unrelated tiles, and reports at most one `malformed-gallery` diagnostic per read without content
-or IDs. It writes no repairs. A mixed format record still fails the format gate.
+Undo Join can restore a video's original picture after a peer fills the vacant thumbnail.
+Keep the original on the video so Undo restores its association. Process picture seeds in
+key order before fills (`g:p…` before `g:t:…`). The first live picture takes the thumbnail
+slot. Each additional picture becomes a plain picture with its own ID, links and edit target.
+The usual rank and ID order and duplicate folding apply. No stored relationship changes on read.
+
+Two writes to one annotation revision, parent override, owner override or thumbnail fill use
+the single value exposed by the shared map. Other annotation revisions stay inactive.
+Multiple live ownership candidates follow the resolver below. Missing parents, stale overrides
+after Undo, equal ranks and multiple distinct picture IDs for one video are valid.
+
+The projected reader reports at most one content-free `malformed-gallery` diagnostic per read.
+It skips bad components or ignores invalid overrides, keeps unrelated tiles and writes no repairs.
+These are the storage errors it checks.
+
+- Unknown keys, malformed IDs, reuse of one picture ID for separate seeds or fills, invalid
+  ranks and undecodable or wrongly shaped tuples. Writers mint distinct IDs from the client,
+  clock and ordinal, allocate ranks and encode whole tuples.
+- Impossible parent kinds. Videos have no parent, pictures can belong to videos, and ordinary
+  links and files can belong to pictures or videos. The encoder and parent commands only write these edges.
+- Invalid or noncanonical picture references, names or links, a link with a location or the wrong
+  component kind, or an invalid active annotation (bad reference, identical original and flat image,
+  empty or noncanonical marks). Writers normalize the payload and bind marks to one picture revision.
+- Unknown or incorrectly typed overrides for deletion, rank, duration, parent, picture replacement,
+  annotation revision or thumbnail fill. The commands write each override on its designated kind
+  with its own encoded value. An override alone cannot create a missing seed.
+
+The complete-record decoder still rejects duplicate keys, dangling parents or annotations and
+multiple initial pictures on a single video. Initial encoding emits at most one per slot.
+Mixed formats still fail the format gate.
 
 Removal writes `g:exit` on the retained beat when needed. Each entry pairs an ID with null if the
 beat took that item with it, or with its outbound destination and rank if already transferred.

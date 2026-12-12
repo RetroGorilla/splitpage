@@ -146,7 +146,9 @@ export function readNativeGalleryItems(beat: string, record: Iterable<readonly [
     if (!isValidNativeRank(rank) || (parent !== null && (typeof parent !== "string" || !ID.test(parent)))) return false;
     const source = { beat, id, rank };
     const local = projected && parent ? roots.get(parent) : parent;
-    const key = local ?? (id.startsWith("p") || id.startsWith("v") ? id : "");
+    // why: Undo Join can restore the original picture while a peer's fill survives on a different key.
+    const extra = projected && id.startsWith("p") && local && tiles.get(local)?.picture;
+    const key = extra ? id : local ?? (id.startsWith("p") || id.startsWith("v") ? id : "");
     const tile: Tile = tiles.get(key) ?? { links: [] };
     if (id.startsWith("p")) {
       if (tile.picture || (parent !== null && !parent.startsWith("v"))) return false;

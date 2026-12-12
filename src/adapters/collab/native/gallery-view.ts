@@ -66,7 +66,7 @@ function activeSeeds(fields: Map<string, unknown>, malformed: () => void) {
     }
     return true;
   }
-  // why: conflicting thumbnail IDs must have the same winner on every copy, even in damaged data
+  // why: original picture keys sort before later thumbnail fills, independent of delivery and client IDs
   for (const key of [...fields.keys()].sort()) if (!accept(key, fields.get(key))) {
     fields.delete(key);
     malformed();
