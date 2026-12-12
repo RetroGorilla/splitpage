@@ -240,7 +240,11 @@ test("migration keeps a shot name when its following line includes another prote
     brollShots: [{ id: "shot1", name: "Harbour", notes: "Wide angle", origin: "script" }] };
   const migrated = migrateRows(source);
   assert.equal(migrated.rows[0].visualText, visualText);
-  assert.deepEqual(migrated.brollShots.map(({ id, name, notes }) => [id, name, notes]), [["shot1", "Harbour", "Wide angle"]]);
+  assert.deepEqual(migrated.brollShots.map(({ id, name, notes }) => [id, name, notes]),
+    [["shot1", "Harbour", "Wide angle"], ["shot2", "boats", ""]]);
+  const reopened = migrateRows(structuredClone(migrated));
+  assert.equal(reopened.rows[0].visualText, visualText);
+  assert.deepEqual(reopened.brollShots, migrated.brollShots);
 });
 
 test("migration keeps a comment anchor that covers only the indentation of a B-roll continuation", () => {
