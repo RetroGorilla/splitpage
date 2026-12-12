@@ -415,6 +415,24 @@ test("renaming: the line becomes the key and the new name, as the HTML rename wr
   });
 });
 
+for (const kind of ["person", "person with media", "video"]) test("anchoring and renaming preserve a nested " + kind + " before the marker", () => {
+  const card = '<a class="video-embed-card" href="https://youtu.be/x">x</a>';
+  const person = '<span class="who-anchor" data-who="Sam" contenteditable="false">@Sam</span>';
+  const atom = kind === "video" ? card : person;
+  const trailer = kind === "person with media" ? "<br>" + card : "";
+  const html = sanitizeHtml("<strong>" + atom + " B-roll:</strong> gulls" + trailer);
+  withRow(html, (row, doc) => {
+    assert.equal(anchorBrollInRows(doc, [row], { readers: productionReaders, ids: randomIds, cellOf, scriptCellOf, inertBody, sanitize: sanitizeHtml, declined: () => false }), 1);
+    const [{ id, name }] = brollInCell(cellOf(row.visualText));
+    assert.ok(id);
+    assert.equal(name, "gulls");
+    const expected = shot => sanitizeHtml("<strong>" + atom + " </strong>" + KEY(id) + " " + shot + trailer);
+    assert.equal(row.visualText, expected("gulls"));
+    assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id }, "drone"), { changed: true, held: false });
+    assert.equal(row.visualText, expected("drone"));
+  });
+});
+
 test("inline anchoring and rename keep media and formatted text before the marker", () => {
   const card = '<a class="video-embed-card" href="https://youtu.be/x">x</a>';
   const html = sanitizeHtml(card + "<strong>VFX flash / B-roll:</strong> the gulls");

@@ -72,27 +72,35 @@ export function brollKeyHtml(id: string, text: string): string {
     '" contenteditable="false">' + escapeHtml(text) + '</span>';
 }
 
-function brollLineTextNodes(nodes: readonly Node[]): Text[] {
+function brollLineTextNodes(nodes: readonly Node[], atomAt?: (index: number) => void): Text[] {
   const out: Text[] = [];
   (function walk(list: ArrayLike<Node>): void {
     for (let i = 0; i < list.length; i++) {
       const n = list[i] as Node;
       if (n.nodeType === 3) out.push(n as Text);
-      else if (n.nodeType === 1 && !(n as Element).matches(".video-embed-card, .who-anchor")) walk(n.childNodes);
+      else if (n.nodeType === 1) {
+        if ((n as Element).matches("img, .video-embed-card, .who-anchor")) atomAt?.(out.length);
+        else walk(n.childNodes);
+      }
     }
   })(nodes);
   return out;
 }
 
 function shotNodes(body: HTMLElement, nodes: Node[]): Node[] {
-  const texts = brollLineTextNodes(nodes);
+  let firstAtom = Infinity;
+  const texts = brollLineTextNodes(nodes, index => { firstAtom = Math.min(firstAtom, index); });
   let text = "", key = -1;
   for (const node of texts) {
     if (key < 0 && node.parentElement?.closest(".broll-key")) key = text.length;
     text += node.data;
   }
   let offset = brollMarkerOffset(text, key);
-  if (offset < 0 || (offset === 0 && !nodes.some(node => node.nodeType === 1 && (node as Element).matches("img, .video-embed-card, .who-anchor")))) return nodes;
+  if (offset < 0) return nodes;
+  if (offset === 0) {
+    if (firstAtom > texts.findIndex(node => node.data.trim())) return nodes;
+    offset = text.length - text.trimStart().length;
+  }
   for (const node of texts) {
     if (offset >= node.length) { offset -= node.length; continue; }
     let first: Node = node;

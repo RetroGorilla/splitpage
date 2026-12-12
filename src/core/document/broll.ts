@@ -29,6 +29,7 @@ export const BROLL_MARKER_RE = new RegExp("^[ \\t]*" + BROLL_LABEL.source, "i");
 const INLINE_MARKER_RE = new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])" + BROLL_LABEL.source, "iu");
 
 export function brollMarkerOffset(text: string, firstKey = -1): number {
+  if (firstKey > 0 && !text.slice(0, firstKey).trim()) return firstKey;
   if (BROLL_MARKER_RE.test(text)) return 0;
   const typed = text.search(INLINE_MARKER_RE);
   return firstKey < 0 || (typed >= 0 && typed < firstKey) ? typed : firstKey;

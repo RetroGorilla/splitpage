@@ -170,8 +170,14 @@ function brollShotLines(cell: readonly Run[]): BrollLine[] {
   return brollCellLines(cell).map(line => {
     const key = line.items.findIndex(item => item.atom);
     const beforeKey = key < 0 ? -1 : brollLineText(line.items.slice(0, key)).length;
-    let offset = brollMarkerOffset(brollLineText(line.items), beforeKey);
+    const text = brollLineText(line.items);
+    let offset = brollMarkerOffset(text, beforeKey);
     if (offset < 0) return line;
+    if (offset === 0) {
+      const indent = text.search(/\S/);
+      const first = line.items.find(item => item.text.trim());
+      if (first && first.pos + first.text.search(/\S/) > line.start + indent) offset = indent;
+    }
     for (const [i, item] of line.items.entries()) {
       if (offset < item.text.length) {
         const start = item.pos + offset;
