@@ -1731,6 +1731,36 @@ test("shared Visual wrap suggestions leave Shift+Tab unconfirmed and accept a ne
   assert.equal(shownVisual(), "Near Camel");
 });
 
+for (const [keyword, cat, name] of [["SFX: knock", "sound", "knock"], ["VFX: rain", "vfx", "rain"], ["prop: Cam", "prop", "Camera"]]) {
+  test(`Writer Visual closes ${keyword} when clicking outside and preserves the typed form for Undo`, async t => {
+    const { native, peer } = await start(t, "Near ", { productionTags: [{ id: "t_camera", cat: "prop", name: "Camera" }] });
+    const writer = writerControls();
+    writer.openWriter();
+    t.after(() => writer.closeWriter());
+    writer.writerFlowControl().openVisual("r1");
+    const box = document.querySelector(".wr-flow-visual-text");
+    box.focus();
+    setCellSelection(box, 5, 5);
+    type(keyword, () => box);
+    const title = document.getElementById("writer-title");
+    for (const event of ["pointerdown", "mousedown"]) {
+      title.dispatchEvent(new window.MouseEvent(event, { bubbles: true, cancelable: true }));
+    }
+    title.focus();
+    await exchange(native, peer);
+    assert.equal(document.activeElement, title);
+    assert.equal(document.querySelector(".wr-flow-visual-box").hidden, true);
+    const expected = `Near <span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
+    assert.equal(currentDocument().rows[0].visualText, expected);
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, "Near " + keyword);
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(currentDocument().rows[0].visualText, expected);
+  });
+}
+
 test("a Writer Visual keyword follows a peer prefix during an in-place repaint", async t => {
   const { native, peer } = await start(t, "Bring ", { productionTags: [{ id: "t_camera", cat: "prop", name: "Camera" }] });
   const writer = writerControls();

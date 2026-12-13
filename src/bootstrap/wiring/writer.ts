@@ -155,7 +155,7 @@ export function mountWriterRuntimeFeature() {
             },
             visualLeave: cell => {
               if (currentPlainTags()?.finishEditing(cell)) return;
-              if (nativeEditorActive()) return;
+              if (nativeEditorActive()) { nativePaint.binding?.leaveVisual(cell); return; }
               currentWhoList()?.cancel();
               if (currentPlainTags()?.isOpen(cell)) currentPlainTags()?.close();
               cell.innerHTML = text.sanitizeHtml(cell.innerHTML);
