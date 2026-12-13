@@ -712,7 +712,100 @@ for (const [media, PICTURE, run] of findMedia) for (const [where, offset, replac
   });
 }
 
+test("Split: links across a joined Visual retain the line break", async t => {
+  const show = await enter(t, [{ id: "r1", audioText: "First", visualText: "See Red" }, { id: "r2", audioText: "Second", visualText: "Fox now" }], joined);
+  const visual = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+  visual().focus();
+  setCellSelection(visual(), 4, 11);
+  const wrap = visual().closest(".field-wrap");
+  wrap.querySelector('[data-cmd="link"]').click();
+  const input = wrap.querySelector(".link-popover input");
+  assert.equal(document.activeElement === input, true);
+  input.value = "example.org/script";
+  assert.equal(press(input, "Enter", { ctrlKey: false }), true);
+  await flushed();
+  const linked = text => '<a href="https://example.org/script" target="_blank" rel="noopener">' + text + '</a>';
+  const expected = "See " + linked("Red") + "<br>" + linked("Fox") + " now";
+  assert.equal(hook.read().app.rows[0].visualText, expected);
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.deepEqual(cellSelection(visual()), { from: 11, to: 11 });
+  assert.equal(press(visual(), "z"), true);
+  await flushed();
+  assert.equal(hook.read().app.rows[0].visualText, "See Red<br>Fox now");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.deepEqual(cellSelection(visual()), { from: 4, to: 11 });
+  assert.equal(press(visual(), "y"), true);
+  await flushed();
+  assert.equal(hook.read().app.rows[0].visualText, expected);
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+});
+
 for (const [name, kind] of Object.entries(views)) {
+  for (const glue of ["", " "]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue), async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
+      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+    const view = kind.open(t), end = 10 + glue.length;
+    const original = "See Red" + glue + "Fox now";
+    assert.equal(app(), original);
+    kind.caret(view, "r1", 4, end);
+    const wrap = name === "Writer" ? document.querySelector(".writer-bar") : kind.surface().closest(".field-wrap");
+    wrap.querySelector('[data-cmd="link"]').click();
+    const input = wrap.querySelector(".link-popover input");
+    assert.equal(document.activeElement === input, true);
+    input.value = "example.org/script";
+    assert.equal(press(input, "Enter", { ctrlKey: false }), true);
+    await flushed();
+    assert.equal(app(), peer());
+    const box = document.createElement("div");
+    box.innerHTML = app();
+    assert.equal(box.textContent, original);
+    const words = [...box.querySelectorAll('a[href="https://example.org/script"]')].map(node => node.textContent);
+    assert.deepEqual(words, glue ? ["Red", "Fox"] : ["RedFox"]);
+    assert.deepEqual(kind.at(view), ["r1", end, end]);
+    const linked = app();
+    assert.equal(press(kind.surface(), "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [original, original]);
+    assert.deepEqual(kind.at(view), ["r1", 4, end]);
+    assert.equal(press(kind.surface(), "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [linked, linked]);
+    assert.deepEqual(kind.at(view), ["r1", end, end]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  });
+
+  for (const action of ["prefix", "unjoin", "insert", "cancel"]) test(name + ": joined link selection after " + action, async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }], joined);
+    const view = kind.open(t);
+    kind.caret(view, "r1", 4, 11);
+    const wrap = name === "Writer" ? document.querySelector(".writer-bar") : kind.surface().closest(".field-wrap");
+    wrap.querySelector('[data-cmd="link"]').click();
+    const input = wrap.querySelector(".link-popover input");
+    assert.equal(document.activeElement === input, true);
+    input.value = "example.org/script";
+    if (action === "prefix") assert.equal(hook.nativePeer.type("r1", 0, "Now ").kind, "written");
+    if (action === "unjoin") assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
+    if (action === "insert") assert.equal(hook.nativePeer.type("r2", 1, "X").kind, "written");
+    await flushed();
+    const before = hook.read();
+    press(input, action === "cancel" ? "Escape" : "Enter", { ctrlKey: false });
+    await flushed();
+    if (action === "prefix") {
+      assert.equal(app(), peer());
+      assert.match(app(), /^Now See <a .*Red.*Fox.*<\/a> now$/);
+      assert.deepEqual(kind.at(view), ["r1", 15, 15]);
+      assert.equal(press(kind.surface(), "z"), true);
+      await flushed();
+      assert.equal(app(), "Now See Red Fox now");
+      assert.deepEqual(kind.at(view), ["r1", 8, 15]);
+    } else {
+      assert.deepEqual(hook.read(), before);
+      if (action === "cancel") assert.deepEqual(kind.at(view), ["r1", 4, 11]);
+    }
+    if (action === "prefix" || action === "cancel") assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  });
+
   test(name + ": the link popover applies a link to the selected text and undo removes it", async t => {
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 1, 4);

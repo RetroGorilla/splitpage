@@ -172,6 +172,18 @@ export function formatNativeText(script: NativeScript, range: NativeTextRange, c
   }, refused);
 }
 
+export function linkNativeJoinedText(script: NativeScript, row: string, visual: boolean, from: number, to: number, href: string): NativeFormatOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refused(unavailable);
+  return transactPreparedNativeCommand(script, () => linkChange(href), checked => {
+    if (!checked || !href) return refused("mark");
+    if (!nativeWellFormed(row) || typeof visual !== "boolean" || from >= to || !script.reader.row(row)) return refused("range");
+    const pieces = nativeFlowPieces(script, row, false, from, to, visual);
+    if (!pieces) return refused("range");
+    return planMark(script, pieces, checked)?.() ?? UNCHANGED;
+  }, refused);
+}
+
 export function formatNativeCue(script: NativeScript, beat: string, offset: number): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
