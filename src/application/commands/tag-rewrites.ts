@@ -79,6 +79,7 @@ export interface TagRenameOccurrence {
   readonly rowId: string;
   readonly field: (typeof TAGGED_FIELDS)[number];
   readonly ordinal: number;
+  readonly original?: string;
   readonly before: readonly Run[];
   readonly edited: readonly Run[];
 }

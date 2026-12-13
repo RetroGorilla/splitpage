@@ -440,11 +440,12 @@ function checkRename(script: NativeScript, collection: Collection, map: RecordMa
 
 function occurrenceOf(value: unknown): TagRenameOccurrence | null {
   if (!recordBag(value)) return null;
-  const { rowId, field, ordinal, before, edited } = value;
+  const { rowId, field, ordinal, before, edited, original } = value;
+  if (original !== undefined && typeof original !== "string") return null;
   if (!nativeRecordId(rowId) || field !== "visualText" && field !== "audioText" || typeof ordinal !== "number" ||
     !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
   if (!Array.isArray(before) || !Array.isArray(edited) || !prepareNativeRuns(before) || !prepareNativeRuns(edited)) return null;
-  return { rowId, field, ordinal, before, edited };
+  return { rowId, field, ordinal, before, edited, ...(original !== undefined && { original }) };
 }
 
 function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[],

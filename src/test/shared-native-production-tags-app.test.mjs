@@ -323,6 +323,42 @@ for (const [words, shown, labels] of [
   });
 }
 
+for (const [words, expected] of [
+  ["LAMP", [["prop", "Lamp", "Lamp"], ["prop", "Lamp", "LAMP"]]],
+  ["<b>Torch</b>", [["prop", "Torch", "Torch"], ["prop", "Torch", "Torch"]]],
+  ["", [["prop", "Lamp", "Lamp"]]]
+]) {
+  test("Edit tag on the second joined Visual mention matches solo for " + JSON.stringify(words), async t => {
+    adoptScript(lamp("Lamp") + "<br>" + lamp("Lamp"));
+    undoOwner().flush();
+    editMention(1, words).click();
+    const solo = currentDocument().rows[0].visualText;
+    const { native, peer } = await start(t, "", { rows: [
+      { id: "r1", audioText: "One", visualText: lamp("Lamp") },
+      { id: "r2", audioText: "Two", visualText: lamp("Lamp") }
+    ] });
+    assert.equal(peer.commands.joinRow("r2", "r1", " ").kind, "written");
+    await exchange(native, peer);
+    const before = native.document().rows[0].visualText;
+    editMention(1, words).click();
+    await exchange(native, peer);
+    assert.deepEqual(tags(), expected);
+    const after = native.document().rows[0].visualText;
+    assert.equal(after, solo);
+    if (words.includes("Torch")) {
+      const mentions = visual().querySelectorAll(".tag-anchor");
+      assert.equal(mentions[0].querySelector("b,strong"), null);
+      assert.equal(mentions[1].querySelector("b,strong")?.textContent, "Torch");
+    }
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(native.document().rows[0].visualText, before);
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(native.document().rows[0].visualText, after);
+  });
+}
+
 test("a shared mention edit onto another item's name is refused with the single-user notice and writes nothing", { timeout: 10000 }, async t => {
   const { native } = await start(t, "Bring " + lamp("Lamp") + ' and <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Torch">Torch</span>');
   const show = t.mock.method(notices, "show", () => {});

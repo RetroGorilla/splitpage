@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import type { TagRenameOccurrence } from "../../../../src/application/commands/tag-rewrites.ts";
@@ -12,7 +13,7 @@ import type { DocumentShape, ValidatedDocument } from "../../../../src/core/docu
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { namedTagId, projection, tagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { cells, edit } from "./helpers.ts";
+import { cells, edit, joinedScript } from "./helpers.ts";
 import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
@@ -188,6 +189,147 @@ test("a case-only or formatting-only finish keeps the comment, link or direction
       }, undefined, registrySource({ rows, comments: [NOTE], productionTags: [...registrySource().productionTags, ...EXTRA_TAGS] }), true);
     }
   }
+});
+
+test("a joined edit without a current field and the same selected words refuses before renaming or changing text", TIMEOUT, () => {
+  const hat = span("prop", "Hat", "Hat");
+  registryCopies(left => {
+    const original = left.reader.row("A")?.audioText ?? "";
+    written(joinNativeRow(left, "B", "A", " "));
+    const joined = left.reader.row("A")?.audioText ?? "";
+    for (const draft of [
+      { ...occurrence("A", "audioText", 0, "Hat", plain("Cap")), original },
+      { ...occurrence("A", "audioText", 1, "hat", plain("Cap")), original: joined },
+      { ...occurrence("A", "audioText", 2, "Hat", plain("Cap")), original: joined }
+    ]) {
+      const before = Y.encodeStateAsUpdate(left.doc);
+      assert.deepEqual(finish(left, "t_hat", "Cap", draft), { kind: "refused", reason: "range" });
+      assert.deepEqual(keep(left, "prop", "Hat", draft), { kind: "refused", reason: "range" });
+      assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
+    }
+  }, undefined, source([{ id: "A", audioText: hat, visualText: "" }, { id: "B", audioText: hat, visualText: "" }]));
+});
+
+test("finishing a mention across joined narration edits its own styling and matches the standalone rename", TIMEOUT, () => {
+  const hat = (words: string) => span("prop", "Hat", words);
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = left.reader.document();
+      const draft = { ...occurrence("A", "audioText", 1, "Hat", [{ text: "Cap", marks: { i: true } }]),
+        original: left.reader.row("A")?.audioText ?? "" };
+      const expected = singleUser(before, "prop", "Hat", "Cap", draft);
+      written(finish(left, "t_hat", "Cap", draft));
+      settle();
+      assert.deepEqual(fieldsHtml(right.reader.document()), expected);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual(right.reader.document(), before);
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      assert.deepEqual(fieldsHtml(right.reader.document()), expected);
+    } finally { undo.destroy(); }
+  }, seed => written(joinNativeRow(seed, "B", "A", "")), source([
+    { id: "A", audioText: hat("Hat") + " and " + hat("Ha"), visualText: "" },
+    { id: "B", audioText: hat("t") + " here", visualText: "" }
+  ]), true);
+});
+
+for (const ordinal of [0, 1, 2]) {
+  test("clearing joined mention " + ordinal + " retains its surrounding separators", TIMEOUT, () => {
+    const hat = span("prop", "Hat", "Hat");
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left);
+      try {
+        const original = left.reader.row("A")?.audioText ?? "";
+        written(keep(left, "prop", "Hat", { ...occurrence("A", "audioText", ordinal, "Hat", []), original }));
+        settle();
+        assert.equal(words(right, "A", false), [" / Hat + Hat", "Hat /  + Hat", "Hat / Hat + "][ordinal]);
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        assert.equal(right.reader.row("A")?.audioText, original);
+      } finally { undo.destroy(); }
+    }, seed => {
+      written(joinNativeRow(seed, "B", "A", " / "));
+      written(joinNativeRow(seed, "C", "B", " + "));
+    }, source(["A", "B", "C"].map(id => ({ id, audioText: hat, visualText: "" }))), true);
+  });
+}
+
+for (const visual of [false, true]) {
+  test("concurrent clears in joined " + (visual ? "Visual" : "Audio") + " leave the original separator exactly once", TIMEOUT, () => {
+    for (const a of [0, 1]) for (const b of [0, 1]) for (const reverse of [false, true]) {
+      const hat = span("prop", "Hat", "Hat"), gap = visual ? "\n" : " / ";
+      const field = visual ? "visualText" : "audioText";
+      const rows = ["A", "B"].map(id => ({ id, audioText: hat, visualText: hat }));
+      registryCopies((left, right, settle) => {
+        const one = openNativeUndo(left), two = openNativeUndo(right);
+        const clear = (script: NativeScript, ordinal: number) => written(keep(script, "prop", "Hat", {
+          ...occurrence("A", field, ordinal, "Hat", []), original: script.reader.row("A")?.[field] ?? ""
+        }));
+        const result = (first: boolean, last: boolean) => {
+          settle();
+          assert.equal(words(right, "A", visual), (first ? "Hat" : "") + gap + (last ? "Hat" : ""));
+          const start = first ? 3 : 0, end = start + gap.length;
+          assert.deepEqual(right.reader.projectedSeams("A", visual), [{ member: "B", glue: gap, start, end }]);
+          assert.deepEqual(right.reader.projectedCaret("A", start, visual), { beat: "A", offset: start });
+          assert.deepEqual(right.reader.projectedCaret("A", end, visual), { beat: "B", offset: 0 });
+          assert.equal(words(right, "A", !visual), visual ? "Hat / Hat" : "Hat\nHat");
+        };
+        try {
+          clear(left, a);
+          clear(right, b);
+          result(a !== 0 && b !== 0, a !== 1 && b !== 1);
+          const [first, second, position] = reverse ? [two, one, b] as const : [one, two, a] as const;
+          written(first.undo());
+          result(a === b || position === 0, a === b || position === 1);
+          if (a !== b) {
+            written(second.undo());
+            result(true, true);
+            written(second.redo());
+            result(position === 0, position === 1);
+          }
+          written(first.redo());
+          result(a !== 0 && b !== 0, a !== 1 && b !== 1);
+        } finally { one.destroy(); two.destroy(); }
+      }, seed => written(joinNativeRow(seed, "B", "A", " / ")), source(rows), true);
+    }
+  });
+}
+
+test("Audio caret positions include a retained separator before a later join", TIMEOUT, () => {
+  const hat = span("prop", "Hat", "Hat");
+  registryCopies((left, right, settle) => {
+    const clear = (copy: NativeScript, ordinal: number) => written(keep(copy, "prop", "Hat", {
+      ...occurrence("A", "audioText", ordinal, "Hat", []), original: copy.reader.row("A")?.audioText ?? ""
+    }));
+    clear(left, 0);
+    clear(right, 1);
+    settle();
+    written(joinNativeRow(left, "C", "B", " + "));
+    settle();
+    const reopened = joinedScript(right, 18);
+    try {
+      for (const copy of [left, right, reopened]) {
+        assert.equal(words(copy, "A", false), " /  + Cat");
+        for (let offset = 0; offset <= 3; offset++) {
+          assert.deepEqual(copy.reader.narrationCaret("A", 6 + offset), { beat: "C", offset });
+        }
+        for (const retain of [false, true]) {
+          const paint = copy.reader.narrationPaint("A", retain);
+          for (const at of [0, 3, 6, 7, 8, 9]) {
+            const relative = paint(at, 0);
+            assert.ok(relative, "offset " + at);
+            const position = Y.createAbsolutePositionFromRelativePosition(relative, copy.doc);
+            assert.ok(position);
+            assert.equal(copy.reader.narrationOffset("A", position), at);
+          }
+        }
+      }
+    } finally { reopened.doc.destroy(); }
+  }, seed => written(joinNativeRow(seed, "B", "A", " / ")), source([
+    { id: "A", audioText: hat, visualText: "" }, { id: "B", audioText: hat, visualText: "" }, { id: "C", audioText: "Cat", visualText: "" }
+  ]));
 });
 
 test("in a row with joined beats a finish is refused and writes nothing, so it never changes a mention the author did not choose", TIMEOUT, () => {
