@@ -165,7 +165,16 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!plan) return { kind: "noop" };
           const next = cloneState(doc);
           plan.apply(next);
-          for (const field of ["comments", "people", "productionTags", "brollShots"] as const) {
+          const copies = next.comments.slice(doc.comments.length);
+          const moves: { id: string; from: string; to: string }[] = [];
+          for (const [index, original] of doc.comments.entries()) {
+            const pasted = next.comments[index];
+            if (!pasted || pasted.id !== original.id) return owner.refuse(UNAVAILABLE);
+            if (pasted.rowId === original.rowId) continue;
+            if (!original.rowId || !pasted.rowId || original.kind === "conflict") return owner.refuse(UNAVAILABLE);
+            moves.push({ id: original.id, from: original.rowId, to: pasted.rowId });
+          }
+          for (const field of ["people", "productionTags", "brollShots"] as const) {
             if (JSON.stringify(next[field]) !== JSON.stringify(doc[field])) return owner.refuse(UNAVAILABLE);
           }
           const at = beatPos(intent.id, 0), range = { anchor: at, head: at };
@@ -175,7 +184,8 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const first = plan.changes.rowsInserted[0];
           if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
-          step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0), edit, attribution);
+          step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0),
+            copies.length || moves.length ? { ...edit, pastedComments: { copies, moves } } : edit, attribution);
           if (step.result.kind === "written") after = anchor(first, 0);
           break;
         }

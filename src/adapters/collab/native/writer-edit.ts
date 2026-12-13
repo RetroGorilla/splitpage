@@ -1,4 +1,6 @@
 import * as Y from "yjs";
+import { planNativePastedComments } from "./comment-commands.ts";
+import type { NativeCommentBodyPorts, NativePastedComments } from "./comment-commands.ts";
 import { cellLength } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
@@ -31,6 +33,7 @@ export interface NativeWriterEdit {
   readonly removeBeats: string[];
   readonly removeHeadings: string[];
   readonly removeComments: string[];
+  readonly pastedComments?: NativePastedComments;
   readonly create: { id: string; name?: string; parent?: string; narration: readonly Run[]; visual: readonly Run[]; fields: Readonly<Record<string, unknown>> }[];
   readonly order: { kind: "beat" | "heading"; id: string }[];
   readonly paragraphs: { id: string; start: boolean }[];
@@ -61,7 +64,7 @@ function joinedSuffix(script: NativeScript, id: string, from: number, to: number
   });
 }
 
-function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp) {
+function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
   const encoded = encodeNativeEditStamp(stamp);
   if (!encoded) return null;
   const encodeGallery = script.galleryOwnership ? nativeGalleryEncoder(script.doc) : undefined;
@@ -79,6 +82,13 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       || (heading ? roots.headings.has(row.id) || roots.names.has(row.id) || reader.hasHeadingMarker(row.id)
         : roots.beats.has(row.id) || roots.visuals.has(row.id) || reader.hasBeatMarker(row.id))) return null;
     additions.set(key, row);
+  }
+  if (edit.pastedComments !== undefined) {
+    if (!body) return null;
+    const created = new Set(edit.create.filter(row => row.name === undefined).map(row => row.id));
+    const threads = planNativePastedComments(script, edit.pastedComments, created, body);
+    if (!threads) return null;
+    writes.push(...threads);
   }
   const byText = new Map<Y.Text, { from: number; to: number; write?: () => void }[]>();
   function splice(text: Y.Text, from: number, to: number, write?: () => void) {
@@ -359,12 +369,12 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   return { writes, adds: edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 };
 }
 
-export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp) {
+export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
   const refuse = (reason: string) => ({ kind: "refused", reason } as const);
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuse(unavailable);
   return transactPreparedNativeCommand(script, () => {
-    try { return planFlow(script, copyNativeCompoundInput(edit) as NativeWriterEdit, stamp); }
+    try { return planFlow(script, copyNativeCompoundInput(edit) as NativeWriterEdit, stamp, body); }
     catch { return null; }
   }, plan => {
     if (!plan) return refuse("range");

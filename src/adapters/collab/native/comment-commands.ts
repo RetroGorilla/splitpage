@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import type { DocumentComment } from "../../../core/document/validated.ts";
 import { cappedText, plainName, plainText, textOf } from "../../../core/document/text-policy.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
@@ -89,17 +90,76 @@ function insertRecord(root: Y.Map<Y.Map<unknown>>, key: string, fields: Record<s
     if (last === null || rank > last) last = rank;
   }
   const rank = nativeRankBetween(last, null);
-  const entries = Object.entries(fields).map(([field, value]) => [nativeFieldKey(field), encodeNativeValue(value)] as const);
-  const record = new Y.Map<unknown>();
-  root.set(key, record);
-  record.set("rank", rank);
-  if (parent !== undefined) record.set("commentId", parent);
-  for (const [field, value] of entries) record.set(field, value);
+  prepareThreadRecord(root, key, fields, rank, parent)();
   return null;
+}
+
+function prepareThreadRecord(root: Y.Map<Y.Map<unknown>>, key: string, fields: Record<string, unknown>, rank: string, parent?: string) {
+  const entries = Object.entries(fields).map(([field, value]) => [nativeFieldKey(field), encodeNativeValue(value)] as const);
+  return () => {
+    const record = new Y.Map<unknown>();
+    root.set(key, record);
+    record.set("rank", rank);
+    if (parent !== undefined) record.set("commentId", parent);
+    for (const [field, value] of entries) record.set(field, value);
+  };
 }
 
 function replyKey(comment: string, reply: string): string {
   return JSON.stringify([comment, reply]);
+}
+
+export interface NativePastedComments {
+  readonly copies: readonly DocumentComment[];
+  readonly moves: readonly { id: string; from: string; to: string }[];
+}
+
+export function planNativePastedComments(script: NativeScript, { copies, moves }: NativePastedComments, created: ReadonlySet<string>,
+  ports: NativeCommentBodyPorts) {
+  if (!Array.isArray(copies) || !Array.isArray(moves)) return null;
+  const { roots, reader } = script;
+  const writes: (() => void)[] = [], ids = new Set<string>();
+  const location = nativeFieldKey("rowId");
+  for (const { id, from, to } of moves) {
+    const record = roots.comments.get(id);
+    if (!nativeRecordId(id) || ids.has(id) || !nativeRecordId(from) || !created.has(to)
+      || !(record instanceof Y.Map) || record.get("removed") === true || reader.hasBeatMarker(from)
+      || decodeNativeValue(record.get(location))?.value !== from) return null;
+    ids.add(id);
+    const encoded = encodeNativeValue(to);
+    writes.push(() => record.set(location, encoded));
+  }
+  if (!copies.length) return writes;
+  let rank: string | null = null;
+  for (const record of roots.comments.values()) {
+    if (!(record instanceof Y.Map)) return null;
+    if (record.get("removed") === true) continue;
+    const stored: unknown = record.get("rank");
+    if (!isValidNativeRank(stored)) return null;
+    if (rank === null || stored > rank) rank = stored;
+  }
+  const clean = (value: Record<string, unknown>) => nativeWellFormed(value.author) && plainName(value.author) === value.author
+    && keptBody(value.body, ports.sanitize);
+  for (const { id, replies, ...fields } of copies) {
+    if (!nativeRecordId(id) || ids.has(id) || roots.comments.has(id) || reader.commentAnchor(id)
+      || fields.anchorId !== id || fields.kind !== "anchor" || !fields.rowId || !created.has(fields.rowId)
+      || fields.field !== "audioText" && fields.field !== "visualText" && fields.field !== "visualImage"
+      || !clean(fields) || !Array.isArray(replies)) return null;
+    ids.add(id);
+    rank = nativeRankBetween(rank, null);
+    writes.push(prepareThreadRecord(roots.comments, id, fields, rank));
+    const seen = new Set<string>();
+    let position: string | null = null;
+    for (const { id: reply, ...content } of replies) {
+      if (!nativeRecordId(reply) || seen.has(reply) || !clean(content)) return null;
+      const key = replyKey(id, reply);
+      if (roots.replies.has(key)) return null;
+      seen.add(reply);
+      position = nativeRankBetween(position, null);
+      writes.push(prepareThreadRecord(roots.replies, key, content, position, id));
+    }
+  }
+  return writes;
 }
 
 export function createNativeComment(script: NativeScript, comment: NativeNewComment, ports: NativeCommentBodyPorts): NativeThreadCreation {

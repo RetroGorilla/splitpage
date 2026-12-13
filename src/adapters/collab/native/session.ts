@@ -1,4 +1,5 @@
 import { applyNativeWriterEdit } from "./writer-edit.ts";
+import type { NativeWriterEdit } from "./writer-edit.ts";
 import * as Y from "yjs";
 import { continuesSharedTypingWord } from "../../../application/editing/undo/shared-undo.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
@@ -434,7 +435,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
     replaceText: bind((script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
-    writerEdit: bindCompound(applyNativeWriterEdit),
+    writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => applyNativeWriterEdit(script, edit, stamp, body)),
     replaceAll: bindCompound(replaceAllNativeText),
     deleteText: bind(deleteNativeText, writing),
     deleteTextInRun: bind((script: NativeScript, range: NativeTextRange, direction: -1 | 1, at: number,
