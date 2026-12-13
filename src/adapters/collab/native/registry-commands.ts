@@ -402,7 +402,7 @@ export interface NativePastedProduction {
 }
 
 export function planNativePastedProduction(script: NativeScript, input: NativePastedProduction, writes: Write[]) {
-  if (!input || !Array.isArray(input.people) || !Array.isArray(input.tags) || !Array.isArray(input.shots)) return null;
+  if (!input || ![input.people, input.tags, input.shots].every(Array.isArray)) return null;
   const existing = script.reader.document(), roots = script.roots;
   const document = { ...existing, people: [...existing.people], productionTags: [...existing.productionTags] };
   const owners = new Map<string, string>(), tags = new Map<string, string>(), shots = new Map<string, string>();
