@@ -1625,6 +1625,55 @@ test("an item a co-writer adds while the field is open is listed, and the highli
   assert.deepEqual(currentDocument().productionTags.map(tag => [tag.cat, tag.name]), [["gear", "Lamp"]]);
 });
 
+test("shared Visual wrap suggestions keep the chosen item over a peer repaint and undo the completion alone", async t => {
+  const { native, peer } = await start(t, "Near ", { productionTags: ["Camera", "Camper"].map((name, i) =>
+    ({ id: "t_" + i, cat: "prop", name, owner: "", notes: "", status: "needed" })) });
+  t.mock.method(window.Range.prototype, "getClientRects", () => [new window.DOMRect(10, 10, 0, 16)]);
+  const choice = () => document.querySelector("#tag-ghost.is-visible .is-on .tag-sample")?.textContent;
+  select(5);
+  type("[Cam");
+  await exchange(native, peer);
+  assert.equal(choice(), "Camera");
+  assert.equal(keydown("ArrowDown"), false);
+  assert.equal(choice(), "Camper");
+  const at = peer.commands.anchorText(target, 0);
+  assert.equal(peer.commands.typeText(at.range, "Look: ", {}).kind, "written");
+  await exchange(native, peer);
+  assert.equal(choice(), "Camper");
+  assert.equal(keydown("Enter"), false);
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Look: Near Camper");
+  assert.deepEqual(tags(), [["prop", "Camper", "Camper"]]);
+  assert.deepEqual(cellSelection(visual()), { from: 17, to: 17 });
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Look: Near [Cam");
+  assert.equal(native.commands.redo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Look: Near Camper");
+});
+
+test("shared Visual wrap suggestions leave Shift+Tab unconfirmed and accept a new name on Enter", async t => {
+  const { native, peer } = await start(t, "Near ", { productionTags: [
+    { id: "t_camera", cat: "prop", name: "Camera", owner: "", notes: "", status: "needed" }
+  ] });
+  t.mock.method(window.Range.prototype, "getClientRects", () => [new window.DOMRect(10, 10, 0, 16)]);
+  select(5);
+  type("[Cam");
+  assert.equal(document.querySelector("#tag-ghost.is-visible .is-on .tag-sample")?.textContent, "Camera");
+  visual().dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Tab", shiftKey: true }));
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Near [Cam");
+  assert.deepEqual(tags(), []);
+  select(9);
+  type("el");
+  assert.ok(document.querySelector("#tag-ghost.is-visible .tag-field-new.is-on"));
+  assert.equal(keydown("Enter"), false);
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "Camel", "Camel"]]);
+  assert.equal(shownVisual(), "Near Camel");
+});
+
 test("a typed tag and its caret follow peer typing before the keyword", async t => {
   const { native, peer } = await start(t, "Near ");
   select(5);
