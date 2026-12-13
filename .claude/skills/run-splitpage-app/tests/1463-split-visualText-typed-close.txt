@@ -7,19 +7,14 @@ wait S.read().peer!==null
 caret #rows .row .visual-cell .cell-editable
 eval window.read=()=>S.read().app.rows[0].visualText;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.tagged=()=>read().includes('data-tag-name="Camera"');true
 press [Camera]
-sleep 180
-expect tagged() && agree()
+wait tagged() && agree()
 key ctrl KeyZ
-sleep 150
-expect read()==='[Camera]' && agree()
+wait read()==='[Camera]' && agree()
 key ctrl KeyY
-sleep 150
-expect tagged() && agree()
+wait tagged() && agree()
 key ctrl KeyZ
-sleep 160
+wait read()==='[Camera]' && agree()
 key Backspace
-sleep 160
-expect choice()==='Camera'
+wait read()==='[Camera' && agree() && choice()==='Camera'
 key Enter
-sleep 180
-expect tagged() && agree() && S.read().app.rows.length===1
+wait tagged() && agree() && S.read().app.rows.length===1
