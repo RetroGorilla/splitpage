@@ -1058,7 +1058,7 @@ for (const field of ["audioText", "visualText"]) for (const backward of [false, 
   });
 }
 
-for (const mode of ["hold", "capability", "at admission", "composition"]) {
+for (const mode of ["hold", "capability", "at admission", "at final typing admission", "composition"]) {
   test("Split: script beat paste keeps pending input, " + mode, async t => {
     const f = await enter(t);
     const payload = buildBeatPayload(app(), ["r2"], {});
@@ -1068,17 +1068,25 @@ for (const mode of ["hold", "capability", "at admission", "composition"]) {
       composePreview(node, "X");
     } else assert.equal(input(node, "insertText", "X"), true);
     const before = selectionSnapshot(node), bytes = f.native.encodeState();
-    const release = mode === "hold" ? f.hold() : mode === "capability" ? f.refuseEdit() : mode === "at admission"
-      ? f.beforeCommand(() => { edit(f.peer, "r1", 4, 4, "Z"); send(f.peer, f.native); return true; }) : () => {};
+    let calls = 0;
+    const duringAdmission = mode === "at admission" || mode === "at final typing admission";
+    const release = mode === "hold" ? f.hold() : mode === "capability" ? f.refuseEdit() : duringAdmission
+      ? f.beforeCommand(() => {
+        if (++calls === (mode === "at admission" ? 1 : 2)) {
+          edit(f.peer, "r1", 4, 4, "Z");
+          send(f.peer, f.native);
+        }
+        return true;
+      }) : () => {};
     try { pasteClippedBeats(node, payload); } finally { release(); }
     assert.deepEqual(selectionSnapshot(node), before);
-    if (mode !== "at admission") assert.deepEqual(f.native.encodeState(), bytes);
+    if (!duringAdmission) assert.deepEqual(f.native.encodeState(), bytes);
     assert.deepEqual(audio(app()), ["abcdef", "Other", "Third"]);
     assert.equal(f.notices().length, 1);
     assert.deepEqual(f.actions(), []);
     if (mode === "composition") compose(node, "end", "X");
     flush();
-    agree(f, [mode === "at admission" ? "abXcdZef" : "abXcdef", "Other", "Third"]);
+    agree(f, [duringAdmission ? "abXcdZef" : "abXcdef", "Other", "Third"]);
   });
 }
 
