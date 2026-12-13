@@ -29,6 +29,7 @@ export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButt
   readonly hideTagGhost: () => void;
   readonly hideTagGhostForScroll: (scrolled: EventTarget | null) => void;
   readonly hideUntaggedPrompt: () => void;
+  readonly hideUntaggedPromptForScroll: (scrolled: EventTarget | null) => void;
   readonly bulkDeleteSelected: () => void;
   readonly bulkAddPerson: () => void;
   readonly closeGearPanel: () => void;
@@ -207,7 +208,7 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
 
   listen(realm, "scroll", function (e) { ports.hideTagGhostForScroll(e.target); }, true);
   listen(realm, "resize", ports.hideTagGhost);
-  listen(realm, "scroll", ports.hideUntaggedPrompt, true);
+  listen(realm, "scroll", function (e) { ports.hideUntaggedPromptForScroll(e.target); }, true);
   listen(realm, "resize", ports.hideUntaggedPrompt);
   listen(realm, "scroll", ports.refreshPlainTag, true);
   listen(realm, "resize", ports.refreshPlainTag);

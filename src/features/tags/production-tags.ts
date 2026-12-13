@@ -587,6 +587,10 @@ export function scheduleUntaggedScan() {
   scheduleIdleRefresh("untagged");
 }
 
+export function hideUntaggedPromptForScroll(scrolled: EventTarget | null) {
+  if (untaggedSuggestion && scrollMovesCell(scrolled, untaggedSuggestion.cellEl)) hideUntaggedPrompt();
+}
+
 export function hideUntaggedPrompt() {
   untaggedSuggestion = null;
   const el = document.getElementById("tag-suggest");
