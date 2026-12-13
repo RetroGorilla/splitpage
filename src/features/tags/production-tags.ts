@@ -419,8 +419,7 @@ function placeTypedList(el: HTMLElement, caret: DOMRect) {
   el.toggleAttribute("data-above", top < caret.top);
 }
 
-export function updateTagGhost(cellEl: Element) {
-  const previous = tagGhost;
+export function updateTagGhost(cellEl: Element, previous = tagGhost) {
   hideTagGhost();
   const sel = (window.getSelection() as Selection);
   if (!sel.rangeCount || !sel.isCollapsed) return;
@@ -485,7 +484,7 @@ export function acceptTagGhost(index?: number) {
 
   hideTagGhost();
   const name = row.kind === "item" ? row.item.name : row.name;
-  if (g.cellEl.matches("#writer-doc .wr-beat") && recordEdits?.shared.native?.()) {
+  if (recordEdits?.shared.native?.() && g.cellEl.matches("#writer-doc .wr-beat, .wr-flow-visual-text, #rows [data-field=visualText]")) {
     if (!recordEdits.completeSharedBeat?.(g.cellEl, { cat: g.cat, name, typed })) return true;
   } else tagTextRange(g.cellEl, g.node, g.openAt, g.offset, name, g.cat, name);
   const memory = tagPickMemory();
