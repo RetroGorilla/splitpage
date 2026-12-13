@@ -3,6 +3,7 @@ import type { OwnerChoice, TagChange, TagRef } from "./production-records.ts";
 import type { RecordCommandRun, SharedRecordCommands } from "./shared-records.ts";
 import type { TagRenameOccurrence } from "./tag-rewrites.ts";
 import type { BrollUnmergedEdit } from "../../core/document/broll.ts";
+import type { BrollEntry } from "../../core/production/broll.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
 export interface RegistryEditor {
@@ -25,6 +26,7 @@ export interface RegistryEditor {
   readonly addShot: (name: string) => RegistryCreation;
   readonly shotUnmergedEdits: (id: string) => readonly BrollUnmergedEdit[];
   readonly showBrollLine: (id: string) => boolean;
+  readonly renameScriptShot: (entry: Pick<BrollEntry, "id" | "name" | "rowId" | "markerless" | "ordinal">, name: string) => RecordCommandRun;
   readonly setShots: (ids: readonly string[], fields: ShotFields, owner?: OwnerChoice) => RecordCommandRun;
   readonly removeShot: (id: string) => RecordCommandRun;
   readonly addShotProp: (id: string, prop: string) => RecordCommandRun;

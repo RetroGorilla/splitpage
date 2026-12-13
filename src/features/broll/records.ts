@@ -5,16 +5,15 @@ import { rewriteCellsCommand } from "../../application/commands/document-edit.ts
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 import { brollSeedOf } from "../../application/production/broll-records.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
-import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_STATUS_IDS, brollMarkerOffset } from "../../core/document/broll.ts";
+import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_STATUS_IDS, brollMarkerOffset } from "../../core/document/broll.ts";
 import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
-import { escapeHtml } from "../../core/document/text-policy.ts";
-import { brollEntries as readBrollEntries, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollFullName, brollMarkerLines, brollNameJoins, brollRenameRanges, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { holdsMedia, projection } from "../../core/text/runs.ts";
+import { projection } from "../../core/text/runs.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
 import type { BrollRecordsMount, BrollRecordsPorts } from "./ports.ts";
 
@@ -68,27 +67,13 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
   function brollRenamed(doc: DocumentView, entry: BrollEntry, newName: string): CellRewrite[] {
     const row = doc.rows[rowIndexOf(doc, entry.rowId)];
     if (!row) return [];
-    const html = row.visualText;
-    const target = entry.ordinal >= 0 ? brollMarkerLines(ports.text.cellOf(html))[entry.ordinal] : null;
-    if (!target) return [];
-    const keyText = target.marker.key ? (target.marker.key.text || "B-roll:") : "B-roll:";
-
-    if (holdsMedia(ports.scriptCellOf(html))) {
-      const body = ports.text.inertBody(html);
-      const line = ports.anchors.htmlLines(body)[target.index];
-      if (!line) return [];
-      const holder = document.createElement("div");
-      holder.innerHTML = ports.anchors.keyHtml(entry.id, keyText) + " " + escapeHtml(newName);
-      line.nodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
-      Array.prototype.slice.call(holder.childNodes).forEach(function (n: Node) {
-        body.insertBefore(n, line.br);
-      });
-      return [{ rowId: row.id, field: "visualText", html: ports.text.sanitizeHtml(body.innerHTML) }];
-    }
-
-    const at = target.line.start;
-    let cell = deleteRange(ports.text.cellOf(html), at, target.line.end);
-    cell = insertBrollKey(cell, at, entry.id, keyText, {});
+    const original = ports.scriptCellOf(row.visualText);
+    const target = brollMarkerLines(original)[entry.ordinal];
+    if (!target || target.marker.id && target.marker.id !== entry.id) return [];
+    let cell = original;
+    for (const { from, to } of brollRenameRanges(target).reverse()) cell = deleteRange(cell, from, to);
+    const key = target.marker.key, at = key?.pos ?? target.line.start;
+    if (!key) cell = insertBrollKey(cell, at, entry.id, "B-roll:", {});
     cell = insertText(cell, at + 1, " " + newName, {});
     return [{ rowId: row.id, field: "visualText", html: toHtml(cell) }];
   }
@@ -165,10 +150,16 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       return n + joins.size;
     },
     renameBrollInScript: function (entry, newName, quiet = false) {
-      if (ports.shared.native?.()) {
-        ports.shared.refused({ kind: "rejected", reason: "not shared" });
-        return RECORD_REFUSED;
+      if (entry.name) {
+        const row = brollRow(entry.rowId);
+        const line = row && brollMarkerLines(ports.scriptCellOf(row.visualText))[entry.ordinal];
+        if (line && Array.from(brollFullName(line)).length > BROLL_NAME_MAX) {
+          if (!quiet) ports.notices.show("The shot name is longer than the panel can show. Edit it in the script.", "warn");
+          return RECORD_REFUSED;
+        }
       }
+      const native = ports.shared.native?.();
+      if (native) return native.renameScriptShot(entry, newName);
       const planned = ports.document.read(function (doc) { return doc ? brollRenamed(doc, entry, newName) : []; });
       if (!planned.length) return NOTHING_RAN;
       const records = quiet ? { ports: ports.shared.ports, refused: () => {} } : ports.shared;

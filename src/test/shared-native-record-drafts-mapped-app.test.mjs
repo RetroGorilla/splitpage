@@ -388,8 +388,8 @@ for (const order of orders) {
 }
 
 for (const held of [false, true]) {
-  const admission = held ? " with admission held" : "";
-  test(`clicking Save on an unsupported script-shot rename${admission} keeps the draft until Escape`, async t => {
+  const admission = held ? "keeps the draft when held" : "updates both replicas in one undo step";
+  test(`clicking Save on a script-shot rename ${admission}`, async t => {
     const f = await enter(t);
     openShot("script-shot");
     filter("all");
@@ -399,6 +399,20 @@ for (const held of [false, true]) {
     const release = held ? hold(t) : () => {};
     type(selector, "Jetty");
     click(shotAction("rename-save", "script-shot"));
+    if (!held) {
+      await exchange(f, "local-first");
+      const read = doc => [shot(doc, "script-shot").name, doc.rows[0].visualText];
+      copies(f, read, ["Jetty", visualText.replace("Pier", "Jetty")]);
+      assert.deepEqual(warnings(f.show), []);
+      assert.equal(find(selector), null);
+      assert.equal(f.local.commands.undo().kind, "written");
+      await exchange(f, "local-first");
+      copies(f, read, ["Pier", visualText]);
+      assert.equal(f.local.commands.redo().kind, "written");
+      await exchange(f, "local-first");
+      copies(f, read, ["Jetty", visualText.replace("Pier", "Jetty")]);
+      return;
+    }
     for (const redraw of [() => {}, runBrollRefresh, () => { release(); runBrollRefresh(); }]) {
       redraw();
       assert.deepEqual(warnings(f.show), [refused]);
@@ -605,3 +619,34 @@ for (const reply of [false, true]) for (const order of orders) {
     assert.equal(currentDocument().rows[1].audioText, "Second");
   });
 }
+
+for (const where of ["prefix", "name"]) test("a peer edits the " + where + " during a script-shot rename", async t => {
+  const f = await enter(t);
+  openShot("script-shot");
+  filter("all");
+  click(shotAction("menu", "script-shot"));
+  click(shotAction("rename", "script-shot"));
+  const selector = '#broll-panel .broll-rename-input[data-id="script-shot"]';
+  type(selector, "Jetty");
+  const point = f.peer.commands.anchorText({ beat: "r1", cell: "visual" }, where === "prefix" ? 0 : 6);
+  assert.equal(point.kind, "anchored");
+  assert.equal(f.peer.commands.typeText(point.range, where === "prefix" ? "VFX / " : " at dusk", {}).kind, "written");
+  changeShot(f, "script-shot", "shot");
+  await exchange(f, "peer-first");
+  runBrollRefresh();
+  assert.equal(need(selector).value, "Jetty");
+  click(shotAction("rename-save", "script-shot"));
+  await exchange(f, "local-first");
+  const read = doc => [doc.rows[0].visualText, shot(doc, "script-shot").status];
+  if (where === "name") {
+    copies(f, read, [visualText + " at dusk", "shot"]);
+    assert.equal(need(selector).value, "Jetty");
+    assert.equal(f.local.commands.undo().kind, "unchanged");
+    assert.deepEqual(warnings(f.show), ["This line changed. Try replacing again."]);
+  } else {
+    copies(f, read, ["VFX / " + visualText.replace("Pier", "Jetty"), "shot"]);
+    assert.equal(f.local.commands.undo().kind, "written");
+    await exchange(f, "local-first");
+    copies(f, read, ["VFX / " + visualText, "shot"]);
+  }
+});

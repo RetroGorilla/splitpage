@@ -216,6 +216,57 @@ test("closing an inline B-roll marker preserves the prefix across shared Undo an
   assert.deepEqual(second.document(), closed);
 });
 
+test("renaming a shared shot publishes one update and keeps a concurrent prefix and note through undo", t => {
+  const { first, second, sync } = offlineBroll(t, "VFX / B-roll:Desk\nAt dawn");
+  written(first.commands.closeBroll("A"));
+  sync();
+  const id = first.document().brollShots[0]?.id;
+  assert.ok(id);
+  written(first.commands.replaceText(anchor(first, 12, 12, visual), [
+    { atom: "video", href: "https://youtu.be/abc", host: "youtu.be", text: "", marks: {} }
+  ]));
+  sync();
+  const before = first.document().rows[0]?.visualText;
+  assert.ok(before);
+  assert.match(before, /Desk<a class="video-embed-card"/);
+  type(second, 0, "Rain ", visual);
+  written(second.commands.changeRegistry({ kind: "set", collection: "shots", ids: [id], fields: { notes: "Keep" } }));
+  const updates: Uint8Array[] = [];
+  first.ydoc.on("update", update => updates.push(update));
+  written(first.commands.changeRegistry({ kind: "renameScriptShot", rowId: "A", id, previous: "Desk", name: "Lamp" }));
+  assert.equal(updates.length, 1);
+  const check = (name: string) => {
+    sync();
+    assert.equal(second.document().rows[0]?.visualText, "Rain " + before.replace("Desk", name));
+    assert.deepEqual(second.document().brollShots.map(shot => [shot.id, shot.name, shot.notes]), [[id, name, "Keep"]]);
+  };
+  check("Lamp");
+  written(first.commands.undo());
+  check("Desk");
+  written(first.commands.redo());
+  check("Lamp");
+});
+
+for (const gap of ["", " "]) test("renaming a concurrently keyed shot keeps both creators' keys for undo with gap " + JSON.stringify(gap), t => {
+  const { first, second, sync } = offlineBroll(t, "B-roll:" + gap + "Desk");
+  for (const copy of [first, second]) written(copy.commands.closeBroll("A"));
+  sync();
+  const id = first.document().brollShots[0]?.id;
+  assert.ok(id);
+  const before = first.document();
+  written(first.commands.changeRegistry({ kind: "renameScriptShot", rowId: "A", id, previous: "Desk", name: "Lamp" }));
+  sync();
+  assert.equal(second.document().rows[0]?.visualText, before.rows[0]?.visualText?.replace("Desk", "Lamp"));
+  assert.deepEqual(second.document().brollShots.map(shot => [shot.id, shot.name]), [[id, "Lamp"]]);
+  written(first.commands.undo());
+  sync();
+  assert.deepEqual(second.document(), before);
+  written(second.commands.undo());
+  sync();
+  assert.equal(first.document().rows[0]?.visualText?.match(/data-broll-id/g)?.length, 1);
+  assert.deepEqual(first.document().brollShots.map(shot => shot.name), ["Desk"]);
+});
+
 test("closing shared B-roll publishes the marker, label and shot in one update", t => {
   const { first, second } = offlineBroll(t, "B-roll:Desk\nB-roll: ");
   const updates: Uint8Array[] = [];

@@ -6,9 +6,9 @@ import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/d
 import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
-import { brollInCell, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
+import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollRenameRanges, brollSeedLocation, brollSeedRef, inlineBrollNames, planBrollAnchorsInState } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
-import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset } from "./inline.ts";
+import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
@@ -67,6 +67,7 @@ export type NativeRegistryChange =
   | { readonly kind: "move"; readonly collection: Collection; readonly id: string; readonly before: string | null }
   | { readonly kind: "addProp" | "removeProp"; readonly id: string; readonly prop: string }
   | { readonly kind: "moveProp"; readonly id: string; readonly prop: string; readonly before: string | null }
+  | { readonly kind: "renameScriptShot"; readonly id: string; readonly rowId: string; readonly previous: string; readonly name: string; readonly unkeyed?: number }
   | { readonly kind: "gear"; readonly names: readonly string[] };
 
 interface Slot { readonly id: string; readonly map: RecordMap; readonly rank: string | null }
@@ -207,8 +208,7 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
     const text = script.roots.visuals.get(beat);
     if (!(text instanceof Y.Text) || !script.reader.beatBoundary(beat)) return RECORD_UNCHANGED;
     const items = script.reader.visualItems(beat), view = nativeCellView(items), claims = script.reader.brollClaims();
-    const restoredKey = (id: string) => claims.has(id);
-    const lines = brollMarkerLines(view.runs, restoredKey);
+    const lines = brollMarkerLines(view.runs);
     if (!lines.length) return RECORD_UNCHANGED;
     const root = script.roots.shots;
     const candidates = brollNameJoins(view.runs, id => {
@@ -219,11 +219,11 @@ export function closeNativeBroll(script: NativeScript, beat: string, stamp?: Nat
       if (!(record instanceof Y.Map) || stored(record, "origin") !== "script") return false;
       const name = stored(record, "name");
       return typeof name === "string" && !!name;
-    }, restoredKey);
+    });
     const joins = new Map([...candidates].filter(([, { from, to }]) =>
       nativeStoredOffset(view, to) - nativeStoredOffset(view, from) === to - from));
     if (!joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
-    const found = brollInCell(inlineBrollNames(view.runs, joins), undefined, restoredKey), rows = script.reader.rows();
+    const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
@@ -763,6 +763,52 @@ function gear(script: NativeScript, names: readonly string[], entries: Write[]):
   return planWrites(writes);
 }
 
+function renameScriptShot(script: NativeScript, id: string, rowId: string, previous: string, name: string, unkeyed?: number): RegistryPlan {
+  const text = script.roots.visuals.get(rowId);
+  if (!(text instanceof Y.Text) || !script.reader.beatBoundary(rowId)) return refuseRecord("anchor");
+  const view = nativeCellView(script.reader.visualItems(rowId));
+  const lines = brollMarkerLines(view.runs);
+  const matches = lines.filter(({ marker }) => marker.id === id);
+  const line = unkeyed === undefined ? matches[0] : lines[unkeyed];
+  if (!line || (line.marker.rest ?? line.line.items).some(item => item.atom)) return refuseRecord("anchor");
+  const key = line.marker.key;
+  if (unkeyed === undefined) {
+    if (!key || matches.length !== 1) return refuseRecord("anchor");
+  } else {
+    if (key || matches.length) return refuseRecord("anchor");
+    const { readers } = nativeRegistryProduction(script.reader.rows());
+    const plan = planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" });
+    if (plan[brollLineKey(rowId, unkeyed)] !== id) return refuseRecord("anchor");
+  }
+  const current = brollFullName(line);
+  if (current !== previous) return refuseRecord("anchor");
+  if (current === name) return RECORD_UNCHANGED;
+  const writes: Write[] = [];
+  for (const member of shotTargets(script, [id])) {
+    const map = target(script.roots.shots, member);
+    if (!(map instanceof Y.Map)) return refuseRecord("anchor");
+    if (!planFields(writes, map, { name })) return refuseRecord("stored");
+  }
+  const labelEnd = key ? key.pos + 1 : line.line.start;
+  const space = !!key && view.text[labelEnd] === " ";
+  const start = labelEnd + (space ? 1 : 0);
+  let at = nativeStoredOffset(view, start);
+  for (const range of brollRenameRanges(line).reverse()) {
+    const from = Math.max(range.from, start), length = range.to - from;
+    if (!length) continue;
+    // why: a folded peer key or its separator can sit between the visible key and the first letter
+    const offset = nativeStoredOffset(view, from + 1) - 1;
+    if (nativeStoredOffset(view, range.to) - offset !== length) return refuseRecord("anchor");
+    if (from === start) at = offset;
+    writes.push(() => text.delete(offset, length));
+  }
+  writes.push(() => {
+    if (!key) text.insertEmbed(at, { k: id, label: "B-roll:" }, {});
+    text.insert(key ? at : at + 1, space ? name : " " + name, {});
+  });
+  return planWrites(writes);
+}
+
 function isPropChange(kind: unknown): kind is "addProp" | "removeProp" | "moveProp" {
   return kind === "addProp" || kind === "removeProp" || kind === "moveProp";
 }
@@ -782,6 +828,14 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
     if (typeof prop !== "string" || !(kind === "addProp" ? trimmed(prop.trim(), BROLL_PROP_NAME_MAX) : prop.length > 0)) return refuseRecord("value");
     if (kind === "moveProp" && before !== null && (typeof before !== "string" || !before)) return refuseRecord("value");
     return changeProp(script, id, prop, kind, typeof before === "string" ? before : null, entries);
+  }
+  if (kind === "renameScriptShot") {
+    const { rowId, previous, name } = change;
+    if (!nativeRecordId(id) || !nativeRecordId(rowId) || typeof previous !== "string" || !trimmed(name, BROLL_NAME_MAX)
+      || name.includes("\n") || !nativeTextAllowed(name)) return refuseRecord("value");
+    const unkeyed = change.unkeyed;
+    if (unkeyed !== undefined && (typeof unkeyed !== "number" || !Number.isSafeInteger(unkeyed) || unkeyed < 0)) return refuseRecord("value");
+    return renameScriptShot(script, id, rowId, previous, name, unkeyed);
   }
   if (kind === "gear") {
     const names = listOf(change.names, (name): name is string => trimmed(name, 80));

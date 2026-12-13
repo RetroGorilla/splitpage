@@ -25,24 +25,18 @@ import type { Run } from "../../core/text/runs.ts";
 import type { ScreenState } from "../../application/screen.ts";
 import type { TableColumnLayouts } from "../../application/preferences/table-column-layout.ts";
 
-interface BrollHtmlLine {
-  readonly nodes: Node[];
-  readonly br: Node | null;
-}
-
 interface BrollAnchors {
   readonly inRows: (rows: readonly { readonly id: string; visualText: FieldHtml }[]) => number;
-  readonly htmlLines: (body: HTMLElement) => BrollHtmlLine[];
-  readonly keyHtml: (id: string, text: string) => string;
 }
 
 export interface BrollRecordsPorts {
+  readonly notices: Pick<NoticePort, "show">;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
   readonly edits: Pick<DocumentEdits, "run" | "edit" | "stamps" | "text">;
   readonly shared: EditorRegistryCommands;
   readonly cells: Pick<CellEditing<Element>, "edit">;
   readonly paint: Pick<PaintGuard, "whileShown">;
-  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "inertBody" | "sanitizeHtml" | "htmlToPlainText" | "productionReaders">;
+  readonly text: Pick<TextServices<HTMLElement>, "htmlToPlainText" | "productionReaders">;
   readonly scriptCellOf: (html: FieldHtml) => readonly Run[];
   readonly ids: IdSource;
   readonly caretSpot: (cell: Element) => void;

@@ -590,7 +590,7 @@ test("a refused tag rename stays with its card and can be submitted after releas
 });
 
 for (const held of [false, true]) {
-  test(`${held ? "a held" : "an unsupported"} script-linked shot rename stays open until Escape`, async t => {
+  test(`script-linked shot rename on Enter ${held ? "stays open until Escape when held" : "updates both copies"}`, async t => {
     const visualText = '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> City';
     const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText }],
       brollShots: [{ id: "b1", name: "City", origin: "script" }] });
@@ -599,6 +599,14 @@ for (const held of [false, true]) {
     click(shotAction("rename"));
     const release = held ? hold(t) : () => {};
     key(type(shotBox("rename"), "New angle"), "Enter");
+    if (!held) {
+      await update();
+      copies(doc => [shot(doc).name, doc.rows[0].visualText], ["New angle", visualText.replace("City", "New angle")]);
+      assert.deepEqual(warnings(show), []);
+      assert.equal(find(shotBox("rename")), null);
+      assert.deepEqual(window.__brollTest.drafts(), []);
+      return;
+    }
     assert.deepEqual(warnings(show), [refused]);
     runBrollRefresh();
     assert.equal(need(shotBox("rename")).value, "New angle");

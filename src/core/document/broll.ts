@@ -30,8 +30,11 @@ const INLINE_MARKER_RE = new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])" + BROLL_LABEL.s
 
 export function brollMarkerOffset(text: string, firstKey = -1): number {
   if (firstKey > 0 && !text.slice(0, firstKey).trim()) return firstKey;
-  if (BROLL_MARKER_RE.test(text)) return 0;
-  const typed = text.search(INLINE_MARKER_RE);
+  const typed = BROLL_MARKER_RE.test(text) ? 0 : text.search(INLINE_MARKER_RE);
+  if (typed >= 0 && typed < firstKey) {
+    const prefix = text.slice(typed, firstKey);
+    if (BROLL_MARKER_RE.exec(prefix)?.[0] === prefix) return firstKey;
+  }
   return firstKey < 0 || (typed >= 0 && typed < firstKey) ? typed : firstKey;
 }
 
