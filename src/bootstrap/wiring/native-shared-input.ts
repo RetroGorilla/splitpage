@@ -1330,7 +1330,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (joined && offset !== to) {
       const joined = native.captureJoinedRange(beat, visual, offset, to);
       if (joined) return { beat, offset, endOffset: to, before: joined.before.anchor, surface, html, range: null, backward: null,
-        joined: backward ? { anchor: joined.before.head, head: joined.before.anchor } : joined.before };
+        captured: joined, joined: backward ? { anchor: joined.before.head, head: joined.before.anchor } : joined.before };
     }
     const point = at(offset, offset !== to);
     const before = point && anchor(point);
@@ -1476,19 +1476,37 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   }
 
   function linkText(cell: Element, button: Element): void {
-    const selected = structureCaret(cell, true);
+    const selected = structureCaret(cell, true, false, true);
     if (!selected) return;
-    const { range, backward, surface } = selected;
-    if (!range) { notices.show("Select some text inside one cell, then add a link.", "warn"); return; }
+    const { range, backward, surface, captured, joined, beat } = selected;
+    if (!range && !captured) { notices.show("Select some text inside one cell, then add a link.", "warn"); return; }
     const wrap = button.closest(".writer-bar") ?? surface.cell(selected.beat)?.closest(".field-wrap");
     const popover = wrap?.querySelector<HTMLElement>(".link-popover");
     if (!popover) return;
     closeLink?.();
-    const unchanged = native.captureTextIdentity(range);
+    const unchanged = range && native.captureTextIdentity(range);
     closeLink = openLinkPopover(popover, href => {
       closeLink = null;
       const refusal = admissionRefusal();
       if (refusal) { refuseCommand(refusal); return; }
+      if (captured && joined) {
+        const span = captured.locate();
+        if (!span) { session.refuse(STALE); return; }
+        const { start, end } = span;
+        if (href) {
+          const step = native.commands.linkJoinedText.withSelection(joined, beat, surface === visualTextSurface, start, end, href);
+          if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+          if (step.result.kind === "written") {
+            step.recordAfter(captured.before.head);
+            publish();
+          }
+        }
+        const fresh = surface.cell(beat);
+        const reverse = joined !== captured.before;
+        if (fresh) surface.place(fresh, beat, href || reverse ? end : start, href ? end : reverse ? start : end, false);
+        return;
+      }
+      if (!range) return;
       const live = native.resolveTextSelection(range);
       if (!live || !unchanged?.()) { session.refuse(STALE); return; }
       const { anchor, head } = live;
