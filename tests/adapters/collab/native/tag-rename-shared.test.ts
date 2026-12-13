@@ -3,6 +3,8 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "../../../../src/adapters/collab/native/bulk-tags.ts";
 import { formatNativeText, labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { splitNativeVisual } from "../../../../src/adapters/collab/native/insert-commands.ts";
+import { nativeJoinOf, writeNativeSeparator } from "../../../../src/adapters/collab/native/join-separators.ts";
 import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
@@ -115,6 +117,50 @@ for (const mode of ["rejoined", "reordered", "separated"] as const) {
         lower = split.created;
       }
       assert.equal(joinNativeRow(seed, lower, "R1", mode === "separated" ? " " : "").kind, "written");
+    }, scriptSource(rows), true);
+  });
+}
+
+for (const visual of [false, true]) {
+  test("a rejoined " + (visual ? "Visual" : "Audio") + " tag with an inner label uses the nesting shown across both pieces", TIMEOUT, () => {
+    const label = span("prop", "Rope", "Ro" + span("sound", "Rain", "pe"));
+    const rows = [{ id: "R1", audioText: visual ? "" : label, visualText: visual ? label : "" }];
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left);
+      try {
+        const before = toHtml(cellOf(left, "R1", visual));
+        const result = rename(left, "t_rope", "Long pe");
+        written(result);
+        settle();
+        const expected = [["Long ", "t:prop:Long pe"], ["pe", "t:prop:Long pe > t:sound:Rain"]];
+        assert.deepEqual(labels(right, "R1", visual), expected);
+        assert.deepEqual("renamed" in result && result.renamed, { updated: 1, steps: [] });
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        assert.equal(toHtml(cellOf(right, "R1", visual)), before);
+        assert.equal(undo.redo().kind, "written");
+        settle();
+        assert.deepEqual(labels(right, "R1", visual), expected);
+      } finally { undo.destroy(); }
+    }, seed => {
+      let lower: string;
+      if (visual) {
+        const split = splitNativeVisual(seed, "R1", seed.reader.row("R1")?.visualText ?? "", 2, 2);
+        assert.equal(split.kind, "written");
+        lower = split.created;
+      } else {
+        const at = anchorNativeText(seed, { beat: "R1", cell: "narration" }, 2);
+        assert.equal(at.kind, "anchored");
+        const split = splitNativeRow(seed, at.range);
+        assert.equal(split.kind, "written");
+        lower = split.created;
+      }
+      assert.equal(joinNativeRow(seed, lower, "R1", "").kind, "written");
+      if (visual) {
+        const record = seed.roots.beats.get(lower), join = nativeJoinOf(record);
+        assert.ok(record && join);
+        writeNativeSeparator(record, join, true, "");
+      }
     }, scriptSource(rows), true);
   });
 }

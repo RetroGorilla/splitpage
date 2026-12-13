@@ -53,28 +53,25 @@ function joinedRow(script: NativeScript, occurrence: TagRenameOccurrence): boole
   return script.reader.rowMembers(occurrence.rowId).length !== 1;
 }
 
-function rowFields(script: NativeScript, row: string, visual: boolean): Field[] {
-  const fields: Field[] = [];
-  let places: Place[] = [], runs: Run[] = [], offset = 0;
-  const finish = () => {
-    if (heldTags(runs)) fields.push({ places, runs, row, visual });
-    places = [];
-    runs = [];
-    offset = 0;
-  };
-  for (const member of script.reader.rowMembers(row)) {
-    const cells = nativeBeatCells(script, member.id, visual);
-    // why: only a visible separator interrupts a mention split across two stored beats.
-    if (offset && (visual ? member.visualGlue : member.glue) && cells.some(cell => cell.items.length)) finish();
-    for (const cell of cells) {
+function rowField(script: NativeScript, row: string, visual: boolean): Field | null {
+  const shown = script.reader.row(row);
+  if (!shown) return null;
+  // why: the reader orders nested labels over the whole row. A split can leave them tied on one piece alone.
+  const runs = visual ? shown.visual : shown.narration;
+  if (!heldTags(runs)) return null;
+  const places: Place[] = [];
+  const seams = new Map(script.reader.projectedSeams(row, visual).map(seam => [seam.member, seam]));
+  let offset = 0;
+  for (const member of shown.members) {
+    const seam = seams.get(member);
+    if (seam) offset = seam.end;
+    for (const cell of nativeBeatCells(script, member, visual)) {
       const view = nativeCellView(cell.items);
       places.push({ text: cell.text, start: cell.start, items: cell.items, view, offset });
-      runs.push(...view.runs);
       offset += view.length;
     }
   }
-  finish();
-  return fields;
+  return { places, runs, row, visual };
 }
 
 function occurring(field: Field, occurrence: TagRenameOccurrence): boolean {
@@ -288,7 +285,10 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
   if (occurrence && joinedRow(script, occurrence)) return "range";
   const fields: Field[] = [];
   for (const row of script.reader.rows()) {
-    for (const visual of [true, false]) fields.push(...rowFields(script, row.id, visual));
+    for (const visual of [true, false]) {
+      const field = rowField(script, row.id, visual);
+      if (field) fields.push(field);
+    }
   }
   const done = renameTagCascade(fields.map(field => field.runs), registry, cat, oldName, name);
   if ("blocked" in done) return done;
@@ -316,18 +316,11 @@ export function planNativeTagOccurrenceText(script: NativeScript, cat: string, n
   readonly (() => void)[] | Refusal {
   if (addsLabels(occurrence)) return "text";
   if (joinedRow(script, occurrence)) return "range";
-  const fields = rowFields(script, occurrence.rowId, occurrence.field === "visualText");
-  const found = editedOccurrence(fields.flatMap(field => field.runs), cat, name, occurrence.ordinal, occurrence.edited);
+  const field = rowField(script, occurrence.rowId, occurrence.field === "visualText");
+  if (!field) return "range";
+  const found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
   if (!found) return "range";
-  let offset = 0;
-  for (const field of fields) {
-    const before = explode(field.runs);
-    if (found.from >= offset && found.to <= offset + before.length) {
-      const planned: Planned[] = [], old = { from: found.from - offset, to: found.to - offset };
-      const refused = planRegion(script.doc, field, old, before.slice(old.from, old.to), found.words, planned);
-      return refused ?? ordered(planned);
-    }
-    offset += before.length;
-  }
-  return "range";
+  const planned: Planned[] = [];
+  const refused = planRegion(script.doc, field, found, explode(field.runs).slice(found.from, found.to), found.words, planned);
+  return refused ?? ordered(planned);
 }
