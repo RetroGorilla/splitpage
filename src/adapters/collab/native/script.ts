@@ -92,7 +92,7 @@ export function observeNativePress<T>(script: NativeScript, origin: object, run:
   } finally { state.press = null; }
 }
 
-export function transactNativeCommand<T>(script: NativeScript, run: () => T, origin: unknown = script.origin): T {
+export function transactNativeCommand<T>(script: NativeScript, run: (transaction: Y.Transaction) => T, origin: unknown = script.origin): T {
   return withNativeCommand(script, () => {
     script.prepareWrite?.();
     return script.doc.transact(run, origin);
@@ -102,19 +102,19 @@ export function transactNativeCommand<T>(script: NativeScript, run: () => T, ori
 export function transactPreparedNativeCommand<Input, Result>(
   script: NativeScript,
   prepare: () => Input,
-  write: (input: Input) => Result,
+  write: (input: Input, transaction: Y.Transaction) => Result,
   refuse: (reason: "full" | "closed") => Result,
   adds?: (input: Input) => boolean,
   requireOpen = false
 ): Result {
   const admit = script.sizeRefusal;
-  if (!admit && !requireOpen) return transactNativeCommand(script, () => write(prepare()));
+  if (!admit && !requireOpen) return transactNativeCommand(script, transaction => write(prepare(), transaction));
   return withNativeCommand(script, () => {
     const input = prepare(), reason = admit?.(adds?.(input));
     if (requireOpen && (script.closed() || script.reader.isClosed())) return refuse("closed");
     if (reason) return refuse(reason);
     script.prepareWrite?.();
-    return script.doc.transact(() => write(input), script.origin);
+    return script.doc.transact(transaction => write(input, transaction), script.origin);
   });
 }
 

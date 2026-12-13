@@ -1,5 +1,7 @@
 import type * as Y from "yjs";
-import { MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
+import type { StoredImageRef } from "../../../core/document/text-policy.ts";
+import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
+import { addGalleryPicture, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots, setRowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
@@ -87,20 +89,95 @@ function addsGalleryContent(script: NativeScript, id: string, after: unknown): b
 
 function replaceGallery(script: NativeScript, id: string, value: unknown): NativeRecordOutcome {
   const record = nativeLiveBeatRecord(script, id);
-  if (!record || !script.reader.row(id)) return refuseRecord("missing");
-  const before = script.galleryOwnership ? nativeGalleryOf(script.reader.row(id)?.fields ?? {}) : storedGallery(record);
+  const row = script.reader.row(id);
+  if (!record || !row) return refuseRecord("missing");
+  const before = script.galleryOwnership ? nativeGalleryOf(row.fields) : storedGallery(record);
   if (!before) return refuseRecord("stored");
   if (!recordBag(value) || Object.keys(value).some(key => !NATIVE_GALLERY_FIELDS.has(key))) return refuseRecord("value");
   const after = normalizeNativeGallery(value);
   if (!sameNativeValue(value, after) || growsPastGalleryLimit(before, after)) return refuseRecord("value");
   if (script.galleryOwnership) return writeNativeGalleryEdit(script, id, after);
   const projected = script.reader.previewJoinedGallery(id, before);
-  if (projected && !sameNativeValue(projected, before)) return refuseRecord("value");
+  if (projected && !sameNativeValue(projected, before)) {
+    const assembled = { ...projected };
+    const existing = new Set(rowSlots(projected).filter(slot => !slot.links.some(link => link.poster)).map(slot => slot.ref?.sha256));
+    const added = [];
+    for (const { ref, name, links } of rowSlots(after)) {
+      if (!ref || existing.has(ref.sha256) || links.some(link => link.poster)) continue;
+      const index = addGalleryPicture(assembled, ref, name);
+      if (index === -1) return refuseRecord("value");
+      added.push({ ref, name, index });
+    }
+    if (!added.length || !sameNativeValue(assembled, after)) return refuseRecord("value");
+    const issue = appendJoinedPictures(script, id, row.members, after, added);
+    return issue ? refuseRecord("value") : RECORD_WRITTEN;
+  }
   const next = script.reader.previewJoinedGallery(id, after);
   if (next && !sameNativeValue(next, after)) return refuseRecord("value");
   if (sameNativeValue(before, after)) return RECORD_UNCHANGED;
   record.set(NATIVE_GALLERY_KEY, encodeNativeGallery(after));
   return RECORD_WRITTEN;
+}
+
+function appendJoinedPictures(script: NativeScript, beat: string, members: readonly string[],
+  gallery: Record<string, unknown>, added: readonly { ref: StoredImageRef; name: string; index: number }[]): string | null {
+  let cover: string | undefined, tail: string | undefined;
+  for (const id of members) {
+    const record = script.roots.beats.get(id);
+    const stored = record && storedGallery(record);
+    if (!stored) return "stored";
+    const first = rowSlots(stored)[0];
+    if (first) cover ??= id;
+    // why: later link-only covers fold into the first slot. Filling one would move its links onto the new picture.
+    if (id === cover || !first || first.ref || first.links.some(link => link.poster)) tail = id;
+  }
+  const changes = new Map<string, Record<string, unknown>>();
+  const writes: { record: Y.Map<unknown>; value: string }[] = [];
+  for (const image of added) {
+    const id = image.index === 0 && cover ? cover : tail;
+    if (!id) return "range";
+    let local = changes.get(id);
+    if (!local) {
+      const record = script.roots.beats.get(id);
+      const stored = record && storedGallery(record);
+      if (!stored) return "stored";
+      local = { ...stored };
+      changes.set(id, local);
+    }
+    if (addGalleryPicture(local, image.ref, image.name) === -1) return "gallery-full";
+  }
+  // why: a joined beat displays file attachments on the cover even when another member stores them
+  const preview = script.reader.previewJoinedGalleries(beat, changes);
+  if (!preview) return "range";
+  setRowSlots(preview, rowSlots(preview));
+  if (!sameNativeValue(preview, gallery)) return "range";
+  for (const [id, local] of changes) {
+    const record = nativeLiveBeatRecord(script, id);
+    if (!record) return "stored";
+    writes.push({ record, value: encodeNativeGallery(local) });
+  }
+  for (const { record, value } of writes) record.set(NATIVE_GALLERY_KEY, value);
+  return null;
+}
+
+export function appendNativePictures(script: NativeScript, beat: string, images: readonly unknown[]): string | null {
+  const row = script.reader.row(beat);
+  if (!row || !Array.isArray(images) || !images.length) return "range";
+  const gallery = nativeGalleryOf(row.fields);
+  const added = [];
+  for (const image of images as readonly unknown[]) {
+    if (!recordBag(image) || typeof image.name !== "string") return "text";
+    const ref = normalizeImageRef(image.ref);
+    if (!ref) return "text";
+    const before = rowSlots(gallery);
+    const index = addGalleryPicture(gallery, ref, image.name);
+    if (index === -1) return "gallery-full";
+    if (before[index]?.ref?.sha256 === ref.sha256) continue;
+    added.push({ ref, name: image.name, index });
+  }
+  if (!added.length) return null;
+  if (!script.galleryOwnership && row.members.length > 1) return appendJoinedPictures(script, beat, row.members, gallery, added);
+  return replaceGallery(script, beat, gallery).kind === "refused" ? "range" : null;
 }
 
 function changeField(script: NativeScript, target: NativeFieldTarget, value: unknown, clear: boolean): NativeRecordOutcome {

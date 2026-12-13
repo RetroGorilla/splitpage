@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { rowSlots } from "../../../../src/core/document/gallery.ts";
 import { convertGalleryHead, galleryReturnStatus } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { encodeNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
 import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/history-diff.ts";
@@ -63,6 +64,158 @@ test("an edit on a transferred component refreshes the owner's cached picture an
   assert.deepEqual(reader.pictureReferences().required, [picture(2).sha256]);
   assert.equal(reader.document().rows[1]?.imageRef, null);
 });
+
+for (const items of [false, true]) test("a caption and pictures commit together with item galleries " + items, t => {
+  const script = convertedScript(structureScript({ A: "one" }));
+  const bytes = state(script.doc);
+  const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+  t.after(() => { peer.close(); script.close(); });
+  const stamp = { by: "Sam", at: "2026-11-19T10:00:00.000Z" };
+  const paste = (images: { ref: ReturnType<typeof picture>; name: string }[], runs = [{ text: "Desk", marks: {} }]) =>
+    peer.commands.writerEdit({
+      splices: [{ id: "A", name: false, from: 1, to: 2, insert: [{ runs }] }], pastedPictures: images,
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, stamp);
+  const original = peer.document();
+  const before = state(peer.ydoc);
+  let updates = 0;
+  peer.ydoc.on("update", () => { updates++; });
+  const good = { ref: picture(1), name: "one" };
+  assert.equal(paste([good], []).kind, "refused");
+  assert.equal(paste([good], [{ text: "", marks: {} }]).kind, "refused");
+  for (const bad of [[], [good, { ref: { ...picture(2), sha256: "" }, name: "two" }],
+    Array.from({ length: 62 }, (_, i) => ({ ref: picture(i), name: "full" }))]) {
+    assert.equal(paste(bad).kind, "refused");
+    assert.deepEqual(state(peer.ydoc), before);
+    assert.equal(updates, 0);
+  }
+  assert.equal(peer.commands.undo().kind, "unchanged");
+  assert.equal(paste([good, { ref: picture(2), name: "two" }]).kind, "written");
+  assert.equal(updates, 1);
+  const pasted = peer.document();
+  assert.equal(pasted.rows[0]?.audioText, "oDeske");
+  assert.deepEqual(pasted.rows[0]?.imageRef, picture(1));
+  assert.deepEqual(rowSlots(pasted.rows[0])[1]?.ref, picture(2));
+  const fresh = session(state(peer.ydoc), 1103);
+  t.after(() => fresh.close());
+  assert.deepEqual(fresh.document(), pasted);
+  assert.equal(peer.commands.undo().kind, "written");
+  assert.deepEqual(peer.document(), { ...original, rows: original.rows.map(row => ({ ...row, updatedAt: stamp.at, updatedBy: stamp.by })) });
+  assert.equal(peer.commands.redo().kind, "written");
+  assert.deepEqual(peer.document(), pasted);
+});
+
+for (const items of [false, true]) for (const empty of [false, true]) {
+  test("a joined caption appends after both albums, empty " + empty + ", item galleries " + items, t => {
+    const script = convertedScript(structureScript({ A: "one", B: "two" }));
+    if (!empty) for (const [id, n] of [["A", 1], ["B", 2]] as const) {
+      script.roots.beats.get(id)?.set("gallery", encodeNativeGallery({ imageRef: picture(n) }));
+    }
+    const bytes = state(script.doc);
+    const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+    t.after(() => { peer.close(); script.close(); });
+    assert.equal(peer.commands.joinRow("B", "A", " / ").kind, "written");
+    const refs = () => rowSlots(peer.document().rows[0]).map(slot => slot.ref);
+    const initial = refs();
+    const paste = (from: number, to: number, extra = 0) => peer.commands.writerEdit({
+      splices: [{ id: "A", name: false, from, to, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+      pastedPictures: [{ ref: picture(1), name: "existing" }, { ref: picture(3), name: "three" },
+        ...Array.from({ length: extra }, (_, i) => ({ ref: picture(4 + i), name: "full" }))],
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" });
+    const old = state(peer.ydoc);
+    assert.equal(paste(1, 99).kind, "refused");
+    assert.deepEqual(paste(2, 7, 60), { kind: "refused", reason: "gallery-full" });
+    assert.deepEqual(state(peer.ydoc), old);
+    assert.equal(paste(2, 7).kind, "written");
+    assert.deepEqual(refs(), empty ? [picture(1), picture(3)] : [picture(1), picture(2), picture(3)]);
+    assert.equal(peer.document().rows[0]?.audioText, "onDeskwo");
+    const fresh = session(state(peer.ydoc), 1103);
+    t.after(() => fresh.close());
+    assert.deepEqual(fresh.document(), peer.document());
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(refs(), initial);
+    assert.equal(peer.document().rows[0]?.audioText, "one / two");
+    assert.equal(peer.commands.redo().kind, "written");
+    assert.deepEqual(fresh.document(), peer.document());
+  });
+}
+
+for (const items of [false, true]) for (const setup of ["links-first", "links-last", "only-links", "both-links"]) {
+  test("a joined caption fills the cover without moving links, " + setup + ", item galleries " + items, t => {
+    const script = convertedScript(structureScript({ A: "one", B: "two" }));
+    const link = (id: string) => ({ href: "https://example.test/" + id });
+    const album = { imageRef: picture(1) };
+    const links = (id: string) => ({ imageRef: null, imageLinks: [link(id)] });
+    script.roots.beats.get("A")?.set("gallery", encodeNativeGallery(setup === "links-last" ? album : links("a")));
+    if (setup !== "only-links") {
+      script.roots.beats.get("B")?.set("gallery", encodeNativeGallery(setup === "links-first" ? album : links("b")));
+    }
+    const bytes = state(script.doc);
+    const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+    t.after(() => { peer.close(); script.close(); });
+    assert.equal(peer.commands.joinRow("B", "A", " / ").kind, "written");
+    const original = peer.document().rows[0];
+    const before = rowSlots(original);
+    const linksBefore = before[0]?.links;
+    assert.deepEqual(linksBefore, setup === "both-links" ? [link("a"), link("b")] : [link(setup === "links-last" ? "b" : "a")]);
+    let updates = 0;
+    peer.ydoc.on("update", () => { updates++; });
+    assert.equal(peer.commands.writerEdit({
+      splices: [{ id: "A", name: false, from: 2, to: 7, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+      pastedPictures: [2, 3].map(n => ({ ref: picture(n), name: "shot" + n })),
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" }).kind, "written");
+    assert.equal(updates, 1);
+    const pasted = peer.document(), slots = rowSlots(pasted.rows[0]);
+    assert.equal(pasted.rows[0]?.audioText, "onDeskwo");
+    const ids = setup === "links-first" ? [2, 1, 3] : setup === "links-last" ? [1, 2, 3] : [2, 3];
+    assert.deepEqual(slots.map(slot => slot.ref), ids.map(n => picture(n)));
+    assert.deepEqual(slots[0]?.links, linksBefore);
+    assert.deepEqual(slots.slice(1).flatMap(slot => slot.links), []);
+    const fresh = session(state(peer.ydoc), 1103);
+    t.after(() => fresh.close());
+    assert.deepEqual(fresh.document(), pasted);
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(rowSlots(peer.document().rows[0]), before);
+    assert.equal(peer.document().rows[0]?.audioText, original?.audioText);
+    assert.equal(peer.commands.redo().kind, "written");
+    assert.deepEqual(peer.document(), pasted);
+  });
+}
+
+for (const items of [false, true]) for (const change of ["insert", "delete", "gallery", "duplicate"]) {
+  test("caption paste checks transaction entry, peer " + change + ", item galleries " + items, t => {
+    const script = convertedScript(structureScript({ A: "Hello" }));
+    const original = state(script.doc);
+    const bytes = items ? convertGalleryHead(original, []).state : original;
+    const writer = session(bytes), peer = session(bytes, 1103);
+    t.after(() => { writer.close(); peer.close(); script.close(); });
+    const selected = anchor(writer, 1, 3);
+    if (change === "gallery") {
+      assert.equal(peer.commands.setField({ kind: "gallery", id: "A" }, { imageRef: picture(2) }).kind, "written");
+    } else if (change !== "duplicate") {
+      const end = change === "delete" ? 1 : 0;
+      assert.equal(peer.commands.replaceText(anchor(peer, 0, end), end ? [] : [{ text: "Z", marks: {} }]).kind, "written");
+    }
+    const update = state(peer.ydoc);
+    writer.ydoc.once("beforeTransaction", () => { Y.applyUpdate(writer.ydoc, update, "remote"); });
+    const step = writer.commands.writerEdit.withSelection(selected, {
+      splices: [{ id: "A", name: false, from: 1, to: 3, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+      pastedPictures: [{ ref: picture(1), name: "desk" }],
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" });
+    if (change === "duplicate") {
+      assert.equal(step.result.kind, "written");
+      assert.equal(writer.document().rows[0]?.audioText, "HDesklo");
+      assert.deepEqual(writer.document().rows[0]?.imageRef, picture(1));
+    } else {
+      assert.deepEqual(writer.document(), peer.document());
+      assert.deepEqual(state(writer.ydoc), update);
+      assert.deepEqual(step.result, { kind: "refused", reason: "range" });
+    }
+  });
+}
 
 test("the editor updates individual items and Undo restores the previous cover", t => {
   const script = convertedScript(structureScript({ A: "one" }));

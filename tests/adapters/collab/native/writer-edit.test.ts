@@ -16,6 +16,23 @@ import { structureScript } from "./structure-harness.ts";
 
 const stamp = { by: "writer", at: "2026-12-02T00:00:00.000Z" };
 
+test("a joined replacement refuses a peer prefix received on transaction entry even without pictures", t => {
+  const seed = noticeCopy(compoundSeed({ A: "Hello", B: "there" }), 2);
+  assert.equal(seed.commands.joinRow("B", "A", " ").kind, "written");
+  const state = seed.encodeState();
+  const writer = noticeCopy(state, 3), peer = noticeCopy(state, 4);
+  t.after(() => { writer.close(); peer.close(); seed.close(); });
+  assert.equal(peer.commands.replaceText(noticeRange(peer, "A", "narration", 0), [{ text: "Z", marks: {} }]).kind, "written");
+  writer.ydoc.once("beforeTransaction", () => noticeDeliver(peer, writer));
+  const result = writer.commands.writerEdit({
+    splices: [{ id: "A", name: false, from: 2, to: 8, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+    marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+  }, stamp);
+  assert.deepEqual(result, { kind: "refused", reason: "range" });
+  assert.equal(writer.document().rows[0]?.audioText, "ZHello there");
+  assert.deepEqual(writer.encodeState(), peer.encodeState());
+});
+
 test("a shared paste validates every comment and reply before inserting any beats", t => {
   const seed = convertedScript(structureScript({ A: "Original" }));
   const state = Y.encodeStateAsUpdate(seed.doc);

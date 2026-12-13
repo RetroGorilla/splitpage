@@ -1,4 +1,6 @@
 import * as Y from "yjs";
+import type { StoredImageRef } from "../../../core/document/text-policy.ts";
+import { appendNativePictures } from "./record-commands.ts";
 import type { NativePastedProduction } from "./registry-commands.ts";
 import { planNativePastedProduction } from "./registry-commands.ts";
 import { planNativePastedComments } from "./comment-commands.ts";
@@ -35,6 +37,7 @@ export interface NativeWriterEdit {
   readonly removeBeats: string[];
   readonly removeHeadings: string[];
   readonly removeComments: string[];
+  readonly pastedPictures?: readonly { readonly ref: StoredImageRef; readonly name: string }[];
   readonly pastedComments?: NativePastedComments;
   readonly pastedProduction?: NativePastedProduction;
   readonly create: { id: string; name?: string; parent?: string; narration: readonly Run[]; visual: readonly Run[]; fields: Readonly<Record<string, unknown>> }[];
@@ -70,6 +73,13 @@ function joinedSuffix(script: NativeScript, id: string, from: number, to: number
 function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
   const encoded = encodeNativeEditStamp(stamp);
   if (!encoded) return null;
+  const pictures = edit.pastedPictures;
+  const caption = pictures !== undefined ? edit.splices[0] : undefined;
+  if (pictures !== undefined && (!Array.isArray(pictures) || !caption || caption.name || edit.splices.length !== 1 ||
+      edit.order.length || edit.stamped.length !== 1 || edit.stamped[0] !== caption.id || caption.insert.length !== 1 ||
+      !caption.insert[0]?.runs.length || caption.insert[0].boundary !== undefined || edit.create.length || edit.removeBeats.length ||
+      edit.removeHeadings.length || edit.removeComments.length || edit.marks.length || edit.paragraphs.length ||
+      edit.pastedComments || edit.pastedProduction)) return null;
   const encodeGallery = script.galleryOwnership ? nativeGalleryEncoder(script.doc) : undefined;
   const { roots, reader } = script, writes: (() => void)[] = [];
   const additions = new Map<string, NativeWriterEdit["create"][number]>(), boundaries = new Set<string>();
@@ -236,7 +246,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         }
       }
       const runs = prepareNativeRuns(chunk.runs);
-      if (!runs || change.name && runs.some(run => typeof run.insert !== "string" || Object.keys(run.marks).length)) return null;
+      if (!runs || caption && !runs.length || change.name && runs.some(run => typeof run.insert !== "string" || Object.keys(run.marks).length)) return null;
       chunks.push({ boundary, heading: chunk.heading, runs });
     }
     const left = nativeLeftAt(nativeCellView(first.items), first.from - first.start);
@@ -389,7 +399,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     writes.push(() => { if (start) record.set("paragraphStart", encodeNativeValue(true)); else record.delete("paragraphStart"); });
   }
   for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
-  return { writes, adds: edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 };
+  return { writes, caption, pictures, adds: edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 };
 }
 
 export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
@@ -399,8 +409,13 @@ export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEd
   return transactPreparedNativeCommand(script, () => {
     try { return planFlow(script, copyNativeCompoundInput(edit) as NativeWriterEdit, stamp, body); }
     catch { return null; }
-  }, plan => {
-    if (!plan) return refuse("range");
+  }, (plan, transaction) => {
+    // why: a peer update in a transaction-entry callback invalidates the offsets prepared for this edit
+    if (!plan || transaction.changed.size || transaction.deleteSet.clients.size) return refuse("range");
+    if (plan.caption && plan.pictures) {
+      const issue = appendNativePictures(script, plan.caption.id, plan.pictures);
+      if (issue) return refuse(issue);
+    }
     for (const write of plan.writes) write();
     return { kind: plan.writes.length ? "written" : "unchanged" } as const;
   }, refuse, plan => plan?.adds ?? false, true);

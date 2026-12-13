@@ -6,8 +6,10 @@ import type { FlowEdit, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
+import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
+import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
 import { cellLength, commentIds, holdsMedia } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
@@ -67,14 +69,26 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 }
 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
-  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null) {
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }));
+  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, hasPictureFiles = false) {
+  const writerVisual = field === "visualText" && !!cell.closest("#writer");
+  if (writerVisual ? /<img\b|video-embed-card/i.test(html) : hasPictureFiles && /<img\b/i.test(html)) {
+    const body = inertBody(html);
+    body.querySelectorAll(writerVisual ? "img, .video-embed-card" : "img").forEach(image => image.remove());
+    html = body.innerHTML;
+  }
+  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { keepVideoLinks: writerVisual });
   if (pasted.media || pasted.attach.length || !cellLength(pasted.cell)) return null;
-  let runs = inheritOpenedTags(cell, { from, to }, pasted.cell);
+  const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
+  let runs = inheritOpenedTags(cell, { from, to }, named);
   if (runs.some(run => run.atom === "broll")) {
     const taken = takenBrollIds(live(), beat, field, rest, pasted.fromCut, scriptCellOf);
     runs = freshBrollIds(runs, taken, () => randomIds.id("bs")).cell;
   }
-  if (field === "visualText" && !cell.closest("#writer")) runs = flattenCues(flattenDirections(runs));
-  return { runs, fromCut: pasted.fromCut };
+  if (field === "visualText" && !writerVisual) runs = flattenCues(flattenDirections(runs));
+  if (pasted.lines) {
+    const placed = insertOnOwnLines(rest, from, runs, pasted.lines);
+    const added = cellLength(placed.cell) - cellLength(rest);
+    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut };
+  }
+  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut };
 }

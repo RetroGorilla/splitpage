@@ -1,0 +1,28 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'Pasted headings',paragraphsDecided:true,rows:[{id:'a',audioText:'abcdef',visualText:'Wide'}]})],'headings.splitpage'))
+wait F.state().title==='Pasted headings'
+eval S.enter()
+wait S.read().peer!==null
+eval window.clip=new DataTransfer();clip.setData('text/html','<h2>Scene</h2>');clip.setData('text/plain','Scene');window.paste=cell=>{cell.focus();getSelection().setBaseAndExtent(cell.firstChild,1,cell.firstChild,3);return !cell.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:clip}))};window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.row=()=>S.read().app.rows[0];true
+expect paste(Q('#rows .row .audio-cell .cell-editable'))
+wait same()&&row().audioText==='a<br>Scene<br>def'
+type X
+wait same()&&row().audioText==='a<br>SceneX<br>def'
+key ctrl KeyZ
+wait same()&&row().audioText==='a<br>Scene<br>def'
+key ctrl KeyZ
+wait same()&&row().audioText==='abcdef'
+click #btn-write
+wait W.on()
+eval W.openVisual('a')
+wait Q('.wr-flow-visual-text')&&!Q('.wr-flow-visual-box').hidden
+expect paste(Q('.wr-flow-visual-text'))
+wait same()&&row().visualText==='W<br>Scene<br>e'
+key ctrl KeyZ
+wait same()&&row().visualText==='Wide'
+key ctrl KeyY
+wait same()&&row().visualText==='W<br>Scene<br>e'
+type X
+wait same()&&row().visualText==='W<br>SceneX<br>e'
+eval S.leave()

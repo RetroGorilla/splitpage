@@ -17,7 +17,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
-import { moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
+import { galleryFullText, MAX_MORE, moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
 import { closeAnnotator, openAnnotator } from "../features/gallery/annotate.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
 import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
@@ -629,7 +629,278 @@ for (const removal of ["join", "removeBeat"]) test(`stale controls refuse a beat
     expected.map(row => [row.id, row.status, row.lengthSeconds]));
 });
 
-test("HTML-only mixed paste refuses the caption and image together", async t => {
+for (const field of ["audioText", "visualText"]) for (const html of ["", "<img src='cid:picture'>"]) {
+  test("pasting just a picture into Split " + field + " leaves selected words alone, HTML " + !!html, async t => {
+    const show = await enter(t);
+    fakeImageDecoder(t);
+    const persist = t.mock.method(pictures, "persist", async () => []);
+    t.mock.method(pictures, "isDurable", () => true);
+    const target = cell(field);
+    target.focus();
+    setCellSelection(target, 1, 3);
+    const before = hook.read().app.rows[0];
+    assert.equal(transfer("paste", target, [file()], html).defaultPrevented, true);
+    await until(() => hook.read().peer.rows[0].imageRef);
+    assert.equal(persist.mock.callCount(), 1);
+    const pasted = hook.read().app;
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.equal(pasted.rows[0].imageName, "picture.png");
+    assert.equal(pasted.rows[0].audioText, before.audioText);
+    assert.equal(pasted.rows[0].visualText, before.visualText);
+    assert.equal(document.activeElement, cell(field));
+    assert.deepEqual(cellSelection(cell(field)), { from: 1, to: 3 });
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => !hook.read().peer.rows[0].imageRef);
+    assert.equal(hook.read().app.rows[0][field], before[field]);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => hook.read().peer.rows[0].imageRef);
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.deepEqual(hook.read().app, pasted);
+    assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+  });
+}
+
+for (const field of ["audioText", "visualText"]) test("picture-only paste appends after both joined albums in " + field, async t => {
+  const show = await enter(t, [], [
+    { id: "r1", audioText: "Hello", visualText: "Look", imageRef: ref("a") },
+    { id: "r2", audioText: "there", visualText: "here", imageRef: ref("b") }
+  ]);
+  assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
+  await until(() => hook.read().app.rows.length === 1);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell(field);
+  target.focus();
+  setCellSelection(target, 2, 7);
+  const before = hook.read().app.rows[0];
+  assert.equal(transfer("paste", target, [file()]).defaultPrevented, true);
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  const pasted = hook.read().app;
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.deepEqual(rowSlots(pasted.rows[0]).slice(0, 2), rowSlots(before));
+  assert.equal(rowSlots(pasted.rows[0])[2].name, "picture.png");
+  assert.equal(pasted.rows[0].audioText, before.audioText);
+  assert.equal(pasted.rows[0].visualText, before.visualText);
+  assert.equal(document.activeElement, cell(field));
+  assert.deepEqual(cellSelection(cell(field)), { from: 2, to: 7 });
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 2);
+  assert.deepEqual(rowSlots(hook.read().app.rows[0]), rowSlots(before));
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.nativePeer.step("redo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.deepEqual(hook.read().app, pasted);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
+for (const field of ["audioText", "visualText"]) for (const image of ["", "<img src='cid:desk'>"]) {
+  test("captioned picture paste replaces the " + field + " selection in one Undo, HTML image " + !!image, async t => {
+    const show = await enter(t);
+    fakeImageDecoder(t);
+    const persist = t.mock.method(pictures, "persist", async () => []);
+    t.mock.method(pictures, "isDurable", () => true);
+    const target = cell(field);
+    target.focus();
+    setCellSelection(target, 1, 3);
+    const before = hook.read().app.rows[0][field];
+    assert.equal(transfer("paste", target, [file()], image + "<strong>Desk</strong>").defaultPrevented, true);
+    await until(() => hook.read().peer.rows[0].imageRef);
+    assert.equal(persist.mock.callCount(), 1);
+    const pasted = hook.read().app;
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.equal(rowSlots(pasted.rows[0]).length, 1);
+    assert.equal(pasted.rows[0].imageName, "picture.png");
+    assert.equal(pasted.rows[0][field], before.slice(0, 1) + "<strong>Desk</strong>" + before.slice(3));
+    assert.deepEqual(cellSelection(cell(field)), { from: 5, to: 5 });
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => !hook.read().app.rows[0].imageRef);
+    assert.equal(hook.read().app.rows[0][field], before);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => hook.read().app.rows[0].imageRef);
+    assert.deepEqual(hook.read().app, pasted);
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+  });
+}
+
+for (const change of ["peer", "caret", "direction", "focus", "storage", "held"]) test("captioned picture paste refuses both parts after " + change, async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const stored = Promise.withResolvers();
+  t.after(() => stored.resolve([]));
+  const persist = t.mock.method(pictures, "persist", () => stored.promise);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  transfer("paste", target, [file()], "<strong>Desk</strong>");
+  await until(() => persist.mock.callCount() === 1);
+  if (change === "peer") {
+    assert.equal(hook.nativePeer.type("r1", 0, "Z").kind, "written");
+    await until(() => hook.read().app.rows[0].audioText === "ZHello");
+  }
+  if (change === "caret") setCellSelection(target, 4);
+  if (change === "direction") window.getSelection().setBaseAndExtent(target.firstChild, 3, target.firstChild, 1);
+  if (change === "focus") cell("visualText").focus();
+  const release = change === "held" ? sharedRecoverySession().hold("record-edit-held") : null;
+  const before = hook.read();
+  stored.resolve(change === "storage" ? persist.mock.calls[0].arguments[0] : []);
+  try { await until(() => show.mock.calls.some(call => call.arguments[1] === "warn")); }
+  finally { release?.(); }
+  assert.deepEqual(hook.read(), before);
+  if (change === "caret") assert.deepEqual(cellSelection(target), { from: 4, to: 4 });
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+for (const field of ["audioText", "visualText"]) for (const across of [true, false]) {
+  test("captioned picture paste on joined " + field + ", crossing the join " + across, async t => {
+    const show = await enter(t, [], [
+      { id: "r1", audioText: "One", visualText: "One", imageRef: ref("a") },
+      { id: "r2", audioText: "Two", visualText: "Two", imageRef: ref("b") },
+      { id: "r3", audioText: "Next" }
+    ]);
+    assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
+    await until(() => hook.read().app.rows.length === 2);
+    fakeImageDecoder(t);
+    t.mock.method(pictures, "persist", async () => []);
+    t.mock.method(pictures, "isDurable", () => true);
+    const old = hook.read().app.rows[0];
+    const target = cell(field), from = across ? 2 : 5;
+    target.focus();
+    setCellSelection(target, from, 6);
+    transfer("paste", target, [file()], "<strong>Desk</strong>");
+    await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+    const pasted = hook.read().app;
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.equal(pasted.rows[0][field], (across ? "On" : field === "audioText" ? "One T" : "One<br>T") + "<strong>Desk</strong>o");
+    assert.deepEqual(rowSlots(pasted.rows[0]).slice(0, 2), rowSlots(old));
+    assert.equal(rowSlots(pasted.rows[0])[2].name, "picture.png");
+    assert.deepEqual(cellSelection(cell(field)), { from: from + 4, to: from + 4 });
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => rowSlots(hook.read().app.rows[0]).length === 2);
+    assert.equal(hook.read().app.rows[0][field], old[field]);
+    assert.deepEqual(rowSlots(hook.read().app.rows[0]), rowSlots(old));
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => rowSlots(hook.read().app.rows[0]).length === 3);
+    assert.deepEqual(hook.read().app, pasted);
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+  });
+}
+
+test("captioned picture paste accepts the original selection after returning to an unchanged beat", async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const stored = Promise.withResolvers();
+  t.after(() => stored.resolve([]));
+  const persist = t.mock.method(pictures, "persist", () => stored.promise);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  transfer("paste", target, [file()], "<strong>Desk</strong>");
+  await until(() => persist.mock.callCount() === 1);
+  setCellSelection(target, 4);
+  cell("visualText").focus();
+  const release = sharedRecoverySession().hold("record-edit-held");
+  try {
+    target.focus();
+    setCellSelection(target, 1, 3);
+  } finally { release(); }
+  stored.resolve([]);
+  await until(() => hook.read().peer.rows[0].imageRef);
+  assert.equal(hook.read().app.rows[0].audioText, "H<strong>Desk</strong>lo");
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
+test("captioned picture paste into a full beat explains the gallery limit without changing text", async t => {
+  const moreImages = Array.from({ length: MAX_MORE }, (_, i) => ({
+    imageRef: { ...ref("b"), sha256: i.toString(16).padStart(64, "0") }
+  }));
+  const show = await enter(t, [], [{ id: "r1", audioText: "Hello", imageRef: ref("a"), moreImages }]);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read();
+  transfer("paste", target, [file()], "<strong>Desk</strong>");
+  await until(() => show.mock.callCount());
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[galleryFullText("A.1", before.app.rows[0]), "warn"]]);
+  assert.deepEqual(hook.read(), before);
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+for (const caption of [false, true]) test("picture paste with a PDF from a joined beat, caption " + caption, async t => {
+  const links = [{ name: "notes.pdf", size: 1 }];
+  const show = await enter(t, [], [
+    { id: "r1", audioText: "Hello", imageRef: ref("b") },
+    { id: "r2", audioText: "there", imageRef: ref("a"), imageLinks: links }
+  ]);
+  assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
+  await until(() => hook.read().app.rows.length === 1);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read().app.rows[0];
+  assert.deepEqual(before.imageLinks, links);
+  transfer("paste", target, [file()], caption ? "<strong>Desk</strong>" : "");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  const pasted = hook.read().app;
+  assert.deepEqual(hook.read().peer, pasted);
+  const slots = rowSlots(pasted.rows[0]);
+  assert.deepEqual(slots.slice(0, 2), rowSlots(before));
+  assert.equal(slots[2].name, "picture.png");
+  assert.equal(pasted.rows[0].audioText, caption ? "H<strong>Desk</strong>lo there" : "Hello there");
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 2);
+  assert.deepEqual(rowSlots(hook.read().app.rows[0]), rowSlots(before));
+  assert.equal(hook.read().app.rows[0].audioText, "Hello there");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.nativePeer.step("redo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
+  await until(() => hook.read().app.rows.length === 2);
+  const [top, lower] = hook.read().app.rows;
+  assert.deepEqual(top.imageRef, ref("b"));
+  assert.equal(top.imageLinks, undefined);
+  assert.deepEqual(lower.imageLinks, links);
+  assert.deepEqual(lower.imageRef, ref("a"));
+  assert.deepEqual(rowSlots(lower)[1], slots[2]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
+test("a captioned picture paste with an HTML image still refuses an unsupported video without replacing the selection", async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read();
+  const html = "<img src='cid:desk'><strong>Desk</strong><video src='https://example.test/desk.mp4'></video>";
+  assert.equal(transfer("paste", target, [file()], html).defaultPrevented, true);
+  await until(() => show.mock.callCount());
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[unsupported, "warn"]]);
+  assert.deepEqual(hook.read(), before);
+  assert.deepEqual(cellSelection(target), { from: 1, to: 3 });
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+test("without a selection, HTML-only mixed paste refuses the caption and image together", async t => {
   const show = await enter(t);
   const readImage = t.mock.method(pictures, "internDataUrl", () => null);
   const before = hook.read();

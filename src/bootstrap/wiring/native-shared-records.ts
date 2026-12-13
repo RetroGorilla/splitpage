@@ -238,21 +238,33 @@ export function createNativeEditorRecords(
     return !missing.length && shas.every(sha => pictures.isDurable(sha));
   }
 
-  async function addPictures(rowId: string, files: readonly File[], slot?: number): Promise<void> {
-    const shown = documentReader.current()?.rows.find(row => row.id === rowId);
-    if (!shown) { refuse("missing", session(), true); return; }
+  async function preparePictures(files: readonly File[]) {
     try {
       const urls = await Promise.all(files.map(file => compressImageFile(file, 1000, 0.78)));
       const refs = urls.map((url, index) => {
         const ref = pictures.internDataUrl(url);
         if (!ref) throw new Error("not a picture the registry takes");
-        return { ref, name: files[index]?.name };
+        return { ref, name: files[index]?.name ?? "" };
       });
       const shas = refs.map(({ ref }) => ref.sha256);
       if (!await storePictures(shas)) {
         notices.show("Could not store the picture, so it was not added.", "warn");
         return;
       }
+      return { refs, shas };
+    } catch {
+      notices.show("Could not use that image.", "error");
+      return;
+    }
+  }
+
+  async function addPictures(rowId: string, files: readonly File[], slot?: number): Promise<void> {
+    const shown = documentReader.current()?.rows.find(row => row.id === rowId);
+    if (!shown) { refuse("missing", session(), true); return; }
+    try {
+      const prepared = await preparePictures(files);
+      if (!prepared) return;
+      const { refs, shas } = prepared;
       const latest = documentReader.current()?.rows.find(row => row.id === rowId);
       if (!session() || latest && slot !== undefined && !sameNativeValue(nativeGalleryOf(shown), nativeGalleryOf(latest))) {
         notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
@@ -356,6 +368,7 @@ export function createNativeEditorRecords(
     documentSetting: (setting: DocumentSetting) => run("edit", () => commands.setMeta(setting)),
     gallery: (rowId: string, message: string, edit: GalleryEdit) => gallery(rowId, message, edit),
     storePicture: async (picture: ImageRef) => await storePictures([picture.sha256]) ? picture : null,
+    preparePictures,
     addPictures,
     anchor: (id: string, rowId: string, field: "audioText" | "visualText", from: number, to: number, html: string) => run("comment", () => {
       if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
